@@ -227,4 +227,7 @@ export const run = {
   "runs.footer.running": { one: "{count} running", other: "{count} running" },
 
   "runs.emptyViewer": "Runs will appear here when someone runs a step.",
+
+  "key.ownerOnlyFailed":
+    "Couldn’t copy the request. Select the text above and copy it.",
 } as const satisfies Catalog;

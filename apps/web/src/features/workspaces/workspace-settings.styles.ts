@@ -185,6 +185,7 @@ export const workspaceSettingsStyles = stylex.create({
     marginBlock: "12px",
   },
   promptCard: {
+    gridTemplateColumns: "minmax(0, 1fr)",
     display: "grid",
     justifyItems: "start",
     gap: "12px",
@@ -225,6 +226,7 @@ export const workspaceSettingsStyles = stylex.create({
     minWidth: 0,
   },
   codeBlockText: {
+    maxWidth: "100%",
     margin: 0,
     paddingBlock: "10px",
     paddingInlineStart: "12px",

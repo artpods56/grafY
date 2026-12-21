@@ -441,4 +441,10 @@ export const workspace = {
   "projects.failure.copy": "Couldn’t copy “{name}”. Try again.",
   "projects.failure.delete": "Couldn’t move “{name}” to Trash. Try again.",
   "projects.failure.folder": "Couldn’t create the folder “{name}”. Try again.",
+
+  "settings.mcp.copied": "Copied",
+  "settings.mcp.copyFailed":
+    "Couldn’t copy. Select the text above and copy it.",
+  "settings.mcp.prompt.failed":
+    "Couldn’t copy the prompt. Select it below and copy it.",
 } as const satisfies Catalog;

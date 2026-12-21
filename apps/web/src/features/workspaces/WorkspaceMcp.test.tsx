@@ -65,6 +65,57 @@ describe("WorkspaceMcp", () => {
 
   const writeText = vi.fn().mockResolvedValue(undefined);
 
+  it("clears the snippet confirmation when the client changes", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await React.act(async () => root.render(<WorkspaceMcp />));
+    const snippet = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Copy snippet"]',
+    )!;
+    const codex = [
+      ...container.querySelectorAll<HTMLElement>("[role=radio]"),
+    ].find((el) => el.textContent === "Codex")!;
+
+    await React.act(async () => snippet.click());
+
+    expect(container.textContent).toContain("Copied");
+
+    await React.act(async () => codex.click());
+
+    expect(container.textContent).not.toContain("Copied");
+    await React.act(async () => root.unmount());
+  });
+
+  it("shows the full selectable prompt when the clipboard fails", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await React.act(async () => root.render(<WorkspaceMcp />));
+    const copy = [...container.querySelectorAll("button")].find(
+      (el) => el.textContent === "Copy prompt for your AI client",
+    )!;
+
+    await React.act(async () => copy.click());
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn’t copy the prompt",
+    );
+    expect(container.querySelector("pre")?.textContent).toBe(
+      mcpConnectPrompt(mcpEndpoint(window.location.origin)),
+    );
+    await React.act(async () => root.unmount());
+  });
+
   it("shows this origin's endpoint, switches clients and opens access tokens", async () => {
     const container = document.createElement("div");
     document.body.append(container);
