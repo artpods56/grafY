@@ -87,6 +87,7 @@ export const files = {
     other: "Move {count} files to…",
   },
   "files.move.root": "Library (no folder)",
+  "files.move.done": "Moved to {destination}.",
   "files.move.cancel": "Cancel",
   "files.place.readOnly": "Only editors can place files on the canvas.",
 

@@ -1512,6 +1512,35 @@ describe("LibraryPanel multi-selection", () => {
     expect(selectedLabels()).toEqual(["a.png", "b.png"]);
   });
 
+  it("extends selection from the anchor with a Shift checkbox click", async () => {
+    await renderPanel({ folders: [], items: [A, B, C] }, vi.fn(), {
+      embedded: true,
+      onPlace: vi.fn(),
+    });
+    await pressAction("Select");
+    await click("art-a");
+    const box =
+      fileRow("art-c").querySelector<HTMLElement>('[role="checkbox"]')!;
+
+    await React.act(async () => {
+      box.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      );
+    });
+
+    expect(selectedLabels()).toEqual(["a.png", "b.png", "c.png"]);
+  });
+
+  it("returns focus to the next surviving row after confirmed deletion", async () => {
+    await renderPanel({ folders: [], items: [A, B, C] });
+    const dialog = await confirmArtifactDelete("art-b");
+    listTree.mockResolvedValue({ folders: [], items: [A, C] });
+
+    await React.act(async () => buttonIn(dialog, "Delete").click());
+
+    expect(document.activeElement).toBe(fileRow("art-c"));
+  });
+
   it("keeps the artifact that refused selected, and names it once", async () => {
     await renderPanel({ folders: [], items: [A, B, D] });
     deleteLibraryArtifact.mockImplementation(
@@ -1541,6 +1570,7 @@ describe("LibraryPanel multi-selection", () => {
         ),
       );
     });
+    expect(document.activeElement).toBe(fileRow("art-b"));
     // A refusal never stops the artifact after it.
     expect(deleteLibraryArtifact.mock.calls.map(([, id]) => id)).toEqual([
       "art-a",
@@ -1686,4 +1716,47 @@ describe("LibraryPanel multi-selection", () => {
       folderId: "fieldwork",
     });
   });
+});
+
+it("moves a folder via Shift+F10, omitting itself and descendants", async () => {
+  const { workspaceId } = await renderPanel({
+    folders: [FIELDWORK, SEPTEMBER, EMPTY_FOLDER],
+    items: [],
+  });
+  const source = folderRow("fieldwork");
+  const stops = rows()
+    .flatMap((row) => [row, ...row.querySelectorAll<HTMLElement>("button")])
+    .filter((el) => el.tabIndex === 0);
+  expect(stops).toHaveLength(1);
+  await React.act(async () => {
+    source.focus();
+    press(source, "F10", { shiftKey: true });
+  });
+  const item = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ).find((el) => el.textContent === "Move to folder…")!;
+
+  await selectMenuItem(item);
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(
+    Array.from(
+      dialog.querySelectorAll('[role="listitem"] button'),
+      (el) => el.textContent,
+    ),
+  ).toEqual(["Library (no folder)", "Archive"]);
+  listTree.mockResolvedValue({
+    folders: [{ ...FIELDWORK, parent_id: "archive" }, SEPTEMBER, EMPTY_FOLDER],
+    items: [],
+  });
+
+  await React.act(async () => buttonIn(dialog, "Archive").click());
+
+  expect(moveFolder).toHaveBeenCalledWith({
+    workspaceId,
+    folderId: "fieldwork",
+    parentId: "archive",
+  });
+  expect(document.activeElement).toBe(folderRow("fieldwork"));
+  expect(document.body.textContent).toContain("Moved to Archive.");
 });
