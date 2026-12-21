@@ -20,6 +20,24 @@ import { shouldAnimateMotion } from "./cell-transitions";
  * sees the settled view.
  */
 
+/** CSS pixels per second. Scroll faster towards an edge, including outside it. */
+export function marqueePanVelocity(
+  point: WorldPoint,
+  box: Pick<DOMRect, "left" | "top" | "width" | "height">,
+): WorldPoint {
+  function axis(position: number, size: number) {
+    if (size <= 0) return 0;
+    const band = Math.min(48, size * 0.1);
+    const depth = 1 - Math.min(position, size - position) / band;
+    if (depth <= 0) return 0;
+    return (position < size / 2 ? 1 : -1) * 600 * Math.min(1, depth) ** 2;
+  }
+  return {
+    x: axis(point.x - box.left, box.width),
+    y: axis(point.y - box.top, box.height),
+  };
+}
+
 export interface WorldBounds {
   x: number;
   y: number;

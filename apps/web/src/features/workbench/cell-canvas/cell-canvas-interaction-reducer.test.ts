@@ -174,8 +174,7 @@ function canvasPress(
     clientPoint: { x: 0, y: 0 },
     worldPoint: { x: 0, y: 0 },
     held: { cardIds: [], pipeIds: [] },
-    foregroundCards: [],
-    routedPipes: new Map(),
+    toggleKey: false,
     ...patch,
   };
 }
@@ -265,7 +264,7 @@ describe("pan", () => {
     expect(moved.effects).toEqual([{ kind: "panViewportBy", dx: 6, dy: 2 }]);
 
     const next = act(initial, canvasPress()).state;
-    expect(next.phase.kind).toBe("marquee");
+    expect(next.phase.kind).toBe("backgroundPress");
   });
 
   it("pans from a right press, from anywhere and with Shift, keeping the selection", () => {
@@ -317,25 +316,23 @@ describe("marquee", () => {
         pointerId: 3,
         worldPoint: { x: -1, y: -1 },
         held: { cardIds: ["far"], pipeIds: [] },
-        foregroundCards: lone.graph.cards,
-        routedPipes: lone.layout.pipes,
       }),
     );
     expect(kinds(started.effects)).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
     ]);
-    expect(started.effects[2]).toMatchObject({
-      rect: { start: { x: -1, y: -1 }, current: { x: -1, y: -1 } },
-    });
+    expect(started.state.phase.kind).toBe("backgroundPress");
 
     const moved = act(started.state, {
       kind: "marqueeMove",
       pointerId: 3,
       worldPoint: { x: 100, y: 100 },
-      foregroundCards: lone.graph.cards,
+      clientPoint: { x: 10, y: 10 },
+      shiftKey: false,
+      toggleKey: false,
+      altKey: false,
+      cards: lone.graph.cards,
       routedPipes: lone.layout.pipes,
     });
     expect(kinds(moved.effects)).toEqual([
@@ -357,7 +354,11 @@ describe("marquee", () => {
         kind: "marqueeMove",
         pointerId: 3,
         worldPoint: { x: 1, y: 1 },
-        foregroundCards: lone.graph.cards,
+        clientPoint: { x: 10, y: 10 },
+        shiftKey: false,
+        toggleKey: false,
+        altKey: false,
+        cards: lone.graph.cards,
         routedPipes: lone.layout.pipes,
       }).state,
     ).toBe(ended.state);
@@ -370,13 +371,60 @@ describe("marquee", () => {
     );
     const ended = act(started.state, { kind: "marqueeEnd", pointerId: 1 });
     expect(kinds([...started.effects, ...ended.effects])).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
       "detachWindowGesture",
       "finishMarquee",
     ]);
+  });
+
+  it("ignores sub-threshold screen movement even at distant zoom", () => {
+    const down = act(initial, canvasPress());
+
+    const moved = act(down.state, {
+      kind: "marqueeMove",
+      pointerId: 1,
+      clientPoint: { x: 2, y: 1 },
+      worldPoint: { x: 12, y: 6 },
+      cards: lone.graph.cards,
+      routedPipes: lone.layout.pipes,
+      shiftKey: false,
+      altKey: false,
+      toggleKey: false,
+    });
+
+    expect(moved.effects).toEqual([]);
+    expect(moved.state.phase.kind).toBe("backgroundPress");
+  });
+
+  it("recomputes toggle and containment from the original selection", () => {
+    const down = act(
+      initial,
+      canvasPress({ held: { cardIds: ["source", "far"], pipeIds: [] } }),
+    );
+    const move = {
+      kind: "marqueeMove",
+      pointerId: 1,
+      clientPoint: { x: 100, y: 100 },
+      worldPoint: { x: 100, y: 100 },
+      cards: pair.graph.cards,
+      routedPipes: pair.layout.pipes,
+      shiftKey: false,
+      altKey: false,
+      toggleKey: true,
+    } as const;
+
+    const toggled = act(down.state, move);
+
+    expect(toggled.state.phase).toMatchObject({
+      preview: { cardIds: ["far"] },
+    });
+
+    const contained = act(toggled.state, { ...move, altKey: true });
+
+    expect(contained.state.phase).toMatchObject({
+      preview: { cardIds: ["source", "far"] },
+    });
   });
 
   it("adds to what was held with Shift", () => {
@@ -386,21 +434,21 @@ describe("marquee", () => {
         shiftKey: true,
         worldPoint: { x: -1, y: -1 },
         held: { cardIds: ["far"], pipeIds: ["kept"] },
-        foregroundCards: pair.graph.cards,
-        routedPipes: pair.layout.pipes,
       }),
     );
     expect(kinds(started.effects)).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
     ]);
     const moved = act(started.state, {
       kind: "marqueeMove",
       pointerId: 1,
       worldPoint: { x: 100, y: 100 },
-      foregroundCards: pair.graph.cards,
+      clientPoint: { x: 10, y: 10 },
+      shiftKey: true,
+      toggleKey: false,
+      altKey: false,
+      cards: pair.graph.cards,
       routedPipes: pair.layout.pipes,
     });
     expect(moved.effects[1]).toEqual({

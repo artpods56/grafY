@@ -316,12 +316,12 @@ export type CellCanvasGesturePhase =
     }
   | PinchingPhase
   | {
-      readonly kind: "marquee";
+      readonly kind: "backgroundPress" | "marquee";
+      readonly startClient: WorldPoint;
       readonly pointerId: number;
       readonly start: WorldPoint;
       readonly current: WorldPoint;
       readonly baseline: CellSelectionIds;
-      readonly additive: boolean;
       readonly preview: CellSelectionIds;
     }
   | DraggingCardsPhase
@@ -405,10 +405,8 @@ export interface CellCanvasPressAction {
   readonly handTool: boolean;
   readonly clientPoint: WorldPoint;
   readonly worldPoint: WorldPoint;
-  /** The selection at the press, which a Shift marquee keeps. */
+  readonly toggleKey: boolean;
   readonly held: CellSelectionIds;
-  readonly foregroundCards: readonly CellCardModel[];
-  readonly routedPipes: CellPipePaths;
 }
 
 export type CellCanvasInteractionAction =
@@ -447,7 +445,11 @@ export type CellCanvasInteractionAction =
       readonly kind: "marqueeMove";
       readonly pointerId: number;
       readonly worldPoint: WorldPoint;
-      readonly foregroundCards: readonly CellCardModel[];
+      readonly clientPoint: WorldPoint;
+      readonly shiftKey: boolean;
+      readonly toggleKey: boolean;
+      readonly altKey: boolean;
+      readonly cards: readonly CellCardModel[];
       readonly routedPipes: CellPipePaths;
     }
   | { readonly kind: "marqueeEnd"; readonly pointerId: number }
@@ -1329,6 +1331,7 @@ function cancelActive(state: State, exec: Exec): State {
     case "pinching":
       exec({ kind: "detachWindowGesture" });
       return { ...state, phase: IDLE_PHASE };
+    case "backgroundPress":
     case "marquee":
       exec({ kind: "detachWindowGesture" });
       exec({ kind: "finishMarquee", selection: null });
@@ -1430,11 +1433,9 @@ function startMarquee(
   exec: Exec,
 ): State {
   const base = cancelActive(state, exec);
-  const preview = action.shiftKey ? action.held : NOTHING_HELD;
-  exec({ kind: "previewSelection", selection: preview });
+  const preview =
+    action.shiftKey || action.toggleKey ? action.held : NOTHING_HELD;
   exec({ kind: "invokePaneClick" });
-  const rect = { start: action.worldPoint, current: action.worldPoint };
-  exec({ kind: "setStoreMarquee", rect });
   exec({
     kind: "attachWindowGesture",
     gesture: "marquee",
@@ -1443,12 +1444,12 @@ function startMarquee(
   return {
     ...base,
     phase: {
-      kind: "marquee",
+      kind: "backgroundPress",
+      startClient: action.clientPoint,
       pointerId: action.pointerId,
       start: action.worldPoint,
       current: action.worldPoint,
       baseline: action.held,
-      additive: action.shiftKey,
       preview,
     },
   };
@@ -1460,32 +1461,53 @@ function onMarqueeMove(
   exec: Exec,
 ): State {
   if (
-    state.phase.kind !== "marquee" ||
+    (state.phase.kind !== "marquee" &&
+      state.phase.kind !== "backgroundPress") ||
     state.phase.pointerId !== action.pointerId
   ) {
     return state;
   }
+  const { startClient, baseline } = state.phase;
+  if (
+    state.phase.kind === "backgroundPress" &&
+    Math.hypot(
+      action.clientPoint.x - startClient.x,
+      action.clientPoint.y - startClient.y,
+    ) < DRAG_THRESHOLD_PX
+  )
+    return state;
+
   const rect = { start: state.phase.start, current: action.worldPoint };
-  const held = state.phase.additive ? state.phase.baseline : NOTHING_HELD;
+  const mode = action.altKey ? "contain" : "intersect";
+  function select(held: readonly string[], hits: readonly string[]) {
+    if (!action.shiftKey && !action.toggleKey) return hits;
+    const ids = new Set(held);
+    for (const id of hits) {
+      if (action.toggleKey && ids.delete(id)) continue;
+      ids.add(id);
+    }
+    return [...ids];
+  }
   const preview = {
-    cardIds: [
-      ...new Set([
-        ...held.cardIds,
-        ...cardsInMarqueeRect(action.foregroundCards, rect),
-      ]),
-    ],
-    pipeIds: [
-      ...new Set([
-        ...held.pipeIds,
-        ...pipesInMarqueeRect(action.routedPipes, rect),
-      ]),
-    ],
+    cardIds: select(
+      baseline.cardIds,
+      cardsInMarqueeRect(action.cards, rect, mode),
+    ),
+    pipeIds: select(
+      baseline.pipeIds,
+      pipesInMarqueeRect(action.routedPipes, rect, mode),
+    ),
   };
   exec({ kind: "setStoreMarquee", rect });
   exec({ kind: "previewSelection", selection: preview });
   return {
     ...state,
-    phase: { ...state.phase, current: action.worldPoint, preview },
+    phase: {
+      ...state.phase,
+      kind: "marquee",
+      current: action.worldPoint,
+      preview,
+    },
   };
 }
 
@@ -1495,7 +1517,8 @@ function onMarqueeEnd(
   exec: Exec,
 ): State {
   if (
-    state.phase.kind !== "marquee" ||
+    (state.phase.kind !== "marquee" &&
+      state.phase.kind !== "backgroundPress") ||
     state.phase.pointerId !== action.pointerId
   ) {
     return state;

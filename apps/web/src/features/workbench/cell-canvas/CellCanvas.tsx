@@ -7,6 +7,7 @@ import { ChevronDown } from "lucide-react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
@@ -122,6 +123,7 @@ import { createCellInteractionStore } from "./cell-store";
 import type { ScreenBox } from "./cell-fit-clearance";
 import { shouldAnimateMotion } from "./cell-transitions";
 import {
+  marqueePanVelocity,
   MAX_CELL_ZOOM,
   MIN_CELL_ZOOM,
   useCellViewport,
@@ -442,6 +444,13 @@ const s = stylex.create({
     filter: "grayscale(90%)",
     pointerEvents: "none",
   },
+  announcement: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+  },
   world: {
     position: "absolute",
     top: 0,
@@ -504,6 +513,7 @@ type GestureListeners = {
   move: (event: PointerEvent) => void;
   up: (event: PointerEvent) => void;
   capture: boolean;
+  dispose?: () => void;
 };
 
 function detachGestureListeners(slot: {
@@ -515,6 +525,7 @@ function detachGestureListeners(slot: {
   window.removeEventListener("pointerup", listeners.up, listeners.capture);
   window.removeEventListener("pointercancel", listeners.up, listeners.capture);
   window.removeEventListener("lostpointercapture", listeners.up);
+  listeners.dispose?.();
   slot.current = null;
 }
 
@@ -786,6 +797,7 @@ export function CellCanvas({
     store.getDisplayedSelection,
     store.getDisplayedSelection,
   );
+  const [marqueeCount, setMarqueeCount] = React.useState<number | null>(null);
   const marquee = React.useSyncExternalStore(
     store.subscribeMarquee,
     store.getMarquee,
@@ -840,9 +852,7 @@ export function CellCanvas({
 
   const graphRef = React.useRef(graph);
   const surfaceByIdRef = React.useRef(surfaceById);
-  const foregroundCardsRef = React.useRef<readonly CellCardModel[]>(
-    graph.cards,
-  );
+  const marqueeCardsRef = React.useRef<readonly CellCardModel[]>(graph.cards);
   const indexRef = React.useRef<GraphIndex | null>(null);
   const dockingRef = React.useRef<ReturnType<
     typeof detectCellDockedJoins
@@ -948,6 +958,96 @@ export function CellCanvas({
             return;
           }
           const pointerId = effect.pointerId;
+          if (effect.gesture === "marquee") {
+            let point: WorldPoint | null = null;
+            let modifiers = {
+              shiftKey: false,
+              altKey: false,
+              toggleKey: false,
+            };
+            let frame: number | null = null;
+            let previousTime = 0;
+            const update = () => {
+              const routedPipes = selectablePathsRef.current;
+              if (!point || !routedPipes) return;
+              dispatchAction({
+                kind: "marqueeMove",
+                pointerId,
+                clientPoint: point,
+                worldPoint: screenToWorldRef.current(point.x, point.y),
+                cards: marqueeCardsRef.current,
+                routedPipes,
+                ...modifiers,
+              });
+            };
+            const scroll = (time: number) => {
+              frame = null;
+              const root = containerRef.current;
+              if (!point || !root || !store.getMarquee()) return;
+              const speed = marqueePanVelocity(
+                point,
+                root.getBoundingClientRect(),
+              );
+              if (!speed.x && !speed.y) return;
+              const seconds =
+                Math.max(0, Math.min(time - previousTime, 32)) / 1000;
+              previousTime = time;
+              panByRef.current(speed.x * seconds, speed.y * seconds);
+              flushPanRef.current();
+              update();
+              frame = requestAnimationFrame(scroll);
+            };
+            const sample = (event: PointerEvent | KeyboardEvent) => {
+              modifiers = {
+                shiftKey: event.shiftKey,
+                altKey: event.altKey,
+                toggleKey: event.ctrlKey || event.metaKey,
+              };
+              update();
+            };
+            const move = (event: PointerEvent) => {
+              if (event.pointerId !== pointerId) return;
+              point = { x: event.clientX, y: event.clientY };
+              sample(event);
+              if (frame === null && store.getMarquee()) {
+                previousTime = performance.now();
+                frame = requestAnimationFrame(scroll);
+              }
+            };
+            const up = (event: PointerEvent) => {
+              if (event.pointerId !== pointerId) return;
+              if (event.type !== "pointerup") {
+                dispatchAction({ kind: "cancelGesture" });
+                return;
+              }
+              move(event);
+              dispatchAction({ kind: "marqueeEnd", pointerId });
+            };
+            const key = (event: KeyboardEvent) => {
+              if (
+                !event.repeat &&
+                ["Shift", "Alt", "Control", "Meta"].includes(event.key)
+              )
+                sample(event);
+            };
+            window.addEventListener("keydown", key);
+            window.addEventListener("keyup", key);
+            window.addEventListener("pointermove", move, true);
+            window.addEventListener("pointerup", up, true);
+            window.addEventListener("pointercancel", up, true);
+            window.addEventListener("lostpointercapture", up);
+            gestureListenersRef.current = {
+              move,
+              up,
+              capture: true,
+              dispose() {
+                window.removeEventListener("keydown", key);
+                window.removeEventListener("keyup", key);
+                if (frame !== null) cancelAnimationFrame(frame);
+              },
+            };
+            return;
+          }
           const move = (event: PointerEvent) => {
             if (event.pointerId !== pointerId) return;
             const clientPoint = { x: event.clientX, y: event.clientY };
@@ -967,18 +1067,6 @@ export function CellCanvas({
               event.clientX,
               event.clientY,
             );
-            if (effect.gesture === "marquee") {
-              const routedPipes = selectablePathsRef.current;
-              if (!routedPipes) return;
-              dispatchAction({
-                kind: "marqueeMove",
-                pointerId,
-                worldPoint,
-                foregroundCards: foregroundCardsRef.current,
-                routedPipes,
-              });
-              return;
-            }
             if (effect.gesture === "drag") {
               dispatchAction({
                 kind: "dragMove",
@@ -1017,17 +1105,13 @@ export function CellCanvas({
               dispatchAction({ kind: "panEnd", pointerId });
               return;
             }
-            if (effect.gesture === "marquee" || effect.gesture === "drag") {
+            if (effect.gesture === "drag") {
               if (event.type !== "pointerup") {
                 dispatchAction({ kind: "cancelGesture" });
                 return;
               }
               // A fast release may arrive before the last move.
               move(event);
-              if (effect.gesture === "marquee") {
-                dispatchAction({ kind: "marqueeEnd", pointerId });
-                return;
-              }
               dispatchAction({
                 kind: "dragUp",
                 pointerId,
@@ -1052,8 +1136,6 @@ export function CellCanvas({
           window.addEventListener("pointermove", move, capture);
           window.addEventListener("pointerup", up, capture);
           window.addEventListener("pointercancel", up, capture);
-          if (effect.gesture === "marquee")
-            window.addEventListener("lostpointercapture", up);
           return;
         }
         case "detachWindowGesture":
@@ -1090,6 +1172,7 @@ export function CellCanvas({
           scheduleViewportRef.current(effect.viewport);
           return;
         case "setStoreMarquee":
+          if (!store.getMarquee()) setMarqueeCount(null);
           store.setMarquee(effect.rect);
           return;
         case "previewSelection":
@@ -1110,6 +1193,8 @@ export function CellCanvas({
             store.previewSelection(visible);
           } else {
             commitSelectionRef.current(visible);
+            if (effect.selection && store.getMarquee())
+              setMarqueeCount(visible.cardIds.length + visible.pipeIds.length);
             store.setMarquee(null);
             store.previewSelection(null);
           }
@@ -1322,27 +1407,29 @@ export function CellCanvas({
     ],
   );
 
-  const { underCardsAnnotations, foregroundCards } = React.useMemo(() => {
-    const frames: CellCardModel[] = [];
-    const notes: CellCardModel[] = [];
-    const foreground: CellCardModel[] = [];
-    for (const card of effectiveGraph.cards) {
-      if (namedGraphs?.get(card.id)?.collapsed) {
-        foreground.push(card);
-      } else if (isSectionCard(card.id, surfaceById)) {
-        frames.push(card);
-      } else if (isAnnotationCard(card.id, surfaceById)) {
-        notes.push(card);
-      } else {
-        foreground.push(card);
+  const { underCardsAnnotations, foregroundCards, notes } =
+    React.useMemo(() => {
+      const frames: CellCardModel[] = [];
+      const notes: CellCardModel[] = [];
+      const foreground: CellCardModel[] = [];
+      for (const card of effectiveGraph.cards) {
+        if (namedGraphs?.get(card.id)?.collapsed) {
+          foreground.push(card);
+        } else if (isSectionCard(card.id, surfaceById)) {
+          frames.push(card);
+        } else if (isAnnotationCard(card.id, surfaceById)) {
+          notes.push(card);
+        } else {
+          foreground.push(card);
+        }
       }
-    }
-    // A frame created around an existing note must leave it clickable.
-    return {
-      underCardsAnnotations: [...frames, ...notes],
-      foregroundCards: foreground,
-    };
-  }, [effectiveGraph.cards, surfaceById, namedGraphs]);
+      // A frame created around an existing note must leave it clickable.
+      return {
+        underCardsAnnotations: [...frames, ...notes],
+        notes,
+        foregroundCards: foreground,
+      };
+    }, [effectiveGraph.cards, surfaceById, namedGraphs]);
 
   const selectableCards = React.useMemo(
     () =>
@@ -1350,6 +1437,17 @@ export function CellCanvas({
         ? foregroundCards.filter(({ id }) => !mutedCardIds.has(id))
         : foregroundCards,
     [foregroundCards, mutedCardIds],
+  );
+
+  const marqueeCards = React.useMemo(
+    () =>
+      notes.length
+        ? [
+            ...selectableCards,
+            ...notes.filter(({ id }) => !mutedCardIds?.has(id)),
+          ]
+        : selectableCards,
+    [mutedCardIds, notes, selectableCards],
   );
 
   const canMerge = React.useMemo(() => {
@@ -1565,7 +1663,7 @@ export function CellCanvas({
   React.useLayoutEffect(() => {
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
-    foregroundCardsRef.current = selectableCards;
+    marqueeCardsRef.current = marqueeCards;
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
@@ -2309,8 +2407,13 @@ export function CellCanvas({
         dispatch(touchDownAction(event, null));
         return;
       }
-      const routedPipes = selectablePathsRef.current;
-      if (!routedPipes) return;
+      // macOS delivers Ctrl-click as a primary press followed by contextmenu.
+      if (
+        event.button === 0 &&
+        event.ctrlKey &&
+        /Mac/i.test(navigator.platform)
+      )
+        return;
       // The middle button would start the browser's autoscroll, and a drag
       // with either side button or Shift would select page text.
       if (event.button !== 0 || event.shiftKey) event.preventDefault();
@@ -2329,8 +2432,7 @@ export function CellCanvas({
             (id) => !wholePipeIds || wholePipeIds.has(id),
           ),
         },
-        foregroundCards: foregroundCardsRef.current,
-        routedPipes,
+        toggleKey: event.ctrlKey || event.metaKey,
       });
     },
     [dispatch, handTool, screenToWorld, store, touchDownAction, wholePipeIds],
@@ -3195,8 +3297,13 @@ export function CellCanvas({
             cards={foregroundCards}
             zoom={viewport.zoom}
           />
-          <CellMarqueeOverlay marquee={marquee} />
+          <CellMarqueeOverlay marquee={marquee} zoom={viewport.zoom} />
         </CellViewportLayer>
+        <span aria-live="polite" {...stylex.props(s.announcement)}>
+          {marqueeCount !== null
+            ? t("selection.count", { count: marqueeCount })
+            : null}
+        </span>
         {panCover ? (
           <div
             aria-hidden="true"

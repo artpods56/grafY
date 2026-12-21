@@ -754,7 +754,11 @@ describe("CellCanvas", () => {
           }),
         );
         window.dispatchEvent(
-          new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
+          new PointerEvent("pointerup", {
+            clientX: 100,
+            clientY: 100,
+            shiftKey: true,
+          }),
         );
       });
 
@@ -762,6 +766,135 @@ describe("CellCanvas", () => {
         cardIds: new Set(["source", "sink"]),
         pipeIds: new Set(expected),
       });
+    },
+  );
+
+  it("selects notes without adding frames or muted notes", () => {
+    const onSelectionChange = vi.fn();
+    const note = {
+      kind: "annotation",
+      variant: "note",
+      layer: "under-cards",
+      color: "slate",
+      title: "",
+      bodyText: "Note",
+    } as const;
+    const cards = ["note", "muted", "frame"].map((id) => ({
+      ...TEST_GRAPH.cards[0]!,
+      id,
+      ports: [],
+    }));
+    const { container } = mountCanvas({
+      graph: { cards, pipes: [] },
+      mutedCardIds: new Set(["muted"]),
+      surfaceById: {
+        note,
+        muted: note,
+        frame: { ...note, variant: "section" },
+      },
+      autoFitOnMount: false,
+      onSelectionChange,
+    });
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+
+    React.act(() => {
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
+      );
+    });
+
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
+      cardIds: new Set(["note"]),
+      pipeIds: new Set(),
+    });
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      "1 selected",
+    );
+  });
+
+  it.each(["Control", "Meta", "Alt"])(
+    "reprojects a stationary marquee when %s changes",
+    (key) => {
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["source"]),
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      const source = container.querySelector('[data-card-id="source"]')!;
+      React.act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
+        );
+      });
+
+      React.act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            ctrlKey: key === "Control",
+            metaKey: key === "Meta",
+            altKey: key === "Alt",
+          }),
+        );
+      });
+
+      expect(source.getAttribute("data-selected")).not.toBe("true");
+
+      React.act(() => {
+        window.dispatchEvent(new KeyboardEvent("keyup", { key }));
+      });
+
+      expect(source.getAttribute("data-selected")).toBe("true");
+    },
+  );
+
+  it.each(["pointercancel", "pointerup"])(
+    "extends a stationary marquee until %s",
+    (end) => {
+      vi.useFakeTimers();
+      try {
+        const { container } = mountCanvas({
+          autoFitOnMount: false,
+          exposeDebugApi: true,
+        });
+        const canvas = container.querySelector("[data-cell-canvas]")!;
+        canvas.getBoundingClientRect = () => new DOMRect(0, 0, 440, 300);
+        const endpoint = { clientX: 439, clientY: 100 };
+        React.act(() => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              clientX: 380,
+              clientY: 50,
+            }),
+          );
+          window.dispatchEvent(new PointerEvent("pointermove", endpoint));
+        });
+        const sink = container.querySelector('[data-card-id="sink"]')!;
+        expect(sink.getAttribute("data-selected")).not.toBe("true");
+
+        React.act(() => {
+          vi.advanceTimersByTime(96);
+        });
+
+        expect(sink.getAttribute("data-selected")).toBe("true");
+        const x = window.__cellCanvas!.getViewport().x;
+        expect(x).toBeLessThan(-11);
+
+        React.act(() => {
+          window.dispatchEvent(new PointerEvent(end, endpoint));
+          vi.advanceTimersByTime(96);
+        });
+
+        expect(window.__cellCanvas!.getViewport().x).toBe(x);
+        expect(container.querySelector("[data-cell-marquee]")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
 

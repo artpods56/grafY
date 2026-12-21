@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StageViewport } from "./cell-glass-stage";
 import {
   MIN_CELL_ZOOM,
+  marqueePanVelocity,
   fitZoom,
   glideCurve,
   useCellViewport,
@@ -19,6 +20,20 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 function bounds(width: number, height: number): WorldBounds {
   return { x: 0, y: 0, width, height };
 }
+
+describe("marquee edge pan", () => {
+  it.each([
+    [250, 150, 0, 0],
+    [60, 185, 150, -150],
+    [510, -50, -600, 600],
+  ])("scrolls by proximity to the viewport at %i, %i", (x, y, dx, dy) => {
+    const box = new DOMRect(40, 90, 400, 100);
+
+    const velocity = marqueePanVelocity({ x, y }, box);
+
+    expect(velocity).toEqual({ x: dx, y: dy });
+  });
+});
 
 describe("fitZoom", () => {
   it("caps a small graph at the fit maximum", () => {

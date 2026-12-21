@@ -400,10 +400,25 @@ function segmentIntersectsRect(
 export function pipesInMarqueeRect(
   routedPipes: CellPipePaths,
   rect: CellMarqueeRect,
+  mode: "intersect" | "contain" = "intersect",
 ): string[] {
   const bounds = normalizeMarqueeRect(rect);
   const hits: string[] = [];
   for (const [id, { points }] of routedPipes) {
+    if (mode === "contain") {
+      if (
+        points.length > 1 &&
+        points.every(
+          ({ x, y }) =>
+            x >= bounds.x &&
+            x <= bounds.x + bounds.width &&
+            y >= bounds.y &&
+            y <= bounds.y + bounds.height,
+        )
+      )
+        hits.push(id);
+      continue;
+    }
     if (
       points.some((point, index) => {
         const previous = points[index - 1];
