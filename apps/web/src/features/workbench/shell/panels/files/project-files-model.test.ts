@@ -173,7 +173,7 @@ describe("projectFilesModel", () => {
     expect(section?.files).toEqual([]);
   });
 
-  it("reads processed, working and a failed page from the step's state", () => {
+  it("reads processed, working and a failed item from the step's state", () => {
     const chip = (
       states: FilesGraphInput["states"],
       itemsOf?: FilesGraphInput["itemsOf"],
@@ -201,7 +201,7 @@ describe("projectFilesModel", () => {
           errorDetail: { first: 6, count: 1, total: 14 },
         },
       }),
-    ).toBe("Failed (page 7)");
+    ).toBe("Failed (item 7)");
   });
 
   it("links an origin to its card by content when it records no card", () => {

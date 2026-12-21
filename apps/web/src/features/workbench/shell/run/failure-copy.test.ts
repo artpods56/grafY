@@ -25,16 +25,18 @@ describe("failureCopy", () => {
     });
   });
 
-  it("words failed pages in one and many", () => {
-    expect(
-      failureCopy({
-        code: "items_failed",
-        step: "Read document",
-        detail: { count: 2, total: 200, first: 14 },
-      }).sentence,
-    ).toBe(
-      "Read document couldn’t read 2 of 200 pages, starting with page 14.",
-    );
+  it("describes a failed lookup and its retry in items", () => {
+    const detail = { count: 1, total: 4, first: 2 };
+
+    const failure = failureCopy({
+      code: "items_failed",
+      step: "Look up places",
+      detail,
+    });
+
+    expect(failure.sentence).toBe("Look up places failed on item 2 of 4.");
+    expect(failure.actionLabel).toBe("Retry failed items");
+    expect(failure.note).toBe("3 items are done and won’t be processed again.");
   });
 
   it("falls back to internal for an unknown code", () => {
@@ -65,56 +67,56 @@ describe("structuredFailureFacts", () => {
     ctx: FailureContext = context,
   ) => failureCopy(structuredFailureFacts(code, detail, ctx));
 
-  it("words failed pages from the server's 0-based indexes, with the abort and Retry", () => {
-    expect(
-      copy("items_failed", {
-        count: 2,
-        total: 200,
-        attempted: 200,
-        first: 56,
-      }),
-    ).toMatchObject({
+  it("numbers failed items from one and offers a retry", () => {
+    const detail = { count: 2, total: 200, attempted: 200, first: 56 };
+
+    const failure = copy("items_failed", detail);
+
+    expect(failure).toMatchObject({
       sentence:
-        "Read document couldn’t read 2 of 200 pages, starting with page 57.",
+        "Read document failed on 2 of 200 items, starting with item 57.",
       action: "run.retryFailed",
-      actionLabel: "Retry failed pages",
-      note: "198 pages are done and won’t be read again.",
+      actionLabel: "Retry failed items",
+      note: "198 items are done and won’t be processed again.",
     });
-    const aborted = copy("items_failed", {
-      count: 5,
-      total: 200,
-      attempted: 9,
-      first: 0,
-    });
+  });
+
+  it("counts only attempted items when the step stopped early", () => {
+    const detail = { count: 5, total: 200, attempted: 9, first: 0 };
+
+    const aborted = copy("items_failed", detail);
+
     expect(aborted.sentence).toBe(
-      "Read document couldn’t read 5 of 200 pages, starting with page 1. 9 of 200 pages were tried.",
+      "Read document failed on 5 of 200 items, starting with item 1. Tried 9 of 200 items.",
     );
-    expect(aborted.note).toBe("4 pages are done and won’t be read again.");
+    expect(aborted.note).toBe("4 items are done and won’t be processed again.");
   });
 
-  it("promises nothing kept when no page finished", () => {
-    expect(
-      copy("items_failed", { count: 1, total: 1, attempted: 1, first: 0 }).note,
-    ).toBeUndefined();
-    expect(
-      copy("items_failed", { count: 2, total: 3, attempted: 3, first: 0 }).note,
-    ).toBe("1 page is done and won’t be read again.");
-  });
+  it.each([
+    [1, 1, undefined],
+    [2, 3, "1 item is done and won’t be processed again."],
+  ] as const)(
+    "describes what a retry keeps when %i of %i items fail",
+    (count, total, expected) => {
+      const detail = { count, total, attempted: total, first: 0 };
 
-  it("gives one failed page its reason from the REST item list, or none from a room summary", () => {
-    expect(
-      copy("items_failed", {
-        items: [{ index: 3, code: "step_reported", message: "Blank page." }],
-        count: 1,
-        total: 10,
-        attempted: 10,
-        first: 3,
-      }).sentence,
-    ).toBe("Read document couldn’t read page 4 of 10: Blank page.");
-    expect(
-      copy("items_failed", { count: 1, total: 10, attempted: 10, first: 3 })
-        .sentence,
-    ).toBe("Read document couldn’t read page 4 of 10.");
+      const failure = copy("items_failed", detail);
+
+      expect(failure.note).toBe(expected);
+    },
+  );
+
+  it("includes the failed item’s reason only when the server supplies it", () => {
+    const summary = { count: 1, total: 10, attempted: 10, first: 3 };
+    const items = [{ index: 3, code: "step_reported", message: "Blank page." }];
+
+    const rest = copy("items_failed", { ...summary, items });
+    const room = copy("items_failed", summary);
+
+    expect(rest.sentence).toBe(
+      "Read document failed on item 4 of 10. Blank page.",
+    );
+    expect(room.sentence).toBe("Read document failed on item 4 of 10.");
   });
 
   it("names the engine a missing key belongs to by its title, never its id", () => {

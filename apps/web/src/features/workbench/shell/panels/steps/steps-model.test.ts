@@ -231,11 +231,9 @@ describe("stepsModel", () => {
       }),
     );
     const [item] = model.attention;
-    expect(item?.sentence).toContain(
-      "Read document couldn’t read 2 of 200 pages",
-    );
+    expect(item?.sentence).toContain("Read document failed on 2 of 200 items");
     expect(item?.action).toBe("run.retryFailed");
-    expect(item?.note).toBe("198 pages are done and won’t be read again.");
+    expect(item?.note).toBe("198 items are done and won’t be processed again.");
     expect(item?.removeItemIndex).toBe(56);
     expect(model.rows[0]?.progress).toBe("198 of 200 items · 2 failed");
     expect(model.rows[0]?.itemsFailed).toBe(true);

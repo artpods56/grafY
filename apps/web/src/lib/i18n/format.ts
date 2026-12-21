@@ -65,7 +65,7 @@ export function parseTemplate(template: string): readonly Token[] {
 }
 
 let pluralRules: Intl.PluralRules | null = null;
-const numberFormat = new Intl.NumberFormat(LOCALE);
+const numberFormat = new Intl.NumberFormat(LOCALE, { signDisplay: "negative" });
 const fixedNumbers = new Map<number, Intl.NumberFormat>();
 
 /** The form of a plural message for `count`, falling back to `other`. */
@@ -136,6 +136,7 @@ export function formatFixed(value: number, digits: number): string {
   let formatter = fixedNumbers.get(digits);
   if (!formatter) {
     formatter = new Intl.NumberFormat(LOCALE, {
+      signDisplay: "negative",
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     });

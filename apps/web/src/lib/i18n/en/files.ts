@@ -12,7 +12,7 @@ export const files = {
   "files.state.outOfDate": "Out of date",
   "files.state.notProcessed": "Not processed yet",
   "files.state.working": "Working · {done}/{count}",
-  "files.state.failed": "Failed (page {item})",
+  "files.state.failed": "Failed (item {item})",
   "files.empty":
     "Add scans, PDFs or spreadsheets, or give a canvas output a name.",
   "files.empty.readOnly": "This project has no data yet.",

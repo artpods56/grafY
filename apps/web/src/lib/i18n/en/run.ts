@@ -39,7 +39,7 @@ export const run = {
   "run.menu.all": "Run all out-of-date steps",
   "run.menu.selected": "Run selected steps",
   "run.menu.selectedHint": "Earlier steps they need run too.",
-  "run.menu.retry": "Retry failed pages",
+  "run.menu.retry": "Retry failed items",
   "run.menu.history": "Show runs",
   "run.freshness.one": "{name} out of date",
   "run.freshness.many": {
@@ -128,12 +128,12 @@ export const run = {
   "failure.missingEngine": "{step} has no engine.",
   "failure.missingInput": "{step} needs “{input}” before it can run.",
   "failure.itemsFailed": {
-    one: "{step} couldn’t read page {first} of {total}: {reason}",
+    one: "{step} failed on item {first} of {total}. {reason}",
     other:
-      "{step} couldn’t read {count} of {total} pages, starting with page {first}.",
+      "{step} failed on {count} of {total} items, starting with item {first}.",
   },
-  "failure.itemsFailedPage": "{step} couldn’t read page {first} of {total}.",
-  "failure.itemsTried": "{attempted} of {total} pages were tried.",
+  "failure.itemsFailedPage": "{step} failed on item {first} of {total}.",
+  "failure.itemsTried": "Tried {attempted} of {total} items.",
   "failure.providerUnavailable":
     "{engine} couldn’t be reached. Try again in a moment.",
   "failure.invalidSetting":
@@ -147,15 +147,15 @@ export const run = {
     "The server restarted during this run. Finished steps are kept; run again to finish the rest.",
   "failure.engineFallback": "its engine",
   "failure.memoKept": {
-    one: "{count} page is done and won’t be read again.",
-    other: "{count} pages are done and won’t be read again.",
+    one: "{count} item is done and won’t be processed again.",
+    other: "{count} items are done and won’t be processed again.",
   },
   "failure.action.addKey": "Add key",
   "failure.action.checkKey": "Check key",
   "failure.action.pickEngine": "Pick an engine",
   "failure.action.showStep": "Show step",
-  "failure.action.reviewFailed": "Review failed pages",
-  "failure.action.retryFailed": "Retry failed pages",
+  "failure.action.reviewFailed": "Review failed items",
+  "failure.action.retryFailed": "Retry failed items",
   "failure.action.tryAgain": "Try again",
   "failure.action.showFile": "Show file",
   "failure.action.runAgain": "Run again",

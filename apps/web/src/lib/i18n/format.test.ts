@@ -39,15 +39,23 @@ describe("t", () => {
         count: 1,
         first: 4,
         total: 200,
-        reason: "the page is blank",
+        reason: "The page is blank.",
       }),
-    ).toBe("Read document couldn’t read page 4 of 200: the page is blank");
+    ).toBe("Read document failed on item 4 of 200. The page is blank.");
   });
 
   it("formats numeric params for the locale", () => {
     expect(t("failure.memoKept", { count: 1200 })).toBe(
-      "1,200 pages are done and won’t be read again.",
+      "1,200 items are done and won’t be processed again.",
     );
+  });
+
+  it("names the same retry action in the Run menu and Review", () => {
+    const menu = t("run.menu.retry");
+    const review = t("review.retryFailed");
+
+    expect(menu).toBe("Retry failed items");
+    expect(review).toBe(menu);
   });
 
   it("returns a message with no placeholder as written", () => {
@@ -108,6 +116,19 @@ describe("formatCount", () => {
   it("groups digits", () => {
     expect(formatCount(1234567)).toBe("1,234,567");
   });
+
+  it.each([
+    [-0, "0"],
+    [-0.0004, "0"],
+    [-0.0005, "−0.001"],
+  ] as const)(
+    "shows a minus only if %s rounds below zero",
+    (value, expected) => {
+      const label = formatCount(value);
+
+      expect(label).toBe(expected);
+    },
+  );
 });
 
 describe("formatRelative", () => {
@@ -215,10 +236,15 @@ describe("formatBytes", () => {
   });
 });
 
-it("retains measurement precision with a typographic minus sign", () => {
-  const label = formatFixed(-0.3, 2);
+it.each([
+  [-0, 5, "0.00000"],
+  [-0.000004, 5, "0.00000"],
+  [-0.000005, 5, "−0.00001"],
+  [-0.3, 2, "−0.30"],
+] as const)("formats %s at %i decimal places", (value, digits, expected) => {
+  const label = formatFixed(value, digits);
 
-  expect(label).toBe("−0.30");
+  expect(label).toBe(expected);
 });
 
 it("rounds a finished duration but floors the live ticker", () => {

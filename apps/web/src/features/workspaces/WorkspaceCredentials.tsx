@@ -146,6 +146,7 @@ const styles = stylex.create({
     gap: "4px",
   },
   confirm: {
+    maxWidth: "100%",
     overflowWrap: "anywhere",
     flexShrink: 0,
     display: "flex",

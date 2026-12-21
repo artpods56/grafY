@@ -121,7 +121,7 @@ describe("planRemoveFromList", () => {
     expect(plan?.rerun).toEqual({ from: 58, to: 200 });
     if (!plan) throw new Error("no plan");
     expect(removeFromListConfirm(plan, "Evaluate text").body).toContain(
-      "Pages 58–200 will be run again.",
+      "Items 58–200 will be run again.",
     );
     expect(isIndexSensitive("mistral.ocr")).toBe(false);
   });
@@ -136,7 +136,7 @@ describe("planRemoveFromList", () => {
     });
     if (!plan) throw new Error("no plan");
     const words = removeFromListConfirm(plan, "Read document");
-    expect(words.title).toBe("Remove page 1 from the list?");
+    expect(words.title).toBe("Remove item 1 from the list?");
     expect(words.body).not.toContain("run again");
   });
 });

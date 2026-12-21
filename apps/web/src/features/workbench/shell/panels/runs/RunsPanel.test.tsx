@@ -214,7 +214,7 @@ describe("RunsPanel", () => {
     expect(document.querySelector("pre")).toBeNull();
   });
 
-  it("retries failed pages while a different own Run is active", async () => {
+  it("retries failed items while a different own Run is active", async () => {
     const ctx = await mount(
       [
         run({ id: "active", status: "running", finished_at: null }),
@@ -233,7 +233,7 @@ describe("RunsPanel", () => {
       { ownRunIds: new Set(["active"]) },
     );
 
-    click(button("Retry failed pages"));
+    click(button("Retry failed items"));
 
     expect(ctx.onFailureAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -260,7 +260,7 @@ describe("RunsPanel", () => {
       }),
     ]);
     const problem = get("[data-run-failure]");
-    expect(problem.textContent).toContain("7 pages are done");
+    expect(problem.textContent).toContain("7 items are done");
     expect(problem.textContent).not.toContain("Read document");
     expect(problem.querySelector("button")).toBeNull();
     expect(
