@@ -1,4 +1,3 @@
-import { getJson } from "./support/workbench";
 import { expect, test, uniquePerson } from "./support/stack";
 
 interface WorkspaceSummary {
@@ -93,13 +92,18 @@ test("invite, accept, promote and remove a member of a Team", async ({
   // Invited, not yet a member: the invitation grants nothing.
   await invite();
   await expect(members.getByText("Pending invitations")).toBeVisible();
-  expect(await guestTeam()).toBeUndefined();
+  const whileInvited = await guestTeam();
+  expect(whileInvited).toBeUndefined();
   const pending =
     await guest.get<readonly InvitationForRecipient[]>("/v1/me/invitations");
   expect(pending.body).toHaveLength(1);
 
   // The way back out: cancelling takes the invitation away.
-  await members.getByRole("button", { name: "Cancel invitation" }).click();
+  await members
+    .getByRole("button", {
+      name: `Cancel invitation for ${guestName} (${guestEmail})`,
+    })
+    .click();
   await expect(members.getByText("Invitation cancelled.")).toBeVisible();
   await expect(members.getByText("Pending invitations")).toBeHidden();
   const afterCancel =
@@ -143,7 +147,7 @@ test("invite, accept, promote and remove a member of a Team", async ({
       .click();
     await screen.getByRole("option", { name: role, exact: true }).click();
     const confirm = screen.getByRole("alertdialog", {
-      name: "Confirm member change",
+      name: `Change the role for ${guestName}?`,
     });
     await expect(confirm).toContainText(`from viewer to ${role}`);
     await confirm.getByRole("button", { name: "Confirm change" }).click();
@@ -166,21 +170,40 @@ test("invite, accept, promote and remove a member of a Team", async ({
   expect(allowed.status).toBeLessThan(300);
 
   // Remove: the grant has a revoke, and the removed person is an outsider.
-  // A row has no name of its own: its Remove button is the sibling of the
-  // block that names the person.
-  await browser
-    .locator(
-      `div:has(> div > strong:text-is("${guestName}")) > button:text-is("Remove")`,
-    )
-    .click();
-  const removal = screen.getByRole("alertdialog", {
-    name: "Confirm member change",
+  const remove = members.getByRole("button", {
+    name: `Remove ${guestName} (${guestEmail})`,
   });
-  await expect(removal).toContainText(`Confirm change for ${guestName}`);
-  await removal.getByRole("button", { name: "Confirm change" }).click();
+  const guestRole = members.getByRole("combobox", {
+    name: `Role for ${guestName}`,
+  });
+  const ownerRole = members.getByRole("combobox", {
+    name: `Role for ${person}`,
+  });
+  const removal = screen.getByRole("alertdialog", {
+    name: `Remove ${guestName} from this workspace?`,
+  });
+  await remove.click();
+  await expect(removal).toContainText(guestEmail);
+  await expect(
+    removal.getByRole("button", { name: "Keep current access" }),
+  ).toBeFocused();
+
+  await browser.keyboard.press("Escape");
+
   await expect(removal).toBeHidden();
+  await expect(remove).toBeFocused();
+
+  await remove.click();
+  await removal.getByRole("button", { name: "Confirm change" }).click();
+
+  await expect(removal).toBeHidden();
+  await expect(ownerRole).toBeFocused();
+  await expect(guestRole).toBeHidden();
+  await expect(remove).toBeHidden();
+  await expect(members.getByText(guestEmail)).toBeHidden();
   // The server is the authority: the removed person is an outsider now.
-  expect(await guestTeam()).toBeUndefined();
+  const afterRemoval = await guestTeam();
+  expect(afterRemoval).toBeUndefined();
   const outsider = await guest.send(
     "POST",
     `/v1/workspaces/${asEditor?.id}/project-folders`,
@@ -188,18 +211,14 @@ test("invite, accept, promote and remove a member of a Team", async ({
   );
   // A non-member is told nothing exists, not that access is denied.
   expect(outsider.status).toBe(404);
-  // The members list still returns the removed person, stamped revoked_at,
-  // and the dialog lists them with a role selector (#433). The stamp is the
-  // revoke; change this check to the row being hidden when #433 is fixed.
-  const roster = await getJson<
-    readonly {
-      readonly user: { readonly display_name: string };
-      readonly revoked_at: string | null;
-    }[]
-  >(browser, `/v1/workspaces/${asEditor?.id}/members`);
-  expect(
-    roster.find((member) => member.user.display_name === guestName)?.revoked_at,
-  ).not.toBeNull();
+
+  // Wait for a surviving row so a loading list can't pass the absence check.
+  await openMembers();
+
+  await expect(ownerRole).toBeVisible();
+  await expect(guestRole).toBeHidden();
+  await expect(remove).toBeHidden();
+  await expect(members.getByText(guestEmail)).toBeHidden();
 
   // And in a browser: the removed person's URL for the Team shows nothing.
   await signIn(guestName);

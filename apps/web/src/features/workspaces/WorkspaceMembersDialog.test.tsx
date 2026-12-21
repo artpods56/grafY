@@ -2,13 +2,19 @@
 
 import * as React from "react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
+import * as stylex from "@stylexjs/stylex";
+import { SWRConfig, unstable_serialize, type Cache } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   pickSelectOption,
   selectTriggerByLabel,
 } from "@/components/ui/select.test-helpers";
+import { ApiError } from "@/lib/api/client";
+import type { WorkspaceMember } from "@/lib/api/contract";
+import { WorkspaceMembersSection } from "./WorkspaceMembersDialog";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -19,32 +25,9 @@ const mocks = vi.hoisted(() => ({
   changeRole: vi.fn(),
   setReviewAccess: vi.fn(),
   removeMember: vi.fn(),
-  mutateMembers: vi.fn(),
-  mutateInvitations: vi.fn(),
+  listMembers: vi.fn(),
+  listInvitations: vi.fn(),
   refreshWorkspaces: vi.fn(),
-  members: [
-    {
-      user: {
-        id: "user-2",
-        display_name: "Second User",
-        email: "second@example.com",
-        active: true,
-      },
-      role: "viewer",
-      can_submit_decisions: false,
-      authorization_version: 1,
-      revoked_at: null,
-    },
-  ],
-  workspace: {
-    id: "workspace-1",
-    name: "Operations",
-    slug: "operations",
-    kind: "shared",
-    role: "owner",
-    capabilities: ["manage_members"],
-  },
-  session: { user_id: "user-1" },
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -54,101 +37,143 @@ vi.mock("@/lib/api", () => ({
   changeWorkspaceMemberRole: mocks.changeRole,
   setViewerReviewAccess: mocks.setReviewAccess,
   removeWorkspaceMember: mocks.removeMember,
-}));
-
-vi.mock("@/hooks/use-api", () => ({
-  useWorkspaceMembers: () => ({
-    data: mocks.members,
-    error: undefined,
-    mutate: mocks.mutateMembers,
-  }),
-  useWorkspaceInvitations: () => ({
-    data: [],
-    error: undefined,
-    mutate: mocks.mutateInvitations,
-  }),
+  listWorkspaceMembers: mocks.listMembers,
+  listWorkspaceInvitations: mocks.listInvitations,
 }));
 
 vi.mock("@/features/auth/AuthSessionBoundary", () => ({
-  useAuthSession: () => ({ session: mocks.session }),
+  useAuthSession: () => ({ session: { user_id: "user-1" } }),
 }));
 
 vi.mock("./workspace-context", () => ({
   useWorkspaceContext: () => ({
-    workspace: mocks.workspace,
+    workspace: { id: "workspace-1" },
     refreshWorkspaces: mocks.refreshWorkspaces,
   }),
 }));
 
-import { WorkspaceMembersSection } from "./WorkspaceMembersDialog";
+const viewer: WorkspaceMember = {
+  user: {
+    id: "user-2",
+    display_name: "Second User",
+    email: "second@example.com",
+    active: true,
+  },
+  role: "viewer",
+  can_submit_decisions: false,
+  authorization_version: 1,
+  revoked_at: null,
+};
+const owner: WorkspaceMember = {
+  ...viewer,
+  user: {
+    id: "user-1",
+    display_name: "Owner",
+    email: "owner@example.com",
+    active: true,
+  },
+  role: "owner",
+  can_submit_decisions: true,
+};
+const revoked = { ...viewer, revoked_at: "2026-11-10T12:00:00Z" };
+const candidate = {
+  recipient: { display_name: "Invitee", email: "invitee@example.com" },
+};
+const removeLabel = "Remove Second User (second@example.com)";
 
-function renderDialog() {
+let root: Root;
+
+async function renderMembers() {
   const container = document.createElement("div");
   document.body.appendChild(container);
-  const root = createRoot(container);
-  return { container, root };
-}
-
-/** The section is always open; kept so each case reads as before. */
-async function openDialog(_container: HTMLElement) {
+  root = createRoot(container);
+  const cache: Cache = new Map();
   await act(async () => {
-    await Promise.resolve();
+    root.render(
+      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
+        <Dialog defaultOpen>
+          <DialogContent size="wideSheet">
+            <DialogTitle>Settings</DialogTitle>
+            <WorkspaceMembersSection />
+          </DialogContent>
+        </Dialog>
+      </SWRConfig>,
+    );
   });
+  return cache;
 }
 
-function fillEmail(value: string) {
-  const input = document.body.querySelector(
-    'input[placeholder="person@example.com"]',
+function button(name: string) {
+  const match = [...document.querySelectorAll("button")].find(
+    (element) =>
+      (element.getAttribute("aria-label") ?? element.textContent) === name,
   );
-  expect(input).toBeInstanceOf(HTMLInputElement);
-  Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )?.set?.call(input, value);
-  input?.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!match) throw new Error(`No button named ${name}`);
+  return match;
+}
+
+async function fillEmail(value: string) {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[type="email"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 async function submitForm() {
   await act(async () => {
-    document.body
-      .querySelector("form")
-      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await Promise.resolve();
+    document
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
 }
 
-afterEach(() => {
-  document.body.innerHTML = "";
-  vi.clearAllMocks();
+async function escape() {
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
 });
 
 beforeEach(() => {
-  mocks.members[0]!.role = "viewer";
-  mocks.members[0]!.can_submit_decisions = false;
-  mocks.resolveCandidate.mockResolvedValue({
-    recipient: { display_name: "Invitee", email: "invitee@example.com" },
-  });
+  mocks.resolveCandidate.mockResolvedValue(candidate);
   mocks.createInvitation.mockResolvedValue(undefined);
   mocks.cancelInvitation.mockResolvedValue(undefined);
   mocks.changeRole.mockResolvedValue(undefined);
   mocks.setReviewAccess.mockResolvedValue(undefined);
   mocks.removeMember.mockResolvedValue(undefined);
-  mocks.mutateMembers.mockResolvedValue(mocks.members);
-  mocks.mutateInvitations.mockResolvedValue([]);
-  mocks.refreshWorkspaces.mockResolvedValue([mocks.workspace]);
+  mocks.listMembers.mockResolvedValue([viewer]);
+  mocks.listInvitations.mockResolvedValue([]);
+  mocks.refreshWorkspaces.mockResolvedValue([]);
 });
 
-describe("WorkspaceMembersSection invitation behavior", () => {
+describe("Workspace invitations", () => {
   it("announces and focuses an empty required email", async () => {
-    const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersSection />));
-    await openDialog(container);
+    await renderMembers();
+
     await submitForm();
 
-    const input = document.body.querySelector('input[type="email"]');
-    expect(
-      document.body.querySelector('[role="alert"]')?.textContent,
-    ).toContain("Enter the verified email");
+    const input = document.querySelector('input[type="email"]');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Enter the verified email",
+    );
     const describedBy = input?.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)?.textContent).toContain(
@@ -157,15 +182,12 @@ describe("WorkspaceMembersSection invitation behavior", () => {
     expect(input?.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(input);
     expect(mocks.resolveCandidate).not.toHaveBeenCalled();
-
-    await act(async () => root.unmount());
   });
 
   it("requires candidate confirmation before sending an invitation", async () => {
-    const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersSection />));
-    await openDialog(container);
-    fillEmail("invitee@example.com");
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+
     await submitForm();
 
     expect(mocks.resolveCandidate).toHaveBeenCalledWith("workspace-1", {
@@ -176,119 +198,374 @@ describe("WorkspaceMembersSection invitation behavior", () => {
       "grants no access until accepted",
     );
 
-    const send = [...document.body.querySelectorAll("button")].find(
-      (button) => button.textContent === "Send invitation",
-    );
-    await act(async () => {
-      send?.click();
-      await Promise.resolve();
-    });
+    await act(async () => button("Send invitation").click());
 
     expect(mocks.createInvitation).toHaveBeenCalledWith("workspace-1", {
       email: "invitee@example.com",
       role: "viewer",
     });
-    expect(mocks.mutateInvitations).toHaveBeenCalledOnce();
-    expect(
-      document.body.querySelector('[role="status"]')?.textContent,
-    ).toContain("Access will begin only after it is accepted");
+    expect(mocks.listInvitations).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(
+      "Access will begin only after it is accepted",
+    );
+  });
 
-    await act(async () => root.unmount());
+  it("discards a late match after the address changes and sends only the new confirmed invitation", async () => {
+    const first = Promise.withResolvers<typeof candidate>();
+    mocks.resolveCandidate
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({
+        recipient: { display_name: "Jamie", email: "jamie@example.com" },
+      });
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await fillEmail("jamie@example.com");
+    await act(async () => first.resolve(candidate));
+
+    expect(document.body.textContent).not.toContain("Invitee");
+    expect(document.body.textContent).not.toContain("Send invitation");
+    expect(mocks.createInvitation).not.toHaveBeenCalled();
+
+    await pickSelectOption(
+      document.querySelector('form [role="combobox"]')!,
+      "owner",
+    );
+    await submitForm();
+
+    expect(document.body.textContent).toContain("Jamie");
+    expect(document.body.textContent).toContain("Invite as owner");
+
+    await act(async () => button("Send invitation").click());
+
+    expect(mocks.createInvitation).toHaveBeenCalledExactlyOnceWith(
+      "workspace-1",
+      {
+        email: "jamie@example.com",
+        role: "owner",
+      },
+    );
+  });
+
+  it("does not show a stale lookup error or steal focus after the role changes", async () => {
+    const first = Promise.withResolvers<typeof candidate>();
+    mocks.resolveCandidate.mockReturnValueOnce(first.promise);
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'form [role="combobox"]',
+    )!;
+
+    await pickSelectOption(trigger, "owner");
+    await act(async () => first.reject(new ApiError(404, "missing")));
+
+    expect(trigger.textContent).toBe("owner");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).not.toBe(
+      document.querySelector('input[type="email"]'),
+    );
+    expect(button("Find person").disabled).toBe(false);
   });
 
   it("names the requested role select and keeps its explanation on the row", async () => {
-    const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersSection />));
-    await openDialog(container);
+    await renderMembers();
 
-    const trigger = document.body.querySelector<HTMLButtonElement>(
+    const trigger = document.querySelector<HTMLButtonElement>(
       'form button[role="combobox"]',
     );
+
     expect(trigger).toBeInstanceOf(HTMLButtonElement);
-    const label = document.body.querySelector(`label[for="${trigger?.id}"]`);
+    const label = document.querySelector(`label[for="${trigger?.id}"]`);
     expect(label?.textContent).toContain("Requested role");
-    // The role description is now the control's own description, not a stray
-    // span inside the label.
     const describedBy = trigger?.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(
-      [...describedBy!.split(" ")]
+      describedBy!
+        .split(" ")
         .map((id) => document.getElementById(id)?.textContent ?? "")
         .join(" "),
     ).toContain("Can view graphs, artifacts, history, and shared activity.");
-
-    await act(async () => root.unmount());
   });
 
+  it("names each destructive action and gives it the phone touch target", async () => {
+    // The global StyleX mock only reads individual styles. Unpack composed xstyle arrays too.
+    const props = stylex.props;
+    vi.spyOn(stylex, "props").mockImplementation((...styles: unknown[]) =>
+      Reflect.apply(props, undefined, styles.flat()),
+    );
+    mocks.listInvitations.mockResolvedValue([
+      {
+        ...candidate,
+        id: "invite-1",
+        role: "editor",
+        expires_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+
+    await renderMembers();
+
+    const cancel = button(
+      "Cancel invitation for Invitee (invitee@example.com)",
+    );
+    expect(cancel.classList.contains("on")).toBe(true);
+    expect(button(removeLabel).classList.contains("on")).toBe(true);
+  });
+});
+
+describe("Workspace member changes", () => {
   it.each([
     { enabled: false, action: "Grant", detail: "cannot edit or run graphs" },
     { enabled: true, action: "Revoke", detail: "Saved decisions will stay" },
   ])(
     "confirms $action review access for a viewer",
     async ({ enabled, action, detail }) => {
-      mocks.members[0]!.can_submit_decisions = enabled;
-      const { container, root } = renderDialog();
-      await act(async () => root.render(<WorkspaceMembersSection />));
-      const toggle = container.querySelector<HTMLButtonElement>(
-        `button[aria-label="${action} review access for Second User"]`,
-      );
-      expect(toggle).toBeInstanceOf(HTMLButtonElement);
-      await act(async () => toggle?.click());
-      const dialog = container.querySelector('[role="alertdialog"]');
+      mocks.listMembers.mockResolvedValue([
+        { ...viewer, can_submit_decisions: enabled },
+      ]);
+      await renderMembers();
+      const toggle = button(`${action} review access for Second User`);
+
+      await act(async () => toggle.click());
+
+      const dialog = document.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain(`${action} review access`);
       expect(dialog?.textContent).toContain(detail);
       expect(mocks.setReviewAccess).not.toHaveBeenCalled();
-      const confirm = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Confirm change",
-      );
-      await act(async () => confirm?.click());
+
+      await act(async () => button("Confirm change").click());
+
       expect(mocks.setReviewAccess).toHaveBeenCalledWith(
         "workspace-1",
         "user-2",
         !enabled,
       );
       expect(mocks.changeRole).not.toHaveBeenCalled();
-      expect(mocks.mutateMembers).toHaveBeenCalledOnce();
-      expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-      await act(async () => root.unmount());
+      expect(mocks.listMembers).toHaveBeenCalledTimes(2);
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     },
   );
 
   it("only offers explicit review grants to viewers", async () => {
-    mocks.members[0]!.role = "editor";
-    const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersSection />));
+    mocks.listMembers.mockResolvedValue([{ ...viewer, role: "editor" }]);
+
+    await renderMembers();
+
     expect(
-      container.querySelector('button[aria-label*="review access"]'),
+      document.querySelector('button[aria-label*="review access"]'),
     ).toBeNull();
-    await act(async () => root.unmount());
   });
 
   it("confirms a named role change before mutating membership", async () => {
-    const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersSection />));
-    await openDialog(container);
-
+    await renderMembers();
     const trigger = selectTriggerByLabel(document.body, "Role for Second User");
+
     await pickSelectOption(trigger, "editor");
 
     expect(mocks.changeRole).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain(
-      "Confirm change for Second User",
-    );
-    const confirm = [...document.body.querySelectorAll("button")].find(
-      (button) => button.textContent === "Confirm change",
-    );
-    await act(async () => {
-      confirm?.click();
-      await Promise.resolve();
-    });
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Change the role for Second User?");
+    expect(dialog?.textContent).toContain("from viewer to editor");
+
+    await act(async () => button("Confirm change").click());
 
     expect(mocks.changeRole).toHaveBeenCalledWith("workspace-1", "user-2", {
       role: "editor",
     });
-    expect(mocks.mutateMembers).toHaveBeenCalledOnce();
+    expect(mocks.listMembers).toHaveBeenCalledTimes(2);
     expect(mocks.refreshWorkspaces).not.toHaveBeenCalled();
+  });
 
-    await act(async () => root.unmount());
+  it("focuses the safe action and returns to Remove on Escape without closing Settings", async () => {
+    await renderMembers();
+    const remove = button(removeLabel);
+
+    await act(async () => remove.click());
+    // Base UI schedules initial focus on the next animation frame.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    const title = document.getElementById(
+      dialog.getAttribute("aria-labelledby")!,
+    );
+    const description = document.getElementById(
+      dialog.getAttribute("aria-describedby")!,
+    );
+    expect(title?.textContent).toBe("Remove Second User from this workspace?");
+    expect(description?.textContent).toContain("second@example.com");
+    expect(description?.textContent).toContain(
+      "immediately lose workspace access",
+    );
+    expect(document.activeElement).toBe(button("Keep current access"));
+
+    await escape();
+
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Settings",
+    );
+    expect(document.activeElement).toBe(remove);
+    expect(mocks.removeMember).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the role trigger after dismissing a proposed role change", async () => {
+    await renderMembers();
+    const trigger = selectTriggerByLabel(document.body, "Role for Second User");
+    await pickSelectOption(trigger, "owner");
+
+    await escape();
+
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.textContent).toBe("viewer");
+    expect(mocks.changeRole).not.toHaveBeenCalled();
+  });
+
+  it("treats a roster containing only former members as empty", async () => {
+    mocks.listMembers.mockResolvedValue([revoked]);
+
+    await renderMembers();
+
+    expect(document.body.textContent).toContain("No members returned.");
+    expect(document.body.textContent).not.toContain("Second User");
+    expect(
+      document.querySelector('[aria-label="Role for Second User"]'),
+    ).toBeNull();
+  });
+
+  it("keeps a removed member hidden after refresh returns their revoked record and focuses the surviving row", async () => {
+    mocks.listMembers
+      .mockResolvedValueOnce([owner, viewer])
+      .mockResolvedValue([owner, revoked]);
+    const removal = Promise.withResolvers<void>();
+    mocks.removeMember.mockReturnValueOnce(removal.promise);
+    await renderMembers();
+    const remove = button(removeLabel);
+    await act(async () => remove.click());
+
+    await act(async () => button("Confirm change").click());
+
+    expect(remove.disabled).toBe(true);
+    expect(button("Role for Second User").disabled).toBe(true);
+    expect(button("Grant review access for Second User").disabled).toBe(true);
+    expect(mocks.removeMember).toHaveBeenCalledExactlyOnceWith(
+      "workspace-1",
+      "user-2",
+    );
+
+    await act(async () => removal.resolve());
+
+    expect(mocks.listMembers).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).not.toContain("Second User");
+    expect(document.activeElement).toBe(button("Role for Owner"));
+  });
+
+  it("patches the scoped SWR roster before refresh and keeps it patched if refresh fails", async () => {
+    const refresh = Promise.withResolvers<readonly WorkspaceMember[]>();
+    mocks.listMembers
+      .mockResolvedValueOnce([viewer])
+      .mockReturnValueOnce(refresh.promise);
+    const cache = await renderMembers();
+    const key = unstable_serialize([
+      "workspace-members",
+      "user-1",
+      "workspace-1",
+    ]);
+    await act(async () => button(removeLabel).click());
+
+    await act(async () => button("Confirm change").click());
+
+    expect(cache.get(key)?.data).toEqual([]);
+    expect(document.body.textContent).toContain("No members returned.");
+    expect(document.activeElement).toBe(
+      document.querySelector('input[type="email"]'),
+    );
+
+    await act(async () => refresh.reject(new Error("offline")));
+
+    expect(cache.get(key)?.data).toEqual([]);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Change saved, but member list refresh failed.",
+    );
+    expect(document.querySelector("form")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("dismisses a proposal when a concurrent refresh revokes its member", async () => {
+    const refresh = Promise.withResolvers<readonly WorkspaceMember[]>();
+    mocks.listMembers
+      .mockResolvedValueOnce([owner, viewer])
+      .mockReturnValueOnce(refresh.promise);
+    await renderMembers();
+    const ownerRole = selectTriggerByLabel(document.body, "Role for Owner");
+    await pickSelectOption(ownerRole, "editor");
+    await act(async () => button("Confirm change").click());
+    await act(async () => button(removeLabel).click());
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+
+    await act(async () =>
+      refresh.resolve([{ ...owner, role: "editor" }, revoked]),
+    );
+
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Second User");
+    expect(mocks.removeMember).not.toHaveBeenCalled();
+  });
+
+  it("keeps the row and reports a rejected removal", async () => {
+    mocks.removeMember.mockRejectedValueOnce(new ApiError(409, "conflict"));
+    await renderMembers();
+    await act(async () => button(removeLabel).click());
+
+    await act(async () => button("Confirm change").click());
+
+    expect(button(removeLabel).disabled).toBe(false);
+    expect(mocks.listMembers).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "state changed elsewhere",
+    );
+  });
+
+  it("rechecks authority on a denied change without retrying", async () => {
+    mocks.removeMember.mockRejectedValueOnce(new ApiError(403, "denied"));
+    await renderMembers();
+    await act(async () => button(removeLabel).click());
+
+    await act(async () => button("Confirm change").click());
+
+    expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
+    expect(mocks.removeMember).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Permission changed",
+    );
+    expect(document.querySelector("form")).toBeNull();
+  });
+
+  it("keeps the second row pending when the first row finishes", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    mocks.removeMember
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    mocks.listMembers
+      .mockResolvedValueOnce([owner, viewer])
+      .mockResolvedValueOnce([owner, revoked])
+      .mockResolvedValueOnce([]);
+    await renderMembers();
+    await act(async () => button(removeLabel).click());
+    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove Owner (owner@example.com)").click());
+    await act(async () => button("Confirm change").click());
+
+    await act(async () => first.resolve());
+
+    expect(button("Role for Owner").disabled).toBe(true);
+    expect(button("Remove Owner (owner@example.com)").disabled).toBe(true);
+
+    await act(async () => second.reject(new ApiError(409, "last owner")));
+
+    expect(button("Role for Owner").disabled).toBe(false);
   });
 });

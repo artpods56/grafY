@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  runEffectReducer,
+  runEffectSequence,
+} from "@/lib/state/effect-reducer";
+import {
+  initialInvitation,
+  invitationReducer,
+} from "./workspace-invitation-reducer";
+
+const candidate = {
+  recipient: { display_name: "Alex", email: "alex@example.com" },
+};
+
+describe("Workspace invitation", () => {
+  it("looks up and sends the same normalized email and role exactly once", () => {
+    const lookup = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "  alex@example.com " },
+      { kind: "editRole", role: "editor" },
+      { kind: "lookup" },
+    ]);
+    const snapshot = { email: "alex@example.com", role: "editor" };
+    expect(lookup.effects).toEqual([
+      { kind: "lookup", requestId: 1, snapshot },
+    ]);
+
+    const result = runEffectSequence(invitationReducer, lookup.state, [
+      { kind: "found", requestId: 1, candidate },
+      { kind: "send" },
+      { kind: "send" },
+      { kind: "editRole", role: "owner" },
+    ]);
+
+    expect(result.effects).toEqual([{ kind: "send", snapshot }]);
+    expect(result.state).toMatchObject({ phase: "sending", snapshot });
+  });
+
+  it.each([
+    { kind: "found", requestId: 1, candidate },
+    { kind: "lookupFailed", requestId: 1, notFound: true, error: "missing" },
+    { kind: "lookupFailed", requestId: 1, notFound: false, error: "offline" },
+  ] as const)(
+    "ignores late $kind even during another lookup of the same address",
+    (late) => {
+      const next = runEffectSequence(invitationReducer, initialInvitation, [
+        { kind: "editEmail", email: "alex@example.com" },
+        { kind: "lookup" },
+        { kind: "editRole", role: "owner" },
+        { kind: "lookup" },
+      ]);
+
+      const result = runEffectReducer(invitationReducer, next.state, late);
+
+      expect(result.state).toBe(next.state);
+      expect(result.state).toMatchObject({ phase: "lookingUp", requestId: 2 });
+      expect(result.effects).toEqual([]);
+    },
+  );
+
+  it.each([
+    { kind: "editEmail", email: "jamie@example.com" },
+    { kind: "editRole", role: "owner" },
+    { kind: "back" },
+  ] as const)("requires a new confirmation after $kind", (change) => {
+    const confirmed = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "lookup" },
+      { kind: "found", requestId: 1, candidate },
+    ]);
+
+    const result = runEffectSequence(invitationReducer, confirmed.state, [
+      change,
+      { kind: "send" },
+    ]);
+
+    expect(result.state.phase).toBe("editing");
+    expect(result.effects).toEqual([]);
+  });
+});
