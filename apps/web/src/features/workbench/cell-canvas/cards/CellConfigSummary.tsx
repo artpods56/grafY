@@ -209,16 +209,18 @@ const s = stylex.create({
       borderRadius: "9999px",
       backgroundColor: tokens.colorSwitchThumb,
       boxShadow: tokens.shadowNode,
+      opacity: HAIRLINE,
     },
   },
   switchOn: {
     "::before": {
-      backgroundColor: `color-mix(in srgb, ${tokens.colorAccent} 74%, ${tokens.colorSurface})`,
-      borderColor: `color-mix(in srgb, ${tokens.colorAccent} 74%, ${tokens.colorSurface})`,
+      backgroundColor: `color-mix(in srgb, ${tokens.colorAccent} calc(74% * ${HAIRLINE}), ${tokens.colorSurfaceRaised})`,
+      borderColor: `color-mix(in srgb, ${tokens.colorAccent} calc(74% * ${HAIRLINE}), transparent)`,
     },
     "::after": {
       backgroundColor: tokens.colorOnAccent,
       transform: "translateX(9px)",
+      opacity: HAIRLINE,
     },
   },
   checkboxRow: {
@@ -252,8 +254,8 @@ const s = stylex.create({
   },
   checkboxOn: {
     "::before": {
-      backgroundColor: tokens.colorAccent,
-      borderColor: tokens.colorAccent,
+      backgroundColor: `color-mix(in srgb, ${tokens.colorAccent} calc(${HAIRLINE} * 100%), ${tokens.colorSurfaceRaised})`,
+      borderColor: `color-mix(in srgb, ${tokens.colorAccent} calc(${HAIRLINE} * 100%), transparent)`,
     },
   },
   frame: {
