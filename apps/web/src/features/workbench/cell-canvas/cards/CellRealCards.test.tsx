@@ -966,7 +966,8 @@ const PREVIEW_TEXT: Record<ArtifactPreviewKind, readonly string[]> = {
   markdown: ["Summary", "• first point", "plain line"],
   file: ["archive.bin", "File · 40 KB"],
   pdf: ["report.pdf", "PDF document · 1.2 MB"],
-  map: ["Parcels", "Vector layer", "EPSG:4326"],
+  // Its frame is drawn in the browser: until then the plate is a skeleton.
+  map: ['data-preview-skeleton-kind="map"'],
   tiff: ['src="https://example.test/scan.png"', 'alt="scan.tif"'],
   "tiff-text": ["regions.json", "TIFF text"],
   "html-page": ["page.html", "HTML page"],
@@ -1641,6 +1642,34 @@ describe("artifact card live preview gating", () => {
     );
   }
 
+  it.each([
+    ["markdown", "text"],
+    ["text", "text"],
+    ["table", "table"],
+    ["eval-summary", "document"],
+    ["html-page", "document"],
+  ] as const)(
+    "shows a quiet %s skeleton before the queue starts",
+    (kind, expected) => {
+      const surface = {
+        ...PREVIEWS[kind],
+        workspaceId: "ws",
+        previewText: null,
+        artifact: {
+          artifact_id: "pending",
+          artifact_type: PREVIEWS[kind].artifactTypeId,
+          schema_version: 1,
+        },
+      };
+
+      const html = renderArtifact(surface, { previewMode: "settled" });
+
+      expect(html).toContain('data-preview-skeleton="waiting"');
+      expect(html).toContain(`data-preview-skeleton-kind="${expected}"`);
+      expect(html).not.toContain("data-plate-shine");
+    },
+  );
+
   it("offers pan and zoom without capturing gestures on selected map and scan cards", () => {
     const selected = { selected: true, previewMode: "selected" } as const;
     for (const html of [
@@ -1668,11 +1697,13 @@ describe("artifact card live preview gating", () => {
     const tiff = renderArtifact(liveTiff, { previewMode: "settled" });
     expect(tiff).toContain('data-artifact-preview="tiff"');
     expect(tiff).not.toContain("data-tiff-viewport");
-    expect(tiff).toContain('alt="scan.tif"');
+    // Server markup has no loaded picture yet: the static preview starts as a
+    // skeleton (its picture is covered in QueuedPlatePreview.test.tsx).
+    expect(tiff).toContain('data-preview-skeleton-kind="image"');
     const map = renderMapArtifact({ previewMode: "settled" });
     expect(map).toContain('data-artifact-preview="map"');
     expect(map).not.toContain('data-cell-interactive-viewport="true"');
-    for (const text of PREVIEW_TEXT.map) expect(map).toContain(text);
+    expect(map).toContain('data-preview-skeleton-kind="map"');
   });
 
   it("keeps a regions card off its scan viewer when it cannot be read", () => {
@@ -1685,13 +1716,8 @@ describe("artifact card live preview gating", () => {
     const gated = renderArtifact(liveTiffText, { previewMode: "settled" });
     expect(gated).toContain('data-artifact-preview="tiff-text"');
     expect(gated).not.toContain("data-tiff-viewport");
-    // The static fallback is a cropped PNG of the linked scan's window
-    // (400×300 fits the region route), not the whole sheet's thumbnail.
-    expect(gated).toContain('alt="regions.json"');
-    expect(gated).toContain("artifacts/scan/source/region");
-    expect(gated).toContain(
-      "width=400&amp;height=300&amp;page=0&amp;max_edge=1024",
-    );
+    // The crop it loads instead is covered in StaticTiffTextPreview.test.tsx.
+    expect(gated).toContain('data-preview-skeleton-kind="image"');
   });
 });
 
@@ -2522,11 +2548,7 @@ describe("punched wells", () => {
         card: twoPortCard,
         well: "punched",
       });
-      const preview = tagWith(
-        html,
-        "data-artifact-preview",
-        surface.previewKind,
-      );
+      const preview = tagWith(html, "data-preview-content", "true");
       if (isFullBleedArtifactPreview(surface.previewKind)) {
         expect(preview).not.toContain(`left:${PUNCHED_LABEL_INSET}px`);
         expect(preview).not.toContain(`right:${PUNCHED_LABEL_INSET}px`);
@@ -2538,16 +2560,16 @@ describe("punched wells", () => {
     // Standalone output-only text/data card only insets the right side.
     const standaloneFile = tagWith(
       renderArtifact(PREVIEWS.file, { card: outputOnlyCard, well: "punched" }),
-      "data-artifact-preview",
-      "file",
+      "data-preview-content",
+      "true",
     );
     expect(standaloneFile).not.toContain("left:");
     expect(standaloneFile).toContain(`right:${PUNCHED_LABEL_INSET}px`);
     // In gutter wells, text/data previews fill the plate.
     const recessedFile = tagWith(
       renderArtifact(PREVIEWS.file, { card: twoPortCard }),
-      "data-artifact-preview",
-      "file",
+      "data-preview-content",
+      "true",
     );
     expect(recessedFile).not.toContain("left:");
     expect(recessedFile).not.toContain("right:");

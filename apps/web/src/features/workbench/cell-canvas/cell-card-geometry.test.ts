@@ -10,6 +10,7 @@ import {
   annotationColorVars,
   cardPreviewMode,
   cardNearViewport,
+  cardPictureEdge,
   computeOperatorCardLayout,
   countConfigShelfCells,
 } from "./cell-card-geometry";
@@ -222,6 +223,27 @@ describe("computeOperatorCardLayout", () => {
     );
     expect(plan.totalHeightCells).toBe(19);
   });
+
+  it("starts the area after ports and puts settings immediately underneath", () => {
+    const surface: OperatorCardSurfaceData = {
+      kind: "operator",
+      areaPreview: {
+        workspaceId: "ws",
+        input: { kind: "none" },
+        page: 0,
+        window: null,
+        boundFields: [],
+        bandCells: 12,
+      },
+      configFields: [field("page")],
+    };
+    const ports = card.ports.map((port) => ({ ...port, rowOffset: 1 }));
+
+    const plan = computeOperatorCardLayout({ ...card, ports }, surface);
+
+    expect(plan.areaBand).toEqual({ startRow: 3, heightCells: 12 });
+    expect(plan.configBand?.startRow).toBe(15);
+  });
 });
 
 describe("annotationColorVars", () => {
@@ -403,23 +425,16 @@ describe("cardPreviewMode", () => {
   });
 });
 
-it("starts the area after ports and puts settings immediately underneath", () => {
-  const surface: OperatorCardSurfaceData = {
-    kind: "operator",
-    areaPreview: {
-      workspaceId: "ws",
-      input: { kind: "none" },
-      page: 0,
-      window: null,
-      boundFields: [],
-      bandCells: 12,
-    },
-    configFields: [field("page")],
-  };
-  const ports = card.ports.map((port) => ({ ...port, rowOffset: 1 }));
+describe("cardPictureEdge", () => {
+  // 20 cells are 500px at 100%.
+  const card = { widthCells: 20, heightCells: 10 };
 
-  const plan = computeOperatorCardLayout({ ...card, ports }, surface);
-
-  expect(plan.areaBand).toEqual({ startRow: 3, heightCells: 12 });
-  expect(plan.configBand?.startRow).toBe(15);
+  it.each([
+    [0.15, 2, 256],
+    [1, 1, 512],
+    [1, 2, 1024],
+    [4, 2, 1024],
+  ])("at zoom %s on a %sx display is %s", (zoom, pixelRatio, edge) => {
+    expect(cardPictureEdge(card, zoom, pixelRatio)).toBe(edge);
+  });
 });

@@ -7,6 +7,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { canvasKeysReachingWindow } from "../../test/canvas-keys";
 
+// jsdom never loads a picture: here every one is decoded at once.
+vi.mock(
+  "../../artifacts/preview-queue/load-picture",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../artifacts/preview-queue/load-picture")
+    >()),
+    loadPicture: vi.fn(async (url: string) => {
+      if (url.includes("broken"))
+        throw new Error("The picture could not load.");
+      return new Image();
+    }),
+  }),
+);
+
 vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
   useWorkspaceContext: () => ({
     workspace: {
@@ -201,8 +216,9 @@ describe("visualSlotForSibling", () => {
 });
 
 describe("CellArtifactSequenceSpread", () => {
-  it("lays a short sequence open in full, flush rightward from card.col", () => {
+  it("lays a short sequence open in full, flush rightward from card.col", async () => {
     const { container } = mount(3);
+    await React.act(async () => {});
     expect(shownItems(container)).toEqual([0, 1, 2]);
     const root = q(container, '[data-artifact-sequence-spread="pages"]');
     expect(root?.dataset.sequenceWindowed).toBe("false");

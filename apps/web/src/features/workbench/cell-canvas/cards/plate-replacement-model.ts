@@ -35,9 +35,10 @@ export type PlateReplacementAction<T> =
   | { readonly type: "loaded"; readonly id: string }
   | { readonly type: "revealed"; readonly id: string };
 
-export type PlateReplacementEffect =
-  | { readonly type: "load"; readonly id: string }
-  | { readonly type: "reveal"; readonly id: string };
+export type PlateReplacementEffect = {
+  readonly type: "reveal";
+  readonly id: string;
+};
 
 /** The artifact the plate is on its way to, or already shows. */
 export function plateTargetId<T>(
@@ -66,7 +67,6 @@ export function reducePlateReplacement<T>(
       if (action.id === null || shownId === null || action.id === shownId) {
         return { phase: "settled", shownId: action.id };
       }
-      exec({ type: "load", id: action.id });
       return {
         phase: "loading",
         held: state.phase === "loading" ? state.held : action.previous,

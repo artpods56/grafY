@@ -34,7 +34,10 @@ import { DEFAULT_CELL_CLEANUP_PARAMS } from "../workbench-cell-canvas";
 import { CanvasPresenceCorner } from "../WorkbenchChrome";
 import { workbenchStyles as s } from "../Workbench.styles";
 import { CanvasHost } from "./CanvasHost";
+import { CanvasPreviewProgress } from "./CanvasPreviewProgress";
 import { CanvasZoomControls } from "./CanvasZoomControls";
+import type { GraphLoadState } from "./graph-load-model";
+import { GraphLoadOverlay } from "./GraphLoadOverlay";
 import type {
   CanvasDiscoveryOverlay,
   CanvasHostCanvasProps,
@@ -191,7 +194,12 @@ export interface CanvasWorkspaceProps {
   readonly pipeInspector: React.ComponentProps<
     typeof CanvasHost
   >["pipeInspector"];
+  /** Whether the open Graph's document is on the canvas. */
+  readonly graphLoad: GraphLoadState;
+  readonly onReload: () => void;
   readonly showStarter: boolean;
+  /** A Graph with no cards, for someone who cannot add any. */
+  readonly showReadOnlyEmpty: boolean;
   readonly shellUiStore: WorkbenchShellUiStore;
   readonly stageChrome: StageChromeStore;
   readonly openGraphId: string | null;
@@ -245,7 +253,10 @@ export function CanvasWorkspace({
   selectionLinks,
   discovery,
   pipeInspector,
+  graphLoad,
+  onReload,
   showStarter,
+  showReadOnlyEmpty,
   shellUiStore,
   stageChrome,
   openGraphId,
@@ -326,6 +337,14 @@ export function CanvasWorkspace({
         discovery={discovery}
         pipeInspector={pipeInspector}
       >
+        {graphLoad === "ready" ? null : (
+          <GraphLoadOverlay state={graphLoad} onReload={onReload} />
+        )}
+        {showReadOnlyEmpty ? (
+          <div role="status" {...stylex.props(s.emptyCanvas)}>
+            {t("canvas.readOnlyEmpty")}
+          </div>
+        ) : null}
         <CanvasUploadSlot
           shellUiStore={shellUiStore}
           showStarter={showStarter}
@@ -419,6 +438,7 @@ export function CanvasWorkspace({
             canCleanUpCanvas={canCleanUpCanvas}
           />
         )}
+        <CanvasPreviewProgress compact={compact} raised={compact && holding} />
         <CanvasZoomControls
           disabled={!canvasReady}
           compact={compact}

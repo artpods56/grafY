@@ -75,8 +75,10 @@ export function tiffTextCardImageUrl(args: {
   workspaceId: string;
   scanId: string;
   window?: TiffTextCardWindow | null;
+  /** Longest side of the crop; less for a card drawn small. */
+  maxEdge?: number;
 }): string | null {
-  const { workspaceId, scanId, window } = args;
+  const { workspaceId, scanId, window, maxEdge = CARD_REGION_MAX_EDGE } = args;
   if (window && window.width > 0 && window.height > 0) {
     if (window.width * window.height > SOURCE_REGION_MAX_PIXELS) return null;
     return sourceRegionUrl(workspaceId, scanId, {
@@ -85,7 +87,7 @@ export function tiffTextCardImageUrl(args: {
       width: window.width,
       height: window.height,
       page: window.page,
-      maxEdge: CARD_REGION_MAX_EDGE,
+      maxEdge,
     });
   }
   return imageThumbnailUrl(imagePath(workspaceId, scanId), window?.page ?? 0);

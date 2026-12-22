@@ -40,13 +40,15 @@ export function cardTextKey(
 }
 
 /** The bytes a card reads, or null when they are not text at all. */
-export function fetchCardText([
-  ,
-  workspaceId,
-  artifactId,
-  limit,
-]: CardTextKey): Promise<TextHead | null> {
-  return readTextHead(artifactInlineContentUrl(workspaceId, artifactId), limit);
+export function fetchCardText(
+  [, workspaceId, artifactId, limit]: CardTextKey,
+  { signal }: { readonly signal?: AbortSignal } = {},
+): Promise<TextHead | null> {
+  return readTextHead(
+    artifactInlineContentUrl(workspaceId, artifactId),
+    limit,
+    signal,
+  );
 }
 
 /** How much of this artifact a card reads: a text value whole, anything else a head. */

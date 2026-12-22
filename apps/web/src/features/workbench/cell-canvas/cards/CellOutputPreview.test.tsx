@@ -9,6 +9,21 @@ import * as frames from "../../artifacts/geo-map/map-snapshot-store";
 import type { CellExecutionAppendixOutput } from "../cell-contracts";
 import { CellOutputPreview } from "./CellOutputPreview";
 
+// jsdom never loads a picture: here every one is decoded at once.
+vi.mock(
+  "../../artifacts/preview-queue/load-picture",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../artifacts/preview-queue/load-picture")
+    >()),
+    loadPicture: vi.fn(async (url: string) => {
+      if (url.includes("broken"))
+        throw new Error("The picture could not load.");
+      return new Image();
+    }),
+  }),
+);
+
 type Source = NonNullable<CellExecutionAppendixOutput["preview"]>;
 
 function refs(ids: string[]) {
@@ -160,6 +175,7 @@ describe("visible output samples", () => {
       2,
       ["old", "new"],
       48,
+      expect.any(AbortSignal),
     );
     const arrows = Array.from(host.querySelectorAll("[data-output-arrow]"));
     expect(arrows).toHaveLength(2);

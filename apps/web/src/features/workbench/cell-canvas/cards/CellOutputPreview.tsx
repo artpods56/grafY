@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import useSWR from "swr";
+import useSWR, { unstable_serialize, useSWRConfig } from "swr";
 
 import { getArtifactTablePage } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -15,6 +15,13 @@ import {
   useMapFrame,
   useMapFrameRequest,
 } from "../../artifacts/geo-map/use-map-frame";
+import {
+  isPictureCached,
+  loadPicture,
+  pictureKey,
+} from "../../artifacts/preview-queue/load-picture";
+import { usePreviewLoad } from "../../artifacts/preview-queue/use-preview-load";
+import { isCached, warmCache } from "../../artifacts/preview-queue/warm-cache";
 import type { CellExecutionAppendixOutput } from "../cell-contracts";
 import {
   sampleSummary,
@@ -85,12 +92,57 @@ const s = stylex.create({
   },
 });
 
-const IMMUTABLE = {
-  revalidateOnFocus: false,
-  revalidateOnReconnect: false,
-  revalidateIfStale: false,
-  shouldRetryOnError: false,
-} as const;
+/**
+ * What an output line reads from its artifact, once the canvas's preview
+ * queue gets to it: the line already names the output, so cards that show
+ * nothing yet go first.
+ */
+function useQueuedSample<K extends readonly unknown[], T>(
+  key: K,
+  fetcher: (key: K, options: { readonly signal: AbortSignal }) => Promise<T>,
+): T | undefined {
+  const swr = useSWRConfig();
+  usePreviewLoad({
+    key: unstable_serialize(key),
+    lane: "light",
+    ready: isCached(swr, key),
+    priority: "detail",
+    countedCardId: null,
+    run: (signal) => warmCache(swr, key, fetcher, signal),
+  });
+  // Reads the cache only: the queue is what fills it.
+  const { data } = useSWR<T>(key, null);
+  return data;
+}
+
+function QueuedPicture({ url, onError }: { url: string; onError: () => void }) {
+  const phase = usePreviewLoad({
+    key: pictureKey(url),
+    lane: "light",
+    ready: isPictureCached(url),
+    priority: "detail",
+    countedCardId: null,
+    run: (signal) => loadPicture(url, signal),
+  });
+  const failed = phase === "failed";
+  const reportError = React.useEffectEvent(onError);
+  React.useEffect(() => {
+    if (failed) reportError();
+  }, [failed]);
+  return phase === "ready" ? <Picture url={url} onError={onError} /> : null;
+}
+
+function Picture({ url, onError }: { url: string; onError: () => void }) {
+  return (
+    <img /* eslint-disable-line @next/next/no-img-element -- Small authenticated thumbnails or a local map frame. */
+      src={url}
+      alt=""
+      draggable={false}
+      onError={onError}
+      {...stylex.props(s.picture)}
+    />
+  );
+}
 
 function Sample({
   sample,
@@ -152,16 +204,15 @@ function TablePreview({
   fallback: string;
   inline?: boolean;
 }) {
-  const { data } = useSWR(
+  const data = useQueuedSample(
     [
       "output-table-sample",
       source.workspaceId,
       artifactId,
       source.columnPair,
     ] as const,
-    ([, workspaceId, id, pair]) =>
-      getArtifactTablePage(workspaceId, id, 0, 2, pair ?? [], 48),
-    IMMUTABLE,
+    ([, workspaceId, id, pair], { signal }) =>
+      getArtifactTablePage(workspaceId, id, 0, 2, pair ?? [], 48, signal),
   );
   return (
     <Sample
@@ -183,10 +234,9 @@ function TextPreview({
   fallback: string;
   inline?: boolean;
 }) {
-  const { data } = useSWR(
+  const data = useQueuedSample(
     cardTextKey(source.workspaceId, artifactId, CARD_TEXT_BYTES),
     fetchCardText,
-    IMMUTABLE,
   );
   const type = source.refs[0]?.artifact_type;
   const sample = React.useMemo(
@@ -207,18 +257,16 @@ function Pictures({
 }) {
   const [failed, setFailed] = React.useState<readonly string[]>([]);
   const visible = urls.filter((url) => !failed.includes(url));
+  // A map frame is a picture drawn in this tab: there is nothing to load.
+  const PictureSlot = kind === "map" ? Picture : QueuedPicture;
   if (!visible.length) return <Sample sample={null} fallback={fallback} />;
   return (
     <span data-output-preview={kind} {...stylex.props(s.pictures)}>
       {visible.map((url, index) => (
-        <img /* eslint-disable-line @next/next/no-img-element -- Small authenticated thumbnails or a local map frame. */
+        <PictureSlot
           key={`${index}:${url}`}
-          src={url}
-          alt=""
-          draggable={false}
-          loading="lazy"
+          url={url}
           onError={() => setFailed((current) => [...current, url])}
-          {...stylex.props(s.picture)}
         />
       ))}
     </span>
@@ -239,6 +287,7 @@ function MapPreview({
     frame === undefined
       ? { workspaceId, artifactId, width: 360, height: 180, fresh: false }
       : null,
+    { priority: "detail" },
   );
   if (!frame) return <Sample sample={null} fallback={fallback} />;
   return <Pictures urls={[frame]} fallback={fallback} kind="map" />;

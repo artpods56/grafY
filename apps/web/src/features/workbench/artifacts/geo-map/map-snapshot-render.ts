@@ -21,11 +21,15 @@ const FRAME_TIMEOUT_MS = 10_000;
  */
 export async function renderMapFrame(
   request: MapFrameRequest,
+  signal?: AbortSignal,
 ): Promise<Blob | null> {
+  signal?.throwIfAborted();
   const descriptor = await getArtifactGeoRender(
     request.workspaceId,
     request.artifactId,
+    signal,
   );
+  signal?.throwIfAborted();
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
   Object.assign(container.style, {
@@ -36,7 +40,6 @@ export async function renderMapFrame(
     height: `${request.height}px`,
     pointerEvents: "none",
   });
-  document.body.append(container);
   const layers = descriptor.layers.map(cloneLayer);
   const options: maplibregl.MapOptions = {
     container,
@@ -60,12 +63,11 @@ export async function renderMapFrame(
   }
   let map: maplibregl.Map | null = null;
   try {
+    document.body.append(container);
     map = new maplibregl.Map(options);
-    const drawn = await drawnMap(map, layers);
-    if (!drawn) return null;
-    return await new Promise<Blob | null>((resolve) =>
-      map?.getCanvas().toBlob(resolve, "image/png"),
-    );
+    const drawn = await drawnMap(map, layers, signal);
+    if (!drawn || signal?.aborted) return null;
+    return await encodeFrame(map.getCanvas(), signal);
   } catch {
     return null;
   } finally {
@@ -78,17 +80,43 @@ export async function renderMapFrame(
 function drawnMap(
   map: maplibregl.Map,
   layers: Parameters<typeof applyLayerOverrides>[1],
+  signal?: AbortSignal,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let loaded = false;
-    const timer = window.setTimeout(() => resolve(loaded), FRAME_TIMEOUT_MS);
+    const finish = (drawn: boolean) => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(drawn);
+    };
+    const onAbort = () => finish(false);
+    const timer = window.setTimeout(() => finish(loaded), FRAME_TIMEOUT_MS);
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort);
     map.once("load", () => {
       loaded = true;
       applyLayerOverrides(map, layers);
-      map.once("idle", () => {
-        window.clearTimeout(timer);
-        resolve(true);
-      });
+      map.once("idle", () => finish(true));
     });
+  });
+}
+
+/** The browser can finish encoding after cancellation without holding the map. */
+function encodeFrame(
+  canvas: HTMLCanvasElement,
+  signal?: AbortSignal,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const cancel = () => resolve(null);
+    const finish = (frame: Blob | null) => {
+      signal?.removeEventListener("abort", cancel);
+      resolve(frame);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      canvas.toBlob(finish, "image/png");
+    } catch {
+      finish(null);
+    }
   });
 }

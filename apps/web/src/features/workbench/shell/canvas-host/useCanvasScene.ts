@@ -400,10 +400,20 @@ export function useCanvasScene({
     (imageUrl: string, size: { width: number; height: number }) => {
       setCellImageNaturalSizes((current) => {
         const existing = current.get(imageUrl);
+        // Sharpening changes pixel dimensions, but only the aspect ratio
+        // affects layout. Allow for rounding at the smallest thumbnail size.
+        const existingRatio =
+          existing && existing.width > 0 && existing.height > 0
+            ? existing.width / existing.height
+            : 0;
+        const nextRatio =
+          size.width > 0 && size.height > 0 ? size.width / size.height : 0;
         if (
-          existing &&
-          existing.width === size.width &&
-          existing.height === size.height
+          existingRatio > 0 &&
+          nextRatio > 0 &&
+          Math.abs(existingRatio - nextRatio) /
+            Math.max(existingRatio, nextRatio) <=
+            0.025
         ) {
           return current;
         }

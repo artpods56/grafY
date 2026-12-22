@@ -145,6 +145,7 @@ export function InlineScalarArtifact({
   const { data } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
+    { revalidateIfStale: false },
   );
   const loaded = React.useMemo(
     () =>

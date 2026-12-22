@@ -95,6 +95,19 @@ export function artifactThumbnailUrl(
 }
 
 /**
+ * The same thumbnail with a shorter long side, for a card drawn small. A URL
+ * that is no thumbnail, or already that small, comes back as it is.
+ */
+export function thumbnailUrlAtEdge(url: string, edge: ThumbnailEdge): string {
+  const [path = "", query] = url.split("?");
+  if (!query || !path.endsWith("/thumbnail")) return url;
+  const params = new URLSearchParams(query);
+  if (Number(params.get("edge")) <= edge) return url;
+  params.set("edge", String(edge));
+  return `${path}?${params}`;
+}
+
+/**
  * Resolve the download URL for an artifact in the given format. The artifact
  * summary carries `download_formats`; the caller picks one format and builds
  * the relative `/download` URL.

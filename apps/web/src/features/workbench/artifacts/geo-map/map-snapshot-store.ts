@@ -1,3 +1,4 @@
+import { setPreviewCameraMoving } from "../preview-queue/preview-queue-store";
 import {
   initialMapSnapshotQueue,
   reduceMapSnapshotQueue,
@@ -12,6 +13,8 @@ import {
  * One store for the page: an artifact id names one immutable map, so a frame
  * drawn for one card serves every card and Graph that shows the artifact, and
  * a canvas re-render (presence, a peer's drag) never restarts the queue.
+ * Which card's frame is asked for next is the page's preview queue's choice
+ * (`preview-queue/`); this one makes sure only one map draws at a time.
  * The React hooks over it live in `use-map-frame.ts`.
  */
 
@@ -23,6 +26,7 @@ const CAMERA_REST_MS = 250;
 const frames = new Map<string, string>();
 const listeners = new Map<string, Set<() => void>>();
 let queue = initialMapSnapshotQueue;
+let renderer: AbortController | null = null;
 let restTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dispatch(action: MapSnapshotQueueAction) {
@@ -30,28 +34,35 @@ function dispatch(action: MapSnapshotQueueAction) {
   queue = reduceMapSnapshotQueue(queue, action, (effect) =>
     effects.push(effect),
   );
-  for (const effect of effects) void drawFrame(effect.request);
+  for (const effect of effects) {
+    if (effect.type === "abort") renderer?.abort();
+    else {
+      renderer = new AbortController();
+      void drawFrame(effect.request, renderer.signal);
+    }
+  }
 }
 
-async function drawFrame(request: MapFrameRequest) {
+async function drawFrame(request: MapFrameRequest, signal: AbortSignal) {
   let frame: Blob | null = null;
   try {
     const { renderMapFrame } = await import("./map-snapshot-render");
-    frame = await renderMapFrame(request);
+    signal.throwIfAborted();
+    frame = await renderMapFrame(request, signal);
   } catch {
     frame = null;
   }
-  // A live map may have handed over its own frame meanwhile: that one shows
-  // the camera the person left the map at, so it wins.
-  if (frame && !queue.framed.has(request.artifactId)) {
-    setFrame(request.artifactId, URL.createObjectURL(frame));
-  }
+  renderer = null;
+  // A live map may have handed over its own frame meanwhile. It wins.
+  const superseded = signal.aborted || queue.framed.has(request.artifactId);
   dispatch({
     type: "render_finished",
     artifactId: request.artifactId,
-    ok: frame !== null,
+    outcome: superseded ? "aborted" : frame ? "ok" : "failed",
   });
-  if (!frame) notify(request.artifactId);
+  if (superseded) return;
+  if (frame) setFrame(request.artifactId, URL.createObjectURL(frame));
+  else notify(request.artifactId);
 }
 
 function setFrame(artifactId: string, url: string) {
@@ -101,11 +112,15 @@ export function keepLiveMapFrame(
  * peer's glide). Nothing new is drawn until it has rested for a moment.
  */
 export function noteCanvasCameraMotion() {
-  if (!queue.moving) dispatch({ type: "camera_moved" });
+  if (!queue.moving) {
+    dispatch({ type: "camera_moved" });
+    setPreviewCameraMoving(true);
+  }
   if (restTimer !== null) clearTimeout(restTimer);
   restTimer = setTimeout(() => {
     restTimer = null;
     dispatch({ type: "camera_settled" });
+    setPreviewCameraMoving(false);
   }, CAMERA_REST_MS);
 }
 
@@ -131,6 +146,13 @@ export function subscribeMapFrame(artifactId: string, listener: () => void) {
     set.delete(listener);
     if (set.size === 0) listeners.delete(artifactId);
   };
+}
+
+/** Lets a map that could not be drawn be asked for again. */
+export function forgetMapFailure(artifactId: string) {
+  if (!queue.failed.has(artifactId)) return;
+  dispatch({ type: "failure_forgotten", artifactId });
+  notify(artifactId);
 }
 
 /** Queues a frame for a settled card; the returned function withdraws it. */
