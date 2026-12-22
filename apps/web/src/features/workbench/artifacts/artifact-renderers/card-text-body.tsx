@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 /** How far the fade at a clipped edge of a card's text reaches. */
 const TEXT_FADE = "32px";
@@ -109,6 +110,7 @@ export function CardTextBody({
     rendered ? s.textRendered : null,
     !wrap && s.textUnwrapped,
     overflows && interactive ? s.textScrollable : null,
+    zoomInk.micro,
   );
 
   return React.createElement(

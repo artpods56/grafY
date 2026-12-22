@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/menu";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 import {
   ANNOTATION_PALETTE,
@@ -163,7 +164,7 @@ function GraphHeader({
   const Toggle = graph.collapsed ? ChevronRight : ChevronDown;
   return (
     <div {...stylex.props(s.header, compact && s.compactHeader)}>
-      <span {...actionEvents} {...stylex.props(s.toggle)}>
+      <span {...actionEvents} {...stylex.props(s.toggle, zoomInk.mark)}>
         <IconButton
           data-graph-action="collapse"
           size="xs"
@@ -174,7 +175,11 @@ function GraphHeader({
           <Toggle size={15} aria-hidden="true" />
         </IconButton>
       </span>
-      <div data-annotation-label="true" title={name} {...stylex.props(s.name)}>
+      <div
+        data-annotation-label="true"
+        title={name}
+        {...stylex.props(s.name, !editor && zoomInk.title)}
+      >
         {editor ?? name}
       </div>
       {!editor ? (
@@ -185,6 +190,7 @@ function GraphHeader({
           {...stylex.props(
             s.actions,
             compact && s.compactActions,
+            zoomInk.micro,
             !showActions && s.quiet,
           )}
         >
@@ -277,6 +283,7 @@ function GraphPort({
           },
           s.port,
           !input && s.output,
+          zoomInk.micro,
         )}
       >
         <span {...stylex.props(s.truncate)}>{port.name}</span>
@@ -319,7 +326,11 @@ function CapsuleSummary({ graph, card, material, pipe, well }: Props) {
     graph.summary;
   return (
     <>
-      <div role="status" data-graph-progress="true" {...stylex.props(s.status)}>
+      <div
+        role="status"
+        data-graph-progress="true"
+        {...stylex.props(s.status, zoomInk.micro)}
+      >
         {steps
           ? `${completed} of ${steps} ${steps === 1 ? "step" : "steps"} complete`
           : "No steps"}
@@ -338,7 +349,7 @@ function CapsuleSummary({ graph, card, material, pipe, well }: Props) {
         />
       ))}
       <div
-        {...stylex.props(s.result, s.truncate)}
+        {...stylex.props(s.result, s.truncate, zoomInk.micro)}
         data-graph-result="true"
         title={result ?? undefined}
       >

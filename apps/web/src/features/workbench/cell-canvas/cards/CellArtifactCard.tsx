@@ -44,6 +44,7 @@ import { getImageInfo, imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
 import {
   retryMapFrame,
@@ -574,7 +575,7 @@ const s = stylex.create({
     paddingBlock: "3px",
     paddingInline: "6px",
     backgroundColor: tokens.colorSurfaceSunken,
-    color: tokens.colorMuted,
+    color: `color-mix(in srgb, ${tokens.colorMuted} calc(var(--cell-micro-text-opacity, 1) * 100%), transparent)`,
     fontWeight: 600,
     textAlign: "left",
     borderBottomWidth: "1px",
@@ -587,6 +588,7 @@ const s = stylex.create({
   td: {
     paddingBlock: "2px",
     paddingInline: "6px",
+    color: `color-mix(in srgb, ${tokens.colorText} calc(var(--cell-micro-text-opacity, 1) * 100%), transparent)`,
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
@@ -724,11 +726,13 @@ const s = stylex.create({
     gap: "2px",
   },
   fileName: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     fontSize: tokens.fontSizeXs,
     fontWeight: 500,
     color: tokens.colorText,
   },
   fileMeta: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     fontFamily: MONO_FONT,
     fontSize: "9.5px",
     color: tokens.colorSubtle,
@@ -747,7 +751,7 @@ const s = stylex.create({
     fontSize: tokens.fontSizeXs,
   },
   map: {
-    backgroundColor: tokens.colorSurfaceSunken,
+    backgroundColor: "transparent",
   },
   mapArt: {
     position: "absolute",
@@ -758,6 +762,8 @@ const s = stylex.create({
   mapFrame: {
     objectFit: "cover",
   },
+  // Keeps its width, so a far card's rows do not move.
+  unseen: { visibility: "hidden" },
   memberRow: {
     display: "flex",
     alignItems: "center",
@@ -1043,7 +1049,10 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   let headerMeta: React.ReactNode = null;
   if (spreadable) {
     headerMeta = (
-      <span data-card-meta="true" {...stylex.props(s.headerMeta)}>
+      <span
+        data-card-meta="true"
+        {...stylex.props(s.headerMeta, zoomInk.micro)}
+      >
         {snapshotMark}
         <StackCount
           cardId={card.id}
@@ -1060,7 +1069,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
       <span
         data-card-meta="true"
         title={headerLabel}
-        {...stylex.props(s.headerMeta)}
+        {...stylex.props(s.headerMeta, zoomInk.micro)}
       >
         {snapshotMark}
         <span {...stylex.props(m.ellipsis)}>{headerLabel}</span>
@@ -1068,7 +1077,10 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     );
   } else if (snapshotMark) {
     headerMeta = (
-      <span data-card-meta="true" {...stylex.props(s.headerMeta)}>
+      <span
+        data-card-meta="true"
+        {...stylex.props(s.headerMeta, zoomInk.micro)}
+      >
         {snapshotMark}
       </span>
     );
@@ -1144,6 +1156,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         surface={plate.surface}
         selected={state.selected}
         focused={props.focused}
+        interactive={!props.passive || props.focused || renaming}
         previewMode={previewMode}
         inView={inView}
         previewEdge={props.previewEdge}
@@ -3090,7 +3103,7 @@ function ArtifactPreview({
 function ReadingPreview({ text }: { text: string }) {
   const lines = text.split("\n");
   return (
-    <div {...stylex.props(s.reading)}>
+    <div {...stylex.props(s.reading, zoomInk.micro)}>
       {lines.map((line, index) => {
         const heading = /^#{1,6}\s+/.exec(line);
         if (heading) {
@@ -3155,7 +3168,7 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
       strip={
         <>
           <TypeDot artifactTypeId={surface.artifactTypeId} />
-          <span {...stylex.props(s.stripLabel, m.ellipsis)}>
+          <span {...stylex.props(s.stripLabel, m.ellipsis, zoomInk.micro)}>
             {surface.typeLabel}
           </span>
         </>
@@ -3170,9 +3183,11 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
           data-input-plug-id={member.id}
           {...styled(rowBand(index), m.band, s.memberRow)}
         >
-          <span {...stylex.props(m.indexBadge)}>{index + 1}</span>
+          <span {...stylex.props(m.indexBadge, zoomInk.micro)}>
+            {index + 1}
+          </span>
           <TypeDot artifactTypeId={member.artifactTypeId} />
-          <span {...stylex.props(s.memberText)}>
+          <span {...stylex.props(s.memberText, zoomInk.micro)}>
             <span {...stylex.props(s.memberLabel, m.ellipsis)}>
               {member.label}
             </span>
@@ -3181,12 +3196,15 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
             </span>
           </span>
           {member.meta ? (
-            <span {...stylex.props(s.memberMeta)}>{member.meta}</span>
+            <span {...stylex.props(s.memberMeta, zoomInk.micro)}>
+              {member.meta}
+            </span>
           ) : null}
           {onRemoveMember ? (
             <IconButton
               size="2xs"
               variant="ghost"
+              xstyle={props.passive ? s.unseen : null}
               label={`Remove ${member.label}`}
               onPointerDown={stopCardDrag}
               onClick={() => onRemoveMember(card.id, member.id)}
@@ -3206,7 +3224,7 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
           data-input-plug-id={surface.sparePlugId ?? undefined}
           {...styled(rowBand(count), m.band, s.spareRow)}
         >
-          <span {...stylex.props(s.spareSlot)}>
+          <span {...stylex.props(s.spareSlot, zoomInk.micro)}>
             <Plus size={11} aria-hidden="true" />
             Drop / wire item
           </span>

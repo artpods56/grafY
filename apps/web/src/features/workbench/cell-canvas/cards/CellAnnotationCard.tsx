@@ -7,6 +7,7 @@ import { IconButton } from "@/components/ui/button";
 import { ColorWell } from "@/components/ui/color-field";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 import {
   ANNOTATION_PALETTE,
@@ -83,6 +84,11 @@ const s = stylex.create({
     lineHeight: 1.4,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
+    // A note is bare type: as that fades, its footprint takes a faint tint so
+    // the note does not vanish from the zoomed-out canvas.
+    borderRadius: "8px",
+    backgroundColor:
+      "color-mix(in srgb, currentColor calc((1 - var(--cell-micro-text-opacity, 1)) * 8%), transparent)",
   },
   empty: { opacity: 0.45 },
   titleEditor: { right: "auto", width: "calc(100% - 24px)", height: "1.3em" },
@@ -156,6 +162,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
     onTitleChange,
     inlineEditingCardId,
     onSetInlineEditingCardId,
+    passive = false,
   } = props;
   const state = useResolvedCardState(card.id, props);
   const store = useCellInteractionStore();
@@ -196,7 +203,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
   const ink =
     note && surface.color === "slate" ? tokens.colorText : colors.text;
   const resizable = card.resizable ?? true;
-  const showToolbar = state.selected && !state.dragging && !editing;
+  const showToolbar = state.selected && !state.dragging && !editing && !passive;
 
   const editor = editing ? (
     section ? (
@@ -267,6 +274,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
       data-selected={state.selected ? "true" : "false"}
       data-dragging={state.dragging ? "true" : "false"}
       data-editing={editing ? "true" : "false"}
+      data-passive={passive ? "true" : undefined}
       onPointerDown={(event) => onCardPointerDown?.(card.id, event)}
       onDoubleClick={() => {
         if (canWrite) setEditing(true);
@@ -322,7 +330,9 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
             data-annotation-label="true"
             {...stylex.props(s.title, surface.title === "" && s.empty)}
           >
-            {surface.title || (state.selected ? PLACEHOLDER.section : "")}
+            <span {...stylex.props(zoomInk.title)}>
+              {surface.title || (state.selected ? PLACEHOLDER.section : "")}
+            </span>
           </p>
         ))
       ) : null}
@@ -332,7 +342,9 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
               data-annotation-body="true"
               {...stylex.props(s.note, surface.bodyText === "" && s.empty)}
             >
-              {surface.bodyText || PLACEHOLDER.note}
+              <span {...stylex.props(zoomInk.micro)}>
+                {surface.bodyText || PLACEHOLDER.note}
+              </span>
             </p>
           ))
         : null}
@@ -382,7 +394,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
         <CellResizeGrip
           cardId={card.id}
           edge="se"
-          visible={state.selected && !state.dragging}
+          visible={state.selected && !state.dragging && !passive}
           onResizeStart={onResizeStart}
           onResizeMove={onResizeMove}
           onResizeEnd={onResizeEnd}

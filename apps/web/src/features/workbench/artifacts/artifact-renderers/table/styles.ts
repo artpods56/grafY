@@ -11,6 +11,13 @@ const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
  * scroll beneath it stay hidden on a hovered or selected row.
  */
 const ROW_TINT = "--grafy-table-row-tint";
+// Cell type fades as the canvas zooms out, through its colour: the cells keep
+// their fills and rules. Unset off the canvas, where the type is solid.
+const INK = "var(--cell-micro-text-opacity, 1)";
+// Match the 80% glass card plate for opaque sticky cells, with a whisper step
+// for sticky headers so tables share the same ground as surrounding cards.
+const STICKY_BODY_BG = `color-mix(in srgb, ${tokens.colorSurface} 82%, ${tokens.colorBg})`;
+const STICKY_HEADER_BG = `color-mix(in srgb, ${tokens.colorSurfaceSunken} 45%, ${tokens.colorSurface})`;
 const ROW_TINT_LAYER = `linear-gradient(var(${ROW_TINT}, transparent), var(${ROW_TINT}, transparent))`;
 
 /** Separates sticky headers from the rows and columns scrolled beneath them. */
@@ -51,12 +58,14 @@ export const s = stylex.create({
     justifyItems: "center",
   },
   tableCanvasToolbar: {
+    opacity: INK,
     flexShrink: 0,
     flexWrap: "wrap",
     padding: "7px 10px",
     minHeight: "26px",
   },
   tableCanvasPager: {
+    opacity: INK,
     flexShrink: 0,
     flexWrap: "wrap",
     padding: "7px 18px 7px 10px",
@@ -156,8 +165,8 @@ export const s = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurfaceSunken,
-    color: tokens.colorSubtle,
+    backgroundColor: STICKY_HEADER_BG,
+    color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
     fontFamily: MONO,
     fontSize: "9px",
     fontWeight: 600,
@@ -190,7 +199,7 @@ export const s = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurfaceSunken,
+    backgroundColor: STICKY_HEADER_BG,
     textAlign: "left",
     verticalAlign: "bottom",
     "::after": {
@@ -205,7 +214,7 @@ export const s = stylex.create({
     cursor: "grab",
     userSelect: "none",
     backgroundColor: {
-      default: tokens.colorSurfaceSunken,
+      default: STICKY_HEADER_BG,
       ":hover": tokens.colorHover,
     },
     ":active": {
@@ -236,7 +245,7 @@ export const s = stylex.create({
   tableHeaderTitle: {
     display: "block",
     overflow: "hidden",
-    color: tokens.colorTextEmphasis,
+    color: `color-mix(in srgb, ${tokens.colorTextEmphasis} calc(${INK} * 100%), transparent)`,
     fontWeight: 700,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -244,7 +253,7 @@ export const s = stylex.create({
   tableHeaderType: {
     display: "block",
     marginTop: "2px",
-    color: tokens.colorSubtle,
+    color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
     fontFamily: MONO,
     fontSize: "9px",
     fontWeight: 500,
@@ -262,9 +271,9 @@ export const s = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurface,
+    backgroundColor: STICKY_BODY_BG,
     backgroundImage: ROW_TINT_LAYER,
-    color: tokens.colorSubtle,
+    color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
     fontFamily: MONO,
     fontSize: "9px",
     textAlign: "right",
@@ -298,7 +307,7 @@ export const s = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
     backgroundImage: ROW_TINT_LAYER,
-    color: tokens.colorText,
+    color: `color-mix(in srgb, ${tokens.colorText} calc(${INK} * 100%), transparent)`,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     verticalAlign: "top",
@@ -323,8 +332,13 @@ export const s = stylex.create({
   tableCellCode: { fontFamily: MONO, fontSize: "10px" },
   tableCellNumeric: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
   /** Plain-text algorithm match verdict (`Match`), secondary to `Your decision`. */
-  tableCellMatchStatus: { color: tokens.colorMuted },
-  tableCellNull: { color: tokens.colorSubtle, fontStyle: "italic" },
+  tableCellMatchStatus: {
+    color: `color-mix(in srgb, ${tokens.colorMuted} calc(${INK} * 100%), transparent)`,
+  },
+  tableCellNull: {
+    color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
+    fontStyle: "italic",
+  },
   tableCellEditable: {
     cursor: "text",
     outline: {
@@ -366,7 +380,7 @@ export const s = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurfaceSunken,
+    backgroundColor: STICKY_HEADER_BG,
     textAlign: "left",
     verticalAlign: "bottom",
     "::after": {
@@ -391,7 +405,7 @@ export const s = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurface,
+    backgroundColor: STICKY_BODY_BG,
     backgroundImage: ROW_TINT_LAYER,
     verticalAlign: "middle",
     whiteSpace: "nowrap",
@@ -452,6 +466,7 @@ export const s = stylex.create({
   },
   // Pinned to the visible width, so a wide table still centers the message.
   tableEmptyMessage: {
+    opacity: INK,
     position: "sticky",
     left: 0,
     boxSizing: "border-box",

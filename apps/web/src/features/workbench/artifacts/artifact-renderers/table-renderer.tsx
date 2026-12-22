@@ -131,6 +131,7 @@ const cellValueStyles = stylex.create({
    * preview clipped to the cell, which is what made it read as truncated.
    */
   truncatedCellButton: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     width: "100%",
     overflow: "hidden",
     textOverflow: "ellipsis",

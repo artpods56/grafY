@@ -6,6 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Button } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 import type { HtmlPageLoad } from "./html-page";
 import { HtmlView } from "./table/html-view";
@@ -72,7 +73,12 @@ export function HtmlPageFill({
   onRetry: () => void;
 }): React.ReactElement {
   if (load && view === "text" && load.status !== "unreadable") {
-    const props = stylex.props(s.fill, s.template, selected ? s.scroll : null);
+    const props = stylex.props(
+      s.fill,
+      s.template,
+      selected ? s.scroll : null,
+      zoomInk.micro,
+    );
     return (
       <pre
         {...props}
@@ -101,14 +107,22 @@ export function HtmlPageFill({
   }
   if (load.status === "ready") {
     return (
-      <HtmlView html={load.rendered} height={height} interactive={selected} />
+      // The wrapper only carries the fade, so it must pass the height through.
+      <div {...stylex.props(zoomInk.micro)} style={{ height }}>
+        <HtmlView html={load.rendered} height={height} interactive={selected} />
+      </div>
     );
   }
   const messages =
     load.status === "sources"
       ? load.failures.map((failure) => failure.message)
       : [load.message];
-  const props = stylex.props(s.fill, s.status, selected ? s.scroll : null);
+  const props = stylex.props(
+    s.fill,
+    s.status,
+    selected ? s.scroll : null,
+    zoomInk.micro,
+  );
   return (
     <div
       role="status"

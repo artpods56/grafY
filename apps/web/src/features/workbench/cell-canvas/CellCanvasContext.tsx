@@ -6,6 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Surface } from "@/components/ui/surface";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { zoomOpticsStyle } from "./zoom-lod";
 import type {
   CellCardInteractionState,
   CellInteractionStore,
@@ -236,6 +237,7 @@ export function CellViewportLayer({
       )}
       style={{
         transform: `translate(${active.x}px, ${active.y}px) scale(${active.zoom})`,
+        ...zoomOpticsStyle(active.zoom),
       }}
     >
       {children}

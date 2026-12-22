@@ -12,7 +12,7 @@ export const tokens = stylex.defineVars({
   // surfaces
   colorBg: "light-dark(#F6F7F9, #0F1114)",
   colorSurface: "light-dark(#FFFFFF, #171A1F)",
-  colorSurfaceRaised: "light-dark(#F1F3F6, #1F232A)",
+  colorSurfaceRaised: "light-dark(#F1F3F6, #1C2026)",
   // A well the controls sit in. It has to read as recessed in both palettes, or
   // a borderless control on it disappears: #F1F3F6 is `colorSurfaceRaised`.
   colorSurfaceSunken: "light-dark(#E9ECF0, #121519)",
@@ -25,6 +25,8 @@ export const tokens = stylex.defineVars({
   colorSurfaceElevated: "light-dark(#FFFFFF, #2A2F38)",
   colorSurfaceMuted: "light-dark(#F6F7F9, #15181D)",
   colorChrome: "light-dark(#FFFFFF, #171A1F)",
+  /** Switch thumb at rest: crisp white in light mode, visible silver on dark tracks. */
+  colorSwitchThumb: "light-dark(#FFFFFF, #8E97A6)",
   // secondary subsidebar (gray in light mode, depth-1 slate in dark mode)
   colorSubrailBg: "light-dark(#F3F4F6, #12151A)",
   colorSubrailActive: "light-dark(#FFFFFF, #1F242D)",

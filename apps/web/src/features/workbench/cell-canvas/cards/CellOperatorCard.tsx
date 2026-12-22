@@ -50,6 +50,7 @@ import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { ConfigDraftTrackerContext } from "@/features/workbench/config-ui/CommitOnBlur";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 import {
   CellResizeGrip,
@@ -97,6 +98,7 @@ import {
   operatorEditorReducer,
   type OperatorConfigLodMode,
 } from "../operator-lod";
+import type { OperatorLodStore } from "../use-operator-lod";
 import { ConnectorFitting, type PipeFamily } from "../pipe-visuals";
 import { PUNCHED_LABEL_INSET, PunchedPortSocket } from "../punched-port";
 
@@ -128,6 +130,11 @@ export interface CellCardBaseProps {
   card: CellCardModel;
   /** Applied only to the dragged or settling card; undefined at rest. */
   visualOffset?: WorldPoint;
+  /**
+   * The camera is too far out to read the card (`zoom-lod.ts`): its interior
+   * takes no pointer or wheel, and its hover chrome is gone.
+   */
+  passive?: boolean;
   material?: CellGlassMaterial;
   corners?: CellCorners;
   /**
@@ -279,7 +286,7 @@ const s = stylex.create({
   operatorTitleActive: {
     color: tokens.colorTextEmphasis,
   },
-  operatorIcon: { flexShrink: 0 },
+  operatorIcon: { flexShrink: 0, display: "inline-flex" },
   legacy: {
     flexShrink: 0,
     fontSize: tokens.fontSizeXs,
@@ -557,6 +564,7 @@ const s = stylex.create({
     right: 0,
     boxSizing: "border-box",
   },
+  passiveBand: { pointerEvents: "none" },
   portRow: {
     display: "flex",
     alignItems: "center",
@@ -894,6 +902,7 @@ export function CellCardShell({
   titleFixed,
   titleHidden = false,
   focused = false,
+  passive = false,
   headerExtra,
   headerMeta,
   headerLive,
@@ -925,7 +934,8 @@ export function CellCardShell({
   // card show through the hole.
   const plateHoled = well === "punched" && !seeThrough;
   const plateFill = cardPlateFill(material, cardFill);
-  const showHeaderActions = focused || (selected && !dragging) || menuOpen;
+  const showHeaderActions =
+    focused || (selected && !dragging && !passive) || menuOpen;
   const focusCard = !focused && onFocusCard ? onFocusCard : undefined;
   const grab = focused ? "auto" : dragging ? "grabbing" : "grab";
   const items: CellCardMenuItem[] = [];
@@ -960,8 +970,9 @@ export function CellCardShell({
   // A press on the title of a card that was already selected, released where
   // it started: a click, not the select that came first or a drag.
   const titlePress = React.useRef<{ x: number; y: number } | null>(null);
+  // A far card's title is too small to aim at: a press on it moves the card.
   const titleClick =
-    onTitleClick && !focused
+    onTitleClick && !focused && !passive
       ? {
           onPointerDown: (event: React.PointerEvent) => {
             titlePress.current =
@@ -1006,6 +1017,7 @@ export function CellCardShell({
       data-selected={selected ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
       data-focused={focused ? "true" : undefined}
+      data-passive={passive ? "true" : undefined}
       {...rootData}
       onPointerEnter={() => store?.setHoveredCard(card.id)}
       onPointerLeave={() => store?.setHoveredCard(null)}
@@ -1098,11 +1110,15 @@ export function CellCardShell({
           >
             {titleIcon ? (
               <>
-                {titleIcon}
-                <span {...stylex.props(s.ellipsis)}>{card.title}</span>
+                <span {...stylex.props(s.operatorIcon, zoomInk.mark)}>
+                  {titleIcon}
+                </span>
+                <span {...stylex.props(s.ellipsis, zoomInk.title)}>
+                  {card.title}
+                </span>
               </>
             ) : (
-              card.title
+              <span {...stylex.props(zoomInk.title)}>{card.title}</span>
             )}
           </span>
         )}
@@ -1255,12 +1271,12 @@ export function CellCardShell({
           onPortPointerDown={onPortPointerDown}
         />
       ))}
-      {toolbar}
+      {!passive || focused ? toolbar : null}
       {resizable && !focused ? (
         <CellResizeGrip
           cardId={card.id}
           edge="se"
-          visible={selected && !dragging}
+          visible={selected && !dragging && !passive}
           onResizeStart={onResizeStart}
           onResizeMove={onResizeMove}
           onResizeEnd={onResizeEnd}
@@ -1519,6 +1535,7 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   surface: OperatorCardSurfaceData;
   previewMode?: CardPreviewMode;
   configMode?: OperatorConfigLodMode;
+  configLodStore?: OperatorLodStore;
   onRun?: (cardId: string) => void;
   onAddPlug?: (cardId: string, portName: string) => void;
   onRemovePlug?: (cardId: string, portName: string, plugId: string) => void;
@@ -1784,11 +1801,12 @@ function ConfigPortContents({
 }
 
 const OPEN_POPUP =
-  '[aria-expanded="true"]:not([data-config-section]), [data-popup-open]';
+  '[aria-expanded="true"]:not([data-config-section]):not([data-config-disclosure]), [data-popup-open]';
 const EDITOR_CONTROL =
   'input:not([type="hidden"]), textarea, select, button, a[href], [contenteditable="true"], [tabindex]';
 // Focus and draft tracking should not rerender every control on the card.
 const FullConfigBand = React.memo(CellConfigBand);
+const NOOP_SUBSCRIBE = () => () => {};
 
 function focusConfigEditor(container: HTMLElement) {
   const form = container.querySelector<HTMLElement>("[data-config-band]");
@@ -1809,14 +1827,42 @@ function focusConfigEditor(container: HTMLElement) {
 }
 
 function OperatorConfig({
-  configMode,
+  lodStore,
+  configMode: explicitMode,
+  passive = false,
+  hovered = false,
+  dragging = false,
   cardTitle,
   ...band
 }: CellConfigBandProps & {
-  configMode: OperatorConfigLodMode;
+  lodStore?: OperatorLodStore;
+  configMode?: OperatorConfigLodMode;
+  passive?: boolean;
+  hovered?: boolean;
+  dragging?: boolean;
   cardId: string;
   cardTitle: string;
 }) {
+  const subscribe = React.useCallback(
+    (listener: () => void) =>
+      lodStore && explicitMode === undefined
+        ? lodStore.subscribeCard(band.cardId, listener)
+        : NOOP_SUBSCRIBE(),
+    [lodStore, explicitMode, band.cardId],
+  );
+  const readMode = React.useCallback(
+    () =>
+      explicitMode ?? (lodStore ? lodStore.getCardMode(band.cardId) : "full"),
+    [explicitMode, lodStore, band.cardId],
+  );
+  const configMode = React.useSyncExternalStore(subscribe, readMode, readMode);
+
+  React.useEffect(() => {
+    if (!lodStore || !hovered || passive || dragging) return;
+    lodStore.setHoveredCard(band.cardId);
+    return () => lodStore.clearHoveredCard(band.cardId);
+  }, [lodStore, hovered, passive, dragging, band.cardId]);
+
   const container = React.useRef<HTMLDivElement>(null);
   const [editor, dispatch] = React.useReducer(
     operatorEditorReducer,
@@ -1861,6 +1907,25 @@ function OperatorConfig({
   }, [configMode, editor]);
 
   const showFullConfig = editor.phase !== "summary";
+  const passiveFull =
+    showFullConfig &&
+    passive &&
+    !editor.focusWithin &&
+    editor.dirtyDrafts.size === 0;
+  const fullClassName = React.useMemo(
+    () =>
+      passiveFull
+        ? [band.className, stylex.props(s.passiveBand).className]
+            .filter(Boolean)
+            .join(" ")
+        : band.className,
+    [band.className, passiveFull],
+  );
+  const handleWarm = React.useCallback(() => {
+    if (passive) return;
+    if (lodStore) lodStore.warmCard(band.cardId);
+  }, [passive, lodStore, band.cardId]);
+
   return (
     <div
       ref={container}
@@ -1882,7 +1947,7 @@ function OperatorConfig({
     >
       {showFullConfig ? (
         <ConfigDraftTrackerContext value={reportDraft}>
-          <FullConfigBand {...band} />
+          <FullConfigBand {...band} className={fullClassName} />
         </ConfigDraftTrackerContext>
       ) : (
         <CellConfigSummary
@@ -1891,6 +1956,7 @@ function OperatorConfig({
           cardId={band.cardId}
           className={band.className}
           style={band.style}
+          onWarm={!passive && lodStore ? handleWarm : undefined}
           onRequestEdit={() => dispatch({ type: "request-edit" })}
         />
       )}
@@ -1926,10 +1992,44 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const cropError = cropChecks?.errors.get(card.id);
   const layout = computeOperatorCardLayout(card, surface);
   const groups = surface.instancePlugGroups ?? [];
-  const configFields = (surface.configFields ?? []).map((field) =>
-    cropError && field.id === "strategy"
-      ? { ...field, issue: cropError }
-      : field,
+  const configFields = React.useMemo(() => {
+    const raw = surface.configFields ?? [];
+    if (!cropError) return raw;
+    return raw.map((field) =>
+      field.id === "strategy" ? { ...field, issue: cropError } : field,
+    );
+  }, [surface.configFields, cropError]);
+  const configBandStyle = React.useMemo(() => {
+    const configBand = layout.configBand;
+    if (!configBand) return undefined;
+    const top = plateRowTop(configBand.startRow);
+    return {
+      top,
+      height: clippedBandHeight(card, top, configBand.heightCells * CELL_SIZE),
+    };
+  }, [card, layout.configBand]);
+  const handlePromoteConfigField = React.useMemo(
+    () =>
+      onPromoteConfigField
+        ? (fieldId: string) => onPromoteConfigField(card.id, fieldId)
+        : undefined,
+    [onPromoteConfigField, card.id],
+  );
+  const handleConfigChange = React.useMemo(
+    () =>
+      onConfigChange
+        ? (fieldId: string, value: unknown) =>
+            onConfigChange(card.id, fieldId, value)
+        : undefined,
+    [onConfigChange, card.id],
+  );
+  const handleToggleConfigSection = React.useMemo(
+    () =>
+      onToggleConfigSection
+        ? (key: string, open: boolean) =>
+            onToggleConfigSection(card.id, key, open)
+        : undefined,
+    [onToggleConfigSection, card.id],
   );
   const secretInputs = surface.secretInputs ?? [];
   const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
@@ -2011,7 +2111,11 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   // says so at rest.
   const headerMeta =
     secretInputs.length > 0 ? (
-      <span data-card-credentials="true" onPointerDown={stopCardDrag}>
+      <span
+        data-card-credentials="true"
+        onPointerDown={stopCardDrag}
+        {...stylex.props(zoomInk.micro)}
+      >
         <CellCredentialsDialog
           cardId={card.id}
           cardTitle={card.title}
@@ -2071,10 +2175,10 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
             aria-hidden="true"
             {...stylex.props(s.dot, statusDotStyle(card.status))}
           />
-          {statusText}
+          <span {...stylex.props(zoomInk.micro)}>{statusText}</span>
         </span>
       ) : null}
-      {onRun && !working ? (
+      {onRun && !working && !(props.passive && surface.areaPreview) ? (
         <IconButton
           size="2xs"
           variant="ghost"
@@ -2119,7 +2223,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
               tone="sunken"
               shape="pill"
               padding="none"
-              xstyle={s.legacy}
+              xstyle={[s.legacy, zoomInk.micro]}
               title="Older version kept for existing graphs"
             >
               Legacy
@@ -2179,6 +2283,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
             },
             s.band,
             s.portRow,
+            zoomInk.micro,
           )}
         >
           {input ? (
@@ -2255,6 +2360,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                   },
                   s.band,
                   s.plugRow,
+                  zoomInk.micro,
                 )}
               >
                 <span
@@ -2302,6 +2408,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 },
                 s.band,
                 s.addRow,
+                zoomInk.micro,
               )}
             >
               <Button
@@ -2338,14 +2445,18 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           />
         </div>
       )}
-      {layout.configBand && configFields.length > 0 ? (
+      {configBandStyle && configFields.length > 0 ? (
         <OperatorConfig
           cardTitle={card.title}
+          lodStore={props.configLodStore}
           configMode={
             props.focused || openServicePortId !== undefined
               ? "full"
-              : (props.configMode ?? "full")
+              : props.configMode
           }
+          passive={props.passive}
+          hovered={state.hovered}
+          dragging={state.dragging}
           fields={configFields}
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
@@ -2356,27 +2467,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           schemaBuilder={surface.schemaBuilder}
           onAutoFillColumns={surface.onAutoFillColumns}
           cardId={card.id}
-          onPromote={
-            onPromoteConfigField
-              ? (fieldId) => onPromoteConfigField(card.id, fieldId)
-              : undefined
-          }
-          style={bandStyle(
-            layout.configBand.startRow,
-            layout.configBand.heightCells,
-          )}
+          onPromote={handlePromoteConfigField}
+          style={configBandStyle}
           className={stylex.props(s.band).className}
           onPointerDown={stopMouseCardDrag}
-          onChange={
-            onConfigChange
-              ? (fieldId, value) => onConfigChange(card.id, fieldId, value)
-              : undefined
-          }
-          onToggleSection={
-            onToggleConfigSection
-              ? (key, open) => onToggleConfigSection(card.id, key, open)
-              : undefined
-          }
+          onChange={handleConfigChange}
+          onToggleSection={handleToggleConfigSection}
         />
       ) : null}
 

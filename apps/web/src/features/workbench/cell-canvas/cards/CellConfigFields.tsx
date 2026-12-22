@@ -155,7 +155,7 @@ const s = stylex.create({
     paddingInline: "6px",
     boxSizing: "border-box",
     borderRadius: tokens.radiusSm,
-    backgroundColor: `color-mix(in oklab, ${tokens.colorSurfaceSunken} 45%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 35%, transparent)`,
     boxShadow: `inset 2px 0 0 0 ${tokens.colorBorder}, inset -1px 0 0 0 ${tokens.colorDivider}, inset 0 -1px 0 0 ${tokens.colorDivider}`,
   },
   /** A labelled control: the label on the first row, the control under it. */
@@ -278,7 +278,7 @@ const s = stylex.create({
     gridAutoRows: `${ROW}px`,
     paddingInline: "6px",
     borderRadius: tokens.radiusMd,
-    backgroundColor: `color-mix(in oklab, ${tokens.colorSurfaceSunken} 55%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 45%, transparent)`,
     boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
   },
   frameHeader: {
@@ -1749,6 +1749,7 @@ function ObjectControl({
         <Button
           variant="plain"
           size="text"
+          data-config-disclosure="true"
           aria-expanded={open}
           title={field.description ? `${title} — ${field.description}` : title}
           disabled={!context.onToggleSection}

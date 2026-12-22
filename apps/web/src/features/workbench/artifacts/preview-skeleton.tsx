@@ -34,18 +34,17 @@ export function previewSkeletonKind(
   }
 }
 
-const BAR = `light-dark(color-mix(in srgb, ${tokens.colorText} 7.5%, transparent), color-mix(in srgb, ${tokens.colorText} 11%, transparent))`;
-const HEADER_BAR = `light-dark(color-mix(in srgb, ${tokens.colorText} 12%, transparent), color-mix(in srgb, ${tokens.colorText} 16%, transparent))`;
-const SOFT = `light-dark(color-mix(in srgb, ${tokens.colorText} 4%, transparent), color-mix(in srgb, ${tokens.colorText} 6%, transparent))`;
-const TILE = `color-mix(in srgb, ${tokens.colorText} 4.5%, transparent)`;
-const GROUND = `light-dark(color-mix(in srgb, ${tokens.colorText} 3.5%, ${tokens.colorSurface}), color-mix(in srgb, ${tokens.colorText} 5%, ${tokens.colorSurface}))`;
+const BAR = `light-dark(color-mix(in srgb, ${tokens.colorText} 7.5%, transparent), color-mix(in srgb, ${tokens.colorText} 8.5%, transparent))`;
+const HEADER_BAR = `light-dark(color-mix(in srgb, ${tokens.colorText} 12%, transparent), color-mix(in srgb, ${tokens.colorText} 13%, transparent))`;
+const SOFT = `light-dark(color-mix(in srgb, ${tokens.colorText} 3.5%, transparent), color-mix(in srgb, ${tokens.colorText} 3%, transparent))`;
+const TILE = `color-mix(in srgb, ${tokens.colorText} 3.5%, transparent)`;
 
 const s = stylex.create({
   plate: {
     position: "absolute",
     inset: 0,
     overflow: "hidden",
-    backgroundColor: GROUND,
+    backgroundColor: "transparent",
     pointerEvents: "none",
   },
   marks: { position: "absolute", inset: 0 },
@@ -98,7 +97,7 @@ const s = stylex.create({
     borderColor: `color-mix(in srgb, ${tokens.colorBorder} 50%, transparent)`,
   },
   map: {
-    backgroundColor: `light-dark(color-mix(in srgb, ${tokens.colorInfo} 4.5%, ${tokens.colorSurface}), color-mix(in srgb, ${tokens.colorInfo} 6%, ${tokens.colorSurface}))`,
+    backgroundColor: "transparent",
     backgroundImage: `linear-gradient(90deg, ${TILE} 1px, transparent 1px), linear-gradient(${TILE} 1px, transparent 1px)`,
     backgroundPosition: "center",
     backgroundSize: "48px 48px",
@@ -112,7 +111,7 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   failure: {
-    backgroundColor: GROUND,
+    backgroundColor: "transparent",
     boxSizing: "border-box",
     position: "absolute",
     inset: 0,

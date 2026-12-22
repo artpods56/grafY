@@ -1,0 +1,56 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { nextPassiveInterior, zoomOpticsStyle } from "./zoom-lod";
+
+describe("nextPassiveInterior", () => {
+  it.each([
+    [false, 0.5, false],
+    [false, 0.499, true],
+    [true, 0.5, true],
+    [true, 0.539, true],
+    [true, 0.54, false],
+  ] as const)("from %s at zoom %s is %s", (passive, zoom, expected) => {
+    const next = nextPassiveInterior(passive, zoom);
+
+    expect(next).toBe(expected);
+  });
+});
+
+describe("zoomOpticsStyle", () => {
+  it.each([
+    [0.15, 0, 0, 0],
+    [0.18, 0, 0, 0.12],
+    [0.22, 0, 0.29, 0.63],
+    [0.24, 0, 0.43, 0.87],
+    [0.25, 0.06, 0.5, 1],
+    [0.32, 0.5, 1, 1],
+    [0.4, 1, 1, 1],
+    [2, 1, 1, 1],
+  ])("fades type at zoom %s", (zoom, micro, title, headline) => {
+    const style = zoomOpticsStyle(zoom);
+
+    expect(style).toEqual({
+      "--cell-micro-text-opacity": micro,
+      "--cell-title-opacity": title,
+      "--cell-headline-opacity": headline,
+    });
+  });
+});
+
+describe("zoom fade readers", () => {
+  it("are solid off the canvas, where the properties are unset", () => {
+    const root = join(process.cwd(), "src");
+    const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((path) => /\.tsx?$/.test(path) && !path.includes(".test."))
+      .map((path) => readFileSync(join(root, path), "utf8"));
+
+    const reads = sources.flatMap(
+      (source) => source.match(/var\(--cell-[a-z-]+-opacity[^)]*\)/g) ?? [],
+    );
+
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter((read) => !read.endsWith(", 1)"))).toEqual([]);
+  });
+});

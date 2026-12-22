@@ -13,6 +13,7 @@ import {
 
 import { Button, IconButton } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 import type {
   CellExecutionAppendixOutput,
   CellExecutionAppendixSpec,
@@ -237,7 +238,7 @@ function OutputRow({
     <>
       <span
         aria-hidden={canPreview ? true : undefined}
-        {...stylex.props(s.label)}
+        {...stylex.props(s.label, zoomInk.micro)}
       >
         <span {...stylex.props(s.truncate)}>{output.label}</span>
         {!output.preview && type ? (
@@ -358,11 +359,14 @@ export function CellExecutionAppendix({
             {...stylex.props(s.danger)}
           />
         )}
-        <span {...stylex.props(s.truncate, s.title)}>
+        <span {...stylex.props(s.truncate, s.title, zoomInk.micro)}>
           {appendix.title || (isError ? "Run failed" : "Outputs")}
         </span>
         {!isError && count > 1 && (
-          <span data-appendix-count="true" {...stylex.props(s.muted)}>
+          <span
+            data-appendix-count="true"
+            {...stylex.props(s.muted, zoomInk.micro)}
+          >
             {count}
           </span>
         )}
@@ -370,7 +374,7 @@ export function CellExecutionAppendix({
         {appendix.completedAtLabel ? (
           <span
             data-appendix-timestamp="true"
-            {...stylex.props(s.muted, s.time)}
+            {...stylex.props(s.muted, s.time, zoomInk.micro)}
           >
             {appendix.completedAtLabel}
           </span>
@@ -396,7 +400,7 @@ export function CellExecutionAppendix({
             data-appendix-summary="true"
             data-appendix-error-text={isError ? "true" : undefined}
             title={summary}
-            {...stylex.props(s.truncate, s.summary)}
+            {...stylex.props(s.truncate, s.summary, zoomInk.micro)}
           >
             {!isError && only?.preview ? (
               <CellOutputPreview output={only} fallback={summary} inline />
@@ -410,7 +414,12 @@ export function CellExecutionAppendix({
           ref={errorRef}
           data-appendix-error-text="true"
           {...bodyEvents}
-          {...stylex.props(s.body, s.errorBody, errorScrolls && s.scroll)}
+          {...stylex.props(
+            s.body,
+            s.errorBody,
+            errorScrolls && s.scroll,
+            zoomInk.micro,
+          )}
         >
           {errorMessage}
         </div>

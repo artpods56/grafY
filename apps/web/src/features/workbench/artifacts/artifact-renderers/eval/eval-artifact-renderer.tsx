@@ -35,6 +35,8 @@ export type EvalPreviewKind = Extract<
 >;
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+/** Small type fades as the canvas zooms out; the KPI figure holds longer. */
+const INK = "var(--cell-micro-text-opacity, 1)";
 
 /** How many metric chips a strip shows before the rest stay in the payload. */
 const MAX_CHIPS = 8;
@@ -61,6 +63,7 @@ const s = stylex.create({
     boxSizing: "border-box",
   },
   status: {
+    opacity: INK,
     display: "grid",
     placeItems: "center",
     height: "100%",
@@ -85,6 +88,7 @@ const s = stylex.create({
     minWidth: 0,
   },
   kpiLabel: {
+    opacity: INK,
     color: tokens.colorMuted,
     fontSize: "9px",
     fontWeight: 600,
@@ -95,6 +99,7 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   kpiValue: {
+    opacity: "var(--cell-headline-opacity, 1)",
     color: tokens.colorTextEmphasis,
     fontFamily: MONO,
     fontSize: "20px",
@@ -103,6 +108,7 @@ const s = stylex.create({
     letterSpacing: "-0.01em",
   },
   kpiAside: {
+    opacity: INK,
     color: tokens.colorMuted,
     fontFamily: MONO,
     fontSize: "9.5px",
@@ -114,6 +120,7 @@ const s = stylex.create({
     gap: "4px 14px",
   },
   runLabel: {
+    opacity: INK,
     color: tokens.colorTextEmphasis,
     fontSize: "11px",
     fontWeight: 600,
@@ -124,6 +131,7 @@ const s = stylex.create({
   },
   // --- pills and chips ---
   pill: {
+    opacity: INK,
     flexShrink: 0,
     padding: "1px 7px",
     borderRadius: "999px",
@@ -162,6 +170,7 @@ const s = stylex.create({
     backgroundColor: tokens.colorSurfaceRaised,
   },
   chipLabel: {
+    opacity: INK,
     color: tokens.colorMuted,
     fontSize: "9px",
     overflow: "hidden",
@@ -169,12 +178,14 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   chipValue: {
+    opacity: INK,
     color: tokens.colorText,
     fontFamily: MONO,
     fontSize: "10.5px",
     fontWeight: 600,
   },
   delta: {
+    opacity: INK,
     flexShrink: 0,
     marginLeft: "4px",
     padding: "0 4px",
@@ -199,6 +210,7 @@ const s = stylex.create({
   textPositive: { color: tokens.colorSuccess },
   textNegative: { color: tokens.colorDanger },
   callout: {
+    opacity: INK,
     margin: 0,
     padding: "5px 7px",
     borderRadius: tokens.radiusSm,
@@ -208,6 +220,7 @@ const s = stylex.create({
     overflowWrap: "anywhere",
   },
   caption: {
+    opacity: INK,
     display: "flex",
     gap: "6px",
     minWidth: 0,
@@ -230,6 +243,7 @@ const s = stylex.create({
     minWidth: 0,
   },
   sectionHead: {
+    opacity: INK,
     display: "flex",
     alignItems: "baseline",
     justifyContent: "space-between",
@@ -254,6 +268,7 @@ const s = stylex.create({
   scrollX: { overflowX: "auto", minWidth: 0 },
   // --- tables ---
   table: {
+    opacity: INK,
     width: "100%",
     borderCollapse: "collapse",
     fontSize: "9.5px",
@@ -318,6 +333,7 @@ const s = stylex.create({
     fontSize: "9px",
   },
   matrixAxis: {
+    opacity: INK,
     padding: "1px 4px",
     color: tokens.colorMuted,
     fontWeight: 600,
@@ -338,9 +354,12 @@ const s = stylex.create({
     borderRadius: "3px",
     fontFamily: MONO,
     textAlign: "center",
-    color: tokens.colorText,
+    color: `color-mix(in srgb, ${tokens.colorText} calc(${INK} * 100%), transparent)`,
   },
-  matrixDiagonal: { fontWeight: 700, color: tokens.colorTextEmphasis },
+  matrixDiagonal: {
+    fontWeight: 700,
+    color: `color-mix(in srgb, ${tokens.colorTextEmphasis} calc(${INK} * 100%), transparent)`,
+  },
   // A cell's share of its gold row, in four steps: green on the diagonal,
   // red off it, and an empty cell left on the plain well.
   heatEmpty: { backgroundColor: tokens.colorSurfaceRaised },
@@ -370,6 +389,7 @@ const s = stylex.create({
   },
   // --- win / tie / loss ---
   wtlRow: {
+    opacity: INK,
     display: "flex",
     alignItems: "center",
     gap: "8px",
@@ -407,6 +427,7 @@ const s = stylex.create({
     listStyle: "none",
   },
   pairedRow: {
+    opacity: INK,
     display: "flex",
     alignItems: "baseline",
     gap: "6px",
