@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 
 import type { AgentCardSurfaceData, AgentToolRowSpec } from "../cell-contracts";
 import {
@@ -174,8 +175,13 @@ function CellAgentCardImpl(props: CellAgentCardProps) {
       }
       strip={
         <>
-          <span {...stylex.props(m.ellipsis, m.grow)}>{card.subtitle}</span>
-          <span data-agent-tool-count="true" {...stylex.props(m.chip)}>
+          <span {...stylex.props(m.ellipsis, m.grow, zoomInk.micro)}>
+            {card.subtitle}
+          </span>
+          <span
+            data-agent-tool-count="true"
+            {...stylex.props(m.chip, zoomInk.micro)}
+          >
             {surface.linkedToolCount === 1
               ? "1 tool"
               : `${surface.linkedToolCount} tools`}
@@ -183,7 +189,7 @@ function CellAgentCardImpl(props: CellAgentCardProps) {
         </>
       }
     >
-      <div {...stylex.props(s.agentBody)}>
+      <div {...stylex.props(s.agentBody, zoomInk.micro)}>
         {toolRows.length ? (
           <div {...stylex.props(s.toolRows)}>
             {toolRows.map((row) => (

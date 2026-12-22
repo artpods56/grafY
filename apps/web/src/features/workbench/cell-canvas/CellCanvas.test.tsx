@@ -210,23 +210,18 @@ const touch = (
 };
 
 describe("CellCanvas", () => {
-  it("restores port detail when leaving overview zoom", () => {
+  it("keeps real port sockets at deep zoom-out instead of swapping them for dots", () => {
     const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
     const { container } = mountCanvas({ onHandleReady: ready });
     const handle = ready.mock.calls[0]![0]!;
     const world = container.querySelector("[data-cell-viewport]")!;
 
     React.act(() => {
-      handle.viewAt(100, 100, 0.2);
-    });
-
-    expect(world.hasAttribute("data-overview")).toBe(true);
-
-    React.act(() => {
-      handle.viewAt(100, 100, 0.35);
+      handle.viewAt(100, 100, 0.15);
     });
 
     expect(world.hasAttribute("data-overview")).toBe(false);
+    expect(container.querySelector("[data-punched-socket]")).not.toBeNull();
   });
 
   it("keeps a distant operator mounted and reveals it when panning back", () => {

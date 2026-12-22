@@ -1244,7 +1244,7 @@ describe("CellArtifactCard", () => {
     );
     expect(header).toContain(">Photo<");
     const meta = tagWith(header ?? "", "data-card-meta", "true");
-    expect(meta).toContain('class="headerMeta"');
+    expect(meta).toContain('class="headerMeta micro"');
     expect(meta).toContain(`title="${filename}"`);
     expect(header).toContain(`<span class="ellipsis">${filename}</span>`);
     // An operator's long title still ellipsizes in a narrow card.

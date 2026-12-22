@@ -603,10 +603,16 @@ export function useCellViewport(
           : event.target instanceof Text
             ? event.target.parentElement
             : null;
+      const passiveCard = target?.closest(
+        '[data-cell-card][data-passive="true"]',
+      );
       // A map or scan under the pointer zooms itself. The canvas stays still,
       // and the page does not scroll. A list inside that card keeps the wheel
-      // until it hits the end.
-      const embedded = target?.closest("[data-cell-interactive-viewport]");
+      // until it hits the end. Below reading zoom a passive card gives the
+      // wheel back to the canvas.
+      const embedded = passiveCard
+        ? null
+        : target?.closest("[data-cell-interactive-viewport]");
       if (target && embedded) {
         if (event.ctrlKey || event.metaKey) {
           event.preventDefault();
@@ -619,6 +625,7 @@ export function useCellViewport(
       }
       if (
         target &&
+        !passiveCard &&
         !(event.ctrlKey || event.metaKey) &&
         target.closest(".nowheel, [data-cell-nowheel]")
       ) {

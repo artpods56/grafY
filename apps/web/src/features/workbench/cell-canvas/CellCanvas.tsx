@@ -127,6 +127,7 @@ import { solvePipeAttachmentAnchors } from "./cell-pipe-attachments";
 import { portChooserSources } from "./cell-port-chooser";
 import { DEFAULT_NODE_WIDTH } from "../authoring/node-layout";
 import { useOperatorConfigLod } from "./use-operator-lod";
+import { nextPassiveInterior, zoomOpticsStyle } from "./zoom-lod";
 import { createCellInteractionStore } from "./cell-store";
 import type { ScreenBox } from "./cell-fit-clearance";
 import { shouldAnimateMotion } from "./cell-transitions";
@@ -2769,15 +2770,29 @@ export function CellCanvas({
     };
   };
 
+  const [wasPassive, setWasPassive] = React.useState(() =>
+    nextPassiveInterior(false, viewport.zoom),
+  );
+  const passiveInterior = nextPassiveInterior(wasPassive, viewport.zoom);
+  if (passiveInterior !== wasPassive) setWasPassive(passiveInterior);
+
   const viewMeasured = viewSize.width > 0 && viewSize.height > 0;
+  // Marquee previews can sweep over a single card; only committed selection
+  // counts as a card the user picked to work with.
   const soleSelectedId =
-    selection.cardIds.size === 1
+    marquee === null && selection.cardIds.size === 1
       ? (selection.cardIds.values().next().value ?? null)
       : null;
   const operatorLodCards = React.useMemo(
     () =>
       foregroundCards
-        .filter((card) => surfaceById[card.id]?.kind === "operator")
+        .filter((card) => {
+          const surface = surfaceById[card.id];
+          return (
+            surface?.kind === "operator" &&
+            (surface.configFields?.length ?? 0) > 0
+          );
+        })
         .map((card) => ({
           id: card.id,
           inViewport: cardNearViewport(card, viewport, viewSize, 0),
@@ -2794,11 +2809,37 @@ export function CellCanvas({
       activeServicePort?.cardId,
     ],
   );
-  const operatorLod = useOperatorConfigLod({
+  const operatorLodStore = useOperatorConfigLod({
     zoom: viewport.zoom,
+    passive: passiveInterior,
     viewMeasured,
     cards: operatorLodCards,
+    cameraKey: `${viewport.x},${viewport.y},${viewport.zoom}`,
   });
+
+  /** A double-click on a card too small to read flies in to it. */
+  const onDoubleClickCapture = (event: React.MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest(SPACE_OWNED_SELECTOR)) return;
+    const element = event.target.closest<HTMLElement>(
+      '[data-cell-card][data-passive="true"]',
+    );
+    const card = effectiveGraph.cards.find(
+      ({ id }) => id === element?.dataset.cardId,
+    );
+    if (!card) return;
+    // The card's own double-click (the Stage, a rename, a note's editor)
+    // waits until it can be read.
+    event.stopPropagation();
+    viewAt(
+      (card.col + card.widthCells / 2) * CELL_SIZE,
+      (card.row + card.heightCells / 2) * CELL_SIZE,
+      1,
+      undefined,
+      undefined,
+      "glide",
+    );
+  };
 
   /** One card on the canvas. */
   const renderCard = (card: CellCardModel) => {
@@ -2859,6 +2900,8 @@ export function CellCanvas({
         };
     const baseProps = {
       card: resolvedCard,
+      // A card being typed in stays awake at any zoom.
+      passive: passiveInterior && inlineEditingCardId !== card.id,
       visualOffset: focused ? undefined : visualOffset,
       material: look.material,
       corners: look.corners,
@@ -2922,7 +2965,8 @@ export function CellCanvas({
             {...baseProps}
             surface={surface}
             {...(surface.areaPreview ? { previewMode } : {})}
-            configMode={focused ? "full" : operatorLod.configModeFor(card.id)}
+            configMode={focused ? "full" : undefined}
+            configLodStore={operatorLodStore}
             onRun={onOperatorRun}
             onAddPlug={editable ? onOperatorAddPlug : undefined}
             onRemovePlug={editable ? onOperatorRemovePlug : undefined}
@@ -3059,6 +3103,7 @@ export function CellCanvas({
         {...stylex.props(s.root)}
         onPointerDownCapture={onRootPointerDownCapture}
         onPointerDown={onRootPointerDown}
+        onDoubleClickCapture={onDoubleClickCapture}
       >
         <CellGlassStage
           viewport={viewport}
@@ -3091,10 +3136,10 @@ export function CellCanvas({
         />
         <div
           data-cell-viewport="true"
-          data-overview={viewport.zoom < 0.35 || undefined}
           {...stylex.props(s.world)}
           style={{
             transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,
+            ...zoomOpticsStyle(viewport.zoom),
           }}
         >
           <CellLandingOutlines

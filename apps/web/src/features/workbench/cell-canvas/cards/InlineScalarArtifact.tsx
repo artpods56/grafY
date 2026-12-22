@@ -12,6 +12,7 @@ import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { zoomInk } from "@/lib/stylex/zoom-ink";
 import {
   cardTextKey,
   cardTextLimit,
@@ -52,6 +53,7 @@ const x = stylex.create({
     overflowY: "auto",
   },
   boolean: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     display: "flex",
     alignItems: "center",
     gap: "7px",
@@ -94,6 +96,7 @@ const x = stylex.create({
     boxShadow: `inset 0 -1px 0 ${tokens.colorDanger}`,
   },
   ticks: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     display: "flex",
     justifyContent: "space-between",
     fontFamily: MONO_FONT,
@@ -340,6 +343,7 @@ export function InlineScalarArtifact({
     x.numeral(fontSize),
     x.input,
     tier === "line" && !!error && x.invalid,
+    zoomInk.headline,
   );
   const commit = () =>
     dispatch({ type: "commit", ...target, numericKind: kind });
@@ -412,7 +416,11 @@ export function InlineScalarArtifact({
       ) : (
         <span
           title={title}
-          {...stylex.props(x.numeral(fontSize), x.staticNumeral)}
+          {...stylex.props(
+            x.numeral(fontSize),
+            x.staticNumeral,
+            zoomInk.headline,
+          )}
         >
           {String(shown)}
         </span>

@@ -52,6 +52,7 @@ const s = stylex.create({
     textAlign: "left",
   },
   line: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     display: "block",
     minWidth: 0,
     overflow: "hidden",
@@ -59,6 +60,7 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   text: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     display: "-webkit-box",
     WebkitLineClamp: 2,
     WebkitBoxOrient: "vertical",
@@ -67,6 +69,7 @@ const s = stylex.create({
     overflow: "hidden",
   },
   value: {
+    opacity: "var(--cell-micro-text-opacity, 1)",
     color: tokens.colorText,
     fontSize: tokens.fontSizeXs,
     fontWeight: 500,

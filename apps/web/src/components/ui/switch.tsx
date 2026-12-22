@@ -127,12 +127,12 @@ const toggle = stylex.create({
     height: "18px",
   },
   off: {
-    backgroundColor: tokens.colorSurfaceSunken,
+    backgroundColor: tokens.colorSurfaceRaised,
     borderColor: tokens.colorBorder,
   },
   on: {
-    backgroundColor: tokens.colorAccent,
-    borderColor: tokens.colorAccent,
+    backgroundColor: `color-mix(in srgb, ${tokens.colorAccent} 74%, ${tokens.colorSurface})`,
+    borderColor: `color-mix(in srgb, ${tokens.colorAccent} 74%, ${tokens.colorSurface})`,
   },
   trackDisabled: {
     backgroundColor: tokens.colorSurfaceMuted,
@@ -154,13 +154,16 @@ const toggle = stylex.create({
     display: "block",
     boxSizing: "border-box",
     borderRadius: "9999px",
-    backgroundColor: tokens.colorChrome,
+    backgroundColor: tokens.colorSwitchThumb,
     boxShadow: tokens.shadowNode,
-    transitionProperty: "transform",
+    transitionProperty: "transform, background-color",
     transitionDuration: {
       default: "120ms",
       "@media (prefers-reduced-motion: reduce)": "0ms",
     },
+  },
+  thumbOn: {
+    backgroundColor: tokens.colorOnAccent,
   },
   denseThumb: {
     width: "9px",
@@ -302,6 +305,7 @@ export function Switch({
     toggle.thumb,
     THUMB_BY_SIZE[size],
     phone ? toggle.phoneThumb : null,
+    on ? toggle.thumbOn : null,
     on ? (phone ? PHONE_SHIFT_BY_SIZE[size] : SHIFT_BY_SIZE[size]) : null,
     disabled ? toggle.thumbDisabled : null,
   );

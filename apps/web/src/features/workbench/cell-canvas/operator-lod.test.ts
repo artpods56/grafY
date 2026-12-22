@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   initialOperatorEditorState,
+  isSmallOperatorScene,
   nextOperatorLodMode,
   OPERATOR_LOD_BATCH_SIZE,
+  OPERATOR_LOD_COLLAPSE_BATCH_SIZE,
+  OPERATOR_LOD_SMALL_SCENE_LIMIT,
   operatorEditorReducer,
-  planOperatorLodBatch,
-  stepOperatorLodRestore,
+  planOperatorLodTarget,
+  stepOperatorLodTransition,
+  touchWarmCard,
   type OperatorLodCardInput,
 } from "./operator-lod";
 
@@ -45,52 +49,35 @@ describe("operatorEditorReducer", () => {
 
 describe("nextOperatorLodMode", () => {
   it.each([
-    [null, 0.319, "summary"],
-    [null, 0.32, "full"],
-    ["full", 0.319, "summary"],
-    ["full", 0.32, "full"],
-    ["summary", 0.32, "summary"],
-    ["summary", 0.419, "summary"],
-    ["summary", 0.42, "full"],
-  ] as const)("from %s at zoom %s chooses %s", (current, zoom, expected) => {
-    const mode = nextOperatorLodMode(current, zoom);
+    [null, false, 0.719, "summary"],
+    [null, false, 0.72, "full"],
+    ["full", false, 0.719, "summary"],
+    ["full", false, 0.72, "full"],
+    ["summary", false, 0.779, "summary"],
+    ["summary", false, 0.78, "full"],
+    [null, true, 0.379, "summary"],
+    [null, true, 0.38, "full"],
+    ["summary", true, 0.459, "summary"],
+    ["summary", true, 0.46, "full"],
+  ] as const)(
+    "from %s (small=%s) at zoom %s chooses %s",
+    (current, smallScene, zoom, expected) => {
+      const mode = nextOperatorLodMode(current, zoom, smallScene);
 
-    expect(mode).toBe(expected);
-  });
+      expect(mode).toBe(expected);
+    },
+  );
 });
 
-describe("stepOperatorLodRestore", () => {
-  it("counts only new mounts against the frame budget", () => {
-    const eligible = ["a", "b", "c", "d", "e", "f", "g"];
-    const restored = new Set(["b"]);
+describe("touchWarmCard", () => {
+  it("moves revisited cards to the newest slot and evicts the oldest past the limit", () => {
+    const initial = ["a", "b", "c"];
 
-    const first = stepOperatorLodRestore(
-      eligible,
-      restored,
-      OPERATOR_LOD_BATCH_SIZE,
-    );
+    const bumped = touchWarmCard(initial, "a", 3);
+    const evicted = touchWarmCard(bumped, "d", 3);
 
-    expect(first.nextRestoredIds).toEqual(new Set(["b", "a", "c", "d", "e"]));
-    expect(first.remainingCount).toBe(2);
-    expect(restored).toEqual(new Set(["b"]));
-
-    const last = stepOperatorLodRestore(
-      eligible,
-      first.nextRestoredIds,
-      OPERATOR_LOD_BATCH_SIZE,
-    );
-
-    expect(last.nextRestoredIds).toEqual(new Set(eligible));
-    expect(last.remainingCount).toBe(0);
-  });
-
-  it("reuses the set when there is no work", () => {
-    const restored = new Set(["a"]);
-
-    const step = stepOperatorLodRestore(["a"], restored, 1);
-
-    expect(step.nextRestoredIds).toBe(restored);
-    expect(step.remainingCount).toBe(0);
+    expect(bumped).toEqual(["b", "c", "a"]);
+    expect(evicted).toEqual(["c", "a", "d"]);
   });
 });
 
@@ -103,116 +90,159 @@ const visible: OperatorLodCardInput = {
 const nearby = { ...visible, id: "near", inViewport: false };
 const distant = { ...nearby, id: "far", nearViewport: false };
 const active = { ...distant, id: "active", immediate: true };
-const cards = [
+const largeCards: OperatorLodCardInput[] = [
   nearby,
   distant,
   active,
   visible,
   { ...nearby, id: "near2" },
   { ...visible, id: "visible2" },
-  { ...nearby, id: "near3" },
+  { ...visible, id: "visible3" },
+  { ...visible, id: "visible4" },
 ];
 
-describe("planOperatorLodBatch", () => {
-  it("clears the queue in overview, leaving only immediate forms full", () => {
-    const restoredIds = new Set(["visible", "near"]);
+describe("planOperatorLodTarget", () => {
+  it("keeps large scenes in summary before measurement instead of mounting every card", () => {
+    expect(isSmallOperatorScene(largeCards.length)).toBe(false);
 
-    const plan = planOperatorLodBatch({
-      mode: "summary",
-      viewMeasured: true,
-      cards,
-      restoredIds,
-    });
-
-    expect(plan.configModeFor("active")).toBe("full");
-    expect(plan.configModeFor("visible")).toBe("summary");
-    expect(plan.restoredIds.size).toBe(0);
-    expect(plan.remainingCount).toBe(0);
-  });
-
-  it("keeps the empty set across overview pans", () => {
-    const restoredIds = new Set<string>();
-
-    const plan = planOperatorLodBatch({
-      mode: "summary",
+    const plan = planOperatorLodTarget({
+      mode: "full",
+      passive: false,
       viewMeasured: false,
-      cards,
-      restoredIds,
+      cards: largeCards,
+      warmedIds: [],
     });
 
-    expect(plan.restoredIds).toBe(restoredIds);
-    expect(plan.configModeFor("visible")).toBe("summary");
+    expect(plan.desiredOrderedIds).toEqual(["active"]);
+    expect(plan.immediateIds).toEqual(new Set(["active"]));
   });
 
-  it("prioritizes visible forms and forgets distant and removed cards", () => {
-    const restoredIds = new Set(["near", "far", "removed"]);
+  it("mounts small scenes directly at reading zoom before and after measurement", () => {
+    const small = largeCards.slice(0, OPERATOR_LOD_SMALL_SCENE_LIMIT);
 
-    const plan = planOperatorLodBatch({
+    const unmeasured = planOperatorLodTarget({
       mode: "full",
-      viewMeasured: true,
-      cards,
-      restoredIds,
-    });
-
-    expect(plan.restoredIds).toEqual(new Set(["near"]));
-    expect(plan.configModeFor("far")).toBe("summary");
-    expect(plan.configModeFor("active")).toBe("full");
-    expect(plan.configModeFor("near")).toBe("full");
-    expect(plan.configModeFor("visible")).toBe("summary");
-    expect(plan.remainingCount).toBe(4);
-
-    const step = stepOperatorLodRestore(
-      plan.eligibleOrderedIds,
-      plan.restoredIds,
-      2,
-    );
-
-    expect(step.nextRestoredIds).toEqual(
-      new Set(["near", "visible", "visible2"]),
-    );
-  });
-
-  it("retains a newly selected nearby form without spending a frame slot", () => {
-    const selected = cards.map((card) =>
-      card.id === "near" ? { ...card, immediate: true } : card,
-    );
-    const restoredIds = new Set<string>();
-
-    const plan = planOperatorLodBatch({
-      mode: "full",
-      viewMeasured: true,
-      cards: selected,
-      restoredIds,
-    });
-
-    expect(plan.configModeFor("near")).toBe("full");
-    expect(plan.remainingCount).toBe(4);
-
-    const next = planOperatorLodBatch({
-      mode: "full",
-      viewMeasured: true,
-      cards,
-      restoredIds: plan.restoredIds,
-    });
-
-    expect(next.restoredIds).toBe(plan.restoredIds);
-    expect(next.configModeFor("near")).toBe("full");
-  });
-
-  it("shows all forms before measurement without filling the restore queue", () => {
-    const restoredIds = new Set<string>();
-
-    const plan = planOperatorLodBatch({
-      mode: "full",
+      passive: false,
       viewMeasured: false,
-      cards,
-      restoredIds,
+      cards: small,
+      warmedIds: [],
+    });
+    const measured = planOperatorLodTarget({
+      mode: "full",
+      passive: false,
+      viewMeasured: true,
+      cards: small,
+      warmedIds: [],
     });
 
-    expect(cards.every(({ id }) => plan.configModeFor(id) === "full")).toBe(
-      true,
-    );
-    expect(plan.restoredIds).toBe(restoredIds);
-    expect(plan.remainingCount).toBe(0);
+    expect(unmeasured.immediateIds.size).toBe(small.length);
+    expect(measured.immediateIds.has("visible")).toBe(true);
+    expect(measured.immediateIds.has("far")).toBe(false);
+  });
+
+  it("targets only visible cards at close-up zoom plus warmed and selected cards at reading zoom", () => {
+    const plan = planOperatorLodTarget({
+      mode: "full",
+      passive: false,
+      viewMeasured: true,
+      cards: largeCards,
+      warmedIds: ["near"],
+    });
+
+    expect(plan.immediateIds).toEqual(new Set(["active", "near"]));
+    expect(plan.desiredOrderedIds).toEqual([
+      "active",
+      "near",
+      "visible",
+      "visible2",
+      "visible3",
+      "visible4",
+    ]);
+    expect(plan.desiredSet.has("near2")).toBe(false);
+    expect(plan.desiredSet.has("far")).toBe(false);
+  });
+
+  it("drops immediate and warmed targets below reading zoom", () => {
+    const plan = planOperatorLodTarget({
+      mode: "summary",
+      passive: true,
+      viewMeasured: true,
+      cards: largeCards,
+      warmedIds: ["near"],
+    });
+
+    expect(plan.desiredOrderedIds).toEqual([]);
+    expect(plan.immediateIds.size).toBe(0);
+  });
+});
+
+describe("stepOperatorLodTransition", () => {
+  it("budgets both additions and removals while applying immediate cards and deletions right away", () => {
+    const activeIds = new Set([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "old1",
+      "old2",
+      "old3",
+      "old4",
+    ]);
+    const currentIds = new Set(["old1", "old2", "old3", "old4", "deleted"]);
+    const desiredOrderedIds = ["a", "b", "c", "d", "e"];
+    const desiredSet = new Set(desiredOrderedIds);
+    const immediateIds = new Set(["a"]);
+
+    const first = stepOperatorLodTransition({
+      currentIds,
+      activeIds,
+      immediateIds,
+      desiredOrderedIds,
+      desiredSet,
+      addBudget: OPERATOR_LOD_BATCH_SIZE,
+      removeBudget: OPERATOR_LOD_COLLAPSE_BATCH_SIZE,
+    });
+
+    expect(first.nextIds.has("deleted")).toBe(false);
+    expect(first.nextIds.has("a")).toBe(true);
+    expect(first.nextIds.has("b")).toBe(true);
+    expect(first.nextIds.has("c")).toBe(true);
+    expect(first.nextIds.has("d")).toBe(false);
+    expect(
+      ["old1", "old2", "old3", "old4"].filter((id) => first.nextIds.has(id)),
+    ).toHaveLength(1);
+    expect(first.remainingWork).toBe(3);
+
+    const second = stepOperatorLodTransition({
+      currentIds: first.nextIds,
+      activeIds,
+      immediateIds,
+      desiredOrderedIds,
+      desiredSet,
+      addBudget: OPERATOR_LOD_BATCH_SIZE,
+      removeBudget: OPERATOR_LOD_COLLAPSE_BATCH_SIZE,
+    });
+
+    expect(second.nextIds).toEqual(desiredSet);
+    expect(second.remainingWork).toBe(0);
+  });
+
+  it("reuses the current set when there is no work", () => {
+    const current = new Set(["a"]);
+
+    const step = stepOperatorLodTransition({
+      currentIds: current,
+      activeIds: current,
+      immediateIds: new Set(),
+      desiredOrderedIds: ["a"],
+      desiredSet: current,
+      addBudget: 2,
+      removeBudget: 3,
+    });
+
+    expect(step.nextIds).toBe(current);
+    expect(step.changed).toEqual([]);
+    expect(step.remainingWork).toBe(0);
   });
 });

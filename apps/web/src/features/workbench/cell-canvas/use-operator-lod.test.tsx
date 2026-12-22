@@ -18,8 +18,15 @@ import {
   vectorLayerSpec,
 } from "./cell-config-fixtures.test-support";
 import { buildOperatorCardsAndSurfaces } from "./cell-operator-adapter";
-import type { OperatorLodCardInput } from "./operator-lod";
-import { useOperatorConfigLod } from "./use-operator-lod";
+import {
+  OPERATOR_LOD_HOVER_INTENT_MS,
+  OPERATOR_LOD_SETTLE_MS,
+  type OperatorLodCardInput,
+} from "./operator-lod";
+import {
+  useOperatorConfigLod,
+  type OperatorLodStore,
+} from "./use-operator-lod";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -48,41 +55,94 @@ const cards: OperatorLodCardInput[] = Array.from(
   }),
 );
 
+function CardProbe({
+  id,
+  store,
+  onCardRender,
+}: {
+  id: string;
+  store: OperatorLodStore;
+  onCardRender?: (id: string) => void;
+}) {
+  const mode = React.useSyncExternalStore(
+    React.useCallback((cb) => store.subscribeCard(id, cb), [store, id]),
+    () => store.getCardMode(id),
+    () => store.getCardMode(id),
+  );
+  onCardRender?.(id);
+  return mode === "full" ? <span data-full={id}>{id}</span> : null;
+}
+
 function Scene({
   zoom,
+  passive = zoom < 0.5,
   viewMeasured = true,
   entries = cards,
+  cameraKey,
+  settleMs = OPERATOR_LOD_SETTLE_MS,
+  hoverIntentMs = OPERATOR_LOD_HOVER_INTENT_MS,
   onRender,
+  onCardRender,
+  onStore,
 }: {
   zoom: number;
+  passive?: boolean;
   viewMeasured?: boolean;
   entries?: readonly OperatorLodCardInput[];
+  cameraKey?: string;
+  settleMs?: number;
+  hoverIntentMs?: number;
   onRender?: () => void;
+  onCardRender?: (id: string) => void;
+  onStore?: (store: OperatorLodStore) => void;
 }) {
-  const { mode, configModeFor } = useOperatorConfigLod({
+  const store = useOperatorConfigLod({
     zoom,
+    passive,
     viewMeasured,
     cards: entries,
+    cameraKey,
+    settleMs,
+    hoverIntentMs,
   });
+  const mode = React.useSyncExternalStore(
+    store.subscribeMode,
+    store.getMode,
+    store.getMode,
+  );
+  onStore?.(store);
   onRender?.();
   return (
     <div data-mode={mode}>
-      {entries
-        .filter(({ id }) => configModeFor(id) === "full")
-        .map(({ id }) => id)
-        .join(",")}
+      {entries.map(({ id }) => (
+        <CardProbe key={id} id={id} store={store} onCardRender={onCardRender} />
+      ))}
     </div>
   );
 }
+
+const fullIds = () =>
+  [...host.querySelectorAll<HTMLElement>("[data-full]")].map(
+    (el) => el.dataset.full,
+  );
 
 function frame() {
   React.act(() => vi.advanceTimersToNextFrame());
 }
 
+function advance(ms: number) {
+  React.act(() => vi.advanceTimersByTime(ms));
+}
+
 describe("useOperatorConfigLod", () => {
   beforeEach(() => {
     vi.useFakeTimers({
-      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+      toFake: [
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "setTimeout",
+        "clearTimeout",
+      ],
     });
   });
 
@@ -93,96 +153,142 @@ describe("useOperatorConfigLod", () => {
       root.render(<Scene zoom={1} entries={small} viewMeasured={false} />),
     );
 
-    expect(host.textContent).toBe("0,1,2,3");
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
 
     React.act(() => root.render(<Scene zoom={1} entries={small} />));
 
-    expect(host.textContent).toBe("0,1,2,3");
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("spreads a large initial mount over animation frames and stops when done", () => {
-    React.act(() => root.render(<Scene zoom={1} />));
+  it("hydrates large scenes in two-card frames without re-rendering the parent scene", () => {
+    const onSceneRender = vi.fn();
+    React.act(() => root.render(<Scene zoom={1} onRender={onSceneRender} />));
 
-    expect(host.textContent).toBe("");
-    expect(vi.getTimerCount()).toBe(1);
-
-    frame();
-
-    expect(host.textContent).toBe("0,1,2,3");
+    expect(fullIds()).toEqual([]);
+    expect(onSceneRender).toHaveBeenCalledTimes(1);
 
     frame();
-
-    expect(host.textContent).toBe("0,1,2,3,4,5,6,7");
+    expect(fullIds()).toEqual(["0", "1"]);
 
     frame();
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
 
-    expect(host.textContent).toBe("0,1,2,3,4,5,6,7,8,9");
-    expect(vi.getTimerCount()).toBe(0);
+    // Parent Scene never re-rendered during batch hydration.
+    expect(onSceneRender).toHaveBeenCalledTimes(1);
   });
 
-  it("does no extra rendering or scheduling while panning at overview zoom", () => {
-    const onRender = vi.fn();
-    React.act(() => root.render(<Scene zoom={0.15} onRender={onRender} />));
-    const moved = cards.map((card) => ({
-      ...card,
-      inViewport: false,
-      immediate: card.id === "5",
-    }));
+  it("freezes additions and removals during camera motion and resumes after settling", () => {
+    React.act(() => root.render(<Scene zoom={1} cameraKey="0,0,1" />));
+    frame();
+    frame();
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
 
+    // Crossing below simplify zoom while moving must not collapse mid-zoom.
+    React.act(() => root.render(<Scene zoom={0.6} cameraKey="10,0,0.6" />));
+    frame();
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
+
+    // Another camera frame resets the settle window.
+    advance(OPERATOR_LOD_SETTLE_MS - 20);
+    React.act(() => root.render(<Scene zoom={0.4} cameraKey="20,0,0.4" />));
+    expect(fullIds()).toEqual(["0", "1", "2", "3"]);
+
+    // Once the camera settles, removals run within the collapse budget (3/frame).
+    advance(OPERATOR_LOD_SETTLE_MS);
+    frame();
+    expect(fullIds()).toHaveLength(1);
+
+    frame();
+    expect(fullIds()).toEqual([]);
+  });
+
+  it("warms only the hovered card after hover intent at reading zoom and cancels quick sweeps", () => {
+    let store!: OperatorLodStore;
+    const onSceneRender = vi.fn();
     React.act(() =>
-      root.render(<Scene zoom={0.15} entries={moved} onRender={onRender} />),
+      root.render(
+        <Scene
+          zoom={0.6}
+          passive={false}
+          onRender={onSceneRender}
+          onStore={(s) => {
+            store = s;
+          }}
+        />,
+      ),
     );
 
-    expect(host.textContent).toBe("5");
-    expect(onRender).toHaveBeenCalledTimes(2);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(fullIds()).toEqual([]);
+    expect(onSceneRender).toHaveBeenCalledTimes(1);
+
+    // Sweeping past card 2 faster than hover intent mounts nothing.
+    React.act(() => store.setHoveredCard("2"));
+    advance(OPERATOR_LOD_HOVER_INTENT_MS - 10);
+    React.act(() => store.clearHoveredCard("2"));
+    advance(OPERATOR_LOD_HOVER_INTENT_MS);
+    expect(fullIds()).toEqual([]);
+
+    // Resting on card 4 warms only card 4 without re-rendering Scene.
+    React.act(() => store.setHoveredCard("4"));
+    advance(OPERATOR_LOD_HOVER_INTENT_MS);
+    expect(fullIds()).toEqual(["4"]);
+    expect(onSceneRender).toHaveBeenCalledTimes(1);
+
+    // Explicit warmCard (pointerdown) mounts immediately without waiting.
+    React.act(() => store.warmCard("7"));
+    expect(fullIds()).toEqual(["4", "7"]);
+    expect(onSceneRender).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels a partial restore and starts afresh only at the upper threshold", () => {
-    React.act(() => root.render(<Scene zoom={1} />));
+  it("respects large-scene 72/78% hysteresis once settled", () => {
+    React.act(() =>
+      root.render(<Scene zoom={0.78} settleMs={0} cameraKey="a" />),
+    );
     frame();
+    expect(fullIds()).toEqual(["0", "1"]);
 
-    React.act(() => root.render(<Scene zoom={0.32} />));
+    React.act(() =>
+      root.render(<Scene zoom={0.72} settleMs={0} cameraKey="b" />),
+    );
+    expect(host.firstElementChild?.getAttribute("data-mode")).toBe("full");
 
-    expect(host.textContent).toBe("0,1,2,3");
-
-    React.act(() => root.render(<Scene zoom={0.31} />));
-
-    expect(host.textContent).toBe("");
-    expect(vi.getTimerCount()).toBe(0);
-
-    React.act(() => root.render(<Scene zoom={0.41} />));
-
+    React.act(() =>
+      root.render(<Scene zoom={0.71} settleMs={0} cameraKey="c" />),
+    );
     expect(host.firstElementChild?.getAttribute("data-mode")).toBe("summary");
-    expect(vi.getTimerCount()).toBe(0);
 
-    React.act(() => root.render(<Scene zoom={0.42} />));
-    frame();
+    React.act(() =>
+      root.render(<Scene zoom={0.77} settleMs={0} cameraKey="d" />),
+    );
+    expect(host.firstElementChild?.getAttribute("data-mode")).toBe("summary");
 
-    expect(host.textContent).toBe("0,1,2,3");
+    React.act(() =>
+      root.render(<Scene zoom={0.78} settleMs={0} cameraKey="e" />),
+    );
+    expect(host.firstElementChild?.getAttribute("data-mode")).toBe("full");
   });
 
-  it("uses the latest viewport when a pending frame runs", () => {
-    React.act(() => root.render(<Scene zoom={1} />));
-    const moved = cards.map((card, i) => ({
-      ...card,
-      inViewport: i >= 7,
-      nearViewport: i > 0,
-    }));
-
-    React.act(() => root.render(<Scene zoom={1} entries={moved} />));
-    frame();
-
-    expect(host.textContent).toBe("1,7,8,9");
-  });
-
-  it("cancels the outstanding frame on unmount", () => {
+  it("cancels outstanding timers and frames on unmount", () => {
     React.act(() => root.render(<Scene zoom={1} />));
 
     React.act(() => root.render(null));
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stays active across React.StrictMode double-effect cycles", () => {
+    React.act(() =>
+      root.render(
+        <React.StrictMode>
+          <Scene zoom={1} />
+        </React.StrictMode>,
+      ),
+    );
+
+    frame();
+
+    expect(fullIds()).toEqual(["0", "1"]);
   });
 });
 
@@ -190,9 +296,11 @@ function OperatorScene({
   zoom,
   ...props
 }: CellOperatorCardProps & { zoom: number }) {
-  const { configModeFor } = useOperatorConfigLod({
+  const store = useOperatorConfigLod({
     zoom,
+    passive: zoom < 0.5,
     viewMeasured: true,
+    settleMs: 0,
     cards: [
       {
         id: props.card.id,
@@ -202,9 +310,7 @@ function OperatorScene({
       },
     ],
   });
-  return (
-    <CellOperatorCard {...props} configMode={configModeFor(props.card.id)} />
-  );
+  return <CellOperatorCard {...props} configLodStore={store} />;
 }
 
 function mountOperator(
@@ -212,7 +318,7 @@ function mountOperator(
   spec = summarizeSpec,
   registry = bindableRegistry,
 ) {
-  const { cards, surfaces } = buildOperatorCardsAndSurfaces(
+  const { cards: builtCards, surfaces } = buildOperatorCardsAndSurfaces(
     fixtureDocument([fixtureNode("node", spec)]),
     registry,
     {},
@@ -220,22 +326,37 @@ function mountOperator(
   const surface = surfaces.get("node");
   if (surface?.kind !== "operator") throw new Error("Missing operator surface");
   const onConfigChange = vi.fn();
-  const setZoom = (next: number) =>
+  const setZoom = (next: number) => {
     React.act(() => {
       root.render(
         <OperatorScene
           zoom={next}
-          card={cards[0]!}
+          card={builtCards[0]!}
           surface={surface}
           onConfigChange={onConfigChange}
         />,
       );
     });
+    if (vi.isFakeTimers()) {
+      React.act(() => vi.advanceTimersToNextFrame());
+    }
+  };
   setZoom(zoom);
   return { setZoom, onConfigChange };
 }
 
 describe("operator config across zoom changes", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: [
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "setTimeout",
+        "clearTimeout",
+      ],
+    });
+  });
+
   it("removes the dense controls and most config elements at overview zoom", () => {
     const { setZoom } = mountOperator(1, vectorLayerSpec, richRegistry);
     const config = host.querySelector("[data-config-lod]")!;
@@ -330,6 +451,19 @@ describe("operator config across zoom changes", () => {
       expect(host.querySelector('[data-config-lod="summary"]')).not.toBeNull();
     },
   );
+
+  it("does not mistake an open object disclosure for a popup when collapsing", () => {
+    const { setZoom } = mountOperator(1);
+    const trigger = host.querySelector<HTMLElement>(
+      "[data-config-band] input",
+    )!;
+    trigger.setAttribute("data-config-disclosure", "true");
+    trigger.setAttribute("aria-expanded", "true");
+
+    setZoom(0.15);
+
+    expect(host.querySelector('[data-config-lod="summary"]')).not.toBeNull();
+  });
 
   it("keeps a focused portal editor mounted when zooming out", async () => {
     const { setZoom } = mountOperator(1, instructionsProviderSpec);

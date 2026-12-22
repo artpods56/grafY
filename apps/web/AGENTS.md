@@ -33,14 +33,30 @@ This version has breaking changes — APIs, conventions, and file structure may 
   first picture arrives, show the matching `PreviewSkeleton`. Waiting marks
   stay still and active loads shine. Keep motifs, checkerboards and `FileTile`
   descriptors off loading plates.
-- Operator config forms simplify to `cards/CellConfigSummary.tsx` below 32%
-  zoom (and offscreen once the canvas is measured), restoring above 42% in
-  batches of four visible cards per frame (`cell-canvas/operator-lod.ts`).
-  Keep card geometry identical, preserve bound config-port drop anchors, and
-  never unmount a card with focus, an open popup, or an unsaved `CommitOnBlur`
-  draft. Unchanged scene models and resting pipe routes stay referentially
-  stable across single-card updates (`stabilize-cell-scene.ts`,
-  `cell-routing-cache.ts`).
+- Operator config forms simplify to a faithful lightweight static face
+  (`cards/CellConfigSummary.tsx`) via a per-card external store
+  (`cell-canvas/use-operator-lod.ts`, `operator-lod.ts`) so batch updates never
+  re-render `CellCanvas`. Small scenes (≤ 6 configurable operators) restore
+  above 46% (simplify below 38%); larger scenes freeze mounts and collapses
+  during camera motion, auto-hydrate only on-screen cards above 78% (simplify
+  below 72%) in budgeted batches of 2 adds / 3 removes per frame after camera
+  rest, and warm hovered (45ms intent) or sole-selected / pressed cards at
+  reading zoom (≥ 50%, LRU of 6). Keep card geometry identical, preserve bound
+  config-port drop anchors, and never unmount a card with focus, an open popup,
+  or an unsaved `CommitOnBlur` draft. Unchanged scene models and resting pipe
+  routes stay referentially stable across single-card updates
+  (`stabilize-cell-scene.ts`, `cell-routing-cache.ts`).
+- Card interiors are passive below 50% zoom, restoring at 54%
+  (`cell-canvas/zoom-lod.ts`): artifact previews are `inert`, so the wheel zooms
+  the canvas, hover-only chrome is hidden, and a double press flies the camera
+  to 100%. The focused, renaming, or inline-edited card stays live. Zoom never
+  defers or unmounts a preview.
+- Small type fades as the canvas zooms out, so it does not shimmer. The canvas
+  sets `--cell-micro-text-opacity`, `--cell-title-opacity` and
+  `--cell-headline-opacity` on its world planes; styles read them through
+  `lib/stylex/zoom-ink.ts` or with a fallback of `1`, so the Stage and Review
+  stay solid. Fade the type only: never swap in a skeleton, resize a title, or
+  move a port for zoom. Pictures and maps never fade.
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole
