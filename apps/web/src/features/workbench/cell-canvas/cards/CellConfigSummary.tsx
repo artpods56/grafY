@@ -27,8 +27,12 @@ import type { CellConfigFieldSpec } from "../cell-contracts";
 const ROW = 25;
 const LABELLED_BLOCK_HEIGHT = 12 + 3 + ROW;
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
-// Fade type through colour so boxes, toggles and rules stay calm at 15-24%.
+// Fade type and 1px hairlines through colour so boxes and controls stay calm.
 const INK = "var(--cell-micro-text-opacity, 1)";
+const HAIRLINE = "var(--cell-hairline-opacity, 1)";
+const RULE = `color-mix(in srgb, ${tokens.colorDivider} calc(${HAIRLINE} * 100%), transparent)`;
+const BORDER_RULE = `color-mix(in srgb, ${tokens.colorBorder} calc(${HAIRLINE} * 100%), transparent)`;
+const BORDER_STRONG_RULE = `color-mix(in srgb, ${tokens.colorBorderStrong} calc(${HAIRLINE} * 100%), transparent)`;
 const INK_TEXT = `color-mix(in srgb, ${tokens.colorText} calc(${INK} * 100%), transparent)`;
 const INK_EMPHASIS = `color-mix(in srgb, ${tokens.colorTextEmphasis} calc(${INK} * 100%), transparent)`;
 const INK_MUTED = `color-mix(in srgb, ${tokens.colorMuted} calc(${INK} * 100%), transparent)`;
@@ -65,7 +69,7 @@ const s = stylex.create({
     boxSizing: "border-box",
     borderRadius: tokens.radiusSm,
     backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 35%, transparent)`,
-    boxShadow: `inset 2px 0 0 0 ${tokens.colorBorder}, inset -1px 0 0 0 ${tokens.colorDivider}, inset 0 -1px 0 0 ${tokens.colorDivider}`,
+    boxShadow: `inset 2px 0 0 0 ${BORDER_RULE}, inset -1px 0 0 0 ${RULE}, inset 0 -1px 0 0 ${RULE}`,
   },
   cell: {
     minWidth: 0,
@@ -140,7 +144,7 @@ const s = stylex.create({
     height: "24px",
     lineHeight: "24px",
     backgroundColor: tokens.colorSurfaceSunken,
-    boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
+    boxShadow: `inset 0 0 0 1px ${RULE}`,
   },
   boxSlider: {
     height: "22px",
@@ -191,7 +195,7 @@ const s = stylex.create({
       borderRadius: "9999px",
       borderWidth: "1px",
       borderStyle: "solid",
-      borderColor: tokens.colorBorder,
+      borderColor: BORDER_RULE,
       backgroundColor: tokens.colorSurfaceRaised,
     },
     "::after": {
@@ -242,7 +246,7 @@ const s = stylex.create({
       borderRadius: "3px",
       borderWidth: "1px",
       borderStyle: "solid",
-      borderColor: tokens.colorBorderStrong,
+      borderColor: BORDER_STRONG_RULE,
       backgroundColor: tokens.colorSurfaceSunken,
     },
   },
@@ -263,7 +267,7 @@ const s = stylex.create({
     boxSizing: "border-box",
     borderRadius: tokens.radiusMd,
     backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 45%, transparent)`,
-    boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
+    boxShadow: `inset 0 0 0 1px ${RULE}`,
     overflow: "hidden",
   },
   frameCompact: {
@@ -309,7 +313,7 @@ const s = stylex.create({
     fontWeight: 600,
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     "::before": {
       content: '""',
       position: "absolute",
@@ -353,7 +357,7 @@ const s = stylex.create({
     fontWeight: 600,
     borderTopWidth: "1px",
     borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
+    borderTopColor: RULE,
     "::before": {
       content: '""',
       position: "absolute",

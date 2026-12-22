@@ -109,6 +109,10 @@ function shelfBottomInset(rows: number): number {
   return Math.max(0, (rows * ROW - LABELLED_BLOCK_HEIGHT) / 2);
 }
 
+const HAIRLINE = "var(--cell-hairline-opacity, 1)";
+const RULE = `color-mix(in srgb, ${tokens.colorDivider} calc(${HAIRLINE} * 100%), transparent)`;
+const BORDER_RULE = `color-mix(in srgb, ${tokens.colorBorder} calc(${HAIRLINE} * 100%), transparent)`;
+
 const s = stylex.create({
   band: {
     display: "grid",
@@ -156,7 +160,7 @@ const s = stylex.create({
     boxSizing: "border-box",
     borderRadius: tokens.radiusSm,
     backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 35%, transparent)`,
-    boxShadow: `inset 2px 0 0 0 ${tokens.colorBorder}, inset -1px 0 0 0 ${tokens.colorDivider}, inset 0 -1px 0 0 ${tokens.colorDivider}`,
+    boxShadow: `inset 2px 0 0 0 ${BORDER_RULE}, inset -1px 0 0 0 ${RULE}, inset 0 -1px 0 0 ${RULE}`,
   },
   /** A labelled control: the label on the first row, the control under it. */
   labelled: {
@@ -279,7 +283,7 @@ const s = stylex.create({
     paddingInline: "6px",
     borderRadius: tokens.radiusMd,
     backgroundColor: `color-mix(in srgb, ${tokens.colorSurfaceRaised} 45%, transparent)`,
-    boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
+    boxShadow: `inset 0 0 0 1px ${RULE}`,
   },
   frameHeader: {
     minWidth: 0,
@@ -431,7 +435,7 @@ const s = stylex.create({
     },
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     borderRadius: 0,
   },
   /**
@@ -464,7 +468,7 @@ const s = stylex.create({
     },
     borderTopWidth: "1px",
     borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
+    borderTopColor: RULE,
   },
   /** What the disclosure row says about its contents, pushed to the right. */
   sectionAside: {

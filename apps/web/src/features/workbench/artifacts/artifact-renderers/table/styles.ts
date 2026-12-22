@@ -11,9 +11,12 @@ const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
  * scroll beneath it stay hidden on a hovered or selected row.
  */
 const ROW_TINT = "--grafy-table-row-tint";
-// Cell type fades as the canvas zooms out, through its colour: the cells keep
-// their fills and rules. Unset off the canvas, where the type is solid.
+// Cell type and 1px grid rules fade as the canvas zooms out, through their
+// colour: the cells keep their fills without subpixel moire. Unset off the
+// canvas, where everything is solid.
 const INK = "var(--cell-micro-text-opacity, 1)";
+const HAIRLINE = "var(--cell-hairline-opacity, 1)";
+const RULE = `color-mix(in srgb, ${tokens.colorDivider} calc(${HAIRLINE} * 100%), transparent)`;
 // Match the 80% glass card plate for opaque sticky cells, with a whisper step
 // for sticky headers so tables share the same ground as surrounding cards.
 const STICKY_BODY_BG = `color-mix(in srgb, ${tokens.colorSurface} 82%, ${tokens.colorBg})`;
@@ -138,10 +141,10 @@ export const s = stylex.create({
     containerType: "inline-size",
     borderTopWidth: 1,
     borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
+    borderTopColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
   },
   dataTable: {
     width: "max-content",
@@ -161,10 +164,10 @@ export const s = stylex.create({
     padding: "7px 9px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundColor: STICKY_HEADER_BG,
     color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
     fontFamily: MONO,
@@ -195,10 +198,10 @@ export const s = stylex.create({
     padding: "7px 10px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundColor: STICKY_HEADER_BG,
     textAlign: "left",
     verticalAlign: "bottom",
@@ -267,10 +270,10 @@ export const s = stylex.create({
     padding: "6px 9px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundColor: STICKY_BODY_BG,
     backgroundImage: ROW_TINT_LAYER,
     color: `color-mix(in srgb, ${tokens.colorSubtle} calc(${INK} * 100%), transparent)`,
@@ -302,10 +305,10 @@ export const s = stylex.create({
     overflow: "hidden",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundImage: ROW_TINT_LAYER,
     color: `color-mix(in srgb, ${tokens.colorText} calc(${INK} * 100%), transparent)`,
     textOverflow: "ellipsis",
@@ -376,10 +379,10 @@ export const s = stylex.create({
     padding: "7px 10px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundColor: STICKY_HEADER_BG,
     textAlign: "left",
     verticalAlign: "bottom",
@@ -401,10 +404,10 @@ export const s = stylex.create({
     padding: "5px 8px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
-    borderRightColor: tokens.colorDivider,
+    borderRightColor: RULE,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     backgroundColor: STICKY_BODY_BG,
     backgroundImage: ROW_TINT_LAYER,
     verticalAlign: "middle",

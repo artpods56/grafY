@@ -20,24 +20,29 @@ describe("nextPassiveInterior", () => {
 
 describe("zoomOpticsStyle", () => {
   it.each([
-    [0.15, 0, 0, 0],
-    [0.18, 0, 0, 0.12],
-    [0.22, 0, 0, 0.63],
-    [0.25, 0, 0.13, 1],
-    [0.35, 0, 0.57, 1],
-    [0.45, 0.29, 1, 1],
-    [0.525, 0.5, 1, 1],
-    [0.7, 1, 1, 1],
-    [2, 1, 1, 1],
-  ])("fades type at zoom %s", (zoom, micro, title, headline) => {
-    const style = zoomOpticsStyle(zoom);
+    [0.15, 0, 0, 0, 0],
+    [0.18, 0, 0, 0.12, 0],
+    [0.22, 0, 0, 0.63, 0],
+    [0.25, 0, 0.13, 1, 0],
+    [0.35, 0, 0.57, 1, 0.17],
+    [0.45, 0.29, 1, 1, 0.5],
+    [0.525, 0.5, 1, 1, 0.75],
+    [0.6, 0.71, 1, 1, 1],
+    [0.7, 1, 1, 1, 1],
+    [2, 1, 1, 1, 1],
+  ])(
+    "fades type and hairlines at zoom %s",
+    (zoom, micro, title, headline, hairline) => {
+      const style = zoomOpticsStyle(zoom);
 
-    expect(style).toEqual({
-      "--cell-micro-text-opacity": micro,
-      "--cell-title-opacity": title,
-      "--cell-headline-opacity": headline,
-    });
-  });
+      expect(style).toEqual({
+        "--cell-micro-text-opacity": micro,
+        "--cell-title-opacity": title,
+        "--cell-headline-opacity": headline,
+        "--cell-hairline-opacity": hairline,
+      });
+    },
+  );
 });
 
 describe("zoom fade readers", () => {

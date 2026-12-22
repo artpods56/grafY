@@ -217,14 +217,13 @@ const RING_OUTER_RADIUS = 5;
 const MONO_FONT =
   "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
 
+const HAIRLINE = "var(--cell-hairline-opacity, 1)";
 // StyleX evaluates these at build time, so they are plain strings, not calls.
 export const REST_SHADOW =
   "0 1px 2px light-dark(color-mix(in srgb, black 10%, transparent), color-mix(in srgb, black 45%, transparent)), 0 8px 20px -6px light-dark(color-mix(in srgb, black 18%, transparent), color-mix(in srgb, black 55%, transparent)), 0 22px 44px -14px light-dark(color-mix(in srgb, black 16%, transparent), color-mix(in srgb, black 50%, transparent))";
-export const LIQUID_SPECULAR =
-  "inset 0 1px 0 light-dark(color-mix(in srgb, white 95%, transparent), color-mix(in srgb, white 24%, transparent)), inset 0 -1px 0 color-mix(in srgb, white 10%, transparent)";
+export const LIQUID_SPECULAR = `inset 0 1px 0 light-dark(color-mix(in srgb, white calc(95% * ${HAIRLINE}), transparent), color-mix(in srgb, white calc(24% * ${HAIRLINE}), transparent)), inset 0 -1px 0 color-mix(in srgb, white calc(10% * ${HAIRLINE}), transparent)`;
 const SELECTION_HALO = `0 0 0 3px color-mix(in srgb, ${tokens.colorAccent} 8%, transparent)`;
-export const LIQUID_BORDER =
-  "light-dark(color-mix(in srgb, white 85%, transparent), color-mix(in srgb, white 14%, transparent))";
+export const LIQUID_BORDER = `light-dark(color-mix(in srgb, white calc(85% * ${HAIRLINE}), transparent), color-mix(in srgb, white calc(14% * ${HAIRLINE}), transparent))`;
 
 const NO_CONNECTED_PORTS: ReadonlySet<string> = new Set();
 const NO_MENU_ITEMS: readonly CellCardMenuItem[] = [];
@@ -386,7 +385,7 @@ const s = stylex.create({
   },
   plateFrost: {
     backgroundColor: tokens.colorChrome,
-    borderColor: tokens.colorBorder,
+    borderColor: `color-mix(in srgb, ${tokens.colorBorder} calc(${HAIRLINE} * 100%), transparent)`,
   },
   // In the focus view nothing drags, so a finger scrolls the pane.
   focusedTouch: { touchAction: "pan-y" },
@@ -435,7 +434,7 @@ const s = stylex.create({
     paddingInline: "10px",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: `color-mix(in srgb, ${tokens.colorDivider} calc(${HAIRLINE} * 100%), transparent)`,
     color: tokens.colorSubtle,
     fontFamily: MONO_FONT,
     fontSize: "10px",

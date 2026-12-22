@@ -186,6 +186,8 @@ export function isFullBleedArtifactPreview(kind: ArtifactPreviewKind): boolean {
 
 const MONO_FONT =
   "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
+const HAIRLINE = "var(--cell-hairline-opacity, 1)";
+const RULE = `color-mix(in srgb, ${tokens.colorDivider} calc(${HAIRLINE} * 100%), transparent)`;
 
 /**
  * Card backs a sequence fans under its plate, pinned through the output's
@@ -580,7 +582,7 @@ const s = stylex.create({
     textAlign: "left",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -591,7 +593,7 @@ const s = stylex.create({
     color: `color-mix(in srgb, ${tokens.colorText} calc(var(--cell-micro-text-opacity, 1) * 100%), transparent)`,
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -599,7 +601,7 @@ const s = stylex.create({
   cellDivider: {
     borderLeftWidth: "1px",
     borderLeftStyle: "solid",
-    borderLeftColor: tokens.colorDivider,
+    borderLeftColor: RULE,
   },
   reading: {
     boxSizing: "border-box",
@@ -771,7 +773,7 @@ const s = stylex.create({
     paddingInline: "10px 6px",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+    borderBottomColor: RULE,
     fontSize: tokens.fontSizeXs,
   },
   memberText: {

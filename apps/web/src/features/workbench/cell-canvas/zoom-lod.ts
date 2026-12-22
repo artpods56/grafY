@@ -32,5 +32,8 @@ export function zoomOpticsStyle(zoom: number) {
     "--cell-title-opacity": ramp(zoom, 0.22, 0.45),
     // A 20px headline figure holds down to 25% and clears before 15%.
     "--cell-headline-opacity": ramp(zoom, 0.17, 0.25),
+    // 1px card edges, specular highlights and grid rules: dissolve before they
+    // beat against the pixel grid below half zoom.
+    "--cell-hairline-opacity": ramp(zoom, 0.3, 0.6),
   };
 }
