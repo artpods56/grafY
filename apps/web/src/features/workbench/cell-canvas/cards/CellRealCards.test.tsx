@@ -550,6 +550,7 @@ describe("CellOperatorCard", () => {
 
   it("renders every config field kind in the dense shelf band", () => {
     const { html } = renderOperator(operatorSurface());
+    expect(html).toContain('data-config-lod="full"');
     // Config band starts on row 8: 8 * 25 - 21; six cells tall.
     expect(html).toMatch(/data-config-band="true"[^>]*top:179px;height:150px/);
     for (const field of CONFIG_FIELDS) {
@@ -573,6 +574,69 @@ describe("CellOperatorCard", () => {
     expect(html).toContain("keep it short");
     expect(html).toContain('role="switch"');
   });
+
+  it("replaces the controls with shelf marks without moving ports or outputs", () => {
+    const surface = operatorSurface();
+    const { html: full } = renderOperator(surface);
+
+    const { html, card } = renderOperator(surface, { configMode: "summary" });
+
+    expect(html).toContain('data-config-lod="summary"');
+    expect(html).toContain('aria-label="Edit Merge configuration"');
+    expect(html).not.toMatch(
+      /data-config-band|<input|<textarea|role="(?:combobox|switch)"/,
+    );
+    expect(tagWith(html, "data-config-summary", "true")).toContain(
+      "top:179px;height:150px",
+    );
+    expect(html).toContain("grid-row:4 / span 3;grid-column:1 / -1");
+    expect(tagWith(html, "data-appendix-band", "collapsed")).toBe(
+      tagWith(full, "data-appendix-band", "collapsed"),
+    );
+    for (const port of card.ports) {
+      expect(portTag(html, port.id)).toBe(portTag(full, port.id));
+    }
+  });
+
+  it("keeps a bindable setting's drop target and issue on the planned shelf", () => {
+    const surface = operatorSurface({
+      configFields: CONFIG_FIELDS.map((field) =>
+        field.id === "limit"
+          ? {
+              ...field,
+              binding: {
+                portId: "config.limit",
+                artifactTypeId: "scalar.integer",
+              },
+              issue: "Above maximum",
+            }
+          : field,
+      ),
+    });
+
+    const { html } = renderOperator(surface, { configMode: "summary" });
+
+    const anchor = tagWith(html, "data-config-port", "config.limit");
+    expect(anchor).toContain('data-input-node-id="merge"');
+    expect(anchor).toContain('data-input-port-name="config.limit"');
+    expect(anchor).toContain('data-config-issue="true"');
+    expect(anchor).toContain("grid-row:1 / span 1;grid-column:2 / span 1");
+  });
+
+  it.each([{ focused: true }, { openServicePortId: "engine" }])(
+    "keeps the full form for %o even at overview zoom",
+    (overrides) => {
+      const surface = operatorSurface();
+
+      const { html } = renderOperator(surface, {
+        configMode: "summary",
+        ...overrides,
+      });
+
+      expect(html).toContain('data-config-lod="full"');
+      expect(html).toContain('data-config-band="true"');
+    },
+  );
 
   it("renders the collapsed outputs tray with a count and port summary in two cells", () => {
     const { html } = renderOperator(operatorSurface());

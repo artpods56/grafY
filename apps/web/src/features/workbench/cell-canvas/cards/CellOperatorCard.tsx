@@ -47,6 +47,7 @@ import {
   MenuTrigger,
 } from "@/components/ui/menu";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
+import { ConfigDraftTrackerContext } from "@/features/workbench/config-ui/CommitOnBlur";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -91,10 +92,16 @@ import {
   isPortConnected,
   PUNCH_OUTER_RADIUS,
 } from "../cell-model";
+import {
+  initialOperatorEditorState,
+  operatorEditorReducer,
+  type OperatorConfigLodMode,
+} from "../operator-lod";
 import { ConnectorFitting, type PipeFamily } from "../pipe-visuals";
 import { PUNCHED_LABEL_INSET, PunchedPortSocket } from "../punched-port";
 
-import { CellConfigBand } from "./CellConfigFields";
+import { CellConfigBand, type CellConfigBandProps } from "./CellConfigFields";
+import { CellConfigSummary } from "./CellConfigSummary";
 import { CellExecutionAppendix } from "./CellExecutionAppendix";
 import { CellOperatorRunHeader } from "./CellOperatorRunHeader";
 import { fieldOptionCacheScope } from "./dynamic-field-options";
@@ -1511,6 +1518,7 @@ function CellCardPort({
 export interface CellOperatorCardProps extends CellCardBaseProps {
   surface: OperatorCardSurfaceData;
   previewMode?: CardPreviewMode;
+  configMode?: OperatorConfigLodMode;
   onRun?: (cardId: string) => void;
   onAddPlug?: (cardId: string, portName: string) => void;
   onRemovePlug?: (cardId: string, portName: string, plugId: string) => void;
@@ -1772,6 +1780,121 @@ function ConfigPortContents({
         </IconButton>
       ) : null}
     </span>
+  );
+}
+
+const OPEN_POPUP =
+  '[aria-expanded="true"]:not([data-config-section]), [data-popup-open]';
+const EDITOR_CONTROL =
+  'input:not([type="hidden"]), textarea, select, button, a[href], [contenteditable="true"], [tabindex]';
+// Focus and draft tracking should not rerender every control on the card.
+const FullConfigBand = React.memo(CellConfigBand);
+
+function focusConfigEditor(container: HTMLElement) {
+  const form = container.querySelector<HTMLElement>("[data-config-band]");
+  if (!form) return;
+  for (const control of form.querySelectorAll<HTMLElement>(EDITOR_CONTROL)) {
+    if (
+      control.tabIndex < 0 ||
+      control.matches(':disabled, [aria-disabled="true"]')
+    ) {
+      continue;
+    }
+    control.focus({ preventScroll: true });
+    if (document.activeElement === control) return;
+  }
+  // Even a read-only band with no enabled controls can be inspected.
+  form.tabIndex = -1;
+  form.focus({ preventScroll: true });
+}
+
+function OperatorConfig({
+  configMode,
+  cardTitle,
+  ...band
+}: CellConfigBandProps & {
+  configMode: OperatorConfigLodMode;
+  cardId: string;
+  cardTitle: string;
+}) {
+  const container = React.useRef<HTMLDivElement>(null);
+  const [editor, dispatch] = React.useReducer(
+    operatorEditorReducer,
+    configMode,
+    initialOperatorEditorState,
+  );
+  const reportDraft = React.useCallback((id: string, dirty: boolean) => {
+    dispatch({ type: "draft", id, dirty });
+  }, []);
+
+  if (configMode === "full" && editor.phase === "summary") {
+    dispatch({ type: "restore" });
+  }
+
+  React.useLayoutEffect(() => {
+    const element = container.current;
+    if (!element || editor.phase === "summary") return;
+    if (editor.phase === "request-edit") return focusConfigEditor(element);
+    if (
+      configMode === "full" ||
+      editor.focusWithin ||
+      editor.dirtyDrafts.size
+    ) {
+      return;
+    }
+
+    // A portal can hold focus outside the card. Only observe its trigger
+    // while an open popup actually prevents a requested collapse.
+    const collapseIfClosed = () => {
+      if (element.querySelector(OPEN_POPUP)) return false;
+      dispatch({ type: "collapse" });
+      return true;
+    };
+    if (collapseIfClosed()) return;
+    const observer = new MutationObserver(collapseIfClosed);
+    observer.observe(element, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["aria-expanded", "data-popup-open"],
+    });
+    return () => observer.disconnect();
+  }, [configMode, editor]);
+
+  const showFullConfig = editor.phase !== "summary";
+  return (
+    <div
+      ref={container}
+      style={{ display: "contents" }}
+      data-config-lod={showFullConfig ? "full" : "summary"}
+      onFocusCapture={() => {
+        // A blur into a React portal and its focus can share one render.
+        if (showFullConfig) dispatch({ type: "focus", within: true });
+      }}
+      onBlurCapture={(event) => {
+        if (
+          showFullConfig &&
+          (!(event.relatedTarget instanceof Node) ||
+            !event.currentTarget.contains(event.relatedTarget))
+        ) {
+          dispatch({ type: "focus", within: false });
+        }
+      }}
+    >
+      {showFullConfig ? (
+        <ConfigDraftTrackerContext value={reportDraft}>
+          <FullConfigBand {...band} />
+        </ConfigDraftTrackerContext>
+      ) : (
+        <CellConfigSummary
+          fields={band.fields}
+          cardTitle={cardTitle}
+          cardId={band.cardId}
+          className={band.className}
+          style={band.style}
+          onRequestEdit={() => dispatch({ type: "request-edit" })}
+        />
+      )}
+    </div>
   );
 }
 
@@ -2216,7 +2339,13 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
         </div>
       )}
       {layout.configBand && configFields.length > 0 ? (
-        <CellConfigBand
+        <OperatorConfig
+          cardTitle={card.title}
+          configMode={
+            props.focused || openServicePortId !== undefined
+              ? "full"
+              : (props.configMode ?? "full")
+          }
           fields={configFields}
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}

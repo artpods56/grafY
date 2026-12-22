@@ -43,6 +43,10 @@ import {
   buildWorkbenchCellScene,
   singlePdfCardArtifactIds,
 } from "../workbench-cell-canvas";
+import {
+  stabilizeCellScene,
+  type WorkbenchCellScene,
+} from "./stabilize-cell-scene";
 
 type ArtifactTypes = NodeRegistry["artifact_types"];
 type ArtifactConversions = NodeRegistry["artifact_conversions"];
@@ -267,6 +271,19 @@ export interface CanvasSceneInput {
   updateConfigPatch: (nodeId: string, patch: WorkflowNodeConfig) => void;
 }
 
+// Only a committed render may replace the comparison baseline. An abandoned
+// render can read it without evicting the props the canvas is still showing.
+function createSceneCache() {
+  let committed: WorkbenchCellScene | null = null;
+  return {
+    stabilize: (next: WorkbenchCellScene) =>
+      stabilizeCellScene(committed, next),
+    commit(scene: WorkbenchCellScene | null) {
+      committed = scene;
+    },
+  };
+}
+
 /**
  * Everything the cell canvas draws, built from the open Graph: the pipes of
  * all three kinds, the Library names, PDF page counts and picture sizes its
@@ -444,118 +461,129 @@ export function useCanvasScene({
     [cancelForNode],
   );
 
-  const cellScene = React.useMemo(
-    () =>
-      registry
-        ? buildWorkbenchCellScene({
-            workspaceId,
-            document: authoredDocument,
-            registry,
-            semantics: graphSemantics,
-            presentation: sharedPresentation,
-            nodes,
-            nodeInstanceStates,
-            resultByNodeId,
-            updatingNodeId,
-            collapsedAppendices,
-            configSections,
-            secrets: {
-              statuses: nodeSecretStatuses,
-              vault: {
-                workspaceId,
-                canManageShared: canManageSecrets,
-                canEditShared: canEditProject,
-                canVerify: canStartRun,
-                settingsHref: credentialsSettingsHref,
-                credentials,
-                refreshCredentials,
-                selectCredential,
-                verifyCredential,
-              },
-              savedNodes: activeGraph?.nodes ?? null,
-              scope: `${openGraphId ?? "unsaved"}:${activeGraph?.roomEpoch ?? "none"}`,
-            },
-            canRun: canRunSavedGraph,
-            runDisabledReason: runBlockedReason ?? undefined,
-            canvasEdges,
-            artifactViewerEdges: viewerCanvasEdges,
-            artifactViewerNodes: activeArtifactViewers.nodes,
-            artifactOriginEdges: baseArtifactOriginEdges,
-            libraryItemsByArtifactId,
-            imageNaturalSizes: cellImageNaturalSizes,
-            pdfPageInfos,
-            onRetryPdfInfo: retryPdfInfo,
-            engineSettingsHref: packsSettingsHref,
-            onOperatorConfigChange: localAuthoringEnabled
-              ? updateConfigPatch
-              : undefined,
-            tableColumnScope: {
-              workspaceId,
-              projectId,
-              graphId: openGraphId,
-              refreshToken,
-            },
-            liveRun:
-              projectId && openGraphId
-                ? {
-                    projectId,
-                    graphId: openGraphId,
-                    callPath,
-                    progress: nodeProgress,
-                    runs: openGraphRuns,
-                    cancellingRunIds,
-                    canCancelRun,
-                    onCancelNodeRun,
-                  }
-                : undefined,
-          })
-        : null,
+  const tableColumnScope = React.useMemo(
+    () => ({ workspaceId, projectId, graphId: openGraphId, refreshToken }),
+    [workspaceId, projectId, openGraphId, refreshToken],
+  );
+  const secretsVault = React.useMemo(
+    () => ({
+      workspaceId,
+      canManageShared: canManageSecrets,
+      canEditShared: canEditProject,
+      canVerify: canStartRun,
+      settingsHref: credentialsSettingsHref,
+      credentials,
+      refreshCredentials,
+      selectCredential,
+      verifyCredential,
+    }),
     [
-      activeArtifactViewers.nodes,
-      activeGraph,
-      baseArtifactOriginEdges,
-      viewerCanvasEdges,
-      authoredDocument,
-      callPath,
-      canCancelRun,
-      cancellingRunIds,
-      canEditProject,
+      workspaceId,
       canManageSecrets,
+      canEditProject,
       canStartRun,
       credentialsSettingsHref,
       credentials,
       refreshCredentials,
       selectCredential,
       verifyCredential,
-      canvasEdges,
-      cellImageNaturalSizes,
-      collapsedAppendices,
-      configSections,
-      graphSemantics,
-      libraryItemsByArtifactId,
-      localAuthoringEnabled,
-      packsSettingsHref,
+    ],
+  );
+
+  const [sceneCache] = React.useState(createSceneCache);
+  const cellScene = React.useMemo(() => {
+    if (!registry) return null;
+    const built = buildWorkbenchCellScene({
+      workspaceId,
+      document: authoredDocument,
+      registry,
+      semantics: graphSemantics,
+      presentation: sharedPresentation,
+      nodes,
       nodeInstanceStates,
       resultByNodeId,
       updatingNodeId,
-      nodeSecretStatuses,
-      nodes,
-      onCancelNodeRun,
-      openGraphId,
-      openGraphRuns,
+      collapsedAppendices,
+      configSections,
+      secrets: {
+        statuses: nodeSecretStatuses,
+        vault: secretsVault,
+        savedNodes: activeGraph?.nodes ?? null,
+        scope: `${openGraphId ?? "unsaved"}:${activeGraph?.roomEpoch ?? "none"}`,
+      },
+      canRun: canRunSavedGraph,
+      runDisabledReason: runBlockedReason ?? undefined,
+      canvasEdges,
+      artifactViewerEdges: viewerCanvasEdges,
+      artifactViewerNodes: activeArtifactViewers.nodes,
+      artifactOriginEdges: baseArtifactOriginEdges,
+      libraryItemsByArtifactId,
+      imageNaturalSizes: cellImageNaturalSizes,
       pdfPageInfos,
-      projectId,
-      refreshToken,
-      canRunSavedGraph,
-      runBlockedReason,
-      nodeProgress,
-      registry,
-      retryPdfInfo,
-      sharedPresentation,
-      updateConfigPatch,
-      workspaceId,
-    ],
-  );
+      onRetryPdfInfo: retryPdfInfo,
+      engineSettingsHref: packsSettingsHref,
+      onOperatorConfigChange: localAuthoringEnabled
+        ? updateConfigPatch
+        : undefined,
+      tableColumnScope,
+      liveRun:
+        projectId && openGraphId
+          ? {
+              projectId,
+              graphId: openGraphId,
+              callPath,
+              progress: nodeProgress,
+              runs: openGraphRuns,
+              cancellingRunIds,
+              canCancelRun,
+              onCancelNodeRun,
+            }
+          : undefined,
+    });
+    return sceneCache.stabilize(built);
+  }, [
+    activeArtifactViewers.nodes,
+    activeGraph,
+    baseArtifactOriginEdges,
+    viewerCanvasEdges,
+    authoredDocument,
+    callPath,
+    canCancelRun,
+    cancellingRunIds,
+    sceneCache,
+    secretsVault,
+    tableColumnScope,
+    canvasEdges,
+    cellImageNaturalSizes,
+    collapsedAppendices,
+    configSections,
+    graphSemantics,
+    libraryItemsByArtifactId,
+    localAuthoringEnabled,
+    packsSettingsHref,
+    nodeInstanceStates,
+    resultByNodeId,
+    updatingNodeId,
+    nodeSecretStatuses,
+    nodes,
+    onCancelNodeRun,
+    openGraphId,
+    openGraphRuns,
+    pdfPageInfos,
+    projectId,
+    canRunSavedGraph,
+    runBlockedReason,
+    nodeProgress,
+    registry,
+    retryPdfInfo,
+    sharedPresentation,
+    updateConfigPatch,
+    workspaceId,
+  ]);
+
+  React.useLayoutEffect(() => {
+    sceneCache.commit(cellScene);
+  }, [sceneCache, cellScene]);
 
   return {
     artifactOriginCanvasEdges,

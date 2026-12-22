@@ -33,6 +33,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
   first picture arrives, show the matching `PreviewSkeleton`. Waiting marks
   stay still and active loads shine. Keep motifs, checkerboards and `FileTile`
   descriptors off loading plates.
+- Operator config forms simplify to `cards/CellConfigSummary.tsx` below 32%
+  zoom (and offscreen once the canvas is measured), restoring above 42% in
+  batches of four visible cards per frame (`cell-canvas/operator-lod.ts`).
+  Keep card geometry identical, preserve bound config-port drop anchors, and
+  never unmount a card with focus, an open popup, or an unsaved `CommitOnBlur`
+  draft. Unchanged scene models and resting pipe routes stay referentially
+  stable across single-card updates (`stabilize-cell-scene.ts`,
+  `cell-routing-cache.ts`).
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole

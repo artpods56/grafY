@@ -88,7 +88,12 @@ import {
   cardPreviewMode,
 } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
-import { detectCellDockedJoins } from "./cell-docking";
+import type { detectCellDockedJoins } from "./cell-docking";
+import {
+  computeRestingRoutes,
+  stabilizeConnectedPorts,
+  type CachedRestingRoutes,
+} from "./cell-routing-cache";
 import { curveConnection } from "./connection-curves";
 import {
   CellConnectionPreview,
@@ -121,7 +126,7 @@ import {
 import { solvePipeAttachmentAnchors } from "./cell-pipe-attachments";
 import { portChooserSources } from "./cell-port-chooser";
 import { DEFAULT_NODE_WIDTH } from "../authoring/node-layout";
-import { routeCellGraph } from "./cell-router";
+import { useOperatorConfigLod } from "./use-operator-lod";
 import { createCellInteractionStore } from "./cell-store";
 import type { ScreenBox } from "./cell-fit-clearance";
 import { shouldAnimateMotion } from "./cell-transitions";
@@ -650,6 +655,36 @@ function cancelDragFrame(frameRef: { current: number }): void {
   if (frameRef.current === 0) return;
   cancelAnimationFrame(frameRef.current);
   frameRef.current = 0;
+}
+
+function createCanvasGeometryCache() {
+  let routes: CachedRestingRoutes | null = null;
+  let connectedPorts: ReadonlyMap<string, ReadonlySet<string>> | null = null;
+  return {
+    computeRoutes: (
+      cards: readonly CellCardModel[],
+      pipes: readonly CellGraph["pipes"][number][],
+      punched: boolean,
+      routing: CellRoutingOptions,
+    ) =>
+      computeRestingRoutes(
+        routes,
+        cards,
+        pipes,
+        resolvePortColor,
+        punched,
+        routing,
+      ),
+    stabilizePorts: (next: ReadonlyMap<string, ReadonlySet<string>>) =>
+      stabilizeConnectedPorts(connectedPorts, next),
+    commit(
+      nextRoutes: CachedRestingRoutes,
+      nextPorts: ReadonlyMap<string, ReadonlySet<string>>,
+    ) {
+      routes = nextRoutes;
+      connectedPorts = nextPorts;
+    },
+  };
 }
 
 export function CellCanvas({
@@ -1377,29 +1412,33 @@ export function CellCanvas({
     [mutedCardIds, namedGraphs, onCanConnect],
   );
 
-  const docking = React.useMemo(
+  const [geometryCache] = React.useState(createCanvasGeometryCache);
+  const restingRoutes = React.useMemo(
     () =>
-      detectCellDockedJoins(
-        { cards: foregroundCards, pipes: effectiveGraph.pipes },
-        resolvePortColor,
-        { punched },
+      geometryCache.computeRoutes(
+        foregroundCards,
+        effectiveGraph.pipes,
+        punched,
+        routing,
       ),
-    [foregroundCards, effectiveGraph.pipes, punched],
+    [geometryCache, foregroundCards, effectiveGraph.pipes, punched, routing],
   );
+  const docking = restingRoutes.docking;
+  const restingLayout = restingRoutes.layout;
 
-  const restingLayout = React.useMemo(() => {
-    const layout = routeCellGraph(
-      { cards: foregroundCards, pipes: docking.routablePipes },
-      routing,
+  const index = React.useMemo(() => {
+    const raw = indexGraph(effectiveGraph, surfaceById);
+    const connectedPortIdsByCardId = geometryCache.stabilizePorts(
+      raw.connectedPortIdsByCardId,
     );
-    for (const [id, route] of docking.seamRoutes) layout.pipes.set(id, route);
-    return layout;
-  }, [foregroundCards, docking.routablePipes, docking.seamRoutes, routing]);
+    return connectedPortIdsByCardId === raw.connectedPortIdsByCardId
+      ? raw
+      : { ...raw, connectedPortIdsByCardId };
+  }, [geometryCache, effectiveGraph, surfaceById]);
 
-  const index = React.useMemo(
-    () => indexGraph(effectiveGraph, surfaceById),
-    [effectiveGraph, surfaceById],
-  );
+  React.useLayoutEffect(() => {
+    geometryCache.commit(restingRoutes, index.connectedPortIdsByCardId);
+  }, [geometryCache, restingRoutes, index.connectedPortIdsByCardId]);
 
   const resting = React.useMemo(
     () =>
@@ -2730,6 +2769,37 @@ export function CellCanvas({
     };
   };
 
+  const viewMeasured = viewSize.width > 0 && viewSize.height > 0;
+  const soleSelectedId =
+    selection.cardIds.size === 1
+      ? (selection.cardIds.values().next().value ?? null)
+      : null;
+  const operatorLodCards = React.useMemo(
+    () =>
+      foregroundCards
+        .filter((card) => surfaceById[card.id]?.kind === "operator")
+        .map((card) => ({
+          id: card.id,
+          inViewport: cardNearViewport(card, viewport, viewSize, 0),
+          nearViewport: cardNearViewport(card, viewport, viewSize),
+          immediate:
+            card.id === soleSelectedId || activeServicePort?.cardId === card.id,
+        })),
+    [
+      foregroundCards,
+      surfaceById,
+      viewport,
+      viewSize,
+      soleSelectedId,
+      activeServicePort?.cardId,
+    ],
+  );
+  const operatorLod = useOperatorConfigLod({
+    zoom: viewport.zoom,
+    viewMeasured,
+    cards: operatorLodCards,
+  });
+
   /** One card on the canvas. */
   const renderCard = (card: CellCardModel) => {
     const focused = false;
@@ -2852,6 +2922,7 @@ export function CellCanvas({
             {...baseProps}
             surface={surface}
             {...(surface.areaPreview ? { previewMode } : {})}
+            configMode={focused ? "full" : operatorLod.configModeFor(card.id)}
             onRun={onOperatorRun}
             onAddPlug={editable ? onOperatorAddPlug : undefined}
             onRemovePlug={editable ? onOperatorRemovePlug : undefined}

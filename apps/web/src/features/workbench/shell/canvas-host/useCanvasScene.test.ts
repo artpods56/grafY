@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
+import { artifactThumbnailUrl } from "@/lib/api/artifacts";
+import { getPdfInfo } from "@/lib/api/pdf";
 
 import {
   ARTIFACT_VIEWER_EDGE_TYPE,
+  artifactViewersFromPresentation,
   emptyGraphPresentation,
+  type GraphPresentation,
   type ArtifactViewerEdge,
 } from "../../artifacts/artifact-viewer";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
@@ -17,8 +21,9 @@ import {
 } from "../../authoring/types";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import { renderHook } from "../../test/renderHook";
-import { nodeSpecFixture } from "../../test-fixtures";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import {
+  type CanvasSceneInput,
   useCanvasScene,
   artifactViewerCanvasEdges,
   workflowCanvasEdges,
@@ -226,15 +231,37 @@ describe("artifactViewerCanvasEdges", () => {
 
 vi.mock("swr", () => ({ default: () => ({ data: undefined }) }));
 
-function renderScene(canRunSavedGraph: boolean) {
-  const spec = nodeSpecFixture({ operator_id: "test.step" });
-  const node = {
-    id: "step",
-    position: { x: 0, y: 0 },
+vi.mock("@/lib/api/pdf", { spy: true });
+
+function sceneInput({
+  canRunSavedGraph = true,
+  withPdf = false,
+} = {}): CanvasSceneInput {
+  const spec = nodeSpecFixture({
+    operator_id: "test.step",
+    inputs: [artifactPortFixture({ name: "in", direction: "input" })],
+    outputs: [artifactPortFixture({ name: "out", direction: "output" })],
+  });
+  const nodes = ["step", "other"].map((id, index) => ({
+    id,
+    position: { x: index * 500, y: 0 },
     data: createWorkflowNodeData(spec),
+  }));
+  const sharedPresentation: GraphPresentation = {
+    ...emptyGraphPresentation(),
+    viewers: ["scan", "document"].map((id, index) => ({
+      id,
+      position: { x: index * 500, y: 500 },
+      artifact_ref: {
+        artifact_id: id,
+        artifact_type: withPdf && id === "document" ? "file.pdf" : "file.png",
+        schema_version: 1,
+      },
+      mode: "artifact",
+    })),
   };
 
-  return renderHook(useCanvasScene, {
+  return {
     workspaceId: "workspace",
     projectId: "project",
     openGraphId: "graph",
@@ -244,27 +271,54 @@ function renderScene(canRunSavedGraph: boolean) {
       tasks: [],
       packs: [],
       plugins: [],
-      artifact_types: [],
+      artifact_types: (["image", "pdf"] as const).map((preview_kind) => ({
+        key: {
+          id: preview_kind === "image" ? "file.png" : "file.pdf",
+          schema_version: 1,
+        },
+        title: preview_kind,
+        authorable: false,
+        preview_kind,
+        bundle: { format: "inline-json", version: 1 },
+        export_formats: [],
+        field_projections: [],
+        payload_schema: {},
+      })),
       artifact_conversions: [],
     },
     authoredDocument: {
       name: "Graph",
-      nodes: [addNodeCommand(node.id, node.data, node.position).node],
-      edges: [],
+      nodes: nodes.map(
+        (node) => addNodeCommand(node.id, node.data, node.position).node,
+      ),
+      edges: [
+        {
+          id: "wire",
+          from_node: "step",
+          from_port: "out",
+          to_node: "other",
+          to_port: "in",
+          collection_mode: "direct",
+          conversion_path: [],
+          enabled: true,
+        },
+      ],
       origins: [],
       agents: [],
     },
     graphSemantics: null,
-    sharedPresentation: emptyGraphPresentation(),
-    artifactViewers: {
-      nodes: [],
-      edges: [],
-      bindings: [],
-      annotations: [],
-      views: [],
-    },
-    nodes: [node],
-    edges: [],
+    sharedPresentation,
+    artifactViewers: artifactViewersFromPresentation(sharedPresentation),
+    nodes,
+    edges: [
+      {
+        id: "wire",
+        source: "step",
+        sourcePort: "out",
+        target: "other",
+        targetPort: "in",
+      },
+    ],
     selectedEdgeIdSet: new Set<string>(),
     collapsedAppendices: new Set<string>(),
     configSections: {},
@@ -291,11 +345,11 @@ function renderScene(canRunSavedGraph: boolean) {
     cancelGraphRun: vi.fn(),
     localAuthoringEnabled: true,
     updateConfigPatch: vi.fn(),
-  });
+  };
 }
 
 it("keeps the scene when a thumbnail sharpens with only pixel rounding", async () => {
-  const { result } = await renderScene(true);
+  const { result } = await renderHook(useCanvasScene, sceneInput());
   await act(() =>
     result.current.onCellArtifactImageLoad("scan", { width: 256, height: 171 }),
   );
@@ -313,7 +367,7 @@ it("keeps the scene when a thumbnail sharpens with only pixel rounding", async (
 });
 
 it("updates the image size when its aspect ratio changes", async () => {
-  const { result } = await renderScene(true);
+  const { result } = await renderHook(useCanvasScene, sceneInput());
   await act(() =>
     result.current.onCellArtifactImageLoad("scan", { width: 256, height: 171 }),
   );
@@ -327,10 +381,126 @@ it("updates the image size when its aspect ratio changes", async () => {
 it.each([true, false])(
   "uses saved graph eligibility for an idle operator during a Run (%s)",
   async (canRunSavedGraph) => {
-    const { result } = await renderScene(canRunSavedGraph);
+    const { result } = await renderHook(
+      useCanvasScene,
+      sceneInput({ canRunSavedGraph }),
+    );
 
     expect(result.current.cellScene?.surfaceById.step).toMatchObject({
       runDisabled: !canRunSavedGraph,
     });
   },
 );
+
+it("resizes only the decoded image and preserves all unchanged surfaces", async () => {
+  const input = sceneInput();
+  const { result } = await renderHook(useCanvasScene, input);
+  const before = result.current.cellScene;
+  assert(before);
+  const url = artifactThumbnailUrl(input.workspaceId, "scan", 1024);
+
+  await act(() =>
+    result.current.onCellArtifactImageLoad(url, { width: 1200, height: 1600 }),
+  );
+
+  const after = result.current.cellScene;
+  assert(after);
+  expect(after.graph.cards.map((card) => card.id)).toEqual([
+    "step",
+    "other",
+    "scan",
+    "document",
+  ]);
+  expect(after.graph.cards[2]).not.toBe(before.graph.cards[2]);
+  expect(after.graph.cards[2]).toMatchObject({
+    widthCells: 10,
+    heightCells: 14,
+  });
+  for (const index of [0, 1, 3]) {
+    expect(after.graph.cards[index]).toBe(before.graph.cards[index]);
+  }
+  expect(after.surfaceById).toBe(before.surfaceById);
+  expect(after.graph.pipes).toHaveLength(1);
+  expect(after.graph.pipes).toBe(before.graph.pipes);
+});
+
+it("adds PDF pages only to the matching surface without changing the graph", async () => {
+  const info = Promise.withResolvers<{ page_count: number }>();
+  vi.mocked(getPdfInfo).mockReturnValueOnce(info.promise);
+  const { result } = await renderHook(
+    useCanvasScene,
+    sceneInput({ withPdf: true }),
+  );
+  const before = result.current.cellScene;
+  assert(before);
+
+  await act(async () => info.resolve({ page_count: 3 }));
+
+  const after = result.current.cellScene;
+  assert(after);
+  expect(after.graph).toBe(before.graph);
+  expect(after.surfaceById.document).not.toBe(before.surfaceById.document);
+  expect(after.surfaceById.document).toMatchObject({
+    stackItems: [{ label: "Page 1" }, { label: "Page 2" }, { label: "Page 3" }],
+  });
+  for (const id of ["step", "other", "scan"]) {
+    expect(after.surfaceById[id]).toBe(before.surfaceById[id]);
+  }
+});
+
+it("replaces only the working operator and its surface when a Run starts", async () => {
+  const input = sceneInput();
+  const { result, rerender } = await renderHook(useCanvasScene, input);
+  const before = result.current.cellScene;
+  assert(before);
+
+  await rerender({
+    ...input,
+    nodeInstanceStates: {
+      step: {
+        project_id: "project",
+        graph_id: "graph",
+        node_id: "step",
+        call_path: [],
+        map_index: null,
+        state: "running",
+        fingerprint: "current",
+        last_result_fingerprint: null,
+        error: null,
+      },
+    },
+  });
+
+  const after = result.current.cellScene;
+  assert(after);
+  expect(after.graph.cards[0]).not.toBe(before.graph.cards[0]);
+  expect(after.graph.cards[0]).toMatchObject({ id: "step", status: "working" });
+  expect(after.surfaceById.step).not.toBe(before.surfaceById.step);
+  expect(after.surfaceById.step).toMatchObject({ canCancel: false });
+  for (const [index, card] of after.graph.cards.entries()) {
+    if (card.id === "step") continue;
+    expect(card).toBe(before.graph.cards[index]);
+    expect(after.surfaceById[card.id]).toBe(before.surfaceById[card.id]);
+  }
+  expect(after.graph.pipes).toBe(before.graph.pipes);
+});
+
+it("reuses the committed scene across equivalent rebuilds and clears it when the registry disappears", async () => {
+  const input = sceneInput();
+  const { result, rerender } = await renderHook(useCanvasScene, input);
+  const before = result.current.cellScene;
+  assert(before);
+
+  await rerender({ ...input, configSections: {} });
+
+  expect(result.current.cellScene).toBe(before);
+
+  await rerender({ ...input, registry: undefined });
+
+  expect(result.current.cellScene).toBeNull();
+
+  await rerender(input);
+
+  expect(result.current.cellScene).not.toBe(before);
+  expect(result.current.cellScene).toEqual(before);
+});
