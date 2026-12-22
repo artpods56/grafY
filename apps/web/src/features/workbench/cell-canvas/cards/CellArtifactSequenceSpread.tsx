@@ -47,6 +47,7 @@ import {
   ArtifactStackBacks,
   STACK_BACK_COUNT,
   stackDepthTransform,
+  useWindowSizeLabel,
 } from "./CellArtifactCard";
 import {
   CellCardMenu,
@@ -383,6 +384,21 @@ export interface CellArtifactSequenceSpreadProps {
   onReorder?: (cardId: string, fromIndex: number, toIndex: number) => void;
   onExtract?: (cardId: string, index: number, targetCell: CellCoord) => void;
   onRemoveItem?: (cardId: string, index: number) => void;
+}
+
+function SpreadItemMeta({
+  workspaceId,
+  item,
+}: {
+  workspaceId?: string;
+  item: ArtifactStackItem;
+}) {
+  const label = useWindowSizeLabel(workspaceId, item.artifact) ?? item.label;
+  return (
+    <span data-card-meta="true" title={label} {...stylex.props(s.headerMeta)}>
+      <span {...stylex.props(m.ellipsis)}>{label}</span>
+    </span>
+  );
 }
 
 function fallbackItems(count: number): ArtifactStackItem[] {
@@ -1486,13 +1502,7 @@ export function CellArtifactSequenceSpread({
           >
             {surface.typeLabel}
           </span>
-          <span
-            data-card-meta="true"
-            title={item.label}
-            {...stylex.props(s.headerMeta)}
-          >
-            <span {...stylex.props(m.ellipsis)}>{item.label}</span>
-          </span>
+          <SpreadItemMeta workspaceId={surface.workspaceId} item={item} />
           {showMenu ? (
             <span
               data-card-header-actions="true"

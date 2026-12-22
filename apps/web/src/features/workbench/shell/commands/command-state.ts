@@ -79,6 +79,7 @@ export function classifySelection(
 
 /** Everything the enable logic reads (§6.1 rule 1: it exists once, here). */
 export interface CommandContext {
+  readonly editArea?: { label: string; run: () => void };
   readonly selection: SelectionFacts;
   /** Cards on the open Graph. */
   readonly cardCount: number;
@@ -314,6 +315,10 @@ function canvasCommandStates(
     "runs.runAgain": ctx.run.canStart
       ? shown(!saveBlocker, saveBlocker)
       : HIDDEN,
+    "step.editArea":
+      (one?.kind === "step" || one?.kind === "output") && ctx.editArea
+        ? shown(true, undefined, ctx.editArea.label)
+        : HIDDEN,
     "canvas.openLarge":
       held &&
       sel.pipeCount === 0 &&
@@ -422,6 +427,7 @@ const LAYOUTS: Record<
 > = {
   step: {
     primary: [
+      "step.editArea",
       "run.selected",
       "canvas.openLarge",
       "canvas.review",
@@ -475,7 +481,12 @@ const LAYOUTS: Record<
     ],
   },
   output: {
-    primary: ["canvas.review", "canvas.openLarge", "output.download"],
+    primary: [
+      "step.editArea",
+      "canvas.review",
+      "canvas.openLarge",
+      "output.download",
+    ],
     more: [
       "output.saveToLibrary",
       "output.edit",

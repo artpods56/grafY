@@ -26,6 +26,7 @@ import {
 
 /** How this tab's last Run ended, the fields the notice reads. */
 export interface RunOutcomeSnapshot {
+  readonly quiet?: boolean;
   readonly runId: string;
   readonly graphId: string;
   readonly progressSnapshot: readonly string[];
@@ -179,6 +180,7 @@ export function buildRunOutcomeNotice(
   if (
     !runOutcome ||
     runOutcome.graphId !== graphId ||
+    (runOutcome.quiet && runOutcome.status === "succeeded") ||
     runsInView ||
     (runOutcome.documentMoved &&
       runOutcome.status !== "failed" &&

@@ -5734,12 +5734,66 @@
         "minLength": 1,
         "type": "string"
       },
+      "ImageFrame": {
+        "additionalProperties": false,
+        "description": "A visible rectangle of one TIFF page, in native page pixels.",
+        "properties": {
+          "col": {
+            "minimum": 0.0,
+            "title": "Col",
+            "type": "integer"
+          },
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 0.0,
+            "title": "Row",
+            "type": "integer"
+          },
+          "width": {
+            "exclusiveMinimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "col",
+          "row",
+          "width",
+          "height"
+        ],
+        "title": "ImageFrame",
+        "type": "object"
+      },
       "ImageInfoResponse": {
         "properties": {
           "bounds_wgs84": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/GeoBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageFrame"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageFrame"
               },
               {
                 "type": "null"

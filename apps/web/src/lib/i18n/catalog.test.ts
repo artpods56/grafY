@@ -6,6 +6,7 @@ import { en, enAreas } from "./en";
 /** The areas §11.1 of the shell design names. A key starts with one of them. */
 const AREAS = new Set([
   "app",
+  "area",
   "workspace",
   "projects",
   "library",

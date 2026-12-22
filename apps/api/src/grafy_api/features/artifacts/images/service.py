@@ -13,7 +13,6 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import (
     RasterTransform,
-    VirtualRaster,
     derived_raster_digest,
 )
 from grafy_shared.config.tiler import TilerConfig
@@ -23,6 +22,7 @@ from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
 )
 from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.framing import page_frame, window_key
 from grafy_api.features.artifacts.images.masking import masked_window_is_empty
 from grafy_api.features.artifacts.images.rendering import DisplayRenderer
 from grafy_api.features.artifacts.images.targeting import (
@@ -31,7 +31,6 @@ from grafy_api.features.artifacts.images.targeting import (
 )
 from grafy_api.features.artifacts.images.windows import TiffWindowReader
 from grafy_api.ports.tiler import (
-    ImageInfoResponse,
     ImageProxyError,
     TileExtension,
     TilerPort,
@@ -220,7 +219,7 @@ class ArtifactImageService:
             unsupported_detail="Image tiles require a TIFF artifact",
         )
         etag = target.source.get_etag(
-            operation="info:georeference",
+            operation=f"info:frame-v1:{window_key(target.window)}",
             edge=None,
             tiler_renderer_version=self._config.tiler_renderer_version,
             digest_override=self._targets.digest(
@@ -231,11 +230,19 @@ class ArtifactImageService:
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
-        if target.page_masks:
+        entry = (
             await self._load_pixel_mask(workspace_id, target)
+            if target.page_masks
+            else None
+        )
         info = await self._tiler.info(target.source)
-        if target.page_masks:
-            info = info.model_copy(update={"has_alpha": True, "tile_format": "png"})
+        frame, extent = page_frame(
+            info, window=target.window, mask=entry.mask if entry else None
+        )
+        update: dict[str, object] = {"frame": frame, "extent": extent}
+        if entry is not None:
+            update |= {"has_alpha": True, "tile_format": "png"}
+        info = info.model_copy(update=update)
 
         return ImageRead(info.model_dump_json().encode(), "application/json", etag)
 
@@ -284,54 +291,6 @@ class ArtifactImageService:
             etag=etag,
         )
 
-    async def window_overview(
-        self,
-        workspace_id: UUID,
-        artifact: ArtifactObject,
-        value: VirtualRaster,
-        *,
-        edge: int,
-        operation: str,
-    ) -> tuple[str, Callable[[], Awaitable[tuple[ImageInfoResponse, bytes]]]]:
-        """Resolve the page and cache identity before reading any overview pixels."""
-        if value.window is None:
-            raise ImageProxyError(422, "Missing TIFF window")
-        target = await self._targets.resolve(
-            workspace_id,
-            artifact,
-            page=value.window.page,
-            unsupported_detail="TIFF windows require a TIFF artifact",
-        )
-        etag = target.source.get_etag(
-            operation=operation,
-            edge=edge,
-            tiler_renderer_version=self._config.tiler_renderer_version,
-            digest_override=self._targets.digest(
-                target, mask_revision=self._mask_revision
-            ),
-        )
-
-        async def read() -> tuple[ImageInfoResponse, bytes]:
-            info = await self._tiler.info(target.source)
-            try:
-                value.validate_page(
-                    width=info.width, height=info.height, source_ref=target.source_ref
-                )
-            except UserFacingNodeError as exc:
-                raise ImageProxyError(422, str(exc)) from exc
-            mask = (
-                await self._load_pixel_mask(workspace_id, target)
-                if target.page_masks
-                else None
-            )
-            # The full page, including transparent margins, is the coordinate frame.
-            overview = await self._renderer.thumbnail(
-                target, edge=edge, mask_entry=mask, etag=etag
-            )
-            return info, overview.body
-
-        return etag, read
-
     async def thumbnail(
         self,
         workspace_id: UUID,
@@ -349,9 +308,11 @@ class ArtifactImageService:
             page=page,
             unsupported_detail="Image tiles require a TIFF artifact",
         )
-        fit_mask = bool(target.page_masks) and cache_card is not None
+        framed = cache_card is not None and bool(target.page_masks or target.window)
         etag = target.source.get_etag(
-            operation="masked-card-webp-v1" if fit_mask else "thumbnail",
+            operation=f"framed-card-v1:{window_key(target.window)}"
+            if framed
+            else "thumbnail",
             edge=edge,
             tiler_renderer_version=self._config.tiler_renderer_version,
             digest_override=self._targets.digest(
@@ -362,12 +323,34 @@ class ArtifactImageService:
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
-        if fit_mask and cache_card is not None:
+        if framed and cache_card is not None:
 
             async def render_card() -> bytes:
-                entry = await self._load_pixel_mask(workspace_id, target)
-                return await self._renderer.masked_card(
-                    target, edge=edge, mask_entry=entry, etag=etag
+                entry = (
+                    await self._load_pixel_mask(workspace_id, target)
+                    if target.page_masks
+                    else None
+                )
+                info = await self._tiler.info(target.source)
+                if target.window is not None and target.descriptor is not None:
+                    try:
+                        target.descriptor.validate_page(
+                            width=info.width,
+                            height=info.height,
+                            source_ref=target.source_ref,
+                        )
+                    except UserFacingNodeError as exc:
+                        raise ImageProxyError(422, str(exc)) from exc
+                frame, _ = page_frame(
+                    info, window=target.window, mask=entry.mask if entry else None
+                )
+                return await self._renderer.framed_card(
+                    target,
+                    edge=edge,
+                    info=info,
+                    frame=frame,
+                    mask_entry=entry,
+                    etag=etag,
                 )
 
             body = await cache_card(f"{workspace_id}:{etag}", render_card)

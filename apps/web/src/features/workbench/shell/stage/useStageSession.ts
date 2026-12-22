@@ -43,6 +43,7 @@ export interface UseStageSessionOptions {
   readonly knownCardIds: ReadonlySet<string>;
   /** True once the active Graph document has loaded (prevents pruning before nodes/cards exist). */
   readonly graphReady: boolean;
+  readonly singleOutputs?: ReadonlySet<string>;
   /** Optional classifier for legacy `?focus=<id>` URLs. */
   readonly resolveLegacyFocusKind?: (id: string) => "card" | "node";
   /** Called when a deep-linked URL pointed to a missing step/card/view and Stage closed. */
@@ -269,6 +270,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
       open,
       {
         kind: "prune_missing",
+        singleOutputs: options.singleOutputs ?? new Set(),
         knownNodeIds,
         knownCardIds,
         projectGraphs: options.projectGraphs,

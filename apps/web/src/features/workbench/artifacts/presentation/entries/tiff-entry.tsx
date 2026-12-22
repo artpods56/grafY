@@ -1,9 +1,9 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   TiffWindowContext,
-  type AreaEditor,
+  type AreaEdit,
 } from "../../../authoring/tiff-window-context";
 import { usePaneChrome } from "../pane-chrome-context";
 import * as React from "react";
@@ -14,7 +14,13 @@ import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import { TiffTextArtifact } from "../../artifact-renderers/tiff-text-renderer";
 import { TiffArtifactView } from "../../TiffArtifactView";
-import type { TiffWindowSelection } from "../../TiffWindowSelector";
+import { Crop, X } from "lucide-react";
+import { t } from "@/lib/i18n";
+import { TiffAreaEditor } from "./TiffAreaEditor";
+import { LiveToolRunnerMenu } from "../LiveToolRunnerMenu";
+import { useCanvasCallback } from "../../../authoring/useCanvasCallback";
+import { visibleFrame } from "../../image-frame";
+import { reduceArea, wholePage, type AreaDraft } from "../../tiff-window";
 import type { TiffWindow } from "../../tiff-window";
 import { useVirtualRaster, type VirtualRaster } from "../../virtual-raster";
 import { PaneLiveToolDock } from "../pane-live-tools";
@@ -45,84 +51,36 @@ function isTiffText(props: ArtifactPaneRendererProps): boolean {
   );
 }
 
-/**
- * A scan shown on its own gets a detection window: the whole page to start, and
- * whatever the person draws with the pane's crop tool. It is the area a live
- * tool call is pointed at, so a plain TIFF pane can run a step too.
- */
 function PlainTiffPane({
   workspaceId,
   artifact,
   title,
   liveTools,
   raster,
-  editor,
+  keep,
   selectArea,
   editArea,
 }: {
   raster?: VirtualRaster;
-  editor?: AreaEditor;
+  keep?: (area: TiffWindow) => void;
   selectArea?: (page: number) => void;
-  editArea?: () => void;
+  editArea?: AreaEdit;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly title: string;
   readonly liveTools?: PaneLiveToolHost;
 }) {
   const area = raster?.window;
-  const [{ page, window }, setPage] = React.useState<{
-    page: number;
-    window: TiffWindow | null;
-  }>({ page: area?.page ?? editor?.page ?? 0, window: null });
-  const slots = React.useMemo(
-    () =>
-      (selectArea || editArea) && !editor
-        ? {
-            headerTools: (
-              <>
-                {editArea && (
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onKeyDown={(e) => e.stopPropagation()}
-                    onClick={editArea}
-                  >
-                    Edit area…
-                  </Button>
-                )}
-                {selectArea && (
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onKeyDown={(e) => e.stopPropagation()}
-                    onClick={() => selectArea(page)}
-                  >
-                    Select area…
-                  </Button>
-                )}
-              </>
-            ),
-          }
-        : null,
-    [selectArea, editArea, editor, page],
-  );
-  usePaneChrome(slots);
-  const onSize = React.useCallback(
-    (width: number, height: number, page: number) => {
-      setPage((current) => {
-        if (current.page !== page || current.window) return current;
-        return {
-          page,
-          window:
-            editor?.seed?.page === page
-              ? editor.seed
-              : { page, col: 0, row: 0, width, height },
-        };
-      });
-    },
-    [editor],
-  );
-  const selectedArea = area ?? window;
+  const [draft, dispatch] = React.useReducer(reduceArea, {
+    phase: "loading",
+    page: area?.page ?? 0,
+    seed: null,
+  } satisfies AreaDraft);
+  const [trying, setTrying] = React.useState(false);
+  const page = draft.page;
+  const ready = draft.phase === "ready" ? draft : null;
+  const trial = ready?.kept;
+  const selectedArea = area ?? trial ?? ready?.bounds;
   const selection = React.useMemo<PaneSelection | null>(
     () =>
       !liveTools
@@ -144,21 +102,82 @@ function PlainTiffPane({
     graphId: liveTools?.graphId ?? null,
     projectGraphs: liveTools?.projectGraphs,
     secretStatusesByGraph: liveTools?.secretStatusesByGraph,
-    selection: editor ? null : selection,
+    selection,
     nodes: liveTools?.nodes ?? [],
     edges: liveTools?.edges ?? [],
     registry: liveTools?.registry ?? null,
     canStartRun: liveTools?.canStartRun ?? false,
     scopeKey: `${artifact.artifact_id}:${page}`,
   });
-  const onlyTool = liveTool.tools.length === 1 ? liveTool.tools[0] : undefined;
-  const singleCrop =
-    onlyTool?.operatorId === "ocr.detect_tiff_text" &&
-    liveTools?.nodes.some(
-      (node) =>
-        node.id === onlyTool.nodeId &&
-        node.data.config.strategy === "Single crop",
-    );
+  const canTry =
+    !!liveTools &&
+    !area &&
+    (liveTool.tools.length > 0 ||
+      liveTool.runningTool !== null ||
+      liveTool.result !== null);
+  const clear = useCanvasCallback(() => {
+    liveTool.cancel();
+    liveTool.dismiss();
+    if (ready) {
+      dispatch({ type: "page", page, seed: null });
+      dispatch({
+        type: "ready",
+        page,
+        frame: ready.frame,
+        bounds: ready.bounds,
+      });
+    }
+    setTrying(false);
+  });
+  const toggle = useCanvasCallback(() => {
+    if (trying) clear();
+    else setTrying(true);
+  });
+  const slots = React.useMemo(
+    () => ({
+      headerTools: (
+        <>
+          {editArea && (
+            <Button
+              size="xs"
+              variant="secondary"
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={() => editArea.open()}
+            >
+              {t("area.edit")}
+            </Button>
+          )}
+          {selectArea && (
+            <Button
+              size="xs"
+              variant="secondary"
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={() => selectArea(page)}
+            >
+              {t("area.select")}
+            </Button>
+          )}
+          {canTry && (
+            <IconButton
+              size="xs"
+              label={t("area.try")}
+              pressed={trying}
+              onClick={toggle}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape" && trying) clear();
+              }}
+              onKeyUp={(e) => e.stopPropagation()}
+            >
+              <Crop size={14} />
+            </IconButton>
+          )}
+        </>
+      ),
+    }),
+    [editArea, selectArea, page, canTry, trying, toggle, clear],
+  );
+  usePaneChrome(slots);
   // Nothing to merge into here: the regions a call found are an artifact to
   // open, and the pane that holds them is where they join a draft.
   const output = useTiffLiveToolOutput(workspaceId, liveTool.result, null);
@@ -187,54 +206,112 @@ function PlainTiffPane({
     };
   }, [dismiss, liveResult, liveTools, output]);
 
-  function viewerSelection(): TiffWindowSelection | undefined {
-    if (!selectedArea) return undefined;
-    if (editor) {
-      return {
-        window:
-          area && editor.seed
-            ? { ...editor.seed, page: area.page }
-            : selectedArea,
-        bounds: area ?? undefined,
-        editing: true,
-        onCancel: editor.cancel,
-        onChange: (next, whole) => editor.apply(next, !!whole),
-      };
-    }
-    if (area) return { window: area, readOnly: true };
-    return {
-      window: selectedArea,
-      singleCrop,
-      onChange: (next) => setPage({ page, window: next }),
-    };
-  }
-
+  const previewSource = React.useMemo(
+    () => (raster ? { virtual: true, area: area ?? undefined } : undefined),
+    [raster, area],
+  );
+  const { tools, runningTool } = liveTool;
+  const tool = tools.length === 1 ? tools[0] : undefined;
+  const canRun = liveTools?.canStartRun ?? false;
+  const reason = canRun ? tool?.disabledReason : t("area.permission");
+  const run =
+    tool && !reason && !runningTool && trial
+      ? () => void liveTool.run(tool)
+      : undefined;
+  const strip = (
+    <>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          flexWrap: "wrap",
+        }}
+      >
+        {runningTool ? (
+          <>
+            <span role="status">
+              {runningTool.operatorId === "ocr.detect_tiff_text"
+                ? t("area.detecting")
+                : t("area.running", { title: runningTool.title })}
+            </span>
+            <Button size="xs" variant="ghost" onClick={liveTool.cancel}>
+              {t("area.stop")}
+            </Button>
+          </>
+        ) : tool ? (
+          <Button size="xs" disabled={!run} onClick={run}>
+            {tool.operatorId === "ocr.detect_tiff_text"
+              ? t("area.detect")
+              : t("area.run", { title: tool.title })}
+          </Button>
+        ) : (
+          <LiveToolRunnerMenu
+            tools={tools}
+            canStartRun={canRun}
+            runningTool={null}
+            label={t("area.choose")}
+            onRunTool={(item) => void liveTool.run(item)}
+            onCancel={liveTool.cancel}
+          />
+        )}
+        {keep && trial && (
+          <Button size="xs" variant="secondary" onClick={() => keep(trial)}>
+            {t("area.keep")}
+          </Button>
+        )}
+        <IconButton size="xs" label={t("area.clear")} onClick={clear}>
+          <X size={14} />
+        </IconButton>
+      </div>
+      {!runningTool && reason && <div role="status">{reason}</div>}
+    </>
+  );
   return (
     <>
       <TiffArtifactView
         workspaceId={workspaceId}
         artifactId={artifact.artifact_id}
         name={title}
-        preview={
-          artifact.artifact_type === "image.virtual_raster" &&
-          artifact.schema_version === 1
-            ? { virtual: true, area: area ?? undefined }
-            : undefined
-        }
+        preview={previewSource}
         pagination={
           area
             ? undefined
             : {
                 page,
-                onChange: (next) => setPage({ page: next, window: null }),
+                onChange: (next) => {
+                  setTrying(false);
+                  dispatch({ type: "page", page: next, seed: null });
+                },
               }
         }
-        selection={viewerSelection()}
-        onSize={onSize}
+        selection={area ? { window: area, readOnly: true } : undefined}
+        areaSession={
+          canTry && trying
+            ? {
+                draft,
+                dispatch,
+                look: "dashed",
+                tool: "area",
+                strip,
+                onUse: run,
+                onCancel: clear,
+              }
+            : undefined
+        }
+        onInfo={(info, index) =>
+          dispatch({
+            type: "ready",
+            page: index,
+            bounds: wholePage(index, info),
+            frame: visibleFrame(info, index),
+          })
+        }
       />
       {liveTools ? (
         <PaneLiveToolDock
           liveTool={liveTool}
+          hideMenu={trying && !!trial}
           canStartRun={liveTools.canStartRun}
           label="Selected area"
           preview={preview}
@@ -297,6 +374,19 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
     props.workspaceId,
     isVirtual ? scan.artifact_id : undefined,
   );
+  if (editor)
+    return (
+      <TiffAreaEditor
+        key={JSON.stringify([scan.artifact_id, editor.page, editor.seed])}
+        workspaceId={props.workspaceId}
+        artifact={scan}
+        title={props.title}
+        editor={editor}
+        descriptor={descriptor}
+        descriptorError={error}
+        retryDescriptor={mutate}
+      />
+    );
   if (isVirtual && !descriptor)
     return (
       <span role="status">
@@ -335,13 +425,24 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   return (
     <div {...stylex.props(s.fill)}>
       <PlainTiffPane
-        key={JSON.stringify([
-          scan.artifact_id,
-          !!editor,
-          editor?.page,
-          editor?.seed,
-        ])}
-        editor={editor}
+        key={scan.artifact_id}
+        keep={
+          canAuthor && areas?.keep
+            ? (window) =>
+                areas.keep?.(
+                  {
+                    ref: scan,
+                    cardId,
+                    producer:
+                      origin && !origin.historyId
+                        ? { nodeId: origin.nodeId, port: origin.port }
+                        : undefined,
+                  },
+                  window,
+                  false,
+                )
+            : undefined
+        }
         raster={descriptor}
         selectArea={selectArea}
         editArea={editArea}

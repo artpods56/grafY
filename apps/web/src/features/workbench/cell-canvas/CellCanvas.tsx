@@ -2851,6 +2851,7 @@ export function CellCanvas({
             key={card.id}
             {...baseProps}
             surface={surface}
+            {...(surface.areaPreview ? { previewMode } : {})}
             onRun={onOperatorRun}
             onAddPlug={editable ? onOperatorAddPlug : undefined}
             onRemovePlug={editable ? onOperatorRemovePlug : undefined}

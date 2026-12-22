@@ -7,6 +7,7 @@ export const common = {
   "status.outOfDate": "Out of date",
   "status.notRun": "Not run yet",
   "status.waiting": "Waiting",
+  "status.updatingArea": "Updating area",
   "status.working": "Working",
   "status.failed": "Failed",
   "status.stopping": "Stopping",

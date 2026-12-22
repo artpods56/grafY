@@ -1476,45 +1476,58 @@ it("keeps each TIFF window on its own page and activates only the requested item
     itemCount: 2,
     stackItems,
   };
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
-    Response.json(
-      String(url).includes("/content")
-        ? {
-            source: {
-              artifact_id: "00000000-0000-4000-8000-000000000003",
-              artifact_type: "file.tiff",
-              schema_version: 1,
+  const requests = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      Response.json(
+        String(url).includes("/content")
+          ? {
+              source: {
+                artifact_id: "00000000-0000-4000-8000-000000000003",
+                artifact_type: "file.tiff",
+                schema_version: 1,
+              },
+              window: {
+                page: String(url).includes("area-1") ? 1 : 0,
+                col: 1,
+                row: 2,
+                width: 50,
+                height: 30,
+              },
+            }
+          : {
+              width: 800,
+              height: 600,
+              page_count: 2,
+              tile_size: 256,
+              min_level: 0,
+              max_level: 10,
+              tile_format: "png",
             },
-            window: {
-              page: String(url).includes("area-1") ? 1 : 0,
-              col: 1,
-              row: 2,
-              width: 50,
-              height: 30,
-            },
-          }
-        : {
-            width: 800,
-            height: 600,
-            page_count: 2,
-            tile_size: 256,
-            min_level: 0,
-            max_level: 10,
-            tile_format: "png",
-          },
-    ),
-  );
+      ),
+    );
+
   const { container } = mount(2, { surface: windows });
   await React.act(async () => {});
+
   const items = all(container, "[data-sequence-item]");
-  expect(fetch).not.toHaveBeenCalled();
+  expect(requests.mock.calls.map(([url]) => String(url)).sort()).toEqual([
+    expect.stringContaining("/area-0/content"),
+    expect.stringContaining("/area-0/image/info?page=0"),
+    expect.stringContaining("/area-1/content"),
+    expect.stringContaining("/area-1/image/info?page=1"),
+  ]);
+  expect(items.map((item) => q(item, "[data-card-meta]")?.textContent)).toEqual(
+    ["50 × 30 px", "50 × 30 px, page 2"],
+  );
+  expect(q(container, "[data-tiff-viewport]")).toBeNull();
+
   const point = slotMiddle(open(2), 1);
   pointer("pointerdown", items[1]!, point.x, point.y);
   pointer("pointerup", window, point.x, point.y);
   await React.act(async () => {});
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(items[0]?.textContent).not.toContain("Page 1 · 50 × 30 px");
-  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
+
+  expect(requests).toHaveBeenCalledTimes(4);
   expect(q(container, "[data-tiff-viewport]")).toBeNull();
 
   await React.act(async () =>

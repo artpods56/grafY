@@ -7,6 +7,10 @@
  * command this module emits is clamped through the shared layout serializer
  * before it reaches the wire.
  */
+import { AREA_BAND_MIN_CELLS } from "./cell-card-geometry";
+import type { AreaStepSurface } from "./cell-contracts";
+import { isSelectArea } from "../authoring/tiff-window-commands";
+import { readTiffWindow } from "../artifacts/tiff-window";
 import type {
   NodeRegistry,
   NodeSpec,
@@ -71,7 +75,10 @@ import {
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../config-ui/table-columns";
-import { operatorFields } from "../config-ui/operator-fields";
+import {
+  operatorFields,
+  operatorPortLabel,
+} from "../config-ui/operator-fields";
 import { connectedInputPortsForDocumentNode } from "../config-ui/connected-inputs";
 import {
   exclusiveInputLabel,
@@ -166,6 +173,7 @@ export function appendixExpandedHeightCells(
 }
 
 export interface CellNodeRunState {
+  area?: Pick<AreaStepSurface, "workspaceId" | "input" | "scanTitle">;
   status?: CellCardModel["status"];
   statusLabel?: string;
   runDisabled?: boolean;
@@ -778,7 +786,8 @@ export function buildOperatorCardsAndSurfaces(
               };
         }
       }
-      return nextPort;
+      const name = operatorPortLabel(spec, port);
+      return name ? { ...nextPort, name } : nextPort;
     });
     const groups = built.groups;
     const nextRow = built.nextRow;
@@ -815,24 +824,20 @@ export function buildOperatorCardsAndSurfaces(
           })
         : undefined;
     const config = node.config ?? {};
+    const boundFields = boundConfigFieldsInDocument(node.id, document);
     // A setting in the port band leaves the config band, so it never shows
     // twice and the band's shelves stay exactly as they are without it.
     const portBandFields = new Set(
       configPlacement?.portBand.map((entry) => entry.field),
     );
+    const fields = operatorFields(spec, connectedInputPorts);
     const configFields = isCollection
       ? []
       : buildSchemaConfigEntries({
-          fields: operatorFields(spec, connectedInputPorts).filter(
-            (field) => !portBandFields.has(field.name),
-          ),
+          fields: fields.filter((field) => !portBandFields.has(field.name)),
           config,
           // A wired setting takes the value that arrives, not the typed one.
-          issues: validateConfig(
-            spec?.config_schema,
-            config,
-            boundConfigFieldsInDocument(node.id, document),
-          ),
+          issues: validateConfig(spec?.config_schema, config, boundFields),
           connectedPorts: connectedInputPorts,
           sections: configSections,
           ...(configPlacement?.inline.size
@@ -844,23 +849,26 @@ export function buildOperatorCardsAndSurfaces(
       spec && !isCollection
         ? nodeSecretSurface(node, spec, options?.secrets)
         : [];
+    const areaCells = spec && isSelectArea(spec) ? AREA_BAND_MIN_CELLS : 0;
     const appendixHeight = node.layout?.appendix_height ?? 0;
     const savedAppendixCells =
       appendixHeight > 0
         ? Math.max(MIN_APPENDIX_CELLS, Math.ceil(appendixHeight / CELL_SIZE))
         : 0;
     const rawAppendix: CellExecutionAppendixSpec | null =
-      runState?.appendix !== undefined
-        ? runState.appendix
-        : savedAppendixCells > 0
-          ? {
-              kind: "output",
-              title: "Outputs",
-              kindBadge: "Output",
-              heightCells: savedAppendixCells,
-              summaryText: "",
-            }
-          : null;
+      areaCells && runState?.appendix?.kind !== "error"
+        ? null
+        : runState?.appendix !== undefined
+          ? runState.appendix
+          : savedAppendixCells > 0
+            ? {
+                kind: "output",
+                title: "Outputs",
+                kindBadge: "Output",
+                heightCells: savedAppendixCells,
+                summaryText: "",
+              }
+            : null;
     const collapsedFromSet = options?.collapsedAppendices?.has(node.id);
     const isAppendixCollapsed =
       rawAppendix != null &&
@@ -903,10 +911,10 @@ export function buildOperatorCardsAndSurfaces(
       ? collectionHeightCells(
           collection.members.length + (collection.showSparePlug ? 1 : 0),
         )
-      : nextRow + configCells + tailCells;
+      : nextRow + areaCells + configCells + tailCells;
     const minHeightCells = collection
       ? collectionHeightCells(1)
-      : Math.max(MIN_OPERATOR_HEIGHT_CELLS, nextRow);
+      : Math.max(MIN_OPERATOR_HEIGHT_CELLS, areaCells ? bandCells : nextRow);
     const heightCells = Math.max(
       minHeightCells,
       bandCells,
@@ -956,6 +964,31 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
+        ...(areaCells
+          ? {
+              areaPreview: {
+                scanTitle: runState?.area?.scanTitle,
+                workspaceId: runState?.area?.workspaceId ?? "",
+                input: runState?.area?.input ?? { kind: "none" as const },
+                bandCells: areaCells + heightCells - bandCells,
+                page: Number(config.page ?? 0),
+                window:
+                  config.scope === "Selected area"
+                    ? readTiffWindow({
+                        page: 0,
+                        col: 0,
+                        row: 0,
+                        width: 512,
+                        height: 512,
+                        ...config,
+                      })
+                    : null,
+                boundFields: fields
+                  .filter((field) => boundFields.has(field.name))
+                  .map((field) => field.title ?? field.name),
+              },
+            }
+          : {}),
         ...(legacyTiffAreaSource(node) ? { legacy: true } : {}),
         ...(spec && isServiceProviderNode(spec) ? { isEngine: true } : {}),
         ...(runState?.statusLabel !== undefined

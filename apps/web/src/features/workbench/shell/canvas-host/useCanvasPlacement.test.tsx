@@ -11,6 +11,7 @@ import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import type { TaskAssembly } from "../../authoring/task-assembly";
 import { renderHook } from "../../test/renderHook";
+import { richRegistry } from "../../cell-canvas/cell-config-fixtures.test-support";
 import { planStepPlacement } from "./placement";
 import {
   useCanvasPlacement,
@@ -64,7 +65,10 @@ function harness(overrides: Partial<UseCanvasPlacementInput> = {}): {
   const applyAuthoringCommands = vi.fn();
   const input: UseCanvasPlacementInput = {
     openGraphId: "g1",
-    registry: undefined,
+    registry: richRegistry,
+    commitAuthoringCommands: vi
+      .fn()
+      .mockResolvedValue({ kind: "local", graphId: null }),
     localAuthoringEnabled: true,
     localAuthoringEnabledRef: { current: true },
     selectedNodeIds: [],
@@ -414,7 +418,8 @@ describe("useCanvasPlacement.addAnnotation", () => {
 
 it("places Select area and its edge in one batch and selects only its output card", async () => {
   const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
-  const { input, state, applyAuthoringCommands } = harness();
+  const { input, state } = harness();
+  const commit = vi.mocked(input.commitAuthoringCommands);
   state.viewers.nodes.push({
     id: "old",
     position: { x: 0, y: 0 },
@@ -424,16 +429,17 @@ it("places Select area and its edge in one batch and selects only its output car
   const rendered = await renderHook(useCanvasPlacement, input);
   const window = { page: 2, col: 3, row: 4, width: 512, height: 512 };
 
-  rendered.result.current.placeTiffWindow(
+  const placed = rendered.result.current.placeTiffWindow(
     spec,
     { kind: "output", nodeId: "mask", port: "raster" },
     window,
     false,
   );
 
-  expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
-  const [step] = commandsApplied(applyAuthoringCommands);
-  expect(applyAuthoringCommands.mock.calls[0]?.[0]).toMatchObject([
+  expect(placed?.commit).toBe(commit.mock.results[0]?.value);
+  expect(commit).toHaveBeenCalledTimes(1);
+  const [step] = commandsApplied(commit);
+  expect(commit.mock.calls[0]?.[0]).toMatchObject([
     {
       kind: "add_node",
       node: {
@@ -500,6 +506,6 @@ it("rechecks the latest document for area bindings at Apply", async () => {
     "area",
   );
 
-  expect(accepted).toBe(false);
+  expect(accepted).toBeNull();
   expect(applyAuthoringCommands).not.toHaveBeenCalled();
 });

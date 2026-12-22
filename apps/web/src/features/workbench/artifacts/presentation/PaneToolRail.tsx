@@ -76,6 +76,19 @@ export function PaneToolRail({ groups }: { groups: readonly PaneToolGroup[] }) {
                 pressed={item.active ?? false}
                 disabled={item.disabled}
                 onClick={item.onSelect}
+                onKeyDown={
+                  group.onEscape
+                    ? (event) => {
+                        event.stopPropagation();
+                        if (event.key === "Escape") group.onEscape?.();
+                      }
+                    : undefined
+                }
+                onKeyUp={
+                  group.onEscape
+                    ? (event) => event.stopPropagation()
+                    : undefined
+                }
                 xstyle={danger && item.active ? s.dangerActive : undefined}
               >
                 <Icon size={15} strokeWidth={1.75} aria-hidden="true" />

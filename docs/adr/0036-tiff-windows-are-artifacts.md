@@ -13,6 +13,13 @@ and an optional native pixel window. An absent or null window leaves the page
 open to the consumer. Older full-page descriptors remain valid. A window
 does not crop the stored image or change the page coordinate system.
 
+A window’s picture shows its frame, the intersection with the visible page
+extent. Coordinates stay in native page pixels. Three canvas rules follow.
+A settled output shows the crop with a locator. Visible cards may read the
+descriptor and page info without mounting a viewer. In the editor, dragging
+inside moves the area, dragging outside draws another, and dragging inside
+with all edges off screen pans the scan.
+
 Preprocess image and Mask raster append their operation while retaining the
 window. Select area fixes a page and rectangle. A second selection uses the
 parent page and must fit inside the parent rectangle. Whole area preserves

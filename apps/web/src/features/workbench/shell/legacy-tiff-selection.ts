@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { legacyTiffAreaSource } from "../authoring/legacy-tiff-operator";
 import { singleInputRef } from "./single-input-ref";
 import type { ArtifactViewerEdge } from "../artifacts/artifact-viewer";
@@ -9,7 +10,7 @@ import {
   type WorkflowNodeConfig,
 } from "../authoring/types";
 import { readTiffWindow, type TiffWindow } from "../artifacts/tiff-window";
-import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
+import type { TiffWindowSelection } from "../artifacts/TiffAreaOverlay";
 
 type ConfigPatch = (nodeId: string, patch: WorkflowNodeConfig) => void;
 
@@ -27,6 +28,7 @@ export function legacyTiffSelectionFor(
   const { scope, strategy } = node.data.config;
   return {
     window,
+    saveLabel: t("area.saveDetection"),
     ...(scope === "Whole TIFF page" ? { wholePage: true } : {}),
     ...(strategy === "Single crop" ? { singleCrop: true } : {}),
     onChange: (next: TiffWindow) => {

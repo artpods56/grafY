@@ -1533,7 +1533,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
   const inputs = spec.inputs.filter((port) => !port.config_field);
   const fields = React.useMemo(
     () =>
-      visibleSchemaFields(operatorFields(spec, connectedConfigPorts), {
+      visibleSchemaFields(operatorFields(spec, connectedConfigPorts, "pane"), {
         config,
         connectedPorts: connectedConfigPorts,
       }),

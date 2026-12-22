@@ -15,16 +15,21 @@ The route selects a renderer from the artifact type and stored content type.
   already scales it, and the web client keeps painting its stored bytes.
 - A PDF page is rasterized by the same pdfium call as the PDF previews, at the
   scale that fits `edge`, then encoded.
-- A TIFF is handed to the tiler, which already reads it window by window. The
-  viewer uses `/image/thumbnail` for the whole page, including its transparent
-  margins. For a masked virtual raster without a window, `/thumbnail` fits the kept geometry.
-  The API reads intersecting pyramid tiles, applies the normal display transforms
-  and mask, then encodes one WebP.
-- A virtual raster with a window has one logical preview page (`page=0`). Its descriptor supplies
-  the actual TIFF page. The API scales the native rectangle onto the bounded
-  whole-page overview and highlights it in WebP. It preserves transparent
-  margins because fitting the mask would shift the rectangle. Server renders
-  retain the source page dimensions alongside the small picture.
+- A TIFF uses the tiler. The viewer's `/image/thumbnail` always shows the full
+  page, including transparent margins. For a virtual raster with a mask or
+  window, `/thumbnail` shows exactly the `frame` reported by `/image/info`.
+  This is the intersection of the window and the outward-rounded mask extent,
+  with the full page in place of either missing rectangle. Empty intersections
+  give one transparent pixel. Trimming transparent rows inside the frame would
+  misalign overlays drawn in page coordinates.
+- A window has one logical preview page (`page=0`). Its descriptor supplies
+  the physical page for tiles and image metadata. The API reads intersecting
+  pyramid tiles in order, applies display transforms and masks, then resamples
+  the exact frame to WebP. A full unmasked page uses one tiler thumbnail.
+  Server renders keep native page dimensions alongside the cropped picture.
+  On canvas the locator clips the full-page overview to the visible extent
+  and draws the frame in page coordinates. It shares the card’s image info.
+  The locator is hidden when `frame` equals `extent`.
 
 Anything else is 415. A raster image has only page 0.
 
@@ -42,13 +47,12 @@ Anything else is 415. A raster image has only page 0.
   is looked up in the caller's own workspace first, so only someone who may read
   those bytes can hit the entry. It assumes one API process
   (`require_single_api_owner`); a second process would only have a cold cache.
-- Masked cards share the same cache budget. Their keys include the Workspace,
-  derived raster digest, page, edge and renderer versions. The whole-page
-  thumbnail has a separate ETag so it cannot substitute for a cropped card.
-- TIFF window keys include the Workspace, virtual raster digest including the rectangle, derived
-  raster digest, underlying page, edge, tiler renderer version and window
-  renderer version. The route requires `VIEW_ARTIFACTS` and resolves the
-  referenced artifacts in that Workspace before consulting the cache.
+- Masked and windowed cards share the cache budget. The key includes the
+  Workspace and an ETag covering the derived raster digest, physical page, edge,
+  renderer versions and `framed-card-v1:<window>` operation. The window is
+  `page,col,row,width,height` or `-`. Whole-page thumbnails have a separate
+  operation. The route requires `VIEW_ARTIFACTS` and resolves the referenced
+  artifacts in that Workspace before consulting the cache.
 - Concurrent requests for one picture share one render, and the render finishes
   even if the request that started it disconnects. At most two sources decode at
   once.

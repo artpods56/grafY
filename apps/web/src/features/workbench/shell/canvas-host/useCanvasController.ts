@@ -416,6 +416,7 @@ export function useCanvasController({
     artifactViewersRef,
     authoredDocumentRef,
     newCatalogNodeData: createWorkflowNodeData,
+    commitAuthoringCommands: authoring.commitAuthoringCommands,
     applyAuthoringCommands,
     commitArtifactViewers,
     canvasSelection,

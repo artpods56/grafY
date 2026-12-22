@@ -20,6 +20,7 @@ import type { OperatorCardSurfaceData } from "./cell-contracts";
 import {
   appendixExpandedHeightCells,
   buildOperatorCardsAndSurfaces,
+  freshOperatorCardSize,
   type CellNodeSecretState,
 } from "./cell-operator-adapter";
 
@@ -826,3 +827,98 @@ it.each([
     expect(cards[0]?.cards).toEqual(cards[1]?.cards);
   },
 );
+
+const areaSpec: NodeSpec = {
+  ...askModelSpec,
+  operator_id: "image.select_tiff_window",
+  operator_version: 1,
+  inputs: [fixturePort("tiff")],
+  outputs: [
+    fixturePort("window", { direction: "output", title: "Selected area" }),
+  ],
+  config_schema: {
+    type: "object",
+    properties: {
+      scope: { type: "string", enum: ["Whole TIFF page", "Selected area"] },
+      page: { type: "integer" },
+    },
+  },
+};
+it("reserves the entire empty step before placing its output", () => {
+  const registry = { ...richRegistry, nodes: [areaSpec] };
+
+  const size = freshOperatorCardSize(areaSpec, registry);
+
+  expect(size).toEqual({ width: 300, height: 425 });
+});
+
+it.each(["Whole TIFF page", "Selected area"])(
+  "reserves 17 cells for %s despite a saved appendix",
+  (scope) => {
+    const node = {
+      ...fixtureNode("area", areaSpec, { scope }),
+      layout: { appendix_height: 225 },
+    };
+    const registry = { ...richRegistry, nodes: [areaSpec] };
+
+    const result = buildOperatorCardsAndSurfaces(
+      fixtureDocument([node]),
+      registry,
+      {
+        nodeRunState: {
+          area: {
+            appendix: {
+              kind: "output",
+              title: "Outputs",
+              summaryText: "",
+              heightCells: 4,
+              kindBadge: "Output",
+            },
+          },
+        },
+      },
+    );
+
+    expect(result.cards[0]).toMatchObject({
+      heightCells: 17,
+      widthCells: 12,
+      ports: expect.arrayContaining([
+        expect.objectContaining({ id: "tiff", name: "Scan" }),
+      ]),
+    });
+    expect(result.surfaces.get("area")).toMatchObject({
+      areaPreview: { bandCells: 12 },
+      appendix: null,
+    });
+  },
+);
+it("gives spare height to the picture and keeps errors", () => {
+  const node = {
+    ...fixtureNode("area", areaSpec),
+    layout: { body_height: 500 },
+  };
+  const registry = { ...richRegistry, nodes: [areaSpec] };
+
+  const result = buildOperatorCardsAndSurfaces(
+    fixtureDocument([node]),
+    registry,
+    {
+      nodeRunState: {
+        area: {
+          appendix: {
+            kind: "error",
+            title: "Error",
+            summaryText: "Failed",
+            heightCells: 4,
+            kindBadge: "Error",
+          },
+        },
+      },
+    },
+  );
+
+  expect(result.surfaces.get("area")).toMatchObject({
+    areaPreview: { bandCells: 16 },
+    appendix: { kind: "error" },
+  });
+});

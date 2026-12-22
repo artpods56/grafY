@@ -1,3 +1,4 @@
+import type { TiffWindow } from "../artifacts/tiff-window";
 import type { BuilderEditorProps } from "../config-ui/schema-builder-editor";
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 
@@ -20,7 +21,7 @@ import type {
 } from "../config-ui/table-columns";
 import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { ResultOrigin } from "../artifacts/recognition-history";
-import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
+import type { TiffWindowSelection } from "../artifacts/TiffAreaOverlay";
 
 import type { StageViewport } from "./cell-glass-stage";
 import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";
@@ -423,7 +424,37 @@ export interface ServicePortPrompt {
   settingsHref?: string;
 }
 
+export type AreaStepInput =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "not-run";
+      readonly producerId: string;
+      readonly producerTitle: string;
+    }
+  | { readonly kind: "several" }
+  | {
+      readonly kind: "scan";
+      readonly ref: ArtifactRef;
+      /** Set while the producer has no current result: show the last picture, dimmed. */
+      readonly outOfDate?: {
+        readonly producerId: string;
+        readonly producerTitle: string;
+      };
+    };
+
+export interface AreaStepSurface {
+  readonly scanTitle?: string;
+  readonly workspaceId: string;
+  readonly bandCells: number;
+  readonly input: AreaStepInput;
+  /** The configured rectangle, or null when the scope is the whole page. */
+  readonly window: TiffWindow | null;
+  readonly page: number;
+  /** Titles of fields fed by a connection, e.g. ["Left", "Top"]. */
+  readonly boundFields: readonly string[];
+}
 export interface OperatorCardSurfaceData {
+  areaPreview?: AreaStepSurface;
   legacy?: boolean;
   kind: "operator";
   /** A service provider belongs to a graph but has no independent run target. */
@@ -551,6 +582,7 @@ export interface ArtifactCardSurfaceData {
    * plate shows is about to be replaced, so it shines until the new one lands.
    */
   producerWorking?: boolean;
+  outOfDate?: boolean;
   /** Crop window a single TIFF card edits on the one node that consumes it. */
   tiffWindow?: { artifactId: string; selection: TiffWindowSelection };
   /** TIFF text overlay, and the scan window it is read against when one is wired. */

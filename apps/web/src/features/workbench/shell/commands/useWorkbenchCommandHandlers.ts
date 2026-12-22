@@ -4,6 +4,7 @@ import * as React from "react";
 
 import type { NodeRegistry } from "@/lib/api";
 
+import type { AreaEdit } from "../../authoring/tiff-window-context";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import {
@@ -40,6 +41,7 @@ type SelectionModel = ReturnType<typeof useSelectionModel>;
 type RunFlowModel = ReturnType<typeof useRunFlow>;
 
 export interface UseWorkbenchCommandHandlersInput {
+  readonly areaEdits?: ReadonlyMap<string, AreaEdit>;
   readonly keyboard?: boolean;
   readonly projectId: string | null;
   readonly registry: NodeRegistry | undefined;
@@ -194,6 +196,13 @@ export function useWorkbenchCommandHandlers(
 
   const heldOnly =
     selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
+  const area =
+    heldOnly && !selectedEdgeIdSet.size
+      ? input.areaEdits?.get(heldOnly)
+      : undefined;
+  const editArea = area
+    ? { label: area.label, run: () => area.open() }
+    : undefined;
   const heldEngineMissingKey = (() => {
     if (!heldOnly) return null;
     const own = runFlow.keys[heldOnly];
@@ -310,6 +319,7 @@ export function useWorkbenchCommandHandlers(
     "step.addKey": () => {
       if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
     },
+    "step.editArea": () => editArea?.run(),
     "canvas.openLarge": () =>
       stageActions.openInStage(selectedNodeIds.slice(0, 2)),
     "canvas.connect": () => {
@@ -377,6 +387,7 @@ export function useWorkbenchCommandHandlers(
     keyboard: input.keyboard,
     isMarqueeActive: cellCanvasHandle?.isMarqueeActive,
     context: {
+      editArea,
       cardCount: actionableCards.length,
       authoring: localAuthoringEnabled,
       registryReady: Boolean(registry),

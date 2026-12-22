@@ -87,6 +87,10 @@ class TilerWindow:
     placement: WindowPlacement
 
 
+class ImageFrame(WindowCoordinates):
+    """A visible rectangle of one TIFF page, in native page pixels."""
+
+
 class ImageInfoResponse(BaseModel):
     width: int = Field(gt=0)
     height: int = Field(gt=0)
@@ -98,6 +102,8 @@ class ImageInfoResponse(BaseModel):
     tile_format: Literal["jpg", "png"]
     georeferenced: bool = False
     bounds_wgs84: GeoBounds | None = None
+    frame: ImageFrame | None = None
+    extent: ImageFrame | None = None
 
 
 class TilerPort(Protocol):
