@@ -201,12 +201,12 @@ describe("CellCanvas far zoom", () => {
     mount();
     const world = element("[data-cell-viewport]");
 
-    zoomTo(0.2);
+    zoomTo(0.25);
 
     expect(world.style.getPropertyValue("--cell-micro-text-opacity")).toBe("0");
-    expect(world.style.getPropertyValue("--cell-title-opacity")).toBe("0.14");
+    expect(world.style.getPropertyValue("--cell-title-opacity")).toBe("0.13");
 
-    zoomTo(0.5);
+    zoomTo(0.7);
 
     expect(world.style.getPropertyValue("--cell-micro-text-opacity")).toBe("1");
     expect(world.style.getPropertyValue("--cell-title-opacity")).toBe("1");

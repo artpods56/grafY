@@ -3136,7 +3136,6 @@ export function CellCanvas({
         />
         <div
           data-cell-viewport="true"
-          data-overview={viewport.zoom < 0.35 || undefined}
           {...stylex.props(s.world)}
           style={{
             transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,

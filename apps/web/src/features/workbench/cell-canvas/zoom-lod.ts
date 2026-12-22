@@ -26,10 +26,10 @@ function ramp(zoom: number, from: number, to: number): number {
  */
 export function zoomOpticsStyle(zoom: number) {
   return {
-    // 8.5px to 11px type: one to three screen pixels tall below this.
-    "--cell-micro-text-opacity": ramp(zoom, 0.24, 0.4),
-    // A card's 12px title.
-    "--cell-title-opacity": ramp(zoom, 0.18, 0.32),
+    // 8.5px to 11px type: starts softening at 70% and clears by 35%.
+    "--cell-micro-text-opacity": ramp(zoom, 0.35, 0.7),
+    // A card's 12px title stays slightly longer as a landmark.
+    "--cell-title-opacity": ramp(zoom, 0.22, 0.45),
     // A 20px headline figure holds down to 25% and clears before 15%.
     "--cell-headline-opacity": ramp(zoom, 0.17, 0.25),
   };
