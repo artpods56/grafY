@@ -22,7 +22,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api/projects", () => api);
 const vaultApi = vi.hoisted(() => ({
-  listCredentials: vi.fn(async () => ({ credentials: [] })),
+  listCredentials:
+    vi.fn<typeof import("@/lib/api/credentials").listCredentials>(),
   setSharedBinding:
     vi.fn<typeof import("@/lib/api/credentials").setSharedBinding>(),
 }));
@@ -155,9 +156,39 @@ function headMoved(): Error {
 beforeEach(() => {
   api.getProjectNodeSecrets.mockReset();
   vaultApi.setSharedBinding.mockReset();
+  vaultApi.listCredentials.mockReset().mockResolvedValue([]);
 });
 
 describe("useNodeSecrets", () => {
+  it("shares the opening credential read but starts a fresh read after a write", async () => {
+    const node = workflowNode();
+    const activeGraph = graph(projectId, graphId, 1);
+    api.getProjectNodeSecrets.mockResolvedValue(
+      projectSecrets(activeGraph, false),
+    );
+    const pending = deferred<readonly []>();
+    vaultApi.listCredentials.mockReturnValueOnce(pending.promise);
+    const hook = await renderHook(
+      () => useNodeSecrets(workspaceId, [node]),
+      {},
+    );
+
+    await React.act(async () => {
+      void hook.result.current.refreshCredentialRows();
+      await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
+    });
+
+    expect(vaultApi.listCredentials).toHaveBeenCalledTimes(1);
+
+    await React.act(async () => {
+      await hook.result.current.refreshCredentialRows();
+    });
+
+    expect(vaultApi.listCredentials).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.credentialRowsLoaded).toBe(true);
+    pending.resolve([]);
+  });
+
   it("keeps an unsupported node's secrets dormant and absent from client status", async () => {
     const node = workflowNode();
     node.data.compatibility = {

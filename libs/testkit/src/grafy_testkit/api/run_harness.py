@@ -677,6 +677,16 @@ class FakeResultStoreRepository:
     ) -> set[str]:
         return {fp for fp in fingerprints if (workspace_id, fp) in self.results}
 
+    async def get_results(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> dict[str, StoredResult]:
+        found: dict[str, StoredResult] = {}
+        for fingerprint in fingerprints:
+            result = await self.get_result(workspace_id, fingerprint)
+            if result is not None:
+                found[fingerprint] = result
+        return found
+
     async def get_result(
         self,
         workspace_id: UUID,

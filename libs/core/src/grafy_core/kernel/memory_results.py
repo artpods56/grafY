@@ -54,6 +54,9 @@ class InMemoryResultStore:
         }
         return fingerprints.intersection(self._results), pointers
 
+    async def get_results(self, fingerprints: set[str]) -> dict[str, StoredResult]:
+        return {fp: self._results[fp] for fp in fingerprints if fp in self._results}
+
     async def get_result(self, fingerprint: str) -> StoredResult | None:
         return self._results.get(fingerprint)
 

@@ -17,6 +17,7 @@ from grafy_core.raster.transforms import (
 )
 from grafy_shared.config.tiler import TilerConfig
 
+from grafy_api.shared.http_cache import matches_current_etag
 from grafy_api.features.artifacts.geo.raster_masks import (
     CompiledPixelMaskEntry,
     RasterMaskCache,
@@ -367,15 +368,3 @@ class ArtifactImageService:
             mask_entry=mask_entry,
             etag=etag,
         )
-
-
-def matches_current_etag(if_none_match: str | None, etag: str) -> bool:
-    # check if have this resource
-    if if_none_match is None:
-        return False
-
-    for candidate in if_none_match.split(","):
-        if candidate.strip().removeprefix("W/") in {etag, "*"}:
-            return True
-
-    return False

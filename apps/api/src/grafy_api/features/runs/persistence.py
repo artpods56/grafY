@@ -64,6 +64,13 @@ class PersistentResultStore(ResultStore):
             return existing, pointers
 
     @override
+    async def get_results(self, fingerprints: set[str]) -> dict[str, StoredResult]:
+        if not fingerprints:
+            return {}
+        async with self._uow_factory() as uow:
+            return await uow.results.get_results(self._workspace_id, fingerprints)
+
+    @override
     async def get_result(self, fingerprint: str) -> StoredResult | None:
         async with self._uow_factory() as uow:
             return await uow.results.get_result(self._workspace_id, fingerprint)

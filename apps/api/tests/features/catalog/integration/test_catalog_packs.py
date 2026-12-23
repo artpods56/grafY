@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from grafy_api.features.catalog.schemas import NodeRegistryResponse
 from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
@@ -193,6 +194,58 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     ]
 
 
+def test_catalog_compression_preserves_the_payload(catalog: Catalog) -> None:
+    api = catalog.api
+    plain = api.catalog.list_nodes(
+        workspace_id=WORKSPACE_ID, headers={"Accept-Encoding": "gzip;q=0, identity"}
+    )
+
+    compressed = api.catalog.list_nodes(
+        workspace_id=WORKSPACE_ID, headers={"Accept-Encoding": "br, gzip"}
+    )
+
+    assert "content-encoding" not in plain.response.headers
+    assert compressed.response.headers["content-encoding"] == "gzip"
+    assert "Accept-Encoding" in compressed.response.headers["vary"].split(", ")
+    assert compressed.response.content == plain.response.content
+    assert int(compressed.response.headers["content-length"]) < len(
+        plain.response.content
+    )
+
+
+def test_catalog_revalidates_without_rebuilding_schemas(
+    catalog: Catalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = catalog.api
+    first = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+    etag = first.response.headers["etag"]
+    monkeypatch.delattr(NodeRegistryResponse, "from_snapshot")
+
+    response = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/nodes",
+        headers={"If-None-Match": f'"older", {etag}'},
+    )
+
+    assert response.status_code == 304
+    assert response.content == b""
+    assert response.headers["etag"] == etag
+    assert response.headers["cache-control"] == "private, no-cache"
+
+
+def test_catalog_rechecks_workspace_access_before_returning_304(
+    catalog: Catalog,
+) -> None:
+    api = catalog.api
+    first = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+
+    response = api.raw.get(
+        f"/v1/workspaces/{catalog.other_id}/nodes",
+        headers={"If-None-Match": first.response.headers["etag"]},
+    )
+
+    assert response.status_code == 404
+
+
 def test_pack_changes_reject_mandatory_disabled_unknown_and_extra_fields(
     catalog: Catalog,
 ) -> None:
@@ -221,7 +274,8 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     catalog: Catalog,
 ) -> None:
     api = catalog.api
-    before = _nodes(api.catalog.list_nodes(workspace_id=WORKSPACE_ID))
+    initial = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+    before = _nodes(initial)
 
     for slug, subscribed in (
         ("ai", True),
@@ -239,8 +293,12 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         assert response.status_code == 200, response.text
         assert response.data.subscribed is subscribed
 
-    updated = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+    updated = api.catalog.list_nodes(
+        workspace_id=WORKSPACE_ID,
+        headers={"If-None-Match": initial.response.headers["etag"]},
+    )
 
+    assert updated.response.headers["etag"] != initial.response.headers["etag"]
     after = _nodes(updated)
     assert after.keys() == before.keys()
     assert all(node.runnable for node in after.values())

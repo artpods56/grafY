@@ -10,7 +10,7 @@ from grafy_api.features.artifacts.dependencies import (
 )
 from grafy_api.features.artifacts.geo.router import router as geo_router
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
-from grafy_api.features.artifacts.images.service import matches_current_etag
+from grafy_api.shared.http_cache import matches_current_etag
 from grafy_api.features.artifacts.lineage.router import router as lineage_router
 from grafy_api.features.artifacts.schemas import (
     CreateArtifactRequest,
