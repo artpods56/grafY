@@ -226,9 +226,6 @@ export interface StageSessionOwnerProps {
   readonly nodeSecretStatuses: Readonly<
     Record<string, WorkflowNodeSecretStatuses>
   >;
-  readonly itemsOf: (
-    nodeId: string,
-  ) => { readonly done: number; readonly total: number } | null;
   readonly updateConfig: (
     nodeId: string,
     field: string,
@@ -335,7 +332,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     currentUserId,
     credentials,
     nodeSecretStatuses,
-    itemsOf,
     updateConfig,
     updateConfigPatch,
     pickEngineFor,
@@ -1232,13 +1228,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     },
     [decisionLeave],
   );
-  const progressFor = React.useCallback(
-    (nodeId: string) => {
-      const items = itemsOf(nodeId);
-      return items ? { current: items.done, total: items.total } : null;
-    },
-    [itemsOf],
-  );
   const staleReasonFor = React.useCallback(
     (nodeId: string) =>
       staleReasonText(staleReason(runStates[nodeId], savedStale.get(nodeId))),
@@ -1300,7 +1289,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       canStartRun,
       selectionInteractionFor,
       paneSyncFor,
-      progressFor,
       stagePanes: stageView?.panes,
       staleReasonFor,
     }),
@@ -1316,7 +1304,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       nodes,
       openGraphId,
       paneSyncFor,
-      progressFor,
       projectGraphs,
       projectId,
       projectRoom.instancesRevision,

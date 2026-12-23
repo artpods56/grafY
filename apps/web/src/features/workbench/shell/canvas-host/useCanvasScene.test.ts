@@ -1,6 +1,20 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, createElement } from "react";
+import { CellCanvas } from "../../cell-canvas/CellCanvas";
+import * as routing from "../../cell-canvas/cell-routing-cache";
+import {
+  NodeProgressContext,
+  useItemsOf,
+} from "../../cell-canvas/use-node-progress";
+import { NodeProgressStore } from "../../collaboration/node-progress-store";
+import type {
+  NodeProgressMessage,
+  RoomInstanceState,
+} from "../../collaboration/protocol";
+import { cleanup, render } from "../dialogs/test-render";
+import { nodeProgressSource } from "../run/item-progress";
+import * as sceneBuilder from "../workbench-cell-canvas";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
@@ -335,7 +349,6 @@ function sceneInput({
     packsSettingsHref: undefined,
     activeGraph: null,
     callTrail: [],
-    nodeProgress: new Map(),
     canRunSavedGraph,
     running: true,
     runBlockedReason: null,
@@ -503,4 +516,109 @@ it("reuses the committed scene across equivalent rebuilds and clears it when the
 
   expect(result.current.cellScene).not.toBe(before);
   expect(result.current.cellScene).toEqual(before);
+});
+
+it("updates the running header without rebuilding the scene or computing resting routes", ({
+  onTestFinished,
+}) => {
+  const instance: RoomInstanceState = {
+    project_id: "project",
+    graph_id: "graph",
+    node_id: "step",
+    call_path: [],
+    map_index: null,
+    state: "running",
+    fingerprint: "current",
+    last_result_fingerprint: null,
+    error: null,
+  };
+  const sharedPresentation = emptyGraphPresentation();
+  const input = {
+    ...sceneInput(),
+    sharedPresentation,
+    artifactViewers: artifactViewersFromPresentation(sharedPresentation),
+    nodeInstanceStates: { step: instance },
+  };
+  const frame: NodeProgressMessage = {
+    protocol_version: 1,
+    type: "node.progress",
+    instance,
+    fingerprint: instance.fingerprint,
+    computation_id: "scan",
+    message: "Reading",
+    sequence: 1,
+    current: 4,
+    total: 10,
+    invocation_path: [],
+  };
+  const raf = vi.fn((_flush: () => void) => () => {});
+  const store = new NodeProgressStore({ frame: raf, fallback: () => () => {} });
+  const source = nodeProgressSource(store, input.nodeInstanceStates);
+  const build = vi.spyOn(sceneBuilder, "buildWorkbenchCellScene");
+  const routes = vi.spyOn(routing, "computeRestingRoutes");
+  const owner =
+    vi.fn<
+      (
+        scene: NonNullable<ReturnType<typeof useCanvasScene>["cellScene"]>,
+      ) => void
+    >();
+  const counts = vi.fn();
+  function Items() {
+    const itemsOf = useItemsOf();
+    counts(itemsOf?.("step"));
+    return null;
+  }
+  function Scene() {
+    const { cellScene } = useCanvasScene(input);
+    assert(cellScene);
+    owner(cellScene);
+    return createElement(
+      NodeProgressContext.Provider,
+      { value: source },
+      createElement(CellCanvas, {
+        graph: cellScene.graph,
+        surfaceById: cellScene.surfaceById,
+      }),
+      createElement(Items),
+    );
+  }
+  onTestFinished(() => {
+    cleanup();
+    store.dispose();
+    build.mockRestore();
+    routes.mockRestore();
+  });
+  render(createElement(Scene));
+  const before = owner.mock.lastCall![0];
+  const cards = before.graph.cards;
+  const pipes = before.graph.pipes;
+  expect(build).toHaveBeenCalled();
+  expect(routes).toHaveBeenCalled();
+  build.mockClear();
+  routes.mockClear();
+  counts.mockClear();
+  const renders = owner.mock.calls.length;
+
+  store.apply(frame);
+  act(() => raf.mock.lastCall![0]());
+
+  expect(
+    document.querySelector("[data-card-live-event]")?.textContent,
+  ).toContain("4/10");
+  expect(counts).not.toHaveBeenCalled();
+
+  store.apply({ ...frame, unit: "items", sequence: 2, current: 5 });
+  act(() => raf.mock.lastCall![0]());
+
+  expect(
+    document.querySelector("[data-card-live-event]")?.textContent,
+  ).toContain("5/10");
+  expect(counts).toHaveBeenCalledExactlyOnceWith({ done: 5, total: 10 });
+  expect(owner).toHaveBeenCalledTimes(renders);
+  expect(build).not.toHaveBeenCalled();
+  expect(routes).not.toHaveBeenCalled();
+  const after = owner.mock.lastCall![0];
+  expect(after).toBe(before);
+  expect(after.graph.cards).toBe(cards);
+  expect(after.graph.pipes).toBe(pipes);
 });

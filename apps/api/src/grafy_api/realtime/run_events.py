@@ -1,14 +1,19 @@
 """Post-commit Run and instance-state fanout to Project rooms."""
 
+import asyncio
 import logging
+import time
+import weakref
 from collections.abc import Callable, Sequence
+from contextvars import Context
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from grafy_core.domain.identity import ActorContext
 from grafy_core.domain.run_failures import FailureDetail
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.context import MAP_ITEMS_PROGRESS_UNIT, NodeExecutionContext
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
@@ -111,11 +116,43 @@ def instance_state_entry(snapshot: InstanceStateSnapshot) -> InstanceStateEntry:
     )
 
 
+@dataclass(slots=True)
+class _ProgressUpdate:
+    workspace_id: UUID
+    project_id: UUID
+    graph_id: str
+    node_id: str
+    call_path: tuple[str, ...]
+    fingerprint: str
+    invocation_path: tuple[int, ...]
+    message: str
+    current: int | None
+    total: int | None
+    unit: str | None
+
+
 class ProjectNodeProgress:
-    def __init__(self, hub: ProjectRoomHub) -> None:
+    """One trailing update across all invocations of a computation."""
+
+    def __init__(
+        self,
+        hub: ProjectRoomHub,
+        *,
+        interval: float = 0.25,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if interval < 0:
+            raise ValueError("Progress interval must not be negative")
         self._hub = hub
+        self._interval = interval
+        self._clock = clock
         self._computation_id = uuid4()
         self._sequence = 0
+        self._lock = asyncio.Lock()
+        self._stopped = False
+        self._sent_at: float | None = None
+        self._pending: _ProgressUpdate | None = None
+        self._timer: asyncio.TimerHandle | asyncio.Task[None] | None = None
 
     async def report_progress(
         self,
@@ -133,27 +170,107 @@ class ProjectNodeProgress:
             or context.fingerprint is None
         ):
             return
-        self._sequence += 1
-        await self._hub.publish_node_progress(
+        update = _ProgressUpdate(
             workspace_id=context.workspace_id,
             project_id=context.project_id,
+            graph_id=context.graph_id,
+            node_id=context.node_id,
+            call_path=context.call_path,
+            fingerprint=context.fingerprint,
+            invocation_path=context.invocation_path,
+            message=message,
+            current=current,
+            total=total,
+            unit=unit,
+        )
+        async with self._lock:
+            if self._stopped:
+                return
+            if unit == MAP_ITEMS_PROGRESS_UNIT:
+                # The mapped step already limits its own counter in ItemsProgress.
+                await self._publish(update)
+                return
+            self._pending = update
+            if self._sent_at is not None:
+                wait = self._sent_at + self._interval - self._clock()
+                if wait > 0:
+                    if self._timer is None:
+                        # Neither the callback nor its context should keep an
+                        # abandoned computation (including its secrets) alive.
+                        self._timer = asyncio.get_running_loop().call_later(
+                            wait,
+                            self._wake,
+                            weakref.ref[ProjectNodeProgress](self),
+                            context=Context(),
+                        )
+                    return
+            await self._cancel_timer()
+            await self._flush()
+
+    @staticmethod
+    def _wake(ref: weakref.ReferenceType["ProjectNodeProgress"]) -> None:
+        reporter = ref()
+        if reporter is not None:
+            task = asyncio.create_task(reporter._send_trailing())
+            reporter._timer = None if task.done() else task
+
+    async def _send_trailing(self) -> None:
+        async with self._lock:
+            try:
+                await self._flush()
+            except Exception:
+                logger.exception("node_progress_fanout_failed")
+            finally:
+                self._timer = None
+
+    async def _cancel_timer(self) -> None:
+        timer, self._timer = self._timer, None
+        if timer is not None:
+            timer.cancel()
+            if isinstance(timer, asyncio.Task):
+                # We hold the lock, so the task has yet to enter _send_trailing.
+                await asyncio.wait({timer})
+
+    async def finish(self) -> None:
+        async with self._lock:
+            self._stopped = True
+            await self._cancel_timer()
+            await self._flush()
+
+    async def stop(self) -> None:
+        async with self._lock:
+            self._stopped = True
+            self._pending = None
+            await self._cancel_timer()
+
+    async def _flush(self) -> None:
+        update, self._pending = self._pending, None
+        if update is not None:
+            self._sent_at = self._clock()
+            await self._publish(update)
+
+    async def _publish(self, update: _ProgressUpdate) -> None:
+        await self._hub.publish_node_progress(
+            workspace_id=update.workspace_id,
+            project_id=update.project_id,
             message=NodeProgressMessage(
                 instance=InstanceKeyEntry(
-                    project_id=context.project_id,
-                    graph_id=context.graph_id,
-                    node_id=context.node_id,
-                    call_path=context.call_path,
+                    project_id=update.project_id,
+                    graph_id=update.graph_id,
+                    node_id=update.node_id,
+                    call_path=update.call_path,
                 ),
-                fingerprint=context.fingerprint,
+                fingerprint=update.fingerprint,
                 computation_id=self._computation_id,
-                sequence=self._sequence,
-                message=message,
-                current=current,
-                total=total,
-                invocation_path=context.invocation_path,
-                unit=unit,
+                sequence=self._sequence + 1,
+                message=update.message,
+                current=update.current,
+                total=update.total,
+                invocation_path=update.invocation_path,
+                unit=update.unit,
             ),
         )
+        self._sequence += 1
 
 
 class ProjectRunEvents:

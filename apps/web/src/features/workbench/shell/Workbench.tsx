@@ -95,7 +95,11 @@ import { useRunLaunch } from "./run/useRunLaunch";
 import type { CanvasRunTarget } from "./run/run-launch-types";
 import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
-import { itemsProgressFor } from "./run/item-progress";
+import {
+  NodeProgressContext,
+  type ItemsOf,
+} from "../cell-canvas/use-node-progress";
+import { nodeProgressSource } from "./run/item-progress";
 import {
   TiffWindowContext,
   CropErrorsContext,
@@ -597,7 +601,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     packsSettingsHref,
     activeGraph,
     callTrail,
-    nodeProgress: projectRoom.nodeProgress,
     canRunSavedGraph,
     running,
     runBlockedReason,
@@ -1049,38 +1052,31 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     () => callTrail.map((entry) => entry.nodeId),
     [callTrail],
   );
-  const nodeProgress = projectRoom.nodeProgress;
-  // A mapped step's own count (§7.2), read only from its pinned items frame.
-  const itemsOf = React.useCallback(
-    (nodeId: string) =>
-      projectId && openGraphId
-        ? itemsProgressFor(
-            nodeProgress,
-            { projectId, graphId: openGraphId, callPath: runCallPath },
-            nodeId,
-            nodeInstanceStates[nodeId]?.fingerprint,
-          )
-        : null,
-    [nodeInstanceStates, nodeProgress, openGraphId, projectId, runCallPath],
+  const progressSource = React.useMemo(
+    () => nodeProgressSource(projectRoom.nodeProgressStore, nodeInstanceStates),
+    [projectRoom.nodeProgressStore, nodeInstanceStates],
   );
   // The Runs panel's per-step bars: each working mapped step under its Run.
-  const itemsByRun = React.useMemo(() => {
-    const out = new Map<
-      string,
-      { nodeId: string; step: string; done: number; total: number }[]
-    >();
-    for (const node of nodes) {
-      if (nodeInstanceStates[node.id]?.state !== "running") continue;
-      const items = itemsOf(node.id);
-      if (!items) continue;
-      const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
-      if (!active) continue;
-      const rows = out.get(active.run_id) ?? [];
-      rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
-      out.set(active.run_id, rows);
-    }
-    return out;
-  }, [itemsOf, nodeInstanceStates, nodes, openGraphRuns, runCallPath]);
+  const itemsByRun = React.useCallback(
+    (itemsOf: ItemsOf) => {
+      const out = new Map<
+        string,
+        { nodeId: string; step: string; done: number; total: number }[]
+      >();
+      for (const node of nodes) {
+        if (nodeInstanceStates[node.id]?.state !== "running") continue;
+        const items = itemsOf(node.id);
+        if (!items) continue;
+        const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
+        if (!active) continue;
+        const rows = out.get(active.run_id) ?? [];
+        rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
+        out.set(active.run_id, rows);
+      }
+      return out;
+    },
+    [nodeInstanceStates, nodes, openGraphRuns, runCallPath],
+  );
 
   const runFlow = useRunFlow({
     windowSizes: session.windowSizes,
@@ -1100,7 +1096,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     canStart: canStartRun,
     draft: projectId === null,
     canRunNow: canRunSavedGraph && Boolean(registry),
-    itemsOf,
   });
   const runStates = runFlow.states;
   const savedFreshness = useSavedFreshness({
@@ -1203,7 +1198,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       Object.keys(nodeInstanceStates).length > 0,
     keys: runFlow.keys,
     blocked: runFlow.allRun.preflight.blocked,
-    itemsOf,
     graphNames: Object.fromEntries(
       (projectRoom.head?.document.graphs ?? []).map((graph) => [
         graph.id,
@@ -1276,7 +1270,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     statesLoaded:
       projectRoom.status === "ready" ||
       Object.keys(nodeInstanceStates).length > 0,
-    itemsOf,
     registry: registry ?? null,
     refreshToken: projectRoom.instancesRevision,
     canEdit: canEditProject && localAuthoringEnabled,
@@ -1513,7 +1506,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           ),
           allGraphsRequest: runsAllRequest,
           cancellingRunIds,
-          itemsByRun,
+          getItemsByRun: itemsByRun,
           onStop: stopRun,
           onRun: () => commands.run("run.outOfDate"),
           onRunAgain: (graphId, nodeIds) => {
@@ -1834,7 +1827,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         currentUserId={authSession.user_id ?? null}
         credentials={credentials}
         nodeSecretStatuses={nodeSecretStatuses}
-        itemsOf={itemsOf}
         updateConfig={updateConfig}
         updateConfigPatch={updateConfigPatch}
         pickEngineFor={pickEngineForStage}
@@ -1890,7 +1882,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             : undefined
         }
       >
-        {stageHost}
+        <NodeProgressContext.Provider value={progressSource}>
+          {stageHost}
+        </NodeProgressContext.Provider>
       </UseViewFrame>
     );
   }
@@ -1937,7 +1931,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     />
   );
 
-  return (
+  const layout = (
     <WorkbenchLayout
       bar={projectBar}
       banner={
@@ -2092,5 +2086,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         addWorkflowEdge={canvas.addWorkflowEdge}
       />
     </WorkbenchLayout>
+  );
+  return (
+    <NodeProgressContext.Provider value={progressSource}>
+      {layout}
+    </NodeProgressContext.Provider>
   );
 });

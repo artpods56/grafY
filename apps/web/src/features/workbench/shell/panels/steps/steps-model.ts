@@ -370,10 +370,6 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     const kind = node.kind === "engine" ? "step" : node.kind;
 
     let progress: string | null = null;
-    const items =
-      chip === "working" ? (input.itemsOf?.(node.id) ?? null) : null;
-    if (items) progress = t("steps.progress", items);
-
     let reason: string | null = null;
     const waits = own.find((block) => block.kind === "upstream");
     if (waits && chip !== "failed") reason = waits.sentence;
@@ -473,7 +469,7 @@ export function stepsModel(input: StepsModelInput): StepsModel {
       chip,
       engines: engineLines,
       progress,
-      items,
+      items: null,
       reason,
       calleeGraphId: node.calleeGraphId ?? null,
       calleeName: node.calleeName ?? null,
@@ -510,7 +506,7 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     parts.push(t("steps.failedCount", { count: counts.failed }));
 
   return {
-    rows,
+    rows: input.itemsOf ? withStepItems(rows, input.itemsOf) : rows,
     nodes: byId,
     edges: live,
     engines: nodes.filter((node) => node.kind === "engine"),
@@ -518,6 +514,20 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     summary: parts.join(" · "),
     counts,
   };
+}
+
+/** Live counters do not affect topology, attention, or the summary. */
+export function withStepItems(
+  rows: readonly StepRowModel[],
+  itemsOf: NonNullable<StepsModelInput["itemsOf"]>,
+): readonly StepRowModel[] {
+  return rows.map((row) => {
+    if (row.chip !== "working") return row;
+    const items = itemsOf(row.id);
+    return items
+      ? { ...row, items, progress: t("steps.progress", items) }
+      : row;
+  });
 }
 
 /** The rows a filter keeps. */

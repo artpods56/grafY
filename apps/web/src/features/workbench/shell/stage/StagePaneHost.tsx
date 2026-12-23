@@ -740,14 +740,7 @@ function runProgress(
   nodeId: string,
 ): PaneRunProgress | null {
   const surface = data.surfaces[nodeId];
-  if (surface?.kind === "operator" && surface.progress) {
-    return {
-      current: surface.progress.current,
-      total: surface.progress.total,
-      latestMessage: surface.progress.latestMessage,
-    };
-  }
-  return data.progressFor?.(nodeId) ?? null;
+  return surface?.kind === "operator" ? (surface.progress ?? null) : null;
 }
 
 /**
@@ -756,6 +749,7 @@ function runProgress(
  * refresh (`Refresh Map`) in its `⋯` menu, apart from the Graph's Update.
  */
 function OutputChrome({
+  nodeId,
   name,
   runState,
   progress,
@@ -766,6 +760,7 @@ function OutputChrome({
   failure,
   staleReason,
 }: {
+  readonly nodeId: string;
   readonly name: string;
   readonly runState: PaneRunState;
   readonly progress: PaneRunProgress | null;
@@ -782,6 +777,7 @@ function OutputChrome({
       headerTools:
         runState === "fresh" || runState === "idle" ? undefined : (
           <PaneRunStatusControl
+            nodeId={nodeId}
             state={runState}
             progress={progress}
             canStartRun={canStartRun}
@@ -816,6 +812,7 @@ function OutputChrome({
       canStartRun,
       failure,
       name,
+      nodeId,
       onCancel,
       onRun,
       progress,
@@ -849,6 +846,7 @@ function NodeRunChrome({
   );
   return (
     <OutputChrome
+      nodeId={nodeId}
       name={name}
       runState={runState}
       progress={runProgress(data, nodeId)}
@@ -1151,6 +1149,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
   }
   return (
     <NodeConfigPane
+      nodeId={nodeId}
       spec={node.data.spec}
       title={node.data.spec.title}
       registry={data.registry}

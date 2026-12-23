@@ -9,6 +9,8 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useItemsOf } from "../../cell-canvas/use-node-progress";
+import type { RunActivityModel } from "./use-run-flow";
 import type { RunButtonModel } from "./run-button-model";
 import { runStyles } from "./run.styles";
 
@@ -54,10 +56,15 @@ const s = stylex.create({
 });
 
 export interface ActiveRunPillProps {
-  readonly model: RunButtonModel;
+  readonly model: RunActivityModel;
   readonly compact?: boolean;
   readonly onStop: (runId: string) => void;
   readonly onShowRuns: () => void;
+}
+
+export function useRunActivity(model: RunActivityModel) {
+  const itemsOf = useItemsOf(Boolean(model.withItems));
+  return itemsOf && model.withItems ? model.withItems(itemsOf) : model;
 }
 
 function activeProgressLabel(model: RunButtonModel, compact: boolean): string {
@@ -114,11 +121,12 @@ export function OtherRunsButton({
  * and presence.
  */
 export function ActiveRunPill({
-  model,
+  model: base,
   compact = false,
   onStop,
   onShowRuns,
 }: ActiveRunPillProps) {
+  const model = useRunActivity(base);
   const { runId } = model;
   if (!runId && !model.othersLabel) return null;
 

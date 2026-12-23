@@ -35,7 +35,7 @@ import type { GraphMenuModel } from "./project-bar/use-graph-menu";
 import { ViewBar } from "./project-bar/ViewBar";
 import type { ProjectViewNavigation } from "./project-views";
 import { ActiveRunPill } from "./run/ActiveRunPill";
-import type { RunButtonModel } from "./run/run-button-model";
+import type { RunActivityModel } from "./run/use-run-flow";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import type { ShellUiState } from "./session/shell-ui-reducer";
@@ -134,7 +134,7 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly compact: boolean;
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
-  readonly runModel: RunButtonModel;
+  readonly runModel: RunActivityModel;
   readonly onStopRun: (runId: string) => void;
   readonly onShowRuns: () => void;
 }
@@ -363,7 +363,7 @@ export interface WorkbenchBottomBarProps {
   readonly running: boolean;
   readonly attention: number;
   readonly workingStep: string | null;
-  readonly runModel: RunButtonModel;
+  readonly runModel: RunActivityModel;
   readonly onStopRun: (runId: string) => void;
   readonly onShowRuns: () => void;
 }

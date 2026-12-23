@@ -9,6 +9,7 @@ from. The one operator the suite adds is ``test.echo_text``, because the workben
 has no operator that consumes a text value.
 """
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
@@ -17,8 +18,13 @@ from typing import final, override
 from uuid import UUID
 
 import pytest
+from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
+from grafy_api.realtime.protocol import InstanceStateEntry
+from grafy_api.realtime.run_events import ProjectNodeProgress
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -1435,3 +1441,93 @@ async def test_a_setting_the_node_rejects_names_the_field_and_never_the_value(
     assert failure.value.code == "invalid_setting"
     assert failure.value.detail == {"field": "prefix"}
     assert "4096" not in str(failure.value.detail)
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancel"])
+async def test_computation_flushes_reporters_unless_cancelled(
+    outcome: str, harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = ProjectRoomHub()
+    previews = NodePreviewHub()
+    progress = ProjectNodeProgress(room, interval=3600, clock=lambda: 0.0)
+    preview = ProjectNodePreview(previews, clock=lambda: 0.0)
+    registry = PluginRegistry()
+    registry.install(VALUE)
+    registry.freeze()
+    factory = NodeComputationRunnerFactory(
+        registry=registry,
+        runtime=NodeRuntime(
+            materializer=InputMaterializer(harness.values),
+            persister=OutputPersister(harness.values),
+        ),
+        node_secrets=harness.secrets,
+        values=harness.values,
+        progress_reporter_factory=lambda: progress,
+        preview_reporter_factory=lambda: preview,
+    )
+    runner = factory.for_project(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, store=harness.store
+    )
+    graph = _expand(_node("number", "value.integer", config={"value": 7}))
+    started = asyncio.Event()
+    error = NodeComputationError("operator failed")
+    contexts: list[NodeExecutionContext] = []
+
+    async def execute(
+        self: NodeExecutionService, *, context: NodeExecutionContext, **kwargs: object
+    ) -> dict[str, ArtifactOutputValue]:
+        contexts.append(context)
+        for label in ("first", "intermediate", "latest"):
+            await context.progress(label)
+            await context.preview(label, data=label)
+        started.set()
+        if outcome == "cancel":
+            await asyncio.Event().wait()
+        if outcome == "failure":
+            raise error
+        return {}
+
+    monkeypatch.setattr(NodeExecutionService, "execute", execute)
+
+    computation = asyncio.create_task(
+        harness.compute_node(graph, "number", runner=runner)
+    )
+    if outcome == "cancel":
+        await started.wait()
+        computation.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await computation
+    elif outcome == "failure":
+        with pytest.raises(NodeComputationError) as failed:
+            await computation
+        assert failed.value is error
+    else:
+        await computation
+
+    await contexts[0].progress("late")
+    await contexts[0].preview("late", data="late")
+    await progress.finish()
+    await preview.finish()
+    frames = await room.snapshot_node_progress(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        active_instances=(
+            InstanceStateEntry(
+                project_id=PROJECT_ID,
+                graph_id=GRAPH_ID,
+                node_id="number",
+                state="running",
+                fingerprint="fingerprint-number",
+            ),
+        ),
+    )
+    images = previews.snapshot(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id="number",
+    )
+
+    expected = ["first"] if outcome == "cancel" else ["first", "latest"]
+    assert [frame.message for frame in frames] == expected
+    assert [image.label for image in images] == expected

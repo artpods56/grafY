@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 import {
   OtherRunsButton,
   stopLabel,
+  useRunActivity,
   type ActiveRunPillProps,
 } from "./ActiveRunPill";
 import { RunProgressLine } from "./RunProgressLine";
@@ -24,13 +25,14 @@ import { runStyles as s } from "./run.styles";
  */
 export function RunStrip({
   workingStep,
-  model,
+  model: base,
   onStop,
   onShowRuns,
 }: ActiveRunPillProps & {
   /** The step working now, if one is. */
   readonly workingStep: string | null;
 }) {
+  const model = useRunActivity(base);
   const { progress, runId } = model;
   if (!progress || !runId) return null;
   const stopping = !model.enabled;

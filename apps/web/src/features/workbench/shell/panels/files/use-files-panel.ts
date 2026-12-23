@@ -59,9 +59,6 @@ export interface FilesPanelInput {
   readonly onNameResult?: FilesPanelContext["onNameResult"];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;
-  readonly itemsOf: (
-    nodeId: string,
-  ) => { readonly done: number; readonly total: number } | null;
   readonly registry: NodeRegistry | null;
   readonly refreshToken: number;
   readonly canEdit: boolean;
@@ -214,7 +211,6 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     openLinks,
     instanceStates,
     statesLoaded,
-    itemsOf,
     registry,
     refreshToken,
   } = input;
@@ -366,14 +362,12 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
           new Map(openNodes.map((node) => [node.id, node.data.spec.outputs])),
         ),
         states: openStates,
-        itemsOf,
       });
     }
     return out;
   }, [
     graphNames,
     graphs,
-    itemsOf,
     openCards,
     openGraphId,
     openLinks,

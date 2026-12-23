@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
+import { useNodeProgress } from "../../cell-canvas/use-node-progress";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -22,6 +23,7 @@ export interface PaneRunProgress {
 }
 
 export interface PaneRunStatusControlProps {
+  readonly nodeId?: string;
   readonly state: PaneRunState;
   readonly progress?: PaneRunProgress | null;
   readonly canStartRun: boolean;
@@ -139,7 +141,8 @@ const s = stylex.create({
  */
 export function PaneRunStatusControl({
   state,
-  progress,
+  nodeId,
+  progress: fallback,
   canStartRun,
   canCancelRun,
   onRunNode,
@@ -148,6 +151,7 @@ export function PaneRunStatusControl({
   staleReason,
   runInMenu = false,
 }: PaneRunStatusControlProps) {
+  const progress = useNodeProgress(nodeId) ?? fallback;
   if (state === "fresh" || state === "idle") return null;
 
   if (state === "running" || state === "queued") {

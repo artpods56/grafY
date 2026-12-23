@@ -20,8 +20,9 @@ can disturb, so a scheduler may run any number of them concurrently.
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
-from typing import cast
+from typing import Protocol, cast, runtime_checkable
 from uuid import UUID
 
 from grafy_core.artifacts import JsonObject
@@ -47,6 +48,15 @@ from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
 
 from grafy_api.features.runs._engine.service_inputs import ServiceInputBuilder
+
+
+@runtime_checkable
+class _BufferedReporter(Protocol):
+    """Optional host lifecycle, outside the plugin reporting contract."""
+
+    async def finish(self) -> None: ...
+
+    async def stop(self) -> None: ...
 
 
 class NodeComputationRunner:
@@ -109,6 +119,29 @@ class NodeComputationRunner:
                 else None
             ),
         )
+        aborted = False
+        try:
+            return await self._compute(request, upstream, context)
+        except BaseException as exc:
+            aborted = not isinstance(exc, Exception)
+            raise
+        finally:
+            for reporter in (context.progress_reporter, context.preview_reporter):
+                if isinstance(reporter, _BufferedReporter):
+                    # Like context.progress/preview, final delivery is best-effort.
+                    with suppress(Exception):
+                        if aborted:
+                            await reporter.stop()
+                        else:
+                            await reporter.finish()
+
+    async def _compute(
+        self,
+        request: ComputationRequest,
+        upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
+        context: NodeExecutionContext,
+    ) -> Mapping[str, ArtifactOutputValue]:
+        instance = request.instance
         if is_boundary(instance):
             # A Graph's own input or output is no operator: the one value that
             # reaches it is what the interface port carries. A projection or
