@@ -3753,3 +3753,15 @@ describe("read-only canvas card identity", () => {
     expect(cardRenders.operator).toBe(rendersAfterMount);
   });
 });
+
+describe("scene update card identity", () => {
+  it("does not rerender an unchanged card when only the graph summaries are rebuilt", () => {
+    const { render } = mountCanvas({ namedGraphs: new Map() });
+    const rendersAfterMount = cardRenders.operator;
+
+    render({ namedGraphs: new Map() });
+
+    expect(rendersAfterMount).toBeGreaterThan(0);
+    expect(cardRenders.operator).toBe(rendersAfterMount);
+  });
+});

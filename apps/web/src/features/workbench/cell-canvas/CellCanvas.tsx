@@ -880,6 +880,7 @@ export function CellCanvas({
 
   const graphRef = React.useRef(graph);
   const surfaceByIdRef = React.useRef(surfaceById);
+  const namedGraphsRef = React.useRef(namedGraphs);
   const foregroundCardsRef = React.useRef<readonly CellCardModel[]>(
     graph.cards,
   );
@@ -1609,6 +1610,7 @@ export function CellCanvas({
   React.useLayoutEffect(() => {
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
+    namedGraphsRef.current = namedGraphs;
     foregroundCardsRef.current = selectableCards;
     indexRef.current = index;
     dockingRef.current = docking;
@@ -2201,6 +2203,7 @@ export function CellCanvas({
       const layout = layoutRef.current;
       if (!indexAtPickup || !docking || !layout) return;
       const selectedCardIds = store.getSelection().cardIds;
+      const namedGraphs = namedGraphsRef.current;
       const containsCapsule =
         namedGraphs?.get(cardId)?.collapsed ||
         ((selectedCardIds.has(cardId) || event.shiftKey) &&
@@ -2235,7 +2238,7 @@ export function CellCanvas({
           onInsertArtifactCardIntoSequenceRef.current !== undefined,
       });
     },
-    [dispatch, namedGraphs, screenToWorld, store, touchDownAction],
+    [dispatch, screenToWorld, store, touchDownAction],
   );
 
   const onPortPointerDown = React.useCallback(
