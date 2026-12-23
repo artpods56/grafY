@@ -314,7 +314,8 @@ export function useProjectRoomSession({
         setPendingCommandCount(0);
         setCapabilities([]);
         setAuthorizationVersion(null);
-        setActiveRuns(EMPTY_RUNS);
+        // Clearing the previous Project is local setup, not a room push.
+        setActiveRunsState(EMPTY_RUNS);
         setInstances(EMPTY_INSTANCES);
         setNodeProgress(EMPTY_PROGRESS);
         setLocalSessionId(null);

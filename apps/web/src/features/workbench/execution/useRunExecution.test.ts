@@ -1703,6 +1703,26 @@ describe("several Runs in one Project", () => {
 });
 
 describe("keeping the surface current", () => {
+  it("reconciles active Runs on room ready and pushes, independently of Graph selection", async () => {
+    const canvas = canvasState([workflowNode("a")]);
+    const initial = hookOptions(canvas, { activeGraph: null });
+    const hook = await renderHook(useRunExecution, initial);
+    const ready = { ...initial, roomConnected: true, roomRunsRevision: 1 };
+
+    await hook.rerender(ready);
+    await hook.rerender({ ...ready, activeGraph: defaultActiveGraph });
+
+    expect(api.listRuns).toHaveBeenCalledTimes(2);
+
+    await hook.rerender({
+      ...ready,
+      activeGraph: defaultActiveGraph,
+      roomRunsRevision: 2,
+    });
+
+    expect(api.listRuns).toHaveBeenCalledTimes(3);
+  });
+
   it("re-reads instance state when the room says instances changed", async () => {
     const canvas = canvasState([workflowNode("a")]);
     const first = hookOptions(canvas);

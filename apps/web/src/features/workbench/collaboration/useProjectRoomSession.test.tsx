@@ -986,6 +986,15 @@ describe("useProjectRoomSession revisions", () => {
     expect(room().instances.size).toBe(0);
   });
 
+  it("does not announce a Run change while connecting to the Project", async () => {
+    const props = { workspaceId: WORKSPACE_ID, projectId: PROJECT_ID };
+
+    const hook = await renderHook(useProjectRoomSession, props);
+
+    expect(hook.result.current.status).toBe("connecting");
+    expect(hook.result.current.runsRevision).toBe(0);
+  });
+
   it("carries a revision with every push, including one that changes nothing", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
     const first = instanceState(GRAPH_ID, "n1", "running");

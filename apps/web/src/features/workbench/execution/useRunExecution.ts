@@ -506,8 +506,13 @@ export function useRunExecution({
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshActiveRuns();
+  }, [refreshActiveRuns, roomConnected, roomRunsRevision]);
+
+  // Settlement follows the Graph that will display the outcome. Selecting
+  // another Graph leaves the Project-wide list above unchanged.
+  React.useEffect(() => {
     void settleOwnRuns();
-  }, [refreshActiveRuns, roomConnected, roomRunsRevision, settleOwnRuns]);
+  }, [roomConnected, roomRunsRevision, settleOwnRuns]);
 
   // Without a room the surface falls back to polling, and only while something
   // could still move: this tab's Run, or a Run somebody else has open. A failed
