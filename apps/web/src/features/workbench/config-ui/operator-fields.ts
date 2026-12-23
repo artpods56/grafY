@@ -22,7 +22,7 @@ export function operatorFields(
   spec: NodeSpec | undefined,
   ports?: ConnectedInputPortMap,
   place: "card" | "pane" = "card",
-): SchemaField[] {
+): readonly SchemaField[] {
   const fields = schemaFields(spec?.config_schema);
   if (!spec || !isSelectArea(spec)) return fields;
   const labels: Record<string, [string, string?]> = {

@@ -34,7 +34,7 @@ const listing: NodeFieldOptions = {
  * boolean is always the short half of a shelf.
  */
 
-const ocrFields: SchemaField[] = schemaFields({
+const ocrFields: readonly SchemaField[] = schemaFields({
   type: "object",
   properties: {
     document: { type: "string", title: "Document" },
@@ -67,7 +67,7 @@ const ocrFields: SchemaField[] = schemaFields({
 });
 
 /** The same node with one advanced field carried by a named group. */
-const groupedFields: SchemaField[] = schemaFields({
+const groupedFields: readonly SchemaField[] = schemaFields({
   type: "object",
   properties: {
     document: { type: "string", title: "Document" },
@@ -305,7 +305,7 @@ describe("the config band's advanced disclosure", () => {
 });
 
 /** A model id the node family can offer choices for, and one it cannot. */
-const choiceFields: SchemaField[] = schemaFields({
+const choiceFields: readonly SchemaField[] = schemaFields({
   type: "object",
   properties: {
     model: {
@@ -362,7 +362,7 @@ describe("a field whose family offers choices", () => {
   });
 });
 
-const columnFields: SchemaField[] = schemaFields({
+const columnFields: readonly SchemaField[] = schemaFields({
   type: "object",
   properties: {
     key_column: {
@@ -466,7 +466,7 @@ describe("a Schema Builder's fields on a card", () => {
   });
 });
 
-const formatFields: SchemaField[] = schemaFields({
+const formatFields: readonly SchemaField[] = schemaFields({
   type: "object",
   properties: {
     explode_field: {
