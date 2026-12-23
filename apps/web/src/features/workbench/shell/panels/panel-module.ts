@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import type { NodeRegistry, NodeSpec, PlacedLibraryItem } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
+import type { ItemsOf } from "../../cell-canvas/use-node-progress";
 import type { FailureAction } from "../run/failure-copy";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import type { StoredOutput } from "../../artifacts/use-graph-outputs";
@@ -166,6 +167,9 @@ export interface RunsPanelContext {
    * items (§7.2: "57 of 200 pages · 3 min"). Absent where nothing counts.
    */
   readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
+  readonly getItemsByRun?: (
+    itemsOf: ItemsOf,
+  ) => ReadonlyMap<string, readonly RunItemsProgress[]>;
   readonly onStop: (runId: string) => void;
   /** Run the out-of-date steps (the empty state's Run). */
   readonly onRun: () => void;

@@ -26,6 +26,7 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import { ConfirmDialog } from "../../dialogs/ConfirmDialog";
 import type { GraphMenuModel } from "../../project-bar/use-graph-menu";
 import { ColumnHeader } from "../flow/ColumnHeader";
@@ -55,6 +56,7 @@ import {
 import { StepRow } from "./StepRow";
 import {
   filterRows,
+  withStepItems,
   type AttentionItem,
   type StepRowModel,
   type StepsFilter,
@@ -310,7 +312,15 @@ function moveFocus(list: HTMLElement | null, delta: number): boolean {
 
 /** Graphs and their outputs share the same actions in each layout. */
 export function StepsPanel(panel: PanelContext) {
-  const steps = panel.steps;
+  const itemsOf = useItemsOf();
+  const steps = React.useMemo(() => {
+    const base = panel.steps;
+    if (!itemsOf || !base) return base;
+    return {
+      ...base,
+      model: { ...base.model, rows: withStepItems(base.model.rows, itemsOf) },
+    };
+  }, [itemsOf, panel.steps]);
   const sheet = usePanelSheet();
   const [state, dispatch] = React.useReducer(
     graphPanelReducer,

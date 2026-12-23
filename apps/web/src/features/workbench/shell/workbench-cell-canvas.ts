@@ -73,7 +73,6 @@ import type {
   ArtifactCardSurfaceData,
   CellExecutionAppendixOutput,
   CellExecutionAppendixSpec,
-  CellNodeLiveProgress,
   CellRemotePeerState,
   CellSelectionSnapshot,
 } from "../cell-canvas/cell-contracts";
@@ -108,7 +107,10 @@ import {
 } from "../collaboration/presence-people";
 import { actorColor } from "../collaboration/remote-selection";
 import type { FailureContext } from "./run/failure-copy";
-import { itemsProgressOfFrame } from "./run/item-progress";
+import {
+  liveProgressFor,
+  type CellLiveProgressHistory,
+} from "../cell-canvas/live-progress";
 import { readFailureCopy } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 import { bindableInputPorts } from "../authoring/config-input-ports";
@@ -167,21 +169,6 @@ export function cellNodeStatus(
       }
       return { status: "idle" };
   }
-}
-
-interface CellLiveProgressEntry {
-  readonly sequence: number;
-  readonly message: string;
-  readonly current: number | null;
-  readonly total: number | null;
-  readonly fingerprint: string;
-}
-
-interface CellLiveProgressHistory {
-  /** Inner frames, newest first. */
-  readonly entries: readonly CellLiveProgressEntry[];
-  /** A mapped step's own count (`unit: "items"`, empty path), kept apart. */
-  readonly items?: CellLiveProgressEntry | null;
 }
 
 /** Progress and cancel for the nodes on the open graph and call trail. */
@@ -248,49 +235,6 @@ export function activeRunForNode(
   return newestRun(targeted) ?? sole ?? null;
 }
 
-function liveProgressFor(
-  liveRun: CellLiveRunInput,
-  nodeId: string,
-  fingerprint: string,
-): CellNodeLiveProgress | null {
-  const history = liveRun.progress?.get(
-    instanceKeyText({
-      project_id: liveRun.projectId,
-      graph_id: liveRun.graphId,
-      call_path: liveRun.callPath,
-      node_id: nodeId,
-      map_index: null,
-    }),
-  );
-  const recentMessages = (history?.entries ?? [])
-    .filter((entry) => entry.fingerprint === fingerprint)
-    .map((entry) => ({
-      sequence: entry.sequence,
-      message: entry.message,
-      current: entry.current,
-      total: entry.total,
-    }));
-  // A mapped step reads "Working · 57/200" from its own count; its items'
-  // inner frames stay in the trail below (§7.2).
-  const items = itemsProgressOfFrame(history?.items, fingerprint);
-  if (items) {
-    return {
-      latestMessage: t("status.working"),
-      current: items.done,
-      total: items.total,
-      recentMessages,
-    };
-  }
-  const latest = history?.entries[0];
-  if (!latest || latest.fingerprint !== fingerprint) return null;
-  return {
-    latestMessage: latest.message,
-    current: latest.current,
-    total: latest.total,
-    recentMessages,
-  };
-}
-
 function applyLiveRun(
   scene: ReturnType<typeof cellGraphFromAuthoredDocument>,
   nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>,
@@ -307,9 +251,21 @@ function applyLiveRun(
       changed = true;
     }
     const instance = nodeInstanceStates[card.id];
-    const progress = instance
-      ? liveProgressFor(liveRun, card.id, instance.fingerprint)
-      : null;
+    const progress =
+      instance && liveRun.progress
+        ? liveProgressFor(
+            liveRun.progress.get(
+              instanceKeyText({
+                project_id: liveRun.projectId,
+                graph_id: liveRun.graphId,
+                call_path: liveRun.callPath,
+                node_id: card.id,
+                map_index: null,
+              }),
+            ),
+            instance.fingerprint,
+          )
+        : null;
     const run = activeRunForNode(liveRun.runs, card.id, liveRun.callPath);
     // Instance state has no cancelling value. The in-flight cancel is the
     // run id the reducer is already sending. Another node's run stays

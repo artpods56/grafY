@@ -46,13 +46,12 @@ describe("nodeLivePreviewReducer", () => {
     expect(state.frames.map((f) => f.sequence)).toEqual([1, 2]);
     expect(state.selectedIndex).toBe(1);
 
-    // Replayed duplicate after SSE reconnect is ignored.
-    state = nodeLivePreviewReducer(state, {
+    const duplicate = nodeLivePreviewReducer(state, {
       type: "frame",
       streamKey: "stream-a",
       frame: makeFrame(2),
     });
-    expect(state.frames.map((f) => f.sequence)).toEqual([1, 2]);
+    expect(duplicate).toBe(state);
   });
 
   it("pauses followLatest when the user picks an earlier frame and resumes on toggle", () => {

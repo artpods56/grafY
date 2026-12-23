@@ -2130,6 +2130,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       </span>
     ) : working ? (
       <CellOperatorRunHeader
+        nodeId={card.id}
         title={card.title}
         queued={queued}
         progress={surface.progress ?? null}

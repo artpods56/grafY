@@ -257,7 +257,6 @@ export interface CanvasSceneInput {
   packsSettingsHref: string | undefined;
   activeGraph: SyncState["activeGraph"];
   callTrail: SyncState["callTrail"];
-  nodeProgress: SyncState["projectRoom"]["nodeProgress"];
   canRunSavedGraph: boolean;
   running?: boolean;
   runBlockedReason: string | null;
@@ -317,7 +316,6 @@ export function useCanvasScene({
   packsSettingsHref,
   activeGraph,
   callTrail,
-  nodeProgress,
   canRunSavedGraph,
   runBlockedReason,
   nodeInstanceStates,
@@ -532,7 +530,6 @@ export function useCanvasScene({
               projectId,
               graphId: openGraphId,
               callPath,
-              progress: nodeProgress,
               runs: openGraphRuns,
               cancellingRunIds,
               canCancelRun,
@@ -573,7 +570,6 @@ export function useCanvasScene({
     projectId,
     canRunSavedGraph,
     runBlockedReason,
-    nodeProgress,
     registry,
     retryPdfInfo,
     sharedPresentation,

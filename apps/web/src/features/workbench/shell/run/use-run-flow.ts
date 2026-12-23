@@ -22,6 +22,7 @@ import type { RoomInstanceState } from "../../collaboration";
 import { selectedNodeAndAncestorIds } from "../../execution/execution-plan";
 import type { OwnRunState } from "../../execution/useRunExecution";
 import type { NodeSecretStatusesByNode } from "../../execution/useNodeSecrets";
+import type { ItemsOf } from "../../cell-canvas/use-node-progress";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CanvasGraphGroup } from "../panels/steps/canvas-graphs";
 
@@ -70,10 +71,6 @@ export interface RunFlowInput {
   readonly canStart: boolean;
   readonly draft: boolean;
   readonly canRunNow: boolean;
-  /** A step's item count on the open Graph, from its pinned items frame. */
-  readonly itemsOf?: (
-    nodeId: string,
-  ) => { readonly done: number; readonly total: number } | null;
 }
 
 export interface RunPlan {
@@ -86,9 +83,13 @@ interface GraphRunPlan extends RunPlan {
   readonly targetNodeIds: readonly string[];
 }
 
+export interface RunActivityModel extends RunButtonModel {
+  readonly withItems?: (itemsOf: ItemsOf) => RunButtonModel;
+}
+
 export interface RunFlow extends RunPlan {
   /** Project activity is independent of the selected launch scope. */
-  readonly activity: RunButtonModel;
+  readonly activity: RunActivityModel;
   cropErrors: ReadonlyMap<string, string>;
   /** null means the server's default scope. An empty graph must never send it. */
   readonly targetNodeIds: readonly string[] | null;
@@ -129,7 +130,6 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     canStart,
     draft,
     canRunNow,
-    itemsOf,
   } = input;
 
   const steps = React.useMemo<RunStepFacts[]>(
@@ -319,7 +319,11 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     };
   }, [activeRuns, displayed, ownRuns]);
 
-  const activityFor = (run: OwnRunState, targetName?: string) => {
+  const activityFor = (
+    run: OwnRunState,
+    targetName?: string,
+    itemsOf?: ItemsOf,
+  ) => {
     const snapshot = run.progressSnapshot;
     const items =
       snapshot.length && itemsOf
@@ -402,15 +406,16 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       nodeById.get(first.node_id)?.data.spec.title
     );
   };
-  const activity = displayed
-    ? runButtonModel({
-        ...shared,
-        preflight: null,
-        ownRun: activityFor(displayed, targetName(displayed)),
-      })
-    : allRun.model;
+  const activity = (itemsOf?: ItemsOf) =>
+    displayed
+      ? runButtonModel({
+          ...shared,
+          preflight: null,
+          ownRun: activityFor(displayed, targetName(displayed), itemsOf),
+        })
+      : allRun.model;
   return {
-    activity,
+    activity: displayed ? { ...activity(), withItems: activity } : allRun.model,
     cropErrors,
     ...(activePlan ?? allRun),
     targetNodeIds: activePlan?.targetNodeIds ?? null,

@@ -115,6 +115,7 @@ export interface NodeConfigPaneProps {
   readonly outputStates?: Readonly<Record<string, NodeConfigOutputState>>;
   readonly onOpenOutputBeside?: (portName: string) => void;
 
+  readonly nodeId?: string;
   readonly runState: PaneRunState;
   readonly progress?: PaneRunProgress | null;
   readonly canStartRun: boolean;
@@ -1465,6 +1466,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     vaultCredentials,
     outputStates,
     onOpenOutputBeside,
+    nodeId,
     runState,
     progress,
     canStartRun,
@@ -1496,6 +1498,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
           </Button>
         ) : null}
         <PaneRunStatusControl
+          nodeId={nodeId}
           state={runState}
           progress={progress}
           canStartRun={canStartRun}
@@ -1518,6 +1521,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     );
   }, [
     runVisible,
+    nodeId,
     runState,
     progress,
     canStartRun,

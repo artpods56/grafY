@@ -42,7 +42,6 @@ const sync = {
   projectRoom: {
     activeRuns: [],
     instances: new Map(),
-    nodeProgress: new Map(),
   },
 };
 vi.mock("@/hooks/use-api", () => ({
@@ -89,7 +88,6 @@ function useSessionScene() {
     configSections,
     ...session.secrets,
     ...session.permissions,
-    nodeProgress: sync.projectRoom.nodeProgress,
   });
   const { cropErrors } = useRunFlow({
     ...run,
