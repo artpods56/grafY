@@ -170,6 +170,13 @@ StyleX has the same blind spot: `bun --bun run check:stylex` compiles every modu
 with the real Babel plugin and catches a cross-module style import the build
 cannot resolve, which `tsc` and Vitest both pass.
 
+## Browser targets
+
+`browserslist` in `package.json` repeats Next's own default on purpose. StyleX needs
+`babel.config.js`, and with it Next compiles through Babel, which ignores that default
+and emits ES5 for every browser when the list is missing. Delete `.next/cache` after
+changing the list: the build cache does not notice.
+
 ## Shared components and call sites
 
 - `src/components/ui` holds the shared controls, Base UI underneath and StyleX
