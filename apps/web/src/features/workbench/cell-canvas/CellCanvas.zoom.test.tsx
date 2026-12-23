@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CellCanvas, type CellCanvasHandle } from "./CellCanvas";
 import type { CellCardSurfaceData } from "./cell-contracts";
 import type { CellGraph } from "./cell-model";
+import { FADE_SETTLE_MS, LIVE_FADE_CARD_LIMIT } from "./use-fade-zoom";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -25,6 +26,16 @@ const GRAPH: CellGraph = {
       ports: [],
     },
   ],
+  pipes: [],
+};
+
+/** One card more than a graph whose fade follows every zoom step. */
+const LARGE_GRAPH: CellGraph = {
+  cards: Array.from({ length: LIVE_FADE_CARD_LIMIT + 1 }, (_, index) => ({
+    ...GRAPH.cards[0]!,
+    id: index === 0 ? "rows" : `rows-${index}`,
+    col: 2 + index * 14,
+  })),
   pipes: [],
 };
 
@@ -54,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   React.act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -210,5 +222,44 @@ describe("CellCanvas far zoom", () => {
 
     expect(world.style.getPropertyValue("--cell-micro-text-opacity")).toBe("1");
     expect(world.style.getPropertyValue("--cell-title-opacity")).toBe("1");
+  });
+
+  it("holds a large graph's fade while the zoom moves and applies it at rest", () => {
+    vi.useFakeTimers();
+    mount({ graph: LARGE_GRAPH });
+    const world = element("[data-cell-viewport]");
+    const microText = () =>
+      world.style.getPropertyValue("--cell-micro-text-opacity");
+    zoomTo(1);
+    React.act(() => vi.advanceTimersByTime(FADE_SETTLE_MS));
+
+    zoomTo(0.8);
+    React.act(() => vi.advanceTimersByTime(FADE_SETTLE_MS - 1));
+    zoomTo(0.6);
+    React.act(() => vi.advanceTimersByTime(FADE_SETTLE_MS - 1));
+
+    expect(world.style.transform).toContain("scale(0.6)");
+    expect(microText()).toBe("1");
+
+    React.act(() => vi.advanceTimersByTime(1));
+
+    expect(microText()).toBe("0.71");
+  });
+
+  it("brings a large graph's titles back when its interiors wake", () => {
+    vi.useFakeTimers();
+    mount({ graph: LARGE_GRAPH });
+    const world = element("[data-cell-viewport]");
+    const title = () => world.style.getPropertyValue("--cell-title-opacity");
+    zoomTo(0.2);
+    React.act(() => vi.advanceTimersByTime(FADE_SETTLE_MS));
+
+    zoomTo(0.5);
+
+    expect(title()).toBe("0");
+
+    zoomTo(0.6);
+
+    expect(title()).toBe("1");
   });
 });

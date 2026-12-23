@@ -57,6 +57,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `lib/stylex/zoom-ink.ts` or with a fallback of `1`, so the Stage and Review
   stay solid. Fade the type only: never swap in a skeleton, resize a title, or
   move a port for zoom. Pictures and maps never fade.
+  The properties are inherited, so each change restyles every element on the
+  canvas. Above 8 cards `use-fade-zoom.ts` holds them until the zoom rests or
+  interiors turn passive or wake. Never set an inherited property on a world plane once
+  per frame.
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole

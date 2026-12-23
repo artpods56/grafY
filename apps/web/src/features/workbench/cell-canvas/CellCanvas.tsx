@@ -139,6 +139,7 @@ import {
   type ViewportMotion,
   type WorldBounds,
 } from "./use-cell-viewport";
+import { useFadeZoom } from "./use-fade-zoom";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
 
 export type { CellCardMove, CellConnectionEnds };
@@ -2775,6 +2776,11 @@ export function CellCanvas({
   );
   const passiveInterior = nextPassiveInterior(wasPassive, viewport.zoom);
   if (passiveInterior !== wasPassive) setWasPassive(passiveInterior);
+  const fadeZoom = useFadeZoom({
+    zoom: viewport.zoom,
+    passive: passiveInterior,
+    cardCount: foregroundCards.length,
+  });
 
   const viewMeasured = viewSize.width > 0 && viewSize.height > 0;
   // Marquee previews can sweep over a single card; only committed selection
@@ -3123,7 +3129,11 @@ export function CellCanvas({
           onPipeSelect={onPipeSelect}
         />
         {underCardsAnnotations.length > 0 ? (
-          <CellViewportLayer layer="under-cards" viewport={viewport}>
+          <CellViewportLayer
+            layer="under-cards"
+            viewport={viewport}
+            fadeZoom={fadeZoom}
+          >
             {underCardsAnnotations.map((card) => renderCard(card))}
           </CellViewportLayer>
         ) : null}
@@ -3139,7 +3149,7 @@ export function CellCanvas({
           {...stylex.props(s.world)}
           style={{
             transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,
-            ...zoomOpticsStyle(viewport.zoom),
+            ...zoomOpticsStyle(fadeZoom),
           }}
         >
           <CellLandingOutlines
@@ -3175,7 +3185,11 @@ export function CellCanvas({
             )}
           </div>
         </div>
-        <CellViewportLayer layer="over-cards" viewport={viewport}>
+        <CellViewportLayer
+          layer="over-cards"
+          viewport={viewport}
+          fadeZoom={fadeZoom}
+        >
           <CellDockedBridgeLayer
             joins={visibleDockedJoins}
             punched={punched}
