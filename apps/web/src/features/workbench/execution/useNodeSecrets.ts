@@ -248,17 +248,32 @@ export function useNodeSecrets(
     rows: readonly Credential[];
   }>();
   const credentialsGeneration = React.useRef(0);
-  const refreshCredentials = React.useCallback(async () => {
+  // The engine picker and secret bindings can ask in the same commit.
+  // Share only until dispatch so a later save never joins a pre-save read.
+  const scheduledRead = React.useRef<{
+    workspaceId: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const refreshCredentials = React.useCallback(() => {
+    if (scheduledRead.current?.workspaceId === workspaceId) {
+      return scheduledRead.current.promise;
+    }
     const generation = ++credentialsGeneration.current;
-    let rows: readonly Credential[];
-    try {
-      rows = await listCredentials(workspaceId);
-    } catch {
-      rows = EMPTY_CREDENTIALS;
-    }
-    if (credentialsGeneration.current === generation) {
-      setLoadedCredentials({ workspaceId, rows });
-    }
+    const promise = Promise.resolve().then(async () => {
+      if (scheduledRead.current?.promise === promise)
+        scheduledRead.current = null;
+      let rows: readonly Credential[];
+      try {
+        rows = await listCredentials(workspaceId);
+      } catch {
+        rows = EMPTY_CREDENTIALS;
+      }
+      if (credentialsGeneration.current === generation) {
+        setLoadedCredentials({ workspaceId, rows });
+      }
+    });
+    scheduledRead.current = { workspaceId, promise };
+    return promise;
   }, [workspaceId]);
   const activeGraphRef = React.useRef<NodeSecretGraph | null>(null);
   const headRef = React.useRef<NodeSecretHead | null>(null);
