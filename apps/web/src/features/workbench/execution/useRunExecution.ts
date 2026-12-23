@@ -264,7 +264,7 @@ export function useRunExecution({
   // because a Project holds several Graphs and their instances are separate.
   const graphKey =
     projectId && activeGraph
-      ? `${projectId}\u0000${activeGraph.graphId}`
+      ? `${workspaceId}\u0000${projectId}\u0000${activeGraph.graphId}`
       : null;
 
   const graphId = activeGraph?.graphId;
@@ -482,30 +482,24 @@ export function useRunExecution({
     ]);
   }, [publishInstances, refreshActiveRuns, settleOwnRuns]);
 
-  // Opening a Project's Graph reads what its instances already hold, whether or
-  // not anyone here has run anything. That is what lets a node show the result
-  // its instance stored before this tab asked for anything.
+  // The opening head and its room revision can arrive in the same render.
+  // Read once for that render, then reconcile every later push or reconnect.
+  const previousGraphKey = React.useRef<string | null>(null);
   React.useEffect(() => {
-    generationRef.current += 1;
-    loadedFingerprintsRef.current = new Map();
-    resultByNodeIdRef.current = {};
-    // Moving to another Graph, or out of the Project entirely, ends the previous
-    // canvas' state before anything is read for the new one. A card that kept
-    // another Graph's fresh badge, or another Project's stored result, while the
-    // first read was in flight would be a lie about work nobody asked for.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setInstanceStates({});
-    setResultByNodeId({});
+    const opening = previousGraphKey.current !== graphKey;
+    previousGraphKey.current = graphKey;
+    if (opening) {
+      generationRef.current += 1;
+      loadedFingerprintsRef.current = new Map();
+      resultByNodeIdRef.current = {};
+      // Clear the previous Graph's results before the new read can finish.
+      setInstanceStates({});
+      setResultByNodeId({});
+    }
     if (!graphKey) return;
-    void publishInstances();
-    // `graphKey` is the whole identity of what to read.
-  }, [graphKey, publishInstances]);
-
-  // The room's `instances.changed` is an event to wait on, so it replaces both
-  // the poll and a guess about which nodes moved.
-  React.useEffect(() => {
-    if (!roomConnected || roomInstancesRevision === 0 || !graphKey) return;
-    void publishInstances();
+    if (opening || (roomConnected && roomInstancesRevision > 0)) {
+      void publishInstances();
+    }
   }, [graphKey, publishInstances, roomConnected, roomInstancesRevision]);
 
   // Reconcile on reconnect even if the new room has no revisions yet.
