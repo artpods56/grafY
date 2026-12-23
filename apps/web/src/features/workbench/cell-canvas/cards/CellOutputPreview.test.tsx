@@ -131,6 +131,21 @@ describe("visible output samples", () => {
     expect(disconnected).toBe(true);
   });
 
+  it("leaves reading to the preview queue when the app has its own fetcher", async () => {
+    const appFetcher = vi.fn(async () => null);
+
+    await React.act(async () => {
+      root.render(
+        <SWRConfig value={{ provider: () => cache, fetcher: appFetcher }}>
+          <CellOutputPreview output={output({})} fallback="Summary" />
+        </SWRConfig>,
+      );
+    });
+
+    expect(host.textContent).toContain("Alpha result");
+    expect(appFetcher).not.toHaveBeenCalled();
+  });
+
   it("samples just the first two text collection members and only the first when inline", async () => {
     const source = { refs: refs(["alpha", "beta", "gamma", "delta"]) };
     await render(source);
