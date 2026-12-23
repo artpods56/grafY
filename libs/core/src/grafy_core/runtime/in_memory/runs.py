@@ -153,6 +153,17 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
         }
 
     @override
+    async def get_results(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> dict[str, StoredResult]:
+        found: dict[str, StoredResult] = {}
+        for fingerprint in fingerprints:
+            result = await self.get_result(workspace_id, fingerprint)
+            if result is not None:
+                found[fingerprint] = result
+        return found
+
+    @override
     async def get_result(
         self, workspace_id: UUID, fingerprint: str
     ) -> StoredResult | None:

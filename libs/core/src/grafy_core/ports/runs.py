@@ -75,6 +75,10 @@ class ResultStoreRepositoryPort(Protocol):
         self, workspace_id: UUID, fingerprints: set[str]
     ) -> set[str]: ...
 
+    async def get_results(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> dict[str, StoredResult]: ...
+
     async def get_result(
         self,
         workspace_id: UUID,

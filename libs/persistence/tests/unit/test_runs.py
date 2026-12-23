@@ -8,6 +8,7 @@ PostgreSQL in a per-test schema.
 import hashlib
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,7 +22,7 @@ from grafy_persistence.adapters.repositories.results import SqlResultStoreReposi
 from grafy_persistence.adapters.repositories.runs import SqlRunRepository
 from grafy_persistence.database import Database
 from grafy_testkit.persistence.database import database as _base_database_fixture
-from sqlalchemy import func, insert, select
+from sqlalchemy import event, func, insert, select
 
 base_database = _base_database_fixture
 
@@ -129,6 +130,36 @@ async def _seed_project(
 
 
 # --- node_results ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_batch_reads_only_requested_workspace_results_in_one_query(
+    database: Database,
+) -> None:
+    fingerprints = {_fingerprint(str(index)) for index in range(71)}
+    async with database.sessions.begin() as session:
+        results = SqlResultStoreRepository(session)
+        expected = {}
+        for fingerprint in fingerprints:
+            expected[fingerprint] = await results.put_result_if_absent(
+                WORKSPACE_ONE, fingerprint, {"out": _ref(ARTIFACT_ONE)}, created_at=T1
+            )
+        await results.put_result_if_absent(
+            WORKSPACE_TWO, _fingerprint("0"), {"out": _ref(ARTIFACT_TWO)}, created_at=T2
+        )
+        await results.put_result_if_absent(
+            WORKSPACE_ONE, _fingerprint("other"), {}, created_at=T1
+        )
+    executed = Mock()
+    event.listen(database.engine.sync_engine, "before_cursor_execute", executed)
+
+    async with database.sessions() as session:
+        stored = await SqlResultStoreRepository(session).get_results(
+            WORKSPACE_ONE, fingerprints | {_fingerprint("missing")}
+        )
+
+    executed.assert_called_once()
+    assert stored == expected
 
 
 @pytest.mark.asyncio

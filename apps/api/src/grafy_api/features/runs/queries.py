@@ -149,7 +149,8 @@ class RunQueries:
         )
         by_key = {snapshot.key: snapshot for snapshot in snapshots}
         store = self.projects.store_factory(workspace_id)
-        results: list[tuple[InstanceStateSnapshot, StoredResult | None]] = []
+        requested: list[InstanceStateSnapshot] = []
+        fingerprints: set[str] = set()
         for key in keys:
             snapshot = by_key.get(key)
             if snapshot is None:
@@ -158,10 +159,15 @@ class RunQueries:
                     f"{describe_key(key)} is not an instance of project {project_id}",
                     node_id=key.node_id,
                 )
+            requested.append(snapshot)
+            if snapshot.last_result_fingerprint is not None:
+                fingerprints.add(snapshot.last_result_fingerprint)
+
+        stored = await store.get_results(fingerprints)
+        results: list[tuple[InstanceStateSnapshot, StoredResult | None]] = []
+        for snapshot in requested:
             fingerprint = snapshot.last_result_fingerprint
-            result = (
-                None if fingerprint is None else await store.get_result(fingerprint)
-            )
+            result = None if fingerprint is None else stored.get(fingerprint)
             results.append((snapshot, result))
         return results
 

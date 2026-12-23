@@ -71,6 +71,25 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
         return found
 
     @override
+    async def get_results(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> dict[str, StoredResult]:
+        table = schema.node_results
+        found: dict[str, StoredResult] = {}
+        keys = list(fingerprints)
+        for start in range(0, len(keys), 500):
+            rows = await self._session.execute(
+                select(table).where(
+                    table.c.workspace_id == workspace_id,
+                    table.c.fingerprint.in_(keys[start : start + 500]),
+                )
+            )
+            for row in rows.mappings():
+                result = _result_from_row(row)
+                found[result.fingerprint] = result
+        return found
+
+    @override
     async def get_result(
         self,
         workspace_id: UUID,
