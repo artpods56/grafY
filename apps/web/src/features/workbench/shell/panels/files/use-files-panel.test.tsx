@@ -1,11 +1,15 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
-import type { GraphDefinition } from "@/lib/api";
+import { libraryFoldersApi, type GraphDefinition } from "@/lib/api";
 import { createWorkflowNodeData } from "../../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../../test-fixtures";
 import type { ProjectFilesModel } from "./project-files-model";
-import { useFilesPanel } from "./use-files-panel";
+import { listGraphInstances } from "@/lib/api/runs";
+import { renderHook } from "../../../test/renderHook";
+import { useFilesPanel, type FilesPanelInput } from "./use-files-panel";
 
 const position = { x: 120, y: 80 };
 const spec = nodeSpecFixture({
@@ -148,4 +152,62 @@ it("reads the live canvas and preserves named outputs and fixed sources from old
     "scan",
   ]);
   expect(JSON.stringify(graphs)).toBe(snapshot);
+});
+
+vi.mock("@/lib/api/runs", () => ({ listGraphInstances: vi.fn() }));
+
+it("reads each other Graph once on room ready and again on a later push", async () => {
+  vi.spyOn(libraryFoldersApi, "listTree").mockResolvedValue({
+    items: [],
+    folders: [],
+  });
+  const list = vi
+    .mocked(listGraphInstances)
+    .mockResolvedValue({ instances: [] });
+  const noop = () => undefined;
+  const initial: FilesPanelInput = {
+    workspaceId: "workspace",
+    projectId: "project",
+    openGraphId: null,
+    graphs: [],
+    openNodes: [],
+    openOrigins: [],
+    openCards: [],
+    openLinks: [],
+    instanceStates: {},
+    statesLoaded: false,
+    registry: null,
+    refreshToken: 1,
+    canEdit: true,
+    offline: false,
+    uploading: null,
+    placeItems: noop,
+    showCard: noop,
+    showStep: noop,
+    openGraph: noop,
+    addFiles: noop,
+    addFolder: null,
+    useInStep: noop,
+  };
+  const hook = await renderHook(useFilesPanel, initial);
+  const ready = {
+    ...initial,
+    openGraphId: "main",
+    refreshToken: 2,
+    statesLoaded: true,
+    graphs: ["main", "lookup", "places"].map((id) => definition(id, id)),
+  };
+
+  await hook.rerender(ready);
+
+  expect(list.mock.calls.map((call) => call[2])).toEqual(["lookup", "places"]);
+
+  await hook.rerender({ ...ready, refreshToken: 3 });
+
+  expect(list.mock.calls.map((call) => call[2])).toEqual([
+    "lookup",
+    "places",
+    "lookup",
+    "places",
+  ]);
 });

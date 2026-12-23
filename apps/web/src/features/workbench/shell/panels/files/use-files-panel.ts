@@ -228,16 +228,21 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     projectId && otherGraphIds.length > 0
       ? ["project-files-instances", workspaceId, projectId, ...otherGraphIds]
       : null;
+  // A new SWR key can start its own read in the same commit as room.ready.
+  // Only a read started under this revision can satisfy the refresh.
+  const lastReadToken = React.useRef(refreshToken);
   const others = useSWR<GraphStates, Error, OtherInstancesKey | null>(
     otherKey,
-    loadOtherStates,
+    (key) => {
+      lastReadToken.current = refreshToken;
+      return loadOtherStates(key);
+    },
     { keepPreviousData: true },
   );
   const { mutate: mutateOthers } = others;
-  const firstToken = React.useRef(refreshToken);
   React.useEffect(() => {
-    if (firstToken.current === refreshToken) return;
-    firstToken.current = refreshToken;
+    if (lastReadToken.current === refreshToken) return;
+    lastReadToken.current = refreshToken;
     void mutateOthers();
   }, [mutateOthers, refreshToken]);
 

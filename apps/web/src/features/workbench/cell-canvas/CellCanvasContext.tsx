@@ -220,10 +220,13 @@ const s = stylex.create({
 export function CellViewportLayer({
   layer,
   viewport,
+  fadeZoom,
   children,
 }: {
   layer: "under-cards" | "over-cards";
   viewport?: StageViewport;
+  /** The zoom type is faded for, when it lags the camera (`useFadeZoom`). */
+  fadeZoom?: number;
   children?: React.ReactNode;
 }) {
   const viewportApi = useCellViewportApi();
@@ -237,7 +240,7 @@ export function CellViewportLayer({
       )}
       style={{
         transform: `translate(${active.x}px, ${active.y}px) scale(${active.zoom})`,
-        ...zoomOpticsStyle(active.zoom),
+        ...zoomOpticsStyle(fadeZoom ?? active.zoom),
       }}
     >
       {children}

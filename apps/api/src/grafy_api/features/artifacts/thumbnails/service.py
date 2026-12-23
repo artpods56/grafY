@@ -32,11 +32,9 @@ from grafy_core.raster.transforms import VirtualRaster, is_virtual_raster_artifa
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import ValidationError
 
+from grafy_api.shared.http_cache import matches_current_etag
 from grafy_api.features.artifacts.images.contracts import ImageRead
-from grafy_api.features.artifacts.images.service import (
-    ArtifactImageService,
-    matches_current_etag,
-)
+from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.images.targeting import workspace_image
 from grafy_api.features.artifacts.pdfs.service import (
     PDF_MEDIA_TYPE,

@@ -113,8 +113,9 @@ function useQueuedSample<K extends readonly unknown[], T>(
     countedCardId: null,
     run: (signal) => warmCache(swr, key, fetcher, signal),
   });
-  // Reads the cache only: the queue is what fills it.
-  const { data } = useSWR<T>(key, null);
+  // Reads the cache only: the queue is what fills it. A `null` second argument
+  // would fall back to the app's fetcher, which sends the key as a path.
+  const { data } = useSWR<T>(key, { fetcher: undefined });
   return data;
 }
 

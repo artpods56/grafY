@@ -1070,12 +1070,19 @@ export function fieldDisplayTitle(
     : field.title;
 }
 
+// The canvas asks for every step's fields each time its scene changes. A
+// registry refresh replaces the immutable schema objects.
+const fieldsBySchema = new WeakMap<object, readonly SchemaField[]>();
+
 /** Parse the supported editable field shapes from an operator config schema. */
-export function schemaFields(rawSchema: unknown): SchemaField[] {
+export function schemaFields(rawSchema: unknown): readonly SchemaField[] {
   const root = record(rawSchema);
-  return root
-    ? [...objectFields(resolveSchema(root, root), root, 0).fields]
-    : [];
+  if (!root) return [];
+  const cached = fieldsBySchema.get(root);
+  if (cached) return cached;
+  const { fields } = objectFields(resolveSchema(root, root), root, 0);
+  fieldsBySchema.set(root, fields);
+  return fields;
 }
 
 export interface ConnectedInputPortInfo {

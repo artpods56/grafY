@@ -57,6 +57,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `lib/stylex/zoom-ink.ts` or with a fallback of `1`, so the Stage and Review
   stay solid. Fade the type only: never swap in a skeleton, resize a title, or
   move a port for zoom. Pictures and maps never fade.
+  The properties are inherited, so each change restyles every element on the
+  canvas. Above 8 cards `use-fade-zoom.ts` holds them until the zoom rests or
+  interiors turn passive or wake. Never set an inherited property on a world plane once
+  per frame.
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole
@@ -165,6 +169,14 @@ missing export in one line.
 StyleX has the same blind spot: `bun --bun run check:stylex` compiles every module
 with the real Babel plugin and catches a cross-module style import the build
 cannot resolve, which `tsc` and Vitest both pass.
+
+## Browser targets
+
+`browserslist` in `package.json` repeats Next's own default on purpose. StyleX needs
+`babel.config.js`, and with it Next compiles through Babel, which ignores that default
+and emits ES5 for every browser when the list is missing. The preset also rewrites
+object spread whatever the list says, so `babel.config.js` takes that plugin out.
+Delete `.next/cache` after changing either: the build cache does not notice.
 
 ## Shared components and call sites
 

@@ -344,6 +344,36 @@ beforeEach(() => {
 });
 
 describe("reading what a Graph's node instances hold", () => {
+  it("reads a Graph and its results once when the room supplies the opening head", async () => {
+    const canvas = canvasState([workflowNode("a"), workflowNode("b")]);
+    api.listGraphInstances.mockResolvedValue({
+      instances: [instanceState("a", "fresh"), instanceState("b", "fresh")],
+    });
+    const hook = await renderHook(
+      useRunExecution,
+      hookOptions(canvas, { activeGraph: null }),
+    );
+
+    const ready = hookOptions(canvas, {
+      roomConnected: true,
+      roomInstancesRevision: 1,
+    });
+    await hook.rerender(ready);
+    await settle();
+
+    expect(api.listGraphInstances).toHaveBeenCalledTimes(1);
+    expect(api.getInstanceResults).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.resultByNodeId.b?.result_fingerprint).toBe(
+      "result-b",
+    );
+
+    await hook.rerender({ ...ready, roomInstancesRevision: 2 });
+    await settle();
+
+    expect(api.listGraphInstances).toHaveBeenCalledTimes(2);
+    expect(api.getInstanceResults).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a stored result the moment the canvas opens, with nobody having run anything", async () => {
     // A person who came back to a Graph they ran yesterday should see yesterday's
     // outputs on the cards, not an empty canvas waiting for a Run.
@@ -1673,6 +1703,26 @@ describe("several Runs in one Project", () => {
 });
 
 describe("keeping the surface current", () => {
+  it("reconciles active Runs on room ready and pushes, independently of Graph selection", async () => {
+    const canvas = canvasState([workflowNode("a")]);
+    const initial = hookOptions(canvas, { activeGraph: null });
+    const hook = await renderHook(useRunExecution, initial);
+    const ready = { ...initial, roomConnected: true, roomRunsRevision: 1 };
+
+    await hook.rerender(ready);
+    await hook.rerender({ ...ready, activeGraph: defaultActiveGraph });
+
+    expect(api.listRuns).toHaveBeenCalledTimes(2);
+
+    await hook.rerender({
+      ...ready,
+      activeGraph: defaultActiveGraph,
+      roomRunsRevision: 2,
+    });
+
+    expect(api.listRuns).toHaveBeenCalledTimes(3);
+  });
+
   it("re-reads instance state when the room says instances changed", async () => {
     const canvas = canvasState([workflowNode("a")]);
     const first = hookOptions(canvas);

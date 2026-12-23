@@ -139,6 +139,7 @@ import {
   type ViewportMotion,
   type WorldBounds,
 } from "./use-cell-viewport";
+import { useFadeZoom } from "./use-fade-zoom";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
 
 export type { CellCardMove, CellConnectionEnds };
@@ -879,6 +880,7 @@ export function CellCanvas({
 
   const graphRef = React.useRef(graph);
   const surfaceByIdRef = React.useRef(surfaceById);
+  const namedGraphsRef = React.useRef(namedGraphs);
   const foregroundCardsRef = React.useRef<readonly CellCardModel[]>(
     graph.cards,
   );
@@ -1608,6 +1610,7 @@ export function CellCanvas({
   React.useLayoutEffect(() => {
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
+    namedGraphsRef.current = namedGraphs;
     foregroundCardsRef.current = selectableCards;
     indexRef.current = index;
     dockingRef.current = docking;
@@ -2200,6 +2203,7 @@ export function CellCanvas({
       const layout = layoutRef.current;
       if (!indexAtPickup || !docking || !layout) return;
       const selectedCardIds = store.getSelection().cardIds;
+      const namedGraphs = namedGraphsRef.current;
       const containsCapsule =
         namedGraphs?.get(cardId)?.collapsed ||
         ((selectedCardIds.has(cardId) || event.shiftKey) &&
@@ -2234,7 +2238,7 @@ export function CellCanvas({
           onInsertArtifactCardIntoSequenceRef.current !== undefined,
       });
     },
-    [dispatch, namedGraphs, screenToWorld, store, touchDownAction],
+    [dispatch, screenToWorld, store, touchDownAction],
   );
 
   const onPortPointerDown = React.useCallback(
@@ -2775,6 +2779,11 @@ export function CellCanvas({
   );
   const passiveInterior = nextPassiveInterior(wasPassive, viewport.zoom);
   if (passiveInterior !== wasPassive) setWasPassive(passiveInterior);
+  const fadeZoom = useFadeZoom({
+    zoom: viewport.zoom,
+    passive: passiveInterior,
+    cardCount: foregroundCards.length,
+  });
 
   const viewMeasured = viewSize.width > 0 && viewSize.height > 0;
   // Marquee previews can sweep over a single card; only committed selection
@@ -3092,7 +3101,7 @@ export function CellCanvas({
   };
 
   return (
-    <CellCanvasProvider viewportApi={viewportApi} store={store}>
+    <CellCanvasProvider store={store}>
       <div
         ref={containerRef}
         data-cell-canvas="true"
@@ -3123,7 +3132,11 @@ export function CellCanvas({
           onPipeSelect={onPipeSelect}
         />
         {underCardsAnnotations.length > 0 ? (
-          <CellViewportLayer layer="under-cards" viewport={viewport}>
+          <CellViewportLayer
+            layer="under-cards"
+            viewport={viewport}
+            fadeZoom={fadeZoom}
+          >
             {underCardsAnnotations.map((card) => renderCard(card))}
           </CellViewportLayer>
         ) : null}
@@ -3139,7 +3152,7 @@ export function CellCanvas({
           {...stylex.props(s.world)}
           style={{
             transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,
-            ...zoomOpticsStyle(viewport.zoom),
+            ...zoomOpticsStyle(fadeZoom),
           }}
         >
           <CellLandingOutlines
@@ -3175,7 +3188,11 @@ export function CellCanvas({
             )}
           </div>
         </div>
-        <CellViewportLayer layer="over-cards" viewport={viewport}>
+        <CellViewportLayer
+          layer="over-cards"
+          viewport={viewport}
+          fadeZoom={fadeZoom}
+        >
           <CellDockedBridgeLayer
             joins={visibleDockedJoins}
             punched={punched}
@@ -3319,7 +3336,12 @@ export function CellCanvas({
             />
           </CellViewportLayer>
         )}
-        {children}
+        {/* The viewport's context changes every frame the camera moves, and
+            React then searches everything under its provider for readers. Keep
+            the cards out from under it. */}
+        <CellCanvasProvider viewportApi={viewportApi} store={store}>
+          {children}
+        </CellCanvasProvider>
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}
       {portChooser}

@@ -44,6 +44,18 @@ const boundsDescription =
   "WGS84 bounds ordered as west longitude, south latitude, east longitude, north latitude.";
 
 describe("schemaFields", () => {
+  it("parses a schema object once and a replaced one afresh", () => {
+    const schema = { type: "object", properties: { name: { type: "string" } } };
+
+    const first = schemaFields(schema);
+    const again = schemaFields(schema);
+    const replaced = schemaFields({ ...schema, properties: {} });
+
+    expect(first.map((field) => field.name)).toEqual(["name"]);
+    expect(again).toBe(first);
+    expect(replaced).toEqual([]);
+  });
+
   it("exposes a required fixed numeric tuple as one editable field", () => {
     expect(
       schemaFields({

@@ -1,26 +1,32 @@
+import gzip
+import hashlib
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from grafy_core.application.identity.authorization import authorize_workspace
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
-
-from grafy_api.features.catalog.snapshot import CatalogSnapshot
-from grafy_api.shared.auth_dependencies import (
-    IdentityUnitOfWorkFactoryDependency,
-    require_workspace_capability_dependency,
-)
+from grafy_core.plugins import PluginRegistry
 
 from grafy_api.features.catalog.dependencies import (
     CatalogPolicyDependency,
     PluginRegistryDependency,
 )
+from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.catalog.schemas import (
     CatalogPackResponse,
     NodeRegistryResponse,
     SetPackSubscriptionRequest,
 )
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
+from grafy_api.shared.auth_dependencies import (
+    IdentityUnitOfWorkFactoryDependency,
+    require_workspace_capability_dependency,
+)
+from grafy_api.shared.http_cache import matches_current_etag
 
 
 ViewCatalogAccess = Annotated[
@@ -35,20 +41,55 @@ ManagePacksAccess = Annotated[
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
 
 
+@dataclass(frozen=True, slots=True)
+class _CatalogContent:
+    body: bytes
+    compressed: bytes
+    etag: str
+
+
+@lru_cache(maxsize=8)
+def _catalog_content(
+    registry: PluginRegistry, policy: CatalogPolicy, subscribed: frozenset[str]
+) -> _CatalogContent:
+    # The deployment freezes its registry at startup. Only pack subscriptions
+    # vary by Workspace, so identical sets can share the serialized response.
+    catalog = NodeRegistryResponse.from_snapshot(
+        CatalogSnapshot.from_registry(registry), policy, subscribed
+    )
+    body = catalog.model_dump_json(by_alias=True).encode()
+    return _CatalogContent(
+        body=body,
+        compressed=gzip.compress(body, compresslevel=5),
+        etag=f'W/"{hashlib.sha256(body).hexdigest()}"',
+    )
+
+
 @router.get("/nodes", response_model=NodeRegistryResponse)
 async def list_nodes(
+    request: Request,
     registry: PluginRegistryDependency,
     access: ViewCatalogAccess,
     policy: CatalogPolicyDependency,
     uow_factory: IdentityUnitOfWorkFactoryDependency,
-) -> NodeRegistryResponse:
+) -> Response:
     async with uow_factory() as uow:
         subscribed = await uow.workspace_packs.list_slugs(access.workspace_id)
-    return NodeRegistryResponse.from_snapshot(
-        CatalogSnapshot.from_registry(registry),
-        policy,
-        subscribed | policy.always_on_slugs,
-    )
+    content = _catalog_content(registry, policy, subscribed | policy.always_on_slugs)
+    headers = {
+        "Cache-Control": "private, no-cache",
+        "Vary": "Accept-Encoding",
+        "ETag": content.etag,
+    }
+    if matches_current_etag(request.headers.get("if-none-match"), content.etag):
+        return Response(status_code=304, headers=headers)
+
+    body = content.body
+    encodings = request.headers.get("accept-encoding", "").lower().split(",")
+    if "gzip" in (encoding.strip() for encoding in encodings):
+        body = content.compressed
+        headers["Content-Encoding"] = "gzip"
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.get("/packs", response_model=list[CatalogPackResponse])

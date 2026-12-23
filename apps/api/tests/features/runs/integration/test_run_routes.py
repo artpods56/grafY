@@ -361,7 +361,7 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
         body=wire.InstanceResultsRequest(
-            graph_id=FLOW_GRAPH_ID, node_ids=[SECOND, FIRST]
+            graph_id=FLOW_GRAPH_ID, node_ids=[SECOND, FIRST, FIRST]
         ),
     )
     assert batch.status_code == 200, batch.text
@@ -372,7 +372,11 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
         node_id=SECOND,
         call_path=[],
     )
-    assert batch.response.json() == [second.response.json(), result.response.json()]
+    assert batch.response.json() == [
+        second.response.json(),
+        result.response.json(),
+        result.response.json(),
+    ]
     assert body.instance.state == "fresh"
     assert body.result_fingerprint == after[FIRST].last_result_fingerprint
     assert body.created_at is not None
