@@ -3101,7 +3101,7 @@ export function CellCanvas({
   };
 
   return (
-    <CellCanvasProvider viewportApi={viewportApi} store={store}>
+    <CellCanvasProvider store={store}>
       <div
         ref={containerRef}
         data-cell-canvas="true"
@@ -3336,7 +3336,12 @@ export function CellCanvas({
             />
           </CellViewportLayer>
         )}
-        {children}
+        {/* The viewport's context changes every frame the camera moves, and
+            React then searches everything under its provider for readers. Keep
+            the cards out from under it. */}
+        <CellCanvasProvider viewportApi={viewportApi} store={store}>
+          {children}
+        </CellCanvasProvider>
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}
       {portChooser}
