@@ -174,8 +174,9 @@ cannot resolve, which `tsc` and Vitest both pass.
 
 `browserslist` in `package.json` repeats Next's own default on purpose. StyleX needs
 `babel.config.js`, and with it Next compiles through Babel, which ignores that default
-and emits ES5 for every browser when the list is missing. Delete `.next/cache` after
-changing the list: the build cache does not notice.
+and emits ES5 for every browser when the list is missing. The preset also rewrites
+object spread whatever the list says, so `babel.config.js` takes that plugin out.
+Delete `.next/cache` after changing either: the build cache does not notice.
 
 ## Shared components and call sites
 
