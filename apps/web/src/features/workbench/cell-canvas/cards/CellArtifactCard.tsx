@@ -45,6 +45,7 @@ import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { zoomInk } from "@/lib/stylex/zoom-ink";
+import { isGeoJsonFileArtifact } from "../../artifacts/artifact-card";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
 import {
   retryMapFrame,
@@ -1969,6 +1970,22 @@ function StaticMapPreview({
   );
 }
 
+function GeoJsonFileCardPreview({
+  artifactId,
+  mode,
+  fallback,
+  children,
+}: {
+  artifactId: string;
+  mode: CardPreviewMode;
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const frame = useMapFrame(artifactId);
+  if (frame === null) return mode === "offscreen" ? null : fallback;
+  return children;
+}
+
 function LiveHtmlPage({
   workspaceId,
   artifactId,
@@ -2413,16 +2430,32 @@ export function ArtifactPlatePreview({
   ) => void;
   textEditHeader?: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
+  const geoJsonId =
+    surface.previewKind === "text" &&
+    surface.workspaceId &&
+    surface.previewText == null &&
+    surface.artifact &&
+    isGeoJsonFileArtifact(surface.artifact)
+      ? surface.artifact.artifact_id
+      : null;
+  const geoJsonFrame = useMapFrame(geoJsonId);
+  const showingMap =
+    surface.previewKind === "map" ||
+    (geoJsonId !== null && geoJsonFrame !== null);
   const canActivate =
     interactive &&
     selected &&
     previewMode === "selected" &&
-    (surface.previewKind === "map" ||
+    (showingMap ||
       surface.previewKind === "tiff" ||
       surface.previewKind === "tiff-text");
   const [activated, setActivated] = React.useState(false);
   if (!canActivate && activated) setActivated(false);
-  const mode = canActivate && activated ? "live" : previewMode;
+  // Keep the frame request alive if the user activates before we know
+  // whether the file can be mapped. A rejection still falls back to text.
+  const awaitingFrame = geoJsonId !== null && geoJsonFrame === undefined;
+  const mode =
+    canActivate && activated && !awaitingFrame ? "live" : previewMode;
   const hand = stylex.props(s.viewerToggle);
   const image = surface.previewKind === "image";
   const plateHeight =
@@ -2474,7 +2507,7 @@ export function ArtifactPlatePreview({
         {...styled(
           revealTiming,
           s.preview,
-          surface.previewKind === "map" && s.map,
+          showingMap && s.map,
           !interactive && s.previewStatic,
           (surface.outOfDate || (shining && !reveal)) && s.stale,
           reveal && s.revealIncoming,
@@ -2654,6 +2687,41 @@ function ArtifactPreview({
   );
   const alt = surface.filename ?? card.title;
   const live = interactive && previewMode === "live";
+  function renderMapPreview() {
+    const { workspaceId, artifact } = surface;
+    if (live && workspaceId && artifact) {
+      return (
+        <div
+          data-cell-interactive-viewport="true"
+          onPointerDown={stopCardDrag}
+          style={{ width: "100%", height: "100%" }}
+        >
+          <GeoMapArtifactRenderer
+            artifact={artifact}
+            mode="map"
+            autoLoad
+            presentation="canvas"
+            availableHeight={Math.max(120, height - 2)}
+            interaction={interaction}
+            keepFrameAs={artifact.artifact_id}
+          />
+        </div>
+      );
+    }
+    return (
+      <StaticMapPreview
+        surface={surface}
+        alt={alt}
+        width={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
+        height={height}
+        cardId={card.id}
+        mode={previewMode}
+        inView={inView}
+        interactive={interactive}
+      />
+    );
+  }
+
   switch (surface.previewKind) {
     case "image":
       return (
@@ -2939,40 +3007,8 @@ function ArtifactPreview({
         </table>
       );
     }
-    case "map": {
-      const { workspaceId, artifact } = surface;
-      if (live && workspaceId && artifact) {
-        return (
-          <div
-            data-cell-interactive-viewport="true"
-            onPointerDown={stopCardDrag}
-            style={{ width: "100%", height: "100%" }}
-          >
-            <GeoMapArtifactRenderer
-              artifact={artifact}
-              mode="map"
-              autoLoad
-              presentation="canvas"
-              availableHeight={Math.max(120, height - 2)}
-              interaction={interaction}
-              keepFrameAs={artifact.artifact_id}
-            />
-          </div>
-        );
-      }
-      return (
-        <StaticMapPreview
-          surface={surface}
-          alt={alt}
-          width={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
-          height={height}
-          cardId={card.id}
-          mode={previewMode}
-          inView={inView}
-          interactive={interactive}
-        />
-      );
-    }
+    case "map":
+      return renderMapPreview();
     case "html-page": {
       const { workspaceId, artifact } = surface;
       if (workspaceId && artifact) {
@@ -3059,7 +3095,7 @@ function ArtifactPreview({
         if (isInlineJsonArtifact(artifact)) {
           return <InlineJsonArtifact {...editorProps} punched={punched} />;
         }
-        return (
+        const text = (
           <LiveCardText
             {...editorProps}
             textEditHeader={textEditHeader}
@@ -3069,6 +3105,18 @@ function ArtifactPreview({
             }
           />
         );
+        if (surface.previewKind === "text" && isGeoJsonFileArtifact(artifact)) {
+          return (
+            <GeoJsonFileCardPreview
+              artifactId={artifact.artifact_id}
+              mode={previewMode}
+              fallback={text}
+            >
+              {renderMapPreview()}
+            </GeoJsonFileCardPreview>
+          );
+        }
+        return text;
       }
       return <ReadingPreview text={previewText ?? ""} />;
     }

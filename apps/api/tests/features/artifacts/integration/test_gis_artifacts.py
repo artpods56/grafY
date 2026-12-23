@@ -3,6 +3,7 @@ import json
 import socket
 from collections.abc import Iterator
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -52,6 +53,7 @@ from grafy_core.ports.storage import (
     StoredObjectInfo,
 )
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_crypto.grants import Grant
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
@@ -481,6 +483,232 @@ def _ref(artifact: ArtifactObject) -> JsonObject:
 
 def _features_url(artifact: ArtifactObject) -> str:
     return f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/features.geojson"
+
+
+async def _geojson_file(
+    uow: InMemoryUnitOfWork,
+    storage: TrackingStorage,
+    content: bytes,
+    *,
+    filename: str | None = "points.geojson",
+    known_size: bool = True,
+) -> ArtifactObject:
+    stored = await storage.save(
+        SaveFileCommand(
+            bucket="test",
+            path="upload.geojson",
+            stream=BytesIO(content),
+            content_type="application/geo+json",
+            metadata={},
+        )
+    )
+    return await _add_artifact(
+        uow,
+        ArtifactObject(
+            workspace_id=WORKSPACE_ID,
+            artifact_type="file.geojson",
+            schema_version=1,
+            content_type="application/geo+json",
+            bucket=stored.bucket,
+            object_key=stored.path,
+            byte_size=stored.byte_size if known_size else None,
+            sha256=stored.sha256,
+            metadata={"original_filename": filename} if filename is not None else {},
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "title"),
+    [("points.geojson", "points.geojson"), (None, "GeoJSON"), ("", "GeoJSON")],
+)
+def test_geojson_file_renders_as_one_vector_layer(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+    filename: str | None,
+    title: str,
+) -> None:
+    api, uow, storage = geo_artifact_client
+    features = [_point_feature(1, 5.0, 25.0), _point_feature(2, 6.0, 26.0)]
+    content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+    artifact = asyncio.run(_geojson_file(uow, storage, content, filename=filename))
+
+    descriptor = api.artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=artifact.id
+    )
+
+    assert descriptor.status_code == 200
+    assert descriptor.data.artifact_id == artifact.id
+    assert descriptor.data.kind == "feature_collection"
+    assert descriptor.data.basemap == "openstreetmap"
+    assert descriptor.data.initial_bounds == (5.0, 25.0, 6.0, 26.0)
+    [layer] = descriptor.data.layers
+    assert layer.id == str(artifact.id)
+    assert layer.title == title
+    assert layer.visible and layer.opacity == 1.0
+    assert (layer.min_zoom, layer.max_zoom) == (0, 22)
+    assert layer.style.kind == "vector"
+    assert descriptor.response.json()["layers"][0]["source"] == {
+        "kind": "geojson",
+        "artifact_id": str(artifact.id),
+        "data_url": _features_url(artifact),
+        "bounds": [5.0, 25.0, 6.0, 26.0],
+        "feature_count": 2,
+        "fields": [{"id": "name", "title": "name", "value_type": "text"}],
+    }
+
+
+def test_geojson_file_serves_canonical_bytes(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+) -> None:
+    api, uow, storage = geo_artifact_client
+    features = [_point_feature(1, 5.0, 25.0)]
+    content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+    artifact = asyncio.run(_geojson_file(uow, storage, content))
+    expected = GeoFeatureCollection.from_features(features, "points.geojson")
+
+    response = api.artifacts.get_geo_features_geojson(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id, include_indices=False
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/geo+json"
+    assert response.headers["etag"] == f'"{artifact.sha256}"'
+    assert response.content == expected.canonical_json_bytes()
+
+
+def test_geojson_file_indices_only_appear_in_the_preview(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+) -> None:
+    api, uow, storage = geo_artifact_client
+    features = [_point_feature(10, 5.0, 25.0), _point_feature(20, 6.0, 26.0)]
+    content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+    artifact = asyncio.run(_geojson_file(uow, storage, content))
+
+    response = api.artifacts.get_geo_features_geojson(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id, include_indices=True
+    )
+
+    assert response.status_code == 200
+    assert response.headers["etag"] == f'"{artifact.sha256}-idx"'
+    assert response.response.json() == {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                **features[0],
+                "properties": {"name": "point-10", "__grafy_feature_index": 0},
+            },
+            {
+                **features[1],
+                "properties": {"name": "point-20", "__grafy_feature_index": 1},
+            },
+        ],
+    }
+    with asyncio.run(storage.load("test", "upload.geojson")) as stream:
+        stored = stream.read()
+    assert stored == content
+    assert artifact.metadata == {"original_filename": "points.geojson"}
+
+
+@pytest.mark.parametrize("endpoint", ["render", "features.geojson"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"{}",
+        b'{"type":"Feature","properties":{},"geometry":null}',
+        b'{"type":"FeatureCollection","features":[{"type":"Feature",'
+        b'"geometry":{"type":"Point","coordinates":[10,100]}}]}',
+        b'{"type":"FeatureCollection","features":[{"type":"Feature",'
+        b'"geometry":{"type":[]}}]}',
+        b'{"type":"FeatureCollection","features":[{"type":"Feature",'
+        b'"geometry":{"type":"Point","coordinates":[' + b"1" * 330 + b",0]}}]}",
+    ],
+    ids=[
+        "object",
+        "single-feature",
+        "latitude",
+        "geometry-type",
+        "coordinate-overflow",
+    ],
+)
+def test_geojson_file_preview_requires_a_wgs84_feature_collection(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+    endpoint: str,
+    content: bytes,
+) -> None:
+    api, uow, storage = geo_artifact_client
+    artifact = asyncio.run(_geojson_file(uow, storage, content))
+
+    response = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/{endpoint}"
+    )
+
+    assert response.status_code == 400
+    assert error_body(response).detail == (
+        f"Artifact {artifact.id} is not a valid WGS84 GeoJSON FeatureCollection"
+    )
+
+
+@pytest.mark.parametrize("endpoint", ["render", "features.geojson"])
+@pytest.mark.parametrize("known_size", [True, False])
+def test_geojson_file_preview_bounds_storage_reads(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+    endpoint: str,
+    known_size: bool,
+) -> None:
+    api, uow, storage = geo_artifact_client
+    limit = 16 * 1024 * 1024
+    content = b" " * (limit + 2)
+    artifact = asyncio.run(_geojson_file(uow, storage, content, known_size=known_size))
+
+    response = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/{endpoint}"
+    )
+
+    assert response.status_code == 413
+    assert error_body(response).code == "artifact.response_too_large"
+    assert storage.loaded_paths == []
+    assert storage.range_requests == (
+        [] if known_size else [("upload.geojson", 0, limit + 1)]
+    )
+
+
+def test_geojson_file_does_not_expose_exact_features(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+) -> None:
+    api, uow, storage = geo_artifact_client
+    features = [_point_feature(1, 5.0, 25.0)]
+    content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+    artifact = asyncio.run(_geojson_file(uow, storage, content))
+
+    response = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/features/0"
+    )
+
+    assert response.status_code == 400
+    assert error_body(response).code == "workbench.operation_failed"
+    assert storage.range_requests == []
+
+
+def test_geojson_file_fields_do_not_enable_linked_feature_queries(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+) -> None:
+    api, uow, storage = geo_artifact_client
+    features = [_point_feature(1, 5.0, 25.0)]
+    content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+    artifact = asyncio.run(_geojson_file(uow, storage, content))
+
+    query = api.artifacts.query_geo_features(
+        workspace_id=WORKSPACE_ID,
+        artifact_id=artifact.id,
+        body=wire.GeoFeatureQueryRequest(
+            rows=[wire.ArtifactExactMatchRow(values={"name": "point-1"})]
+        ),
+    )
+
+    assert query.data.source_artifact_ids == []
+    assert query.data.matched_feature_count == 0
+    assert query.data.bounds is None
+    assert storage.range_requests == []
 
 
 def test_feature_collection_renders_as_one_geojson_layer(
