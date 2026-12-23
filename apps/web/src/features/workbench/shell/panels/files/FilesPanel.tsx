@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import * as stylex from "@stylexjs/stylex";
 import { FolderUp, Plus, Upload } from "lucide-react";
 
@@ -115,11 +116,18 @@ export function FilesPanel(panel: PanelContext) {
   );
   const [renameError, setRenameError] = React.useState<string | null>(null);
 
+  const itemsOf = useItemsOf(scope === "project");
   const filtered = React.useMemo(() => {
     if (!files) return null;
-    if (filter === "all" && !query) return files.model;
-    return projectFilesModel({ ...files.modelInput, filter, query });
-  }, [files, filter, query]);
+    if (!itemsOf && filter === "all" && !query) return files.model;
+    const input = files.modelInput;
+    const graphs = itemsOf
+      ? input.graphs.map((graph) =>
+          graph.id === input.openGraphId ? { ...graph, itemsOf } : graph,
+        )
+      : input.graphs;
+    return projectFilesModel({ ...input, graphs, filter, query });
+  }, [files, filter, itemsOf, query]);
 
   // The draft and sandbox can show the Library without a saved project.
   const effectiveScope: FilesScope = files ? scope : "library";

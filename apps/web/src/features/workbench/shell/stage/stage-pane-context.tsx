@@ -25,7 +25,6 @@ import type {
 } from "../../artifacts/presentation/types";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
-import type { PaneRunProgress } from "./PaneRunStatusControl";
 import type { StageFlowPaneContext } from "./StageFlowPane";
 import { useStageMode } from "./stage-mode";
 import type { LiveToolPatch, PaneSource, StagePane } from "./stage-types";
@@ -122,7 +121,6 @@ export interface StagePaneData extends Pick<
    * A missing key still reads the stored output.
    */
   readonly outputOverride?: Readonly<Record<string, ArtifactRef | null>>;
-  readonly progressFor?: (nodeId: string) => PaneRunProgress | null;
   /**
    * Why a step's result is out of date, when known ("Out of date: from before
    * your saved decisions"), for the result pane's header mark.

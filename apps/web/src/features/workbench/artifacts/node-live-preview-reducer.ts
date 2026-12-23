@@ -87,7 +87,7 @@ export function nodeLivePreviewReducer(
         (existing) => existing.sequence === incoming.sequence,
       );
       if (alreadyPresent) {
-        return { ...state, status: "live" };
+        return state.status === "live" ? state : { ...state, status: "live" };
       }
 
       const appended = [...state.frames, incoming];

@@ -20,11 +20,11 @@ import {
   type RoomInstanceState,
   type RoomProjectCommand,
 } from "./graph-room-session";
+import { NodeProgressStore } from "./node-progress-store";
 import { ProjectRoomPresenceStore } from "./presence-store";
 import { instanceKeyText } from "./protocol";
 import type {
   InstancesChangedMessage,
-  NodeProgressMessage,
   ProjectCommandAcceptedMessage,
   ProjectCommandRejectedMessage,
   RoomReadyMessage,
@@ -39,74 +39,6 @@ export interface ProjectRoomSubmitResult {
     ReturnType<ProjectRoomSession["submitCommands"]>
   >["accepted"];
   readonly head: CollaborativeHead;
-}
-
-interface NodeProgressHistory {
-  /** Inner frames, newest first. A mapped step's own count is not among them. */
-  readonly entries: readonly NodeProgressMessage[];
-  readonly omittedCount: number;
-  /**
-   * The newest frame that counts a mapped step's items (`unit: "items"`, empty
-   * `invocation_path`), kept apart so the items' own frames never push it out.
-   */
-  readonly items: NodeProgressMessage | null;
-}
-
-const MAX_PROGRESS_ENTRIES = 20;
-const MAX_PROGRESS_NODES = 128;
-const EMPTY_PROGRESS: ReadonlyMap<string, NodeProgressHistory> = new Map();
-
-/** A frame that counts a mapped step's own items (B4a). */
-export function isItemsProgressFrame(
-  frame: Pick<NodeProgressMessage, "unit" | "invocation_path">,
-): boolean {
-  return frame.unit === "items" && frame.invocation_path.length === 0;
-}
-
-export function insertNodeProgress(
-  current: ReadonlyMap<string, NodeProgressHistory>,
-  event: NodeProgressMessage,
-): ReadonlyMap<string, NodeProgressHistory> {
-  const key = instanceKeyText(event.instance);
-  const history = current.get(key);
-  const latest = history?.entries[0] ?? history?.items ?? undefined;
-  const sameComputation = latest?.computation_id === event.computation_id;
-  const itemsFrame = isItemsProgressFrame(event);
-  const kept = sameComputation ? history : undefined;
-  // Replay sends frames by arrival, so the items slot and the inner ring are
-  // each checked against their own newest sequence.
-  const newest = itemsFrame ? kept?.items : kept?.entries[0];
-  if (newest && newest.sequence >= event.sequence) return current;
-  const entries = itemsFrame
-    ? (kept?.entries ?? [])
-    : [event, ...(kept?.entries ?? []).slice(0, MAX_PROGRESS_ENTRIES - 1)];
-  const items = itemsFrame ? event : (kept?.items ?? null);
-  const next = new Map(current);
-  next.delete(key);
-  next.set(key, {
-    entries,
-    omittedCount: itemsFrame
-      ? (kept?.omittedCount ?? 0)
-      : event.sequence - entries.length,
-    items,
-  });
-  if (next.size > MAX_PROGRESS_NODES) {
-    const oldest = next.keys().next();
-    if (!oldest.done) next.delete(oldest.value);
-  }
-  return next;
-}
-
-/** Apply `room.ready` frames oldest-first so `entries[0]` stays the newest. */
-function nodeProgressFromReplay(
-  frames: readonly NodeProgressMessage[] | undefined,
-): ReadonlyMap<string, NodeProgressHistory> {
-  if (frames === undefined || frames.length === 0) return EMPTY_PROGRESS;
-  let next: ReadonlyMap<string, NodeProgressHistory> = EMPTY_PROGRESS;
-  for (const frame of frames) {
-    next = insertNodeProgress(next, frame);
-  }
-  return next;
 }
 
 export interface UseProjectRoomSessionResult {
@@ -138,7 +70,7 @@ export interface UseProjectRoomSessionResult {
   readonly instances: ReadonlyMap<string, RoomInstanceState>;
   /** Bumped on `instances.changed`, the room's only signal that a result landed. */
   readonly instancesRevision: number;
-  readonly nodeProgress: ReadonlyMap<string, NodeProgressHistory>;
+  readonly nodeProgressStore: NodeProgressStore;
   readonly submitCommands: (
     commands: readonly RoomProjectCommand[],
   ) => Promise<ProjectRoomSubmitResult>;
@@ -221,13 +153,15 @@ export function useProjectRoomSession({
   const [authorizationVersion, setAuthorizationVersion] = React.useState<
     number | null
   >(null);
-  const presenceStore = React.useMemo(
-    () => new ProjectRoomPresenceStore({ workspaceId, projectId }),
+  const { presenceStore, nodeProgressStore } = React.useMemo(
+    () => ({
+      presenceStore: new ProjectRoomPresenceStore({ workspaceId, projectId }),
+      nodeProgressStore: new NodeProgressStore({ projectId }),
+    }),
     [projectId, workspaceId],
   );
   const [activeRuns, setActiveRunsState] =
     React.useState<readonly ActiveRunSummary[]>(EMPTY_RUNS);
-  const [nodeProgress, setNodeProgress] = React.useState(EMPTY_PROGRESS);
   const [instances, setInstancesState] =
     React.useState<ReadonlyMap<string, RoomInstanceState>>(EMPTY_INSTANCES);
   /**
@@ -316,7 +250,7 @@ export function useProjectRoomSession({
         setAuthorizationVersion(null);
         setActiveRuns(EMPTY_RUNS);
         setInstances(EMPTY_INSTANCES);
-        setNodeProgress(EMPTY_PROGRESS);
+        nodeProgressStore.clear();
         setLocalSessionId(null);
       },
       onReady: (ready) => {
@@ -327,13 +261,14 @@ export function useProjectRoomSession({
         setFailure(null);
         setLocalSessionId(ready.project_room_session_id);
         setActiveRuns(ready.active_runs);
-        setInstances(instanceMap(ready.instances));
-        setNodeProgress(nodeProgressFromReplay(ready.node_progress));
+        const instances = instanceMap(ready.instances);
+        setInstances(instances);
+        nodeProgressStore.replace(ready.node_progress, instances);
         onReadyRef.current?.(ready);
       },
       onRehydrate: (nextHead) => {
         setHead(nextHead);
-        setNodeProgress(EMPTY_PROGRESS);
+        nodeProgressStore.clear();
         onRehydrateRef.current?.(nextHead);
       },
       onCheckpointed: setHead,
@@ -363,7 +298,7 @@ export function useProjectRoomSession({
         setAuthorizationVersion(null);
         setActiveRuns(EMPTY_RUNS);
         setInstances(EMPTY_INSTANCES);
-        setNodeProgress(EMPTY_PROGRESS);
+        nodeProgressStore.clear();
         setLocalSessionId(null);
       },
       onActiveRunsChange: (runs) => {
@@ -375,14 +310,16 @@ export function useProjectRoomSession({
         onRunFinishedRef.current?.(message);
       },
       onNodeProgress: (event) => {
-        setNodeProgress((current) => insertNodeProgress(current, event));
+        nodeProgressStore.apply(event);
       },
       onInstancesChange: (message) => {
         // `changed` is a delta and `removed` was already applied inside the
         // session. Reading the session's own map is what keeps every other
         // node's state: taking the delta alone made the canvas forget which of
         // its nodes were fresh, one push at a time.
-        setInstances(instanceMap(session.getInstances()));
+        const instances = instanceMap(session.getInstances());
+        setInstances(instances);
+        nodeProgressStore.evict(message, instances);
         onInstancesChangeRef.current?.(message);
       },
       onTerminalClose: (reason) => {
@@ -391,7 +328,7 @@ export function useProjectRoomSession({
         setAuthorizationVersion(null);
         setActiveRuns(EMPTY_RUNS);
         setInstances(EMPTY_INSTANCES);
-        setNodeProgress(EMPTY_PROGRESS);
+        nodeProgressStore.clear();
         setLocalSessionId(null);
         onTerminalCloseRef.current?.(reason);
       },
@@ -403,11 +340,20 @@ export function useProjectRoomSession({
 
     return () => {
       session.disconnect();
+      // Preserve React external-store subscriptions across Strict Mode effect remounts.
+      nodeProgressStore.clear();
       if (sessionRef.current === session) {
         sessionRef.current = null;
       }
     };
-  }, [presenceStore, projectId, setActiveRuns, setInstances, workspaceId]);
+  }, [
+    nodeProgressStore,
+    presenceStore,
+    projectId,
+    setActiveRuns,
+    setInstances,
+    workspaceId,
+  ]);
 
   const stateIsCurrent = projectId !== null && stateProjectId === projectId;
   const currentStatus = stateIsCurrent ? status : "idle";
@@ -509,7 +455,7 @@ export function useProjectRoomSession({
     instances: currentInstances,
     runsRevision,
     instancesRevision,
-    nodeProgress: stateIsCurrent ? nodeProgress : EMPTY_PROGRESS,
+    nodeProgressStore,
     submitCommands,
     replaceHead,
     hasPendingCommands: stateIsCurrent && hasPendingCommands,

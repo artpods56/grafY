@@ -375,7 +375,7 @@ deployment does not register — the room opens with **no** instances rather tha
 a participant out of the only room that could repair the document
 ([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
 
-`room.ready` also carries `node_progress`, the `node.progress` frames for instances that are still `queued` or `running`. The hub keeps that list in memory only: 20 frames for one instance and 128 instances for one project, plus, in a slot of its own, the latest count a mapped step reports for itself (`unit: "items"` with an empty `invocation_path`), so a joiner still sees "57 / 200" after its items have filled the 20 frames with their own progress. It drops an instance when `instances.changed` removes it or moves it off those states, and a snapshot drops a frame whose fingerprint no longer matches. A server that omits the field is an empty list. Nothing is written to the database.
+`room.ready` also carries `node_progress`, the `node.progress` frames for instances that are still `queued` or `running`. The API coalesces ordinary inner progress per computation (at most four frames a second, with the first frame immediate, one trailing timer, and a best-effort flush on completion or cancel-safe stop on abort) while keeping the mapped step's own aggregate counter (`unit: "items"`, empty `invocation_path`) independent. On the web client, `NodeProgressStore` ingests frames synchronously into bounded histories and notifies keyed `useSyncExternalStore` subscribers at most once per animation frame (with a 100 ms fallback timer for hidden tabs) without rebuilding the canvas scene. The hub keeps that replay list in memory only: 20 frames for one instance and 128 instances for one project, plus, in a slot of its own, the latest count a mapped step reports for itself (`unit: "items"` with an empty `invocation_path`), so a joiner still sees "57 / 200" after its items have filled the 20 frames with their own progress. It drops an instance when `instances.changed` removes it or moves it off those states, and a snapshot drops a frame whose fingerprint no longer matches. A server that omits the field is an empty list. Nothing is written to the database.
 
 **Frames are events, not answers.** A delta says _read the results again_; REST is the
 source of truth: `GET …/projects/{id}/runs`, `GET …/runs/{run_id}`, `POST …/runs`,
@@ -403,9 +403,14 @@ is recomputed and diffed per Project after scheduler transitions and accepted ba
 serialized and coalesced so a slow subscriber cannot block a computation
 ([`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py),
 [`features/runs/_engine/state.py`](../../apps/api/src/grafy_api/features/runs/_engine/state.py)).
-The only streaming HTTP response in the API is artifact bytes
-([`features/artifacts/router.py`](../../apps/api/src/grafy_api/features/artifacts/router.py));
-nothing in the collaboration path streams events.
+The only other streaming HTTP responses in the API are artifact bytes
+([`features/artifacts/router.py`](../../apps/api/src/grafy_api/features/artifacts/router.py))
+and the opt-in per-node live preview SSE stream
+(`GET …/nodes/{node_id}/preview-stream`, backed by
+[`realtime/preview_stream.py`](../../apps/api/src/grafy_api/realtime/preview_stream.py),
+which samples at most four frames a second per computation, encodes base64 lazily on
+read, and caps raw retained payload bytes per node and globally); nothing in the
+collaboration path streams events over SSE.
 
 **Instance identity.** A node instance is
 `(project, graph, call path, node id[, map index])`

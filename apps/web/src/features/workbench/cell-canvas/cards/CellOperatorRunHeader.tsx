@@ -11,6 +11,7 @@ import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useNodeProgress } from "../use-node-progress";
 import type {
   CellNodeLiveProgress,
   CellNodeProgressFrame,
@@ -147,18 +148,21 @@ function stopPropagation(event: React.SyntheticEvent) {
 export function CellOperatorRunHeader({
   title,
   queued,
-  progress,
+  progress: fallback,
+  nodeId,
   cancelling,
   canCancel,
   onCancel,
 }: {
   title: string;
   queued: boolean;
+  nodeId?: string;
   progress: CellNodeLiveProgress | null;
   cancelling: boolean;
   canCancel: boolean;
   onCancel?: () => void;
 }) {
+  const progress = useNodeProgress(nodeId) ?? fallback;
   const status = cancelling ? "Cancelling" : queued ? "Queued" : "Working";
   const count = queued ? null : progressCount(progress);
   const counter = count ? `${count.current}/${count.total}` : null;

@@ -487,6 +487,35 @@ describe("active graph run plan", () => {
     ]);
   });
 
+  it("resolves mapped counts for the displayed Run from the subscriber's snapshot", async () => {
+    const run = {
+      runId: "read-run",
+      graphId: "main",
+      scope: "selected",
+      targets: [{ node_id: "read", call_path: [] }],
+      status: "running",
+      startedFingerprint: "v1",
+      createdAt: "now",
+      progressSnapshot: ["read"],
+      stopping: false,
+    } as const;
+    const { result } = await renderHook(useRunFlow, {
+      ...libraryBatch(100),
+      instanceStates: { read: instance("read", "running") },
+      ownRuns: [run],
+      ownRunsOnOpenGraph: [run],
+    });
+    const base = result.current.activity;
+
+    const live = base.withItems?.((id) =>
+      id === "read" ? { done: 57, total: 100 } : null,
+    );
+
+    expect(live?.shortLabel).toBe("57/100");
+    expect(live?.progress?.items).toMatchObject({ done: 57, total: 100 });
+    expect(base.progress?.items).toBeNull();
+  });
+
   it("keeps each Stop and snapshot scoped even with a shared upstream step", async () => {
     const props = libraryBatch(3);
     const invoices = {

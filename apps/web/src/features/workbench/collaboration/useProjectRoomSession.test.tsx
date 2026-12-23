@@ -551,21 +551,22 @@ it("keeps ordered, project-scoped progress and starts a fresh history each compu
     instance: { ...instance, project_id: "different-project" },
   });
   const key = instanceKeyText(instance);
-  const history = room().nodeProgress.get(key);
+  const history = room().nodeProgressStore.getNodeSnapshot(key);
   expect(history?.entries.map(({ current }) => current)).toEqual([2, 0]);
   expect(history?.omittedCount).toBe(1);
 
   await push({ ...event, computation_id: "second-scan" });
   expect(
     room()
-      .nodeProgress.get(key)
+      .nodeProgressStore.getNodeSnapshot(key)
       ?.entries.map(({ current }) => current),
   ).toEqual([0]);
-  expect(room().nodeProgress.get(key)?.omittedCount).toBe(0);
+  expect(room().nodeProgressStore.getNodeSnapshot(key)?.omittedCount).toBe(0);
 });
 
 it("keeps a mapped step's item count apart from its items' own frames", async () => {
   const { room, push } = await openRoom();
+  const initialRoom = room();
   const instance = instanceKey(GRAPH_ID, "read");
   const base = {
     protocol_version: 1,
@@ -593,10 +594,42 @@ it("keeps a mapped step's item count apart from its items' own frames", async ()
       invocation_path: [sequence],
     });
   }
-  const history = room().nodeProgress.get(instanceKeyText(instance));
+  await React.act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(room()).toBe(initialRoom);
+  const history = room().nodeProgressStore.getNodeSnapshot(
+    instanceKeyText(instance),
+  );
   expect(history?.items).toMatchObject({ current: 57, total: 200 });
   expect(history?.entries).toHaveLength(20);
   expect(history?.entries.every((entry) => entry.unit !== "items")).toBe(true);
+});
+
+it("evicts progress immediately when the running instance finishes", async () => {
+  const running = instanceState(GRAPH_ID, "read", "running");
+  const { room, push } = await openRoom({ ready: { instances: [running] } });
+  const store = room().nodeProgressStore;
+  const key = instanceKeyText(running);
+  const event = {
+    protocol_version: 1,
+    type: "node.progress",
+    instance: instanceKey(GRAPH_ID, "read"),
+    fingerprint: running.fingerprint,
+    computation_id: "read",
+    sequence: 1,
+    message: "Reading",
+    current: 1,
+    total: 10,
+    invocation_path: [],
+  };
+
+  await push(event);
+
+  expect(store.getNodeSnapshot(key)?.entries[0]?.message).toBe("Reading");
+
+  await push(instancesChanged([{ ...running, state: "fresh" }], [], 5));
+
+  expect(room().nodeProgressStore).toBe(store);
+  expect(store.getNodeSnapshot(key)).toBeUndefined();
 });
 
 it("hydrates node progress from room.ready and drops it when the next ready does not carry it", async () => {
@@ -624,12 +657,12 @@ it("hydrates node progress from room.ready and drops it when the next ready does
   const key = instanceKeyText(instance);
   expect(
     room()
-      .nodeProgress.get(key)
+      .nodeProgressStore.getNodeSnapshot(key)
       ?.entries.map((entry) => entry.sequence),
   ).toEqual([2, 1]);
-  expect(room().nodeProgress.get(key)?.entries[0]?.message).toBe(
-    "Parsing OCR pages",
-  );
+  expect(
+    room().nodeProgressStore.getNodeSnapshot(key)?.entries[0]?.message,
+  ).toBe("Parsing OCR pages");
 
   await push({
     ...frame,
@@ -639,12 +672,12 @@ it("hydrates node progress from room.ready and drops it when the next ready does
   });
   expect(
     room()
-      .nodeProgress.get(key)
+      .nodeProgressStore.getNodeSnapshot(key)
       ?.entries.map((entry) => entry.sequence),
   ).toEqual([3, 2, 1]);
 
   await settle(() => socket.emitClose(1006, "connection_lost"));
-  expect(room().nodeProgress.size).toBe(0);
+  expect(room().nodeProgressStore.getNodeSnapshot(key)).toBeUndefined();
 
   const next = await reconnect();
   const other = instanceKey(GRAPH_ID, "label");
@@ -665,9 +698,10 @@ it("hydrates node progress from room.ready and drops it when the next ready does
       }),
     ),
   );
-  expect(room().nodeProgress.has(key)).toBe(false);
+  expect(room().nodeProgressStore.getNodeSnapshot(key)).toBeUndefined();
   expect(
-    room().nodeProgress.get(instanceKeyText(other))?.entries[0]?.message,
+    room().nodeProgressStore.getNodeSnapshot(instanceKeyText(other))?.entries[0]
+      ?.message,
   ).toBe("Reading labels");
 });
 

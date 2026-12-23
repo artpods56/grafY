@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
@@ -707,6 +708,7 @@ function ChangedStepsTimeline({
  */
 export function RunsPanel(context: PanelContext) {
   const { workspaceId, projectId, graphId, nodeTitles, runs: ctx } = context;
+  const itemsOf = useItemsOf(Boolean(ctx?.getItemsByRun));
   const [scope, setScope] = React.useState<RunsScope>(
     ctx?.hasBackgroundRuns ? "all" : "graph",
   );
@@ -795,7 +797,7 @@ export function RunsPanel(context: PanelContext) {
     nodeTitles,
     graphNames: ctx?.graphNames ?? {},
     now,
-    itemsByRun: ctx?.itemsByRun,
+    itemsByRun: itemsOf ? ctx?.getItemsByRun?.(itemsOf) : ctx?.itemsByRun,
   });
 
   const totalCount =

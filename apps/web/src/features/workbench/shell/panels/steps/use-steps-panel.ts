@@ -53,9 +53,6 @@ export interface StepsPanelInput {
   readonly statesLoaded: boolean;
   readonly keys: Readonly<Record<string, EngineKeyState>>;
   readonly blocked: readonly PreflightBlock[];
-  readonly itemsOf: (
-    nodeId: string,
-  ) => { readonly done: number; readonly total: number } | null;
   readonly graphNames: Readonly<Record<string, string>>;
   readonly canEdit: boolean;
   readonly canStart: boolean;
@@ -110,7 +107,6 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
     statesLoaded,
     keys,
     blocked,
-    itemsOf,
     graphNames,
   } = input;
 
@@ -208,19 +204,9 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
         states,
         keys,
         blocked,
-        itemsOf,
         canRemoveItem: (nodeId, index) => planRemove(nodeId, index) !== null,
       }),
-    [
-      blocked,
-      itemsOf,
-      keys,
-      modelEdges,
-      modelNodes,
-      planRemove,
-      rawReads,
-      states,
-    ],
+    [blocked, keys, modelEdges, modelNodes, planRemove, rawReads, states],
   );
 
   const titleOf = (nodeId: string) =>

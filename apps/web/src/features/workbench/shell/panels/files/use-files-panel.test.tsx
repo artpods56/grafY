@@ -106,7 +106,6 @@ it("reads the live canvas and preserves named outputs and fixed sources from old
       })),
       instanceStates: {},
       statesLoaded: true,
-      itemsOf: () => null,
       registry: {
         nodes: [spec],
         areas: [],
