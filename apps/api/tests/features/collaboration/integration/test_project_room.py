@@ -31,7 +31,7 @@ def test_ready_admits_a_member_with_the_state_it_cannot_get_elsewhere(
     with project_room.open_room(project_id) as room:
         ready = room.expect("room.ready")
 
-    assert ready["protocol_version"] == 1
+    assert ready["protocol_version"] == 2
     assert ready["workspace_id"] == str(project_room.workspace_id)
     assert ready["project_id"] == str(project_id)
     assert ready["actor"]["actor_id"] == str(project_room.cast.owner.id)

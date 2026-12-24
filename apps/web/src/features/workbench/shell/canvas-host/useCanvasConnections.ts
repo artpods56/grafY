@@ -232,7 +232,7 @@ export function useCanvasConnections({
         );
         return resolved !== null;
       }
-      if (candidate.kind === "card") {
+      if (candidate.kind === "card-feed") {
         const sourceNode = nodes.find(
           (node) => node.id === candidate.sourceNodeId,
         );
@@ -304,7 +304,7 @@ export function useCanvasConnections({
         setPendingConnectionRoute(null);
         return;
       }
-      if (connection.kind === "card") {
+      if (connection.kind === "card-feed") {
         const edge: ArtifactCardEdge = {
           id: `card-link-${createUuid()}`,
           type: ARTIFACT_CARD_EDGE_TYPE,

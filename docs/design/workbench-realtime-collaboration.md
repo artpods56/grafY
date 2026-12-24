@@ -239,7 +239,7 @@ bounded: a full queue closes the session with `4009 / slow_consumer` rather than
 buffering. Presence frames are dropped at a queue depth of 48 before that point.
 `room.ready` is the one frame written directly, before activation.
 
-**The message set** is versioned by `protocol_version: 1`, and both sides validate
+**The message set** is versioned by `protocol_version: 2`, and both sides validate
 strictly — server models are `extra="forbid"`, and the TypeScript parser in
 [`collaboration/protocol.ts`](../../apps/web/src/features/workbench/collaboration/protocol.ts) rejects a
 flat head or a Graph document without its Graphs rather than papering over them.
@@ -254,7 +254,10 @@ capability snapshot with its authorization version, the complete head, the curre
 participants, `active_runs`, `instances`, optional `node_progress`, and a `registry_marker` the client parses but
 does not yet act on. A message type the
 client does not know is ignored. A wrong protocol version stops the session terminally
-(`protocol_incompatible`) and the user must reload; a known type that fails to parse — a
+(`protocol_incompatible`) and the user must reload. Version 2 renamed
+`presentation.viewers` to `presentation.cards` and `move_artifact_viewers` to
+`move_cards`, so a tab still on version 1 shows that banner instead of failing on the
+new head (ADR 0038). By contrast, a known type that fails to parse — a
 flat head, a Graph document without its Graphs — is a retryable `protocol_error` that
 reconnects and rehydrates.
 
@@ -764,7 +767,7 @@ keeps the route/execution/realtime seams honest):
 - [`collaboration/graph-room-session.test.ts`](../../apps/web/src/features/workbench/collaboration/graph-room-session.test.ts),
   [`command-outbox.ts`](../../apps/web/src/features/workbench/collaboration/command-outbox.ts)
   tests — reconnect, replay, queue caps, head replacement.
-- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json)
+- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json)
   keeps the Python and TypeScript protocol shapes compatible.
 
 ## Open questions

@@ -606,15 +606,16 @@ def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
 
 
 PROJECT_EXPORT_FORMAT: Literal["grafy.project"] = "grafy.project"
-# Version 1 files hold documents from before ADR 0038 and are refused.
-PROJECT_EXPORT_FORMAT_VERSION: Literal[2] = 2
+# Version 1 files predate ADR 0038 and version 2 files hold ``presentation.viewers``.
+# No migration reaches an exported file, so import refuses both.
+PROJECT_EXPORT_FORMAT_VERSION: Literal[3] = 3
 
 
 class ProjectExportDocument(CollaborationValue):
     """Versioned portable JSON envelope for transferring a whole Project."""
 
     format: Literal["grafy.project"] = PROJECT_EXPORT_FORMAT
-    format_version: Literal[2] = PROJECT_EXPORT_FORMAT_VERSION
+    format_version: Literal[3] = PROJECT_EXPORT_FORMAT_VERSION
     name: str
     document: ProjectDocument
 

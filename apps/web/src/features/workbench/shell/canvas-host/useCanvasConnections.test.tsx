@@ -310,7 +310,7 @@ describe("useCanvasConnections", () => {
     });
     const hook = await renderHook(useCanvasConnections, h.props);
     const valid: CellResolvedConnection = {
-      kind: "card",
+      kind: "card-feed",
       sourceNodeId: "a",
       sourcePort: "out",
       targetCardId: "card-1",
@@ -349,7 +349,7 @@ describe("useCanvasConnections", () => {
     const hook = await renderHook(useCanvasConnections, h.props);
     await React.act(async () => {
       hook.result.current.onConnect({
-        kind: "card",
+        kind: "card-feed",
         sourceNodeId: "a",
         sourcePort: "out",
         targetCardId: "card-1",

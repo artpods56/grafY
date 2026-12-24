@@ -17,7 +17,7 @@ from grafy_core.domain.run_failures import FailureCode
 from grafy_api.features.projects.contracts import ProjectHeadResponse
 
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 PRESENCE_MAX_SELECTED_IDS = 64
 PRESENCE_MAX_ACTIVITY_TARGET_IDS = 64
@@ -126,13 +126,13 @@ class PresenceParticipant(RoomProtocolModel):
 
 
 class PresenceJoinMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["presence.join"] = "presence.join"
     participant: PresenceParticipant
 
 
 class PresenceLeaveMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["presence.leave"] = "presence.leave"
     project_room_session_id: UUID
 
@@ -140,7 +140,7 @@ class PresenceLeaveMessage(RoomProtocolModel):
 class PresenceUpdateMessage(RoomProtocolModel):
     """Server fanout of accepted presence state."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["presence.update"] = "presence.update"
     participant: PresenceParticipant
 
@@ -148,7 +148,7 @@ class PresenceUpdateMessage(RoomProtocolModel):
 class PresenceUpdateSubmitMessage(RoomProtocolModel):
     """Client-authored presence update; identity comes from the room session."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["presence.update"] = "presence.update"
     graph_id: str | None = Field(default=None, min_length=1, max_length=255)
     presence_sequence: int = Field(ge=1)
@@ -224,7 +224,7 @@ class InstanceStateEntry(InstanceKeyEntry):
 class RunStartedMessage(RoomProtocolModel):
     """A Run became active, or its target set was accepted."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["run.started"] = "run.started"
     run: ActiveRunSummary
 
@@ -232,7 +232,7 @@ class RunStartedMessage(RoomProtocolModel):
 class RunFinishedMessage(RoomProtocolModel):
     """A Run left the active list. Its results live on the instances."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["run.finished"] = "run.finished"
     run_id: UUID
     status: RunLifecycleStatus
@@ -244,7 +244,7 @@ class RunFinishedMessage(RoomProtocolModel):
 class NodeProgressMessage(RoomProtocolModel):
     """A transient update from one computation of a node instance."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["node.progress"] = "node.progress"
     instance: InstanceKeyEntry
     fingerprint: str
@@ -262,7 +262,7 @@ class NodeProgressMessage(RoomProtocolModel):
 class InstancesChangedMessage(RoomProtocolModel):
     """Instance-state deltas. ``removed`` lists instance keys that no longer exist."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["instances.changed"] = "instances.changed"
     changed: tuple[InstanceStateEntry, ...] = ()
     removed: tuple[InstanceKeyEntry, ...] = ()
@@ -313,7 +313,7 @@ class AgentConversationEventEntry(RoomProtocolModel):
 class AgentTurnStartedMessage(RoomProtocolModel):
     """A turn was admitted: its receipt exists and its model is being dialled."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["agent.turn.started"] = "agent.turn.started"
     turn: AgentTurnSummary
 
@@ -326,7 +326,7 @@ class AgentEventAppendedMessage(RoomProtocolModel):
     ``sequence`` with what it holds and resync from the route.
     """
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["agent.event.appended"] = "agent.event.appended"
     graph_id: str = Field(min_length=1, max_length=255)
     agent_id: str = Field(min_length=1, max_length=255)
@@ -341,7 +341,7 @@ class AgentDeltaMessage(RoomProtocolModel):
     The stored assistant message replaces whatever was streamed.
     """
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["agent.delta"] = "agent.delta"
     graph_id: str = Field(min_length=1, max_length=255)
     agent_id: str = Field(min_length=1, max_length=255)
@@ -359,7 +359,7 @@ class AgentTurnFinishedMessage(RoomProtocolModel):
     message — never a credential or a provider payload.
     """
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["agent.turn.finished"] = "agent.turn.finished"
     graph_id: str = Field(min_length=1, max_length=255)
     agent_id: str = Field(min_length=1, max_length=255)
@@ -370,7 +370,7 @@ class AgentTurnFinishedMessage(RoomProtocolModel):
 
 
 class RoomReadyMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["room.ready"] = "room.ready"
     workspace_id: UUID
     project_id: UUID
@@ -388,7 +388,7 @@ class RoomReadyMessage(RoomProtocolModel):
 
 
 class ProjectCommandSubmitMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["project.command.submit"] = "project.command.submit"
     command_id: UUID
     room_epoch: UUID
@@ -397,7 +397,7 @@ class ProjectCommandSubmitMessage(RoomProtocolModel):
 
 
 class ProjectCommandAcceptedMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["project.command.accepted"] = "project.command.accepted"
     command_id: UUID
     room_epoch: UUID
@@ -408,7 +408,7 @@ class ProjectCommandAcceptedMessage(RoomProtocolModel):
 
 
 class ProjectCommandReceiptMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["project.command.receipt"] = "project.command.receipt"
     command_id: UUID
     outcome: Literal["accepted", "idempotent_replay"]
@@ -421,7 +421,7 @@ class ProjectCommandReceiptMessage(RoomProtocolModel):
 
 
 class ProjectCommandRejectedMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["project.command.rejected"] = "project.command.rejected"
     command_id: UUID
     error_code: str = Field(min_length=1, max_length=64)
@@ -431,7 +431,7 @@ class ProjectCommandRejectedMessage(RoomProtocolModel):
 
 
 class ProjectCheckpointedMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["project.checkpointed"] = "project.checkpointed"
     room_epoch: UUID
     checkpoint_sequence: int = Field(ge=0)
@@ -439,7 +439,7 @@ class ProjectCheckpointedMessage(RoomProtocolModel):
 
 
 class RoomRehydrateMessage(RoomProtocolModel):
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["room.rehydrate"] = "room.rehydrate"
     reason: Literal["epoch_reset"] = "epoch_reset"
     head: ProjectHeadResponse
@@ -448,7 +448,7 @@ class RoomRehydrateMessage(RoomProtocolModel):
 class RoomHeartbeatMessage(RoomProtocolModel):
     """Server-owned keepalive; also triggers membership revalidation."""
 
-    protocol_version: Literal[1] = PROTOCOL_VERSION
+    protocol_version: Literal[2] = PROTOCOL_VERSION
     type: Literal["room.heartbeat"] = "room.heartbeat"
     authorization_version: int = Field(ge=1)
 

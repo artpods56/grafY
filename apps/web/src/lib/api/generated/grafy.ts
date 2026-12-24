@@ -4643,7 +4643,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            readonly format_version: 2;
+            readonly format_version: 3;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -5678,10 +5678,10 @@ export interface components {
             readonly format: "grafy.project";
             /**
              * Format Version
-             * @default 2
+             * @default 3
              * @constant
              */
-            readonly format_version: 2;
+            readonly format_version: 3;
             /** Name */
             readonly name: string;
         };

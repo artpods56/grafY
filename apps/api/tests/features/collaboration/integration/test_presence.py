@@ -109,7 +109,7 @@ def test_the_room_keeps_its_own_heartbeat_on_the_wire(
 
     assert ready["type"] == "room.ready"
     assert heartbeat["type"] == "room.heartbeat"
-    assert heartbeat["protocol_version"] == 1
+    assert heartbeat["protocol_version"] == 2
     assert (
         heartbeat["authorization_version"]
         == ready["capabilities"]["authorization_version"]
@@ -186,7 +186,7 @@ def test_presence_reaches_the_other_participant_and_the_next_joiner(
 
             editor_room.send(
                 {
-                    "protocol_version": 1,
+                    "protocol_version": 2,
                     "type": "presence.update",
                     "graph_id": FLOW_GRAPH_ID,
                     "presence_sequence": 1,
@@ -230,7 +230,7 @@ def test_a_frame_that_is_not_a_room_message_closes_the_room_with_protocol_error(
         project_room.as_user(project_room.cast.viewer.id)
         with project_room.open_room(project_id) as viewer_room:
             viewer_room.expect("room.ready")
-            viewer_room.send({"protocol_version": 1, "type": "graph.command.submit"})
+            viewer_room.send({"protocol_version": 2, "type": "graph.command.submit"})
             with pytest.raises(WebSocketDisconnect) as closed:
                 viewer_room.next()
 

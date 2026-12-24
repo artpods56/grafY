@@ -240,8 +240,9 @@ function importsUiFramework(file: string): string[] {
 
 describe("module architecture", () => {
   it("uses the card contract for presentation, commands and canvas IDs", () => {
+    // `viewers: [] as {` is the OpenSeadragon mock in TiffArtifactView.test.tsx.
     const retired =
-      /artifact-viewer|artifact_viewer|ARTIFACT_VIEWER|ArtifactViewer|artifactViewer|GraphPresentationViewer|presentation[?!]?\.viewers|source_viewer_id|target_viewer_id|move_artifact_viewers|missing_viewer|sourceViewerId|targetViewerId|\bviewer_id\b/;
+      /artifact-viewer|artifact_viewer|ARTIFACT_VIEWER|ArtifactViewer|artifactViewer|GraphPresentationViewer|presentation[?!]?\.viewers|source_viewer_id|target_viewer_id|move_artifact_viewers|missing_viewer|sourceViewerId|targetViewerId|\bviewers\s*:\s*(?:\[(?!\] as \{)|\w+\.map)|\bviewer_ids?\b|\bviewerIds?\b|\bviewerEdges?\b/;
     const violations: string[] = [];
     for (const root of [SRC_ROOT, path.resolve(SRC_ROOT, "../tests")]) {
       for (const file of allSourceFiles(root)) {

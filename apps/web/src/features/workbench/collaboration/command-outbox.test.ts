@@ -51,7 +51,7 @@ function acceptedMessage(
   overrides: Partial<ProjectCommandAcceptedMessage> = {},
 ): ProjectCommandAcceptedMessage {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: EPOCH_ONE,
@@ -72,7 +72,7 @@ function receiptMessage(
   overrides: Partial<ProjectCommandReceiptMessage> = {},
 ): ProjectCommandReceiptMessage {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -91,7 +91,7 @@ function rejectedMessage(
   overrides: Partial<ProjectCommandRejectedMessage> = {},
 ): ProjectCommandRejectedMessage {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.rejected",
     command_id: commandId,
     error_code: "head_conflict",

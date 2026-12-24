@@ -1492,7 +1492,7 @@ it("translates connections into and out of artifact cards", () => {
       targetPortId: CARD_INPUT_HANDLE_ID,
     }),
   ).toEqual({
-    kind: "card",
+    kind: "card-feed",
     sourceNodeId: "source",
     sourcePort: "result",
     targetCardId: "card",

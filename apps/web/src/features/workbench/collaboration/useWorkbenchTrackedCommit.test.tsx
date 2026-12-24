@@ -164,7 +164,7 @@ function roomReady(
   ],
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: head.project_id,
@@ -201,7 +201,7 @@ function commandAccepted(
   commands: readonly RoomProjectCommand[],
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -225,7 +225,7 @@ function commandReceipt(
   } = {},
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: overrides.outcome ?? "accepted",
@@ -245,7 +245,7 @@ function commandRejected(
   currentSequence = 5,
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.rejected",
     command_id: commandId,
     error_code: errorCode,

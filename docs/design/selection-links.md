@@ -16,14 +16,14 @@ links, and the server already refuses a link whose card is missing.
 The selection, and the fields each card publishes, are runtime state. They live
 in one pure reducer (`artifacts/selection-links/selection-links-reducer.ts`)
 next to the link editor's phases, and are never saved. Saving or removing a link
-is an effect the adapter hook carries out with `commitArtifactViewers`, the same
+is an effect the adapter hook carries out with `commitCardLayer`, the same
 commit path as every other card edit, so a read-only session cannot change
 links but can still use them.
 
 ## Which previews take part
 
 `selectionLinkCapability(previewKind)` is the one place that says so. A preview
-takes part by implementing `ArtifactViewerInteractionContext`: it publishes its
+takes part by implementing `ArtifactCardInteractionContext`: it publishes its
 fields, reports a selection as field values, and applies the effects it lists.
 Tables (filter, highlight) and maps (focus, filter, highlight) do today. A new
 preview, such as a scan with clickable rows, joins by implementing the context

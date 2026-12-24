@@ -23,9 +23,10 @@ to test. We migrate the stored data once and delete the readers.
   nothing else. A schema field accepts null only when `nullable` is true. An LLM
   node's endpoint comes from its credential, never from a saved `base_url`. A
   presentation replacement must send `views`.
-- **Old Project exports.** An export now carries `format_version` 2, and import
-  refuses version 1. Those files hold documents from before this ADR and no
-  migration reaches them. Export the Project again after the upgrade.
+- **Old Project exports.** An export now carries `format_version` 3, and import
+  refuses versions 1 and 2. Version 1 files hold documents from before this ADR
+  and version 2 files hold `presentation.viewers`. No migration reaches either.
+  Export the Project again after the upgrade.
 - **Errors.** The web client and the SDK read the flat Problem Details body of
   ADR 0037. A failed Run without a code reads as `internal`; its raw message is
   shown only under Technical details.
@@ -68,8 +69,17 @@ migration assigns ID prefixes by record type (`card-`, `card-link-` and
 It updates references in origins, Agent context, named graph membership and
 saved View panes. The only card ID outside a Project document lives in
 `feedback_reports.element.canvas_item_id`, which changes with the picked card.
-Downgrading 0014 reverses these renames exactly. The matching client sends
-`move_cards` with a `card_id` for each position.
+If a renamed ID is already taken in the same Graph, the migration stops with an
+error that names the Project, the Graph and the ID.
+
+Downgrading 0014 reverses these renames in Project documents. A feedback report
+does not record what kind of item it points at, so the downgrade also renames a
+picked node whose own ID starts with `card-`.
+
+The matching client sends `move_cards` with a `card_id` for each position. The
+Project room protocol is version 2, so a tab from the previous release stops and
+asks for a reload. A bookmarked Stage address (`?pane=card:<id>`) with a card ID
+from before 0014 no longer resolves, because no migration reaches a URL.
 
 ## What stays
 
@@ -124,7 +134,7 @@ ones, so the release is not rolling:
    checkpoints.
 5. Run `just db-upgrade`.
 6. Start the API and the web client of the same release.
-7. Ask people to reload open tabs. A tab from the previous release sends commands
-   the API now rejects.
+7. Ask people to reload open tabs. A tab from the previous release stops
+   synchronizing and shows the banner that asks for a reload.
 
 `deploy-production.sh` does steps 3 to 6 in this order.

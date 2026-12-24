@@ -368,7 +368,7 @@ def test_focus_clears_then_the_agent_leaves_without_anyone_else_acting() -> None
         assert cleared["participant"]["presence_sequence"] == 2
         leave = await _frame(watcher)
         assert leave == {
-            "protocol_version": 1,
+            "protocol_version": 2,
             "type": "presence.leave",
             "project_room_session_id": session_id,
         }

@@ -1806,14 +1806,14 @@ def test_project_export_document_validates_envelope() -> None:
     doc = empty_project_document("main", "Main")
     envelope = ProjectExportDocument(name="  Demo  ", document=doc)
     assert envelope.format == "grafy.project"
-    assert envelope.format_version == 2
+    assert envelope.format_version == 3
     assert envelope.name == "Demo"
 
     with pytest.raises(ValueError):
         ProjectExportDocument.model_validate(
             {
                 "format": "other.project",
-                "format_version": 2,
+                "format_version": 3,
                 "name": "Demo",
                 "document": doc.model_dump(mode="json"),
             }

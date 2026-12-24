@@ -540,7 +540,7 @@ it("updates the running header without rebuilding the scene or computing resting
     nodeInstanceStates: { step: instance },
   };
   const frame: NodeProgressMessage = {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance,
     fingerprint: instance.fingerprint,

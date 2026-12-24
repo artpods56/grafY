@@ -1271,7 +1271,7 @@ export type CellResolvedConnection =
   | ({ readonly kind: "workflow" } & GraphConnection)
   | ({ readonly kind: "artifact-card" } & ArtifactCardConnection)
   | {
-      readonly kind: "card";
+      readonly kind: "card-feed";
       readonly sourceNodeId: string;
       readonly sourcePort: string;
       readonly targetCardId: string;
@@ -1350,7 +1350,7 @@ export function cellConnectionToWorkbenchConnection(
     cards.some((card) => card.id === targetCardId)
   ) {
     return {
-      kind: "card",
+      kind: "card-feed",
       sourceNodeId: sourceCardId,
       sourcePort: sourceEndpoint.portName,
       targetCardId,

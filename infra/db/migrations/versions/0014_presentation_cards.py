@@ -1,4 +1,8 @@
-"""Store canvas cards as ``presentation.cards`` with ``card-`` ids."""
+"""Store canvas cards as ``presentation.cards`` with ``card-`` ids.
+
+Downgrading lengthens a card id by 11 characters (``card-`` to ``artifact-viewer-``).
+That passes the 255 character limit only for a custom id longer than 244 characters.
+"""
 
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, cast
@@ -10,6 +14,10 @@ revision = "0014_presentation_cards"
 down_revision = "0013_explicit_document_fields"
 branch_labels = None
 depends_on = None
+
+
+class _IdCollision(RuntimeError):
+    """A renamed id is already taken in the same Graph."""
 
 
 class _Names(NamedTuple):
@@ -96,6 +104,32 @@ def _item_ids(value: object) -> set[str]:
     return {item_id for item_id in ids if isinstance(item_id, str)}
 
 
+def _taken_ids(
+    ids: set[str], other_ids: frozenset[str], old_prefix: str, new_prefix: str
+) -> set[str]:
+    """The new ids that something else already has."""
+    renamed = {
+        new_prefix + item_id.removeprefix(old_prefix)
+        for item_id in ids
+        if item_id.startswith(old_prefix)
+    }
+    return renamed & (ids | other_ids)
+
+
+def _refuse_collisions(
+    presentation: dict[str, Any], old: _Names, new: _Names, other_ids: frozenset[str]
+) -> None:
+    """Stop before two items share an id, which would make references ambiguous."""
+    cards = _item_ids(presentation.get(old.cards))
+    links = _item_ids(presentation.get("links"))
+    bindings = _item_ids(presentation.get("bindings"))
+    taken = _taken_ids(cards, other_ids, old.card_prefix, new.card_prefix)
+    taken |= _taken_ids(links, frozenset(), old.link_prefix, new.link_prefix)
+    taken |= _taken_ids(bindings, frozenset(), old.binding_prefix, new.binding_prefix)
+    if taken:
+        raise _IdCollision(f"renamed ids are already taken: {sorted(taken)}")
+
+
 def _rename_presentation(
     presentation: dict[str, Any], old: _Names, new: _Names, other_ids: frozenset[str]
 ) -> bool:
@@ -134,6 +168,7 @@ def _rename_graph(document: dict[str, Any], old: _Names, new: _Names) -> bool:
         | _item_ids(document.get("agents"))
         | _item_ids(presentation.get("annotations"))
     )
+    _refuse_collisions(presentation, old, new, other_ids)
     changed = _rename_presentation(presentation, old, new, other_ids)
 
     for origin in _objects(document.get("origins")):
@@ -148,7 +183,10 @@ def _rename_graph(document: dict[str, Any], old: _Names, new: _Names) -> bool:
 def _rename_project(project: object, old: _Names, new: _Names) -> bool:
     changed = False
     for graph in _objects(_object(project).get("graphs")):
-        changed |= _rename_graph(_object(graph.get("document")), old, new)
+        try:
+            changed |= _rename_graph(_object(graph.get("document")), old, new)
+        except _IdCollision as error:
+            raise _IdCollision(f"graph {graph.get('id')!r}: {error}") from error
     return changed
 
 
@@ -190,7 +228,14 @@ def _rewrite(
     while rows := connection.execute(query).mappings().all():
         for row in rows:
             value = row[column]
-            if change(value):
+            try:
+                changed = change(value)
+            except _IdCollision as error:
+                where = ", ".join(f"{key.name} {row[key]}" for key in keys)
+                raise RuntimeError(
+                    f"Cannot migrate {name} ({where}): {error}"
+                ) from error
+            if changed:
                 connection.execute(
                     table.update()
                     .where(*(key == row[key] for key in keys))

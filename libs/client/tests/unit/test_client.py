@@ -1125,7 +1125,7 @@ async def test_project_export_and_import_client_methods(
                 200,
                 json={
                     "format": "grafy.project",
-                    "format_version": 2,
+                    "format_version": 3,
                     "name": "Dev Project",
                     "document": {
                         "graphs": [
@@ -1188,7 +1188,7 @@ async def test_project_export_and_import_client_methods(
     )
 
     assert exported.format == "grafy.project"
-    assert exported.format_version == 2
+    assert exported.format_version == 3
     assert exported.name == "Dev Project"
     assert imported.project.id == imported_id
     assert imported.project.name == "Prod Project"

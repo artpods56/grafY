@@ -212,7 +212,7 @@ function instanceKey(
 /** A `room.ready`, the only message that establishes a room. */
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: PROJECT_ID,
@@ -244,7 +244,7 @@ function instancesChanged(
   headSequence: number,
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "instances.changed",
     changed,
     removed,
@@ -253,12 +253,12 @@ function instancesChanged(
 }
 
 function runStarted(run: ActiveRunSummary) {
-  return { protocol_version: 1, type: "run.started", run };
+  return { protocol_version: 2, type: "run.started", run };
 }
 
 function runFinished(runId: string) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "run.finished",
     run_id: runId,
     status: "succeeded",
@@ -273,7 +273,7 @@ function commandAccepted(
   commands: readonly RoomProjectCommand[],
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -286,7 +286,7 @@ function commandAccepted(
 
 function commandReceipt(commandId: string, sequence: number) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -530,7 +530,7 @@ it("keeps ordered, project-scoped progress and starts a fresh history each compu
   const { room, push } = await openRoom();
   const instance = instanceKey(GRAPH_ID, "detect");
   const event = {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance,
     fingerprint: "scan-fingerprint",
@@ -569,7 +569,7 @@ it("keeps a mapped step's item count apart from its items' own frames", async ()
   const initialRoom = room();
   const instance = instanceKey(GRAPH_ID, "read");
   const base = {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance,
     fingerprint: "read-fingerprint",
@@ -610,7 +610,7 @@ it("evicts progress immediately when the running instance finishes", async () =>
   const store = room().nodeProgressStore;
   const key = instanceKeyText(running);
   const event = {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance: instanceKey(GRAPH_ID, "read"),
     fingerprint: running.fingerprint,
@@ -635,7 +635,7 @@ it("evicts progress immediately when the running instance finishes", async () =>
 it("hydrates node progress from room.ready and drops it when the next ready does not carry it", async () => {
   const instance = instanceKey(GRAPH_ID, "detect");
   const frame = {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance,
     fingerprint: "scan-fingerprint",
@@ -933,7 +933,7 @@ describe("useProjectRoomSession capability gates", () => {
     // A heartbeat is a keepalive as far as this hook is concerned: it widens
     // nothing and does not restate what the room may do.
     await push({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.heartbeat",
       authorization_version: 9,
     });

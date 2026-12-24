@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
@@ -168,7 +169,7 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     live_export = live_res.data
     exported = live_res.response.json()
     assert exported["format"] == "grafy.project"
-    assert exported["format_version"] == 2
+    assert exported["format_version"] == 3
     assert live_export.name == "Dev pipeline v3"
     assert [g.id for g in live_export.document.graphs] == ["main", "helper"]
     # Origins are stripped on export.
@@ -292,7 +293,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 2,
+                "format_version": 3,
                 "name": "With warnings",
                 "document": doc.model_dump(mode="json"),
             }
@@ -380,7 +381,7 @@ def test_import_reports_the_corrections_it_removed(
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 2,
+                "format_version": 3,
                 "name": "Corrected letters",
                 "document": doc.model_dump(mode="json"),
             }
@@ -411,8 +412,9 @@ def test_import_reports_the_corrections_it_removed(
     assert _graph(export.document, "main").document.nodes[0].config == {"entries": []}
 
 
-def test_import_refuses_an_export_from_before_the_clean_break(
-    builtin_sdk: TestSDK,
+@pytest.mark.parametrize("format_version", [1, 2])
+def test_import_refuses_an_export_in_an_earlier_format(
+    builtin_sdk: TestSDK, format_version: int
 ) -> None:
     document = ProjectDocument(
         graphs=(GraphDefinition(id="main", name="Main", document=GraphDocument()),)
@@ -422,7 +424,7 @@ def test_import_refuses_an_export_from_before_the_clean_break(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
         json={
             "format": "grafy.project",
-            "format_version": 1,
+            "format_version": format_version,
             "name": "Old export",
             "document": document.model_dump(mode="json"),
         },
@@ -437,7 +439,7 @@ def test_import_rejects_empty_graphs(builtin_sdk: TestSDK) -> None:
         f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
         json={
             "format": "grafy.project",
-            "format_version": 2,
+            "format_version": 3,
             "name": "Empty",
             "document": {"graphs": []},
         },

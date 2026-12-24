@@ -582,7 +582,7 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
 
 
 def test_room_ready_accepts_a_payload_that_omits_node_progress() -> None:
-    payload = json.loads((FIXTURES / "project_room_ready.v1.json").read_text())
+    payload = json.loads((FIXTURES / "project_room_ready.v2.json").read_text())
     ready = RoomReadyMessage.model_validate(payload)
     assert ready.node_progress == ()
     assert ready.model_dump(mode="json")["node_progress"] == []

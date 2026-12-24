@@ -6009,7 +6009,7 @@
             "type": "string"
           },
           "format_version": {
-            "const": 2,
+            "const": 3,
             "title": "Format Version",
             "type": "integer"
           },
@@ -8748,8 +8748,8 @@
             "type": "string"
           },
           "format_version": {
-            "const": 2,
-            "default": 2,
+            "const": 3,
+            "default": 3,
             "title": "Format Version",
             "type": "integer"
           },

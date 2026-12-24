@@ -197,15 +197,15 @@ artifact id guarantees uniqueness and safety.
   declaration, not a switch-case scattered across routes.
 - **Text and tables get real downloads** — the two cases users actually reach
   for — instead of raw envelopes.
-- **The action is where the user already is**: download appears in the viewer's
-  "..." menu next to Delete, only when the viewer holds a renderable artifact.
+- **The action is where the user already is**: download appears in the card's
+  "..." menu next to Delete, only when the card holds a renderable artifact.
 
 ### Avoided
 - No new artifact types, no storage change, no resolver/conversion change.
 - `/content` stays a faithful raw read; preview endpoints untouched.
 - No per-instance format bookkeeping — formats live on the type, so an
   artifact never has to remember "I can be CSV."
-- No download affordance on workflow/producing nodes — the viewer is the only
+- No download affordance on workflow/producing nodes — the card is the only
   place a download makes sense.
 
 ---

@@ -316,7 +316,7 @@ class FakeWebSocket {
 
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: PROJECT_ID,
@@ -347,7 +347,7 @@ function accepted(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -361,7 +361,7 @@ function accepted(
 
 function receipt(commandId: string, overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -527,7 +527,7 @@ describe("ProjectRoomSession", () => {
       GRAPH_ID,
     );
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.started",
       run: firstRun,
     });
@@ -539,7 +539,7 @@ describe("ProjectRoomSession", () => {
       OTHER_GRAPH_ID,
     );
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.started",
       run: secondRun,
     });
@@ -548,7 +548,7 @@ describe("ProjectRoomSession", () => {
     // A repeated run.started for the same Run replaces it, it does not double up.
     const cancellableOff = { ...firstRun, cancellable: false };
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.started",
       run: cancellableOff,
     });
@@ -559,7 +559,7 @@ describe("ProjectRoomSession", () => {
     const mainRunning = instanceState(GRAPH_ID, "n1", "running");
     const otherRunning = instanceState(OTHER_GRAPH_ID, "n1", "running");
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: [mainRunning, otherRunning],
       removed: [],
@@ -575,7 +575,7 @@ describe("ProjectRoomSession", () => {
       last_result_fingerprint: "fp-result-1",
     });
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: [mainFresh],
       removed: [],
@@ -586,7 +586,7 @@ describe("ProjectRoomSession", () => {
     // One mapped item of the same node is a different instance.
     const mapped = instanceState(GRAPH_ID, "n1", "running", { map_index: 0 });
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: [mapped],
       removed: [],
@@ -596,7 +596,7 @@ describe("ProjectRoomSession", () => {
 
     // `removed` names the instances that no longer exist.
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: [],
       removed: [
@@ -609,7 +609,7 @@ describe("ProjectRoomSession", () => {
 
     // A finished Run leaves the active list; its results live on the instances.
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.finished",
       run_id: firstRun.run_id,
       status: "succeeded",
@@ -622,7 +622,7 @@ describe("ProjectRoomSession", () => {
 
     // A result that never reached this client is a no-op, not a negative length.
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.finished",
       run_id: "cccccccc-cccc-4ccc-8ccc-cccccccccc99",
       status: "failed",
@@ -631,7 +631,7 @@ describe("ProjectRoomSession", () => {
     expect(session.getActiveRuns()).toEqual([secondRun]);
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.finished",
       run_id: secondRun.run_id,
       status: "cancelled",
@@ -646,12 +646,12 @@ describe("ProjectRoomSession", () => {
 
     // The client's own idea of what is running, from live traffic.
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.started",
       run: activeRun("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01", GRAPH_ID),
     });
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: [instanceState(GRAPH_ID, "n1", "running")],
       removed: [],
@@ -732,7 +732,7 @@ describe("ProjectRoomSession", () => {
     expect(socket.sent).toHaveLength(1);
     // One batch is one frame: the whole sequence travels together.
     expect(JSON.parse(socket.sent[0]!)).toEqual({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.submit",
       command_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       room_epoch: ROOM_EPOCH,
@@ -1086,7 +1086,7 @@ describe("ProjectRoomSession", () => {
 
     const pending = session.submitCommands([renameProject("Nope", "Wrong")]);
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.rejected",
       command_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       error_code: "field_conflict",
@@ -1231,14 +1231,14 @@ describe("ProjectRoomSession", () => {
       },
     });
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head: resetHead,
     });
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 5,
@@ -1257,7 +1257,7 @@ describe("ProjectRoomSession", () => {
     });
     const original = session.getHead();
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 4,
@@ -1282,7 +1282,7 @@ describe("ProjectRoomSession", () => {
     const onCheckpointed = vi.fn();
     const { session, socket } = connectReadySession({ onCheckpointed });
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 5,
@@ -1343,7 +1343,7 @@ describe("ProjectRoomSession", () => {
     expect(socket.sent).toHaveLength(1);
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.rejected",
       command_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       error_code: "head_conflict",
@@ -1444,7 +1444,7 @@ describe("ProjectRoomSession", () => {
     const acceptedHead = session.getHead();
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head: roomReady().head,
@@ -1474,7 +1474,7 @@ describe("ProjectRoomSession", () => {
     });
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head,
@@ -1565,7 +1565,7 @@ describe("ProjectRoomSession", () => {
     const { session, socket } = connectReadySession();
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.future_addition",
       value: "ignored",
     });
@@ -1577,7 +1577,7 @@ describe("ProjectRoomSession", () => {
   it("reconnects after malformed known messages but stops for incompatible versions", () => {
     const { session, socket } = connectReadySession();
 
-    socket.emitMessage({ protocol_version: 1, type: "room.ready" });
+    socket.emitMessage({ protocol_version: 2, type: "room.ready" });
     expect(session.getStatus()).toBe("unsynchronized");
     expect(session.getLastFailure()).toMatchObject({
       reason: "protocol_error",
@@ -1587,7 +1587,7 @@ describe("ProjectRoomSession", () => {
     // A Run event without its Run is a protocol fault too: the client cannot
     // guess which Run the Project started.
     const runless = connectReadySession();
-    runless.socket.emitMessage({ protocol_version: 1, type: "run.started" });
+    runless.socket.emitMessage({ protocol_version: 2, type: "run.started" });
     expect(runless.session.getStatus()).toBe("unsynchronized");
     expect(runless.session.getLastFailure()).toMatchObject({
       reason: "protocol_error",
@@ -1596,7 +1596,7 @@ describe("ProjectRoomSession", () => {
 
     const incompatible = connectReadySession();
     incompatible.socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 1,
       type: "room.ready",
     });
     expect(incompatible.session.getStatus()).toBe("stopped");
@@ -1605,14 +1605,14 @@ describe("ProjectRoomSession", () => {
     );
     expect(incompatible.session.getLastFailure()).toMatchObject({
       retryable: false,
-      protocolVersion: 2,
+      protocolVersion: 1,
     });
   });
 
   it("reconnects after malformed JSON without logging the payload", () => {
     const { session, socket } = connectReadySession();
 
-    socket.emitRawMessage('{"protocol_version":1,"type":"room.ready"');
+    socket.emitRawMessage('{"protocol_version":2,"type":"room.ready"');
 
     expect(session.getStatus()).toBe("unsynchronized");
     expect(session.getLastFailure()).toMatchObject({
@@ -1667,7 +1667,7 @@ describe("ProjectRoomSession", () => {
     ).rejects.toMatchObject({ errorCode: "queue_full" });
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.rejected",
       command_id: JSON.parse(socket.sent[0]!).command_id,
       error_code: "command_rejected",
@@ -1694,7 +1694,7 @@ describe("ProjectRoomSession", () => {
 
     const remoteId = "99999999-9999-4999-8999-999999999999";
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "presence.join",
       participant: participant(remoteId, "Editor", {
         cursor: null,
@@ -1706,7 +1706,7 @@ describe("ProjectRoomSession", () => {
     expect(session.getRemoteParticipants()[0]?.graph_id).toBe(GRAPH_ID);
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "presence.update",
       participant: participant(remoteId, "Editor", {
         graph_id: OTHER_GRAPH_ID,
@@ -1742,7 +1742,7 @@ describe("ProjectRoomSession", () => {
     ).toBe(false);
 
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "presence.leave",
       project_room_session_id: remoteId,
     });
@@ -1757,7 +1757,7 @@ describe("ProjectRoomSession", () => {
     });
     expect(session.getParticipants()).toHaveLength(1);
     socket.emitMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.heartbeat",
       authorization_version: 2,
     });
@@ -1933,7 +1933,7 @@ describe("project room session expiration probe", () => {
     const probe = vi.fn().mockResolvedValue(undefined);
     const { socket } = openProbedSession(probe);
 
-    socket.emitMessage({ protocol_version: 1, type: "room.ready" });
+    socket.emitMessage({ protocol_version: 2, type: "room.ready" });
     await flushSessionProbe();
 
     expect(probe).not.toHaveBeenCalled();

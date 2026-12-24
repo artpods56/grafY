@@ -7,9 +7,9 @@
  * the endpoints the cell router expects, and turns one drop into the command
  * that adds an edge.
  */
-import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import type { SavedGraphDocument } from "@/lib/api";
 
+import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import type {
   AuthoredGraphDocument,

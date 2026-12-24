@@ -6,7 +6,7 @@ import type {
   WorkspaceCapability,
 } from "@/lib/api";
 
-export const ROOM_PROTOCOL_VERSION = 1;
+export const ROOM_PROTOCOL_VERSION = 2;
 export const ROOM_COMMAND_QUEUE_CAP = 32;
 
 export const CLOSE_PERMISSIONS_CHANGED = 4003;
@@ -106,19 +106,19 @@ export interface PresenceParticipant {
 }
 
 export interface PresenceJoinMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "presence.join";
   readonly participant: PresenceParticipant;
 }
 
 export interface PresenceLeaveMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "presence.leave";
   readonly project_room_session_id: string;
 }
 
 export interface PresenceUpdateMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "presence.update";
   readonly participant: PresenceParticipant;
 }
@@ -172,7 +172,7 @@ export interface RoomInstanceState extends RoomInstanceKey {
 export type FailureDetailRecord = Readonly<Record<string, unknown>>;
 
 export interface RoomReadyMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "room.ready";
   readonly workspace_id: string;
   readonly project_id: string;
@@ -192,13 +192,13 @@ export interface RoomReadyMessage {
 }
 
 export interface RunStartedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "run.started";
   readonly run: ActiveRunSummary;
 }
 
 export interface RunFinishedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "run.finished";
   readonly run_id: string;
   readonly status: TerminalRunStatus;
@@ -208,7 +208,7 @@ export interface RunFinishedMessage {
 }
 
 export interface NodeProgressMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "node.progress";
   readonly instance: RoomInstanceKey;
   readonly fingerprint: string;
@@ -228,7 +228,7 @@ export interface NodeProgressMessage {
 
 /** Instance-state deltas. `removed` names the instances that no longer exist. */
 export interface InstancesChangedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "instances.changed";
   readonly changed: readonly RoomInstanceState[];
   readonly removed: readonly RoomInstanceKey[];
@@ -236,7 +236,7 @@ export interface InstancesChangedMessage {
 }
 
 export interface ProjectCommandSubmitMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "project.command.submit";
   readonly command_id: string;
   readonly room_epoch: string;
@@ -245,7 +245,7 @@ export interface ProjectCommandSubmitMessage {
 }
 
 export interface ProjectCheckpointedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "project.checkpointed";
   readonly room_epoch: string;
   readonly checkpoint_sequence: number;
@@ -253,7 +253,7 @@ export interface ProjectCheckpointedMessage {
 }
 
 export interface ProjectCommandAcceptedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "project.command.accepted";
   readonly command_id: string;
   readonly room_epoch: string;
@@ -264,7 +264,7 @@ export interface ProjectCommandAcceptedMessage {
 }
 
 export interface ProjectCommandReceiptMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "project.command.receipt";
   readonly command_id: string;
   readonly outcome: "accepted" | "idempotent_replay";
@@ -277,7 +277,7 @@ export interface ProjectCommandReceiptMessage {
 }
 
 export interface ProjectCommandRejectedMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "project.command.rejected";
   readonly command_id: string;
   readonly error_code: string;
@@ -287,7 +287,7 @@ export interface ProjectCommandRejectedMessage {
 }
 
 export interface RoomRehydrateMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "room.rehydrate";
   readonly reason: "epoch_reset";
   readonly head: CollaborativeHead;
@@ -295,7 +295,7 @@ export interface RoomRehydrateMessage {
 
 /** Server-owned keepalive; it also revalidates membership. */
 export interface RoomHeartbeatMessage {
-  readonly protocol_version: 1;
+  readonly protocol_version: 2;
   readonly type: "room.heartbeat";
   readonly authorization_version: number;
 }
@@ -713,7 +713,7 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
     return null;
   }
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance,
     fingerprint: value.fingerprint,
@@ -796,7 +796,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const nodeProgress = parseNodeProgressList(raw.node_progress);
     if (nodeProgress === null) return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.ready",
       workspace_id: raw.workspace_id,
       project_id: raw.project_id,
@@ -815,13 +815,13 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "presence.join" || type === "presence.update") {
     const participant = parseParticipant(raw.participant);
     if (!participant) return null;
-    return { protocol_version: 1, type, participant };
+    return { protocol_version: 2, type, participant };
   }
 
   if (type === "presence.leave") {
     if (!isString(raw.project_room_session_id)) return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "presence.leave",
       project_room_session_id: raw.project_room_session_id,
     };
@@ -830,7 +830,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "run.started") {
     const run = parseActiveRun(raw.run);
     if (!run) return null;
-    return { protocol_version: 1, type: "run.started", run };
+    return { protocol_version: 2, type: "run.started", run };
   }
 
   if (type === "run.finished") {
@@ -847,7 +847,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const error = optionalString(raw.error);
     if (error === undefined && raw.error != null) return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.finished",
       run_id: raw.run_id,
       status,
@@ -870,7 +870,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const removed = raw.removed.map(parseInstanceKey);
     if (removed.some((key) => key === null)) return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "instances.changed",
       changed: changed as RoomInstanceState[],
       removed: removed as RoomInstanceKey[],
@@ -912,7 +912,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.accepted",
       command_id: raw.command_id,
       room_epoch: raw.room_epoch,
@@ -936,7 +936,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.receipt",
       command_id: raw.command_id,
       outcome: raw.outcome,
@@ -968,7 +968,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "project.command.rejected",
       command_id: raw.command_id,
       error_code: raw.error_code,
@@ -982,7 +982,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const head = parseHead(raw.head);
     if (!head || raw.reason !== "epoch_reset") return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head,
@@ -992,7 +992,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "room.heartbeat") {
     if (!isPositiveInt(raw.authorization_version)) return null;
     return {
-      protocol_version: 1,
+      protocol_version: 2,
       type: "room.heartbeat",
       authorization_version: raw.authorization_version,
     };

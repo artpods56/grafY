@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from collections.abc import Iterator
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -1360,6 +1361,105 @@ def test_card_downgrade_restores_every_card_reference_and_nothing_else() -> None
     assert changed
     assert not changed_again
     assert project == _project_with_viewers()
+
+
+def _canvas_with_card(card_id: str, **document: Any) -> dict[str, Any]:
+    presentation = {"viewers": [{"id": card_id}], **document.pop("presentation", {})}
+    canvas = {"presentation": presentation, **document}
+    return {"graphs": [{"id": "main", "document": canvas}]}
+
+
+@pytest.mark.parametrize(
+    ("project", "taken"),
+    [
+        (_canvas_with_card("artifact-viewer-1", nodes=[{"id": "card-1"}]), "card-1"),
+        (_canvas_with_card("artifact-viewer-1", agents=[{"id": "card-1"}]), "card-1"),
+        (
+            _canvas_with_card(
+                "artifact-viewer-1", presentation={"annotations": [{"id": "card-1"}]}
+            ),
+            "card-1",
+        ),
+        (
+            _canvas_with_card(
+                "artifact-viewer-1",
+                presentation={
+                    "viewers": [{"id": "artifact-viewer-1"}, {"id": "card-1"}]
+                },
+            ),
+            "card-1",
+        ),
+        (
+            _canvas_with_card(
+                "output",
+                presentation={
+                    "links": [{"id": "artifact-viewer-edge-1"}, {"id": "card-link-1"}]
+                },
+            ),
+            "card-link-1",
+        ),
+        (
+            _canvas_with_card(
+                "output",
+                presentation={
+                    "bindings": [
+                        {"id": "artifact-viewer-binding-1"},
+                        {"id": "card-binding-1"},
+                    ]
+                },
+            ),
+            "card-binding-1",
+        ),
+    ],
+    ids=["node", "agent", "annotation", "card", "link", "binding"],
+)
+def test_card_migration_refuses_an_id_that_is_already_taken(
+    project: dict[str, Any], taken: str
+) -> None:
+    before = deepcopy(project)
+
+    with pytest.raises(RuntimeError) as refused:
+        _cards_migration()._upgrade_document(project)
+
+    assert "graph 'main'" in str(refused.value)
+    assert repr(taken) in str(refused.value)
+    assert project == before
+
+
+def test_card_downgrade_refuses_an_id_that_is_already_taken() -> None:
+    project = _single_canvas(
+        {
+            "nodes": [{"id": "artifact-viewer-1"}],
+            "presentation": {"cards": [{"id": "card-1"}]},
+        }
+    )
+
+    with pytest.raises(RuntimeError, match="artifact-viewer-1"):
+        _cards_migration()._downgrade_document(project)
+
+
+def test_card_migration_names_the_project_of_a_taken_id(
+    round_trip_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAFY_DATABASE_URL", round_trip_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    before = _canvas_with_card("artifact-viewer-1", nodes=[{"id": "card-1"}])
+    try:
+        command.upgrade(config, "0013_explicit_document_fields")
+        asyncio.run(_seed_project_document(round_trip_url, before))
+
+        with pytest.raises(RuntimeError) as refused:
+            command.upgrade(config, "0014_presentation_cards")
+        stored = asyncio.run(_stored_project_documents(round_trip_url))
+
+        message = str(refused.value)
+        assert re.search(r"project_heads \(.*project_id [0-9a-f-]{36}\)", message)
+        assert "graph 'main'" in message
+        assert "'card-1'" in message
+        assert stored == [before] * 102
+    finally:
+        get_settings.cache_clear()
 
 
 WRONG_SHAPES: list[object] = [None, {}, "text", 1, [None, "text", 1, [], {}]]
