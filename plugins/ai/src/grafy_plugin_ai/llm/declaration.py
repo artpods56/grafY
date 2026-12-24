@@ -7,7 +7,7 @@ from grafy_core.contracts.schema import JSON_SCHEMA
 
 
 LLM = Plugin(
-    slug="external.llm",
+    slug="llm",
     title="Language model",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,

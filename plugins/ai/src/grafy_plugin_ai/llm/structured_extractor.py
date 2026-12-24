@@ -5,7 +5,7 @@ from datetime import date
 from typing import Annotated, ClassVar, Protocol, final, override
 from uuid import UUID
 
-from pydantic import Field, SecretStr, StrictStr, model_validator
+from pydantic import Field, SecretStr, StrictStr
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
@@ -33,7 +33,6 @@ from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_plugin_ai.llm.declaration import LLM
 from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
-    drop_legacy_base_url,
     list_openai_compatible_models,
     resolve_openai_base_url,
     verify_openai_compatible_api_key,
@@ -119,11 +118,6 @@ class LlmStructuredExtractorConfig(NodeConfig):
         description="Maximum provider request time in milliseconds.",
         json_schema_extra=field_ui(advanced=True),
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _ignore_legacy_base_url(cls, data: object) -> object:
-        return drop_legacy_base_url(data)
 
 
 class LlmStructuredExtractorProvider(Protocol):

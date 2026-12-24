@@ -328,6 +328,18 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert properties["max_retries"]["x-grafy-advanced"] is True
 
 
+def test_config_rejects_legacy_base_url() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        VisionLlmCropReaderConfig.model_validate(
+            {"base_url": "https://legacy.example/v1/"}
+        )
+
+    errors = exc_info.value.errors()
+    assert len(errors) == 1
+    assert errors[0]["type"] == "extra_forbidden"
+    assert errors[0]["loc"] == ("base_url",)
+
+
 @pytest.mark.parametrize(
     "base_url",
     [
@@ -513,7 +525,6 @@ async def test_node_resolves_secret_and_supports_bound_context() -> None:
     provider = FakeCropProvider(["Минск"])
     config = VisionLlmCropReaderConfig.model_validate(
         {
-            "base_url": "https://legacy.example/v1/",
             "max_sheet_crops": 12,
             "max_concurrency": 3,
         }

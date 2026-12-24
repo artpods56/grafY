@@ -14,12 +14,12 @@ Run the tests from the repository root with
 
 ## LLM
 
-Slug `external.llm`. OpenAI-compatible chat completion: Document OCR, crop reading and
+Slug `llm`. OpenAI-compatible chat completion: Document OCR, crop reading and
 structured extraction providers.
 
 ## Mistral
 
-Slug `external.mistral`. The Mistral OCR API through the official `mistralai` 3.1 client.
+Slug `mistral`. The Mistral OCR API through the official `mistralai` 3.1 client.
 
 ### Using OCR
 
@@ -77,7 +77,7 @@ release.
 
 ## Reducto
 
-Slug `external.reducto`. The Reducto Parse API through the official `reductoai` 0.26 async
+Slug `reducto`. The Reducto Parse API through the official `reductoai` 0.26 async
 client.
 
 ### Using OCR
@@ -116,7 +116,7 @@ up to 64,000,000 bytes.
 
 ## LiteLLM OCR
 
-Slug `external.litellm_ocr`. CRAFT and YOLO26-Text word detection and PaddleOCR Cyrillic
+Slug `litellm_ocr`. CRAFT and YOLO26-Text word detection and PaddleOCR Cyrillic
 recognition through the LiteLLM gateway. Connect the providers to nodes that
 accept a text detector or crop text reader. All providers use the `litellm`
 credential kind.

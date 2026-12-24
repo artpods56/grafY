@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 def test_catalog_registers_the_litellm_providers_with_vault_credentials() -> None:
     registry = build_application_registry()
-    assert LITELLM_OCR.slug == "external.litellm_ocr"
+    assert LITELLM_OCR.slug == "litellm_ocr"
     assert {
         contract.protocol for contract in LITELLM_OCR.service_contract_dependencies
     } == {

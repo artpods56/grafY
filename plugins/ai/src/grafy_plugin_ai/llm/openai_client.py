@@ -38,17 +38,6 @@ _NON_CHAT_MODEL_FRAGMENTS = (
 )
 
 
-def drop_legacy_base_url(data: object) -> object:
-    """Ignore legacy node-level ``base_url`` in saved graph documents."""
-
-    if isinstance(data, Mapping):
-        mapping = cast(Mapping[str, object], data)
-        if "base_url" not in mapping:
-            return dict(mapping)
-        return {key: value for key, value in mapping.items() if key != "base_url"}
-    return data
-
-
 def resolve_openai_base_url(config: Mapping[str, JsonValue]) -> str:
     """Extract and validate the credential's bound ``base_url``."""
 

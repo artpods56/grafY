@@ -289,7 +289,7 @@ def ocr_response(*, annotation: str | None = None) -> httpx.Response:
 def test_node_declares_ocr_ports_secret_and_egress() -> None:
     assert MistralOcrProviderNode.operator_id == "mistral.ocr.provider"
     assert MistralOcrProviderNode.operator_version == 1
-    assert MistralOcrProviderNode.plugin_slug == "external.mistral"
+    assert MistralOcrProviderNode.plugin_slug == "mistral"
     assert not MistralOcrProviderNode.input_contract.ports
     engine = MistralOcrProviderNode.output_contract.ports["engine"]
     assert engine.kind == "service"

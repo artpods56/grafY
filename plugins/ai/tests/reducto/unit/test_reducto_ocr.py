@@ -216,7 +216,7 @@ def test_the_family_installs_its_ocr_operators() -> None:
     registry.install(INSTALLED)
     registry.freeze()
     keys = {registration.key for registration in REDUCTO.nodes}
-    assert REDUCTO.slug == "external.reducto"
+    assert REDUCTO.slug == "reducto"
     assert keys == {("reducto.ocr.provider", 1)}
 
 

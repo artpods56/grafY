@@ -28,7 +28,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
     registry.freeze()
 
     assert isinstance(LLM, Plugin)
-    assert LLM.slug == "external.llm"
+    assert LLM.slug == "llm"
     assert LLM.title == "Language model"
     assert {registration.key for registration in LLM.nodes} == {
         ("llm.crop_reader.provider", 1),

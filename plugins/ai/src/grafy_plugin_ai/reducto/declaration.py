@@ -3,7 +3,7 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.plugins import Plugin
 
 REDUCTO = Plugin(
-    slug="external.reducto",
+    slug="reducto",
     title="Reducto",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,
