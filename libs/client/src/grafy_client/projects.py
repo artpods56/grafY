@@ -8,7 +8,6 @@ from grafy_core.domain.collaboration import (
     ProjectCommand,
     RenameGraphCommand,
     ReplaceDocumentCommand,
-    ReplacePresentationCommand,
 )
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
@@ -35,18 +34,6 @@ from grafy_client.models import (
     object_fields,
 )
 from grafy_client.transport import HttpTransport
-
-
-def _command_payload(command: ProjectCommand) -> dict[str, object]:
-    # An omitted list preserves saved Views. Sending the default [] deletes them.
-    if isinstance(command, InGraphCommand) and isinstance(
-        command.command, ReplacePresentationCommand
-    ):
-        if "views" not in command.command.presentation.model_fields_set:
-            return command.model_dump(
-                mode="json", exclude={"command": {"presentation": {"views"}}}
-            )
-    return command.model_dump(mode="json")
 
 
 class ProjectClient:
@@ -169,7 +156,7 @@ class ProjectClient:
                 "command_id": str(command_id or uuid4()),
                 "room_epoch": str(head.room_epoch),
                 "observed_sequence": head.collaboration_sequence,
-                "commands": [_command_payload(command) for command in commands],
+                "commands": [command.model_dump(mode="json") for command in commands],
             },
         )
         return SubmittedCommands.model_validate(payload)

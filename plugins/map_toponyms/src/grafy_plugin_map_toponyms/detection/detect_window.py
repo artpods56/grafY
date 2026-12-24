@@ -9,7 +9,6 @@ from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver
-from grafy_core.raster.windows import TiffPixelWindow
 from pydantic import Field
 
 from grafy_plugin_map_toponyms.contracts import TiffTextRegions
@@ -91,7 +90,7 @@ class DetectWindowNode(
                 raster=Ref[VirtualRaster].model_validate(inputs.window.model_dump())
                 if value.steps or value.masks
                 else None,
-                window=TiffPixelWindow.model_validate(window.model_dump()),
+                window=window,
                 regions=regions,
             )
         )

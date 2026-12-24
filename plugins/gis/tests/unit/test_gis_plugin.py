@@ -31,7 +31,7 @@ from grafy_core.nodes import (
     derive_input_contract,
 )
 from grafy_core.plugins import (
-    LegacyNodeFunction,
+    PureNodeFunction,
     NodeHttpEgressInput,
     PluginRegistry,
 )
@@ -107,22 +107,22 @@ from grafy_testkit.egress import (
 from grafy_workbench.table.plugin import TABLES
 from pydantic import ValidationError
 
-# These tests call the legacy two-argument form, not the context-aware alternative
+# These tests call the pure two-argument form, not the context-aware alternative
 # exposed by function_node's union type.
 _build_vector_layer = cast(
-    LegacyNodeFunction[VectorLayerConfig, VectorLayerInput, MapLayerOutput],
+    PureNodeFunction[VectorLayerConfig, VectorLayerInput, MapLayerOutput],
     build_vector_layer,
 )
 _build_raster_layer = cast(
-    LegacyNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
+    PureNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
     build_raster_layer,
 )
 _build_raster_mosaic = cast(
-    LegacyNodeFunction[RasterMosaicConfig, RasterMosaicInput, MapLayerOutput],
+    PureNodeFunction[RasterMosaicConfig, RasterMosaicInput, MapLayerOutput],
     build_raster_mosaic,
 )
 _build_wms_layer = cast(
-    LegacyNodeFunction[WmsLayerConfig, NodeInput, MapLayerOutput],
+    PureNodeFunction[WmsLayerConfig, NodeInput, MapLayerOutput],
     build_wms_layer,
 )
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")

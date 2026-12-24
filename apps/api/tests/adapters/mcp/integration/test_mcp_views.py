@@ -179,7 +179,7 @@ def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
         assert unchanged["views"] == before
 
 
-def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
+def test_reconnecting_a_named_card_keeps_the_views_it_sends(
     tmp_path: Path,
 ) -> None:
     with stage_for(tmp_path, "mcp-view-reconnect.sqlite3") as stage:
@@ -200,7 +200,7 @@ def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
             )
 
         body = _presentation(stage, project_id, token)
-        del body["views"]
+        assert body["views"] == []
         card = body["viewers"][0]
         card["title"] = "Count"
         apply({"kind": "replace_presentation", "presentation": body})
@@ -216,6 +216,7 @@ def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
         }
         stage.ok("add_nodes", {**address, "nodes": [replacement]}, token=token)
         body["links"][0]["source_node_id"] = "three"
+        body["views"] = views
         apply({"kind": "replace_presentation", "presentation": body})
         reconnected = _presentation(stage, project_id, token)
         assert reconnected["links"] == body["links"]

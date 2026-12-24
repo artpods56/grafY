@@ -316,16 +316,13 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
         assert after[operator_id].pack_slugs == ["evaluation"]
         assert after[operator_id].catalog_visible
-    assert not after["ocr.detect_tiff_text_in_windows"].catalog_visible
     versions = {
         (node.operator_id, node.operator_version): node.catalog_visible
         for node in updated.data.nodes
         if node.operator_id in {"ocr.detect_tiff_text", "ocr.split_tiff_windows"}
     }
     assert versions == {
-        ("ocr.detect_tiff_text", 1): False,
         ("ocr.detect_tiff_text", 2): True,
-        ("ocr.split_tiff_windows", 1): False,
         ("ocr.split_tiff_windows", 2): True,
     }
     find = next(task for task in updated.data.tasks if task.slug == "find_map_text")

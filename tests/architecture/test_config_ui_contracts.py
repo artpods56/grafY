@@ -13,7 +13,6 @@ from grafy_workbench.extract.sequence_config import ExtractSequenceConfig
 from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
 from grafy_workbench.table.import_file import TableImportConfig
 from grafy_plugin_map_toponyms.contracts import TiffTextRegions
-from grafy_plugin_map_toponyms.detection.legacy_windows import DetectTextConfig
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
 from grafy_workbench.table.expand_abbreviations import ExpandAbbreviationsConfig
@@ -59,22 +58,6 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        (
-            DetectTextConfig,
-            {
-                "scope": {"x-grafy-widget": "segmented"},
-                "strategy": {"x-grafy-widget": "segmented"},
-                **{
-                    name: {
-                        "x-grafy-visible-when": {
-                            "field": "scope",
-                            "eq": "Selected area",
-                        }
-                    }
-                    for name in ("col", "row", "width", "height")
-                },
-            },
-        ),
         (
             SelectTiffWindowConfig,
             {
@@ -490,11 +473,19 @@ def test_mapping_settings_are_editable_lists_of_objects(
 
 def test_tiff_artifact_window_has_no_config_visibility_rules() -> None:
     artifact_window = TiffTextRegions.model_json_schema()["$defs"]["TiffPixelWindow"]
-    config = DetectTextConfig.model_json_schema()
-    for name in ("col", "row", "width", "height"):
-        config_field = dict(config["properties"][name])
-        assert config_field.pop("x-grafy-visible-when") == {
-            "field": "scope",
-            "eq": "Selected area",
-        }
-        assert config_field == artifact_window["properties"][name]
+
+    hints = {
+        key
+        for field in artifact_window["properties"].values()
+        for key in field
+        if key.startswith("x-grafy-")
+    }
+
+    assert artifact_window["properties"].keys() == {
+        "page",
+        "col",
+        "row",
+        "width",
+        "height",
+    }
+    assert hints == set()

@@ -1051,7 +1051,7 @@ class GraphPresentationAnnotation(BaseModel):
     id: Annotated[str, Field(min_length=1, max_length=255)]
     kind: Literal["text", "section"]
     layout: GraphAnnotationLayout
-    member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]] | None = None
+    member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
     position: GraphPoint
     text: Annotated[str, Field(max_length=8000)] = ""
     title: Annotated[str, Field(max_length=200)] = ""

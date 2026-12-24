@@ -1013,13 +1013,11 @@ async def _markdown(uow: InMemoryUnitOfWork, ref: object) -> str:
 
 
 @pytest.mark.parametrize("initial_status", [200, 500])
-@pytest.mark.parametrize("version", [1, 2])
 async def test_craft_provider_persists_source_pixel_polygons(
     harness: Harness,
     tiff_windows: RecordingTiffWindows,
     monkeypatch: pytest.MonkeyPatch,
     initial_status: int,
-    version: int,
 ) -> None:
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
@@ -1069,30 +1067,15 @@ async def test_craft_provider_persists_source_pixel_polygons(
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(craft))
     window = {"page": 1, "col": 11, "row": 13, "width": 2, "height": 2}
-    selectors: list[GraphNode] = []
-    links: list[GraphEdge] = []
-    if version == 2:
-        selectors.append(
-            GraphNode(
-                kind="builtin",
-                id="select",
-                operator_id="image.select_tiff_window",
-                operator_version=1,
-                config={**window, "scope": "Selected area"},
-                position=GraphPoint(x=0, y=0),
-            )
-        )
-        links.append(
-            GraphEdge(
-                id="selected-area",
-                from_node="select",
-                from_port="window",
-                to_node="detect",
-                to_port="window",
-            )
-        )
     graph = _expand(
-        *selectors,
+        GraphNode(
+            kind="builtin",
+            id="select",
+            operator_id="image.select_tiff_window",
+            operator_version=1,
+            config={**window, "scope": "Selected area"},
+            position=GraphPoint(x=0, y=0),
+        ),
         GraphNode(
             kind="builtin",
             id="craft",
@@ -1104,12 +1087,18 @@ async def test_craft_provider_persists_source_pixel_polygons(
             kind="builtin",
             id="detect",
             operator_id="ocr.detect_tiff_text",
-            operator_version=version,
-            config={"strategy": "Single crop", **(window if version == 1 else {})},
+            operator_version=2,
+            config={"strategy": "Single crop"},
             position=GraphPoint(x=0, y=0),
         ),
         edges=(
-            *links,
+            GraphEdge(
+                id="selected-area",
+                from_node="select",
+                from_port="window",
+                to_node="detect",
+                to_port="window",
+            ),
             GraphEdge(
                 id="craft-detector-detect-detector",
                 from_node="craft",
@@ -1121,36 +1110,34 @@ async def test_craft_provider_persists_source_pixel_polygons(
         origins=(
             GraphOrigin(
                 id="scan",
-                to_node="select" if version == 2 else "detect",
+                to_node="select",
                 to_port="tiff",
                 value=tiff,
             ),
         ),
     )
     keys = {key.node_id: key for key in graph.instances}
-    upstream = {keys["craft"]: "fp-craft"}
-    read_id = tiff.artifact_id
-    if version == 2:
-        selected = await runner(
-            ComputationRequest(
-                fingerprint="fp-select",
-                instance=graph.instances[keys["select"]],
-                upstream_fingerprints={},
-                service_sources={},
-            )
+    selected = await runner(
+        ComputationRequest(
+            fingerprint="fp-select",
+            instance=graph.instances[keys["select"]],
+            upstream_fingerprints={},
+            service_sources={},
         )
-        area = selected["window"]
-        assert isinstance(area, ArtifactRef)
-        read_id = area.artifact_id
-        await store.put_result("fp-select", selected)
-        upstream[keys["select"]] = "fp-select"
+    )
+    area = selected["window"]
+    assert isinstance(area, ArtifactRef)
+    await store.put_result("fp-select", selected)
 
     with serve_client(client):
         outputs = await runner(
             ComputationRequest(
                 fingerprint="fp-detect",
                 instance=graph.instances[keys["detect"]],
-                upstream_fingerprints=upstream,
+                upstream_fingerprints={
+                    keys["craft"]: "fp-craft",
+                    keys["select"]: "fp-select",
+                },
                 service_sources={keys["craft"]: graph.instances[keys["craft"]]},
             )
         )
@@ -1159,7 +1146,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
         assert 0.25 <= delays[0] <= 0.5
     else:
         assert delays == []
-    assert tiff_windows.calls == [(WORKSPACE_ID, read_id, window)]
+    assert tiff_windows.calls == [(WORKSPACE_ID, area.artifact_id, window)]
     output = outputs["regions"]
     assert isinstance(output, ArtifactRef)
     result = await values.resolve(output, WORKSPACE_ID)

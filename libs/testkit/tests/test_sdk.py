@@ -101,7 +101,15 @@ async def test_isolated_actors_and_checked_and_raw_errors(
 
     async def denied() -> JSONResponse:
         return JSONResponse(
-            {"code": "identity.login_required", "detail": "Login needed"},
+            {
+                "type": "urn:grafy:error:identity.login_required",
+                "title": "Login required",
+                "status": 401,
+                "detail": "Login needed",
+                "instance": "/v1/workspaces",
+                "code": "identity.login_required",
+                "error_id": "ea463fdc-b71e-43c6-b2e1-1f93a0e91cc1",
+            },
             status_code=401,
         )
 

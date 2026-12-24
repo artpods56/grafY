@@ -107,14 +107,13 @@ def secret_document(
     model: str = "default-model",
     temperature: float = 0.0,
     position: GraphPoint | None = None,
-    operator_id: str = "test.secret-node",
 ) -> GraphDocument:
     return GraphDocument(
         nodes=(
             GraphNode(
                 kind="builtin",
                 id="llm",
-                operator_id=operator_id,
+                operator_id="test.secret-node",
                 operator_version=1,
                 config={
                     "base_url": base_url,

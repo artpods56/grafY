@@ -222,32 +222,6 @@ def maps(tmp_path: Path) -> Maps:
     return Maps(tmp_path)
 
 
-async def test_a_saved_v1_graph_still_runs(maps: Maps) -> None:
-    first = await maps.layer("First", await maps.features("one", 10.0, 50.0))
-    second = await maps.layer("Second", await maps.features("two", 12.0, 52.0))
-    saved_node = GraphNode(
-        kind="builtin",
-        id="map",
-        operator_id="gis.map.compose",
-        operator_version=1,
-        config={"basemap": "none"},
-        position=GraphPoint(x=0, y=0),
-    )
-    saved_input = GraphOrigin(
-        id="layers",
-        to_node="map",
-        to_port="layers",
-        value=layer_sequence(first, second),
-    )
-
-    document = await maps.run(saved_node, [saved_input])
-    descriptor = await maps.geo.load_geo_render(document, workspace_id=WS)
-
-    assert descriptor.basemap == "none"
-    assert [layer.title for layer in descriptor.layers] == ["First", "Second"]
-    assert descriptor.initial_bounds == (10.0, 50.0, 12.0, 52.0)
-
-
 def test_the_catalog_offers_only_v2(maps: Maps) -> None:
     registry = maps.components.plugin_registry
     policy = CatalogPolicy(registry, CatalogOverrides())
@@ -263,7 +237,7 @@ def test_the_catalog_offers_only_v2(maps: Maps) -> None:
         for node in catalog.nodes
         if node.operator_id == "gis.map.compose"
     }
-    assert visible == {1: False, 2: True}
+    assert visible == {2: True}
 
 
 async def test_mixed_layers_render_in_plug_order(maps: Maps) -> None:

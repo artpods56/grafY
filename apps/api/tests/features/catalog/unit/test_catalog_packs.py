@@ -149,10 +149,8 @@ def test_assembly_rejects_multiple_listed_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     registry = build_application_registry()
-    registrations = tuple(
-        replace(node, listed=True) if node.key == ("ocr.detect_tiff_text", 1) else node
-        for node in registry.nodes
-    )
+    detector = registry.node_registration("ocr.detect_tiff_text", 2)
+    registrations = (*registry.nodes, detector)
     monkeypatch.setattr(type(registry), "nodes", property(lambda self: registrations))
 
     with pytest.raises(

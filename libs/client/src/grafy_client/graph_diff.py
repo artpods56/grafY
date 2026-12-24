@@ -161,7 +161,9 @@ def _presentation_commands(
         or before.bindings != after.bindings
         or before.views != after.views
     ):
-        return [ReplacePresentationCommand(presentation=after)]
+        # A replacement must name its views, even when ``after`` left them unset.
+        replacement = after.model_copy(update={"views": after.views})
+        return [ReplacePresentationCommand(presentation=replacement)]
     commands: list[GraphCommand] = []
     moved_viewers = tuple(
         MoveArtifactViewerPosition(
