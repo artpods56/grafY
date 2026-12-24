@@ -24,6 +24,7 @@ from grafy_core.contracts.table import (
 )
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (
+    MAX_NODE_ERROR_MESSAGE_LENGTH,
     NodeExecutionContext,
     Ref,
     RefSequence,
@@ -1309,27 +1310,38 @@ def test_wfs_error_does_not_leak_service_url_query_params() -> None:
     assert "example.com" in message  # host is shown
 
 
-def test_wfs_error_message_is_bounded() -> None:
-    """WFS error messages stay under MAX_NODE_ERROR_MESSAGE_LENGTH."""
+@pytest.mark.parametrize("status", [200, 503])
+async def test_wfs_errors_bound_labels_and_omit_remote_type(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    type_name = "layer:" + "x" * 1018
+    config = WfsImportConfig.model_validate(
+        {
+            "service_url": "https://example.com/wfs",
+            "type_name": type_name,
+            "source_name": "Test",
+        }
+    )
+    requests: list[httpx.Request] = []
 
-    from grafy_core.nodes import MAX_NODE_ERROR_MESSAGE_LENGTH
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status, json={"type": "secret-response", "features": []})
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve_public_host)
+    node = ImportWfsNode(WfsClient(transport=httpx.MockTransport(respond)))
 
     with pytest.raises(WfsImportError) as raised:
-        import asyncio
-
-        asyncio.run(
-            WfsClient().fetch_feature_collection(
-                service_url="http://127.0.0.1/wfs",
-                type_name="private:features",
-                source_name="Private",
-                page_size=10,
-                max_features=10,
-                max_page_bytes=1_024,
-                timeout_seconds=1,
-                bbox=None,
-            )
+        await node.run(
+            NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID), config, NodeInput()
         )
-    assert len(str(raised.value)) <= MAX_NODE_ERROR_MESSAGE_LENGTH
+
+    message = str(raised.value)
+    assert requests[0].url.params["typeNames"] == type_name
+    assert len(message) < MAX_NODE_ERROR_MESSAGE_LENGTH
+    assert "layer:" in message
+    assert "secret-response" not in message
+    assert ("FeatureCollection" if status == 200 else "status=503") in message
 
 
 def test_geo_json_parse_error_is_user_facing() -> None:

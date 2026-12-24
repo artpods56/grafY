@@ -28,6 +28,7 @@ from shapely import (
 from shapely.geometry.base import BaseGeometry
 
 from grafy_plugin_gis.declaration import GIS
+from grafy_plugin_gis.table_types import infer_table_value_type
 
 _HANDLE_READ_LIMIT = 256 * 1024 * 1024
 
@@ -79,32 +80,6 @@ class GeoFeaturesToTableOutput(NodeOutput):
         Table,
         Field(description="Feature ids, properties, and exact WGS84 WKT geometry."),
     ]
-
-
-def _table_value_type(values: list[TableValue]) -> TableValueType:
-    observed: set[TableValueType] = set()
-    for value in values:
-        if value is None:
-            continue
-        if isinstance(value, bool):
-            observed.add(TableValueType.BOOLEAN)
-        elif isinstance(value, int):
-            observed.add(TableValueType.INTEGER)
-        elif isinstance(value, float):
-            observed.add(TableValueType.NUMBER)
-        elif isinstance(value, str):
-            observed.add(TableValueType.TEXT)
-        else:
-            observed.add(TableValueType.JSON)
-    if not observed:
-        return TableValueType.UNKNOWN
-    if observed <= {TableValueType.INTEGER, TableValueType.NUMBER}:
-        if observed == {TableValueType.INTEGER}:
-            return TableValueType.INTEGER
-        return TableValueType.NUMBER
-    if len(observed) == 1:
-        return next(iter(observed))
-    return TableValueType.MIXED
 
 
 @GIS.node(
@@ -202,7 +177,7 @@ class GeoFeaturesToTableNode(
                 TableColumn(
                     id=config.feature_id_column,
                     title="Feature id",
-                    value_type=_table_value_type(
+                    value_type=infer_table_value_type(
                         [row[config.feature_id_column] for row in rows]
                     ),
                 )
@@ -212,7 +187,9 @@ class GeoFeaturesToTableNode(
                 TableColumn(
                     id=property_id,
                     title=property_id,
-                    value_type=_table_value_type([row[property_id] for row in rows]),
+                    value_type=infer_table_value_type(
+                        [row[property_id] for row in rows]
+                    ),
                 )
             )
         columns.append(

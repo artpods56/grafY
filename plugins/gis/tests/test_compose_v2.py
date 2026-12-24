@@ -18,6 +18,10 @@ from grafy_plugin_gis.maps.compose import (
     ComposeMapInput,
     ComposeMapOutput,
 )
+from grafy_plugin_gis.maps.layer_config import CommonLayerConfig
+from grafy_plugin_gis.maps.legacy_compose import (
+    ComposeMapConfig as LegacyComposeMapConfig,
+)
 from grafy_plugin_gis.plugin import GIS
 from pydantic import ValidationError
 
@@ -133,3 +137,20 @@ async def test_only_empty_lists_are_refused() -> None:
 async def test_no_connection_is_refused() -> None:
     with pytest.raises(ValidationError, match="at least 1 item"):
         await compose(ComposeMapConfig())
+
+
+@pytest.mark.parametrize("config", [ComposeMapConfig, LegacyComposeMapConfig])
+@pytest.mark.parametrize(
+    "bounds", [(3, 0, 1, 2), (0, -91, 1, 2), (0, 1, float("inf"), 2)]
+)
+def test_compose_rejects_invalid_initial_bounds(
+    config: type[ComposeMapConfig] | type[LegacyComposeMapConfig],
+    bounds: tuple[float, float, float, float],
+) -> None:
+    with pytest.raises(ValidationError, match="initial_bounds"):
+        config(initial_bounds=bounds)
+
+
+def test_layer_rejects_inverted_zoom_range() -> None:
+    with pytest.raises(ValidationError, match="min_zoom.*max_zoom"):
+        CommonLayerConfig(title="Places", min_zoom=10, max_zoom=9)

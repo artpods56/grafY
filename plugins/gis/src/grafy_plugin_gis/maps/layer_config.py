@@ -1,11 +1,11 @@
 """Shared configuration and output for map layer operators."""
 
-from typing import Annotated
+from typing import Annotated, Self
 
 from grafy_core.artifacts import NodeConfig, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.spatial.contracts import GeoMapLayer
-from pydantic import Field, StrictInt, StrictStr, field_validator
+from pydantic import Field, StrictInt, StrictStr, field_validator, model_validator
 
 
 class CommonLayerConfig(NodeConfig):
@@ -20,6 +20,12 @@ class CommonLayerConfig(NodeConfig):
     max_zoom: StrictInt = Field(
         default=22, ge=0, le=24, json_schema_extra=field_ui(advanced=True)
     )
+
+    @model_validator(mode="after")
+    def validate_zoom_range(self) -> Self:
+        if self.min_zoom > self.max_zoom:
+            raise ValueError("min_zoom must not exceed max_zoom")
+        return self
 
     @field_validator("title")
     @classmethod

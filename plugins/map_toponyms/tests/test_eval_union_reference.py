@@ -147,7 +147,7 @@ async def test_eval_tiff_ocr_with_text_regions_reference_blank_and_hallucination
 ):
     scorer = CyrillicPlaceTextScorer(CyrillicPlaceConfig())
     predicted = recognized((0, "extra"), (10, ""), (20, "Белыничи"))
-    reference = text_regions((0, None), (10, ""), (20, "Белыничи"))
+    reference = text_regions((0, ""), (10, ""), (20, "Белыничи"))
 
     out = await EvalTiffOcrNode().run(
         CTX,
@@ -162,23 +162,24 @@ async def test_eval_tiff_ocr_with_text_regions_reference_blank_and_hallucination
     assert out.result.metrics["scored_regions"].value == 1
 
 
-# --- eval.tiff_ocr with TiffTextRegions reference: all text=None raises ---------
-
-
 @pytest.mark.asyncio
-async def test_eval_tiff_ocr_with_all_none_text_regions_raises_user_facing_error() -> (
-    None
-):
+@pytest.mark.parametrize("first_text, missing", [(None, 2), ("Белыничи", 1)])
+async def test_eval_tiff_ocr_reports_untranscribed_reference_count(
+    first_text: str | None, missing: int
+) -> None:
     scorer = CyrillicPlaceTextScorer(CyrillicPlaceConfig())
-    predicted = recognized((0, "Белыничи"))
-    reference = text_regions((0, None), (10, None))
+    predicted = recognized((0, "Белыничи"), (10, "Москва"))
+    reference = text_regions((0, first_text), (10, None))
 
-    with pytest.raises(UserFacingNodeError, match="region editor"):
+    with pytest.raises(UserFacingNodeError) as raised:
         await EvalTiffOcrNode().run(
             CTX,
             EvalTiffOcrConfig(),
             EvalTiffOcrInput(predicted=predicted, reference=reference, scorer=scorer),
         )
+
+    assert f"Missing text in {missing} of 2 reference regions" in str(raised.value)
+    assert "region editor" in str(raised.value)
 
 
 @pytest.mark.asyncio
@@ -195,21 +196,6 @@ async def test_eval_tiff_ocr_with_empty_text_regions_reference_is_graceful() -> 
 
     assert out.result.metrics["scored_regions"].value == 0
     assert [r["status"] for r in out.details.rows] == ["hallucinated_fp"]
-
-
-@pytest.mark.asyncio
-async def test_eval_tiff_ocr_with_partially_none_text_regions_does_not_raise() -> None:
-    scorer = CyrillicPlaceTextScorer(CyrillicPlaceConfig())
-    predicted = recognized((0, "Белыничи"), (10, "Москва"))
-    reference = text_regions((0, "Белыничи"), (10, None))
-
-    out = await EvalTiffOcrNode().run(
-        CTX,
-        EvalTiffOcrConfig(),
-        EvalTiffOcrInput(predicted=predicted, reference=reference, scorer=scorer),
-    )
-
-    assert out.result.metrics["scored_regions"].value == 1
 
 
 # --- eval.tiff_regions with TiffRecognizedText reference (happy path) ----------

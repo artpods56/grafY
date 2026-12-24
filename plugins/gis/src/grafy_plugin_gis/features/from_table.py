@@ -129,28 +129,38 @@ class TableToGeoFeaturesOutput(NodeOutput):
 
 
 def _point_geometry(
-    x: TableValue, y: TableValue, transformer: Transformer
+    row: dict[str, TableValue],
+    transformer: Transformer,
+    row_index: int,
+    columns: tuple[str, str],
 ) -> JsonObject | None:
-    for value in (x, y):
+    for column in columns:
+        value = row[column]
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
-    try:
-        east, north = finite_coordinate(x), finite_coordinate(y)
-    except ValueError as exc:
-        raise TableToGeoFeaturesError(
-            "Coordinate columns must contain finite numbers or blanks."
-        ) from exc
+
+    def coordinate(column: str) -> float:
+        try:
+            return finite_coordinate(row[column])
+        except ValueError as exc:
+            raise TableToGeoFeaturesError(
+                f"Expected a finite number or blank in table row {row_index}, column {column!r:.200}."
+            ) from exc
+
+    x, y = columns
+    east, north = coordinate(x), coordinate(y)
+    location = f"table row {row_index}, columns {x!r:.200} and {y!r:.200}"
     try:
         lon, lat = transformer.transform(east, north, errcheck=True)
     except Exception as exc:
         raise TableToGeoFeaturesError(
-            "Could not transform the coordinates to WGS84."
+            f"Could not transform coordinates in {location} to WGS84."
         ) from exc
     try:
         require_wgs84(lon, lat, where="Transformed")
     except UserFacingNodeError as exc:
         raise TableToGeoFeaturesError(
-            "Transformed coordinates are outside WGS84."
+            f"Transformed coordinates in {location} are outside WGS84."
         ) from exc
     return {"type": "Point", "coordinates": [lon, lat]}
 
@@ -208,6 +218,10 @@ class TableToGeoFeaturesNode(
                     resolve_table_column(columns, config.lon_column),
                     resolve_table_column(columns, config.lat_column),
                 )
+                if coordinate_columns[0] == coordinate_columns[1]:
+                    raise TableToGeoFeaturesError(
+                        "Select distinct longitude and latitude columns."
+                    )
             feature_id_column = None
             if config.feature_id_column is not None:
                 feature_id_column = resolve_table_column(
@@ -237,8 +251,9 @@ class TableToGeoFeaturesNode(
         features: list[JsonObject] = []
         for row_index, row in enumerate(inputs.table.rows):
             if coordinate_columns is not None:
-                x, y = coordinate_columns
-                geometry = _point_geometry(row[x], row[y], transformer)
+                geometry = _point_geometry(
+                    row, transformer, row_index, coordinate_columns
+                )
             else:
                 assert (
                     geometry_column is not None and config.geometry_column is not None
@@ -255,7 +270,10 @@ class TableToGeoFeaturesNode(
             }
             if feature_id_column is not None:
                 feature_id = row[feature_id_column]
-                if feature_id is not None and not isinstance(feature_id, str | int):
+                if feature_id is not None and (
+                    isinstance(feature_id, bool)
+                    or not isinstance(feature_id, str | int)
+                ):
                     raise TableToGeoFeaturesError(
                         "The feature id column must contain text, integers, or null."
                     )

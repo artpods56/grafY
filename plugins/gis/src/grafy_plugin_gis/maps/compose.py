@@ -14,14 +14,14 @@ from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes import Plugs, Ref, RefSequence, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.raster.transforms import VirtualRaster
-from grafy_core.spatial.bounds import Bounds
+from grafy_core.spatial.bounds import Bounds, validated_bounds
 from grafy_core.spatial.contracts import (
     BasemapKind,
     GeoFeatureCollection,
     GeoMapDocument,
     GeoMapLayer,
 )
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from grafy_plugin_gis.declaration import GIS
 
@@ -29,6 +29,11 @@ from grafy_plugin_gis.declaration import GIS
 class ComposeMapConfig(NodeConfig):
     basemap: BasemapKind = "openstreetmap"
     initial_bounds: Bounds | None = None
+
+    @field_validator("initial_bounds")
+    @classmethod
+    def validate_initial_bounds(cls, value: Bounds | None) -> Bounds | None:
+        return validated_bounds(value, field_name="initial_bounds")
 
 
 class ComposeMapInput(NodeInput):

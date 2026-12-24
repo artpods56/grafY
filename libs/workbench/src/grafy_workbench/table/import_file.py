@@ -22,6 +22,7 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    ValidationError,
     field_validator,
 )
 
@@ -141,10 +142,13 @@ def _csv_matrix(content: bytes, delimiter: str | None) -> list[list[object]]:
             delimiter = csv.Sniffer().sniff(text[:16_384]).delimiter
         except csv.Error:
             delimiter = ","
-    return [
-        cast(list[object], row)
-        for row in csv.reader(StringIO(text), delimiter=delimiter)
-    ]
+    reader = csv.reader(StringIO(text), delimiter=delimiter)
+    try:
+        return [cast(list[object], row) for row in reader]
+    except csv.Error as exc:
+        raise TableFileImportError(
+            f"Could not read CSV line {reader.line_num}. Check the delimiter and field lengths."
+        ) from exc
 
 
 def _xlsx_matrix(
@@ -257,10 +261,14 @@ class ImportTableNode(Node[TableImportConfig, TableImportInput, TableImportOutpu
             matrix = _csv_matrix(content, config.delimiter)
         else:
             matrix = _xlsx_matrix(content, sheet_name=config.sheet_name)
-        return TableImportOutput(
-            table=_table_from_matrix(
+        try:
+            table = _table_from_matrix(
                 matrix,
                 header_row=config.header_row,
                 skip_empty_rows=config.skip_empty_rows,
             )
-        )
+        except ValidationError as exc:
+            raise TableFileImportError(
+                "Invalid spreadsheet data. Check column titles (at most 1,024 characters) and table dimensions."
+            ) from exc
+        return TableImportOutput(table=table)

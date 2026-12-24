@@ -118,22 +118,28 @@ async def test_missing_coordinate_keeps_the_row_with_null_geometry(
 
 
 @pytest.mark.parametrize(
-    "lon, lat, message",
+    "lon, lat, message, column",
     [
-        ("nan", 0, "finite"),
-        (0, "inf", "finite"),
-        (True, 0, "finite"),
-        ("invalid" * 1000, 0, "finite"),
-        (181, 0, "outside WGS84"),
-        (0, -91, "outside WGS84"),
+        ("nan", 0, "finite", "longitude"),
+        (0, "inf", "finite", "latitude"),
+        (True, 0, "finite", "longitude"),
+        ("invalid" * 1000, 0, "finite", "longitude"),
+        (181, 0, "outside WGS84", "longitude"),
+        (0, -91, "outside WGS84", "latitude"),
     ],
     ids=["nan", "infinity", "bool", "long-text", "longitude", "latitude"],
 )
 async def test_invalid_coordinates_raise_bounded_errors(
-    lon: TableValue, lat: TableValue, message: str
+    lon: TableValue, lat: TableValue, message: str, column: str
 ) -> None:
     inputs = TableToGeoFeaturesInput(
-        table=Table(columns=_COLUMNS, rows=[{"longitude": lon, "latitude": lat}])
+        table=Table(
+            columns=_COLUMNS,
+            rows=[
+                {"longitude": 0, "latitude": 0},
+                {"longitude": lon, "latitude": lat},
+            ],
+        )
     )
     config = TableToGeoFeaturesConfig(geometry_mode="lon_lat")
 
@@ -142,3 +148,32 @@ async def test_invalid_coordinates_raise_bounded_errors(
 
     assert len(str(raised.value)) <= MAX_NODE_ERROR_MESSAGE_LENGTH
     assert raised.value.__cause__ is not None
+    assert "table row 1" in str(raised.value)
+    assert column in str(raised.value)
+
+
+async def test_coordinate_columns_must_resolve_to_distinct_ids() -> None:
+    inputs = TableToGeoFeaturesInput(
+        table=Table(columns=[TableColumn(id="x", title="Longitude")], rows=[])
+    )
+    config = TableToGeoFeaturesConfig(
+        geometry_mode="lon_lat", lon_column="x", lat_column="Longitude"
+    )
+
+    with pytest.raises(
+        TableToGeoFeaturesError, match="distinct longitude and latitude"
+    ):
+        await table_to_geo_features(config, inputs)
+
+
+async def test_boolean_feature_id_is_not_an_integer_id() -> None:
+    inputs = TableToGeoFeaturesInput(
+        table=Table(
+            columns=[*_COLUMNS, TableColumn(id="id", title="ID")],
+            rows=[{"longitude": 1, "latitude": 2, "id": True}],
+        )
+    )
+    config = TableToGeoFeaturesConfig(geometry_mode="lon_lat", feature_id_column="id")
+
+    with pytest.raises(TableToGeoFeaturesError, match="feature id column"):
+        await table_to_geo_features(config, inputs)

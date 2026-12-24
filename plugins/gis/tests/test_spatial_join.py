@@ -1,9 +1,11 @@
+import asyncio
 from typing import Literal
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 from grafy_core.artifacts.lineage import PortExplicitLineage
-from grafy_core.contracts.table import Table, TableColumn
+from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.spatial.contracts import GeoFeatureCollection
@@ -473,3 +475,139 @@ async def test_tolerance_finds_the_nearest_point_on_a_sloping_edge_in_local_unit
     result = await SpatialJoinNode().run(context, config, inputs)
 
     assert result.joined.rows[0]["candidate_geometry_wkt"] == polygon
+
+
+@pytest.mark.parametrize(
+    "lon, lat, polygon, tolerance, matched",
+    [
+        # The nearest edge is 33.40 m away, across the antimeridian.
+        (
+            179.9999,
+            0,
+            "POLYGON ((-179.9998 -1,-179 -1,-179 1,-179.9998 1,-179.9998 -1))",
+            50,
+            True,
+        ),
+        (
+            179.9999,
+            0,
+            "POLYGON ((-179.9998 -1,-179 -1,-179 1,-179.9998 1,-179.9998 -1))",
+            33,
+            False,
+        ),
+        # At 89.999 N the nearest vertex is 95.76 m away, 59 degrees east.
+        (
+            0,
+            89.999,
+            "POLYGON ((59 89.9995,60 89.9995,60 89.9996,59 89.9996,59 89.9995))",
+            100,
+            True,
+        ),
+        (
+            0,
+            89.999,
+            "POLYGON ((59 89.9995,60 89.9995,60 89.9996,59 89.9996,59 89.9995))",
+            95,
+            False,
+        ),
+        # Both endpoints are out of range, but the meridian passes within 96.73 m.
+        (
+            0,
+            89.999,
+            "POLYGON ((60 89.999,61 89.999,61 89.99999,60 89.99999,60 89.999))",
+            97,
+            True,
+        ),
+        # A window that reaches the pole must search every longitude.
+        (
+            0,
+            -89.9998,
+            "POLYGON ((170 -89.9998,171 -89.9998,171 -89.9997,170 -89.9997,170 -89.9998))",
+            50,
+            True,
+        ),
+    ],
+    ids=[
+        "wrapped",
+        "wrapped-outside",
+        "polar-vertex",
+        "polar-outside",
+        "polar-edge",
+        "south-pole",
+    ],
+)
+async def test_tolerance_uses_geodesic_distance_at_world_limits(
+    lon: float, lat: float, polygon: str, tolerance: float, matched: bool
+) -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=1))
+    inputs = SpatialJoinInput(
+        reference=Table(columns=_COLUMNS, rows=[{"longitude": lon, "latitude": lat}]),
+        candidates=Table(
+            columns=[TableColumn(id="geometry_wkt", title="Area")],
+            rows=[{"geometry_wkt": polygon}],
+        ),
+    )
+    config = SpatialJoinConfig(mode="point_in_polygon", boundary_tolerance_m=tolerance)
+
+    result = await SpatialJoinNode().run(context, config, inputs)
+
+    assert [row["candidate_geometry_wkt"] for row in result.joined.rows] == [
+        polygon if matched else None
+    ]
+
+
+async def test_join_infers_sparse_property_types_across_candidate_features() -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=1))
+    inputs = SpatialJoinInput(
+        reference=Table(columns=_COLUMNS, rows=[{"longitude": 0, "latitude": 0}]),
+        candidates=GeoFeatureCollection.from_features(
+            [
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [0, 0]},
+                    "properties": {
+                        "n": 1,
+                        "code": 7,
+                        "name": "east",
+                        "active": True,
+                        "tags": ["a"],
+                        "mixed": "text",
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [0.01, 0]},
+                    "properties": {"n": 1.5, "mixed": 1, "code": None, "blank": None},
+                },
+            ],
+            "places",
+        ),
+    )
+
+    result = await SpatialJoinNode().run(context, SpatialJoinConfig(), inputs)
+
+    assert {
+        col.id: col.value_type
+        for col in result.joined.columns
+        if col.id.startswith("candidate_")
+    } == {
+        "candidate_n": TableValueType.NUMBER,
+        "candidate_code": TableValueType.INTEGER,
+        "candidate_name": TableValueType.TEXT,
+        "candidate_active": TableValueType.BOOLEAN,
+        "candidate_tags": TableValueType.JSON,
+        "candidate_mixed": TableValueType.MIXED,
+        "candidate_blank": TableValueType.UNKNOWN,
+    }
+
+
+async def test_join_runs_in_worker_thread() -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=1))
+    points = Table(columns=_COLUMNS, rows=[{"longitude": 0, "latitude": 0}])
+    inputs = SpatialJoinInput(reference=points, candidates=points)
+
+    with patch.object(asyncio, "to_thread", wraps=asyncio.to_thread) as offload:
+        result = await SpatialJoinNode().run(context, SpatialJoinConfig(), inputs)
+
+    offload.assert_awaited_once()
+    assert result.joined.rows[0]["join_distance_km"] == 0

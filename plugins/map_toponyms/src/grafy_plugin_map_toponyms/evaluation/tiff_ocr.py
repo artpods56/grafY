@@ -139,15 +139,14 @@ class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutpu
         inputs: EvalTiffOcrInput,
         /,
     ) -> EvalTiffOcrOutput:
-        if (
-            isinstance(inputs.reference, TiffTextRegions)
-            and inputs.reference.regions
-            and all(region.text is None for region in inputs.reference.regions)
-        ):
-            raise UserFacingNodeError(
-                "Reference regions have no text. "
-                "Enter reference text in the region editor before evaluating OCR."
-            )
+        if isinstance(inputs.reference, TiffTextRegions):
+            regions = inputs.reference.regions
+            missing = sum(region.text is None for region in regions)
+            if missing:
+                raise UserFacingNodeError(
+                    f"Missing text in {missing} of {len(regions)} reference regions. "
+                    "Enter reference text in the region editor before evaluating OCR."
+                )
         key, label = item_identity(
             config, _context.invocation_index, inputs.predicted, inputs.reference
         )
