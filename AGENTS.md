@@ -21,6 +21,10 @@ Custom vocabulary: `triage`, `question`, `4agent`, `4human`, `wontfix`. See `doc
 
 Single-context: `CONTEXT.md` at the repo root, ADRs in `docs/adr/`. See `docs/agents/domain.md`.
 
+### Node development
+
+Creating or editing operators, builtin families, or plugins: read `docs/agents/node-development.md` (and the scoped `plugins/AGENTS.md` / `libs/workbench/AGENTS.md`).
+
 ## The ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or kill a PID you
