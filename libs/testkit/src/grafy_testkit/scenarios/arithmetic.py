@@ -19,10 +19,6 @@ from grafy_core.artifacts import (
 )
 from grafy_core.plugins import NodeCachePolicy, Plugin
 
-import grafy_workbench.value.nodes as _value_nodes
-
-_ = _value_nodes.__name__  # notes int before these ports
-
 
 ARITHMETIC_TEST_PLUGIN = Plugin(
     slug="test.arithmetic",

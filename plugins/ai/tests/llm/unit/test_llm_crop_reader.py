@@ -49,8 +49,8 @@ from grafy_plugin_ai.llm.openai_client import (
 )
 from grafy_plugin_ai.llm.plugin import LLM as LOADED_LLM
 from grafy_plugin_ai.llm.reasoning import ReasoningEffortChoice, ReasoningEffortLevel
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
+from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
     RecognizeConfig,
     RecognizeInput,

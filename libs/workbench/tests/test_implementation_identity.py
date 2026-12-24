@@ -669,7 +669,7 @@ def test_epoch_operator_id_and_version_each_move_the_digest(
 
 
 def test_family_project_name() -> None:
-    assert family_project_name("grafy_plugin_gis.nodes") == "grafy-plugin-gis"
+    assert family_project_name("grafy_plugin_gis.maps.compose") == "grafy-plugin-gis"
     assert family_project_name("grafy_core.kernel") == "grafy-core"
 
 
@@ -708,8 +708,9 @@ def test_registry_digests_known_and_unknown_operators(
 
 
 def test_real_gis_closure_stays_inside_its_family() -> None:
-    closure = import_closure("grafy_plugin_gis.nodes")
-    assert "grafy_plugin_gis.nodes" in closure
+    closure = import_closure("grafy_plugin_gis.maps.vector_layer")
+    assert "grafy_plugin_gis.maps.vector_layer" in closure
+    assert "grafy_plugin_gis.maps.layer_config" in closure
     assert all(
         module == "grafy_plugin_gis" or module.startswith("grafy_plugin_gis.")
         for module in closure
@@ -849,3 +850,48 @@ def test_review_changes_only_invalidate_review(
     assert {
         name for name in modules if import_closure_digest(name) != before[name]
     } == {review}
+
+
+@pytest.mark.parametrize(
+    ("source_root", "changed"),
+    [
+        ("plugins/gis/src/grafy_plugin_gis", "grafy_plugin_gis.join.spatial_join"),
+        (
+            "plugins/map_toponyms/src/grafy_plugin_map_toponyms",
+            "grafy_plugin_map_toponyms.places.match_places",
+        ),
+        ("plugins/ai/src/grafy_plugin_ai", "grafy_plugin_ai.llm.crop_reader"),
+    ],
+    ids=["gis", "map_toponyms", "ai"],
+)
+def test_an_operator_change_leaves_its_plugin_siblings_alone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source_root: str,
+    changed: str,
+) -> None:
+    from grafy_api.bootstrap.families import build_application_registry
+
+    package = changed.split(".")[0]
+    modules = {
+        node.node_class.__module__
+        for node in build_application_registry().nodes
+        if node.node_class.__module__.startswith(f"{package}.")
+    }
+    assert changed in modules
+    root = tmp_path / package
+    shutil.copytree(REPO_ROOT / source_root, root)
+
+    def family_root(_: str) -> Path:
+        return root
+
+    monkeypatch.setattr(
+        "grafy_workbench.implementation_identity._family_root", family_root
+    )
+    before = {name: import_closure_digest(name) for name in modules}
+
+    with root.joinpath(*changed.split(".")[1:]).with_suffix(".py").open("a") as source:
+        source.write("\n# Operator changed\n")
+    after = {name: import_closure_digest(name) for name in modules}
+
+    assert {name for name in modules if after[name] != before[name]} == {changed}

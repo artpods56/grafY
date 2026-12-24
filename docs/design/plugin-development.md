@@ -24,8 +24,8 @@ into one of three kinds:
    extra instead.
 3. **Experimental / project-specific vertical plugins** (such as
    `plugins/map_toponyms`): specialized research pipelines whose nodes work
-   primarily together or target project-specific endpoints (such as Visual Jev
-   or Label Studio). Keeping them in their own plugin package and opt-in Pack
+   primarily together or target project-specific endpoints (such as Visual
+   Jev). Keeping them in their own plugin package and opt-in Pack
    avoids polluting `grafy-workbench` builtins or forcing premature generic
    abstractions.
 
@@ -84,8 +84,8 @@ of. The field declares `field_ui(dynamic_options=True)`, the node registers
 `field_options={"model": provider}` where the provider is a
 `grafy_core.nodes.field_options.NodeFieldOptionsProvider`, and the Workbench asks
 `GET …/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options` when
-someone reaches for the picker. Provider models, Label Studio projects, feature
-server layers and bucket names all fit that one shape.
+someone reaches for the picker. Provider models, feature server
+layers and bucket names all fit that one shape.
 
 - The provider gets the node's validated config, the node's *configured* secrets
   keyed by slot name, and one `httpx.AsyncClient`. It does not choose that

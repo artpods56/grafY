@@ -12,8 +12,8 @@
 A Pack did two jobs. It was the switch a Workspace owner turns on, and it was
 the grouping the node picker browsed by. Its titles mixed four kinds of thing:
 an area (`Maps & GIS`), a task (`Structured Extraction`, `Document OCR`), an
-integration (`Label Studio`) and a research vertical (`Historical Map
-Toponyms`). Browsing by Pack read as arbitrary, and a node shared by two Packs
+integration (`Label Studio`, since removed) and a research vertical
+(`Historical Map Toponyms`). Browsing by Pack read as arbitrary, and a node shared by two Packs
 had no stated reason to be in either.
 
 People think in what they want done: OCR this document, pull structured data

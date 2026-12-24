@@ -192,7 +192,7 @@ def test_catalog_config_binds_deployment_path(
     path = tmp_path / "catalog.toml"
     path.write_text(
         '[defaults]\nworkspace_packs = ["maps"]\n'
-        "[packs]\nlabel_studio = false\n"
+        "[packs]\nevaluation = false\n"
         '[operators]\n"ocr.filter_tiff_jev" = false\n'
     )
     monkeypatch.setenv("GRAFY_CATALOG_CONFIG", str(path))
@@ -201,5 +201,5 @@ def test_catalog_config_binds_deployment_path(
     assert config.catalog_config == path
     overrides = config.load_overrides()
     assert overrides.defaults.workspace_packs == ["maps"]
-    assert overrides.packs == {"label_studio": False}
+    assert overrides.packs == {"evaluation": False}
     assert overrides.operators == {"ocr.filter_tiff_jev": False}

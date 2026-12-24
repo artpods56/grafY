@@ -100,7 +100,7 @@ inside the container. The API validates the file on startup.
 workspace_packs = ["essentials", "document_ocr"]
 
 [packs]
-label_studio = false
+evaluation = false
 
 [operators]
 "ocr.filter_tiff_jev" = false

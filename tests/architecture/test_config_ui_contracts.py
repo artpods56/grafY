@@ -3,22 +3,23 @@ from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
-from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
-from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
+from grafy_plugin_gis.evaluation.geo_points import EvalGeoPointsConfig
+from grafy_plugin_gis.features.from_table import TableToGeoFeaturesConfig
+from grafy_plugin_gis.maps.vector_layer import VectorLayerConfig
 from grafy_plugin_ai.llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
 from grafy_workbench.extract.sequence_config import ExtractSequenceConfig
 from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
 from grafy_workbench.table.import_file import TableImportConfig
-from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
-from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
+from grafy_plugin_map_toponyms.detection.legacy_windows import DetectTextConfig
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
 from grafy_workbench.table.expand_abbreviations import ExpandAbbreviationsConfig
 from grafy_workbench.table.from_structured import MakeTableConfig
 from grafy_workbench.table.merge_by_key import MergeByKeyConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
-from grafy_plugin_map_toponyms.place_matching import MatchPlacesConfig
+from grafy_plugin_map_toponyms.places.match_places import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
 
 
@@ -196,22 +197,22 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
             },
         ),
         (
-            ExportLabelStudioConfig,
+            ExtractSequenceConfig,
             {
-                "label_studio_url": {"x-grafy-group": "Label Studio"},
-                "project_title": {"x-grafy-group": "Label Studio"},
-                "s3_bucket": {"x-grafy-group": "Storage (S3 / MinIO)"},
-                "skip_auto_drop": {
-                    "x-grafy-visible-when": {
-                        "field": "mode",
-                        "eq": "Region crops (fast triage)",
-                    }
-                },
-                "tile_edge_px": {
+                "context_field": {
                     "x-grafy-advanced": True,
+                    "x-grafy-group": "Prompt and context",
+                },
+                "max_pages": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-group": "Continuity and retries",
+                },
+                "records_field": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-group": "Continuity and retries",
                     "x-grafy-visible-when": {
-                        "field": "mode",
-                        "eq": "Tiled windows (polygons)",
+                        "field": "check_continuity",
+                        "truthy": True,
                     },
                 },
             },

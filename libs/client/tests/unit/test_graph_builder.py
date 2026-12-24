@@ -1,7 +1,6 @@
 from typing import Annotated, Any, ClassVar, override
 from uuid import UUID
 
-import grafy_workbench.text.nodes as _text_nodes
 import pytest
 from grafy_client import (
     CatalogConversion,
@@ -35,8 +34,6 @@ from grafy_core.nodes import (
     Ref,
     RefSequence,
 )
-
-_ = _text_nodes.__name__  # notes str before these ports
 
 TEXT = ArtifactTypeKey("scalar.text", 1)
 MARKDOWN = ArtifactTypeKey("text.markdown", 1)
@@ -670,7 +667,7 @@ def test_typed_review_builder_matches_the_served_catalog() -> None:
     from grafy_api.features.catalog.packs import CatalogPolicy
     from grafy_api.features.catalog.schemas import NodeRegistryResponse
     from grafy_api.features.catalog.snapshot import CatalogSnapshot
-    from grafy_plugin_map_toponyms.place_matching import (
+    from grafy_plugin_map_toponyms.places.match_places import (
         MatchPlacesConfig,
         MatchPlacesNode,
     )

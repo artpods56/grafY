@@ -51,16 +51,18 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
-from grafy_core.spatial.artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial.artifacts import (
+    GEO_FEATURE_COLLECTION,
+    feature_collection_artifact,
+)
 from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoMapLayer,
     GeoRasterArtifactSource,
     GeoRasterStyle,
 )
-from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER
-from grafy_plugin_gis.persistence import feature_collection_artifact
-from grafy_plugin_map_toponyms.tiff_scan import (
+from grafy_plugin_gis.raster.mask import SHAPELY_RASTER_MASK_COMPILER
+from grafy_plugin_map_toponyms.detection.tiff_scan import (
     _is_fully_transparent,  # pyright: ignore[reportPrivateUsage]
 )
 from grafy_shared.config.tiler import TilerConfig

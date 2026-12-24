@@ -386,13 +386,12 @@ async def test_saved_options_require_credential_access(
     assert len(catalog.seen) == 1
 
 
-async def test_label_studio_rejects_curation_on_creation(catalog: Catalog) -> None:
+async def test_jev_rejects_curation_on_creation(catalog: Catalog) -> None:
     payload = {
-        "provider_kind": "label_studio",
-        "label": "Label Studio",
-        "value": "test-label-studio-key",
+        "provider_kind": "jev",
+        "label": "Jev",
+        "value": "test-jev-key",
         "verify": False,
-        "verify_config": {"label_studio_url": "https://label.example"},
         "field_option_filters": {"model": ["model-a"]},
     }
 
@@ -403,15 +402,14 @@ async def test_label_studio_rejects_curation_on_creation(catalog: Catalog) -> No
     assert refused.status_code == 422
 
 
-async def test_label_studio_has_no_curatable_fields(catalog: Catalog) -> None:
+async def test_jev_has_no_curatable_fields(catalog: Catalog) -> None:
     saved = catalog.api.credentials.create_shared_credential(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateCredentialRequest(
-            provider_kind="label_studio",
-            label="Label Studio",
-            value="test-label-studio-key",
+            provider_kind="jev",
+            label="Jev",
+            value="test-jev-key",
             verify=False,
-            verify_config={"label_studio_url": "https://label.example"},
         ),
     )
     path = f"/v1/workspaces/{WORKSPACE_ID}/credentials/{saved.data.id}"
@@ -449,15 +447,14 @@ async def test_candidate_options_require_credential_access(
     assert not catalog.seen
 
 
-async def test_label_studio_rejects_candidate_catalog_requests(
+async def test_jev_rejects_candidate_catalog_requests(
     catalog: Catalog,
 ) -> None:
     refused = catalog.api.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/credentials/field-options/model",
         json={
-            "provider_kind": "label_studio",
-            "value": "test-label-studio-key",
-            "config": {"label_studio_url": "https://label.example"},
+            "provider_kind": "jev",
+            "value": "test-jev-key",
         },
     )
 

@@ -7,6 +7,7 @@ from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.artifacts.geo.contracts import GeoRasterStyle
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_core.artifacts import ArtifactObject
+from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.providers.egress import EgressPolicy
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
@@ -16,8 +17,6 @@ from grafy_testkit.egress import (
     resolve_loopback_host,
     trusted_loopback_network,
 )
-from grafy_workbench.text.nodes import TEXT_VALUE
-from grafy_workbench.value.nodes import INTEGER_VALUE
 
 
 def test_builtin_scalar_runtime_contributions_come_from_plugin_registry() -> None:

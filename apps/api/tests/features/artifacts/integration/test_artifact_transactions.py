@@ -50,7 +50,7 @@ from grafy_core.spatial.artifacts import (
 )
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER
+from grafy_plugin_gis.raster.mask import SHAPELY_RASTER_MASK_COMPILER
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.fakes.transactions import GuardedStorage, guarded_uow
 from grafy_testkit.persistence.database import WORKSPACE_ONE, WORKSPACE_TWO

@@ -46,7 +46,7 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_LAYER,
 )
-from grafy_plugin_gis.nodes import (
+from grafy_plugin_gis.features.parse_geojson import (
     GeoJsonParseError,
     GeoJsonParseInput,
     ParseGeoJsonNode,
@@ -284,7 +284,9 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
     assert active.table.rows == [{"column_1": "ignored_row"}]
     assert selected.table.rows == [{"column_1": "Belynichi", "column_2": 10}]
 
-    with pytest.raises(TableFileImportError, match="no worksheet named 'Missing'"):
+    with pytest.raises(
+        TableFileImportError, match="no worksheet with the requested name"
+    ):
         _ = await node.run(
             node_context,
             TableImportConfig(sheet_name="Missing"),
@@ -391,18 +393,22 @@ async def test_geojson_parse_validates_the_document_shape_at_run_time(
     assert isinstance(array_document, JsonFile)
     assert isinstance(projected_document, GeoJsonFile)
 
-    with pytest.raises(GeoJsonParseError, match="not a valid GeoJSON"):
+    # The user sees one fixed sentence; the cause keeps the specific reason.
+    with pytest.raises(GeoJsonParseError, match="valid GeoJSON") as array_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=array_document),
         )
-    with pytest.raises(GeoJsonParseError, match="outside WGS84"):
+    with pytest.raises(GeoJsonParseError, match="valid GeoJSON") as projected_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=projected_document),
         )
+
+    assert "not a valid GeoJSON" in str(array_error.value.__cause__)
+    assert "outside WGS84" in str(projected_error.value.__cause__)
 
 
 @pytest.mark.asyncio

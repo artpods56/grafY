@@ -100,10 +100,13 @@ def test_file_operators_belong_to_the_families_that_own_their_types() -> None:
     assert registry.artifact_type_owner(TABLE_DATA.key) == "table"
 
 
-def test_application_catalog_has_explicit_descriptions() -> None:
+def test_application_catalog_has_unique_nodes_with_explicit_descriptions() -> None:
     registry = build_application_registry()
 
-    assert len(registry.nodes) == 79
+    keys = [node.key for node in registry.nodes]
+
+    assert keys
+    assert len(set(keys)) == len(keys)
     for node in registry.nodes:
         assert node.description.strip(), node.key
         assert "ABC" not in node.description, node.key

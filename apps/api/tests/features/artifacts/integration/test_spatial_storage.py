@@ -18,7 +18,7 @@ from grafy_core.artifacts.collections import (
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.resolvers import ResolutionError
-from grafy_plugin_gis.persistence import feature_collection_artifact
+from grafy_core.spatial.artifacts import feature_collection_artifact
 from grafy_storage import LocalFileObjectStore
 
 

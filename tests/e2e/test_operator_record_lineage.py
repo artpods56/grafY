@@ -61,36 +61,42 @@ from grafy_core.contracts.table import (
 from grafy_storage import LocalFileObjectStore
 
 from grafy_plugin_gis.artifacts import GEO_FEATURE_COLLECTION
-from grafy_plugin_gis.declaration import GIS
-from grafy_plugin_gis.nodes import (
-    GeoFeaturesToTableConfig,
-    GeoFeaturesToTableInput,
-    GeoFeaturesToTableNode,
+from grafy_plugin_gis.features.from_table import (
     TableToGeoFeaturesConfig,
     TableToGeoFeaturesInput,
     TableToGeoFeaturesNode,
-    geo_features_to_table,
     table_to_geo_features,
 )
-from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.label_nodes import (
+from grafy_plugin_gis.features.to_table import (
+    GeoFeaturesToTableConfig,
+    GeoFeaturesToTableInput,
+    GeoFeaturesToTableNode,
+    geo_features_to_table,
+)
+from grafy_plugin_gis.plugin import GIS
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+)
+from grafy_plugin_map_toponyms.places.collect_places import (
     CollectMapPlacesInput,
     CollectMapPlacesNode,
-    FilterReadingsConfig,
-    FilterReadingsInput,
-    FilterReadingsNode,
-    PlacesTableInput,
-    PlacesTableNode,
 )
-from grafy_plugin_map_toponyms.place_matching import (
+from grafy_plugin_map_toponyms.places.match_places import (
     MatchPlacesConfig,
     MatchPlacesInput,
     MatchPlacesNode,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow
-from grafy_plugin_map_toponyms.tiff_recognition import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
+from grafy_plugin_map_toponyms.places.places_table import (
+    PlacesTableInput,
+    PlacesTableNode,
+)
+from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
+from grafy_plugin_map_toponyms.recognition.filter_readings import (
+    FilterReadingsConfig,
+    FilterReadingsInput,
+    FilterReadingsNode,
 )
 from grafy_plugin_map_toponyms.transliteration import (
     TransliterateCyrillicNode,

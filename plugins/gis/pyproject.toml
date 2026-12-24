@@ -9,7 +9,6 @@ requires-python = "==3.14.*"
 dependencies = [
     "httpx>=0.28.1",
     "grafy-core==0.1.0",
-    "grafy-workbench[table]",
     "pillow",
     "pydantic",
     "pyproj>=3.7.0",
@@ -37,4 +36,3 @@ where = ["src"]
 
 [tool.uv.sources]
 grafy-core = { workspace = true }
-grafy-workbench = { workspace = true }

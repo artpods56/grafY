@@ -261,13 +261,6 @@ TASKS = (
         operators=("eval.aggregate", "eval.compare"),
     ),
     TaskDefinition(
-        "label_studio",
-        "Annotate in Label Studio",
-        "Send map text regions to Label Studio and bring the annotations back.",
-        "quality",
-        operators=("ocr.export_label_studio", "ocr.import_label_studio"),
-    ),
-    TaskDefinition(
         "work_with_lists",
         "Work with lists",
         "Group items into a list, count them, or take some of them.",
@@ -336,12 +329,6 @@ PACKS = (
         "Historical Map Toponyms",
         "Read, match, and georeference place names on historical maps.",
         tasks=("find_map_text", "read_map_labels", "georeference_places"),
-    ),
-    PackDefinition(
-        "label_studio",
-        "Label Studio",
-        "Exchange map text annotations with Label Studio.",
-        tasks=("label_studio",),
     ),
     PackDefinition(
         "subgraphs",

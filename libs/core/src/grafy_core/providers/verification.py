@@ -1,7 +1,7 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import httpx
-from pydantic import AnyHttpUrl, SecretStr, TypeAdapter
+from pydantic import AnyHttpUrl, TypeAdapter
 
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
@@ -11,7 +11,6 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.providers.egress import EgressRejectedError
-from grafy_core.plugins import CredentialVerifier
 
 UNREACHABLE = CredentialVerificationResult(
     Status.UNREACHABLE, "Could not reach provider endpoint to verify key."
@@ -74,12 +73,3 @@ async def verify_http_credential(
         return EGRESS_BLOCKED
     except httpx.HTTPError:
         return UNREACHABLE
-
-
-def unsupported_credential_verifier(message: str) -> CredentialVerifier:
-    async def verify(
-        value: SecretStr, config: Mapping[str, JsonValue], client: httpx.AsyncClient
-    ) -> CredentialVerificationResult:
-        return CredentialVerificationResult(Status.UNSUPPORTED, message)
-
-    return verify

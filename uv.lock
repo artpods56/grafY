@@ -770,7 +770,6 @@ version = "0.1.0"
 source = { editable = "plugins/gis" }
 dependencies = [
     { name = "grafy-core" },
-    { name = "grafy-workbench", extra = ["table"] },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -787,7 +786,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
-    { name = "grafy-workbench", extras = ["table"], editable = "libs/workbench" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -805,7 +803,7 @@ version = "0.1.0"
 source = { editable = "plugins/map_toponyms" }
 dependencies = [
     { name = "grafy-core" },
-    { name = "grafy-workbench", extra = ["table"] },
+    { name = "grafy-workbench" },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -821,7 +819,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
-    { name = "grafy-workbench", extras = ["table"], editable = "libs/workbench" },
+    { name = "grafy-workbench", editable = "libs/workbench" },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },

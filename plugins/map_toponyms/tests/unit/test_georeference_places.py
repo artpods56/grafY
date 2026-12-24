@@ -9,7 +9,7 @@ from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import PixelAffine, TextReading, TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
-from grafy_plugin_gis.nodes import (
+from grafy_plugin_gis.features.from_table import (
     TableToGeoFeaturesConfig,
     TableToGeoFeaturesInput,
     TableToGeoFeaturesOutput,

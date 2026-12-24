@@ -12,7 +12,6 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 79
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr", "ai")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -22,7 +21,6 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("ai", 7, 1),
         ("maps", 13, 0),
         ("map_toponyms", 15, 4),
-        ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
         ("evaluation", 7, 7),
     ]
@@ -32,6 +30,35 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         CatalogPolicy(registry, overrides, (replace(PACKS[0], tasks=("missing",)),))
     with pytest.raises(ValueError, match="is in no catalog pack"):
         CatalogPolicy(registry, overrides, PACKS[:-1])
+
+
+def test_tasks_and_packs_cover_every_listed_node_with_registered_operators() -> None:
+    registry = build_application_registry()
+    policy = CatalogPolicy(registry, CatalogOverrides())
+
+    without_task = {
+        node.key
+        for node in registry.nodes
+        if node.listed and not policy.task_slugs_for(node)
+    }
+    without_pack = {
+        node.key
+        for node in registry.nodes
+        if node.listed and not policy.pack_slugs_for(node)
+    }
+    operators_by_task = {task.slug: set(task.operators) for task in TASKS}
+    task_operators = {name for names in operators_by_task.values() for name in names}
+    pack_operators = {
+        name
+        for pack in PACKS
+        for slug in pack.tasks
+        for name in operators_by_task[slug]
+    }
+
+    assert without_task == set()
+    assert without_pack == set()
+    assert task_operators <= {node.key[0] for node in registry.nodes}
+    assert pack_operators == task_operators
 
 
 def test_task_assemblies_wire_only_listed_nodes_through_real_ports() -> None:

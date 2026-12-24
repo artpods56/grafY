@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from grafy_api.bootstrap.families import build_application_registry
+from grafy_workbench.implementation_identity import import_closure
 
 REPO_ROOT = next(
     p for p in Path(__file__).resolve().parents if (p / "uv.lock").is_file()
@@ -968,6 +970,57 @@ def test_family_implementation_identity_is_isolated(
         if (source.startswith("grafy_plugin_") or _under(source, "grafy_workbench"))
         and _under(target, identity, "grafy_workbench.catalog")
     ]
+
+
+def test_family_package_initializers_are_empty() -> None:
+    """Importing a family module runs its ancestors, so their code joins its digest.
+
+    One import in a family `__init__.py` would put that module, and everything it
+    reaches, into the implementation identity of every operator below it (ADR 0020).
+    """
+    workbench = REPO_ROOT / "libs/workbench/src/grafy_workbench"
+    roots = (
+        workbench,
+        *(
+            REPO_ROOT / "plugins" / family / "src" / f"grafy_plugin_{family}"
+            for family in PUBLISHED_PLUGIN_FAMILIES
+        ),
+    )
+    initializers = [path for root in roots for path in root.rglob("__init__.py")]
+
+    offenders = [
+        str(path.relative_to(REPO_ROOT))
+        for path in initializers
+        if path.read_bytes().strip()
+    ]
+
+    assert {root / "__init__.py" for root in roots} <= set(initializers)
+    assert {workbench / family / "__init__.py" for family in WORKBENCH_FAMILIES} <= set(
+        initializers
+    )
+    assert offenders == []
+
+
+def test_operators_do_not_reach_a_family_manifest() -> None:
+    """A manifest imports every operator, so reaching one ties a node to its siblings."""
+    modules = {
+        node.node_class.__module__ for node in build_application_registry().nodes
+    }
+
+    offenders = {
+        module: manifests
+        for module in modules
+        if (
+            manifests := sorted(
+                name
+                for name in import_closure(module)
+                if name.rpartition(".")[2] == "plugin"
+            )
+        )
+    }
+
+    assert modules
+    assert offenders == {}
 
 
 def test_no_legacy_api_paths(

@@ -69,7 +69,7 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_plugin_gis import geonames as geonames_module
+from grafy_plugin_gis.lookup import geonames as geonames_module
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
