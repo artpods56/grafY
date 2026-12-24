@@ -429,6 +429,141 @@ def test_locked_versions_unknown_project(tmp_path: Path) -> None:
         locked_dependency_versions(_lock(tmp_path, _lock_text()), "nope-e")
 
 
+_EXTRAS_LOCK = """version = 1
+
+[[package]]
+name = "{project}"
+version = "0.1.0"
+source = {{ editable = "plugins/multi" }}
+dependencies = [
+    {{ name = "base" }},
+]
+
+[package.optional-dependencies]
+fast-ocr = [
+    {{ name = "ocr-sdk" }},
+]
+llm = [
+    {{ name = "llm-sdk" }},
+]
+
+[package.dev-dependencies]
+dev = [
+    {{ name = "devonly" }},
+]
+
+[[package]]
+name = "base"
+version = "1.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "ocr-sdk"
+version = "2.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+dependencies = [
+    {{ name = "ocr-transport" }},
+]
+
+[[package]]
+name = "ocr-transport"
+version = "2.5.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "llm-sdk"
+version = "3.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "devonly"
+version = "9.9.9"
+source = {{ registry = "https://pypi.org/simple" }}
+"""
+
+
+@pytest.mark.parametrize(
+    ("extras", "expected"),
+    [
+        (frozenset[str](), ("base==1.0.0",)),
+        (frozenset({"llm"}), ("base==1.0.0", "llm-sdk==3.0.0")),
+        (
+            frozenset({"fast-ocr"}),
+            ("base==1.0.0", "ocr-sdk==2.0.0", "ocr-transport==2.5.0"),
+        ),
+        (
+            frozenset({"fast-ocr", "llm"}),
+            (
+                "base==1.0.0",
+                "llm-sdk==3.0.0",
+                "ocr-sdk==2.0.0",
+                "ocr-transport==2.5.0",
+            ),
+        ),
+        (frozenset({"not-an-extra", "dev"}), ("base==1.0.0",)),
+    ],
+)
+def test_locked_versions_add_only_the_named_extras(
+    tmp_path: Path, extras: frozenset[str], expected: tuple[str, ...]
+) -> None:
+    lock = _lock(tmp_path, _EXTRAS_LOCK.format(project="multi"))
+
+    locked = locked_dependency_versions(lock, "multi", extras)
+
+    assert locked == expected
+
+
+def test_digest_moves_only_with_the_extras_its_closure_reaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _fam("extras")
+    _make_family(
+        tmp_path,
+        monkeypatch,
+        name,
+        {
+            "__init__.py": "",
+            "llm/__init__.py": "",
+            "llm/node.py": "",
+            "fast_ocr/__init__.py": "",
+            "fast_ocr/node.py": "",
+            "both/__init__.py": "",
+            "both/node.py": f"from {name}.llm import node\nimport {name}.fast_ocr.node\n",
+        },
+    )
+    text = _EXTRAS_LOCK.format(project=name.replace("_", "-"))
+    lock = _lock(tmp_path, text)
+    operators = {
+        ("op.llm", 1): f"{name}.llm.node",
+        ("op.ocr", 1): f"{name}.fast_ocr.node",
+        ("op.both", 1): f"{name}.both.node",
+    }
+
+    def digests() -> dict[str, str]:
+        registry = RegistryImplementationDigests(operators, uv_lock=lock)
+        return {
+            operator_id: registry.implementation_digest(
+                _node("n", operator_id=operator_id)
+            )
+            for operator_id, _ in operators
+        }
+
+    before = digests()
+    _write(lock, text.replace('version = "3.0.0"', 'version = "3.0.1"'))
+    after_llm_sdk = digests()
+    _write(lock, text.replace('version = "2.5.0"', 'version = "2.5.1"'))
+    after_ocr_transport = digests()
+    _write(lock, text.replace('version = "1.0.0"', 'version = "1.0.1"'))
+    after_base = digests()
+
+    def moved(after: dict[str, str]) -> set[str]:
+        return {operator for operator in before if after[operator] != before[operator]}
+
+    assert moved(after_llm_sdk) == {"op.llm", "op.both"}
+    assert moved(after_ocr_transport) == {"op.ocr", "op.both"}
+    assert moved(after_base) == {"op.llm", "op.ocr", "op.both"}
+
+
 def _impl_family(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, Path]:
     name = _fam("impl")
     _make_family(
