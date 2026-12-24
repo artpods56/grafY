@@ -262,9 +262,11 @@ async function press(container: HTMLElement, label: string) {
 
 async function dropOn(section: Element, payload: unknown) {
   const dataTransfer = {
-    types: ["application/x-grafy-artifact"],
+    types: ["application/x-grafy-artifact-groups"],
     getData: (type: string) =>
-      type === "application/x-grafy-artifact" ? JSON.stringify(payload) : "",
+      type === "application/x-grafy-artifact-groups"
+        ? JSON.stringify([payload])
+        : "",
   };
   await act(async () => {
     section.dispatchEvent(

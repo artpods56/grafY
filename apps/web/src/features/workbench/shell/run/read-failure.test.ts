@@ -18,15 +18,15 @@ describe("readFailureCopy", () => {
     ).toBe("Read document: The page is empty.");
   });
 
-  it("reads the message only when no code was recorded (before 0007)", () => {
-    expect(
-      readFailureCopy(
-        {
-          code: null,
-          message: "Read document needs “Pages” connected before it can run.",
-        },
-        context,
-      ).code,
-    ).toBe("missing_input");
+  it("reads a missing code as internal, never the raw message", () => {
+    const copy = readFailureCopy(
+      {
+        code: null,
+        message: "Read document needs “Pages” connected before it can run.",
+      },
+      context,
+    );
+    expect(copy.code).toBe("internal");
+    expect(copy.sentence).not.toContain("Pages");
   });
 });

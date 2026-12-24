@@ -1,6 +1,6 @@
 import type { ArtifactRef, PlacedLibraryItem } from "@/lib/api";
 import {
-  ARTIFACT_DROP_DATA_TYPE,
+  ARTIFACT_GROUPS_DATA_TYPE,
   artifactDropPayload,
   readArtifactDrop,
   writeArtifactDropFolder,
@@ -53,7 +53,7 @@ export function libraryDragKind(
   if (types.includes("Files")) return "upload";
   if (types.includes(LIBRARY_FOLDER_DATA_TYPE)) return "folder";
   if (
-    types.includes(ARTIFACT_DROP_DATA_TYPE) ||
+    types.includes(ARTIFACT_GROUPS_DATA_TYPE) ||
     types.includes(LIBRARY_MOVE_DATA_TYPE)
   ) {
     return "artifact";

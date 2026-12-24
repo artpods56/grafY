@@ -15,11 +15,6 @@ if (!spec) {
 export const EXTRACT_STRUCTURED_FIXTURE = "extract-structured@1";
 export const EXTRACT_STRUCTURED_CARD_ID = "extract-structured";
 
-/** @deprecated Use {@link EXTRACT_STRUCTURED_FIXTURE}. */
-export const ASK_A_MODEL_FIXTURE = EXTRACT_STRUCTURED_FIXTURE;
-/** @deprecated Use {@link EXTRACT_STRUCTURED_CARD_ID}. */
-export const ASK_A_MODEL_CARD_ID = EXTRACT_STRUCTURED_CARD_ID;
-
 export const askAModelDocument: AuthoredGraphDocument = {
   name: "Extract structured data",
   nodes: [
@@ -39,5 +34,3 @@ export const askAModelDocument: AuthoredGraphDocument = {
   origins: [],
   agents: [],
 };
-
-export const extractStructuredDocument = askAModelDocument;

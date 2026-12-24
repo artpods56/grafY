@@ -156,12 +156,10 @@ async function responseFailure(
     let extensions: Record<string, unknown> | undefined;
     try {
       const payload: unknown = JSON.parse(body);
-      if (typeof payload === "string") {
-        detail = payload;
-      } else if (isFailurePayload(payload)) {
+      if (isFailurePayload(payload)) {
         // RFC 9457 Problem Details carries flat { type, title, status, detail,
-        // instance, code, error_id, ...extensions }; legacy structured payloads
-        // wrap { detail: { code, message, node_id, field } }.
+        // instance, code, error_id, ...extensions }. `detail` is a string
+        // only; a nested object or a bare-string body is not unwrapped.
         const payloadDetail = payload["detail"];
         const payloadCode = payload["code"];
         if (typeof payloadCode === "string") {
@@ -193,22 +191,6 @@ async function responseFailure(
         }
         if (typeof payloadDetail === "string") {
           detail = payloadDetail;
-        } else if (isFailurePayload(payloadDetail)) {
-          if (typeof payloadDetail["message"] === "string") {
-            detail = payloadDetail["message"];
-          }
-          if (!code && typeof payloadDetail["code"] === "string") {
-            code = payloadDetail["code"].slice(0, MAX_ERROR_CODE_CHARACTERS);
-          }
-          if (!nodeId && typeof payloadDetail["node_id"] === "string") {
-            nodeId = payloadDetail["node_id"].slice(
-              0,
-              MAX_ERROR_CODE_CHARACTERS,
-            );
-          }
-          if (!field && typeof payloadDetail["field"] === "string") {
-            field = payloadDetail["field"].slice(0, MAX_ERROR_CODE_CHARACTERS);
-          }
         }
       }
     } catch {

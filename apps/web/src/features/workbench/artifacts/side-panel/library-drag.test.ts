@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { PlacedLibraryItem } from "@/lib/api";
 import {
-  ARTIFACT_DROP_DATA_TYPE,
   ARTIFACT_GROUPS_DATA_TYPE,
   readArtifactDrop,
   readArtifactDropFolder,
@@ -195,7 +194,7 @@ describe("artifactDropGroups", () => {
 });
 
 describe("writeLibraryArtifactDrag", () => {
-  it("writes exactly what a drag of one artifact always wrote", () => {
+  it("writes the groups payload even for a drag of one artifact", () => {
     const dataTransfer = transfer();
 
     writeLibraryArtifactDrag(dataTransfer, [item("a")]);
@@ -209,8 +208,8 @@ describe("writeLibraryArtifactDrag", () => {
       },
       shape: "one",
     });
-    // One card needs no group list, so a single drag stays as small as it was.
-    expect(written(dataTransfer).has(ARTIFACT_GROUPS_DATA_TYPE)).toBe(false);
+    // Every drag writes the groups type, even a single card.
+    expect(written(dataTransfer).has(ARTIFACT_GROUPS_DATA_TYPE)).toBe(true);
     expect(written(dataTransfer).get(LIBRARY_MOVE_DATA_TYPE)).toBe('["a"]');
     expect(dataTransfer.effectAllowed).toBe("copyMove");
   });
@@ -324,7 +323,7 @@ describe("readLibraryDrop", () => {
     // An empty folder carries no artifact payload, so a canvas cannot read it
     // as a card.
     expect(folderDrag.getData(LIBRARY_FOLDER_DATA_TYPE)).toBe("fieldwork");
-    expect(folderDrag.getData(ARTIFACT_DROP_DATA_TYPE)).toBe("");
+    expect(folderDrag.getData(ARTIFACT_GROUPS_DATA_TYPE)).toBe("");
     expect(readArtifactDropFolder(folderDrag)).toBeNull();
 
     const desktop = transfer(["Files"]);

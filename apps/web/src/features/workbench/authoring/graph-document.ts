@@ -903,9 +903,6 @@ export function applyGraphCommandNormalized(
 }
 
 /** Normalize the document, apply one command, and return the result. */
-/** @deprecated a Graph draft is authored, not posted whole; the room replays commands. */
-export const createSavedGraphRequest = createGraphDraft;
-
 export function applyGraphCommand(
   document: AuthoredGraphDocument,
   command: GraphCommand,

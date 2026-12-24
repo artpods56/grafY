@@ -34,9 +34,6 @@ export type RoomProjectCommand = ProjectCommand;
 /** A command that addresses the inside of one Graph. */
 export type RoomGraphBodyCommand = InGraphCommand["command"];
 
-/** @deprecated a command is addressed to a Project, and maybe to one Graph inside it. */
-export type RoomGraphCommand = RoomProjectCommand;
-
 function asRoomBody(value: unknown): RoomGraphBodyCommand {
   return value as RoomGraphBodyCommand;
 }
