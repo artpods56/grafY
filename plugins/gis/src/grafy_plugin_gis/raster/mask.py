@@ -12,6 +12,26 @@ from collections.abc import Callable, Sequence
 from typing import Annotated, Final, cast, final, override
 
 from PIL import Image, ImageChops, ImageDraw
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import PixelAffine, TiffPageOpener
+from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.nodes.ports import Ref
+from grafy_core.plugins import NodeCachePolicy
+from grafy_core.raster.masks import (
+    CompiledGeoMask,
+    CompiledPixelMask,
+    MaskRelation,
+)
+from grafy_core.raster.transforms import (
+    MAX_VIRTUAL_RASTER_MASKS,
+    RasterMask,
+    VirtualRaster,
+)
+from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
+from grafy_core.spatial.bounds import GeoBounds
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from pydantic import Field, field_validator
 from pyproj import CRS, Transformer
 from shapely import from_geojson  # pyright: ignore[reportUnknownVariableType]
@@ -20,32 +40,6 @@ from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform as transform_geometry
 from shapely.ops import unary_union
-
-from grafy_core.artifacts import (
-    NodeConfig,
-    NodeInput,
-    NodeOutput,
-)
-from grafy_core.nodes.config_ui import field_ui
-from grafy_core.contracts.ocr import PixelAffine, TiffPageOpener
-from grafy_core.artifacts.documents import TiffFile
-from grafy_core.nodes.context import UserFacingNodeError
-from grafy_core.nodes.ports import Ref
-from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.plugins import NodeCachePolicy
-from grafy_core.raster.masks import (
-    CompiledGeoMask,
-    CompiledPixelMask,
-    MaskRelation,
-)
-from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
-from grafy_core.raster.transforms import (
-    MAX_VIRTUAL_RASTER_MASKS,
-    RasterMask,
-    VirtualRaster,
-)
-from grafy_core.spatial.bounds import GeoBounds
-from grafy_core.spatial.contracts import GeoFeatureCollection
 
 from grafy_plugin_gis.declaration import GIS
 

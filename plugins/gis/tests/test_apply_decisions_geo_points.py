@@ -4,12 +4,14 @@ from uuid import UUID
 
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
-from grafy_plugin_gis.eval_nodes import (
+from grafy_plugin_gis.evaluation.geo_distance_scorer import (
+    GeoDistanceScorerConfig,
+    GeodesicPointScorer,
+)
+from grafy_plugin_gis.evaluation.geo_points import (
     EvalGeoPointsConfig,
     EvalGeoPointsInput,
     EvalGeoPointsNode,
-    GeoDistanceScorerConfig,
-    GeodesicPointScorer,
 )
 from grafy_workbench.table.decisions import (
     DECISION_KEY_COL,

@@ -1,31 +1,18 @@
-"""Geodesic point scoring and the operator that evaluates map pins."""
+"""Evaluate georeferenced points: score predicted places against reference places."""
 
 import json
 import math
 from collections.abc import Callable, Sequence
-from typing import Literal, cast, final, override
+from typing import cast, final, override
 
-import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.eval import (
     GeoPointMatchRecord,
     GeoPointRecord,
     GeoPointScorer,
     GeoPointScoreResult,
 )
-from grafy_core.artifacts.declared_values import note_declaration
-from grafy_core.contracts.metrics import (
-    EVAL_ITEM_RESULT,
-    CounterAggregable,
-    EvalItemResult,
-    MetricValue,
-    PrCountsAggregable,
-    RatioAggregable,
-    evaluation_item_key,
-)
-from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.spatial.contracts import GeoFeatureCollection
+from grafy_core.contracts.metrics import EvalItemResult, evaluation_item_key
 from grafy_core.contracts.table import (
     Table,
     TableColumn,
@@ -34,20 +21,17 @@ from grafy_core.contracts.table import (
     TableValueType,
     resolve_table_column,
 )
+from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from pydantic import Field, StrictStr
-from pyproj import Geod
 from shapely import from_geojson  # pyright: ignore[reportUnknownVariableType]
 from shapely.geometry.base import BaseGeometry
 
-import grafy_plugin_gis.nodes as _gis_nodes
+from grafy_plugin_gis.coordinates import require_wgs84
 from grafy_plugin_gis.declaration import GIS
 
-# Note Table, GeoFeatureCollection, and EvalItemResult before port derivation.
-_ = (_gis_nodes.__name__, _table_plugin.__name__)
-note_declaration(EvalItemResult, EVAL_ITEM_RESULT.key)
-
-_GEOD = Geod(ellps="WGS84")
-_parse_geojson = cast(Callable[[str], BaseGeometry], from_geojson)
+_parse_geojson = cast(Callable[[str], BaseGeometry], from_geojson)  # pyright: ignore[reportUnknownVariableType]
 
 _MATCH_COLUMNS: tuple[tuple[str, str, TableValueType], ...] = (
     ("status", "Status", TableValueType.TEXT),
@@ -62,379 +46,6 @@ _MATCH_COLUMNS: tuple[tuple[str, str, TableValueType], ...] = (
     ("gold_longitude", "Reference longitude", TableValueType.NUMBER),
     ("gold_latitude", "Reference latitude", TableValueType.NUMBER),
 )
-
-
-def _distance_km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
-    _forward_azimuth, _back_azimuth, meters = _GEOD.inv(lon1, lat1, lon2, lat2)
-    distance = float(meters) / 1000.0
-    if distance < 0.0:
-        return 0.0
-    return distance
-
-
-def _names_match(left: str | None, right: str | None, *, case_sensitive: bool) -> bool:
-    if left is None or right is None:
-        return False
-    left_text = left.strip()
-    right_text = right.strip()
-    if left_text == "" or right_text == "":
-        return False
-    if not case_sensitive:
-        left_text = left_text.casefold()
-        right_text = right_text.casefold()
-    return left_text == right_text
-
-
-def _hungarian_min(cost: list[list[float]]) -> list[int]:
-    """Column assigned to each row of a square minimum-cost matrix."""
-
-    size = len(cost)
-    row_potential = [0.0] * (size + 1)
-    column_potential = [0.0] * (size + 1)
-    assigned_row = [0] * (size + 1)
-    predecessor = [0] * (size + 1)
-    for row in range(1, size + 1):
-        assigned_row[0] = row
-        column = 0
-        minimum_slack = [math.inf] * (size + 1)
-        used = [False] * (size + 1)
-        while True:
-            used[column] = True
-            current_row = assigned_row[column]
-            delta = math.inf
-            next_column = 0
-            for candidate in range(1, size + 1):
-                if used[candidate]:
-                    continue
-                slack = (
-                    cost[current_row - 1][candidate - 1]
-                    - row_potential[current_row]
-                    - column_potential[candidate]
-                )
-                if slack < minimum_slack[candidate]:
-                    minimum_slack[candidate] = slack
-                    predecessor[candidate] = column
-                if minimum_slack[candidate] < delta:
-                    delta = minimum_slack[candidate]
-                    next_column = candidate
-            for index in range(size + 1):
-                if used[index]:
-                    row_potential[assigned_row[index]] += delta
-                    column_potential[index] -= delta
-                else:
-                    minimum_slack[index] -= delta
-            column = next_column
-            if assigned_row[column] == 0:
-                break
-        while True:
-            previous = predecessor[column]
-            assigned_row[column] = assigned_row[previous]
-            column = previous
-            if column == 0:
-                break
-    assignment = [-1] * size
-    for column in range(1, size + 1):
-        row = assigned_row[column]
-        if row != 0:
-            assignment[row - 1] = column - 1
-    return assignment
-
-
-def _optimal_point_assignment(
-    distances: Sequence[Sequence[float]],
-    eligible: Sequence[Sequence[bool]],
-    tolerance_km: float,
-) -> list[tuple[int, int]]:
-    """Maximum-cardinality minimum-distance 1:1 assignment.
-
-    Eligible pairs get weight ``bonus - distance`` and ineligible pairs get
-    ``0``. ``bonus`` is ``tolerance * n + 1``, larger than every distance
-    change in the matrix, so one extra match beats any closer assignment.
-    ``tolerance + 1 - distance`` does not: one perfect match can outscore two
-    matches that sit near the tolerance.
-    """
-
-    row_count = len(distances)
-    column_count = len(distances[0]) if row_count else 0
-    if row_count == 0 or column_count == 0:
-        return []
-    size = max(row_count, column_count)
-    bonus = tolerance_km * size + 1.0
-    cost = [[0.0] * size for _ in range(size)]
-    for row in range(row_count):
-        for column in range(column_count):
-            if eligible[row][column]:
-                cost[row][column] = distances[row][column] - bonus
-    assigned = _hungarian_min(cost)
-    pairs: list[tuple[int, int]] = []
-    for row, column in enumerate(assigned):
-        if row >= row_count or column < 0 or column >= column_count:
-            continue
-        if not eligible[row][column]:
-            continue
-        pairs.append((row, column))
-    return pairs
-
-
-def _greedy_point_assignment(
-    distances: Sequence[Sequence[float]],
-    eligible: Sequence[Sequence[bool]],
-) -> list[tuple[int, int]]:
-    """Closest-first 1:1 assignment of eligible pairs."""
-
-    candidates: list[tuple[float, int, int]] = []
-    for row, row_eligible in enumerate(eligible):
-        for column, is_eligible in enumerate(row_eligible):
-            if is_eligible:
-                candidates.append((distances[row][column], row, column))
-    candidates.sort()
-    used_rows: set[int] = set()
-    used_columns: set[int] = set()
-    pairs: list[tuple[int, int]] = []
-    for _distance, row, column in candidates:
-        if row in used_rows or column in used_columns:
-            continue
-        used_rows.add(row)
-        used_columns.add(column)
-        pairs.append((row, column))
-    return pairs
-
-
-def _pair_matrices(
-    predicted: Sequence[GeoPointRecord],
-    reference: Sequence[GeoPointRecord],
-    *,
-    tolerance_km: float,
-    require_name_match: bool,
-    case_sensitive_names: bool,
-) -> tuple[list[list[float]], list[list[bool]]]:
-    distances: list[list[float]] = []
-    eligible: list[list[bool]] = []
-    for pred in predicted:
-        distance_row: list[float] = []
-        eligible_row: list[bool] = []
-        for gold in reference:
-            distance = _distance_km(
-                pred.longitude, pred.latitude, gold.longitude, gold.latitude
-            )
-            names_ok = not require_name_match or _names_match(
-                pred.name, gold.name, case_sensitive=case_sensitive_names
-            )
-            distance_row.append(distance)
-            eligible_row.append(distance <= tolerance_km and names_ok)
-        distances.append(distance_row)
-        eligible.append(eligible_row)
-    return distances, eligible
-
-
-def _pr_metrics(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
-    if tp == fp == fn == 0:
-        return 1.0, 1.0, 1.0
-    precision = tp / (tp + fp) if tp + fp else 0.0
-    recall = tp / (tp + fn) if tp + fn else 0.0
-    f1 = (2 * tp) / (2 * tp + fp + fn)
-    return precision, recall, f1
-
-
-class GeoDistanceScorerConfig(NodeConfig):
-    tolerance_km: float = Field(
-        default=5.0,
-        gt=0.0,
-        le=20_050.0,
-        allow_inf_nan=False,
-        title="Distance tolerance (km)",
-    )
-    require_name_match: bool = Field(
-        default=False,
-        title="Require matching name",
-        json_schema_extra=field_ui(widget="switch"),
-    )
-    case_sensitive_names: bool = Field(
-        default=False,
-        title="Case-sensitive names",
-        json_schema_extra=field_ui(
-            widget="switch",
-            visible_when=when_field_eq("require_name_match", True),
-        ),
-    )
-    matching: Literal["optimal", "greedy"] = Field(
-        default="optimal",
-        title="Matching strategy",
-        json_schema_extra=field_ui(widget="segmented"),
-    )
-
-
-class GeodesicPointScorer(GeoPointScorer):
-    """Match predicted pins to reference pins on the WGS84 ellipsoid."""
-
-    def __init__(self, config: GeoDistanceScorerConfig) -> None:
-        self._config = config
-
-    async def score(
-        self, predicted: Sequence[GeoPointRecord], reference: Sequence[GeoPointRecord]
-    ) -> GeoPointScoreResult:
-        config = self._config
-        distances, eligible = _pair_matrices(
-            predicted,
-            reference,
-            tolerance_km=config.tolerance_km,
-            require_name_match=config.require_name_match,
-            case_sensitive_names=config.case_sensitive_names,
-        )
-        if config.matching == "optimal":
-            pairs = _optimal_point_assignment(distances, eligible, config.tolerance_km)
-        else:
-            pairs = _greedy_point_assignment(distances, eligible)
-        matched_rows = {row for row, _column in pairs}
-        matched_columns = {column for _row, column in pairs}
-        matches: list[GeoPointMatchRecord] = []
-        sum_dist_km = 0.0
-        for row, column in sorted(pairs):
-            pred = predicted[row]
-            gold = reference[column]
-            distance = distances[row][column]
-            sum_dist_km += distance
-            matches.append(
-                GeoPointMatchRecord(
-                    status="tp",
-                    pred_key=pred.key,
-                    gold_key=gold.key,
-                    pred_name=pred.name,
-                    gold_name=gold.name,
-                    pred_longitude=pred.longitude,
-                    pred_latitude=pred.latitude,
-                    gold_longitude=gold.longitude,
-                    gold_latitude=gold.latitude,
-                    distance_km=distance,
-                    name_matched=_names_match(
-                        pred.name,
-                        gold.name,
-                        case_sensitive=config.case_sensitive_names,
-                    ),
-                )
-            )
-        for row, pred in enumerate(predicted):
-            if row in matched_rows:
-                continue
-            nearest = min(distances[row]) if reference else None
-            matches.append(
-                GeoPointMatchRecord(
-                    status="fp",
-                    pred_key=pred.key,
-                    pred_name=pred.name,
-                    pred_longitude=pred.longitude,
-                    pred_latitude=pred.latitude,
-                    distance_km=nearest,
-                )
-            )
-        for column, gold in enumerate(reference):
-            if column in matched_columns:
-                continue
-            matches.append(
-                GeoPointMatchRecord(
-                    status="fn",
-                    gold_key=gold.key,
-                    gold_name=gold.name,
-                    gold_longitude=gold.longitude,
-                    gold_latitude=gold.latitude,
-                )
-            )
-        tp = len(pairs)
-        fp = len(predicted) - tp
-        fn = len(reference) - tp
-        precision, recall, f1 = _pr_metrics(tp, fp, fn)
-        mean_error_km = sum_dist_km / tp if tp else 0.0
-        error_summary = None
-        if fp > 0 or fn > 0:
-            error_summary = (
-                f"{tp} matched <= {config.tolerance_km:g} km, {fp} wrong, {fn} missed"
-            )
-        return GeoPointScoreResult(
-            scorer_name="eval.scorer.geo_distance@1",
-            primary_metric="f1",
-            metrics={
-                "f1": MetricValue(value=f1, unit="ratio", title="F1"),
-                "precision": MetricValue(
-                    value=precision, unit="ratio", title="Precision"
-                ),
-                "recall": MetricValue(value=recall, unit="ratio", title="Recall"),
-                "mean_error_km": MetricValue(
-                    value=mean_error_km,
-                    direction="lower_is_better",
-                    unit="distance_km",
-                    title="Mean error (km)",
-                ),
-                "within_tolerance": MetricValue(
-                    value=float(tp), unit="count", title="Within tolerance"
-                ),
-                "wrong_pins": MetricValue(
-                    value=float(fp),
-                    direction="lower_is_better",
-                    unit="count",
-                    title="Wrong pins",
-                ),
-                "missed_pins": MetricValue(
-                    value=float(fn),
-                    direction="lower_is_better",
-                    unit="count",
-                    title="Missed pins",
-                ),
-            },
-            aggregables={
-                "pr": PrCountsAggregable(tp=tp, fp=fp, fn=fn),
-                "mean_error_km": RatioAggregable(
-                    numerator=sum_dist_km,
-                    denominator=float(tp),
-                    direction="lower_is_better",
-                    unit="distance_km",
-                    title="Mean error (km)",
-                ),
-                "wrong_pins": CounterAggregable(
-                    value=float(fp),
-                    direction="lower_is_better",
-                    unit="count",
-                    title="Wrong pins",
-                ),
-                "missed_pins": CounterAggregable(
-                    value=float(fn),
-                    direction="lower_is_better",
-                    unit="count",
-                    title="Missed pins",
-                ),
-            },
-            matches=matches,
-            error_summary=error_summary,
-        )
-
-
-class GeoDistanceScorerInput(NodeInput):
-    pass
-
-
-class GeoDistanceScorerOutput(NodeOutput):
-    scorer: GeodesicPointScorer
-
-
-@GIS.node(
-    operator_id="eval.scorer.geo_distance",
-    version=1,
-    title="Geodesic distance point scorer",
-)
-@final
-class GeodesicPointScorerNode(
-    Node[GeoDistanceScorerConfig, GeoDistanceScorerInput, GeoDistanceScorerOutput]
-):
-    """Supply a scorer that matches pins by WGS84 distance inside a tolerance."""
-
-    @override
-    async def run(
-        self,
-        _context: NodeExecutionContext,
-        config: GeoDistanceScorerConfig,
-        _inputs: GeoDistanceScorerInput,
-        /,
-    ) -> GeoDistanceScorerOutput:
-        return GeoDistanceScorerOutput(scorer=GeodesicPointScorer(config))
 
 
 class EvalGeoPointsConfig(NodeConfig):
@@ -553,14 +164,6 @@ def _table_coordinate(
     return number
 
 
-def _require_wgs84(lon: float, lat: float, *, where: str) -> None:
-    if -180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0:
-        return
-    raise UserFacingNodeError(
-        f"{where} coordinates ({lon:g}, {lat:g}) are outside WGS84."
-    )
-
-
 def _table_key(value: TableValue, *, side: str, row_index: int) -> str:
     if isinstance(value, str) and value.strip():
         return value.strip()
@@ -605,7 +208,7 @@ def _points_from_table(
         )
         if lon is None or lat is None:
             continue
-        _require_wgs84(lon, lat, where=f"{side} places row {row_index}")
+        require_wgs84(lon, lat, where=f"{side} places row {row_index}")
         name = _table_name(row[name_id]) if name_id is not None else None
         key = (
             _table_key(row[key_id], side=side, row_index=row_index)
@@ -649,7 +252,7 @@ def _centroid_coordinates(geometry: JsonObject, *, where: str) -> tuple[float, f
         lon = float(centroid.x)
         lat = float(centroid.y)
     except Exception as exc:
-        raise UserFacingNodeError(f"{where} geometry could not be read: {exc}") from exc
+        raise UserFacingNodeError(f"{where} geometry could not be read") from exc
     if not math.isfinite(lon) or not math.isfinite(lat):
         raise UserFacingNodeError(f"{where} centroid is not finite.")
     return lon, lat
@@ -687,7 +290,7 @@ def _points_from_features(
             lon, lat = _point_coordinates(typed_geometry, where=where)
         else:
             lon, lat = _centroid_coordinates(typed_geometry, where=where)
-        _require_wgs84(lon, lat, where=where)
+        require_wgs84(lon, lat, where=where)
         raw_properties = feature.get("properties")
         properties = (
             cast(dict[str, object], raw_properties)

@@ -4,7 +4,7 @@ import pytest
 from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.contracts.table import Table, TableColumn
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
-from grafy_plugin_gis.spatial_join import (
+from grafy_plugin_gis.join.spatial_join import (
     SpatialJoinConfig,
     SpatialJoinInput,
     SpatialJoinNode,

@@ -1,8 +1,8 @@
 from importlib.metadata import requires
 
 from grafy_core.plugins import Plugin, PluginRegistry
-from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER
 from grafy_plugin_gis.plugin import GIS
+from grafy_plugin_gis.raster.mask import SHAPELY_RASTER_MASK_COMPILER
 
 
 def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:

@@ -1,11 +1,10 @@
 """Join WGS84 points to nearby points or covering polygons."""
 
 from bisect import bisect_left, bisect_right
-from math import isfinite
 from collections.abc import Callable
-from typing import Literal, final, override, cast
+from math import isfinite
+from typing import Literal, cast, final, override
 
-import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.contracts.table import (
@@ -23,12 +22,11 @@ from pydantic import Field
 from pyproj import Geod
 from shapely import STRtree, from_wkt  # pyright: ignore[reportUnknownVariableType]
 from shapely.errors import GEOSException
-from shapely.geometry import Point, Polygon, MultiPolygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 
 from grafy_plugin_gis.declaration import GIS
 
-_ = _table_plugin.__name__
 _GEOD = Geod(ellps="WGS84")
 _NUMERIC = ("number", "integer", "decimal")
 

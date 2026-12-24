@@ -6,12 +6,12 @@ or an unredacted GeoNames message, because both can repeat it.
 """
 
 from collections.abc import Callable, Mapping
-from math import asin, cos, inf, radians, sin, sqrt
+from math import cos, inf, radians
 from typing import Annotated, Final, Literal, final, override
 
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes.config_ui import field_ui
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
@@ -22,18 +22,18 @@ from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.providers.egress import (
-    EgressRejectedError,
-    PinnedPublicAddressTransport,
-)
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,
     NodeSecretInput,
     PluginRuntimeContext,
 )
-from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
+from grafy_core.providers.egress import (
+    EgressRejectedError,
+    PinnedPublicAddressTransport,
+)
 from pydantic import (
     BaseModel,
     Field,
@@ -44,19 +44,15 @@ from pydantic import (
     field_validator,
 )
 
-import grafy_plugin_gis.nodes as _gis_nodes
-import grafy_workbench.text.nodes as _text_nodes
+from grafy_plugin_gis.coordinates import haversine_distance_km
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.place_contracts import GeoPoint, PlaceMatch
-
-_ = (_gis_nodes.__name__, _text_nodes.__name__)  # notes classes before these ports
 
 GEONAMES_ORIGIN: Final = "https://secure.geonames.org"
 _SEARCH_URL: Final = f"{GEONAMES_ORIGIN}/searchJSON"
 _NEARBY_URL: Final = f"{GEONAMES_ORIGIN}/findNearbyPlaceNameJSON"
 _SERVICE: Final = "GeoNames"
 _KM_PER_DEGREE: Final = 111.32
-_EARTH_RADIUS_KM: Final = 6371.0088
 _MAX_MESSAGE_CHARACTERS: Final = 300
 _ACCOUNT_REJECTED: Final = 10
 _CREDIT_LIMITS: Final[Mapping[int, str]] = {18: "daily", 19: "hourly", 20: "weekly"}
@@ -218,15 +214,6 @@ def bounding_box(point: GeoPoint, radius_km: float) -> dict[str, float]:
     }
 
 
-def _distance_km(start: GeoPoint, lon: float, lat: float) -> float:
-    lat_start, lat_end = radians(start.lat), radians(lat)
-    haversine = (
-        sin((lat_end - lat_start) / 2) ** 2
-        + cos(lat_start) * cos(lat_end) * sin(radians(lon - start.lon) / 2) ** 2
-    )
-    return 2 * _EARTH_RADIUS_KM * asin(min(1.0, sqrt(haversine)))
-
-
 def _detail(place: _Place) -> str | None:
     parts = [place.feature_name, place.admin2, place.admin1, place.country_name]
     if place.population is not None and place.population > 0:
@@ -285,7 +272,9 @@ def _ranked_rows(
             group = 2
         distance_km = None
         if near is not None:
-            distance_km = round(_distance_km(near, place.lng, place.lat), 2)
+            distance_km = round(
+                haversine_distance_km(near.lon, near.lat, place.lng, place.lat), 2
+            )
         distance = inf if distance_km is None else distance_km
         order = (group, distance, -(place.population or 0))
         ranked.append((order, _row(place, matched_by, distance_km)))

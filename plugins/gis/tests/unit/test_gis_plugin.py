@@ -5,10 +5,15 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID, uuid4
 
-import grafy_plugin_gis.wfs as wfs_module
+import grafy_plugin_gis.features.wfs_client as wfs_module
 import httpx
 import pytest
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeSpec
+from grafy_core.artifacts import (
+    ArtifactRef,
+    ArtifactRefSequence,
+    ArtifactTypeSpec,
+    NodeInput,
+)
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.files import BLOB_FILE, TIFF_FILE
 from grafy_core.contracts.table import (
@@ -40,6 +45,7 @@ from grafy_core.runtime.portable_metadata import (
     PORTABLE_BUNDLE_METADATA_KEY,
     PortableArtifactBundleMetadata,
 )
+from grafy_core.spatial.artifacts import feature_collection_artifact
 from grafy_core.spatial.contracts import (
     GeoCategorizedPointStyle,
     GeoFeatureArtifactSource,
@@ -56,41 +62,48 @@ from grafy_plugin_gis.artifacts import (
     GEO_PLACE_CANDIDATES,
     GEO_POINT,
 )
-from grafy_plugin_gis.nodes import (
-    ComposeMapConfig,
-    ComposeMapInput,
-    ComposeMapOutput,
-    GeoFeaturesToTableConfig,
-    GeoFeaturesToTableError,
-    GeoFeaturesToTableInput,
-    ImportWfsNode,
-    MapLayerOutput,
-    RasterLayerConfig,
-    RasterLayerInput,
-    RasterMosaicConfig,
-    RasterMosaicInput,
+from grafy_plugin_gis.features.from_table import (
     TableToGeoFeaturesConfig,
     TableToGeoFeaturesError,
     TableToGeoFeaturesInput,
-    VectorLayerConfig,
-    VectorLayerInput,
-    WfsImportConfig,
-    WfsImportInput,
-    WmsLayerConfig,
-    WmsLayerInput,
-    build_raster_layer,
-    build_raster_mosaic,
-    build_vector_layer,
-    build_wms_layer,
-    compose_map,
-    geo_features_to_table,
     table_to_geo_features,
 )
-from grafy_plugin_gis.persistence import (
-    feature_collection_artifact,
+from grafy_plugin_gis.features.to_table import (
+    GeoFeaturesToTableConfig,
+    GeoFeaturesToTableError,
+    GeoFeaturesToTableInput,
+    geo_features_to_table,
 )
+from grafy_plugin_gis.features.wfs_client import (
+    WFS_IMPORT_MAX_FEATURES,
+    WfsClient,
+    WfsImportError,
+)
+from grafy_plugin_gis.features.wfs_import import WfsImportConfig, ImportWfsNode
+from grafy_plugin_gis.maps.compose import (
+    ComposeMapConfig,
+    ComposeMapInput,
+    ComposeMapOutput,
+    compose_map,
+)
+from grafy_plugin_gis.maps.layer_config import MapLayerOutput
+from grafy_plugin_gis.maps.raster_layer import (
+    RasterLayerConfig,
+    RasterLayerInput,
+    build_raster_layer,
+)
+from grafy_plugin_gis.maps.raster_mosaic import (
+    RasterMosaicConfig,
+    RasterMosaicInput,
+    build_raster_mosaic,
+)
+from grafy_plugin_gis.maps.vector_layer import (
+    VectorLayerConfig,
+    VectorLayerInput,
+    build_vector_layer,
+)
+from grafy_plugin_gis.maps.wms_layer import WmsLayerConfig, build_wms_layer
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_gis.wfs import WFS_IMPORT_MAX_FEATURES, WfsClient, WfsImportError
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.egress import (
     loopback_http_listener,
@@ -115,7 +128,7 @@ _build_raster_mosaic = cast(
     build_raster_mosaic,
 )
 _build_wms_layer = cast(
-    LegacyNodeFunction[WmsLayerConfig, WmsLayerInput, MapLayerOutput],
+    LegacyNodeFunction[WmsLayerConfig, NodeInput, MapLayerOutput],
     build_wms_layer,
 )
 _compose_map = cast(
@@ -549,7 +562,7 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
                 "style": GeoRasterStyle(opacity=0.8, saturation=-0.2),
             }
         ),
-        WmsLayerInput(),
+        NodeInput(),
     )
 
     assert vector.layer.source.kind == "feature_collection"
@@ -671,7 +684,7 @@ async def test_wfs_import_default_page_limit_rejects_oversized_response(
         await node.run(
             NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID, node_id="wfs"),
             config,
-            WfsImportInput(),
+            NodeInput(),
         )
 
 
@@ -735,7 +748,7 @@ async def test_wfs_import_fetches_bounded_epsg4326_pages(
                 "max_features": 3,
             }
         ),
-        WfsImportInput(),
+        NodeInput(),
     )
 
     assert starts == [0, 2]
@@ -915,7 +928,7 @@ async def test_wfs_import_rejects_hostname_resolving_to_any_private_address(
 
     with pytest.raises(
         WfsImportError,
-        match=r"example\.com.*geonode:private.*startIndex=0.*10\.0\.0\.8",
+        match=r"example\.com.*geonode:private.*startIndex=0.*DNS validation",
     ):
         await WfsClient(
             transport=httpx.MockTransport(respond)
@@ -962,7 +975,7 @@ async def test_wfs_import_rejects_oversized_page_with_context(
                     "max_page_bytes": 1_024,
                 }
             ),
-            WfsImportInput(),
+            NodeInput(),
         )
 
 
@@ -1093,7 +1106,7 @@ async def test_wfs_import_dials_a_named_private_service_only_with_the_operator_g
         assert request.path.startswith("/geoserver/ows")
         assert request.headers["host"] == f"wfs.internal:{listener.port}"
 
-        with pytest.raises(WfsImportError, match="non-public address 127.0.0.1"):
+        with pytest.raises(WfsImportError, match="wfs.internal.*DNS validation"):
             await fetch(EgressPolicy())
 
         assert len(listener.requests) == 1
@@ -1206,3 +1219,117 @@ def test_raster_mosaic_source_rejects_other_artifact_types() -> None:
             source=GeoRasterMosaicSource(artifacts=[artifact_ref(TIFF_FILE)]),
             style=GeoVectorStyle(),
         )
+
+
+# --- bbox runtime validation (Area 3 #3) ---
+
+
+@pytest.mark.parametrize(
+    "bbox",
+    [
+        (20.0, 50.0, 10.0, 60.0),  # west > east (inverted)
+        (10.0, 60.0, 20.0, 50.0),  # south > north (inverted)
+        (-181.0, 0.0, 0.0, 1.0),  # west out of range
+        (0.0, 0.0, 181.0, 1.0),  # east out of range
+        (0.0, -91.0, 1.0, 0.0),  # south out of range
+        (0.0, 0.0, 1.0, 91.0),  # north out of range
+        (float("nan"), 0.0, 1.0, 1.0),  # non-finite
+    ],
+)
+def test_wfs_import_config_rejects_invalid_bbox(bbox: tuple[float, ...]) -> None:
+    with pytest.raises(ValidationError, match="bbox"):
+        WfsImportConfig.model_validate(
+            {
+                "service_url": "https://example.com/geoserver/ows",
+                "type_name": "geonode:test",
+                "source_name": "Test",
+                "bbox": list(bbox),
+            }
+        )
+
+
+def test_wfs_import_config_accepts_valid_bbox() -> None:
+    config = WfsImportConfig.model_validate(
+        {
+            "service_url": "https://example.com/geoserver/ows",
+            "type_name": "geonode:test",
+            "source_name": "Test",
+            "bbox": [10.0, 50.0, 20.0, 60.0],
+        }
+    )
+    assert config.bbox == (10.0, 50.0, 20.0, 60.0)
+
+
+def test_wfs_import_config_accepts_none_bbox() -> None:
+    config = WfsImportConfig.model_validate(
+        {
+            "service_url": "https://example.com/geoserver/ows",
+            "type_name": "geonode:test",
+            "source_name": "Test",
+            "bbox": None,
+        }
+    )
+    assert config.bbox is None
+
+
+# --- Error subclassing and sanitization (§4.6) ---
+
+
+def test_gis_errors_are_user_facing() -> None:
+    assert issubclass(GeoFeaturesToTableError, UserFacingNodeError)
+    assert issubclass(TableToGeoFeaturesError, UserFacingNodeError)
+    assert issubclass(WfsImportError, UserFacingNodeError)
+
+
+def test_wfs_error_does_not_leak_service_url_query_params() -> None:
+    """A service URL with a secret query param must not appear in the error."""
+
+    secret_url = "https://example.com/geoserver/ows?api_key=super-secret-token"
+    with pytest.raises(WfsImportError) as raised:
+        import asyncio
+
+        asyncio.run(
+            WfsClient().fetch_feature_collection(
+                service_url=secret_url,
+                type_name="geonode:test",
+                source_name="Test",
+                page_size=1,
+                max_features=1,
+                max_page_bytes=1_024,
+                timeout_seconds=1,
+                bbox=None,
+            )
+        )
+    message = str(raised.value)
+    assert "super-secret-token" not in message
+    assert "api_key" not in message
+    assert "example.com" in message  # host is shown
+
+
+def test_wfs_error_message_is_bounded() -> None:
+    """WFS error messages stay under MAX_NODE_ERROR_MESSAGE_LENGTH."""
+
+    from grafy_core.nodes import MAX_NODE_ERROR_MESSAGE_LENGTH
+
+    with pytest.raises(WfsImportError) as raised:
+        import asyncio
+
+        asyncio.run(
+            WfsClient().fetch_feature_collection(
+                service_url="http://127.0.0.1/wfs",
+                type_name="private:features",
+                source_name="Private",
+                page_size=10,
+                max_features=10,
+                max_page_bytes=1_024,
+                timeout_seconds=1,
+                bbox=None,
+            )
+        )
+    assert len(str(raised.value)) <= MAX_NODE_ERROR_MESSAGE_LENGTH
+
+
+def test_geo_json_parse_error_is_user_facing() -> None:
+    from grafy_plugin_gis.features.parse_geojson import GeoJsonParseError
+
+    assert issubclass(GeoJsonParseError, UserFacingNodeError)

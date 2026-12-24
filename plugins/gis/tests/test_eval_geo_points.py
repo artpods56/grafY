@@ -11,16 +11,18 @@ from grafy_core.contracts.metrics import (
 )
 from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
+from grafy_core.artifacts import NodeInput
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.spatial.contracts import GeoFeatureCollection
-from grafy_plugin_gis.eval_nodes import (
+from grafy_plugin_gis.evaluation.geo_distance_scorer import (
+    GeoDistanceScorerConfig,
+    GeodesicPointScorer,
+    GeodesicPointScorerNode,
+)
+from grafy_plugin_gis.evaluation.geo_points import (
     EvalGeoPointsConfig,
     EvalGeoPointsInput,
     EvalGeoPointsNode,
-    GeodesicPointScorer,
-    GeodesicPointScorerNode,
-    GeoDistanceScorerConfig,
-    GeoDistanceScorerInput,
 )
 from grafy_workbench.eval.nodes import (
     AggregateEvalConfig,
@@ -289,7 +291,7 @@ async def test_provider_node_returns_the_configured_scorer() -> None:
     output = await GeodesicPointScorerNode().run(
         _CONTEXT,
         GeoDistanceScorerConfig(tolerance_km=2.0),
-        GeoDistanceScorerInput(),
+        NodeInput(),
     )
     score = await output.scorer.score([], [])
 

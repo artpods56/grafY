@@ -19,27 +19,28 @@ from typing import Annotated, Final, Literal, final, override
 
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes.config_ui import field_ui
-from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.domain.run_failures import provider_unreachable_failure
-from grafy_core.providers.egress import (
-    EgressRejectedError,
-    PinnedPublicAddressTransport,
-)
-from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.plugins import (
-    NodeCachePolicy,
-    NodeHttpEgressContract,
-    PluginRuntimeContext,
-)
 from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableValue,
     TableValueType,
 )
+from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
+from grafy_core.domain.run_failures import provider_unreachable_failure
+from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.plugins import (
+    NodeCachePolicy,
+    NodeHttpEgressContract,
+    PluginRuntimeContext,
+)
+from grafy_core.providers.egress import (
+    EgressRejectedError,
+    PinnedPublicAddressTransport,
+)
 from pydantic import Field, StrictStr
 
+from grafy_plugin_gis.coordinates import haversine_distance_km
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.place_contracts import GeoPoint
 
@@ -47,7 +48,6 @@ SGKP_ORIGIN: Final = "https://atlas.ihpan.edu.pl"
 _SEARCH_URL: Final = f"{SGKP_ORIGIN}/gis/sgkp/index.php"
 _SGKP_HOST: Final = "atlas.ihpan.edu.pl"
 _SERVICE: Final = "SGKP"
-_EARTH_RADIUS_KM: Final = 6371.0088
 _WEB_MERCATOR_HALF_WORLD: Final = 20037508.342789244
 # The page is a whole results table in one body. Nothing it can answer with needs
 # more than this, and a larger body is a fault or a trap rather than an answer.
@@ -307,17 +307,6 @@ def _results_body(page: str) -> str | None:
     return body if end == -1 else body[:end]
 
 
-def _distance_km(start: GeoPoint, lon: float, lat: float) -> float:
-    lat_start, lat_end = math.radians(start.lat), math.radians(lat)
-    haversine = (
-        math.sin((lat_end - lat_start) / 2) ** 2
-        + math.cos(lat_start)
-        * math.cos(lat_end)
-        * math.sin(math.radians(lon - start.lon) / 2) ** 2
-    )
-    return 2 * _EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(haversine)))
-
-
 def _measured(entries: Sequence[_Entry], near: GeoPoint | None) -> list[_Entry]:
     if near is None:
         return list(entries)
@@ -326,7 +315,9 @@ def _measured(entries: Sequence[_Entry], near: GeoPoint | None) -> list[_Entry]:
         if entry.lon is None or entry.lat is None:
             measured.append(entry)
             continue
-        distance = round(_distance_km(near, entry.lon, entry.lat), 2)
+        distance = round(
+            haversine_distance_km(near.lon, near.lat, entry.lon, entry.lat), 2
+        )
         measured.append(replace(entry, distance_km=distance))
     return measured
 

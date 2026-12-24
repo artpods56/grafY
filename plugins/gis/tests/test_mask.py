@@ -28,20 +28,20 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.spatial.contracts import GeoFeatureCollection
+from grafy_core.spatial.artifacts import feature_collection_artifact
 from grafy_plugin_gis.artifacts import GEO_FEATURE_COLLECTION
-from grafy_plugin_gis.mask import (
+from grafy_plugin_gis.maps.layer_config import MapLayerOutput
+from grafy_plugin_gis.maps.raster_layer import (
+    RasterLayerConfig,
+    RasterLayerInput,
+    build_raster_layer,
+)
+from grafy_plugin_gis.raster.mask import (
     MaskRasterConfig,
     MaskRasterInput,
     MaskRasterNode,
     ShapelyRasterMaskCompiler,
 )
-from grafy_plugin_gis.nodes import (
-    MapLayerOutput,
-    RasterLayerConfig,
-    RasterLayerInput,
-    build_raster_layer,
-)
-from grafy_plugin_gis.persistence import feature_collection_artifact
 from grafy_storage import LocalFileObjectStore
 from PIL import Image
 

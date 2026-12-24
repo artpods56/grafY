@@ -1,9 +1,17 @@
+"""Bounded WFS 2.0 GeoJSON client.
+
+Error messages never include the full service URL (which can carry credentials
+in query parameters) or raw ``httpx`` exception text. They name only the host
+and the type name, and keep the original exception as ``__cause__``.
+"""
+
 import ssl
 from hashlib import sha256
 
 import httpx
 import truststore
 from grafy_core.artifacts import JsonObject
+from grafy_core.nodes import UserFacingNodeError
 from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
@@ -33,8 +41,8 @@ WFS_IMPORT_MAX_FEATURES = 10_000
 WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 
-class WfsImportError(RuntimeError):
-    pass
+class WfsImportError(UserFacingNodeError):
+    """A WFS import failed for a reason safe to show to graph users."""
 
 
 class _WfsFeaturePage(BaseModel):
@@ -53,6 +61,16 @@ class _WfsFeaturePage(BaseModel):
         if isinstance(value, str) and value.isdigit():
             return int(value)
         return value
+
+
+def _host_label(service_url: str) -> str:
+    """The host portion of a service URL, safe for error messages."""
+
+    try:
+        parsed = _HTTP_URL_ADAPTER.validate_python(service_url)
+    except ValueError:
+        return "<invalid-url>"
+    return parsed.host or "<unknown-host>"
 
 
 class WfsClient:
@@ -82,13 +100,14 @@ class WfsClient:
         bbox: Bounds | None,
         sort_by: str | None = None,
     ) -> GeoFeatureCollection:
+        host = _host_label(service_url)
         try:
             parsed_url = _HTTP_URL_ADAPTER.validate_python(service_url)
             validated_public_destination(parsed_url, service_name="WFS")
         except ValueError as exc:
             raise WfsImportError(
-                f"Rejected WFS 2.0 service endpoint {service_url!r} for type "
-                f"{type_name!r}: {exc}"
+                f"Rejected WFS 2.0 service endpoint at host {host!r} for type "
+                f"{type_name!r}"
             ) from exc
         service_url = str(parsed_url)
         service_request_url = httpx.URL(service_url)
@@ -96,7 +115,7 @@ class WfsClient:
         service_port = dial_port(parsed_url)
         if service_host is None:
             raise WfsImportError(
-                f"Rejected WFS 2.0 service endpoint {service_url!r} for type "
+                f"Rejected WFS 2.0 service endpoint at host {host!r} for type "
                 f"{type_name!r}: URL must include a host"
             )
 
@@ -106,7 +125,7 @@ class WfsClient:
             raise ValueError("WFS max_features must be positive")
         if max_features > WFS_IMPORT_MAX_FEATURES:
             raise WfsImportError(
-                f"Rejected WFS 2.0 import from {service_url!r} for type "
+                f"Rejected WFS 2.0 import from host {host!r} for type "
                 f"{type_name!r}: max_features={max_features} exceeds the "
                 f"first-release limit of {WFS_IMPORT_MAX_FEATURES}"
             )
@@ -114,7 +133,7 @@ class WfsClient:
             raise ValueError("WFS max_page_bytes must be positive")
         if max_page_bytes > WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES:
             raise WfsImportError(
-                f"Rejected WFS 2.0 import from {service_url!r} for type "
+                f"Rejected WFS 2.0 import from host {host!r} for type "
                 f"{type_name!r}: max_page_bytes={max_page_bytes} exceeds the "
                 "first-release cumulative response limit of "
                 f"{WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES} bytes"
@@ -166,9 +185,9 @@ class WfsClient:
                     )
                 except (EgressRejectedError, OSError) as exc:
                     raise WfsImportError(
-                        f"Rejected WFS 2.0 GetFeature from {service_url!r} for "
+                        f"Rejected WFS 2.0 GetFeature from host {host!r} for "
                         f"type {type_name!r} at startIndex={start_index}, "
-                        f"count={request_count} after runtime DNS validation: {exc}"
+                        f"count={request_count} after runtime DNS validation"
                     ) from exc
 
                 try:
@@ -203,7 +222,7 @@ class WfsClient:
                                     if len(response_bytes) > max_page_bytes:
                                         raise WfsImportError(
                                             "WFS 2.0 GetFeature from "
-                                            f"{service_url!r} for type "
+                                            f"host {host!r} for type "
                                             f"{type_name!r} at "
                                             f"startIndex={start_index} exceeded "
                                             f"the {max_page_bytes}-byte page limit"
@@ -216,15 +235,15 @@ class WfsClient:
                     raise
                 except httpx.HTTPStatusError as exc:
                     raise WfsImportError(
-                        f"Failed WFS 2.0 GetFeature from {service_url!r} for "
+                        f"Failed WFS 2.0 GetFeature from host {host!r} for "
                         f"type {type_name!r} at startIndex={start_index}, "
                         f"count={request_count}, status={exc.response.status_code}"
                     ) from exc
                 except httpx.HTTPError as exc:
                     raise WfsImportError(
-                        f"Failed WFS 2.0 GetFeature from {service_url!r} for "
+                        f"Failed WFS 2.0 GetFeature from host {host!r} for "
                         f"type {type_name!r} at startIndex={start_index}, "
-                        f"count={request_count}: {exc}"
+                        f"count={request_count}"
                     ) from exc
 
                 prospective_total_response_bytes = total_response_bytes + len(
@@ -235,7 +254,7 @@ class WfsClient:
                     > WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES
                 ):
                     raise WfsImportError(
-                        f"WFS 2.0 GetFeature from {service_url!r} for type "
+                        f"WFS 2.0 GetFeature from host {host!r} for type "
                         f"{type_name!r} at startIndex={start_index} would exceed "
                         "the first-release cumulative response limit of "
                         f"{WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES} bytes "
@@ -246,14 +265,14 @@ class WfsClient:
                     page = _WfsFeaturePage.model_validate_json(response_bytes)
                 except Exception as exc:
                     raise WfsImportError(
-                        f"WFS 2.0 GetFeature from {service_url!r} for type "
+                        f"WFS 2.0 GetFeature from host {host!r} for type "
                         f"{type_name!r} at startIndex={start_index} returned "
                         "invalid GeoJSON"
                     ) from exc
 
                 if page.type != "FeatureCollection":
                     raise WfsImportError(
-                        f"WFS 2.0 GetFeature from {service_url!r} for type "
+                        f"WFS 2.0 GetFeature from host {host!r} for type "
                         f"{type_name!r} returned GeoJSON type {page.type!r}, "
                         "expected 'FeatureCollection'"
                     )
@@ -261,13 +280,13 @@ class WfsClient:
                     page.features
                 ):
                     raise WfsImportError(
-                        f"WFS 2.0 GetFeature from {service_url!r} for type "
+                        f"WFS 2.0 GetFeature from host {host!r} for type "
                         f"{type_name!r} reported numberReturned={page.number_returned} "
                         f"but included {len(page.features)} features"
                     )
                 if len(page.features) > request_count:
                     raise WfsImportError(
-                        f"WFS 2.0 GetFeature from {service_url!r} for type "
+                        f"WFS 2.0 GetFeature from host {host!r} for type "
                         f"{type_name!r} returned {len(page.features)} features, "
                         f"exceeding requested count={request_count}"
                     )
@@ -277,7 +296,7 @@ class WfsClient:
                 page_hash = sha256(response_bytes).hexdigest()
                 if previous_page_hash == page_hash:
                     raise WfsImportError(
-                        f"WFS 2.0 service {service_url!r} ignored paging for type "
+                        f"WFS 2.0 service at host {host!r} ignored paging for type "
                         f"{type_name!r}; repeated page at startIndex={start_index}"
                     )
                 previous_page_hash = page_hash
@@ -297,7 +316,7 @@ class WfsClient:
             return GeoFeatureCollection.from_features(features, source_name)
         except ValueError as exc:
             raise WfsImportError(
-                f"WFS 2.0 GetFeature from {service_url!r} for type {type_name!r} "
+                f"WFS 2.0 GetFeature from host {host!r} for type {type_name!r} "
                 "did not return a valid EPSG:4326 GeoJSON FeatureCollection"
             ) from exc
 
