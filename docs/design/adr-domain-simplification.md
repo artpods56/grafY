@@ -8,8 +8,7 @@ the navigation in ADR 0026. Execution and the call interface stay compatible.
 - Workspace owns membership and Library. Project owns collaboration, history,
   the main Canvas, data references and Views.
 - Opening a Project without an explicit target opens its main Canvas. The
-  first stored definition supplies that canvas, as it did in older clients.
-  A legacy empty Project creates its first definition on demand.
+  first stored definition supplies that canvas. An empty Project creates its first definition on demand.
 - Connecting unassigned steps produces anonymous graphs. Compute weakly
   connected components of enabled edges between those steps. An isolated
   unassigned step remains loose. Component identifiers have no durable meaning.
@@ -35,21 +34,18 @@ the navigation in ADR 0026. Execution and the call interface stay compatible.
   never allocates a sibling definition. All existing definitions, call sites,
   ids, links and deep links remain available.
 
-## Compatibility
+## Storage
 
 - Retain the ProjectDocument JSON shape, schema version, and annotation kind
   `section`. The annotation id becomes the graph id within the canvas. Its
-  title and colour survive. Add optional `member_ids` to that presentation.
-  An omitted list denotes legacy geometry. An explicit empty list stays empty.
-- On opening legacy sections, resolve membership using the previous card-centre
-  rule. Explicit membership wins. Overlaps use the smallest containing frame
-  and then its id as tie-breaker. Freeze that result in the editable projection.
-  Persist it on the next local canvas edit, including a move. Reading history does
-  not write a command, mutate a checkpoint, or rebuild a result.
+  title and colour survive. `member_ids` in that presentation is the whole
+  membership. It is never inferred from positions, and an empty list is an empty
+  graph. Sections stored before the list existed became empty named graphs
+  ([ADR 0038](../adr/0038-clean-break-compatibility-purge.md)).
+- A presentation replacement always sends `views`. It never keeps the stored
+  ones by leaving the field out.
 - Keep this metadata in presentation. The call graph, execution plan, result
   identity, fingerprints, permissions and record lineage do not depend on it.
-  Older clients that forbid new JSON fields must be updated before authoring
-  documents with explicit membership.
 
 ## Data
 

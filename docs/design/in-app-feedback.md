@@ -3,7 +3,8 @@
 People report a problem or an idea from inside the app. They click the persistent
 **Send feedback** action in the Workspace rail (or press `Alt+Shift+F`), pick the
 element the report is about (or the whole page), and write a message. Operators triage
-the reports at `/admin/feedback`. The vocabulary entry is `FeedbackReport` in
+the reports at `/workspaces/{slug}/admin/feedback`, which the rail opens directly. The
+vocabulary entry is `FeedbackReport` in
 `CONTEXT.md`. This note records the decisions the code does not make obvious.
 
 ## Reports leave the deployment only when an operator sends them

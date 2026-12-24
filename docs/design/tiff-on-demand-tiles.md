@@ -236,7 +236,7 @@ Split TIFF into windows and Detect text v2 use the entire first page
 supplies its own page and rectangle, including after **Pick one**, **Preprocess image** or **Mask raster**.
 Stage passes a stored window directly to detection and splitting v2. A
 temporary selection travels as an inline virtual raster with the root TIFF,
-filters, masks and selected window. Only the two legacy v1 steps receive geometry overrides.
+filters, masks and selected window. No step receives the area as settings.
 A change of area, page, input or tool settings invalidates a live answer.
 
 **Single crop** accepts up to 1,000,000 pixels. Preflight checks selected

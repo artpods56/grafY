@@ -22,8 +22,8 @@ coordinates keeps its row. A `live-tool` binding reads the label, id and
 coordinate roles from the result's columns. `output_id_column`,
 `output_label_column`, `output_lon_column` and `output_lat_column` name them for
 a table that does not use the standard `id`, `label`, `lon` and `lat`; unset
-leaves the choice to the client. Stored `geo.place_candidates@1` Artifacts stay
-readable.
+leaves the choice to the client. No other answer type is read
+([ADR 0038](0038-clean-break-compatibility-purge.md)).
 
 ### A Named view binds a tool
 

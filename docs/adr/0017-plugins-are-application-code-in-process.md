@@ -145,11 +145,12 @@ nothing ever wrote them.
 - **Local and self-hosted destinations need a declaration.** Loopback model servers and
   private PostgreSQL hosts were reachable from a sandbox with no configuration; they are
   reachable now only through the operator allowlist.
-- **The `external.*` slugs stay.** They are opaque identifiers recorded in stored
-  documents, catalog responses and secret bindings, and renaming them would rewrite user
-  data for no behavioural change. `external.image` and `external.table` are the exception:
-  their operators moved to the builtin `image` and `table` families. Graph documents
-  record the operator id and version, not the slug, so saved graphs are unaffected.
+- **Family slugs carry no `external.` prefix.** The prefix marked a separately published
+  Plugin release, and there are none
+  ([ADR 0038](0038-clean-break-compatibility-purge.md)). The operators of
+  `external.image` and `external.table` moved to the builtin `image` and `table`
+  families. Graph documents record the operator id and version, not the slug, so saved
+  graphs are unaffected.
 - **Domain-module ownership becomes possible.** With the producer and the consumer of
   one spatial artifact in one process and one dependency layer, a `geo` module can own its
   nodes, its artifact types and its tile route. That move still needs its own decision

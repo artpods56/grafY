@@ -20,12 +20,10 @@ route accepts a real Project UUID **or** the reserved literal `new`.
 | URL                                       | Component                            | Purpose                                                                                   |
 | ----------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `/`                                       | `WorkspaceGraphRedirect` (`graphs/`) | Splash "Opening your projects…", then `replace` → `/workspaces/[slug]/projects`           |
-| `/graphs`, `/graphs/[id]`                 | redirect                             | Old bookmarks; land on Projects or on the Project that holds the Graph                    |
 | `/workspaces`                             | redirect / `TeamsSection`            | `replace` → `…/projects?settings=teams`; create-or-join when no Workspace resolves        |
 | `/workspaces/[slug]`                      | redirect                             | `replace` → `/workspaces/[slug]/projects`                                                 |
-| `/workspaces/[slug]/settings[#id]`        | redirect                             | `replace` → `…/projects?settings={section}` (client side, reads the fragment)             |
 | `/workspaces/[slug]/projects`             | `WorkspaceGraphBrowser` (`graphs/`)  | The Projects page: Recent, Starred, All, Archived, folders, row menu                      |
-| `/workspaces/[slug]/library`              | redirect                             | Old bookmarks; `replace` → `/workspaces/[slug]/projects` (the Library is the Files panel) |
+| `/workspaces/[slug]/admin/feedback`       | `WorkspaceFeedbackReports`           | The feedback reports inbox, for deployment operators                                      |
 | `/workspaces/[slug]/projects/[projectId]` | `Workbench`                          | The canvas of one Project; `projectId` is a UUID or `new`                                 |
 | `(login)`                                 | `AuthSessionBoundary`                | SSO threshold rendered over any route                                                     |
 
@@ -45,7 +43,7 @@ Workspace's Projects page, carrying `q` and `view`.
 ## Query strings
 
 Two surfaces put state in the address: the graph browser's filters, below, and
-the workbench canvas's [focus view](#focus-view-focus). The browser owns three
+the workbench's [Stage](#stage-review-pane-view). The browser owns three
 parameters. `apps/web/src/features/graphs/browser-filters.ts` owns reading and
 writing them, so no route parses `q` by hand.
 
@@ -63,9 +61,8 @@ Rules that hold across the family:
   bad value is cleaned out of the next address the browser writes.
 - **Any other parameter belongs to another writer** (an analytics tag, a return
   path) and travels through untouched.
-- **`location` is entry-only.** `/` and `/graphs` read it, then drop it when they
-  hand off to `/workspaces/[slug]/graphs`; on the browser it is someone else's
-  parameter.
+- **`location` is entry-only.** `/` reads it, then drops it when it hands off to
+  `/workspaces/[slug]/projects`; on the browser it is someone else's parameter.
 - **A slug in the address is a request, not a fact.** The entry route matches it
   against the locations the person can actually reach and falls back to their
   usual location otherwise, so a stale bookmark never opens a Workspace they
@@ -80,15 +77,12 @@ which is how keystrokes get lost. `use-graph-browser-filters.ts` writes the
 field only when the _address_ moved (reload, Back, Forward, a control such as
 Clear search), never while a keystroke of the person's own is still in flight.
 
-### Stage (`review`, `pane`, legacy `focus`)
+### Stage (`review`, `pane`, `view`)
 
 The workbench opens a Stage over the canvas: up to four panes, including sequence
 review. What is open is per-viewer navigation, not document state, so it lives in
 the address. `features/workbench/shell/stage/` owns it and writes it with the
 native History API, which Next keeps in step with `useSearchParams`.
-
-An old `?focus=<id>` or `?focus=<a>,<b>` link still opens. The Stage reads it as
-one or two card or step panes.
 
 - **Opening pushes one entry**, so Back (a phone's back swipe) closes the Stage.
 - **Changing the panes while open replaces** that entry.

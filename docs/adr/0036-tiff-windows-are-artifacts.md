@@ -34,10 +34,10 @@ raster reference there, so selecting pixels alone never offers a redundant
 preprocessed recognition source. Stored results with unregistered artifact
 types retain their original JSON for inspection.
 
-Only three retired OCR versions carry the Legacy badge on their cards.
-They are `ocr.detect_tiff_text@1`, `ocr.split_tiff_windows@1` and
-`ocr.detect_tiff_text_in_windows@1`. Saved Graphs can still run them.
+The version 1 OCR steps that kept a window in their settings are removed
+([ADR 0038](0038-clean-break-compatibility-purge.md)). A saved Graph that uses
+one opens with an unsupported node. Splitting and detection stay at version 2.
 Catalog visibility is independent of retirement. Review creates unlisted
 correction steps, and Workspace pack settings can hide current operators.
-Discovery offers the new contracts. An unpinned reference with multiple
-versions requires exactly one visible candidate.
+An unpinned reference with multiple versions requires exactly one visible
+candidate.

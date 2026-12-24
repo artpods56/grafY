@@ -89,8 +89,8 @@ comment and close it the same way.
 
 The `feedback_reports` row in a deployment is not synced with GitHub in either direction
 ([in-app feedback](../design/in-app-feedback.md)). Closing the issue does not resolve the
-report at `/admin/feedback`, and resolving the report does not close the issue. After a
-batch of report closures, tell the operator which reports are now fixed so they can
+report in the feedback inbox (`/workspaces/{slug}/admin/feedback`), and resolving the
+report does not close the issue. After a batch of report closures, tell the operator which reports are now fixed so they can
 resolve the rows; there is no automatic way out yet.
 
 ### Backstop

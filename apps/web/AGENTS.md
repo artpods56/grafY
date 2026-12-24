@@ -125,18 +125,17 @@ This version has breaking changes — APIs, conventions, and file structure may 
 ## Routing
 
 - **Project** is the primary user object (ADR 0020). A Project holds Graphs and
-  lives in exactly one Workspace. `/graphs` and
-  `/workspaces/{slug}/graphs/{id}` are gone: the workbench route is
+  lives in exactly one Workspace. The workbench route is
   `/workspaces/{slug}/projects/{projectId}`, and `/projects/new` inside a
-  Workspace opens an unsaved Project. `/graphs/{id}` stays as a redirect entry so
-  an old bookmark lands on the Project that holds it.
+  Workspace opens an unsaved Project. No page redirects an address from before
+  Projects: add no redirect for a renamed route (ADR 0038).
 - `src/app/page.tsx` (`/`) shows "Opening your projects…" and `replace`s to the
   chosen Workspace's Projects page (`/workspaces/{slug}/projects`). There is no
-  Library page: the Workspace Library lives in a Project's Files panel, and
-  `/workspaces/{slug}/library` redirects to Projects. Settings is an
-  overlay over the mounted page, opened by `?settings={section}`
-  (`features/workspaces/settings-overlay/`); `/workspaces`,
-  `/workspaces/{slug}` and `/workspaces/{slug}/settings[#id]` redirect into it.
+  Library page: the Workspace Library lives in a Project's Files panel. Settings
+  is an overlay over the mounted page, opened by `?settings={section}`
+  (`features/workspaces/settings-overlay/`). `/workspaces` opens it at Teams, and
+  `/workspaces/{slug}` redirects to Projects. The Stage opens from `?review=`,
+  `?pane=` and `?view=` only.
   The section ids and `withSettingsParam` live in `features/workbench/routes.ts`.
   Inside a Project, Settings links stay in the tab: `config-ui` gets callbacks
   (`onManagePacks`), and the cards' `<a>` links are built as
@@ -209,9 +208,10 @@ Delete `.next/cache` after changing either: the build cache does not notice.
   is `workspace` there and `project` in a Project; both set `--grafy-rail-width`
   to 64, and 0 on compact (`breakpoints.compact`, ≤ 720 wide or ≤ 500 tall),
   where the header carries ⚙ and the avatar and there is no tab bar.
-- `WorkspaceRail` is left only on `/workspaces` and `/admin/feedback`, outside
-  the workspace layout (no Settings overlay there, so ⚙ is a link). Any prop
-  added outside its core interface must be optional.
+- `WorkspaceRail` is left only on `/workspaces`, outside the workspace layout (no
+  Settings overlay there, so ⚙ is a link). Its feedback item goes straight to
+  `/workspaces/{slug}/admin/feedback`. Any prop added outside its core interface
+  must be optional.
 - `graphAgeLabel`, `sortGraphsByRecency`, and `filterGraphsByQuery` live in
   `WorkspaceGraphPanel.tsx` (the panel component itself is gone) and should
   remain importable. Project row actions live in `workspaces/project-actions.ts`
