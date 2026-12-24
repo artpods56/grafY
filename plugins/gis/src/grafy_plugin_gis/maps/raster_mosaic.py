@@ -6,6 +6,7 @@ from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, NodeInput
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes import Plugs, Ref, RefSequence, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
+from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.spatial.contracts import (
     MAX_RASTER_MOSAIC_SOURCES,
     GeoMapLayer,
@@ -25,14 +26,21 @@ class RasterMosaicConfig(CommonLayerConfig):
 
 class RasterMosaicInput(NodeInput):
     rasters: Annotated[
-        list[Ref[TiffFile] | RefSequence[TiffFile]],
+        list[
+            Ref[TiffFile]
+            | RefSequence[TiffFile]
+            | Ref[VirtualRaster]
+            | RefSequence[VirtualRaster]
+        ],
         Plugs(variadic=True, instance=True),
         Field(
             min_length=1,
             title="Rasters",
             description=(
-                "Georeferenced TIFF files, or lists of them, stacked bottom to "
-                "top on the fly by the tiler."
+                "Georeferenced TIFF files or virtual rasters, or lists of them, "
+                "stacked bottom to top on the fly. Masked-out areas are "
+                "transparent, so lower rasters show through them; the mask's "
+                "fill color is not drawn. Opaque pixels cover lower rasters."
             ),
         ),
     ]
@@ -63,7 +71,7 @@ async def build_raster_mosaic(
             refs.append(item.plain())
     if not refs:
         raise UserFacingNodeError(
-            "Raster mosaic requires at least one georeferenced TIFF."
+            "Raster mosaic requires at least one georeferenced raster."
         )
     if len(refs) > MAX_RASTER_MOSAIC_SOURCES:
         raise UserFacingNodeError(

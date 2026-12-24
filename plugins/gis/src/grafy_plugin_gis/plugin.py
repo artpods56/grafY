@@ -7,6 +7,7 @@ from grafy_plugin_gis.join import spatial_join
 from grafy_plugin_gis.lookup import geonames, sgkp
 from grafy_plugin_gis.maps import (
     compose,
+    legacy_compose,
     raster_layer,
     raster_mosaic,
     vector_layer,
@@ -27,6 +28,7 @@ GIS = DECLARED.with_operators(
     raster_layer,
     raster_mosaic,
     wms_layer,
+    legacy_compose,
     compose,
     sgkp,
     spatial_join,

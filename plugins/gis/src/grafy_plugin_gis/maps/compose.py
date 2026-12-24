@@ -1,13 +1,27 @@
-"""Compose an ordered sequence of map layers into an interactive map."""
+"""Compose layers, features and rasters into one interactive map."""
 
-from typing import Annotated, Self
+from typing import Annotated
+from uuid import UUID
 
-from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes import RefSequence
+from grafy_core.artifacts import (
+    ArtifactRef,
+    ArtifactRefSequence,
+    NodeConfig,
+    NodeInput,
+    NodeOutput,
+)
+from grafy_core.artifacts.documents import TiffFile
+from grafy_core.nodes import Plugs, Ref, RefSequence, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
+from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.spatial.bounds import Bounds
-from grafy_core.spatial.contracts import BasemapKind, GeoMapDocument, GeoMapLayer
-from pydantic import Field, model_validator
+from grafy_core.spatial.contracts import (
+    BasemapKind,
+    GeoFeatureCollection,
+    GeoMapDocument,
+    GeoMapLayer,
+)
+from pydantic import Field
 
 from grafy_plugin_gis.declaration import GIS
 
@@ -19,15 +33,26 @@ class ComposeMapConfig(NodeConfig):
 
 class ComposeMapInput(NodeInput):
     layers: Annotated[
-        RefSequence[GeoMapLayer],
-        Field(description="Ordered map-layer artifact reference sequence."),
-    ]
-
-    @model_validator(mode="after")
-    def validate_ordered_layers(self) -> Self:
-        if not self.layers.ordered:
-            raise ValueError("Map composition requires an ordered map-layer sequence")
-        return self
+        list[
+            Ref[GeoMapLayer]
+            | RefSequence[GeoMapLayer]
+            | Ref[GeoFeatureCollection]
+            | RefSequence[GeoFeatureCollection]
+            | Ref[TiffFile]
+            | RefSequence[TiffFile]
+            | Ref[VirtualRaster]
+            | RefSequence[VirtualRaster]
+        ],
+        Plugs(variadic=True, instance=True, spare=True),
+    ] = Field(
+        min_length=1,
+        title="Layers",
+        description=(
+            "Map layers, features, georeferenced TIFFs or virtual rasters, or "
+            "lists of them, drawn bottom to top. Anything but a map layer is "
+            "drawn with the default style."
+        ),
+    )
 
 
 class ComposeMapOutput(NodeOutput):
@@ -39,7 +64,7 @@ class ComposeMapOutput(NodeOutput):
 
 @GIS.function_node(
     operator_id="gis.map.compose",
-    version=1,
+    version=2,
     title="Compose map",
     cache_policy=NodeCachePolicy.EXACT,
 )
@@ -47,11 +72,30 @@ async def compose_map(
     config: ComposeMapConfig,
     inputs: ComposeMapInput,
 ) -> ComposeMapOutput:
-    """Compose an ordered sequence of map layers into an interactive map."""
+    """Compose layers, features and rasters into one interactive map."""
 
+    refs: list[ArtifactRef] = []
+    seen: set[UUID] = set()
+    for entry in inputs.layers:
+        if isinstance(entry, ArtifactRefSequence):
+            if not entry.ordered:
+                raise UserFacingNodeError("Map composition requires ordered lists.")
+            items = entry.item_refs
+        else:
+            items = [entry]
+        for item in items:
+            if item.artifact_id in seen:
+                raise UserFacingNodeError(
+                    f"Map layer artifact {item.artifact_id} is connected more than "
+                    "once."
+                )
+            seen.add(item.artifact_id)
+            refs.append(item.plain())
+    if not refs:
+        raise UserFacingNodeError("Map composition requires at least one layer.")
     return ComposeMapOutput(
         map=GeoMapDocument(
-            layers=inputs.layers.item_refs,
+            layers=refs,
             basemap=config.basemap,
             initial_bounds=config.initial_bounds,
         )

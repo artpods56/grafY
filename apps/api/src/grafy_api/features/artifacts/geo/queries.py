@@ -7,7 +7,12 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.artifacts.collections import load_json_collections_page
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.spatial.contracts import GeoBounds, GeoMapDocument, GeoMapLayer
+from grafy_core.spatial.contracts import (
+    MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
+    GeoBounds,
+    GeoMapDocument,
+    GeoMapLayer,
+)
 from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import (
@@ -111,7 +116,7 @@ class FeatureQueries:
             layer_artifacts = await resolve_exact_artifacts(
                 self._availability,
                 document.layers,
-                expected_type=GEO_MAP_LAYER_ARTIFACT_TYPE,
+                expected_type=MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
                 context=f"Map document artifact {artifact.id}",
                 workspace_id=workspace_id,
             )

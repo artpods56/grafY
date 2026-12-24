@@ -9,7 +9,12 @@ from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial.contracts import BasemapKind, GeoBounds, GeoMapDocument
+from grafy_core.spatial.contracts import (
+    MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
+    BasemapKind,
+    GeoBounds,
+    GeoMapDocument,
+)
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import (
@@ -226,20 +231,32 @@ class ArtifactGeoService:
                 layer_artifacts = await resolve_exact_artifacts(
                     self._availability,
                     document.layers,
-                    expected_type=GEO_MAP_LAYER_ARTIFACT_TYPE,
+                    expected_type=MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
                     context=f"Map document artifact {artifact.id}",
                     workspace_id=workspace_id,
                 )
                 document_layers: list[GeoRenderLayerResponse] = []
                 layer_bounds: list[GeoBounds] = []
                 for layer_artifact in layer_artifacts:
-                    resolved = await self._render_layers.resolve(
-                        layer_artifact,
-                        workspace_id=workspace_id,
-                    )
-                    document_layers.append(resolved.layer)
-                    if resolved.bounds is not None:
-                        layer_bounds.append(resolved.bounds)
+                    if layer_artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE:
+                        resolved = await self._render_layers.resolve(
+                            layer_artifact,
+                            workspace_id=workspace_id,
+                        )
+                        layer = resolved.layer
+                        bounds = resolved.bounds
+                    else:
+                        # Features and rasters connected directly draw as they
+                        # do on their own, with the default style.
+                        rendered = await self.load_geo_render(
+                            layer_artifact,
+                            workspace_id=workspace_id,
+                        )
+                        layer = rendered.layers[0]
+                        bounds = rendered.initial_bounds
+                    document_layers.append(layer)
+                    if bounds is not None:
+                        layer_bounds.append(bounds)
                 effective_bounds = document.initial_bounds
                 if effective_bounds is None:
                     effective_bounds = bounds_union(layer_bounds)

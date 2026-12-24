@@ -201,14 +201,16 @@ class RenderLayerResolver:
             )
         if layer.source.kind == "raster_mosaic":
             tiler = require_raster_tiler(self._tiler, self._tiler_config)
-            infos = await load_mosaic_infos(
+            sources = await load_mosaic_infos(
                 self._availability,
                 layer.source.artifacts,
                 tiler,
                 context=f"Map layer artifact {layer_artifact.id}",
                 workspace_id=workspace_id,
+                uow=self._uow,
+                mask_cache=self._mask_cache,
             )
-            bounds = bounds_union([info.bounds for info in infos])
+            bounds = bounds_union([source.bounds for source in sources])
             assert bounds is not None  # a mosaic has at least one source
             return ResolvedRenderLayer(
                 GeoRenderLayerResponse(

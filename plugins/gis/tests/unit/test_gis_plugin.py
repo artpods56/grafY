@@ -80,7 +80,7 @@ from grafy_plugin_gis.features.wfs_client import (
     WfsImportError,
 )
 from grafy_plugin_gis.features.wfs_import import WfsImportConfig, ImportWfsNode
-from grafy_plugin_gis.maps.compose import (
+from grafy_plugin_gis.maps.legacy_compose import (
     ComposeMapConfig,
     ComposeMapInput,
     ComposeMapOutput,
@@ -1181,7 +1181,10 @@ async def test_raster_mosaic_flattens_refs_and_sequences_bottom_to_top() -> None
 
     assert contract.instance_plugs is True
     assert contract.spare_plugs is False
-    assert {contract.accepts, *contract.also_accepts} == {TIFF_FILE.key}
+    assert {contract.accepts, *contract.also_accepts} == {
+        TIFF_FILE.key,
+        VIRTUAL_RASTER.key,
+    }
     source = output.layer.source
     assert isinstance(source, GeoRasterMosaicSource)
     assert source.artifacts == [bottom, middle, upper, top]

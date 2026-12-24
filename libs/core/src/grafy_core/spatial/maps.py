@@ -29,7 +29,13 @@ BasemapKind = Literal["openstreetmap", "none"]
 
 MAX_RASTER_MOSAIC_SOURCES = 64
 RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff", "image.virtual_raster")
-MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff",)
+MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff", "image.virtual_raster")
+MAP_DOCUMENT_LAYER_ARTIFACT_TYPES = (
+    "geo.map_layer",
+    "geo.feature_collection",
+    "file.tiff",
+    "image.virtual_raster",
+)
 
 
 def _validate_ref(
@@ -110,8 +116,8 @@ class GeoRasterMosaicSource(BaseModel):
                 or artifact.schema_version != 1
             ):
                 raise ValueError(
-                    "raster mosaic source artifact must reference file.tiff@1, "
-                    f"got {artifact.artifact_type}@{artifact.schema_version}"
+                    "raster mosaic source artifact must reference file.tiff@1 or "
+                    f"image.virtual_raster@1, got {artifact.artifact_type}@{artifact.schema_version}"
                 )
             if artifact.artifact_id in seen:
                 raise ValueError(
@@ -213,7 +219,11 @@ class GeoMapLayer(BaseModel):
 
 
 class GeoMapDocument(BaseModel):
-    """An ordered composition of lightweight geo.map_layer artifact references."""
+    """An ordered composition of artifact references, drawn bottom to top.
+
+    A ``geo.map_layer`` brings its own style. A feature collection, TIFF or
+    virtual raster referenced directly is drawn with the default style.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -230,12 +240,17 @@ class GeoMapDocument(BaseModel):
     def validate_layer_refs(self) -> Self:
         seen: set[object] = set()
         for layer in self.layers:
-            _validate_ref(
-                layer,
-                artifact_type="geo.map_layer",
-                schema_version=1,
-                field_name="map document layer",
-            )
+            if (
+                layer.artifact_type not in MAP_DOCUMENT_LAYER_ARTIFACT_TYPES
+                or layer.schema_version != 1
+            ):
+                expected = " or ".join(
+                    f"{name}@1" for name in MAP_DOCUMENT_LAYER_ARTIFACT_TYPES
+                )
+                raise ValueError(
+                    f"map document layer must reference {expected}, got "
+                    f"{layer.artifact_type}@{layer.schema_version}"
+                )
             if layer.artifact_id in seen:
                 raise ValueError("Geo map document layer references must be unique")
             seen.add(layer.artifact_id)

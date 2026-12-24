@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Collection
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
@@ -40,6 +41,8 @@ from grafy_api.shared.failures import (
 GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
 GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
 GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
+MAX_CONCURRENT_VIRTUAL_SOURCES = 4
+"""How many virtual rasters of one mosaic are read or rendered at once."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,8 +133,10 @@ async def load_mosaic_infos(
     *,
     context: str,
     workspace_id: UUID,
-) -> list[GeoTiffInfo]:
-    """Footprints of a mosaic's sources, bottom to top, all in one Workspace."""
+    uow: UnitOfWorkPort,
+    mask_cache: RasterMaskCache | None,
+) -> list[ResolvedGeoRaster]:
+    """A mosaic's resolved sources, bottom to top, all in one Workspace."""
     artifacts = await resolve_exact_artifacts(
         availability,
         refs,
@@ -139,11 +144,22 @@ async def load_mosaic_infos(
         context=context,
         workspace_id=workspace_id,
     )
-    return list(
-        await asyncio.gather(
-            *(load_geo_tiff(artifact, tiler) for artifact in artifacts)
-        )
-    )
+    # Each virtual raster reads its root TIFF in a transaction of its own, so a
+    # full mosaic must not take a connection per sheet.
+    transactions = asyncio.Semaphore(MAX_CONCURRENT_VIRTUAL_SOURCES)
+
+    async def load(artifact: ArtifactObject) -> ResolvedGeoRaster:
+        limit = transactions if is_virtual_raster_artifact(artifact) else nullcontext()
+        async with limit:
+            return await load_geo_raster_info(
+                artifact,
+                workspace_id=workspace_id,
+                uow=uow,
+                tiler=tiler,
+                mask_cache=mask_cache,
+            )
+
+    return list(await asyncio.gather(*(load(artifact) for artifact in artifacts)))
 
 
 async def load_geo_raster_info(

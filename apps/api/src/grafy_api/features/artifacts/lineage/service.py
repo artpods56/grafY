@@ -167,7 +167,7 @@ class ArtifactLineageService:
 
         Each generation reads one batch through ``uow.artifacts.get_many`` and
         queues the parents the loaded artifacts name: provenance entries,
-        record-lineage sources, unpacked map layer sources, and the map layer
+        record-lineage sources, unpacked map layer sources, and the layer
         artifacts a map document composes. The closure is bounded by
         ``max_hops`` generations and :data:`MAX_CLOSED_ARTIFACTS` artifacts.
         """
@@ -205,16 +205,19 @@ class ArtifactLineageService:
             depth += 1
         # A map document's layer sources become readable only once its map
         # layer artifacts have loaded; attach them in the document's own
-        # layer order so downstream answers stay deterministic.
+        # layer order so downstream answers stay deterministic. Features and
+        # rasters composed directly are both the layer and its source, and the
+        # render descriptor gives such a layer the artifact's own id.
         for document_id, layer_ids in documents.items():
             sources: list[tuple[str, UUID]] = []
             for layer_id in layer_ids:
                 layer = loaded.get(layer_id)
-                if (
-                    layer is not None
-                    and layer.artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE
-                ):
+                if layer is None:
+                    continue
+                if layer.artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE:
                     sources.extend(layer.map_layer_sources)
+                else:
+                    sources.append((str(layer_id), layer_id))
             loaded[document_id] = replace(
                 loaded[document_id],
                 map_layer_sources=tuple(sources),
