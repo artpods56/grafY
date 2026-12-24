@@ -8,6 +8,12 @@ from grafy_core.spatial.features import (
     GeoFeatureCollectionPayload as GeoFeatureCollectionPayload,
 )
 from grafy_core.spatial.maps import (
+    GEO_MAP_DOCUMENT_ARTIFACT_TYPE as GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
+)
+from grafy_core.spatial.maps import (
+    GEO_MAP_LAYER_ARTIFACT_TYPE as GEO_MAP_LAYER_ARTIFACT_TYPE,
+)
+from grafy_core.spatial.maps import (
     MAP_DOCUMENT_LAYER_ARTIFACT_TYPES as MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
 )
 from grafy_core.spatial.maps import (

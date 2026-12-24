@@ -20,7 +20,11 @@ from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
-from grafy_core.spatial.contracts import RASTER_SOURCE_ARTIFACT_TYPES, GeoMapLayer
+from grafy_core.spatial.contracts import (
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
+    RASTER_SOURCE_ARTIFACT_TYPES,
+    GeoMapLayer,
+)
 from grafy_shared.config.tiler import TilerConfig
 from pydantic import ValidationError
 
@@ -34,7 +38,6 @@ from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
 )
 from grafy_api.features.artifacts.geo.sources import (
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
     MAX_CONCURRENT_VIRTUAL_SOURCES,
     ResolvedGeoRaster,
     bounds_union,

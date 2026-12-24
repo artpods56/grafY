@@ -8,6 +8,8 @@ from grafy_core.artifacts.collections import load_json_collections_page
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.spatial.contracts import (
+    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
     MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
     GeoBounds,
     GeoMapDocument,
@@ -30,8 +32,6 @@ from grafy_api.shared.failures import (
 
 from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
-    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
     bounds_union,
     feature_count,
     resolve_exact_artifacts,

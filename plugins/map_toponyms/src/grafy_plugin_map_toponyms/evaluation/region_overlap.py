@@ -6,16 +6,8 @@ from shapely import (
 )
 from shapely.geometry.base import BaseGeometry
 
-__all__ = [
-    "_greedy_assignment",
-    "_optimal_assignment",
-    "_overlap",
-    "_overlap_matrix",
-    "_polygon",
-]
 
-
-def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
+def optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
     """Maximize matched pairs, then total IoU, by rectangular Hungarian assignment."""
     if not weights or not weights[0]:
         return []
@@ -33,12 +25,12 @@ def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
     if len(active_rows) < rows or len(active_cols) < cols:
         compact = [[weights[i][j] for j in active_cols] for i in active_rows]
         return [
-            (active_rows[i], active_cols[j]) for i, j in _optimal_assignment(compact)
+            (active_rows[i], active_cols[j]) for i, j in optimal_assignment(compact)
         ]
     if rows > cols:
         return sorted(
             (g, p)
-            for p, g in _optimal_assignment(
+            for p, g in optimal_assignment(
                 [list(col) for col in zip(*weights, strict=True)]
             )
         )
@@ -87,7 +79,7 @@ def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
     )
 
 
-def _greedy_assignment(
+def greedy_assignment(
     weights: list[list[float]], threshold: float
 ) -> list[tuple[int, int]]:
     candidates = sorted(
@@ -107,12 +99,12 @@ def _greedy_assignment(
     return pairs
 
 
-def _polygon(region: TextRegion, oriented: bool) -> BaseGeometry:
+def polygon(region: TextRegion, oriented: bool) -> BaseGeometry:
     poly = make_valid(Polygon(region.polygon))
     return poly.minimum_rotated_rectangle if oriented and poly.area > 0 else poly
 
 
-def _overlap(pred: BaseGeometry, gold: BaseGeometry) -> tuple[float, float, float]:
+def overlap(pred: BaseGeometry, gold: BaseGeometry) -> tuple[float, float, float]:
     inter = min(pred.intersection(gold).area, pred.area, gold.area)
     union = pred.area + gold.area - inter
     return (
@@ -122,7 +114,7 @@ def _overlap(pred: BaseGeometry, gold: BaseGeometry) -> tuple[float, float, floa
     )
 
 
-def _overlap_matrix(
+def overlap_matrix(
     predictions: list[BaseGeometry], references: list[BaseGeometry]
 ) -> list[list[tuple[float, float, float]]]:
     tree = STRtree(references)
@@ -131,6 +123,6 @@ def _overlap_matrix(
         row = [(0.0, 0.0, 0.0)] * len(references)
         for index in tree.query(prediction):
             j = int(index)
-            row[j] = _overlap(prediction, references[j])
+            row[j] = overlap(prediction, references[j])
         rows.append(row)
     return rows

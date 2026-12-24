@@ -15,7 +15,7 @@ from grafy_plugin_map_toponyms.detection.window_grid import (
     WindowGridConfig,
     split_windows,
 )
-from grafy_plugin_map_toponyms.detection.window_input import _resolve_window_input  # pyright: ignore[reportPrivateUsage]
+from grafy_plugin_map_toponyms.detection.window_input import resolve_window_input
 
 
 class SplitWindowInput(NodeInput):
@@ -56,7 +56,7 @@ class SplitWindowNode(Node[WindowGridConfig, SplitWindowInput, SplitWindowOutput
         inputs: SplitWindowInput,
         /,
     ) -> SplitWindowOutput:
-        page, area, value, _ = await _resolve_window_input(
+        page, area, value, _ = await resolve_window_input(
             self._open_page, self._resolve_artifact, context, inputs.window
         )
         windows = await split_windows(context, page, area, config)

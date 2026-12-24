@@ -30,8 +30,10 @@ BasemapKind = Literal["openstreetmap", "none"]
 MAX_RASTER_MOSAIC_SOURCES = 64
 RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff", "image.virtual_raster")
 MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff", "image.virtual_raster")
+GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
+GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
 MAP_DOCUMENT_LAYER_ARTIFACT_TYPES = (
-    "geo.map_layer",
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
     "geo.feature_collection",
     "file.tiff",
     "image.virtual_raster",

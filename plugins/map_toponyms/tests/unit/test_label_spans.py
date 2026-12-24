@@ -21,20 +21,18 @@ from grafy_plugin_map_toponyms.places.places_table import (
     PlacesTableInput,
     PlacesTableNode,
 )
+from grafy_plugin_map_toponyms.places.table_builder import places_table
 from grafy_plugin_map_toponyms.recognition.filter_readings import (
     FilterReadingsConfig,
     FilterReadingsInput,
     FilterReadingsNode,
+    filter_readings,
 )
 from grafy_plugin_map_toponyms.recognition.label_crop import (
     NATIVE_CROP_PIXEL_LIMIT,
     crop_pixels,
 )
-from grafy_plugin_map_toponyms.regions.label_spans import (
-    filter_readings,
-    places_table,
-    prepare_labels,
-)
+from grafy_plugin_map_toponyms.regions.label_spans import prepare_labels
 from grafy_plugin_map_toponyms.regions.prepare_labels import (
     PrepareLabelsConfig,
     PrepareLabelsInput,

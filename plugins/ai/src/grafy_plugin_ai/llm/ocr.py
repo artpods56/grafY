@@ -10,23 +10,22 @@ from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
     NodeSecretMissingError,
-    UserFacingNodeError,
 )
 from grafy_core.plugins import (
     NodeHttpEgressContract,
-    NodeSecretInput,
     PluginRuntimeContext,
 )
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from pydantic import Field, SecretStr, StrictStr, model_validator
 
+from grafy_plugin_ai.llm.auth import OCR_API_KEY
 from grafy_plugin_ai.llm.declaration import LLM
+from grafy_plugin_ai.llm.image_input import VisionLlmOcrProviderError
 from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     drop_legacy_base_url,
     list_openai_compatible_vision_models,
     resolve_openai_base_url,
-    verify_openai_compatible_api_key,
 )
 from grafy_plugin_ai.llm.reasoning import (
     REASONING_EFFORT_LABELS,
@@ -127,10 +126,6 @@ class VisionLlmOcrProvider(Protocol):
     ) -> DocumentOcrResult: ...
 
 
-class VisionLlmOcrProviderError(UserFacingNodeError):
-    """A provider failure whose message is safe to show to graph users."""
-
-
 class VisionLlmOcrReader(DocumentOcr):
     features: ClassVar[frozenset[DocumentOcrFeature]] = frozenset()
 
@@ -173,16 +168,6 @@ class VisionLlmOcrProviderOutput(NodeOutput):
             ),
         ),
     ]
-
-
-#: The credential this node reads with `context.secrets.require_with_config(OCR_API_KEY.name)`.
-OCR_API_KEY = NodeSecretInput(
-    name="api_key",
-    title="API key",
-    description="Write-only bearer credential for the configured API base URL.",
-    provider_kind="openai_compatible",
-    verifier=verify_openai_compatible_api_key,
-)
 
 
 def build_vision_llm_ocr_provider_node(

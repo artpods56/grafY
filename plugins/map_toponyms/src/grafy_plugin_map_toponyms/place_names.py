@@ -1,3 +1,5 @@
+"""Cyrillic place-name normalization shared by place matching and scoring."""
+
 import re
 import unicodedata
 

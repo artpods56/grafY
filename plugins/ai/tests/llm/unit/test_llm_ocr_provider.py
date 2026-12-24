@@ -26,11 +26,11 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.providers.egress import EgressPolicy
+from grafy_plugin_ai.llm.auth import OCR_API_KEY
 from grafy_plugin_ai.llm.declaration import LLM
+from grafy_plugin_ai.llm.image_input import VisionLlmOcrProviderError
 from grafy_plugin_ai.llm.ocr import (
-    OCR_API_KEY,
     VisionLlmOcrConfig,
-    VisionLlmOcrProviderError,
     VisionLlmOcrProviderInput,
     VisionLlmOcrProviderNode,
     VisionLlmOcrReader,

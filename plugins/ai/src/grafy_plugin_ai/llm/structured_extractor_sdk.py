@@ -53,8 +53,11 @@ from grafy_plugin_ai.llm.completion_response import (
     check_choice_error,
     parse_chat_completion,
 )
-from grafy_plugin_ai.llm.ocr import VisionLlmOcrProviderError
-from grafy_plugin_ai.llm.ocr_sdk import data_url, prepare_image
+from grafy_plugin_ai.llm.image_input import (
+    VisionLlmOcrProviderError,
+    data_url,
+    prepare_image,
+)
 from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     egress_rejection,

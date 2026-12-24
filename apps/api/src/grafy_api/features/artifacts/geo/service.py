@@ -10,6 +10,8 @@ from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
 )
 from grafy_core.spatial.contracts import (
+    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
     MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
     BasemapKind,
     GeoBounds,
@@ -51,8 +53,6 @@ from grafy_api.features.artifacts.geo.render_layers import (
 )
 from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
-    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
     bounds_union,
     load_geo_raster_info,
     resolve_exact_artifacts,

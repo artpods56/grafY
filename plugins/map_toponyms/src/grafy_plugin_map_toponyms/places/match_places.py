@@ -18,7 +18,7 @@ from grafy_core.nodes.context import UserFacingNodeError
 from pydantic import Field, StringConstraints
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.places.place_names import (
+from grafy_plugin_map_toponyms.place_names import (
     normalize_place_tokens,
     strip_glued_prefix,
 )

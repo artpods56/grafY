@@ -12,7 +12,11 @@ from grafy_core.raster.windows import TiffPixelWindow
 from PIL import Image
 from pydantic import Field, model_validator
 
-from grafy_plugin_map_toponyms.detection.tiff_scan import CORE_EDGE, MAX_READS, Window
+from grafy_plugin_map_toponyms.detection.window_types import (
+    CORE_EDGE,
+    MAX_READS,
+    Window,
+)
 
 _OVERVIEW_THUMBNAIL_EDGE = 1024
 DEFAULT_SPLIT_EDGE = 12_000

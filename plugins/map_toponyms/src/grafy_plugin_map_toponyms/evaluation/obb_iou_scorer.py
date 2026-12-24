@@ -8,6 +8,7 @@ from grafy_core.contracts.eval import (
     RegionMatchStatus,
     RegionScoreResult,
 )
+from grafy_core.contracts.eval_metrics import compute_pr_metrics
 from grafy_core.contracts.metrics import (
     CounterAggregable,
     EvalAggregable,
@@ -18,15 +19,14 @@ from grafy_core.contracts.metrics import (
 from grafy_core.contracts.ocr import TextRegion
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.config_ui import field_ui
-from grafy_workbench.eval.metrics import compute_pr_metrics
 from pydantic import Field
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.evaluation.region_overlap import (
-    _greedy_assignment,  # pyright: ignore[reportPrivateUsage]
-    _optimal_assignment,  # pyright: ignore[reportPrivateUsage]
-    _overlap_matrix,  # pyright: ignore[reportPrivateUsage]
-    _polygon,  # pyright: ignore[reportPrivateUsage]
+    greedy_assignment,
+    optimal_assignment,
+    overlap_matrix,
+    polygon,
 )
 
 
@@ -67,14 +67,14 @@ class ObbIouRegionScorer(RegionDetectionScorer):
         self, predicted: Sequence[TextRegion], reference: Sequence[TextRegion]
     ) -> RegionScoreResult:
         cfg = self.config
-        preds = [_polygon(r, cfg.use_oriented_bbox) for r in predicted]
-        golds = [_polygon(r, cfg.use_oriented_bbox) for r in reference]
-        overlap = _overlap_matrix(preds, golds)
+        preds = [polygon(r, cfg.use_oriented_bbox) for r in predicted]
+        golds = [polygon(r, cfg.use_oriented_bbox) for r in reference]
+        overlap = overlap_matrix(preds, golds)
         iou = [[v[0] for v in row] for row in overlap]
         pairs = (
-            _greedy_assignment(iou, cfg.iou_threshold)
+            greedy_assignment(iou, cfg.iou_threshold)
             if cfg.matching == "greedy"
-            else _optimal_assignment(
+            else optimal_assignment(
                 [[v if v >= cfg.iou_threshold else 0.0 for v in row] for row in iou]
             )
         )

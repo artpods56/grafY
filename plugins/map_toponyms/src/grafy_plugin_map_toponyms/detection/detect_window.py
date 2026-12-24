@@ -17,7 +17,7 @@ from grafy_plugin_map_toponyms.detection.detect_io import (
     DetectTextOutput,
 )
 from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
-from grafy_plugin_map_toponyms.detection.window_input import _resolve_window_input  # pyright: ignore[reportPrivateUsage]
+from grafy_plugin_map_toponyms.detection.window_input import resolve_window_input
 
 
 class DetectWindowInput(NodeInput):
@@ -63,7 +63,7 @@ class DetectWindowNode(
         inputs: DetectWindowInput,
         /,
     ) -> DetectTextOutput:
-        page, area, value, window = await _resolve_window_input(
+        page, area, value, window = await resolve_window_input(
             self._open_page, self._resolve_artifact, context, inputs.window
         )
         regions = await detect_area(

@@ -9,8 +9,8 @@ from pydantic import Field
 
 from grafy_plugin_map_toponyms.contracts import TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.places.places_table import PlacesTableOutput
-from grafy_plugin_map_toponyms.regions.label_spans import places_table_with_indices
+from grafy_plugin_map_toponyms.places.contracts import PlacesTableOutput
+from grafy_plugin_map_toponyms.places.table_builder import places_table_with_indices
 
 
 class CollectMapPlacesInput(NodeInput):

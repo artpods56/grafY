@@ -6,12 +6,10 @@ from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
 from grafy_core.raster.windows import TiffPixelWindow
 
-from grafy_plugin_map_toponyms.detection.tiff_scan import Window
-
-__all__ = ["_resolve_window_input"]
+from grafy_plugin_map_toponyms.detection.window_types import Window
 
 
-async def _resolve_window_input(
+async def resolve_window_input(
     open_page: TiffPageOpener | None,
     resolve_artifact: ArtifactValueResolver | None,
     context: NodeExecutionContext,

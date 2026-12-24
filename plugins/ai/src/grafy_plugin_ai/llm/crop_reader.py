@@ -22,9 +22,9 @@ from grafy_core.plugins import (
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from pydantic import Field, SecretStr, StrictStr, model_validator
 
+from grafy_plugin_ai.llm.auth import OCR_API_KEY
 from grafy_plugin_ai.llm.crop_sheet import SHEET_FORMAT_VERSION
 from grafy_plugin_ai.llm.declaration import LLM
-from grafy_plugin_ai.llm.ocr import OCR_API_KEY
 from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     drop_legacy_base_url,

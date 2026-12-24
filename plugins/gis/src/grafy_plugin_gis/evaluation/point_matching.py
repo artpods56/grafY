@@ -172,12 +172,3 @@ def pair_matrices(
         distances.append(distance_row)
         eligible.append(eligible_row)
     return distances, eligible
-
-
-def pr_metrics(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
-    if tp == fp == fn == 0:
-        return 1.0, 1.0, 1.0
-    precision = tp / (tp + fp) if tp + fp else 0.0
-    recall = tp / (tp + fn) if tp + fn else 0.0
-    f1 = (2 * tp) / (2 * tp + fp + fn)
-    return precision, recall, f1

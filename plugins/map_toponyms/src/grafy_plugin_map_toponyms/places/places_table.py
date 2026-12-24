@@ -1,22 +1,18 @@
 from typing import final, override
 
-from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
+from grafy_core.artifacts import NoConfig, NodeInput
 from grafy_core.artifacts.lineage import PortExplicitLineage
-from grafy_core.contracts.table import Table
 from grafy_core.nodes import Node, NodeExecutionContext
 from pydantic import Field
 
 from grafy_plugin_map_toponyms.contracts import TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.regions.label_spans import places_table_with_indices
+from grafy_plugin_map_toponyms.places.contracts import PlacesTableOutput
+from grafy_plugin_map_toponyms.places.table_builder import places_table_with_indices
 
 
 class PlacesTableInput(NodeInput):
     text: TiffRecognizedText = Field(title="Recognized text")
-
-
-class PlacesTableOutput(NodeOutput):
-    places: Table = Field(title="Places")
 
 
 @MAP_TOPONYMS.node(

@@ -9,7 +9,8 @@ from grafy_core.contracts.ocr import ServiceCacheIdentity, TextRegion, TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_plugin_ai.litellm_ocr.craft import CRAFT_URL, CraftDetector
-from grafy_plugin_map_toponyms.detection.tiff_scan import Window, detect_area
+from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
+from grafy_plugin_map_toponyms.detection.window_types import Window
 from pydantic import SecretStr
 
 

@@ -1,5 +1,3 @@
-import base64
-from io import BytesIO
 from typing import Final, cast, final, override
 from uuid import UUID
 
@@ -36,7 +34,6 @@ from openai.types.chat import (
 from openai.types.chat.completion_create_params import (
     CompletionCreateParamsNonStreaming,
 )
-from PIL import Image
 from pydantic import SecretStr
 
 from grafy_plugin_ai.llm.completion_response import (
@@ -44,88 +41,32 @@ from grafy_plugin_ai.llm.completion_response import (
     check_choice_error,
     parse_chat_completion,
 )
+from grafy_plugin_ai.llm.image_input import (
+    VisionLlmOcrProviderError,
+    data_url,
+    prepare_image,
+)
 from grafy_plugin_ai.llm.ocr import (
     VisionLlmOcrConfig,
     VisionLlmOcrProvider,
-    VisionLlmOcrProviderError,
 )
 from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     egress_rejection,
     safe_default_headers,
+    vision_status_guidance,
 )
 from grafy_plugin_ai.llm.reasoning import reasoning_effort_param
 
-VISION_LLM_OCR_MAX_IMAGE_BYTES: Final = 20_000_000
 # What a failure names as the provider: the key's provider kind.
 _PROVIDER: Final = "openai_compatible"
-_DIRECT_IMAGE_TYPES: Final = frozenset(
-    {
-        "image/gif",
-        "image/jpeg",
-        "image/jpg",
-        "image/png",
-        "image/webp",
-    }
-)
-_PNG_CONVERSION_TYPES: Final = frozenset({"image/bmp", "image/tiff"})
 _PDF_MESSAGE: Final = (
     "Vision LLM OCR supports raster images only; PDF documents are not supported yet."
 )
 
 
-def _png_bytes(image_bytes: bytes, label: str) -> bytes:
-    try:
-        with Image.open(BytesIO(image_bytes)) as image:
-            bands = image.getbands()
-            converted = image.convert("RGBA" if "A" in bands else "RGB")
-            buffer = BytesIO()
-            converted.save(buffer, format="PNG")
-    except Exception as exc:
-        raise VisionLlmOcrProviderError(
-            f"Could not convert {label} to PNG for Vision LLM OCR."
-        ) from exc
-    return buffer.getvalue()
-
-
-def data_url(mime: str, image_bytes: bytes) -> str:
-    encoded = base64.b64encode(image_bytes).decode("ascii")
-    return f"data:{mime};base64,{encoded}"
-
-
-_data_url = data_url
-
-
-async def _prepare_image(image: RasterImage) -> tuple[str, bytes]:
-    label = image.filename or "this image"
-    try:
-        image_bytes = await image.read(max_bytes=VISION_LLM_OCR_MAX_IMAGE_BYTES)
-    except ValueError as exc:
-        if "over the limit" in str(exc):
-            raise VisionLlmOcrProviderError(
-                f"{label} exceeds the {VISION_LLM_OCR_MAX_IMAGE_BYTES}-byte limit"
-            ) from exc
-        raise VisionLlmOcrProviderError(f"Failed to read {label}") from exc
-    except Exception as exc:
-        raise VisionLlmOcrProviderError(f"Failed to read {label}") from exc
-
-    content_type = image.content_type
-    if content_type in _DIRECT_IMAGE_TYPES:
-        # image/jpg is not an IANA type. Vision APIs expect image/jpeg.
-        mime = "image/jpeg" if content_type == "image/jpg" else content_type
-        return mime, image_bytes
-    if content_type in _PNG_CONVERSION_TYPES:
-        return "image/png", _png_bytes(image_bytes, label)
-    raise VisionLlmOcrProviderError(
-        f"{label} has unsupported content type {content_type!r}"
-    )
-
-
-prepare_image = _prepare_image
-
-
 def _messages(
-    config: VisionLlmOcrConfig, data_url: str
+    config: VisionLlmOcrConfig, image_url: str
 ) -> list[ChatCompletionMessageParam]:
     messages: list[ChatCompletionMessageParam] = []
     if config.system_prompt.strip():
@@ -143,37 +84,11 @@ def _messages(
     parts.append(
         ChatCompletionContentPartImageParam(
             type="image_url",
-            image_url={"url": data_url},
+            image_url={"url": image_url},
         )
     )
     messages.append(ChatCompletionUserMessageParam(role="user", content=parts))
     return messages
-
-
-def _status_guidance(status_code: int) -> str:
-    if status_code == 400:
-        return (
-            "The provider rejected the request. Check whether the model "
-            "accepts image inputs and the chosen reasoning level."
-        )
-    if status_code == 401:
-        return "The provider did not accept the configured API key."
-    if status_code == 402:
-        return "The provider requires additional credits or quota for this request."
-    if status_code == 403:
-        return "The configured API key does not have access to this model or endpoint."
-    if status_code == 404:
-        return "Check that the base URL and model identifier are correct."
-    if status_code == 408:
-        return "The provider timed out while processing the request."
-    if status_code == 429:
-        return "The provider rate limit or account quota was exceeded."
-    if 500 <= status_code <= 599:
-        return (
-            "The provider is currently unavailable or failed while "
-            "processing the request."
-        )
-    return "The provider rejected the request."
 
 
 def _completion_text(
@@ -231,7 +146,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
 
         context = active_node_context()
         await emit_node_progress(context, "Preparing image…")
-        mime, payload_bytes = await _prepare_image(document)
+        mime, payload_bytes = await prepare_image(document)
         await emit_node_preview(
             context,
             f"Page ({document.filename or 'image'})",
@@ -239,10 +154,9 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
             content_type=mime,
             detail=config.model,
         )
-        data_url = _data_url(mime, payload_bytes)
         request: CompletionCreateParamsNonStreaming = {
             "model": config.model,
-            "messages": _messages(config, data_url),
+            "messages": _messages(config, data_url(mime, payload_bytes)),
             "temperature": config.temperature,
             "max_completion_tokens": config.max_completion_tokens,
         }
@@ -293,7 +207,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
             raise VisionLlmOcrProviderError(
                 f"Vision LLM OCR request to {endpoint!r} returned HTTP "
                 f"{exc.status_code} for model {config.model!r}. "
-                f"{_status_guidance(exc.status_code)}",
+                f"{vision_status_guidance(exc.status_code)}",
                 code=code,
                 detail=detail,
             ) from None

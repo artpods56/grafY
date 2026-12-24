@@ -13,7 +13,6 @@ new id as its title.
 import asyncio
 import hashlib
 import json
-import re
 import string
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -57,6 +56,11 @@ import grafy_workbench.schema.declaration  # noqa: F401  # pyright: ignore[repor
 import grafy_workbench.table.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.extract.declaration import EXTRACT
+from grafy_workbench.extract.requirements import (
+    DEFAULT_SCHEMA_NAME,
+    require_features,
+    schema_name_from_definition,
+)
 from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
 from grafy_workbench.table.structured_projection import (
     ProjectedColumn,
@@ -66,28 +70,8 @@ from grafy_workbench.table.structured_projection import (
     project_rows,
 )
 
-_DEFAULT_SCHEMA_NAME: Final = "structured_extraction"
-_SCHEMA_NAME_PATTERN: Final = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _DEFAULT_CACHE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
 _JSON_OBJECT_CODEC: Final = TypeAdapter(JsonObject)
-_FEATURE_ORDER: Final = (
-    StructuredExtractorFeature.TEXT,
-    StructuredExtractorFeature.IMAGE,
-    StructuredExtractorFeature.PDF,
-    StructuredExtractorFeature.MULTIMODAL,
-)
-_FEATURE_MESSAGE: Final = {
-    StructuredExtractorFeature.TEXT: "The connected extractor does not support text.",
-    StructuredExtractorFeature.IMAGE: (
-        "The connected extractor does not support images."
-    ),
-    StructuredExtractorFeature.PDF: (
-        "The connected extractor does not support PDF documents."
-    ),
-    StructuredExtractorFeature.MULTIMODAL: (
-        "The connected extractor does not support multimodal input."
-    ),
-}
 
 
 class ExtractStructuredConfig(NodeConfig):
@@ -377,8 +361,9 @@ class ExtractFromTableNode(
         inputs: ExtractFromTableInput,
         /,
     ) -> ExtractFromTableOutput:
-        if StructuredExtractorFeature.TEXT not in inputs.extractor.features:
-            raise UserFacingNodeError(_FEATURE_MESSAGE[StructuredExtractorFeature.TEXT])
+        require_features(
+            inputs.extractor.features, frozenset({StructuredExtractorFeature.TEXT})
+        )
         try:
             schema_def = parse_json_schema(
                 inputs.json_schema.value,
@@ -551,36 +536,14 @@ def _required_features(
     )
 
 
-def require_features(
-    available: frozenset[StructuredExtractorFeature],
-    required: frozenset[StructuredExtractorFeature],
-) -> None:
-    missing = [
-        feature
-        for feature in _FEATURE_ORDER
-        if feature in required and feature not in available
-    ]
-    if missing:
-        raise UserFacingNodeError(
-            " ".join(_FEATURE_MESSAGE[feature] for feature in missing)
-        )
-
-
 def _schema_name_from_text(schema_text: str) -> str:
     try:
         parsed = json.loads(schema_text)
     except json.JSONDecodeError:
-        return _DEFAULT_SCHEMA_NAME
+        return DEFAULT_SCHEMA_NAME
     if not isinstance(parsed, dict):
-        return _DEFAULT_SCHEMA_NAME
+        return DEFAULT_SCHEMA_NAME
     return schema_name_from_definition(cast(dict[str, object], parsed))
-
-
-def schema_name_from_definition(schema_def: Mapping[str, object]) -> str:
-    title = schema_def.get("title")
-    if isinstance(title, str) and _SCHEMA_NAME_PATTERN.fullmatch(title):
-        return title
-    return _DEFAULT_SCHEMA_NAME
 
 
 def _require_column(columns: Sequence[TableColumn], reference: str) -> str:

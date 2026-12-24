@@ -39,8 +39,6 @@ from grafy_api.shared.failures import (
 )
 
 GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
-GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
-GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
 MAX_CONCURRENT_VIRTUAL_SOURCES = 4
 """How many virtual rasters of one mosaic are read or rendered at once."""
 

@@ -10,6 +10,7 @@ from grafy_core.contracts.eval import (
     GeoPointScorer,
     GeoPointScoreResult,
 )
+from grafy_core.contracts.eval_metrics import compute_pr_metrics
 from grafy_core.contracts.metrics import (
     CounterAggregable,
     MetricValue,
@@ -26,7 +27,6 @@ from grafy_plugin_gis.evaluation.point_matching import (
     names_match,
     optimal_point_assignment,
     pair_matrices,
-    pr_metrics,
 )
 
 
@@ -136,7 +136,7 @@ class GeodesicPointScorer(GeoPointScorer):
         tp = len(pairs)
         fp = len(predicted) - tp
         fn = len(reference) - tp
-        precision, recall, f1 = pr_metrics(tp, fp, fn)
+        precision, recall, f1 = compute_pr_metrics(tp, fp, fn)
         mean_error_km = sum_dist_km / tp if tp else 0.0
         error_summary = None
         if fp > 0 or fn > 0:

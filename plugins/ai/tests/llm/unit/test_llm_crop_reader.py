@@ -42,7 +42,7 @@ from grafy_plugin_ai.llm.crop_sheet import (
     pack_crop_sheets,
 )
 from grafy_plugin_ai.llm.declaration import LLM
-from grafy_plugin_ai.llm.ocr import OCR_API_KEY
+from grafy_plugin_ai.llm.auth import OCR_API_KEY
 from grafy_plugin_ai.llm.openai_client import (
     validate_openai_base_url,
     verify_openai_compatible_api_key,

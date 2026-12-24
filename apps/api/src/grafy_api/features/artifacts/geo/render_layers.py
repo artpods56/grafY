@@ -7,6 +7,7 @@ from uuid import UUID
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.spatial.contracts import (
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
     RASTER_SOURCE_ARTIFACT_TYPES,
     GeoBounds,
     GeoMapLayer,
@@ -26,7 +27,6 @@ from grafy_api.features.artifacts.geo.contracts import (
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
     bounds_union,
     collection_bounds,
     feature_count,

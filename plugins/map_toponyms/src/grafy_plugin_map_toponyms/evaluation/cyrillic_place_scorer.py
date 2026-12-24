@@ -3,14 +3,14 @@ from typing import ClassVar, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.eval import TextScorer, TextScoreResult, TextScorerFeature
+from grafy_core.contracts.eval_metrics import levenshtein_distance
 from grafy_core.contracts.metrics import EvalAggregable, MetricValue, RatioAggregable
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.config_ui import field_ui
-from grafy_workbench.eval.metrics import levenshtein_distance
 from pydantic import Field
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.places.place_names import (
+from grafy_plugin_map_toponyms.place_names import (
     normalize_place_tokens,
     strip_glued_prefix,
 )

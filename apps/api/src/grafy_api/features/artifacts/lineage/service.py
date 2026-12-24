@@ -30,13 +30,15 @@ from grafy_core.artifacts.lineage import (
 )
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.spatial.contracts import GeoLayerSource, GeoMapDocument, GeoMapLayer
-from pydantic import ValidationError
-
-from grafy_api.features.artifacts.geo.sources import (
+from grafy_core.spatial.contracts import (
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
+    GeoLayerSource,
+    GeoMapDocument,
+    GeoMapLayer,
 )
+from pydantic import ValidationError
+
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 
 MAX_CLOSED_ARTIFACTS = 512

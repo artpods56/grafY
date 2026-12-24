@@ -24,14 +24,15 @@ from shapely import (
 )
 from shapely.geometry.base import BaseGeometry
 
+from grafy_plugin_map_toponyms.detection.window_types import (
+    CORE_EDGE,
+    MAX_READS,
+    READ_CONTEXT,
+    READ_EDGE,
+    Window,
+)
 from grafy_plugin_map_toponyms.progress import cached_progress
 
-_READ_EDGE = 1000
-_CONTEXT = 200
-_CORE_EDGE = _READ_EDGE - 2 * _CONTEXT
-_MAX_READS = 1152
-CORE_EDGE = _CORE_EDGE
-MAX_READS = _MAX_READS
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_REPAIRS = 32
 _PARALLEL_READS = 16
@@ -41,40 +42,11 @@ _PNG_VERSION = "window-png@1"
 _REGION_CODEC: TypeAdapter[list[TextRegion]] = TypeAdapter(list[TextRegion])
 
 
-@dataclass(frozen=True, slots=True)
-class Window:
-    col: int
-    row: int
-    width: int
-    height: int
-
-    @property
-    def right(self) -> int:
-        return self.col + self.width
-
-    @property
-    def bottom(self) -> int:
-        return self.row + self.height
-
-    def with_context(self, page: TiffPage) -> Window:
-        col = max(0, self.col - _CONTEXT)
-        row = max(0, self.row - _CONTEXT)
-        return Window(
-            col,
-            row,
-            min(page.width, self.right + _CONTEXT) - col,
-            min(page.height, self.bottom + _CONTEXT) - row,
-        )
-
-    def contains(self, x: float, y: float) -> bool:
-        return self.col <= x < self.right and self.row <= y < self.bottom
-
-
 def _plan(area: Window, page: TiffPage, single: bool) -> list[Window]:
     if area.right > page.width or area.bottom > page.height:
         raise UserFacingNodeError("The selection extends beyond the TIFF page")
     if single:
-        if area.width * area.height > _READ_EDGE**2:
+        if area.width * area.height > READ_EDGE**2:
             raise UserFacingNodeError(
                 "Single crop supports at most 1,000,000 pixels. Choose Automatic to scan this area."
             )
@@ -82,23 +54,23 @@ def _plan(area: Window, page: TiffPage, single: bool) -> list[Window]:
 
     # Tiles start on the page grid. A selection that moves inside the same tiles
     # keeps the same windows, so the cache key does not move with the pointer.
-    first_col = (area.col // _CORE_EDGE) * _CORE_EDGE
-    first_row = (area.row // _CORE_EDGE) * _CORE_EDGE
-    cols = ceil((area.right - first_col) / _CORE_EDGE)
-    rows = ceil((area.bottom - first_row) / _CORE_EDGE)
-    if cols * rows > _MAX_READS:
+    first_col = (area.col // CORE_EDGE) * CORE_EDGE
+    first_row = (area.row // CORE_EDGE) * CORE_EDGE
+    cols = ceil((area.right - first_col) / CORE_EDGE)
+    rows = ceil((area.bottom - first_row) / CORE_EDGE)
+    if cols * rows > MAX_READS:
         raise UserFacingNodeError(
-            f"This scan requires more than {_MAX_READS} reads. Select a smaller area."
+            f"This scan requires more than {MAX_READS} reads. Select a smaller area."
         )
     return [
         Window(
             col,
             row,
-            min(_CORE_EDGE, page.width - col),
-            min(_CORE_EDGE, page.height - row),
+            min(CORE_EDGE, page.width - col),
+            min(CORE_EDGE, page.height - row),
         ).with_context(page)
-        for row in range(first_row, area.bottom, _CORE_EDGE)
-        for col in range(first_col, area.right, _CORE_EDGE)
+        for row in range(first_row, area.bottom, CORE_EDGE)
+        for col in range(first_col, area.right, CORE_EDGE)
     ]
 
 
@@ -125,7 +97,7 @@ def _detector_request(
             "page": page.page,
             "window": [window.col, window.row, window.width, window.height],
             "png": _PNG_VERSION,
-            "detect": {"core_edge": _CORE_EDGE, "context": _CONTEXT},
+            "detect": {"core_edge": CORE_EDGE, "context": READ_CONTEXT},
             "options": identity.options_payload(),
         },
     )
@@ -339,9 +311,9 @@ def _repair_windows(
         if not candidate.clipped or not area.contains(x, y):
             continue
         # Snap nearby fragments to the same repair read to avoid repeating work.
-        step = _CONTEXT // 2
-        width = min(page.width, _READ_EDGE)
-        height = min(page.height, _READ_EDGE)
+        step = READ_CONTEXT // 2
+        width = min(page.width, READ_EDGE)
+        height = min(page.height, READ_EDGE)
         col = min(max(0, floor(x / step) * step - width // 2), page.width - width)
         row = min(max(0, floor(y / step) * step - height // 2), page.height - height)
         window = Window(col, row, width, height)

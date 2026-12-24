@@ -67,6 +67,7 @@ from grafy_plugin_ai.llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     egress_rejection,
     safe_default_headers,
+    vision_status_guidance,
 )
 from grafy_plugin_ai.llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
 
@@ -156,32 +157,6 @@ def _build_messages(
         ),
         ChatCompletionUserMessageParam(role="user", content=parts),
     ]
-
-
-def _status_guidance(status_code: int) -> str:
-    if status_code == 400:
-        return (
-            "The provider rejected the request. Check whether the model "
-            "accepts image inputs and the chosen reasoning level."
-        )
-    if status_code == 401:
-        return "The provider did not accept the configured API key."
-    if status_code == 402:
-        return "The provider requires additional credits or quota for this request."
-    if status_code == 403:
-        return "The configured API key does not have access to this model or endpoint."
-    if status_code == 404:
-        return "Check that the base URL and model identifier are correct."
-    if status_code == 408:
-        return "The provider timed out while processing the request."
-    if status_code == 429:
-        return "The provider rate limit or account quota was exceeded."
-    if 500 <= status_code <= 599:
-        return (
-            "The provider is currently unavailable or failed while "
-            "processing the request."
-        )
-    return "The provider rejected the request."
 
 
 def _extract_json_text(content: str) -> str:
@@ -490,7 +465,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
             raise VisionLlmCropReaderError(
                 f"Vision LLM text recognizer request to {endpoint!r} returned HTTP "
                 f"{exc.status_code} for model {config.model!r}. "
-                f"{_status_guidance(exc.status_code)}",
+                f"{vision_status_guidance(exc.status_code)}",
                 code=code,
                 detail=detail,
             ) from None

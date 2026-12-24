@@ -25,10 +25,10 @@ from grafy_plugin_map_toponyms.contracts import (
 )
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.evaluation.region_overlap import (
-    _optimal_assignment,  # pyright: ignore[reportPrivateUsage]
-    _overlap,  # pyright: ignore[reportPrivateUsage]
-    _overlap_matrix,  # pyright: ignore[reportPrivateUsage]
-    _polygon,  # pyright: ignore[reportPrivateUsage]
+    optimal_assignment,
+    overlap,
+    overlap_matrix,
+    polygon,
 )
 from grafy_plugin_map_toponyms.evaluation.shared import (
     EvalTiffRegionsConfig,
@@ -70,19 +70,19 @@ def _region_text(region: TextRegion) -> str:
 def _ocr_pairs(
     config: EvalTiffOcrConfig, inputs: EvalTiffOcrInput
 ) -> list[tuple[int | None, int | None, float | None]]:
-    preds = [_polygon(r, False) for r in inputs.predicted.regions]
-    golds = [_polygon(r, False) for r in inputs.reference.regions]
+    preds = [polygon(r, False) for r in inputs.predicted.regions]
+    golds = [polygon(r, False) for r in inputs.reference.regions]
     if config.pairing == "index":
         if len(preds) != len(golds):
             raise UserFacingNodeError(
                 "Index pairing requires equal numbers of predicted and reference regions."
             )
         return [
-            (i, i, _overlap(p, g)[0])
+            (i, i, overlap(p, g)[0])
             for i, (p, g) in enumerate(zip(preds, golds, strict=True))
         ]
-    weights = [[cell[0] for cell in row] for row in _overlap_matrix(preds, golds)]
-    pairs = _optimal_assignment(
+    weights = [[cell[0] for cell in row] for row in overlap_matrix(preds, golds)]
+    pairs = optimal_assignment(
         [[v if v >= config.iou_threshold else 0.0 for v in row] for row in weights]
     )
     result: list[tuple[int | None, int | None, float | None]] = [

@@ -19,12 +19,13 @@ from grafy_plugin_map_toponyms.detection.detect_io import (
     DetectInWindowsConfig,
     DetectTextOutput,
 )
-from grafy_plugin_map_toponyms.detection.tiff_scan import Window, detect_area
+from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
 from grafy_plugin_map_toponyms.detection.window_grid import (
     DEFAULT_SPLIT_EDGE,
     WindowGridConfig,
     split_windows,
 )
+from grafy_plugin_map_toponyms.detection.window_types import Window
 
 
 class DetectTextConfig(TiffPixelWindow, NodeConfig):
