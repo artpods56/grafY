@@ -21,7 +21,7 @@ import {
 import { createWorkflowNodeData, type WorkflowEdge } from "../authoring/types";
 import {
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "../authoring/graph-document";
@@ -163,7 +163,7 @@ function viewers(): ArtifactViewerCanvasState {
 
 function initialDocument(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Collection feeding a card",
       nodes: [
         {

@@ -30,8 +30,6 @@ export {
   toRoomRenameProjectCommand,
   toRoomReplaceDocumentCommand,
   type RoomGraphBodyCommand,
-  /** @deprecated a command is addressed to a Project, and maybe one Graph inside it. */
-  type RoomGraphCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
 export { presenceInlineLabel, presenceLabel } from "./presence-label";

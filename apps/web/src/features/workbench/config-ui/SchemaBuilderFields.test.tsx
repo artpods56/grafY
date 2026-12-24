@@ -9,7 +9,7 @@ import { configPatchCommands } from "../authoring/config-commands";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
 } from "../authoring/graph-document";
 import { SchemaBuilderFields } from "./SchemaBuilderFields";
 
@@ -166,7 +166,7 @@ describe("SchemaBuilderFields", () => {
     act(() => view.name(1).blur());
     act(() => view.labelled("Required for decade").click());
     expect(view.saved.at(-1)).toEqual([
-      { ...year, name: "decade", required: true, nullable: true },
+      { ...year, name: "decade", required: true, nullable: false },
     ]);
   });
 
@@ -179,7 +179,7 @@ describe("SchemaBuilderFields", () => {
       required.click();
     });
     expect(view.saved.at(-1)).toEqual([
-      { ...year, name: "decade", required: true, nullable: true },
+      { ...year, name: "decade", required: true, nullable: false },
     ]);
   });
 
@@ -216,7 +216,7 @@ describe("SchemaBuilderFields", () => {
     // And building the room command against the collaborator's latest document
     // preserves B's plug and wire.
     const latestDoc = authoredGraphDocument(
-      createSavedGraphRequest({
+      createGraphDraft({
         name: "Formats",
         nodes: [
           {

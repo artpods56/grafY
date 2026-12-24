@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Surface } from "@/components/ui/surface";
 import { Switch } from "@/components/ui/switch";
-import type { RunEdgeCollectionMode } from "@/lib/api";
+import type { EdgeCollectionMode } from "@/lib/api";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -173,7 +173,7 @@ export interface CellPipeInspectorProps {
   onUpdateWorkflowEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   onUpdateOriginCollectionMode: (
     originId: string,
-    collectionMode: RunEdgeCollectionMode,
+    collectionMode: EdgeCollectionMode,
   ) => void;
   onUpdateViewerEdge: (
     edgeId: string,
@@ -340,9 +340,9 @@ function CollectionModeSection({
   disabled,
   onSelect,
 }: {
-  mode: RunEdgeCollectionMode;
+  mode: EdgeCollectionMode;
   disabled: boolean;
-  onSelect: (mode: RunEdgeCollectionMode) => void;
+  onSelect: (mode: EdgeCollectionMode) => void;
 }) {
   return (
     <div {...stylex.props(s.section)}>
@@ -516,7 +516,7 @@ function OriginPipeInspectorBody({
   editable: boolean;
   onUpdateCollectionMode: (
     originId: string,
-    collectionMode: RunEdgeCollectionMode,
+    collectionMode: EdgeCollectionMode,
   ) => void;
   onRemove: (edgeId: string) => void;
 }) {

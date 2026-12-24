@@ -1,7 +1,7 @@
 import {
   applyGraphCommandNormalized,
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   executionInvalidatedNodeIds,
   type AuthoredGraphDocument,
   type GraphCommand,
@@ -64,9 +64,7 @@ export function reduceWorkbenchAuthoringState(
   action: WorkbenchAuthoringAction,
 ): WorkbenchAuthoringState {
   if (action.kind === "replace_document") {
-    const document = authoredGraphDocument(
-      createSavedGraphRequest(action.document),
-    );
+    const document = authoredGraphDocument(createGraphDraft(action.document));
     return {
       document,
       nodeOverlays: action.nodeOverlays,
@@ -83,9 +81,7 @@ export function reduceWorkbenchAuthoringState(
   try {
     // Normalize the starting document once per batch, then apply each command
     // through the canonical transition without re-normalizing per command.
-    let nextDocument = authoredGraphDocument(
-      createSavedGraphRequest(state.document),
-    );
+    let nextDocument = authoredGraphDocument(createGraphDraft(state.document));
     const invalidatedNodeIds = new Set<string>();
     for (const command of action.commands) {
       for (const nodeId of executionInvalidatedNodeIds(nextDocument, command)) {

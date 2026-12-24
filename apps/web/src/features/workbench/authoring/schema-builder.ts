@@ -486,6 +486,8 @@ export function editSchemaBuilderFields(
           name: "",
           kind: "string",
           required: false,
+          // An answer may leave an optional value out by giving null.
+          nullable: true,
           description: "",
         },
       ];

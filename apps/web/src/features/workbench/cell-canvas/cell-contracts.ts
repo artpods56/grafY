@@ -596,11 +596,6 @@ export interface ArtifactCardSurfaceData {
      * running, or its last run failed. Absent when it has not run.
      */
     producerState?: "working" | "failed";
-    /** Never set. Goes once the settled preview loader stops reading it. */
-    linkedWindow?: {
-      artifactId: string;
-      selection: { window: TiffWindow; onChange?: () => void };
-    };
   };
 }
 
@@ -642,8 +637,8 @@ export interface AnnotationCardSurfaceData {
   color: AnnotationColorValue;
   /** A graph's name, empty for notes. */
   title: string;
-  /** An omitted list denotes a legacy frame. An empty list is authoritative. */
-  memberIds?: readonly string[];
+  /** The cards a named graph carries; empty for notes. */
+  memberIds: readonly string[];
   /** A note's text; empty for every other variant. */
   bodyText: string;
   /** Annotations sit above the frosted glass sheet and below cards. */

@@ -319,18 +319,18 @@ function dropFiles(target: HTMLElement, files: File[]): void {
   }
 }
 
-const ARTIFACT_DROP_TYPE = "application/x-grafy-artifact";
-
 function artifactDropValue(artifactId: string): string {
-  return JSON.stringify({
-    value: {
-      artifact_id: artifactId,
-      artifact_type: "file.png",
-      schema_version: 1,
-      content_hash: null,
+  return JSON.stringify([
+    {
+      value: {
+        artifact_id: artifactId,
+        artifact_type: "file.png",
+        schema_version: 1,
+        content_hash: null,
+      },
+      shape: "one",
     },
-    shape: "one",
-  });
+  ]);
 }
 
 /** jsdom's storage is shadowed by Node's experimental one, so provide our own. */
@@ -1146,7 +1146,7 @@ describe("LibraryPanel", () => {
 
     await React.act(async () => {
       dropPayload(folderRow("fieldwork"), {
-        [ARTIFACT_DROP_TYPE]: artifactDropValue("artifact-upload"),
+        [ARTIFACT_GROUPS_DATA_TYPE]: artifactDropValue("artifact-upload"),
       });
     });
 
@@ -1208,7 +1208,7 @@ describe("LibraryPanel", () => {
 
     await React.act(async () => {
       dropPayload(dropRegion(), {
-        [ARTIFACT_DROP_TYPE]: artifactDropValue("artifact-run"),
+        [ARTIFACT_GROUPS_DATA_TYPE]: artifactDropValue("artifact-run"),
       });
     });
 
@@ -1432,7 +1432,7 @@ describe("LibraryPanel", () => {
 
     await React.act(async () => {
       dropPayload(fileRow("artifact-run"), {
-        [ARTIFACT_DROP_TYPE]: artifactDropValue("artifact-upload"),
+        [ARTIFACT_GROUPS_DATA_TYPE]: artifactDropValue("artifact-upload"),
       });
     });
 
@@ -2034,11 +2034,12 @@ describe("LibraryPanel multi-selection", () => {
     const written = await dragFrom("art-a");
 
     expect(moveIds(written)).toEqual(["art-a", "art-b"]);
-    const drop = written[ARTIFACT_DROP_TYPE];
+    const drop = written[ARTIFACT_GROUPS_DATA_TYPE];
     if (!drop) throw new Error("expected a drop payload");
-    // Two images, one sequence card, so there is nothing to group.
-    expect(written[ARTIFACT_GROUPS_DATA_TYPE]).toBeUndefined();
-    expect(JSON.parse(drop).value.item_refs).toHaveLength(2);
+    // Two images make one sequence card.
+    const cards = JSON.parse(drop);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].value.item_refs).toHaveLength(2);
   });
 
   it("splits a selection of mixed kinds into one card each", async () => {
@@ -2061,10 +2062,6 @@ describe("LibraryPanel multi-selection", () => {
       ["file.png", "one"],
       ["file.csv", "one"],
     ]);
-    // A canvas that predates grouped drops still lands the first card.
-    const drop = written[ARTIFACT_DROP_TYPE];
-    if (!drop) throw new Error("expected a drop payload");
-    expect(JSON.parse(drop).value.artifact_type).toBe("file.png");
   });
 
   it("carries one row when the dragged row is outside the selection", async () => {
@@ -2075,7 +2072,10 @@ describe("LibraryPanel multi-selection", () => {
     const written = await dragFrom("art-d");
 
     expect(moveIds(written)).toEqual(["art-d"]);
-    expect(written[ARTIFACT_GROUPS_DATA_TYPE]).toBeUndefined();
+    const cards = JSON.parse(written[ARTIFACT_GROUPS_DATA_TYPE] ?? "[]");
+    expect(
+      cards.map((card: { value: { artifact_id: string } }) => card.value),
+    ).toEqual([expect.objectContaining({ artifact_id: "art-d" })]);
     // The panel follows the drag: what it has selected is what was dragged.
     expect(selectedLabels()).toEqual(["d.csv"]);
   });
@@ -2087,7 +2087,7 @@ describe("LibraryPanel multi-selection", () => {
     await React.act(async () => {
       dropPayload(folderRow("fieldwork"), {
         [LIBRARY_MOVE_DATA_TYPE]: JSON.stringify(["art-a", "art-b"]),
-        [ARTIFACT_DROP_TYPE]: artifactDropValue("art-a"),
+        [ARTIFACT_GROUPS_DATA_TYPE]: artifactDropValue("art-a"),
       });
     });
 
@@ -2104,7 +2104,7 @@ describe("LibraryPanel multi-selection", () => {
 
     await React.act(async () => {
       dropPayload(folderRow("fieldwork"), {
-        [ARTIFACT_DROP_TYPE]: artifactDropValue("art-a"),
+        [ARTIFACT_GROUPS_DATA_TYPE]: artifactDropValue("art-a"),
       });
     });
 

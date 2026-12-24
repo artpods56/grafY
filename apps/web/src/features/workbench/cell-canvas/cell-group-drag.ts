@@ -179,8 +179,6 @@ export function resolveNonOverlappingDelta(
   movingCardIds: ReadonlySet<string>,
   proposedDelta: CellCoord,
   maxSearchRadius = 48,
-  /** A further condition on where a moving card may land, beside not overlapping. */
-  placementAllowed?: (shifted: CellRect, card: CellCardModel) => boolean,
 ): CellCoord {
   const moving: CellCardModel[] = [];
   const stationary: CellCardModel[] = [];
@@ -196,10 +194,7 @@ export function resolveNonOverlappingDelta(
         widthCells: card.widthCells,
         heightCells: card.heightCells,
       };
-      return (
-        !stationary.some((other) => rectsOverlap(shifted, other)) &&
-        (placementAllowed?.(shifted, card) ?? true)
-      );
+      return !stationary.some((other) => rectsOverlap(shifted, other));
     });
   }
 

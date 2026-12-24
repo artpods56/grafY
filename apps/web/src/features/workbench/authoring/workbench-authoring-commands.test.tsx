@@ -19,7 +19,7 @@ import {
 } from "../artifacts/artifact-viewer";
 import {
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "./graph-document";
@@ -80,7 +80,7 @@ function initialViewers(): ArtifactViewerCanvasState {
 
 function initialDocument(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Cards and producers",
       nodes: [savedNode("card-source"), savedNode("other")],
       edges: [],
@@ -191,7 +191,7 @@ function savedConnection(
 /** The graph as it stands while the OCR step runs once per page. */
 function mappedStepDocument(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Readings",
       nodes: [savedNode("pages"), savedNode("ocr"), savedNode("boxes")],
       edges: [
@@ -317,7 +317,7 @@ async function mount(
 
 /** The presentation the workbench would put on the wire after the given commands. */
 function savedPresentation(harness: Harness) {
-  return createSavedGraphRequest(
+  return createGraphDraft(
     harness.document,
     presentationFromArtifactViewers(harness.viewers),
   ).document.presentation;

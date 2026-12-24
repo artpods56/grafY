@@ -198,11 +198,6 @@ export function WorkspaceRail({
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const { data: operatorStatus } = useOperatorStatus(session.user_id);
   const selected = resolveSelectedWorkspace(workspaces, activeSlug);
-  // The feedback reports inbox lives in the Workspace frame; with no active
-  // workspace resolved, fall back to the usual (personal) one, then to the
-  // workspace list. The old `/admin/feedback` redirect page is gone.
-  const feedbackWorkspace =
-    selected ?? resolveSelectedWorkspace(workspaces, undefined);
   const projectsHref = selected ? workspaceProjectsPath(selected.slug) : "/";
   const settingsHref = selected
     ? withSettingsParam(projectsHref, "general")
@@ -343,8 +338,8 @@ export function WorkspaceRail({
           operatorStatus?.is_operator
             ? () =>
                 router.push(
-                  feedbackWorkspace
-                    ? workspaceFeedbackReportsPath(feedbackWorkspace.slug)
+                  selected
+                    ? workspaceFeedbackReportsPath(selected.slug)
                     : "/workspaces",
                 )
             : undefined

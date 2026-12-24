@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SWRConfig } from "swr";
 import { describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry, NodeSpec, Port, Workspace } from "@/lib/api";
@@ -1662,6 +1663,7 @@ describe("artifact card live preview gating", () => {
       schema_version: 1,
     },
   };
+  const REGIONS_URL = "https://example.test/regions.json";
   const liveTiffText: ArtifactCardSurfaceData = {
     ...PREVIEWS["tiff-text"],
     workspaceId: "ws",
@@ -1671,15 +1673,8 @@ describe("artifact card live preview gating", () => {
       schema_version: 1,
     },
     tiffText: {
-      url: "https://example.test/regions.json",
+      url: REGIONS_URL,
       recognized: true,
-      linkedWindow: {
-        artifactId: "scan",
-        selection: {
-          window: { page: 0, col: 0, row: 0, width: 400, height: 300 },
-          onChange: () => {},
-        },
-      },
     },
   };
 
@@ -1771,13 +1766,37 @@ describe("artifact card live preview gating", () => {
   });
 
   it("keeps a regions card off its scan viewer when it cannot be read", () => {
-    // A regions card linked to a scan mounted the full tile-served viewer
+    // A regions card whose scan is known mounted the full tile-served viewer
     // — OpenSeadragon plus its SVG region polygons — at any zoom; the gate
     // now reaches it too.
-    const live = renderArtifact(liveTiffText);
-    expect(live).toContain("data-tiff-viewport");
+    const overlay = {
+      sourceRef: liveTiff.artifact,
+      rasterRef: null,
+      page: 0,
+      polygons: [],
+      bounds: { page: 0, col: 0, row: 0, width: 400, height: 300 },
+    };
+    const fallback = {
+      [REGIONS_URL]: { url: REGIONS_URL, rawPayload: {}, overlay },
+    };
+    const render = (previewMode: "live" | "settled") =>
+      renderToStaticMarkup(
+        <SWRConfig value={{ fallback }}>
+          <CellArtifactCard
+            card={ARTIFACT_CARD}
+            surface={liveTiffText}
+            selected={false}
+            dragging={false}
+            connectedPortIds={new Set(["out"])}
+            previewMode={previewMode}
+          />
+        </SWRConfig>,
+      );
 
-    const gated = renderArtifact(liveTiffText, { previewMode: "settled" });
+    const live = render("live");
+    const gated = render("settled");
+
+    expect(live).toContain("data-tiff-viewport");
     expect(gated).toContain('data-artifact-preview="tiff-text"');
     expect(gated).not.toContain("data-tiff-viewport");
     // The crop it loads instead is covered in StaticTiffTextPreview.test.tsx.
@@ -1894,6 +1913,7 @@ function annotationSurface(
       variant === "note"
         ? (words.bodyText ?? "Everything that reads raw files")
         : "",
+    memberIds: [],
     layer: "under-cards",
   };
 }
@@ -3473,7 +3493,7 @@ describe("engine picker and pre-run output dimming", () => {
     const built = ocrScene(
       [documentOcrSpec, mistralOcrSpec],
       [],
-      "/workspaces/demo/settings#tool-packs",
+      "/workspaces/demo/projects?settings=packs",
     );
     const { card, surface } = operatorOf(built, "ocr.read_document");
     expect(surface.servicePortPrompts?.engine).toEqual({
@@ -3505,14 +3525,14 @@ describe("engine picker and pre-run output dimming", () => {
     const linked = ocrScene(
       [documentOcrSpec, hiddenOcrSpec],
       [],
-      "/workspaces/demo/settings#tool-packs",
+      "/workspaces/demo/projects?settings=packs",
     );
     const owner = operatorOf(linked, "ocr.read_document");
     expect(owner.surface.servicePortPrompts?.engine).toEqual({
       mode: "empty",
       label: "No engine enabled",
       title: "No engine enabled in this workspace",
-      settingsHref: "/workspaces/demo/settings#tool-packs",
+      settingsHref: "/workspaces/demo/projects?settings=packs",
     });
     const ownerHtml = paintOperator(owner.card, owner.surface);
     expect(ownerHtml).toContain('data-service-port-empty="engine"');
@@ -3520,7 +3540,9 @@ describe("engine picker and pre-run output dimming", () => {
     expect(ownerHtml).toContain('data-port-required="engine"');
     expect(ownerHtml).toContain("No engine enabled");
     expect(ownerHtml).toContain('title="No engine enabled in this workspace"');
-    expect(ownerHtml).toContain('href="/workspaces/demo/settings#tool-packs"');
+    expect(ownerHtml).toContain(
+      'href="/workspaces/demo/projects?settings=packs"',
+    );
 
     const quiet = ocrScene([documentOcrSpec, hiddenOcrSpec]);
     const member = operatorOf(quiet, "ocr.read_document");

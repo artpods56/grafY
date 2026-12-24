@@ -92,7 +92,7 @@ function SkeletonRail() {
   );
 }
 
-/** W8: the route's status screens. Each leads to `/`, not the `/graphs` redirect. */
+/** W8: the route's status screens. Each leads to `/`. */
 function WorkspaceRouteStatus({
   title,
   loading = false,

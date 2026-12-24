@@ -3058,7 +3058,7 @@ export function CellCanvas({
             namedGraph={namedGraphs?.get(card.id)}
             card={
               !namedGraphs?.get(card.id)?.collapsed &&
-              surface.memberIds?.length &&
+              surface.memberIds.length &&
               !visualOffset &&
               (dragFrame || resizePreview || remoteCardPositions.size > 0)
                 ? frameAroundMembers(

@@ -62,6 +62,6 @@ export function withSectionFrames(
     const surface = surfaces[card.id];
     if (surface?.kind !== "annotation" || surface.variant !== "section")
       return card;
-    return frameAroundMembers(card, surface.memberIds ?? [], memberRect);
+    return frameAroundMembers(card, surface.memberIds, memberRect);
   });
 }

@@ -139,8 +139,7 @@ export function artifactDropGroups(
  * Write a Library artifact drag: the canvas payloads, and the id list a folder
  * drop needs to move every picked-up row.
  *
- * `items` is in tree order. One artifact writes what it always wrote; a group
- * adds the grouped type on top, so an older canvas still lands the first group.
+ * `items` is in tree order, and so are the cards it lands as.
  */
 export function writeLibraryArtifactDrag(
   dataTransfer: DataTransfer,

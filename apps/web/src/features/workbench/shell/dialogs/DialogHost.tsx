@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { NodeSpec, RunEdgeCollectionMode } from "@/lib/api";
+import type { NodeSpec, EdgeCollectionMode } from "@/lib/api";
 
 import { ArtifactFolderDropDialog } from "../../artifacts/ArtifactFolderDropDialog";
 import type { ArtifactDropPayload } from "../../artifacts/artifact-drop";
@@ -73,7 +73,7 @@ export interface DialogHostProps {
   onUpdateEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   onAddWorkflowEdge: (
     connection: GraphConnection,
-    collectionMode: RunEdgeCollectionMode,
+    collectionMode: EdgeCollectionMode,
     route: ConnectionRoute,
   ) => void;
   onCloseConnectionRoute: () => void;

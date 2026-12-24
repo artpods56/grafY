@@ -309,7 +309,7 @@ export interface LiveToolPaneModel {
   /** What the record's search reads; absent while there is nothing to search. */
   readonly query?: LiveToolQuery | null;
   readonly rows: readonly PlaceCandidateRow[];
-  /** The result table's columns; absent for the older candidates type. */
+  /** The result table's columns; absent for candidates a View session shares. */
   readonly columns?: readonly PlaceTableColumn[];
   /** The columns read as each role. */
   readonly detectedColumns?: ResolvedTablePlaceColumns;

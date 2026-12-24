@@ -157,16 +157,12 @@ export function useTiffTextOverlay(url: string | null, fetch = true) {
 
 type TiffTextOverlayRead = Awaited<ReturnType<typeof fetchTiffTextOverlay>>;
 
-/** Detection belongs to exactly one input, even when two rasters share a TIFF. */
+/** The overlay of `url` itself, not one held from the result before it. */
 export function currentTiffOverlay(
   data: TiffTextOverlayRead | undefined,
   url: string | null,
-  linkedId?: string,
 ) {
-  if (!data || data.url !== url) return undefined;
-  const { overlay } = data;
-  const input = overlay.rasterRef ?? overlay.sourceRef;
-  return !linkedId || input.artifact_id === linkedId ? overlay : undefined;
+  return data?.url === url ? data?.overlay : undefined;
 }
 
 const NO_PENDING_ACTIONS: readonly TiffTextRegionsEditorAction[] = [];

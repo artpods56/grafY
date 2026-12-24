@@ -1033,7 +1033,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     expect(after.viewers.annotations).toEqual([frame, empty]);
   });
 
-  it("closes a frame on the cards it enclosed", () => {
+  it("clears a nudged wire and keeps a distant note in place", () => {
     const source = documentOf(
       [
         sizedNode("left", "test.read_png", 400, 400),
@@ -1048,27 +1048,9 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     const viewerState = viewers(
       [],
       [],
-      [
-        annotation("frame", "section", 350, 350, 900, 300),
-        annotation("note", "text", 1800, 380, 240, 120, "look here"),
-      ],
+      [annotation("note", "text", 1800, 380, 240, 120, "look here")],
     );
     const { plan, after } = planned(source, viewerState);
-    const frame = after.viewers.annotations.find(
-      (entry) => entry.id === "frame",
-    );
-    const left = cardOf(after, "left");
-    const right = cardOf(after, "right");
-    const pad = 2 * CELL_SIZE;
-    expect(frame?.position).toEqual({
-      x: left.col * CELL_SIZE - pad,
-      y: left.row * CELL_SIZE - pad,
-    });
-    expect(frame?.data.layout).toEqual({
-      width: (right.col + right.widthCells - left.col) * CELL_SIZE + pad * 2,
-      height: (left.row + left.heightCells - left.row) * CELL_SIZE + pad * 2,
-    });
-
     // A wire the author nudged by hand has no reason to keep that nudge.
     expect(
       after.document.edges.find((entry) => entry.id === "l-r")?.route_offset,

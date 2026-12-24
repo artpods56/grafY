@@ -201,7 +201,7 @@ function vault(
     canEditShared: true,
     canVerify: true,
     canManageShared: true,
-    settingsHref: "/workspaces/sandbox/settings#credentials",
+    settingsHref: "/workspaces/sandbox/projects?settings=keys",
     credentials: WORKSPACE_KEYS,
     provider: { kind: "openai_compatible", fields: [] },
     // Slow enough to see the chosen row's spinner.
@@ -377,19 +377,16 @@ const VARIANTS: readonly Variant[] = [
 
 /** A 422 the way the API says a key was refused or its provider unreachable. */
 function refused(message: string, canSave: boolean) {
-  return new ApiError(
-    422,
-    JSON.stringify({
-      detail: {
-        can_save_unverified: canSave,
-        verification: {
-          status: canSave ? "unreachable" : "invalid",
-          message,
-          account_hint: null,
-        },
+  return new ApiError(422, message, "credential.verification_failed", {
+    extensions: {
+      can_save_unverified: canSave,
+      verification: {
+        status: canSave ? "unreachable" : "invalid",
+        message,
+        account_hint: null,
       },
-    }),
-  );
+    },
+  });
 }
 
 /**

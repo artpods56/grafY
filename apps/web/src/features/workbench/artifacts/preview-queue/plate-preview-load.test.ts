@@ -83,34 +83,58 @@ it.each(["image", "pdf", "tiff"] as const)(
   },
 );
 
-it("requires an overlay only when the scan has an overlay URL", async () => {
+it("requires both the overlay and the scan's picture to draw a cached TIFF text", async () => {
   vi.stubGlobal("Image", LoadedImage);
   const swr: PreviewCache = { cache: new Map(), mutate };
-  const linkedWindow = {
-    artifactId: "scan",
-    selection: { window: { page: 0, row: 0, col: 0, width: 400, height: 300 } },
-  };
   const surface: ArtifactCardSurfaceData = {
     kind: "artifact",
     previewKind: "tiff-text",
     artifactTypeId: "ocr.tiff_recognized_text",
     typeLabel: "Text",
     workspaceId: "ws",
-    tiffText: { url: null, recognized: true, linkedWindow },
+    tiffText: { url: "/overlay", recognized: true },
   };
-  const { imageUrl } = tiffTextPicture(surface, undefined, 256);
-  await loadPicture(imageUrl!, new AbortController().signal);
-
-  const linked = platePreviewLoad(surface, 256, swr);
-  const missing = platePreviewLoad(
-    {
-      ...surface,
-      tiffText: { url: "/overlay", recognized: true, linkedWindow },
+  const read = {
+    url: "/overlay",
+    rawPayload: {},
+    overlay: {
+      sourceRef: {
+        artifact_id: "scan",
+        artifact_type: "file.tiff",
+        schema_version: 1,
+      },
+      rasterRef: null,
+      page: 0,
+      polygons: [],
+      bounds: { page: 0, row: 0, col: 0, width: 400, height: 300 },
+      readings: undefined,
     },
-    256,
-    swr,
-  );
+  };
+  const { imageUrl } = tiffTextPicture(surface, read, 256);
 
-  expect(linked).toMatchObject({ lane: "heavy", cached: true });
-  expect(missing?.cached).toBe(false);
+  const nothing = platePreviewLoad(surface, 256, swr);
+  swr.cache.set("/overlay", { data: read });
+  const overlayOnly = platePreviewLoad(surface, 256, swr);
+  await loadPicture(imageUrl!, new AbortController().signal);
+  const complete = platePreviewLoad(surface, 256, swr);
+
+  expect(nothing).toMatchObject({ lane: "heavy", cached: false });
+  expect(overlayOnly?.cached).toBe(false);
+  expect(complete?.cached).toBe(true);
+});
+
+it("loads nothing for a TIFF text card with no result and no input regions", () => {
+  const swr: PreviewCache = { cache: new Map(), mutate };
+  const surface: ArtifactCardSurfaceData = {
+    kind: "artifact",
+    previewKind: "tiff-text",
+    artifactTypeId: "ocr.tiff_recognized_text",
+    typeLabel: "Text",
+    workspaceId: "ws",
+    tiffText: { url: null, recognized: true },
+  };
+
+  const load = platePreviewLoad(surface, 256, swr);
+
+  expect(load).toBeNull();
 });

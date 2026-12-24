@@ -57,8 +57,6 @@ function contentOf(surface: ArtifactCardSurfaceData): string {
     surface.imageUrl,
     surface.tiffText?.url,
     surface.tiffText?.inputRegionsUrl,
-    surface.tiffText?.linkedWindow?.artifactId,
-    surface.tiffText?.linkedWindow?.selection.window,
   ]);
 }
 

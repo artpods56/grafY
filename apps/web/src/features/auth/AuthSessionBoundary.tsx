@@ -49,7 +49,7 @@ function createProtectedSWRCache(): Cache<unknown> {
 }
 
 function readReturnPath(): string {
-  if (typeof window === "undefined") return "/graphs";
+  if (typeof window === "undefined") return "/";
   return safeReturnPath(`${window.location.pathname}${window.location.search}`);
 }
 

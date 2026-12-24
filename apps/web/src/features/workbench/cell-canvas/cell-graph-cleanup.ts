@@ -81,7 +81,6 @@ import {
   type CellCleanupParams,
   type CellCleanupUndoSnapshot,
 } from "./cleanup/contract";
-import { FRAME_PADDING_CELLS } from "./section-frames";
 
 /** What the cleanup knows about one card's live value, keyed by its producer. */
 type ViewerOutputValue = {
@@ -644,11 +643,11 @@ function placeParked(
 // --- Phase 5: annotations --------------------------------------------------
 
 /**
- * Notes and frames follow the cards they were drawn against.
+ * A note is pinned to the card it was written against and rides with it.
  *
- * A frame is a claim about a group — "these three are one comparison" — so it
- * closes on where those cards ended up. A note is pinned to one card and rides
- * with it. Neither is ever dragged into the graph itself.
+ * A named graph is left alone: the scene derives its frame from the moved
+ * members, and an empty one keeps its authored position even if another card
+ * crosses it.
  */
 function placeAnnotations(
   annotations: readonly AnnotationNode[],
@@ -679,25 +678,7 @@ function placeAnnotations(
   }
 
   for (const annotation of annotations) {
-    const frame = annotation.data.kind !== "text";
-    // The scene derives a named graph's frame from the moved members.
-    // An empty graph keeps its authored position even if another card crosses it.
-    if (frame && annotation.data.memberIds !== undefined) continue;
-    const enclosed = cards.filter((card) => {
-      const centreX = card.origX + card.origWidthPx / 2;
-      const centreY = card.origY + card.origHeightPx / 2;
-      return (
-        centreX >= annotation.position.x &&
-        centreX <= annotation.position.x + annotation.data.layout.width &&
-        centreY >= annotation.position.y &&
-        centreY <= annotation.position.y + annotation.data.layout.height
-      );
-    });
-    const wrapped = frame ? encloseCards(enclosed, newRectOf) : null;
-    if (wrapped) {
-      next.set(annotation.id, wrapped);
-      continue;
-    }
+    if (annotation.data.kind !== "text") continue;
     const anchor = nearestCard(annotation, cards);
     const moved = anchor ? placements.get(anchor.id) : undefined;
     const shiftX = moved ? moved.col * CELL_SIZE - anchor!.origX : 0;
@@ -719,29 +700,6 @@ function placeAnnotations(
     });
   }
   return next;
-}
-
-/** The frame that wraps these cards' new boxes with two cells of air. */
-function encloseCards(
-  enclosed: readonly CleanupCard[],
-  newRectOf: (card: CleanupCard) => Rect | null,
-) {
-  const rects = enclosed
-    .map(newRectOf)
-    .filter((rect): rect is Rect => rect !== null);
-  if (rects.length === 0) return null;
-  const pad = FRAME_PADDING_CELLS * CELL_SIZE;
-  const left = Math.min(...rects.map((rect) => rect.x));
-  const top = Math.min(...rects.map((rect) => rect.y));
-  const right = Math.max(...rects.map((rect) => rect.x + rect.width));
-  const bottom = Math.max(...rects.map((rect) => rect.y + rect.height));
-  return {
-    position: { x: left - pad, y: top - pad },
-    layout: clampAnnotationLayout({
-      width: right - left + pad * 2,
-      height: bottom - top + pad * 2,
-    }),
-  };
 }
 
 /** The card a note was written against: nearest original rectangle, within reach. */

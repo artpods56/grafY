@@ -18,12 +18,9 @@ export { originCollectionModes };
 import type { GraphCommand } from "../authoring/graph-document";
 import { createUuid } from "../authoring/uuid";
 
-export const ARTIFACT_DROP_DATA_TYPE = "application/x-grafy-artifact";
-
 /**
- * Several cards in one drag: an artifact-card payload per group, in the order
- * the groups should land. Every drag writes this type, even a single card, so
- * readers have one payload shape to parse.
+ * The cards one drag carries: an artifact-card payload per card, in the order
+ * they should land. A drag of a single card is a list of one.
  */
 export const ARTIFACT_GROUPS_DATA_TYPE = "application/x-grafy-artifact-groups";
 
@@ -101,9 +98,7 @@ export function readArtifactDrop(
   return readArtifactDropGroups(dataTransfer)[0] ?? null;
 }
 
-/**
- * Every card one drag asks for, in the order they should land.
- */
+/** Every card one drag asks for, in the order they should land. */
 export function readArtifactDropGroups(
   dataTransfer: DataTransfer,
 ): ArtifactDropPayload[] {
@@ -122,10 +117,7 @@ export function readArtifactDropGroups(
   return [];
 }
 
-/**
- * Write a drag of one or more cards. Every drag writes the groups type, even a
- * single card, so readers parse one payload shape.
- */
+/** Write a drag of one or more cards. */
 export function writeArtifactDropGroups(
   dataTransfer: DataTransfer,
   payloads: readonly ArtifactDropPayload[],

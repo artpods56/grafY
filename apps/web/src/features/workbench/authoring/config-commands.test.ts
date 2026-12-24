@@ -4,7 +4,7 @@ import { configPatchCommands } from "./config-commands";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
 } from "./graph-document";
 import {
@@ -47,7 +47,7 @@ function builder(
     artifact_type_bindings: [],
   });
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Formats",
       nodes: [
         {

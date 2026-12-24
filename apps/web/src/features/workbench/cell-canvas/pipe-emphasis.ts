@@ -16,7 +16,7 @@ export function pipeEmphasis(
   for (const id of selectedCards) {
     const surface = surfaces[id];
     if (surface?.kind !== "annotation") continue;
-    for (const member of surface.memberIds ?? []) members.add(member);
+    for (const member of surface.memberIds) members.add(member);
   }
   const muted = new Set<string>();
   const highlighted = new Set<string>();

@@ -259,7 +259,7 @@ export function pruneGraphMembership(
   document: AuthoredGraphDocument,
   { viewers, annotations }: PresentationBody,
 ): PresentationBody["annotations"] {
-  if (!annotations.some((annotation) => annotation.member_ids?.length))
+  if (!annotations.some((annotation) => annotation.member_ids.length))
     return annotations;
   const members = new Set([
     ...document.nodes.map((node) => node.id),
@@ -270,7 +270,7 @@ export function pruneGraphMembership(
   let changed = false;
   const pruned = annotations.map((annotation) => {
     const ids = annotation.member_ids;
-    if (!ids || ids.every((id) => members.has(id))) return annotation;
+    if (ids.every((id) => members.has(id))) return annotation;
     changed = true;
     return { ...annotation, member_ids: ids.filter((id) => members.has(id)) };
   });

@@ -5,10 +5,7 @@ import {
   reduceWorkbenchAuthoringState,
   type WorkbenchAuthoringState,
 } from "./graph-document-adapter";
-import {
-  authoredGraphDocument,
-  createSavedGraphRequest,
-} from "./graph-document";
+import { authoredGraphDocument, createGraphDraft } from "./graph-document";
 import { createWorkflowNodeData } from "./types";
 
 const source = {
@@ -52,7 +49,7 @@ const edge = {
 function state(): WorkbenchAuthoringState {
   return {
     document: authoredGraphDocument(
-      createSavedGraphRequest({
+      createGraphDraft({
         name: "Draft",
         nodes: [source, target],
         edges: [edge],
@@ -323,7 +320,7 @@ describe("Workbench authored document adapter", () => {
       agents: [],
     };
     const initial: WorkbenchAuthoringState = {
-      document: authoredGraphDocument(createSavedGraphRequest(withDescendant)),
+      document: authoredGraphDocument(createGraphDraft(withDescendant)),
       nodeOverlays: {
         source: {
           run: null,
@@ -380,9 +377,7 @@ describe("Workbench authored document adapter", () => {
       agents: [],
     };
     const initial: WorkbenchAuthoringState = {
-      document: authoredGraphDocument(
-        createSavedGraphRequest(withDisabledEdge),
-      ),
+      document: authoredGraphDocument(createGraphDraft(withDisabledEdge)),
       nodeOverlays: {
         source: {
           run: null,

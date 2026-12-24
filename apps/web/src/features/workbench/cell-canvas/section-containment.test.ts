@@ -5,7 +5,7 @@ import { withSectionMembers } from "./section-containment";
 
 function annotation(
   variant: AnnotationVariant,
-  memberIds?: readonly string[],
+  memberIds: readonly string[] = [],
 ): CellCardSurfaceData {
   return {
     kind: "annotation",

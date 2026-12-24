@@ -589,6 +589,7 @@ describe("editSchemaBuilderFields", () => {
         name: "",
         kind: "string",
         required: false,
+        nullable: true,
         description: "",
       },
     ]);

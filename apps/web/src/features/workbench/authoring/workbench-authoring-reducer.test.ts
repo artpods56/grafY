@@ -19,7 +19,7 @@ import {
 } from "../artifacts/artifact-viewer";
 import {
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "./graph-document";
@@ -103,7 +103,7 @@ function documentWith(
   input: Partial<AuthoredGraphDocument> & { name?: string } = {},
 ): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: input.name ?? "Workflow",
       nodes: input.nodes ?? [savedNode("alpha"), savedNode("beta")],
       edges: input.edges ?? [],

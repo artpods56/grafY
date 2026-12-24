@@ -17,8 +17,8 @@ import {
 } from "./browser-filters";
 
 /**
- * `/` and `/graphs` own no list of their own: they pick a location and hand the
- * person to `/workspaces/{slug}/graphs`. The address is how they say which
+ * `/` owns no list of its own: it picks a location and hands the person to
+ * `/workspaces/{slug}/projects`. The address is how they say which
  * location and which filters, so both travel. `?location=atlas&q=intake&view=all`
  * opens the intake search across all of Atlas, and a parameter this route does
  * not recognise is carried along untouched rather than dropped on the floor.
@@ -29,8 +29,8 @@ import {
  * last quarter — is set aside and the usual location is opened. The route never
  * sends anyone to an address it could not confirm they can read.
  *
- * `useSearchParams` sits behind a Suspense boundary because both entry routes
- * are prerendered: the address is only known in the browser.
+ * `useSearchParams` sits behind a Suspense boundary because the entry route
+ * is prerendered: the address is only known in the browser.
  */
 export function WorkspaceGraphRedirect() {
   return (

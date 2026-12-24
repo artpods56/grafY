@@ -268,10 +268,9 @@ describe("CredentialForm", () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
       Response.json(
         {
-          detail: {
-            verification: { status: "unreachable", message: "No answer." },
-            can_save_unverified: true,
-          },
+          detail: "No answer.",
+          verification: { status: "unreachable", message: "No answer." },
+          can_save_unverified: true,
         },
         { status: 422 },
       ),

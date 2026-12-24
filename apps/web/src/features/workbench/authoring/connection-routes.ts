@@ -1,5 +1,5 @@
 import type {
-  ArtifactConversionInput,
+  GraphConversion,
   ArtifactConversionSpec,
   ArtifactTypeKey,
   ArtifactTypeSpec,
@@ -134,7 +134,7 @@ interface ConnectionRouteBinding {
 
 export interface ConnectionRouteSelection {
   projection?: { path: readonly string[] };
-  conversionPath: readonly ArtifactConversionInput[];
+  conversionPath: readonly GraphConversion[];
 }
 
 export const MAX_CONVERSION_PATH_LENGTH = 8;

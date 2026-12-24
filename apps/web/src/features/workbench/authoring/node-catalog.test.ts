@@ -271,7 +271,7 @@ describe("node catalog listings", () => {
 });
 
 it("keys a deployed family by operator version without release selection", () => {
-  expect(catalogNodeKey(nodeSpec("gis.raster.import", "external.gis"))).toBe(
+  expect(catalogNodeKey(nodeSpec("gis.raster.import", "gis"))).toBe(
     "gis.raster.import@1",
   );
 });

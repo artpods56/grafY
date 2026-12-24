@@ -28,7 +28,7 @@ export function withSectionMembers(
     const surface = surfaces[id];
     if (surface?.kind !== "annotation" || surface.variant !== "section")
       continue;
-    for (const member of surface.memberIds ?? []) members.add(member);
+    for (const member of surface.memberIds) members.add(member);
   }
   const all = new Set(ids);
   if (!members.size) return all;

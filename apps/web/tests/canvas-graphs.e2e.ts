@@ -22,7 +22,7 @@ interface StoredCanvas {
           annotations: readonly {
             id: string;
             title: string;
-            member_ids?: readonly string[];
+            member_ids: readonly string[];
           }[];
         };
       };

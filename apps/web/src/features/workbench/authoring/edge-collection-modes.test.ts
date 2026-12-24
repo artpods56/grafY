@@ -12,7 +12,7 @@ import {
 } from "./edge-collection-modes";
 import {
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
 } from "./graph-document";
 
@@ -344,7 +344,7 @@ function documentOf(
   origins: AuthoredGraphDocument["origins"] = [],
 ): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Main",
       nodes: [
         {

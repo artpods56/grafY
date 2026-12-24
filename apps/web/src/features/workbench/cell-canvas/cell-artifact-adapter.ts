@@ -637,9 +637,7 @@ export function buildAnnotationCardsAndSurfaces(
       variant,
       color: annotationColor(annotation.color),
       title,
-      ...(variant === "section" && annotation.member_ids != null
-        ? { memberIds: annotation.member_ids }
-        : {}),
+      memberIds: annotation.member_ids,
       bodyText: variant === "note" ? (annotation.text ?? "") : "",
       layer: "under-cards",
     });

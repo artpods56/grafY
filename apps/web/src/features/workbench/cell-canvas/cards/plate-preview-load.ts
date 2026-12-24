@@ -84,18 +84,15 @@ export function platePreviewLoad(
     }
     case "tiff-text": {
       const url = tiffTextUrl(surface);
-      const linked = surface.tiffText?.linkedWindow;
-      if (!workspaceId || (!url && !linked)) return null;
-      const data = url ? cachedData<TiffOverlayData>(swr, url) : undefined;
+      if (!workspaceId || !url) return null;
+      const data = cachedData<TiffOverlayData>(swr, url);
       const { imageUrl } = tiffTextPicture(surface, data, edge);
       return {
         lane: "heavy",
-        key: `tiff-text:${JSON.stringify([workspaceId, url, linked?.artifactId, linked?.selection.window, edge])}`,
-        run: (signal) => loadTiffText(surface, workspaceId, edge, swr, signal),
-        cached:
-          (!url || data !== undefined) &&
-          imageUrl !== null &&
-          isPictureCached(imageUrl),
+        key: `tiff-text:${JSON.stringify([workspaceId, url, edge])}`,
+        run: (signal) =>
+          loadTiffText(surface, workspaceId, url, edge, swr, signal),
+        cached: imageUrl !== null && isPictureCached(imageUrl),
         surface,
       };
     }
@@ -200,19 +197,11 @@ export function tiffTextPicture(
   data: Parameters<typeof currentTiffOverlay>[0],
   edge: ThumbnailEdge,
 ) {
-  const { workspaceId, tiffText } = surface;
-  const linked = tiffText?.linkedWindow;
-  const overlay = currentTiffOverlay(
-    data,
-    tiffTextUrl(surface),
-    linked?.artifactId,
-  );
+  const { workspaceId } = surface;
+  const overlay = currentTiffOverlay(data, tiffTextUrl(surface));
   const scanId =
-    overlay?.rasterRef?.artifact_id ??
-    overlay?.sourceRef.artifact_id ??
-    linked?.artifactId ??
-    null;
-  const window = overlay?.bounds ?? linked?.selection.window ?? null;
+    overlay?.rasterRef?.artifact_id ?? overlay?.sourceRef.artifact_id ?? null;
+  const window = overlay?.bounds ?? null;
   const imageUrl =
     workspaceId && scanId
       ? tiffTextCardImageUrl({ workspaceId, scanId, window, maxEdge: edge })
@@ -223,21 +212,12 @@ export function tiffTextPicture(
 async function loadTiffText(
   surface: ArtifactCardSurfaceData,
   workspaceId: string,
+  url: string,
   edge: ThumbnailEdge,
   swr: PreviewCache,
   signal: AbortSignal,
 ) {
-  const url = tiffTextUrl(surface);
-  const linked = surface.tiffText?.linkedWindow;
-  let data: TiffOverlayData | undefined;
-  if (url) {
-    try {
-      data = await warmCache(swr, url, fetchTiffTextOverlay, signal);
-    } catch (error) {
-      // The wired scan still makes a picture without the regions.
-      if (signal.aborted || !linked) throw error;
-    }
-  }
+  const data = await warmCache(swr, url, fetchTiffTextOverlay, signal);
   const { scanId, window, imageUrl } = tiffTextPicture(surface, data, edge);
   if (imageUrl) return loadPicture(imageUrl, signal);
   const rect = tiffTextCardPictureRect(window);
