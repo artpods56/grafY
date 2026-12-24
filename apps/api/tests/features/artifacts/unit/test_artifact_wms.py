@@ -8,13 +8,13 @@ from uuid import UUID
 import pytest
 from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.features.artifacts.geo.contracts import GeoRasterStyle
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.providers.egress import EgressPolicy
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.spatial.styles import GeoRasterStyle
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.egress import (
     loopback_http_listener,
@@ -72,7 +72,7 @@ async def test_stored_wms_layer_rejects_unsafe_endpoint_before_dns(
                 "bounds": [-180.0, -85.0, 180.0, 85.0],
                 "attribution": "Public maps",
             },
-            "style": GeoRasterStyle.default().model_dump(mode="json"),
+            "style": GeoRasterStyle().model_dump(mode="json"),
         },
     )
     dns = AsyncMock(side_effect=AssertionError("Rejected WMS must not resolve DNS"))
@@ -127,7 +127,7 @@ def _wms_layer_artifact(url: str) -> ArtifactObject:
                 "bounds": [-180.0, -85.0, 180.0, 85.0],
                 "attribution": "Internal maps",
             },
-            "style": GeoRasterStyle.default().model_dump(mode="json"),
+            "style": GeoRasterStyle().model_dump(mode="json"),
         },
     )
 

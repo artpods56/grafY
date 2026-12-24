@@ -22,9 +22,13 @@ HexColor = Annotated[StrictStr, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 RasterResampling = Literal["linear", "nearest"]
 
 
-class GeoFillStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class _GeoStyle(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", json_schema_serialization_defaults_required=True
+    )
 
+
+class GeoFillStyle(_GeoStyle):
     enabled: bool = Field(default=True, json_schema_extra=field_ui(widget="switch"))
     color: HexColor = Field(
         default="#2563eb", json_schema_extra=field_ui(widget="color")
@@ -34,9 +38,7 @@ class GeoFillStyle(BaseModel):
     )
 
 
-class GeoLineStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoLineStyle(_GeoStyle):
     enabled: bool = Field(default=True, json_schema_extra=field_ui(widget="switch"))
     color: HexColor = Field(
         default="#1d4ed8", json_schema_extra=field_ui(widget="color")
@@ -47,9 +49,7 @@ class GeoLineStyle(BaseModel):
     width: float = Field(default=1.5, ge=0.0, le=64.0)
 
 
-class GeoPointStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoPointStyle(_GeoStyle):
     enabled: bool = Field(default=True, json_schema_extra=field_ui(widget="switch"))
     color: HexColor = Field(
         default="#dc2626", json_schema_extra=field_ui(widget="color")
@@ -67,9 +67,7 @@ class GeoPointStyle(BaseModel):
 type GeoCategoryValue = StrictStr | StrictInt | StrictFloat | StrictBool
 
 
-class GeoPointCategory(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoPointCategory(_GeoStyle):
     id: StrictStr = Field(
         min_length=1,
         max_length=64,
@@ -99,9 +97,7 @@ class GeoPointCategory(BaseModel):
         return self
 
 
-class GeoLabelStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoLabelStyle(_GeoStyle):
     property: StrictStr = Field(min_length=1, max_length=1_024, examples=["name"])
     color: HexColor = Field(
         default="#111827", json_schema_extra=field_ui(widget="color")
@@ -120,9 +116,7 @@ class GeoLabelStyle(BaseModel):
         return value
 
 
-class GeoVectorStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoVectorStyle(_GeoStyle):
     kind: Literal["vector"] = "vector"
     fill: GeoFillStyle = Field(default_factory=GeoFillStyle)
     line: GeoLineStyle = Field(default_factory=GeoLineStyle)
@@ -131,9 +125,7 @@ class GeoVectorStyle(BaseModel):
     label: GeoLabelStyle | None = None
 
 
-class GeoCategorizedPointStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoCategorizedPointStyle(_GeoStyle):
     kind: Literal["categorized_points"] = "categorized_points"
     category_property: StrictStr = Field(
         min_length=1, max_length=1_024, examples=["type"]
@@ -171,9 +163,7 @@ GeoFeatureStyle = Annotated[
 ]
 
 
-class GeoRasterStyle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GeoRasterStyle(_GeoStyle):
     kind: Literal["raster"] = "raster"
     opacity: float = Field(
         default=1.0, ge=0.0, le=1.0, json_schema_extra=field_ui(widget="slider")

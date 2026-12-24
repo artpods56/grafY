@@ -8,21 +8,8 @@ from grafy_core.spatial.contracts import (
     GeoFeatureCollectionMetadata,
     GeoPropertyValueType,
 )
-from grafy_core.spatial.contracts import (
-    GeoRasterStyle as StoredGeoRasterStyle,
-)
-from grafy_core.spatial.contracts import (
-    GeoVectorStyle as StoredGeoVectorStyle,
-)
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictBool,
-    StrictFloat,
-    StrictInt,
-    StrictStr,
-)
+from grafy_core.spatial.styles import GeoLayerStyle
+from pydantic import BaseModel, ConfigDict, Field
 
 from grafy_api.features.artifacts.contracts import ArtifactExactMatchRow
 from grafy_api.shared.http_models import ApiResponse
@@ -45,109 +32,6 @@ class GeoFeatureManifestMetadata(GeoFeatureCollectionMetadata):
     property_fields: list[GeoPropertyFieldResponse] = Field(
         default_factory=list,
     )
-
-
-class GeoFillStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    opacity: float = Field(ge=0.0, le=1.0)
-
-
-class GeoLineStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    opacity: float = Field(ge=0.0, le=1.0)
-    width: float = Field(ge=0.0, le=64.0)
-
-
-class GeoPointStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    opacity: float = Field(ge=0.0, le=1.0)
-    radius: float = Field(ge=0.0, le=128.0)
-    stroke_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    stroke_width: float = Field(ge=0.0, le=32.0)
-
-
-type GeoCategoryValue = StrictStr | StrictInt | StrictFloat | StrictBool
-
-
-class GeoPointCategory(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    id: StrictStr = Field(
-        min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z][A-Za-z0-9_-]*$",
-    )
-    title: StrictStr = Field(min_length=1, max_length=1_024)
-    values: list[GeoCategoryValue] = Field(min_length=1, max_length=128)
-    point: GeoPointStyle
-    min_zoom: StrictInt = Field(ge=0, le=24)
-    max_zoom: StrictInt = Field(ge=0, le=24)
-
-
-class GeoLabelStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    property: str = Field(min_length=1, max_length=1_024)
-    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    size: float = Field(ge=6.0, le=72.0)
-    halo_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    halo_width: float = Field(ge=0.0, le=16.0)
-
-
-class GeoVectorStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["vector"]
-    fill: GeoFillStyle
-    line: GeoLineStyle
-    outline: GeoLineStyle
-    point: GeoPointStyle
-    label: GeoLabelStyle | None
-
-    @classmethod
-    def default(cls) -> "GeoVectorStyle":
-        return cls.model_validate(StoredGeoVectorStyle())
-
-
-class GeoCategorizedPointStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["categorized_points"]
-    category_property: StrictStr = Field(min_length=1, max_length=1_024)
-    categories: list[GeoPointCategory] = Field(min_length=1, max_length=128)
-    label: GeoLabelStyle | None
-
-
-class GeoRasterStyle(ApiResponse):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["raster"]
-    opacity: float = Field(ge=0.0, le=1.0)
-    brightness_min: float = Field(ge=0.0, le=1.0)
-    brightness_max: float = Field(ge=0.0, le=1.0)
-    contrast: float = Field(ge=-1.0, le=1.0)
-    saturation: float = Field(ge=-1.0, le=1.0)
-    hue: float = Field(ge=0.0, le=359.0)
-    resampling: Literal["linear", "nearest"]
-
-    @classmethod
-    def default(cls) -> "GeoRasterStyle":
-        return cls.model_validate(StoredGeoRasterStyle())
-
-
-GeoLayerStyle = Annotated[
-    GeoVectorStyle | GeoCategorizedPointStyle | GeoRasterStyle,
-    Field(discriminator="kind"),
-]
 
 
 class GeoRasterRenderSourceResponse(ApiResponse):

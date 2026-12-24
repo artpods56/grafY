@@ -3,36 +3,52 @@ from uuid import UUID
 
 import pytest
 from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.features.artifacts.geo import contracts as api
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.main import app
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.spatial import contracts as core
+from grafy_core.spatial import styles
 from grafy_storage import LocalFileObjectStore
 from pydantic import BaseModel
 
 
 @pytest.mark.parametrize(
-    ("stored", "response"),
+    ("name", "style"),
     [
-        (core.GeoFillStyle, api.GeoFillStyle),
-        (core.GeoLineStyle, api.GeoLineStyle),
-        (core.GeoPointStyle, api.GeoPointStyle),
-        (core.GeoPointCategory, api.GeoPointCategory),
-        (core.GeoLabelStyle, api.GeoLabelStyle),
-        (core.GeoVectorStyle, api.GeoVectorStyle),
-        (core.GeoCategorizedPointStyle, api.GeoCategorizedPointStyle),
-        (core.GeoRasterStyle, api.GeoRasterStyle),
+        ("GeoFillStyle", styles.GeoFillStyle()),
+        ("GeoLineStyle", styles.GeoLineStyle()),
+        ("GeoPointStyle", styles.GeoPointStyle()),
+        (
+            "GeoPointCategory",
+            styles.GeoPointCategory(id="city", title="City", values=[1]),
+        ),
+        ("GeoLabelStyle", styles.GeoLabelStyle(property="name")),
+        ("GeoVectorStyle", styles.GeoVectorStyle()),
+        (
+            "GeoCategorizedPointStyle",
+            styles.GeoCategorizedPointStyle(
+                category_property="type",
+                categories=[
+                    styles.GeoPointCategory(id="city", title="City", values=[1])
+                ],
+            ),
+        ),
+        ("GeoRasterStyle", styles.GeoRasterStyle()),
     ],
 )
-def test_response_style_fields_match_stored_style(
-    stored: type[BaseModel], response: type[BaseModel]
+def test_style_response_schema_requires_all_serialized_fields(
+    name: str, style: BaseModel
 ) -> None:
-    stored_fields = stored.model_fields.keys()
+    schemas = app.openapi()["components"]["schemas"]
 
-    response_fields = response.model_fields.keys()
+    serialized = style.model_dump(mode="json")
 
-    assert response_fields == stored_fields
+    assert name in schemas
+    assert f"{name}-Input" not in schemas
+    assert f"{name}-Output" not in schemas
+    assert schemas[name]["required"] == list(serialized)
+    assert schemas[name]["properties"].keys() == serialized.keys()
 
 
 @pytest.mark.parametrize(
