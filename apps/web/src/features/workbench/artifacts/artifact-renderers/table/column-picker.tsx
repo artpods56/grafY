@@ -17,10 +17,7 @@ import {
   TABLE_COLUMN_DRAG_MIME,
   type ColumnDropSide,
 } from "./column-placement";
-import {
-  DEFAULT_VISIBLE_COLUMN_COUNT,
-  MAX_VISIBLE_COLUMN_COUNT,
-} from "./constants";
+import { MAX_VISIBLE_COLUMN_COUNT } from "./constants";
 import { s } from "./styles";
 
 export interface TableColumnPickerProps {
@@ -31,7 +28,7 @@ export interface TableColumnPickerProps {
   /** Optional display title override (e.g. `Match` for the review status column). */
   readonly displayTitleFor?: (column: TableSchema["columns"][number]) => string;
   /** Toggle one column while preserving its slot in `columnOrder`. */
-  readonly onToggleColumn?: (columnId: string) => void;
+  readonly onToggleColumn: (columnId: string) => void;
   /** Drag `fromId` onto `toId`'s slot. */
   readonly onMoveColumn?: (fromId: string, toId: string) => void;
   /** Move one column up (`-1`) or down (`1`) by one slot. */
@@ -40,8 +37,6 @@ export interface TableColumnPickerProps {
   readonly onShowAll?: () => void;
   /** Restore default column order and visibility. */
   readonly onReset?: () => void;
-  /** Legacy fallback callback for callers that only manage a visible-id list. */
-  readonly onVisibleColumnIdsChange?: (columnIds: readonly string[]) => void;
 }
 
 interface PickerDragState {
@@ -64,7 +59,6 @@ export function TableColumnPicker({
   onMoveColumnByStep,
   onShowAll,
   onReset,
-  onVisibleColumnIdsChange,
 }: TableColumnPickerProps) {
   const [dragState, setDragState] = React.useState<PickerDragState>(IDLE_DRAG);
   const draggingIdRef = React.useRef<string | null>(null);
@@ -92,41 +86,6 @@ export function TableColumnPicker({
       current.draggingId === null && current.dropTarget === null
         ? current
         : IDLE_DRAG,
-    );
-  };
-
-  const toggleColumn = (columnId: string, nextChecked: boolean) => {
-    if (onToggleColumn) {
-      onToggleColumn(columnId);
-      return;
-    }
-    if (!onVisibleColumnIdsChange) return;
-    if (nextChecked) {
-      onVisibleColumnIdsChange([...visibleColumnIds, columnId]);
-      return;
-    }
-    onVisibleColumnIdsChange(visibleColumnIds.filter((id) => id !== columnId));
-  };
-
-  const handleShowAll = () => {
-    if (onShowAll) {
-      onShowAll();
-      return;
-    }
-    onVisibleColumnIdsChange?.(
-      orderedColumns
-        .slice(0, MAX_VISIBLE_COLUMN_COUNT)
-        .map((column) => column.id),
-    );
-  };
-
-  const handleReset = () => {
-    if (onReset) {
-      onReset();
-      return;
-    }
-    onVisibleColumnIdsChange?.(
-      columns.slice(0, DEFAULT_VISIBLE_COLUMN_COUNT).map((column) => column.id),
     );
   };
 
@@ -357,9 +316,7 @@ export function TableColumnPicker({
                           {displayTitle}
                         </span>
                       }
-                      onCheckedChange={(nextChecked) =>
-                        toggleColumn(column.id, nextChecked)
-                      }
+                      onCheckedChange={() => onToggleColumn(column.id)}
                     />
                     <span {...stylex.props(s.columnPickerOptionType)}>
                       {column.value_type}
@@ -403,14 +360,20 @@ export function TableColumnPicker({
               })}
             </div>
             <div {...stylex.props(s.columnPickerFooter)}>
-              <Button size="xs" variant="ghost" onClick={handleShowAll}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={onShowAll}
+                disabled={!onShowAll}
+              >
                 Show all
               </Button>
               <Button
                 size="xs"
                 variant="ghost"
                 title="Restore default column order and visibility"
-                onClick={handleReset}
+                onClick={onReset}
+                disabled={!onReset}
               >
                 Reset
               </Button>

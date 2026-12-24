@@ -34,7 +34,7 @@ export function useStageSeed() {
 
 /**
  * Creates one `StageChromeStore` per Workbench mount, synchronously seeded from
- * `initialStageOpen` so deep-linked `?review=`/`?pane=`/`?focus=` URLs render
+ * `initialStageOpen` so deep-linked `?review=`/`?pane=` URLs render
  * with `stageOpen === true` on the first paint without flashing the canvas
  * (while unresolved `?view=` links wait for `graphReady`, matching
  * `useStageSession`).

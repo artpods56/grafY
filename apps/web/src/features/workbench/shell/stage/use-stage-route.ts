@@ -41,7 +41,7 @@ type StageHistoryWriter = {
 };
 
 /**
- * Stage is open when `view`, `review`, `pane`, or a legacy `focus` parses, and a
+ * Stage is open when `view`, `review`, or `pane` parses, and a
  * change from one of those to another has to stay on the same history entry.
  * `createHistoryParamWriter` watches a single param, so the choice itself is
  * `planStageUrlWrite` (the same push / replace / back rules) and the entry is
@@ -112,7 +112,6 @@ function createStageHistoryWriter(): StageHistoryWriter {
 }
 
 export function useStageRoute(
-  resolveLegacyFocusKind?: (id: string) => "card" | "node",
   resolveSavedView?: (viewId: string) => SavedPresentationView | null,
 ): StageRoute {
   // Null outside the App Router, whatever the type says.
@@ -122,10 +121,9 @@ export function useStageRoute(
     () =>
       parseStageUrl(
         query ? new URLSearchParams(query) : null,
-        resolveLegacyFocusKind,
         resolveSavedView,
       ),
-    [query, resolveLegacyFocusKind, resolveSavedView],
+    [query, resolveSavedView],
   );
   const urlViewId = React.useMemo(
     () => parseStageViewId(query ? new URLSearchParams(query) : null),

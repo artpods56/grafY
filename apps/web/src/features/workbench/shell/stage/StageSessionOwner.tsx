@@ -354,10 +354,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     openCredentialSettings,
   } = props;
 
-  const resolveLegacyFocusKind = React.useCallback(
-    (id: string): "card" | "node" => (knownNodeIds.has(id) ? "node" : "card"),
-    [knownNodeIds],
-  );
   React.useEffect(() => {
     return () => {
       clearSchemaDraftsForProject(workspaceId, projectId);
@@ -404,7 +400,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     knownNodeIds,
     knownCardIds,
     graphReady: documentLoaded && viewStatus !== "pending",
-    resolveLegacyFocusKind,
     onMissingTarget: onMissingStageTarget,
     savedViews:
       viewStatus === "ambiguous" || viewStatus === "missing"

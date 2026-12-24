@@ -10,7 +10,6 @@ import {
 } from "@/lib/url/history-param";
 
 import {
-  FOCUS_PARAM,
   REVIEW_COMPARE_PARAM,
   REVIEW_HISTORY_PARAM,
   REVIEW_ITEM_PARAM,
@@ -39,22 +38,10 @@ export interface ReviewOpenTarget {
   readonly history?: string | null;
 }
 
-export interface ReviewOpenOptions {
-  /**
-   * Whether focus pushed the entry it is open on (`FocusRoute.ownsEntry`).
-   * With focus open, Review replaces its entry (§2.3 rule 2) and takes it over
-   * only when focus pushed it.
-   */
-  readonly focusOwnsEntry?: boolean;
-}
-
 export interface ReviewRoute {
   readonly target: ReviewTarget | null;
-  /** Opens Review (push, or replace over focus); another output replaces. */
-  readonly open: (
-    target: ReviewOpenTarget,
-    options?: ReviewOpenOptions,
-  ) => void;
+  /** Opening Review pushes an entry. Another output replaces it. */
+  readonly open: (target: ReviewOpenTarget) => void;
   /** Changes the page (replace). */
   readonly setIndex: (index: number) => void;
   /** Turns Compare on with an entry, or off (replace). */
@@ -84,7 +71,7 @@ export function parseReviewParams(
 
 /**
  * The owner of `?review=…&output=…&item=…` (§2.3), through
- * `lib/url/history-param.ts`: opening pushes one entry (or replaces focus's),
+ * `lib/url/history-param.ts`: opening pushes one entry,
  * another output or page replaces it, closing goes back over it, so Back
  * closes Review and lands on the same canvas.
  *
@@ -131,34 +118,19 @@ export function useReviewRoute({
   );
 
   const open = React.useCallback<ReviewRoute["open"]>(
-    (
-      {
-        nodeId: node,
-        port: output,
-        index = 0,
-        compare: compareWith = null,
-        history: entry = null,
-      },
-      options = {},
-    ) => {
-      const also = {
+    ({
+      nodeId: node,
+      port: output,
+      index = 0,
+      compare: compareWith = null,
+      history: entry = null,
+    }) => {
+      writer().write(node, {
         [REVIEW_OUTPUT_PARAM]: output,
         [REVIEW_ITEM_PARAM]: String(Math.max(0, index) + 1),
         [REVIEW_COMPARE_PARAM]: entry ? null : compareWith,
         [REVIEW_HISTORY_PARAM]: entry,
-      };
-      const focusOpen = Boolean(
-        new URL(window.location.href).searchParams.get(FOCUS_PARAM),
-      );
-      if (focusOpen) {
-        writer().write(
-          node,
-          { ...also, [FOCUS_PARAM]: null },
-          { replace: { adopt: options.focusOwnsEntry ?? false } },
-        );
-        return;
-      }
-      writer().write(node, also);
+      });
     },
     [writer],
   );

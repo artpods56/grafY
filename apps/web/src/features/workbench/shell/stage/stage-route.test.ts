@@ -27,19 +27,13 @@ function apply(href: string, view: StageView | null): string {
   return hrefWithParams(href, serializeStageUrl(view));
 }
 
-function parseApplied(
-  href: string,
-  resolve?: (id: string) => "card" | "node",
-): StageView | null {
-  return parseStageUrl(new URL(href, ORIGIN).searchParams, resolve);
+function parseApplied(href: string): StageView | null {
+  return parseStageUrl(new URL(href, ORIGIN).searchParams);
 }
 
-function roundTrip(
-  search: string,
-  resolve?: (id: string) => "card" | "node",
-): StageView | null {
-  const first = parseStageUrl(params(search), resolve);
-  return parseApplied(apply(START, first), resolve);
+function roundTrip(search: string): StageView | null {
+  const first = parseStageUrl(params(search));
+  return parseApplied(apply(START, first));
 }
 
 describe("parseStageUrl", () => {
@@ -272,36 +266,18 @@ describe("parseStageUrl", () => {
     expect(Object.keys(ignored?.panes ?? {})).toEqual(["p0", "p1"]);
   });
 
-  it("reads a legacy focus link as cards or nodes, at most two", () => {
-    const one = parseStageUrl(params("focus=a"));
-    expect(one?.panes.p0?.source).toEqual({ kind: "card", cardId: "a" });
-    expect(one?.root.kind).toBe("leaf");
-    expect(roundTrip("focus=a")).toEqual(one);
-
-    const classify = (id: string) => (id === "b" ? "node" : "card");
-    const pair = parseStageUrl(params("focus= a ,,a, b ,c"), classify);
-    expect(pair?.panes.p0?.source).toEqual({ kind: "card", cardId: "a" });
-    expect(pair?.panes.p1?.source).toEqual({ kind: "node", nodeId: "b" });
-    expect(pair?.root).toMatchObject({ axis: "row" });
-    expect(roundTrip("focus= a ,,a, b ,c", classify)).toEqual(pair);
-    expect(serializeStageUrl(pair).focus).toBeNull();
-    expect(serializeStageUrl(pair).pane).toBe("card:a,node:b");
-  });
-
   it("ignores empty and malformed params", () => {
     expect(parseStageUrl(null)).toBeNull();
     expect(parseStageUrl(params(""))).toBeNull();
     expect(parseStageUrl(params("pane="))).toBeNull();
-    expect(parseStageUrl(params("focus="))).toBeNull();
     expect(parseStageUrl(params("layout=r(0,1)"))).toBeNull();
     expect(parseStageUrl(params("review=n"))).toBeNull();
     expect(parseStageUrl(params("output=text"))).toBeNull();
     expect(parseStageUrl(params("pane=nope"))).toBeNull();
     expect(parseStageUrl(params("pane=output:only"))).toBeNull();
-    expect(parseStageUrl(params("pane=nope&focus=a"))).toBeNull();
-    expect(parseStageUrl(params("review=n&focus=a"))?.panes.p0?.source).toEqual(
-      { kind: "card", cardId: "a" },
-    );
+    expect(
+      parseStageUrl(params("review=n&pane=card:a"))?.panes.p0?.source,
+    ).toEqual({ kind: "card", cardId: "a" });
 
     const fallback = parseStageUrl(
       params("pane=bogus,card:a,card:b,card:c&layout=nope"),
@@ -316,7 +292,7 @@ describe("parseStageUrl", () => {
 
   it("clears Stage params and leaves the rest of the query", () => {
     const href = apply(
-      `${START}&review=old&output=old&item=4&focus=a&pane=card:z&layout=r(0,1)&extra=card:e`,
+      `${START}&review=old&output=old&item=4&pane=card:z&layout=r(0,1)&extra=card:e`,
       null,
     );
     expect(href).toBe("/workspaces/t/projects/p?graph=g1");
@@ -485,13 +461,13 @@ describe("saved view links", () => {
 
   it("opens the saved view the resolver finds, before any other param", () => {
     expect(
-      parseStageUrl(params("view=view-places&pane=card:z"), undefined, resolve),
+      parseStageUrl(params("view=view-places&pane=card:z"), resolve),
     ).toEqual(presentationToStageView(SAVED).view);
   });
 
   it("opens nothing for a view the resolver cannot find, or with no resolver", () => {
     expect(
-      parseStageUrl(params("view=view-gone&pane=card:z"), undefined, resolve),
+      parseStageUrl(params("view=view-gone&pane=card:z"), resolve),
     ).toBeNull();
     expect(parseStageUrl(params("view=view-places"))).toBeNull();
     // Unresolved, it still counts as an open Stage for history planning.

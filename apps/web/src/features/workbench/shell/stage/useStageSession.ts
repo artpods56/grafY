@@ -44,8 +44,6 @@ export interface UseStageSessionOptions {
   /** True once the active Graph document has loaded (prevents pruning before nodes/cards exist). */
   readonly graphReady: boolean;
   readonly singleOutputs?: ReadonlySet<string>;
-  /** Optional classifier for legacy `?focus=<id>` URLs. */
-  readonly resolveLegacyFocusKind?: (id: string) => "card" | "node";
   /** Called when a deep-linked URL pointed to a missing step/card/view and Stage closed. */
   readonly onMissingTarget?: () => void;
   /** The open Graph's saved views; `?view=<id>` resolves against them once `graphReady`. */
@@ -191,7 +189,6 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     knownNodeIds,
     knownCardIds,
     graphReady,
-    resolveLegacyFocusKind,
     onMissingTarget,
     savedViews,
     onSavedViewOpened,
@@ -208,7 +205,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
         : undefined,
     [graphReady, savedViews],
   );
-  const route = useStageRoute(resolveLegacyFocusKind, resolveSavedView);
+  const route = useStageRoute(resolveSavedView);
   const urlView = route.urlView;
   const urlViewId = route.urlViewId;
   const urlKey = routeKey(urlViewId, urlView);
@@ -303,7 +300,6 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   const syncRef = React.useRef(route.syncView);
   const dismissRef = React.useRef(route.dismiss);
   const onMissingRef = React.useRef(onMissingTarget);
-  const resolveRef = React.useRef(resolveLegacyFocusKind);
   const resolveSavedRef = React.useRef(resolveSavedView);
   const savedViewsRef = React.useRef(savedViews);
   const onSavedOpenedRef = React.useRef(onSavedViewOpened);
@@ -315,7 +311,6 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     syncRef.current = route.syncView;
     dismissRef.current = route.dismiss;
     onMissingRef.current = onMissingTarget;
-    resolveRef.current = resolveLegacyFocusKind;
     resolveSavedRef.current = resolveSavedView;
     savedViewsRef.current = savedViews;
     onSavedOpenedRef.current = onSavedViewOpened;
@@ -324,7 +319,6 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     guardUrlChange,
     onMissingTarget,
     onSavedViewOpened,
-    resolveLegacyFocusKind,
     resolveSavedView,
     route.dismiss,
     route.syncView,
@@ -355,11 +349,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
       const guard = guardUrlChangeRef.current;
       if (guard && stateRef.current.view !== null) {
         const params = new URL(window.location.href).searchParams;
-        const nextView = parseStageUrl(
-          params,
-          resolveRef.current,
-          resolveSavedRef.current,
-        );
+        const nextView = parseStageUrl(params, resolveSavedRef.current);
         const nextUrlViewId = parseStageViewId(params);
         if (stageUrlKey(stateRef.current.view) !== stageUrlKey(nextView)) {
           const blocked = guard({
@@ -390,7 +380,6 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     if (syncedKeyRef.current === stateKey) return;
     const live = parseStageUrl(
       new URL(window.location.href).searchParams,
-      resolveRef.current,
       resolveSavedRef.current,
     );
     if (stageUrlKey(live) === stateKey) {
