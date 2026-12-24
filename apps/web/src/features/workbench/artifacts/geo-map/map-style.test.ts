@@ -23,7 +23,7 @@ import type {
   GeoRenderVectorStyle,
 } from "@/lib/api";
 
-import type { ArtifactViewerIncomingBinding } from "../artifact-interactions";
+import type { ArtifactCardIncomingBinding } from "../artifact-interactions";
 import {
   applyInteractionOverrides,
   applyLayerOverrides,
@@ -302,7 +302,7 @@ function styleAsMap(style: StyleObject) {
   } as unknown as MapLibreMap;
 }
 
-const SELECTION: ArtifactViewerIncomingBinding[] = [
+const SELECTION: ArtifactCardIncomingBinding[] = [
   {
     bindingId: "binding-1",
     effects: ["filter", "highlight"],

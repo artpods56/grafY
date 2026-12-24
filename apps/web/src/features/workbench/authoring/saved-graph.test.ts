@@ -142,7 +142,7 @@ function graphWithEdge(
       ],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -326,15 +326,15 @@ describe("saved edge enablement", () => {
       name: "Presentation drift",
       document: graph.document,
     };
-    const withViewer = {
+    const withCard = {
       ...base,
       document: {
         ...base.document,
         presentation: {
           views: [],
-          viewers: [
+          cards: [
             {
-              id: "viewer-1",
+              id: "card-1",
               position: { x: 1, y: 2 },
             },
           ],
@@ -346,10 +346,10 @@ describe("saved edge enablement", () => {
     };
 
     expect(savedGraphFingerprint(base)).not.toBe(
-      savedGraphFingerprint(withViewer),
+      savedGraphFingerprint(withCard),
     );
     expect(savedGraphExecutionFingerprint(base)).toBe(
-      savedGraphExecutionFingerprint(withViewer),
+      savedGraphExecutionFingerprint(withCard),
     );
   });
 });
@@ -834,7 +834,7 @@ function mappedStepGraph(edges: readonly SavedGraphEdge[]): SavedGraph {
       edges: [...edges],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -934,7 +934,7 @@ function graphWithCollectPlugs(): SavedGraph {
       ],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -1113,7 +1113,7 @@ function graphWithGenericCollectBinding(): SavedGraph {
       ],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -1265,7 +1265,7 @@ describe("saved Module nodes", () => {
         ],
         presentation: {
           views: [],
-          viewers: [],
+          cards: [],
           links: [],
           bindings: [],
           annotations: [],
@@ -1398,7 +1398,7 @@ describe("call nodes whose callee interface moved", () => {
         edges: [],
         presentation: {
           views: [],
-          viewers: [],
+          cards: [],
           links: [],
           bindings: [],
           annotations: [],

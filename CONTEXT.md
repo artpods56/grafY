@@ -1006,10 +1006,10 @@ Results are durable records keyed by fingerprint in the result store, not
 fields inside the document. Drafts may be saved before they are executable.
 
 Artifacts render directly on the canvas as node-less artifact cards, either
-carrying artifact references or following a node output. The standalone Artifact
-Viewer is deprecated and cannot be added from the toolbar or canvas menu. Saved
-viewers retain their rendering, links, modes, and interaction bindings during
-the transition. Cards present artifacts and execute nothing. Separate cards may reference the same
+carrying artifact references or following a node output. A Graph stores these
+cards in `presentation.cards`. Producer links identify the target card and
+interaction bindings identify both source and target cards. Cards present
+artifacts and execute nothing. Separate cards may reference the same
 artifact. New input connections record one source card identity per artifact reference, with cardless Library contributions marked separately, so editing
 or removing one copy does not change another copy’s connections. Older saved
 connections without source card identities retain value-based matching. One reference
@@ -1028,7 +1028,7 @@ bottom then left to right, and preserves each contribution in its own input plug
 including separate cards referencing the same artifact or producer output.
 Adding an artifact already present in a collection adds another member. Ungroup
 replaces that sequence with individual cards in its current order. Neither
-operation deletes artifacts. Cards with producer links, viewer bindings, or
+operation deletes artifacts. Cards with producer links, interaction bindings, or
 input origins must be disconnected before grouping or ungrouping. Tidy-up
 changes card positions without changing references or sequence order.
 

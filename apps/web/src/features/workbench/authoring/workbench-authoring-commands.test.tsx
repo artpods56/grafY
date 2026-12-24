@@ -10,13 +10,13 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import { reduceWorkbenchAuthoringState } from "./graph-document-adapter";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  presentationFromArtifactViewers,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  presentationFromCardLayer,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import {
   authoredGraphDocument,
   createGraphDraft,
@@ -41,10 +41,10 @@ const savedNode = (id: string) => ({
   layout: null,
 });
 
-function card(id: string): ArtifactViewerNode {
+function card(id: string): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 0 },
     data: { layout: null, mode: "table" },
   };
@@ -53,25 +53,25 @@ function card(id: string): ArtifactViewerNode {
 function cardLink(
   id: string,
   sourceNodeId: string,
-  targetViewerId: string,
-): ArtifactViewerEdge {
+  targetCardId: string,
+): ArtifactCardEdge {
   return {
     id,
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: sourceNodeId,
-    target: targetViewerId,
-    targetHandle: "artifact-viewer-input",
+    target: targetCardId,
+    targetHandle: "card-input",
     data: { sourcePortName: "result" },
   };
 }
 
-function initialViewers(): ArtifactViewerCanvasState {
+function initialCards(): ArtifactCardCanvasState {
   return {
     views: [],
-    nodes: [card("artifact-viewer-1"), card("artifact-viewer-2")],
+    nodes: [card("card-1"), card("card-2")],
     edges: [
-      cardLink("artifact-viewer-edge-1", "card-source", "artifact-viewer-1"),
-      cardLink("artifact-viewer-edge-2", "other", "artifact-viewer-2"),
+      cardLink("card-link-1", "card-source", "card-1"),
+      cardLink("card-link-2", "other", "card-2"),
     ],
     bindings: [],
     annotations: [],
@@ -214,7 +214,7 @@ type Harness = {
   document: AuthoredGraphDocument;
   error: string | null;
   submitted: GraphCommand[][];
-  viewers: ArtifactViewerCanvasState;
+  cards: ArtifactCardCanvasState;
 };
 
 async function mount(
@@ -241,7 +241,7 @@ async function mount(
     React.useLayoutEffect(() => {
       authoredDocumentRef.current = authoring.document;
     }, [authoring.document]);
-    const [viewers, setArtifactViewers] = React.useState(initialViewers);
+    const [cards, setCardLayer] = React.useState(initialCards);
     const [, setSelectedNodeIdSet] = React.useState<ReadonlySet<string>>(
       new Set(),
     );
@@ -272,7 +272,7 @@ async function mount(
       localAuthoringEnabledRef,
       nodeRegistry: options.nodeRegistry ?? null,
       roomCommandSyncRef,
-      setArtifactViewers,
+      setCardLayer,
       setPendingConnectionRoute: () => undefined,
       setPositionOverrides,
       setRunError: (value) => {
@@ -292,7 +292,7 @@ async function mount(
       document: authoring.document,
       error: authoring.error ?? refused.message,
       submitted,
-      viewers,
+      cards,
     };
     return null;
   }
@@ -319,7 +319,7 @@ async function mount(
 function savedPresentation(harness: Harness) {
   return createGraphDraft(
     harness.document,
-    presentationFromArtifactViewers(harness.viewers),
+    presentationFromCardLayer(harness.cards),
   ).document.presentation;
 }
 
@@ -388,11 +388,9 @@ describe("workbench authoring commands", () => {
 
     const harness = view.read();
     expect(harness.document.nodes.map((node) => node.id)).toEqual(["other"]);
-    expect(harness.viewers.edges.map((edge) => edge.id)).toEqual([
-      "artifact-viewer-edge-2",
-    ]);
+    expect(harness.cards.edges.map((edge) => edge.id)).toEqual(["card-link-2"]);
     expect(savedPresentation(harness)?.links.map((link) => link.id)).toEqual([
-      "artifact-viewer-edge-2",
+      "card-link-2",
     ]);
   });
 
@@ -407,7 +405,7 @@ describe("workbench authoring commands", () => {
     );
 
     const harness = view.read();
-    expect(harness.viewers.edges).toEqual([]);
+    expect(harness.cards.edges).toEqual([]);
     expect(savedPresentation(harness)?.links).toEqual([]);
     expect(harness.submitted).toEqual([]);
   });
@@ -420,9 +418,9 @@ describe("workbench authoring commands", () => {
     ]);
 
     const harness = view.read();
-    expect(harness.viewers.edges.map((edge) => edge.id)).toEqual([
-      "artifact-viewer-edge-1",
-      "artifact-viewer-edge-2",
+    expect(harness.cards.edges.map((edge) => edge.id)).toEqual([
+      "card-link-1",
+      "card-link-2",
     ]);
     expect(harness.submitted).toEqual([
       [{ kind: "move_nodes", positions: [{ node_id: "other", x: 12, y: 20 }] }],
@@ -441,9 +439,9 @@ describe("workbench authoring commands", () => {
       "card-source",
       "other",
     ]);
-    expect(harness.viewers.edges.map((edge) => edge.id)).toEqual([
-      "artifact-viewer-edge-1",
-      "artifact-viewer-edge-2",
+    expect(harness.cards.edges.map((edge) => edge.id)).toEqual([
+      "card-link-1",
+      "card-link-2",
     ]);
     expect(harness.submitted).toEqual([]);
   });

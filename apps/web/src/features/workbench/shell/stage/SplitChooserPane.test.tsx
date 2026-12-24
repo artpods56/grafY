@@ -427,8 +427,8 @@ describe("SplitChooserPane", () => {
         },
       ],
       origins: [],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       instanceStates: {},
       artifactTypes: [],
       stagePanes: {

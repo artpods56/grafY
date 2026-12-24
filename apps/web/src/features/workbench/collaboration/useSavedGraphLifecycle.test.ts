@@ -105,7 +105,7 @@ function savedGraph(id: string, name: string, revision = 1): SavedGraph {
       agents: [],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -1102,8 +1102,8 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     layout: null,
   };
 
-  const cardViewer = {
-    id: "artifact-viewer-1",
+  const savedCard = {
+    id: "card-1",
     position: { x: 320, y: 0 },
     layout: null,
     mode: null,
@@ -1111,10 +1111,10 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
   };
 
   const cardLink = {
-    id: "artifact-viewer-edge-1",
+    id: "card-link-1",
     source_node_id: "node-a",
     source_port_name: "output",
-    target_viewer_id: "artifact-viewer-1",
+    target_card_id: "card-1",
     projection: null,
     route_offset: null,
   };
@@ -1127,7 +1127,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     const held = {
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],
@@ -1149,7 +1149,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
         nodes: [producerNode],
         presentation: {
           views: [],
-          viewers: [cardViewer],
+          cards: [savedCard],
           links: [cardLink],
           bindings: [],
           annotations: [],
@@ -1173,11 +1173,11 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     await hook.rerender(props());
 
     // Opening a graph puts its cards on the canvas.
-    expect(canvas.held.presentation.viewers.map((viewer) => viewer.id)).toEqual(
-      ["artifact-viewer-1"],
-    );
+    expect(canvas.held.presentation.cards.map((card) => card.id)).toEqual([
+      "card-1",
+    ]);
     expect(canvas.held.presentation.links.map((link) => link.id)).toEqual([
-      "artifact-viewer-edge-1",
+      "card-link-1",
     ]);
 
     // Starting a new graph moves the route and renders the blank draft over the top.
@@ -1203,7 +1203,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     });
 
     expect(hook.result.current.activeGraph).toBeNull();
-    expect(canvas.held.presentation.viewers).toEqual([]);
+    expect(canvas.held.presentation.cards).toEqual([]);
     expect(canvas.held.presentation.links).toEqual([]);
 
     await React.act(async () => {
@@ -1215,7 +1215,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     // The cards are the canvas' own layout, so a new Project starts with none of
     // the previous Graph's cards on it.
     expect(document?.presentation?.links).toEqual([]);
-    expect(document?.presentation?.viewers).toEqual([]);
+    expect(document?.presentation?.cards).toEqual([]);
   });
 
   it("keeps the cards a collaborator moved during a delete on the draft it keeps", async () => {
@@ -1226,7 +1226,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
         nodes: [producerNode],
         presentation: {
           views: [],
-          viewers: [cardViewer],
+          cards: [savedCard],
           links: [cardLink],
           bindings: [],
           annotations: [],
@@ -1262,7 +1262,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     // whole delete, so this can only be a command that arrived from the room.
     canvas.replace({
       ...canvas.held.presentation,
-      viewers: [{ ...cardViewer, position: { x: 999, y: 0 } }],
+      cards: [{ ...savedCard, position: { x: 999, y: 0 } }],
     });
     await React.act(async () => {
       await hook.rerender(props());
@@ -1273,7 +1273,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
       await deletePromise;
     });
 
-    expect(canvas.held.presentation.viewers[0]?.position).toEqual({
+    expect(canvas.held.presentation.cards[0]?.position).toEqual({
       x: 999,
       y: 0,
     });

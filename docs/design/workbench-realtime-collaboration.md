@@ -217,7 +217,8 @@ head and command journal available.
 
 High-frequency gestures do not touch either counter until the gesture commits: cursor
 updates are presence, positions under a held pointer are drag previews, and pointer
-release submits one `move_nodes`. Configuration edits commit on blur or a bounded
+release submits a batch with `move_nodes`, `move_cards` for artifact cards in
+`presentation.cards`, or `move_annotations` as applicable. Configuration edits commit on blur or a bounded
 debounce, not per keystroke. Compound gestures (a generic binding plus the edge that
 needs it) are one batch.
 
@@ -508,7 +509,7 @@ Presence explains collaborators without becoming a second document.
 - Remote selection is an annotation: it never changes the local canvas selection or
   keyboard target. Editing activity is a soft claim, not a lock; the command's own
   conflict policy decides who wins. Dragging publishes transient positions and submits
-  one durable `move_nodes` on release; a rejected move leaves the confirmed document
+  one durable batch on release. A rejected move leaves the confirmed document
   winner and the preview simply disappears.
 - Only the local session's own cursor is suppressed; another tab of the same actor stays
   a distinct remote session.
@@ -586,7 +587,7 @@ the build on a module cycle or a feature reaching into a route module.
 
 | State                                                                                                                                                                                                          | Owner                                                | Durable                                              | Shared                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| Project name; each Graph's name, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; Artifact Viewer structure and annotations | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
+| Project name; each Graph's name, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; artifact cards, links, bindings and annotations | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
 | Cursor, remote selection, editing activity, soft claim, drag preview                                                                                                                                           | room session                                         | No; expires                                          | Yes, to room participants                 |
 | Active Runs, who started each                                                                                                                                                                                  | `RunService` rows; room frames announce              | Run records are durable; in-flight scheduling is not | Yes                                       |
 | Node instance state (fresh, queued, running, failed, stale)                                                                                                                                                    | derived from document + result store + in-flight set | Never stored                                         | Yes                                       |

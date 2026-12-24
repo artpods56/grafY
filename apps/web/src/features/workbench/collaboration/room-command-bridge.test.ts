@@ -41,7 +41,7 @@ function graphDocument(
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],
@@ -105,8 +105,8 @@ function nodesOf(target: CollaborativeHead, graphId: string) {
   return graphOf(target, graphId)?.document.nodes ?? [];
 }
 
-function viewersOf(target: CollaborativeHead, graphId: string) {
-  return graphOf(target, graphId)?.document.presentation?.viewers ?? [];
+function cardsOf(target: CollaborativeHead, graphId: string) {
+  return graphOf(target, graphId)?.document.presentation?.cards ?? [];
 }
 
 const scopedNode: AuthoredGraphDocument["nodes"][number] = {
@@ -356,7 +356,7 @@ describe("room-command-bridge", () => {
           origins: [],
           agents: [],
           presentation: {
-            viewers: [],
+            cards: [],
             links: [],
             bindings: [],
             annotations: [],
@@ -402,7 +402,7 @@ describe("room-command-bridge", () => {
           agents: [],
           presentation: {
             views: [],
-            viewers: [],
+            cards: [],
             links: [],
             bindings: [],
             annotations: [],
@@ -424,7 +424,7 @@ describe("room-command-bridge", () => {
           origins: [],
           agents: [],
           presentation: {
-            viewers: [],
+            cards: [],
             links: [],
             bindings: [],
             annotations: [],
@@ -643,16 +643,16 @@ describe("room-command-bridge", () => {
     expect(nodesOf(afterDuplicate, OTHER_GRAPH_ID)).toEqual([]);
   });
 
-  it("applies replace_presentation and move_artifact_viewers onto the addressed Graph", () => {
-    const withViewer = applyRoomCommandToHead(
+  it("applies replace_presentation and move_cards onto the addressed Graph", () => {
+    const withCard = applyRoomCommandToHead(
       head,
       toInGraphCommand(GRAPH_ID, {
         kind: "replace_presentation",
         presentation: {
           views: [],
-          viewers: [
+          cards: [
             {
-              id: "artifact-viewer-1",
+              id: "card-1",
               position: { x: 1, y: 2 },
               layout: null,
               mode: null,
@@ -665,17 +665,17 @@ describe("room-command-bridge", () => {
       }),
       4,
     );
-    expect(viewersOf(withViewer, GRAPH_ID)).toHaveLength(1);
-    expect(viewersOf(withViewer, OTHER_GRAPH_ID)).toEqual([]);
+    expect(cardsOf(withCard, GRAPH_ID)).toHaveLength(1);
+    expect(cardsOf(withCard, OTHER_GRAPH_ID)).toEqual([]);
     const moved = applyRoomCommandToHead(
-      withViewer,
+      withCard,
       toInGraphCommand(GRAPH_ID, {
-        kind: "move_artifact_viewers",
-        positions: [{ viewer_id: "artifact-viewer-1", x: 8, y: 9 }],
+        kind: "move_cards",
+        positions: [{ card_id: "card-1", x: 8, y: 9 }],
       }),
       5,
     );
-    expect(viewersOf(moved, GRAPH_ID)[0]?.position).toEqual({ x: 8, y: 9 });
+    expect(cardsOf(moved, GRAPH_ID)[0]?.position).toEqual({ x: 8, y: 9 });
     expect(moved.collaboration_sequence).toBe(5);
   });
 
@@ -690,9 +690,9 @@ describe("room-command-bridge", () => {
         kind: "replace_presentation",
         presentation: {
           views: [],
-          viewers: [
+          cards: [
             {
-              id: "other-viewer",
+              id: "card-other",
               position: { x: 3, y: 4 },
               layout: null,
               mode: null,
@@ -711,7 +711,7 @@ describe("room-command-bridge", () => {
     expect(next.collaboration_sequence).toBe(9);
     expect(graphOf(next, GRAPH_ID)?.name).toBe("Renamed");
     expect(nodesOf(next, GRAPH_ID)[0]?.position).toEqual({ x: 40, y: 50 });
-    expect(viewersOf(next, OTHER_GRAPH_ID)).toHaveLength(1);
+    expect(cardsOf(next, OTHER_GRAPH_ID)).toHaveLength(1);
     // A batch may rename a Graph without renaming the Project that holds it.
     expect(next.name).toBe("Room project");
   });
@@ -820,15 +820,15 @@ describe("room-command-bridge", () => {
   });
 
   it("appends a call node without wiping the Graph's presentation", () => {
-    const withViewer = applyRoomCommandToHead(
+    const withCard = applyRoomCommandToHead(
       head,
       toInGraphCommand(GRAPH_ID, {
         kind: "replace_presentation",
         presentation: {
           views: [],
-          viewers: [
+          cards: [
             {
-              id: "artifact-viewer-1",
+              id: "card-1",
               position: { x: 1, y: 2 },
               layout: null,
               mode: null,
@@ -843,7 +843,7 @@ describe("room-command-bridge", () => {
     );
 
     const next = applyRoomCommandToHead(
-      withViewer,
+      withCard,
       {
         kind: "add_call_node",
         graph_id: GRAPH_ID,
@@ -871,9 +871,9 @@ describe("room-command-bridge", () => {
     expect(
       nodesOf(next, GRAPH_ID).find((candidate) => candidate.id === "a"),
     ).toEqual(document.nodes[0]);
-    // The Graph keeps the viewers it already had: placing a call is not a
+    // The Graph keeps the cards it already had: placing a call is not a
     // reason to drop the rest of the Graph's presentation.
-    expect(viewersOf(next, GRAPH_ID)).toHaveLength(1);
+    expect(cardsOf(next, GRAPH_ID)).toHaveLength(1);
     expect(next.collaboration_sequence).toBe(5);
   });
 

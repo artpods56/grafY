@@ -26,13 +26,13 @@ import {
   type CellCoord,
 } from "../cell-canvas/cell-model";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import type {
   ReplaceArtifactOptions,
   ReplaceArtifactResult,
@@ -78,9 +78,9 @@ export type CollectionCommandDeps = {
 };
 
 export type ArtifactCardCommandDeps = {
-  artifactViewers: ArtifactViewerCanvasState;
+  cardLayer: ArtifactCardCanvasState;
   /** Optional live ref for synchronous reads during async completion commits. */
-  artifactViewersRef?: React.RefObject<ArtifactViewerCanvasState>;
+  cardLayerRef?: React.RefObject<ArtifactCardCanvasState>;
   /** Identifies the open workspace/project/graph canvas so stale commits refuse. */
   canvasKey?: string;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
@@ -89,8 +89,8 @@ export type ArtifactCardCommandDeps = {
     readonly origins: readonly AuthoredGraphOrigin[];
   }>;
   /** Answers whether the state landed, so a refusal leaves the selection where it was. */
-  commitArtifactViewers: (
-    updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  commitCardLayer: (
+    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   groupingDisabledReason: string | null;
   localAuthoringEnabled: boolean;
@@ -99,13 +99,13 @@ export type ArtifactCardCommandDeps = {
    * The value a card passes on. A card that follows a producer has no stored
    * ref; this reads the output it is showing so Collect can snapshot it.
    */
-  resolveCardValue?: (node: ArtifactViewerNode) => ArtifactCardValue | null;
+  resolveCardValue?: (node: ArtifactCardNode) => ArtifactCardValue | null;
   /** Lets go of the nodes and edges so the cards just placed are the whole selection. */
   selection: Pick<CanvasSelectionCommands, "clearWorkflowSelection">;
 };
 
 /**
- * Cards: the node-less viewer entries that present artifacts on the canvas.
+ * Cards present artifacts on the canvas without adding workflow nodes.
  *
  * A card is placed deselected-from-everything-else, it carries the artifact order it was
  * handed, and the origin that fed it is rewritten whenever the card is reordered, because
@@ -114,11 +114,11 @@ export type ArtifactCardCommandDeps = {
 export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
   const {
     applyAuthoringCommands,
-    artifactViewers,
-    artifactViewersRef: externalArtifactViewersRef,
+    cardLayer,
+    cardLayerRef: externalCardLayerRef,
     canvasKey,
     authoredDocumentRef,
-    commitArtifactViewers,
+    commitCardLayer,
     collection,
     groupingDisabledReason,
     localAuthoringEnabled,
@@ -126,11 +126,11 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     selection,
   } = deps;
 
-  const localViewersRef = React.useRef(artifactViewers);
+  const localCardsRef = React.useRef(cardLayer);
   const localAuthoringEnabledRef = React.useRef(localAuthoringEnabled);
   const canvasKeyRef = React.useRef(canvasKey);
   React.useLayoutEffect(() => {
-    localViewersRef.current = artifactViewers;
+    localCardsRef.current = cardLayer;
     localAuthoringEnabledRef.current = localAuthoringEnabled;
     canvasKeyRef.current = canvasKey;
     // A pane save may finish after returning to this canvas, but never
@@ -138,23 +138,23 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     return () => {
       localAuthoringEnabledRef.current = false;
     };
-  }, [artifactViewers, canvasKey, localAuthoringEnabled]);
+  }, [cardLayer, canvasKey, localAuthoringEnabled]);
 
   const addArtifactCards = React.useCallback(
     (
       cards: readonly {
         value: ArtifactCardValue;
         position: { x: number; y: number };
-        layout?: ArtifactViewerNode["data"]["layout"];
+        layout?: ArtifactCardNode["data"]["layout"];
       }[],
     ) => {
       if (cards.length === 0) return [];
       // One commit, so a drop of several cards is one change to the canvas and
       // one presentation sync rather than a cascade the room replays.
-      const added: ArtifactViewerNode[] = cards.map(
+      const added: ArtifactCardNode[] = cards.map(
         ({ value, position, layout }) => ({
-          id: `artifact-viewer-${createUuid()}`,
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: `card-${createUuid()}`,
+          type: ARTIFACT_CARD_NODE_TYPE,
           position,
           selected: true,
           data: {
@@ -166,7 +166,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
           },
         }),
       );
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         return { ...cleared, nodes: [...cleared.nodes, ...added] };
       });
@@ -176,14 +176,14 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       selection.clearWorkflowSelection();
       return added.map((card) => card.id);
     },
-    [commitArtifactViewers, selection],
+    [commitCardLayer, selection],
   );
 
   const addArtifactCard = React.useCallback(
     (
       value: ArtifactCardValue,
       position: { x: number; y: number },
-      layout?: ArtifactViewerNode["data"]["layout"],
+      layout?: ArtifactCardNode["data"]["layout"],
     ) => {
       return addArtifactCards([{ value, position, layout }])[0] ?? null;
     },
@@ -203,7 +203,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       if (!plan) return;
       const removed = new Set(plan.removedCardIds);
       applyAuthoringCommands(plan.commands);
-      commitArtifactViewers((current) => ({
+      commitCardLayer((current) => ({
         ...current,
         nodes: current.nodes.filter((node) => !removed.has(node.id)),
         edges: current.edges.filter(
@@ -215,12 +215,12 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     }
     if (groupingDisabledReason) return;
     const values: Record<string, ArtifactCardValue> = {};
-    for (const node of artifactViewers.nodes) {
+    for (const node of cardLayer.nodes) {
       if (!node.selected) continue;
       const value = resolveCardValue?.(node) ?? node.data.artifactRef;
       if (value) values[node.id] = value;
     }
-    commitArtifactViewers((state) =>
+    commitCardLayer((state) =>
       collectArtifactCards({
         state,
         origins: authoredDocumentRef.current.origins,
@@ -229,10 +229,10 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     );
   }, [
     applyAuthoringCommands,
-    artifactViewers.nodes,
+    cardLayer.nodes,
     authoredDocumentRef,
     collection,
-    commitArtifactViewers,
+    commitCardLayer,
     groupingDisabledReason,
     localAuthoringEnabled,
     resolveCardValue,
@@ -271,17 +271,17 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       applyAuthoringCommands([{ kind: "remove_nodes", node_ids: [nodeId] }]);
       const added = cards.map((card) => ({
         card,
-        id: `artifact-viewer-${createUuid()}`,
+        id: `card-${createUuid()}`,
       }));
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         return {
           ...cleared,
           nodes: [
             ...cleared.nodes,
-            ...added.map(({ card, id }): ArtifactViewerNode => ({
+            ...added.map(({ card, id }): ArtifactCardNode => ({
               id,
-              type: ARTIFACT_VIEWER_NODE_TYPE,
+              type: ARTIFACT_CARD_NODE_TYPE,
               position: card.position,
               selected: true,
               data:
@@ -292,15 +292,15 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
           ],
           edges: [
             ...cleared.edges,
-            ...added.flatMap(({ card, id }): ArtifactViewerEdge[] =>
+            ...added.flatMap(({ card, id }): ArtifactCardEdge[] =>
               card.kind === "output"
                 ? [
                     {
-                      id: `artifact-viewer-edge-${createUuid()}`,
-                      type: ARTIFACT_VIEWER_EDGE_TYPE,
+                      id: `card-link-${createUuid()}`,
+                      type: ARTIFACT_CARD_EDGE_TYPE,
                       source: card.sourceNodeId,
                       target: id,
-                      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+                      targetHandle: CARD_INPUT_HANDLE_ID,
                       data: { sourcePortName: card.sourcePortName },
                     },
                   ]
@@ -316,14 +316,14 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       authoredDocumentRef,
       collection.edges,
       collection.nodes,
-      commitArtifactViewers,
+      commitCardLayer,
       selection,
     ],
   );
 
   const ungroupArtifacts = React.useCallback(
     (nodeId: string) => {
-      commitArtifactViewers((state) =>
+      commitCardLayer((state) =>
         ungroupArtifactCard({
           state,
           origins: authoredDocumentRef.current.origins,
@@ -331,12 +331,12 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
         }),
       );
     },
-    [authoredDocumentRef, commitArtifactViewers],
+    [authoredDocumentRef, commitCardLayer],
   );
 
   const tidySelectedArtifacts = React.useCallback(() => {
-    commitArtifactViewers(tidyArtifactCards);
-  }, [commitArtifactViewers]);
+    commitCardLayer(tidyArtifactCards);
+  }, [commitCardLayer]);
 
   /**
    * The card owns the order its artifacts are passed in, and an origin carries
@@ -344,12 +344,12 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
    */
   const updateArtifactCardRefs = React.useCallback(
     (nodeId: string, value: ArtifactCardValue | null) => {
-      const card = artifactViewers.nodes.find((node) => node.id === nodeId);
+      const card = cardLayer.nodes.find((node) => node.id === nodeId);
       if (!card) return;
       const carried = authoredDocumentRef.current.origins.filter((origin) =>
         originBelongsToCard(origin, card.id, card.data.artifactRef),
       );
-      commitArtifactViewers((current) => ({
+      commitCardLayer((current) => ({
         ...current,
         nodes: value
           ? current.nodes.map((node) =>
@@ -368,9 +368,9 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     },
     [
       applyAuthoringCommands,
-      artifactViewers.nodes,
+      cardLayer.nodes,
       authoredDocumentRef,
-      commitArtifactViewers,
+      commitCardLayer,
     ],
   );
 
@@ -380,14 +380,14 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
    */
   const standaloneCard = React.useCallback(
     (cardId: string) => {
-      const card = artifactViewers.nodes.find((node) => node.id === cardId);
+      const card = cardLayer.nodes.find((node) => node.id === cardId);
       if (!card?.data.artifactRef) return null;
-      if (artifactViewers.edges.some((edge) => edge.target === cardId)) {
+      if (cardLayer.edges.some((edge) => edge.target === cardId)) {
         return null;
       }
       return card;
     },
-    [artifactViewers.edges, artifactViewers.nodes],
+    [cardLayer.edges, cardLayer.nodes],
   );
 
   /**
@@ -425,7 +425,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       if (!target) return;
       const sources = cardIds.filter((id) => id !== targetCardId);
       if (sources.length === 0) return;
-      const cards: ArtifactViewerNode[] = [];
+      const cards: ArtifactCardNode[] = [];
       for (const id of cardIds) {
         if (id !== targetCardId && !canMergeArtifactCards(id, targetCardId)) {
           return;
@@ -454,7 +454,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       const carried = authoredDocumentRef.current.origins.filter((origin) =>
         originBelongsToCard(origin, target.id, targetValue),
       );
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         return {
           ...cleared,
@@ -492,7 +492,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       applyAuthoringCommands,
       authoredDocumentRef,
       canMergeArtifactCards,
-      commitArtifactViewers,
+      commitCardLayer,
       localAuthoringEnabled,
       selection,
       standaloneCard,
@@ -547,7 +547,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       const carried = authoredDocumentRef.current.origins.filter((origin) =>
         originBelongsToCard(origin, target.id, targetValue),
       );
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         return {
           ...cleared,
@@ -581,7 +581,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       applyAuthoringCommands,
       authoredDocumentRef,
       canMergeArtifactCards,
-      commitArtifactViewers,
+      commitCardLayer,
       selection,
       standaloneCard,
     ],
@@ -624,7 +624,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       const standalone = standaloneCard(cardId);
       const card =
         standalone ??
-        artifactViewers.nodes.find((node) => node.id === cardId) ??
+        cardLayer.nodes.find((node) => node.id === cardId) ??
         null;
       if (!card) return;
       const value = standalone
@@ -663,7 +663,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     },
     [
       addArtifactCard,
-      artifactViewers.nodes,
+      cardLayer.nodes,
       localAuthoringEnabled,
       resolveCardValue,
       standaloneCard,
@@ -692,11 +692,10 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       ) {
         return { ok: false, reason: "conflict" };
       }
-      const liveViewers =
-        externalArtifactViewersRef?.current ?? localViewersRef.current;
-      const card = liveViewers.nodes.find((node) => node.id === cardId);
+      const liveCards = externalCardLayerRef?.current ?? localCardsRef.current;
+      const card = liveCards.nodes.find((node) => node.id === cardId);
       if (!card) return { ok: false, reason: "missing" };
-      if (liveViewers.edges.some((edge) => edge.target === cardId)) {
+      if (liveCards.edges.some((edge) => edge.target === cardId)) {
         return { ok: false, reason: "conflict" };
       }
       const currentValue = card.data.artifactRef;
@@ -712,7 +711,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       const carried = authoredDocumentRef.current.origins.filter((origin) =>
         originBelongsToCard(origin, card.id, currentValue),
       );
-      const committed = commitArtifactViewers((current) => ({
+      const committed = commitCardLayer((current) => ({
         ...current,
         nodes: current.nodes.map((node) =>
           node.id === cardId
@@ -733,8 +732,8 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     [
       applyAuthoringCommands,
       authoredDocumentRef,
-      commitArtifactViewers,
-      externalArtifactViewersRef,
+      commitCardLayer,
+      externalCardLayerRef,
     ],
   );
 
@@ -744,9 +743,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
    */
   const duplicateArtifactCard = React.useCallback(
     (sourceCardId: string, newRef: ArtifactRef) => {
-      const source = artifactViewers.nodes.find(
-        (node) => node.id === sourceCardId,
-      );
+      const source = cardLayer.nodes.find((node) => node.id === sourceCardId);
       if (!source) return null;
       const footprint = artifactCardFootprint(source);
       return addArtifactCard(newRef, {
@@ -754,7 +751,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
         y: source.position.y,
       });
     },
-    [addArtifactCard, artifactViewers.nodes],
+    [addArtifactCard, cardLayer.nodes],
   );
 
   /**
@@ -820,7 +817,7 @@ function unsizedArtifactCardPixels(
  * The canvas box a card takes, as the cell canvas lays it out: at least eight
  * cells wide and six tall, each side snapped to whole cells.
  */
-export function artifactCardFootprint(card: Pick<ArtifactViewerNode, "data">): {
+export function artifactCardFootprint(card: Pick<ArtifactCardNode, "data">): {
   width: number;
   height: number;
 } {

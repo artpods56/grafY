@@ -19,7 +19,7 @@ import type {
   GraphCommand,
 } from "../authoring/graph-document";
 import { artifactCardFootprint } from "./workbench-artifact-cards";
-import type { ArtifactViewerNode } from "../artifacts/artifact-viewer";
+import type { ArtifactCardNode } from "../artifacts/card-presentation";
 import {
   catalogNodeKey,
   catalogNodeSpecs,
@@ -142,7 +142,7 @@ function layoutOccupiedRect(node: WorkflowNode): OccupiedCanvasRect {
 
 function canvasOccupiedRects(
   nodes: readonly WorkflowNode[],
-  artifactCards: readonly ArtifactViewerNode[],
+  artifactCards: readonly ArtifactCardNode[],
   canvasCards: readonly CanvasCardBounds[] | null,
 ): OccupiedCanvasRect[] {
   const drawn = new Map(
@@ -222,7 +222,7 @@ export function useServiceEnginePrompt({
   documentRef: React.RefObject<AuthoredGraphDocument>;
   nodes: readonly WorkflowNode[];
   /** Artifact cards on the canvas. A provider must not land on one. */
-  artifactCards: readonly ArtifactViewerNode[];
+  artifactCards: readonly ArtifactCardNode[];
   /** Nodes on the saved head. Null until this graph has a checkpoint. */
   savedNodes: readonly { readonly id: string }[] | null;
   edges: readonly WorkflowEdge[];

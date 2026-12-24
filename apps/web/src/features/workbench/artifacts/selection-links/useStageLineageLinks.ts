@@ -7,7 +7,7 @@ import {
   type ArtifactKeySelection,
   type ArtifactLineageIncoming,
   type ArtifactLineageSelection,
-  type ArtifactViewerInteractionContext,
+  type ArtifactCardInteractionContext,
   type PaneSyncMode,
 } from "../artifact-interactions";
 import {
@@ -53,8 +53,8 @@ export interface StageLineageLinks {
   mergeInteraction(
     paneId: string,
     artifactId: string | null,
-    manual?: ArtifactViewerInteractionContext,
-  ): ArtifactViewerInteractionContext | undefined;
+    manual?: ArtifactCardInteractionContext,
+  ): ArtifactCardInteractionContext | undefined;
   /** The pane whose selection drives the others, while one does. */
   readonly activeSourcePaneId: string | null;
   readonly activeSelection: ArtifactLineageSelection | null;
@@ -91,11 +91,11 @@ function sameIncoming(
 }
 
 interface MergedEntry {
-  readonly manual: ArtifactViewerInteractionContext | undefined;
+  readonly manual: ArtifactCardInteractionContext | undefined;
   readonly artifactId: string;
   readonly incoming: ArtifactLineageIncoming | null;
   readonly selection: ArtifactKeySelection;
-  readonly merged: ArtifactViewerInteractionContext;
+  readonly merged: ArtifactCardInteractionContext;
 }
 
 /**
@@ -353,7 +353,7 @@ export function useStageLineageLinks({
         ) {
           return previous.merged;
         }
-        const context: ArtifactViewerInteractionContext = manual
+        const context: ArtifactCardInteractionContext = manual
           ? { ...manual, lineageIncoming: incoming, onLineageSelectionChange }
           : {
               outgoingFields: [],

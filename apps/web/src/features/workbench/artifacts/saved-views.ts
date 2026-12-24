@@ -15,7 +15,7 @@ type SavedViewSplitNode = SavedPresentationView["root"];
 
 /** The presentation before its producer links are pruned, in either representation. */
 type ViewResults =
-  | Pick<NonNullable<SavedGraphDocument["presentation"]>, "viewers" | "links">
+  | Pick<NonNullable<SavedGraphDocument["presentation"]>, "cards" | "links">
   | {
       readonly nodes: readonly {
         id: string;
@@ -42,13 +42,13 @@ export function namedResultCards(results: ViewResults): ResultCardForOutput {
     const key = JSON.stringify([nodeId, port]);
     cards.set(key, cards.has(key) ? null : cardId);
   }
-  if ("viewers" in results) {
-    for (const card of results.viewers) {
+  if ("cards" in results) {
+    for (const card of results.cards) {
       if (card.title?.trim() && !card.artifact_ref) named.add(card.id);
     }
     for (const link of results.links) {
       if (!link.projection)
-        add(link.source_node_id, link.source_port_name, link.target_viewer_id);
+        add(link.source_node_id, link.source_port_name, link.target_card_id);
     }
   } else {
     for (const card of results.nodes) {

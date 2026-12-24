@@ -2,7 +2,7 @@ import type { RunStatus } from "@/lib/api";
 import type { InstanceHistoryEntry } from "@/lib/api/contract";
 import { t } from "@/lib/i18n";
 
-import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardActivity } from "../../artifacts/artifact-interactions";
 import type { SettingsSectionId } from "../../routes";
 import { COMPARE_PREVIOUS, canCompare } from "../review/compare-model";
 import type { ReviewableOutput } from "../review/reviewable";
@@ -347,7 +347,7 @@ export interface UndoLead {
 }
 
 export interface AssembleWorkbenchNoticesInput {
-  readonly viewerActivity: ArtifactViewerActivity | null;
+  readonly cardActivity: ArtifactCardActivity | null;
   readonly dismissLinkedView: () => void;
   readonly standingIssues: readonly Notice[];
   readonly runNotice: Notice | null;
@@ -373,7 +373,7 @@ export function assembleWorkbenchNotices(
   input: AssembleWorkbenchNoticesInput,
 ): Notice[] {
   const {
-    viewerActivity,
+    cardActivity,
     dismissLinkedView,
     standingIssues,
     runNotice,
@@ -388,12 +388,12 @@ export function assembleWorkbenchNotices(
     dismissDelete,
   } = input;
   const notices: Notice[] = [];
-  if (viewerActivity) {
+  if (cardActivity) {
     notices.push(
-      linkedViewNotice(viewerActivity, {
-        onRetry: viewerActivity.retry,
+      linkedViewNotice(cardActivity, {
+        onRetry: cardActivity.retry,
         onDismiss:
-          viewerActivity.state === "warning" || viewerActivity.state === "error"
+          cardActivity.state === "warning" || cardActivity.state === "error"
             ? dismissLinkedView
             : undefined,
       }),

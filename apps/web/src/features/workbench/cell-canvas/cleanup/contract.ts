@@ -54,14 +54,14 @@ export interface CellCleanupUndoSnapshot {
       readonly height: number;
     }
   >;
-  readonly viewerSnapshots: ReadonlyMap<
+  readonly cardSnapshots: ReadonlyMap<
     string,
     {
       readonly position: { readonly x: number; readonly y: number };
       readonly layout: WorkflowNodeLayout | null;
     }
   >;
-  readonly viewerEdgeRouteOffsets: ReadonlyMap<
+  readonly cardEdgeRouteOffsets: ReadonlyMap<
     string,
     { readonly x: number; readonly y: number } | undefined
   >;

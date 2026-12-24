@@ -2,32 +2,32 @@
 
 import * as React from "react";
 
-import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardActivity } from "../../artifacts/artifact-interactions";
 
-export interface ActiveArtifactViewerActivity {
-  readonly activity: ArtifactViewerActivity;
+export interface ActiveArtifactCardActivity {
+  readonly activity: ArtifactCardActivity;
   readonly revision: number;
 }
 
 const SUCCESS_AUTO_DISMISS_MS = 4000;
 
 /**
- * Tracks the most recent linked-view activity across artifact viewer cards,
+ * Tracks the most recent linked-view activity across artifact cards,
  * automatically dismissing transient success notices after 4 seconds.
  */
-export function useArtifactViewerActivity(
-  activities: Readonly<Record<string, ActiveArtifactViewerActivity>>,
+export function useCardActivity(
+  activities: Readonly<Record<string, ActiveArtifactCardActivity>>,
   setActivities: React.Dispatch<
-    React.SetStateAction<Record<string, ActiveArtifactViewerActivity>>
+    React.SetStateAction<Record<string, ActiveArtifactCardActivity>>
   >,
 ): {
-  readonly viewerActivity: ArtifactViewerActivity | null;
+  readonly cardActivity: ArtifactCardActivity | null;
   readonly dismissLinkedView: () => void;
 } {
   const latest = React.useMemo(() => {
     let winner: {
       nodeId: string;
-      value: ActiveArtifactViewerActivity;
+      value: ActiveArtifactCardActivity;
     } | null = null;
     for (const [nodeId, value] of Object.entries(activities)) {
       if (!winner || value.revision > winner.value.revision) {
@@ -67,7 +67,7 @@ export function useArtifactViewerActivity(
   }, [dismiss, latest]);
 
   return {
-    viewerActivity: latest?.value.activity ?? null,
+    cardActivity: latest?.value.activity ?? null,
     dismissLinkedView,
   };
 }

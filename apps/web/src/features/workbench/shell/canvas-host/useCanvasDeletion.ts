@@ -6,11 +6,11 @@ import type { Toast } from "@base-ui/react/toast";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { t } from "@/lib/i18n";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import {
-  duplicateArtifactViewers,
-  withViewerArtifactRefs,
-} from "../../artifacts/artifact-viewer-edits";
+  duplicateArtifactCards,
+  withCardArtifactRefs,
+} from "../../artifacts/card-edits";
 import type { PendingConnectionRoute } from "../../authoring/ConnectionRouteDialog";
 import type {
   AuthoredGraphDocument,
@@ -47,15 +47,15 @@ export interface UseCanvasDeletionInput {
   readonly nodes: readonly WorkflowNode[];
   readonly nodesRef: React.RefObject<WorkflowNode[]>;
   /** The artifact-card layer, its live ref. */
-  readonly artifactViewers: ArtifactViewerCanvasState;
-  readonly artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
+  readonly cardLayer: ArtifactCardCanvasState;
+  readonly cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   readonly artifactOriginCanvasEdges: CanvasScene["artifactOriginCanvasEdges"];
   readonly canvasSelection: CanvasSelectionCommands;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  readonly commitArtifactViewers: (
-    updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  readonly commitCardLayer: (
+    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
-  readonly removeArtifactViewer: (nodeId: string) => void;
+  readonly removeArtifactCard: (nodeId: string) => void;
   readonly removeAnnotation: (nodeId: string) => void;
   readonly pruneInspectedPipes: (pipeIds: readonly string[]) => void;
   readonly localAuthoringEnabled: boolean;
@@ -105,13 +105,13 @@ export function useCanvasDeletion({
   authoredDocumentRef,
   nodes,
   nodesRef,
-  artifactViewers,
-  artifactViewersRef,
+  cardLayer,
+  cardLayerRef,
   artifactOriginCanvasEdges,
   canvasSelection,
   applyAuthoringCommands,
-  commitArtifactViewers,
-  removeArtifactViewer,
+  commitCardLayer,
+  removeArtifactCard,
   removeAnnotation,
   pruneInspectedPipes,
   localAuthoringEnabled,
@@ -134,10 +134,8 @@ export function useCanvasDeletion({
     ) {
       return;
     }
-    const selectedViewers = artifactViewers.nodes.filter(
-      (node) => node.selected,
-    );
-    if (!selectedNodes.length && !selectedViewers.length) return;
+    const selectedCards = cardLayer.nodes.filter((node) => node.selected);
+    if (!selectedNodes.length && !selectedCards.length) return;
 
     const duplicates = selectedNodes.map((node) => ({
       node,
@@ -184,17 +182,14 @@ export function useCanvasDeletion({
       })),
     ];
     if (commands.length) applyAuthoringCommands(commands);
-    const duplicatedViewerIds = new Map(
-      selectedViewers.map((node) => [
-        node.id,
-        `artifact-viewer-${createUuid()}`,
-      ]),
+    const duplicatedCardIds = new Map(
+      selectedCards.map((node) => [node.id, `card-${createUuid()}`]),
     );
-    if (selectedViewers.length) {
-      commitArtifactViewers((current) =>
-        duplicateArtifactViewers(
+    if (selectedCards.length) {
+      commitCardLayer((current) =>
+        duplicateArtifactCards(
           withoutPresentationSelection(current),
-          duplicatedViewerIds,
+          duplicatedCardIds,
           duplicatedNodeIds,
         ),
       );
@@ -203,16 +198,16 @@ export function useCanvasDeletion({
     // they were copied from.
     canvasSelection.selectOnly({
       nodeIds: duplicatedNodes.map((node) => node.id),
-      viewerIds: [...duplicatedViewerIds.values()],
+      artifactCardIds: [...duplicatedCardIds.values()],
     });
     setPendingConnectionRoute(null);
     setRunError(null);
   }, [
     applyAuthoringCommands,
-    artifactViewers.nodes,
+    cardLayer.nodes,
     authoredDocument,
     canvasSelection,
-    commitArtifactViewers,
+    commitCardLayer,
     localAuthoringEnabled,
     nodes,
     setPendingConnectionRoute,
@@ -227,7 +222,7 @@ export function useCanvasDeletion({
         cardIds,
         pipeIds,
         authoredDocumentRef.current,
-        artifactViewers,
+        cardLayer,
         artifactOriginCanvasEdges,
         nodesRef.current,
       );
@@ -235,21 +230,18 @@ export function useCanvasDeletion({
       // A preview left with nothing to show leaves exactly as a selected card
       // does: it takes the constants it fed, its bindings and its activity
       // along with it.
-      for (const id of removals.removedViewerIds) removeArtifactViewer(id);
+      for (const id of removals.removedCardIds) removeArtifactCard(id);
       for (const id of removals.removedAnnotationIds) removeAnnotation(id);
-      if (
-        removals.frozenViewers.length ||
-        removals.removedViewerEdgeIds.length
-      ) {
+      if (removals.frozenCards.length || removals.removedCardEdgeIds.length) {
         // Freezing the shown output onto a card and cutting its feed are one
         // edit. Committed separately, the card paints empty for a frame.
-        const frozen = removals.frozenViewers.map(({ id, artifactRef }) => ({
+        const frozen = removals.frozenCards.map(({ id, artifactRef }) => ({
           nodeId: id,
           artifactRef,
         }));
-        const removed = new Set(removals.removedViewerEdgeIds);
-        commitArtifactViewers((current) => {
-          const unfrozen = withViewerArtifactRefs(current, frozen);
+        const removed = new Set(removals.removedCardEdgeIds);
+        commitCardLayer((current) => {
+          const unfrozen = withCardArtifactRefs(current, frozen);
           if (removed.size === 0) return unfrozen;
           const edges = unfrozen.edges.filter((edge) => !removed.has(edge.id));
           return edges.length === unfrozen.edges.length
@@ -261,14 +253,14 @@ export function useCanvasDeletion({
     [
       applyAuthoringCommands,
       artifactOriginCanvasEdges,
-      artifactViewers,
-      commitArtifactViewers,
+      cardLayer,
+      commitCardLayer,
       localAuthoringEnabled,
       authoredDocumentRef,
       nodesRef,
       pruneInspectedPipes,
       removeAnnotation,
-      removeArtifactViewer,
+      removeArtifactCard,
     ],
   );
 
@@ -304,7 +296,7 @@ export function useCanvasDeletion({
     if (!cardIds.length && !pipeIds.length) return;
     const before = {
       document: authoredDocumentRef.current,
-      presentation: artifactViewersRef.current,
+      presentation: cardLayerRef.current,
     };
     let snapshot: DeleteSnapshot | null = null;
     try {
@@ -334,7 +326,7 @@ export function useCanvasDeletion({
     setDeleteNotices((current) => [...current, entry]);
   }, [
     artifactOriginCanvasEdges,
-    artifactViewersRef,
+    cardLayerRef,
     authoredDocumentRef,
     canvasTargetRef,
     localAuthoringEnabled,
@@ -374,7 +366,7 @@ export function useCanvasDeletion({
       const batch = canRestore
         ? undoBatch(notice.snapshot, {
             document: authoredDocumentRef.current,
-            presentation: artifactViewersRef.current,
+            presentation: cardLayerRef.current,
           })
         : null;
       if (!batch) {
@@ -383,17 +375,16 @@ export function useCanvasDeletion({
       }
       if (batch.commands.length) applyAuthoringCommands(batch.commands);
       const restoredPresentation = batch.presentation;
-      if (restoredPresentation)
-        commitArtifactViewers(() => restoredPresentation);
+      if (restoredPresentation) commitCardLayer(() => restoredPresentation);
       canvasSelection.selectOnly(batch.restored);
     },
     [
       applyAuthoringCommands,
-      artifactViewersRef,
+      cardLayerRef,
       authoredDocumentRef,
       canvasSelection,
       canvasTargetRef,
-      commitArtifactViewers,
+      commitCardLayer,
       deleteNotices,
       dismissDeleteNotice,
       localAuthoringEnabledRef,

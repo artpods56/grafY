@@ -48,7 +48,7 @@ export function lookupGraph(
       agents: [],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],

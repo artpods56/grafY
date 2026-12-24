@@ -14,7 +14,7 @@ import type {
 
 import type {
   ArtifactLineageIncoming,
-  ArtifactViewerInteractionContext,
+  ArtifactCardInteractionContext,
 } from "../artifact-interactions";
 import {
   ViewSessionPaneProvider,
@@ -1344,8 +1344,8 @@ describe("GeoMapPreview record lineage", () => {
   };
 
   function interaction(
-    overrides: Partial<ArtifactViewerInteractionContext> = {},
-  ): ArtifactViewerInteractionContext {
+    overrides: Partial<ArtifactCardInteractionContext> = {},
+  ): ArtifactCardInteractionContext {
     return {
       outgoingFields: [],
       selection: { kind: "key-selection", items: [] },

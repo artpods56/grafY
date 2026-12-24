@@ -25,7 +25,7 @@ const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
 
 const EMPTY_PRESENTATION = {
   views: [],
-  viewers: [],
+  cards: [],
   links: [],
   bindings: [],
   annotations: [],
@@ -786,9 +786,9 @@ describe("graph switching and the call stack", () => {
 describe("planRemoteCommandBatch", () => {
   const presentation = {
     views: [],
-    viewers: [
+    cards: [
       {
-        id: "viewer-1",
+        id: "card-1",
         position: { x: 1, y: 2 },
         layout: null,
         mode: null,
@@ -831,8 +831,8 @@ describe("planRemoteCommandBatch", () => {
           presentation,
         }),
         toInGraphCommand(GRAPH_ID, {
-          kind: "move_artifact_viewers",
-          positions: [{ viewer_id: "viewer-1", x: 4, y: 5 }],
+          kind: "move_cards",
+          positions: [{ card_id: "card-1", x: 4, y: 5 }],
         }),
         toInGraphCommand(GRAPH_ID, {
           kind: "move_annotations",
@@ -852,8 +852,8 @@ describe("planRemoteCommandBatch", () => {
       steps: [
         { kind: "replacePresentation", presentation },
         {
-          kind: "moveArtifactViewers",
-          positions: [{ viewer_id: "viewer-1", x: 4, y: 5 }],
+          kind: "moveCards",
+          positions: [{ card_id: "card-1", x: 4, y: 5 }],
         },
         {
           kind: "moveAnnotations",

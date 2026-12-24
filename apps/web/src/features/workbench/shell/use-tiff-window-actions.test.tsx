@@ -78,7 +78,7 @@ const props: Props = {
       },
     ],
   },
-  viewers: {
+  cards: {
     nodes: [],
     edges: [
       {
@@ -382,8 +382,8 @@ it("uses the live item port for a picked window and rejects the draft after its 
       },
     },
   };
-  const viewers = {
-    ...props.viewers,
+  const cards = {
+    ...props.cards,
     edges: [
       {
         id: "picked",
@@ -398,7 +398,7 @@ it("uses the live item port for a picked window and rejects the draft after its 
       <Host
         {...props}
         nodes={[pick, area]}
-        viewers={viewers}
+        cards={cards}
         nodeInstanceStates={{
           pick: { ...fresh, last_result_fingerprint: fingerprint },
         }}

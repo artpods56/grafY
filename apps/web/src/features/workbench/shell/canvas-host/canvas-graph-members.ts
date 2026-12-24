@@ -1,4 +1,4 @@
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { AnnotationNode } from "../../authoring/annotations";
 import { withoutPresentationSelection } from "../../authoring/workbench-canvas-selection";
 import type { CellGraph } from "../../cell-canvas/cell-model";
@@ -31,10 +31,10 @@ export function changeGraphMembers(
 }
 
 export function placeAnnotation(
-  current: ArtifactViewerCanvasState,
+  current: ArtifactCardCanvasState,
   annotation: AnnotationNode,
   selectedIds: readonly string[],
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   const cleared = withoutPresentationSelection(current);
   const annotations = [...cleared.annotations, annotation];
   return {

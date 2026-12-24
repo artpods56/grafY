@@ -39,7 +39,7 @@ function documentOf(nodes: readonly SavedGraphNode[]): SavedGraphDocument {
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],

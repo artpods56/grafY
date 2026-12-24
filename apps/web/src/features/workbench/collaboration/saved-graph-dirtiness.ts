@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import type { GraphPresentation } from "../artifacts/artifact-viewer";
+import type { GraphPresentation } from "../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 
 /** A new Project's name until someone names it (`project.untitled`). */
@@ -25,7 +25,7 @@ export function savedGraphDirtiness(input: SavedGraphDirtinessInput) {
     input.document.edges.length > 0 ||
     input.document.origins.length > 0 ||
     (input.document.agents?.length ?? 0) > 0 ||
-    input.presentation.viewers.length > 0 ||
+    input.presentation.cards.length > 0 ||
     input.presentation.links.length > 0 ||
     input.presentation.bindings.length > 0 ||
     input.presentation.annotations.length > 0 ||

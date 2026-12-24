@@ -4,7 +4,7 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
-import { presentationFromArtifactViewers } from "@/features/workbench/artifacts/artifact-viewer";
+import { presentationFromCardLayer } from "@/features/workbench/artifacts/card-presentation";
 import { createAnnotationNode } from "@/features/workbench/authoring/annotations";
 import { addNodeCommand } from "@/features/workbench/authoring/graph-document-adapter";
 import { savedGraphExecutionFingerprint } from "@/features/workbench/authoring/saved-graph";
@@ -80,7 +80,7 @@ function useSessionScene() {
     ...sync,
     ...run,
     authoredDocument: authoring.authoredDocument,
-    artifactViewers: session.sceneArtifactViewers,
+    cardLayer: session.sceneCardLayer,
     nodes: session.sceneNodes,
     edges: session.sceneEdges,
     selectedEdgeIdSet: authoring.selectedEdgeIdSet,
@@ -157,7 +157,7 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
       ],
       agents: [],
     });
-    result.current.setArtifactViewers({
+    result.current.setCardLayer({
       nodes: [card],
       annotations: [note],
       views: [],
@@ -173,9 +173,9 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     { nodeIds: ["b"] },
     { edgeIds: ["wire"] },
     { edgeIds: [originId] },
-    { viewerIds: ["card"] },
+    { artifactCardIds: ["card"] },
     { annotationIds: ["note"] },
-    { nodeIds: ["a"], viewerIds: ["card"], annotationIds: ["note"] },
+    { nodeIds: ["a"], artifactCardIds: ["card"], annotationIds: ["note"] },
     {},
   ];
   vi.mocked(savedGraphExecutionFingerprint).mockClear();
@@ -189,7 +189,7 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     );
     expect(current.sceneNodes).toBe(before.sceneNodes);
     expect(current.sceneEdges).toBe(before.sceneEdges);
-    expect(current.sceneArtifactViewers).toBe(before.sceneArtifactViewers);
+    expect(current.sceneCardLayer).toBe(before.sceneCardLayer);
     expect(current.cellScene).toBe(before.cellScene);
     expect(current.cropErrors).toBe(before.cropErrors);
     expect(current.storedPresentation).toBe(before.storedPresentation);
@@ -198,7 +198,7 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
       before.currentExecutionFingerprint,
     );
     expect(current.storedPresentation).toEqual(
-      presentationFromArtifactViewers(current.artifactViewers),
+      presentationFromCardLayer(current.cardLayer),
     );
     expect(current.nodes.filter((n) => n.selected).map((n) => n.id)).toEqual(
       selection.nodeIds ?? [],
@@ -209,15 +209,15 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     expect(current.artifactOriginCanvasEdges[0]?.selected).toBe(
       selection.edgeIds?.includes(originId) ?? false,
     );
-    expect(current.artifactViewers.nodes[0]?.selected).toBe(
-      !!selection.viewerIds,
+    expect(current.cardLayer.nodes[0]?.selected).toBe(
+      !!selection.artifactCardIds,
     );
-    expect(current.artifactViewers.annotations[0]?.selected).toBe(
+    expect(current.cardLayer.annotations[0]?.selected).toBe(
       !!selection.annotationIds,
     );
     expect(current.selectedNodeIds).toEqual([
       ...(selection.nodeIds ?? []),
-      ...(selection.viewerIds ?? []),
+      ...(selection.artifactCardIds ?? []),
       ...(selection.annotationIds ?? []),
     ]);
   }
@@ -230,7 +230,7 @@ it("leaves an explicitly empty section empty around a card and redraws membershi
   const { result } = await renderHook(useSessionScene, undefined);
 
   await act(() =>
-    result.current.setArtifactViewers({
+    result.current.setCardLayer({
       nodes: [{ ...card, position: { x: 25, y: 25 } }],
       annotations: [section],
       views: [],
@@ -240,12 +240,12 @@ it("leaves an explicitly empty section empty around a card and redraws membershi
   );
 
   const before = result.current;
-  expect(before.artifactViewers.annotations[0]?.selected).toBe(true);
+  expect(before.cardLayer.annotations[0]?.selected).toBe(true);
   expect(before.storedPresentation.annotations[0]?.member_ids).toEqual([]);
   expect(before.sharedPresentation).toBe(before.storedPresentation);
 
   await act(() =>
-    result.current.setArtifactViewers((state) => ({
+    result.current.setCardLayer((state) => ({
       ...state,
       annotations: state.annotations.map((a) => ({
         ...a,
@@ -277,7 +277,7 @@ it("drops a member the document no longer holds without losing selection", async
   };
   await act(() => {
     result.current.authoring.replaceDocument(document);
-    result.current.setArtifactViewers({
+    result.current.setCardLayer({
       nodes: [card],
       annotations: [grouped],
       views: [],
@@ -293,7 +293,7 @@ it("drops a member the document no longer holds without losing selection", async
 
   const current = result.current;
   expect(before).toEqual(["a", card.id]);
-  expect(current.artifactViewers.annotations[0]).toMatchObject({
+  expect(current.cardLayer.annotations[0]).toMatchObject({
     selected: true,
     data: { memberIds: [card.id] },
   });
@@ -315,14 +315,14 @@ it("tracks card insertion, order and removal even when only their ids differ", a
 
   for (const nodes of sequences) {
     await act(() =>
-      result.current.setArtifactViewers((state) => ({ ...state, nodes })),
+      result.current.setCardLayer((state) => ({ ...state, nodes })),
     );
 
     const current = result.current;
-    expect(current.storedPresentation.viewers.map((v) => v.id)).toEqual(
+    expect(current.storedPresentation.cards.map((v) => v.id)).toEqual(
       nodes.map((n) => n.id),
     );
-    expect(current.sceneArtifactViewers.nodes[0]).toBe(
+    expect(current.sceneCardLayer.nodes[0]).toBe(
       nodes[0]?.id === card.id ? card : other,
     );
   }

@@ -17,9 +17,9 @@ import {
 import type { GraphCommand } from "../../authoring/graph-document";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import {
   buildInlineDecisionInsertCommands,
   type InlineDecisionEdgeRef,
@@ -47,7 +47,7 @@ export interface TableReviewAnchor {
 
 export function resolveTableReviewAnchor(
   source: PaneSource,
-  viewerEdges: readonly ArtifactViewerEdge[],
+  cardEdges: readonly ArtifactCardEdge[],
 ): TableReviewAnchor | null {
   if (source.kind === "output") {
     return {
@@ -58,7 +58,7 @@ export function resolveTableReviewAnchor(
     };
   }
   if (source.kind === "card") {
-    const feed = viewerEdges.find((edge) => edge.target === source.cardId);
+    const feed = cardEdges.find((edge) => edge.target === source.cardId);
     return {
       anchorId: feed?.source ?? source.cardId,
       itemsSourceNodeId: feed?.data?.sourcePortName ? feed.source : null,
@@ -160,8 +160,8 @@ export interface TableReviewInsertPlanInput {
   readonly artifact: ArtifactRef;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
   readonly registry: {
     readonly artifact_types: readonly ArtifactTypeSpec[];
   } | null;
@@ -192,8 +192,8 @@ export function buildTableReviewInsertPlan(
     artifact,
     nodes,
     edges,
-    viewers,
-    viewerEdges,
+    cards,
+    cardEdges,
     registry,
     openMapPaneInStage,
     createId,
@@ -253,8 +253,8 @@ export function buildTableReviewInsertPlan(
               },
             ]
           : edges,
-      viewers,
-      viewerEdges,
+      cards,
+      cardEdges,
       registry,
     });
   return { commands, companion };

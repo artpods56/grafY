@@ -5,9 +5,9 @@ import type {
 } from "../authoring/annotations";
 import type { ArtifactCardValue } from "./artifact-card";
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdgeUpdate,
-} from "./artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardEdgeUpdate,
+} from "./card-presentation";
 import { pruneSavedViews } from "./saved-views";
 import type { WorkflowEdgeRouteOffset } from "../authoring/types";
 
@@ -17,11 +17,11 @@ import type { WorkflowEdgeRouteOffset } from "../authoring/types";
  * no room traffic, no React. Workbench.tsx owns when they run and where they are sent.
  */
 
-export function withViewerLayout(
-  state: ArtifactViewerCanvasState,
+export function withCardLayout(
+  state: ArtifactCardCanvasState,
   nodeId: string,
-  layout: ArtifactViewerCanvasState["nodes"][number]["data"]["layout"],
-): ArtifactViewerCanvasState {
+  layout: ArtifactCardCanvasState["nodes"][number]["data"]["layout"],
+): ArtifactCardCanvasState {
   return {
     ...state,
     nodes: state.nodes.map((node) =>
@@ -30,11 +30,11 @@ export function withViewerLayout(
   };
 }
 
-export function withViewerMode(
-  state: ArtifactViewerCanvasState,
+export function withCardMode(
+  state: ArtifactCardCanvasState,
   nodeId: string,
   mode: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     nodes: state.nodes.map((node) =>
@@ -43,11 +43,11 @@ export function withViewerMode(
   };
 }
 
-export function withViewerTitle(
-  state: ArtifactViewerCanvasState,
+export function withCardTitle(
+  state: ArtifactCardCanvasState,
   nodeId: string,
   title: string | null,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   const normalized = title?.trim() || null;
   return {
     ...state,
@@ -60,7 +60,7 @@ export function withViewerTitle(
 }
 
 /** Freeze the shown output onto one card. */
-export interface ViewerArtifactRefUpdate {
+export interface CardArtifactRefUpdate {
   readonly nodeId: string;
   readonly artifactRef: ArtifactCardValue | null | undefined;
 }
@@ -72,19 +72,19 @@ export interface ViewerArtifactRefUpdate {
  * its link resolves its producer instead. Title, position, layout, mode and
  * every other field of the card are left exactly as they were.
  */
-export function withViewerArtifactRef(
-  state: ArtifactViewerCanvasState,
+export function withCardArtifactRef(
+  state: ArtifactCardCanvasState,
   nodeId: string,
   artifactRef: ArtifactCardValue | null | undefined,
-): ArtifactViewerCanvasState {
-  return withViewerArtifactRefs(state, [{ nodeId, artifactRef }]);
+): ArtifactCardCanvasState {
+  return withCardArtifactRefs(state, [{ nodeId, artifactRef }]);
 }
 
-/** {@link withViewerArtifactRef} for several cards in one commit. */
-export function withViewerArtifactRefs(
-  state: ArtifactViewerCanvasState,
-  updates: readonly ViewerArtifactRefUpdate[],
-): ArtifactViewerCanvasState {
+/** {@link withCardArtifactRef} for several cards in one commit. */
+export function withCardArtifactRefs(
+  state: ArtifactCardCanvasState,
+  updates: readonly CardArtifactRefUpdate[],
+): ArtifactCardCanvasState {
   if (updates.length === 0) return state;
   const refs = new Map(
     updates.map(({ nodeId, artifactRef }) => [nodeId, artifactRef]),
@@ -98,11 +98,11 @@ export function withViewerArtifactRefs(
   return changed ? { ...state, nodes } : state;
 }
 
-export function withViewerEdge(
-  state: ArtifactViewerCanvasState,
+export function withCardEdge(
+  state: ArtifactCardCanvasState,
   edgeId: string,
-  update: ArtifactViewerEdgeUpdate,
-): ArtifactViewerCanvasState {
+  update: ArtifactCardEdgeUpdate,
+): ArtifactCardCanvasState {
   return {
     ...state,
     edges: state.edges.map((edge) => {
@@ -123,11 +123,11 @@ export function withViewerEdge(
   };
 }
 
-export function withViewerEdgeRoute(
-  state: ArtifactViewerCanvasState,
+export function withCardEdgeRoute(
+  state: ArtifactCardCanvasState,
   edgeId: string,
   routeOffset: WorkflowEdgeRouteOffset,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     edges: state.edges.map((edge) =>
@@ -146,10 +146,10 @@ export function withViewerEdgeRoute(
 }
 
 /** Stores a link: an existing id keeps its place, a new one joins the end. */
-export function withViewerBindingSaved(
-  state: ArtifactViewerCanvasState,
-  binding: ArtifactViewerCanvasState["bindings"][number],
-): ArtifactViewerCanvasState {
+export function withCardBindingSaved(
+  state: ArtifactCardCanvasState,
+  binding: ArtifactCardCanvasState["bindings"][number],
+): ArtifactCardCanvasState {
   if (!state.bindings.some((candidate) => candidate.id === binding.id)) {
     return { ...state, bindings: [...state.bindings, binding] };
   }
@@ -162,10 +162,10 @@ export function withViewerBindingSaved(
 }
 
 /** Drops one link and leaves the cards it joined alone. */
-export function withoutViewerBinding(
-  state: ArtifactViewerCanvasState,
+export function withoutCardBinding(
+  state: ArtifactCardCanvasState,
   bindingId: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     bindings: state.bindings.filter((binding) => binding.id !== bindingId),
@@ -177,10 +177,10 @@ export function withoutViewerBinding(
  * bindings that named it, and nothing else. Origins are dropped by the caller, which
  * is the module that owns the authored document.
  */
-export function withoutViewer(
-  state: ArtifactViewerCanvasState,
+export function withoutCard(
+  state: ArtifactCardCanvasState,
   nodeId: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     nodes: state.nodes.filter((node) => node.id !== nodeId),
@@ -189,7 +189,7 @@ export function withoutViewer(
     ),
     bindings: state.bindings.filter(
       (binding) =>
-        binding.sourceViewerId !== nodeId && binding.targetViewerId !== nodeId,
+        binding.sourceCardId !== nodeId && binding.targetCardId !== nodeId,
     ),
     views: pruneSavedViews(state.views, { card: (id) => id === nodeId }),
   };
@@ -202,10 +202,10 @@ export function withoutViewer(
  * keeps pointing at a node the document dropped. It mirrors what the room does to its own
  * head in `GraphPresentationDocument.prune_for_removed_nodes`.
  */
-export function withoutViewerEdgesFromNodes(
-  state: ArtifactViewerCanvasState,
+export function withoutCardEdgesFromNodes(
+  state: ArtifactCardCanvasState,
   removedNodeIds: Iterable<string>,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   const removed = new Set(removedNodeIds);
   if (!removed.size) return state;
   const edges = state.edges.filter((edge) => !removed.has(edge.source));
@@ -221,10 +221,10 @@ export function withoutViewerEdgesFromNodes(
 }
 
 export function withAnnotationLayout(
-  state: ArtifactViewerCanvasState,
+  state: ArtifactCardCanvasState,
   nodeId: string,
   layout: AnnotationLayout,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     annotations: state.annotations.map((node) =>
@@ -234,10 +234,10 @@ export function withAnnotationLayout(
 }
 
 export function withAnnotationText(
-  state: ArtifactViewerCanvasState,
+  state: ArtifactCardCanvasState,
   nodeId: string,
   text: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     annotations: state.annotations.map((node) =>
@@ -247,10 +247,10 @@ export function withAnnotationText(
 }
 
 export function withAnnotationTitle(
-  state: ArtifactViewerCanvasState,
+  state: ArtifactCardCanvasState,
   nodeId: string,
   title: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     annotations: state.annotations.map((node) =>
@@ -260,10 +260,10 @@ export function withAnnotationTitle(
 }
 
 export function withAnnotationColor(
-  state: ArtifactViewerCanvasState,
+  state: ArtifactCardCanvasState,
   nodeId: string,
   color: AnnotationColor,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     annotations: state.annotations.map((node) =>
@@ -273,34 +273,34 @@ export function withAnnotationColor(
 }
 
 export function withoutAnnotation(
-  state: ArtifactViewerCanvasState,
+  state: ArtifactCardCanvasState,
   nodeId: string,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     annotations: state.annotations.filter((node) => node.id !== nodeId),
   };
 }
 
-export function duplicateArtifactViewers(
-  state: ArtifactViewerCanvasState,
-  viewerIds: ReadonlyMap<string, string>,
+export function duplicateArtifactCards(
+  state: ArtifactCardCanvasState,
+  artifactCardIds: ReadonlyMap<string, string>,
   nodeIds: ReadonlyMap<string, string>,
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     ...state,
     bindings: [
       ...state.bindings,
       ...state.bindings.flatMap((binding) => {
-        const sourceViewerId = viewerIds.get(binding.sourceViewerId);
-        const targetViewerId = viewerIds.get(binding.targetViewerId);
-        if (!sourceViewerId || !targetViewerId) return [];
+        const sourceCardId = artifactCardIds.get(binding.sourceCardId);
+        const targetCardId = artifactCardIds.get(binding.targetCardId);
+        if (!sourceCardId || !targetCardId) return [];
         return [
           {
             ...binding,
-            id: `artifact-viewer-binding-${createUuid()}`,
-            sourceViewerId,
-            targetViewerId,
+            id: `card-binding-${createUuid()}`,
+            sourceCardId,
+            targetCardId,
           },
         ];
       }),
@@ -308,12 +308,12 @@ export function duplicateArtifactViewers(
     edges: [
       ...state.edges,
       ...state.edges.flatMap((edge) => {
-        const target = viewerIds.get(edge.target);
+        const target = artifactCardIds.get(edge.target);
         if (!target) return [];
         return [
           {
             ...edge,
-            id: `artifact-viewer-edge-${createUuid()}`,
+            id: `card-link-${createUuid()}`,
             source: nodeIds.get(edge.source) ?? edge.source,
             target,
             selected: false,
@@ -324,7 +324,7 @@ export function duplicateArtifactViewers(
     nodes: [
       ...state.nodes.map((node) => ({ ...node, selected: false })),
       ...state.nodes.flatMap((node) => {
-        const id = viewerIds.get(node.id);
+        const id = artifactCardIds.get(node.id);
         if (!id) return [];
         return [
           {

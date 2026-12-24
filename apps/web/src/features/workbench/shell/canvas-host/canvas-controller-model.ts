@@ -1,4 +1,4 @@
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import {
@@ -49,9 +49,9 @@ export function plugIdOnPort(portName: string, cellPlugId: string): string {
 }
 
 /** Whether `next` replaced any card, feed or annotation of `current`. */
-export function artifactViewerLayerChanged(
-  current: ArtifactViewerCanvasState,
-  next: ArtifactViewerCanvasState,
+export function cardLayerChanged(
+  current: ArtifactCardCanvasState,
+  next: ArtifactCardCanvasState,
 ): boolean {
   return (
     next.nodes.some((node, index) => node !== current.nodes[index]) ||

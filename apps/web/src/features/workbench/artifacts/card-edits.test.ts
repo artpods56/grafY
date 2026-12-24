@@ -6,55 +6,55 @@ import {
   type AnnotationNode,
 } from "../authoring/annotations";
 import {
-  artifactViewersFromPresentation,
-  presentationFromArtifactViewers,
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "./artifact-viewer";
+  cardLayerFromPresentation,
+  presentationFromCardLayer,
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "./card-presentation";
 import {
-  duplicateArtifactViewers,
+  duplicateArtifactCards,
   withAnnotationColor,
   withAnnotationLayout,
   withAnnotationText,
-  withViewerArtifactRef,
-  withViewerArtifactRefs,
-  withViewerBindingSaved,
-  withViewerEdge,
-  withViewerEdgeRoute,
-  withViewerLayout,
-  withViewerMode,
-  withViewerTitle,
+  withCardArtifactRef,
+  withCardArtifactRefs,
+  withCardBindingSaved,
+  withCardEdge,
+  withCardEdgeRoute,
+  withCardLayout,
+  withCardMode,
+  withCardTitle,
   withoutAnnotation,
-  withoutViewer,
-  withoutViewerBinding,
-  withoutViewerEdgesFromNodes,
-} from "./artifact-viewer-edits";
-import type { ArtifactViewerBinding } from "./artifact-interactions";
+  withoutCard,
+  withoutCardBinding,
+  withoutCardEdgesFromNodes,
+} from "./card-edits";
+import type { ArtifactCardBinding } from "./artifact-interactions";
 
-function viewer(
+function card(
   id: string,
-  overrides: Partial<ArtifactViewerNode["data"]> = {},
-): ArtifactViewerNode {
+  overrides: Partial<ArtifactCardNode["data"]> = {},
+): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 0 },
     data: { layout: null, mode: "table", ...overrides },
   };
 }
 
-function viewerEdge(
+function cardEdge(
   id: string,
   source: string,
   target: string,
-  overrides: Partial<ArtifactViewerEdge["data"]> = {},
-): ArtifactViewerEdge {
+  overrides: Partial<ArtifactCardEdge["data"]> = {},
+): ArtifactCardEdge {
   return {
     id,
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source,
     target,
     data: { sourcePortName: "result", ...overrides },
@@ -76,11 +76,11 @@ function annotation(id: string): AnnotationNode {
   };
 }
 
-function binding(id: string, sourceViewerId: string): ArtifactViewerBinding {
+function binding(id: string, sourceCardId: string): ArtifactCardBinding {
   return {
     id,
-    sourceViewerId,
-    targetViewerId: "viewer-b",
+    sourceCardId,
+    targetCardId: "card-b",
     mappings: [],
     effects: [],
     emptySelection: "show_all",
@@ -88,8 +88,8 @@ function binding(id: string, sourceViewerId: string): ArtifactViewerBinding {
 }
 
 function state(
-  overrides: Partial<ArtifactViewerCanvasState> = {},
-): ArtifactViewerCanvasState {
+  overrides: Partial<ArtifactCardCanvasState> = {},
+): ArtifactCardCanvasState {
   return {
     views: [],
     nodes: [],
@@ -100,11 +100,11 @@ function state(
   };
 }
 
-describe("artifact viewer presentation edits", () => {
+describe("artifact card presentation edits", () => {
   it("replaces only the addressed node and leaves the input state alone", () => {
-    const current = state({ nodes: [viewer("a"), viewer("b")] });
+    const current = state({ nodes: [card("a"), card("b")] });
 
-    const next = withViewerLayout(current, "a", {
+    const next = withCardLayout(current, "a", {
       width: 320,
       bodyHeight: 240,
     });
@@ -118,8 +118,8 @@ describe("artifact viewer presentation edits", () => {
   });
 
   it("sets the display mode on the addressed card", () => {
-    const next = withViewerMode(
-      state({ nodes: [viewer("a", { mode: "table" }), viewer("b")] }),
+    const next = withCardMode(
+      state({ nodes: [card("a", { mode: "table" }), card("b")] }),
       "a",
       "image",
     );
@@ -132,35 +132,31 @@ describe("artifact viewer presentation edits", () => {
 
   it("sets, trims, clears, and round-trips a card title", () => {
     const initial = state({
-      nodes: [viewer("artifact-viewer-a"), viewer("artifact-viewer-b")],
+      nodes: [card("card-a"), card("card-b")],
     });
-    const named = withViewerTitle(
-      initial,
-      "artifact-viewer-a",
-      "  Custom Prompt  ",
-    );
+    const named = withCardTitle(initial, "card-a", "  Custom Prompt  ");
     expect(named.nodes[0]?.data?.title).toBe("Custom Prompt");
     expect(named.nodes[1]?.data?.title).toBeUndefined();
 
-    const serialized = presentationFromArtifactViewers(named);
-    expect(serialized.viewers[0]?.title).toBe("Custom Prompt");
-    expect(serialized.viewers[1]?.title).toBeUndefined();
+    const serialized = presentationFromCardLayer(named);
+    expect(serialized.cards[0]?.title).toBe("Custom Prompt");
+    expect(serialized.cards[1]?.title).toBeUndefined();
 
-    const hydrated = artifactViewersFromPresentation(serialized);
+    const hydrated = cardLayerFromPresentation(serialized);
     expect(hydrated.nodes[0]?.data?.title).toBe("Custom Prompt");
     expect(hydrated.nodes[1]?.data?.title).toBeNull();
 
-    const cleared = withViewerTitle(named, "artifact-viewer-a", "   ");
+    const cleared = withCardTitle(named, "card-a", "   ");
     expect(cleared.nodes[0]?.data?.title).toBeNull();
   });
 
   it("treats an omitted projection as keep and a null projection as clear", () => {
     const withProjection = state({
-      edges: [viewerEdge("e1", "a", "b", { projection: { path: ["rows"] } })],
+      edges: [cardEdge("e1", "a", "b", { projection: { path: ["rows"] } })],
     });
 
-    const kept = withViewerEdge(withProjection, "e1", {});
-    const cleared = withViewerEdge(withProjection, "e1", { projection: null });
+    const kept = withCardEdge(withProjection, "e1", {});
+    const cleared = withCardEdge(withProjection, "e1", { projection: null });
 
     expect(kept.edges[0]?.data?.projection).toEqual({ path: ["rows"] });
     expect(cleared.edges[0]?.data?.projection).toBeUndefined();
@@ -171,25 +167,25 @@ describe("artifact viewer presentation edits", () => {
       edges: [
         {
           id: "e1",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "a",
           target: "b",
-          data: {} as ArtifactViewerEdge["data"],
+          data: {} as ArtifactCardEdge["data"],
         },
       ],
     });
 
-    const next = withViewerEdge(current, "e1", {});
+    const next = withCardEdge(current, "e1", {});
 
     expect(next.edges[0]?.data?.sourcePortName).toBe("");
   });
 
   it("stores a route offset on the addressed edge only", () => {
     const current = state({
-      edges: [viewerEdge("e1", "a", "b"), viewerEdge("e2", "a", "c")],
+      edges: [cardEdge("e1", "a", "b"), cardEdge("e2", "a", "c")],
     });
 
-    const next = withViewerEdgeRoute(current, "e2", { x: 12, y: -8 });
+    const next = withCardEdgeRoute(current, "e2", { x: 12, y: -8 });
 
     expect(next.edges[0]?.data?.routeOffset).toBeUndefined();
     expect(next.edges[1]?.data?.routeOffset).toEqual({ x: 12, y: -8 });
@@ -197,19 +193,19 @@ describe("artifact viewer presentation edits", () => {
 
   it("keeps an edited link in its place and puts a new one at the end", () => {
     const current = state({
-      bindings: [binding("b1", "viewer-a"), binding("b2", "viewer-c")],
+      bindings: [binding("b1", "card-a"), binding("b2", "card-c")],
     });
 
-    const edited = withViewerBindingSaved(current, {
-      ...binding("b1", "viewer-z"),
+    const edited = withCardBindingSaved(current, {
+      ...binding("b1", "card-z"),
       effects: ["highlight"],
     });
-    const added = withViewerBindingSaved(current, binding("b3", "viewer-d"));
+    const added = withCardBindingSaved(current, binding("b3", "card-d"));
 
     expect(edited.bindings.map((item) => item.id)).toEqual(["b1", "b2"]);
-    expect(edited.bindings.map((item) => item.sourceViewerId)).toEqual([
-      "viewer-z",
-      "viewer-c",
+    expect(edited.bindings.map((item) => item.sourceCardId)).toEqual([
+      "card-z",
+      "card-c",
     ]);
     expect(added.bindings.map((item) => item.id)).toEqual(["b1", "b2", "b3"]);
     expect(current.bindings).toHaveLength(2);
@@ -217,49 +213,49 @@ describe("artifact viewer presentation edits", () => {
 
   it("removes one link and leaves the cards and the other links alone", () => {
     const current = state({
-      nodes: [viewer("a"), viewer("b")],
-      edges: [viewerEdge("e1", "a", "b")],
-      bindings: [binding("b1", "viewer-a"), binding("b2", "viewer-c")],
+      nodes: [card("a"), card("b")],
+      edges: [cardEdge("e1", "a", "b")],
+      bindings: [binding("b1", "card-a"), binding("b2", "card-c")],
     });
 
-    const next = withoutViewerBinding(current, "b1");
+    const next = withoutCardBinding(current, "b1");
 
     expect(next.bindings.map((item) => item.id)).toEqual(["b2"]);
     expect(next.nodes).toBe(current.nodes);
     expect(next.edges).toBe(current.edges);
-    expect(withoutViewerBinding(next, "never-there").bindings).toEqual(
+    expect(withoutCardBinding(next, "never-there").bindings).toEqual(
       next.bindings,
     );
   });
 
   it("removes a card with the edges and bindings that named it", () => {
     const current = state({
-      nodes: [viewer("a"), viewer("b")],
+      nodes: [card("a"), card("b")],
       edges: [
-        viewerEdge("into-a", "x", "a"),
-        viewerEdge("out-of-a", "a", "b"),
-        viewerEdge("b-to-itself", "b", "b"),
+        cardEdge("into-a", "x", "a"),
+        cardEdge("out-of-a", "a", "b"),
+        cardEdge("b-to-itself", "b", "b"),
       ],
       bindings: [binding("from-a", "a"), binding("from-b", "b")],
     });
 
-    const next = withoutViewer(current, "a");
+    const next = withoutCard(current, "a");
 
     expect(next.nodes.map((node) => node.id)).toEqual(["b"]);
     expect(next.edges.map((edge) => edge.id)).toEqual(["b-to-itself"]);
     expect(next.bindings.map((item) => item.id)).toEqual(["from-b"]);
   });
 
-  it("drops viewer edges leaving removed workflow nodes but keeps incoming ones", () => {
+  it("drops card edges leaving removed workflow nodes but keeps incoming ones", () => {
     const current = state({
       edges: [
-        viewerEdge("from-node", "node-1", "a"),
-        viewerEdge("from-other", "node-2", "b"),
-        viewerEdge("to-node", "b", "node-1"),
+        cardEdge("from-node", "node-1", "a"),
+        cardEdge("from-other", "node-2", "b"),
+        cardEdge("to-node", "b", "node-1"),
       ],
     });
 
-    const next = withoutViewerEdgesFromNodes(current, ["node-1", "node-2"]);
+    const next = withoutCardEdgesFromNodes(current, ["node-1", "node-2"]);
 
     expect(next.edges.map((edge) => edge.id)).toEqual(["to-node"]);
     expect(next.nodes.map((node) => node.id)).toEqual(
@@ -267,11 +263,11 @@ describe("artifact viewer presentation edits", () => {
     );
   });
 
-  it("keeps the viewer state identical when no removed node sourced a card link", () => {
-    const current = state({ edges: [viewerEdge("from-node", "node-1", "a")] });
+  it("keeps the card state identical when no removed node sourced a card link", () => {
+    const current = state({ edges: [cardEdge("from-node", "node-1", "a")] });
 
-    expect(withoutViewerEdgesFromNodes(current, ["node-9"])).toBe(current);
-    expect(withoutViewerEdgesFromNodes(current, [])).toBe(current);
+    expect(withoutCardEdgesFromNodes(current, ["node-9"])).toBe(current);
+    expect(withoutCardEdgesFromNodes(current, [])).toBe(current);
   });
 
   it("edits annotation presentation without touching siblings", () => {
@@ -297,15 +293,40 @@ describe("artifact viewer presentation edits", () => {
   });
 });
 
-describe("duplicateArtifactViewers", () => {
+describe("duplicateArtifactCards", () => {
+  it("gives a copied binding a new ID and points it at both copied cards", () => {
+    const original = binding("card-binding-original", "card-a");
+    const current = state({
+      nodes: [card("card-a"), card("card-b")],
+      bindings: [original],
+    });
+    const copies = new Map([
+      ["card-a", "card-copy-a"],
+      ["card-b", "card-copy-b"],
+    ]);
+
+    const copied = duplicateArtifactCards(current, copies, new Map());
+
+    expect(copied.bindings).toEqual([
+      original,
+      {
+        ...original,
+        id: expect.stringMatching(/^card-binding-/),
+        sourceCardId: "card-copy-a",
+        targetCardId: "card-copy-b",
+      },
+    ]);
+    expect(copied.bindings[1]?.id).not.toBe(original.id);
+  });
+
   it.each([false, true])(
     "preserves the exact producer port when copying its card (copy producer: %s)",
     (copyProducer) => {
-      const state: ArtifactViewerCanvasState = {
+      const state: ArtifactCardCanvasState = {
         views: [],
-        nodes: [viewer("card", { mode: "artifact", artifactRef: null })],
+        nodes: [card("card", { mode: "artifact", artifactRef: null })],
         edges: [
-          viewerEdge("feed", "producer", "card", {
+          cardEdge("feed", "producer", "card", {
             sourcePortName: "second-output",
             projection: { path: ["image"] },
           }),
@@ -313,18 +334,19 @@ describe("duplicateArtifactViewers", () => {
         bindings: [],
         annotations: [],
       };
-      const copied = duplicateArtifactViewers(
+      const copied = duplicateArtifactCards(
         state,
         new Map([["card", "card-copy"]]),
         new Map(copyProducer ? [["producer", "producer-copy"]] : []),
       );
-      const reloaded = artifactViewersFromPresentation(
-        presentationFromArtifactViewers(copied),
+      const reloaded = cardLayerFromPresentation(
+        presentationFromCardLayer(copied),
       );
       expect(reloaded.edges).toHaveLength(2);
       expect(
         reloaded.edges.find((edge) => edge.target === "card-copy"),
       ).toMatchObject({
+        id: expect.stringMatching(/^card-link-/),
         source: copyProducer ? "producer-copy" : "producer",
         data: {
           sourcePortName: "second-output",
@@ -343,12 +365,12 @@ const frozenRef = {
 };
 
 it("freezes the shown output onto a card without touching anything else", () => {
-  const state: ArtifactViewerCanvasState = {
+  const state: ArtifactCardCanvasState = {
     views: [],
     nodes: [
       {
         id: "card",
-        type: ARTIFACT_VIEWER_NODE_TYPE,
+        type: ARTIFACT_CARD_NODE_TYPE,
         position: { x: 40, y: 80 },
         selected: true,
         data: {
@@ -357,13 +379,13 @@ it("freezes the shown output onto a card without touching anything else", () => 
           title: "Scan",
         },
       },
-      viewer("other", { artifactRef: frozenRef }),
+      card("other", { artifactRef: frozenRef }),
     ],
-    edges: [viewerEdge("edge", "step", "card")],
+    edges: [cardEdge("edge", "step", "card")],
     bindings: [],
     annotations: [],
   };
-  const frozen = withViewerArtifactRef(state, "card", frozenRef);
+  const frozen = withCardArtifactRef(state, "card", frozenRef);
   expect(frozen.nodes[0]?.data).toEqual({
     layout: { width: 300, bodyHeight: 200, appendixHeight: 0 },
     mode: "table",
@@ -376,50 +398,48 @@ it("freezes the shown output onto a card without touching anything else", () => 
   expect(frozen.edges).toEqual(state.edges);
   expect(frozen.nodes[1]).toBe(state.nodes[1]);
   // A round trip through the saved presentation keeps the frozen artifacts.
-  const reloaded = artifactViewersFromPresentation(
-    presentationFromArtifactViewers(frozen),
-  );
+  const reloaded = cardLayerFromPresentation(presentationFromCardLayer(frozen));
   expect(reloaded.nodes[0]?.data.artifactRef).toEqual(frozenRef);
 });
 
 it("writes several cards at once and leaves a state nobody changed alone", () => {
-  const state: ArtifactViewerCanvasState = {
+  const state: ArtifactCardCanvasState = {
     views: [],
-    nodes: [viewer("a"), viewer("b")],
+    nodes: [card("a"), card("b")],
     edges: [],
     bindings: [],
     annotations: [],
   };
-  const both = withViewerArtifactRefs(state, [
+  const both = withCardArtifactRefs(state, [
     { nodeId: "a", artifactRef: frozenRef },
     { nodeId: "b", artifactRef: null },
   ]);
   expect(both.nodes[0]?.data.artifactRef).toEqual(frozenRef);
   expect(both.nodes[1]?.data.artifactRef).toBeNull();
-  expect(withViewerArtifactRefs(state, [])).toBe(state);
+  expect(withCardArtifactRefs(state, [])).toBe(state);
   // A card that is no longer on the canvas is simply skipped.
   expect(
-    withViewerArtifactRefs(state, [{ nodeId: "gone", artifactRef: frozenRef }]),
+    withCardArtifactRefs(state, [{ nodeId: "gone", artifactRef: frozenRef }]),
   ).toBe(state);
 });
 
 it("duplicates interaction bindings only between copied cards", () => {
-  const binding: ArtifactViewerBinding = {
+  const binding: ArtifactCardBinding = {
     id: "binding",
-    sourceViewerId: "a",
-    targetViewerId: "b",
+    sourceCardId: "a",
+    targetCardId: "b",
     mappings: [{ sourceField: "id", targetField: "id" }],
     effects: ["highlight"],
     emptySelection: "show_all",
   };
-  const state: ArtifactViewerCanvasState = {
+  const state: ArtifactCardCanvasState = {
     views: [],
-    nodes: [viewer("a"), viewer("b")],
+    nodes: [card("a"), card("b")],
     edges: [],
     bindings: [binding],
     annotations: [],
   };
-  const copied = duplicateArtifactViewers(
+  const copied = duplicateArtifactCards(
     state,
     new Map([
       ["a", "a-copy"],
@@ -427,17 +447,15 @@ it("duplicates interaction bindings only between copied cards", () => {
     ]),
     new Map(),
   );
-  const reloaded = artifactViewersFromPresentation(
-    presentationFromArtifactViewers(copied),
-  );
+  const reloaded = cardLayerFromPresentation(presentationFromCardLayer(copied));
   expect(reloaded.bindings).toHaveLength(2);
   expect(reloaded.bindings[1]).toMatchObject({
-    sourceViewerId: "a-copy",
-    targetViewerId: "b-copy",
+    sourceCardId: "a-copy",
+    targetCardId: "b-copy",
     mappings: binding.mappings,
   });
   expect(
-    duplicateArtifactViewers(state, new Map([["a", "a-copy"]]), new Map())
+    duplicateArtifactCards(state, new Map([["a", "a-copy"]]), new Map())
       .bindings,
   ).toEqual([binding]);
 });

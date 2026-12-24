@@ -13,7 +13,7 @@ import { formatDate, t } from "@/lib/i18n";
 import { triggerArtifactDownload } from "../../artifacts/artifact-download";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { ArtifactEditorSession } from "../../artifacts/editors/types";
 import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import type { WorkflowNode } from "../../authoring/types";
@@ -45,7 +45,7 @@ export type LibraryNameInput = {
   >;
   readonly artifactId: string;
   /** The links feeding output cards, to find the card's step. */
-  readonly viewerEdges: ArtifactViewerCanvasState["edges"];
+  readonly cardEdges: ArtifactCardCanvasState["edges"];
   /** The canvas's cards: the step's title and its output's name. */
   readonly cards: readonly Pick<CellCardModel, "id" | "title" | "ports">[];
   readonly now: Date;
@@ -63,12 +63,12 @@ export function libraryNameForCard({
   cardId,
   surface,
   artifactId,
-  viewerEdges,
+  cardEdges,
   cards,
   now,
 }: LibraryNameInput): string {
   const customTitle = surface.customTitle?.trim();
-  const link = viewerEdges.find((edge) => edge.target === cardId);
+  const link = cardEdges.find((edge) => edge.target === cardId);
   const step = link ? cards.find((card) => card.id === link.source) : null;
   let name: string;
   if (customTitle) {
@@ -102,10 +102,10 @@ export function libraryNameForCard({
 export function outputCardReviewTarget(
   cardId: string,
   artifactId: string,
-  viewerEdges: ArtifactViewerCanvasState["edges"],
+  cardEdges: ArtifactCardCanvasState["edges"],
   nodes: readonly Pick<WorkflowNode, "id" | "data">[],
 ): { nodeId: string; port: string; index: number } | null {
-  const feed = viewerEdges.find((edge) => edge.target === cardId);
+  const feed = cardEdges.find((edge) => edge.target === cardId);
   const port = feed?.data?.sourcePortName;
   if (!feed || !port) return null;
   const run = nodes.find((node) => node.id === feed.source)?.data.run;
@@ -142,7 +142,7 @@ export type CardCommandsDeps = {
     readonly graph: { readonly cards: readonly CellCardModel[] };
     readonly surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   } | null;
-  readonly artifactViewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   readonly nodes: WorkflowNode[];
   readonly mutateCache: MutateCache;
   readonly toastManager: ToastManager;
@@ -186,7 +186,7 @@ export function useCardCommands({
   canEditProject,
   localAuthoringEnabled,
   cellScene,
-  artifactViewers,
+  cardLayer,
   nodes,
   mutateCache,
   toastManager,
@@ -215,7 +215,7 @@ export function useCardCommands({
       cardId,
       surface: artifact,
       artifactId: artifact.artifactId,
-      viewerEdges: artifactViewers.edges,
+      cardEdges: cardLayer.edges,
       cards: cellScene.graph.cards,
       now: new Date(),
     });
@@ -243,7 +243,7 @@ export function useCardCommands({
   const onArtifactEdit = useCanvasCallback(
     (cardId: string, options?: { dialog?: boolean; focused?: boolean }) => {
       if (!localAuthoringEnabled) return;
-      const card = artifactViewers.nodes.find((node) => node.id === cardId);
+      const card = cardLayer.nodes.find((node) => node.id === cardId);
       const refs = cardArtifactRefs(card?.data.artifactRef);
       const sourceRef = refs.length === 1 ? refs[0] : undefined;
       if (!sourceRef) return;
@@ -269,10 +269,10 @@ export function useCardCommands({
 
   const onArtifactDuplicateAndEdit = useCanvasCallback((cardId: string) => {
     if (!localAuthoringEnabled) return;
-    const card = artifactViewers.nodes.find((node) => node.id === cardId);
+    const card = cardLayer.nodes.find((node) => node.id === cardId);
     if (!card) return;
     const value =
-      artifactCardConnectionValue(card, artifactViewers.edges, nodes) ??
+      artifactCardConnectionValue(card, cardLayer.edges, nodes) ??
       card.data.artifactRef;
     const refs = cardArtifactRefs(value);
     const sourceRef = refs.length === 1 ? refs[0] : undefined;
@@ -280,7 +280,7 @@ export function useCardCommands({
     const review = outputCardReviewTarget(
       cardId,
       sourceRef.artifact_id,
-      artifactViewers.edges,
+      cardLayer.edges,
       nodes,
     );
     if (

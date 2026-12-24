@@ -5,11 +5,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+} from "../../artifacts/card-presentation";
 import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphNode } from "../../authoring/graph-document";
 import { CellCanvas } from "../../cell-canvas/CellCanvas";
@@ -48,7 +48,7 @@ function setup() {
   );
   frame.data.title = title;
   frame.data.memberIds = ["ocr", "clean", note.id];
-  const presentation: ArtifactViewerCanvasState = {
+  const presentation: ArtifactCardCanvasState = {
     views: [],
     nodes: [],
     edges: [],
@@ -119,9 +119,7 @@ function setup() {
     selectedIds: ["ocr"],
     selectedPipeIds: new Set<string>(),
     commit: vi.fn(
-      (
-        update: (state: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
-      ) => {
+      (update: (state: ArtifactCardCanvasState) => ArtifactCardCanvasState) => {
         saved = update(saved);
         return true;
       },
@@ -194,7 +192,7 @@ describe("the live canvas and the Graphs outline", () => {
         annotationIds: annotations,
         edgeIds: selectAllPipes,
         agentIds: [],
-        viewerIds: [],
+        artifactCardIds: [],
       });
       const selected = input.selection.selectOnly.mock.calls[0]![0];
       const after = headAfterDelete(
@@ -229,12 +227,12 @@ describe("the live canvas and the Graphs outline", () => {
   async function setupPreviewFeed() {
     const { input, frame } = setup();
     frame.data.memberIds = ["ocr", "preview"];
-    const presentation: ArtifactViewerCanvasState = {
+    const presentation: ArtifactCardCanvasState = {
       ...input.presentation,
       nodes: [
         {
           id: "preview",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 700, y: 0 },
           data: { layout: null, mode: "artifact", title: "Preview" },
         },
@@ -242,10 +240,10 @@ describe("the live canvas and the Graphs outline", () => {
       edges: [
         {
           id: "feed",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "match",
           target: "preview",
-          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          targetHandle: CARD_INPUT_HANDLE_ID,
           data: { sourcePortName: "out" },
         },
       ],

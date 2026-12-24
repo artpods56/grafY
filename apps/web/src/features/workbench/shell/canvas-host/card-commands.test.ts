@@ -5,9 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdge,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardEdge,
+} from "../../artifacts/card-presentation";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import {
@@ -68,7 +68,7 @@ const OUTPUT_LINK = {
   source: STEP.id,
   target: "card",
   data: { sourcePortName: "text" },
-} as ArtifactViewerEdge;
+} as ArtifactCardEdge;
 
 const SURFACE = { filename: "notes.txt", typeLabel: "Text value" };
 
@@ -79,7 +79,7 @@ describe("libraryNameForCard", () => {
         cardId: "card",
         surface: SURFACE,
         artifactId: "0123456789abcdef",
-        viewerEdges: [OUTPUT_LINK],
+        cardEdges: [OUTPUT_LINK],
         cards: [STEP],
         now: NOW,
       }),
@@ -92,7 +92,7 @@ describe("libraryNameForCard", () => {
         cardId: "card",
         surface: SURFACE,
         artifactId: "0123456789abcdef",
-        viewerEdges: [OUTPUT_LINK],
+        cardEdges: [OUTPUT_LINK],
         cards: [{ ...STEP, ports: [] }],
         now: NOW,
       }),
@@ -103,7 +103,7 @@ describe("libraryNameForCard", () => {
     const base = {
       cardId: "card",
       artifactId: "0123456789abcdef",
-      viewerEdges: [],
+      cardEdges: [],
       cards: [STEP],
       now: NOW,
     };
@@ -121,7 +121,7 @@ describe("libraryNameForCard", () => {
       cardId: "card",
       surface: SURFACE,
       artifactId: "0123456789abcdef",
-      viewerEdges: [OUTPUT_LINK],
+      cardEdges: [OUTPUT_LINK],
       cards: [{ ...STEP, title: "x".repeat(200) }],
       now: NOW,
     });
@@ -161,11 +161,11 @@ describe("useCardCommands", () => {
         graph: { cards: [STEP] },
         surfaceById: { card: outputSurface },
       },
-      artifactViewers: {
+      cardLayer: {
         nodes: [],
         edges: [OUTPUT_LINK],
         annotations: [],
-      } as unknown as ArtifactViewerCanvasState,
+      } as unknown as ArtifactCardCanvasState,
       nodes: [],
       mutateCache: mutateCache as unknown as CardCommandsDeps["mutateCache"],
       toastManager: toastManager as unknown as CardCommandsDeps["toastManager"],
@@ -195,7 +195,7 @@ describe("useCardCommands", () => {
     render({
       nodes: [],
       cellScene: null,
-      artifactViewers: {
+      cardLayer: {
         nodes: [],
         edges: [],
         annotations: [],
@@ -310,7 +310,7 @@ describe("useCardCommands", () => {
           graph: { cards: [{ ...STEP, id: "card", widthCells, heightCells }] },
           surfaceById: {},
         },
-        artifactViewers: {
+        cardLayer: {
           views: [],
           nodes: [
             {
@@ -384,7 +384,7 @@ describe("useCardCommands", () => {
         setInlineEditingCardId,
         setArtifactEditor,
         duplicateArtifactCard,
-        artifactViewers: {
+        cardLayer: {
           views: [],
           nodes: [
             {
@@ -422,7 +422,7 @@ describe("useCardCommands", () => {
       setInlineEditingCardId,
       setArtifactEditor,
       duplicateArtifactCard,
-      artifactViewers: {
+      cardLayer: {
         views: [],
         nodes: [
           {
@@ -458,7 +458,7 @@ describe("useCardCommands", () => {
         typeLabel: "Text",
       },
       artifactId: "0123456789abcdef",
-      viewerEdges: [],
+      cardEdges: [],
       cards: [],
       now: new Date("2026-04-12T00:00:00Z"),
     });
@@ -472,7 +472,7 @@ describe("outputCardReviewTarget", () => {
     source: "read",
     target: "card",
     data: { sourcePortName: "text" },
-  } as unknown as ArtifactViewerEdge;
+  } as unknown as ArtifactCardEdge;
   const nodes = [
     {
       id: "read",

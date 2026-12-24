@@ -18,9 +18,9 @@ import {
 } from "../../artifacts/selection-links/stage-lineage-reducer";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import {
   portIsService,
   type WorkflowEdge,
@@ -89,7 +89,7 @@ export interface StageFlowPort {
 }
 
 export interface StageFlowNode {
-  /** `card:<viewer id>` or `step:<node id>`. */
+  /** `card:<card id>` or `step:<node id>`. */
   readonly id: string;
   readonly kind: "card" | "step";
   readonly nodeId: string | null;
@@ -165,8 +165,8 @@ export interface StageFlowGraphData {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly StageStepOrigin[];
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly artifactTypes: readonly ArtifactTypeSpec[];
 }
@@ -536,46 +536,45 @@ function cardDrafts(
       if (cardId) fedCards.add(cardId);
     }
   }
-  for (const edge of input.viewerEdges) fedCards.add(edge.target);
+  for (const edge of input.cardEdges) fedCards.add(edge.target);
   const originCardId =
     input.mode === "chooser" && input.originSource?.kind === "card"
       ? input.originSource.cardId
       : null;
   const drafts: DraftNode[] = [];
-  for (const viewer of input.viewers) {
-    const source: PaneSource = { kind: "card", cardId: viewer.id };
+  for (const card of input.cards) {
+    const source: PaneSource = { kind: "card", cardId: card.id };
     const artifactId = resolveStagePaneArtifactId(source, artifactGraph);
-    const target = { nodeId: null, cardId: viewer.id };
+    const target = { nodeId: null, cardId: card.id };
     const open = openPanesFor(input, target, artifactId ? [artifactId] : []);
     if (
-      !fedCards.has(viewer.id) &&
+      !fedCards.has(card.id) &&
       open.openPaneIds.length === 0 &&
-      viewer.id !== originCardId
+      card.id !== originCardId
     ) {
       continue;
     }
-    const feed = input.viewerEdges.find((edge) => edge.target === viewer.id);
+    const feed = input.cardEdges.find((edge) => edge.target === card.id);
     const producer = feed
       ? input.nodes.find((node) => node.id === feed.source)
       : undefined;
     const fedType = producer?.data.spec.outputs.find(
       (port) => port.name === feed?.data?.sourcePortName,
     )?.artifact_type?.id;
-    const heldType = cardArtifactRefs(viewer.data.artifactRef)[0]
-      ?.artifact_type;
+    const heldType = cardArtifactRefs(card.data.artifactRef)[0]?.artifact_type;
     drafts.push({
-      id: `card:${viewer.id}`,
+      id: `card:${card.id}`,
       kind: "card",
       nodeId: null,
-      cardId: viewer.id,
-      title: viewer.data.title?.trim() || "Card",
+      cardId: card.id,
+      title: card.data.title?.trim() || "Card",
       subtitle: null,
       operatorId: null,
       artifactTypeId: fedType ?? heldType ?? null,
       artifactId,
       primarySource: source,
       outputs: [],
-      canvasY: viewer.position.y,
+      canvasY: card.position.y,
       runState: null,
       ...open,
     });
@@ -606,7 +605,7 @@ function rawEdgesOf(
     if (!edgeIsEnabled(edge)) continue;
     add(`step:${edge.source}`, `step:${edge.target}`, null);
   }
-  for (const edge of input.viewerEdges) {
+  for (const edge of input.cardEdges) {
     add(`step:${edge.source}`, `card:${edge.target}`, null);
   }
   return edges;
@@ -854,8 +853,8 @@ function drawerMarks(
 export function buildStageFlowGraph(input: StageFlowInput): StageFlowGraph {
   const artifactGraph = {
     nodes: input.nodes,
-    viewers: input.viewers,
-    viewerEdges: input.viewerEdges,
+    cards: input.cards,
+    cardEdges: input.cardEdges,
   };
   const drafts = [
     ...cardDrafts(input, artifactGraph),
@@ -871,7 +870,7 @@ export function buildStageFlowGraph(input: StageFlowInput): StageFlowGraph {
 
   const matches = textMatcher(input.query);
   const queryActive = (input.query ?? "").trim() !== "";
-  const feedsCard = new Set(input.viewerEdges.map((edge) => edge.source));
+  const feedsCard = new Set(input.cardEdges.map((edge) => edge.source));
   const nodes: StageFlowNode[] = drafts.map((draft) => {
     const matchesQuery = matches([
       draft.title,

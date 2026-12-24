@@ -4,8 +4,8 @@ import * as React from "react";
 
 import type { NodeRegistry } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
-import { withoutViewerEdgesFromNodes } from "../artifacts/artifact-viewer-edits";
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import { withoutCardEdgesFromNodes } from "../artifacts/card-edits";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { AuthoringCommandOptions } from "./authoring-command-guard";
 import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import type { NodeOverlays } from "./graph-document-adapter";
@@ -29,8 +29,8 @@ export interface WorkbenchAuthoringReducerDeps {
   readonly nodeRegistryRef?: React.RefObject<NodeRegistry | null>;
   readonly nodeRegistry?: NodeRegistry | null;
   readonly roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  readonly setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
+  readonly setCardLayer: React.Dispatch<
+    React.SetStateAction<ArtifactCardCanvasState>
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError?: () => void;
@@ -44,8 +44,8 @@ interface LiveAuthoringDeps {
   readonly nodeRegistryRef: React.RefObject<NodeRegistry | null> | undefined;
   readonly nodeRegistry: NodeRegistry | null;
   readonly roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  readonly setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
+  readonly setCardLayer: React.Dispatch<
+    React.SetStateAction<ArtifactCardCanvasState>
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError: (() => void) | undefined;
@@ -141,9 +141,9 @@ function runAuthoringEffect(
       deps.setRunError(null);
       deps.onClearRunError?.();
       return;
-    case "pruneArtifactViewerEdges":
-      deps.setArtifactViewers((current) =>
-        withoutViewerEdgesFromNodes(current, effect.nodeIds),
+    case "pruneArtifactCardEdges":
+      deps.setCardLayer((current) =>
+        withoutCardEdgesFromNodes(current, effect.nodeIds),
       );
       return;
     case "syncRoomCommands":
@@ -171,7 +171,7 @@ export function useWorkbenchAuthoringReducer(
     nodeRegistryRef,
     nodeRegistry = null,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
     onClearRunError,
     onBatchApplied,
@@ -190,7 +190,7 @@ export function useWorkbenchAuthoringReducer(
     nodeRegistryRef,
     nodeRegistry,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
     onClearRunError,
     onBatchApplied,
@@ -232,7 +232,7 @@ export function useWorkbenchAuthoringReducer(
       nodeRegistryRef,
       nodeRegistry,
       roomCommandSyncRef,
-      setArtifactViewers,
+      setCardLayer,
       setRunError,
       onClearRunError,
       onBatchApplied,
@@ -245,7 +245,7 @@ export function useWorkbenchAuthoringReducer(
     onBatchApplied,
     onClearRunError,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
   ]);
 

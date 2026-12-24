@@ -3,7 +3,7 @@
 import * as React from "react";
 
 import type { NodeRegistry } from "@/lib/api";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import {
   copyNodeSettings,
@@ -31,7 +31,7 @@ import {
 export interface SelectionModelInput {
   readonly registry: NodeRegistry | undefined;
   readonly nodes: WorkflowNode[];
-  readonly artifactViewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   readonly selectedAgentIds: ReadonlySet<string>;
   /** Every held id across the four writers (`selectedCardIds`). */
   readonly selectedNodeIds: readonly string[];
@@ -57,7 +57,7 @@ export interface SelectionModelInput {
 export function useSelectionModel({
   registry,
   nodes,
-  artifactViewers,
+  cardLayer,
   selectedAgentIds,
   selectedNodeIds,
   authoredDocument,
@@ -67,7 +67,7 @@ export function useSelectionModel({
   canRunSavedGraph,
   updateConfigPatch,
 }: SelectionModelInput) {
-  const { nodes: viewerNodes, edges: viewerEdges } = artifactViewers;
+  const { nodes: cardNodes, edges: cardEdges } = cardLayer;
   const selectedCall = React.useMemo(() => selectedCallOf(nodes), [nodes]);
 
   // Settings a person copied, held until the page goes: it survives switching
@@ -122,25 +122,22 @@ export function useSelectionModel({
     () => countSelected(nodes),
     [nodes],
   );
-  const selectedViewerCount = React.useMemo(
-    () => countSelected(viewerNodes),
-    [viewerNodes],
+  const selectedCardCount = React.useMemo(
+    () => countSelected(cardNodes),
+    [cardNodes],
   );
   const selectedArtifactCards = React.useMemo(
     () =>
-      selectedArtifactCardsOf(
-        { nodes: viewerNodes, edges: viewerEdges },
-        nodes,
-      ),
-    [nodes, viewerEdges, viewerNodes],
+      selectedArtifactCardsOf({ nodes: cardNodes, edges: cardEdges }, nodes),
+    [nodes, cardEdges, cardNodes],
   );
   const collectedArtifactRefs = React.useMemo(
     () => collectedArtifactRefsOf(selectedArtifactCards),
     [selectedArtifactCards],
   );
-  const selectedViewerCards = React.useMemo(
-    () => viewerNodes.filter((node) => node.selected),
-    [viewerNodes],
+  const selectedCardNodes = React.useMemo(
+    () => cardNodes.filter((node) => node.selected),
+    [cardNodes],
   );
   const collectsIntoSequence = React.useMemo(
     () => selectionCollectsIntoSequence(selectedArtifactCards),
@@ -150,30 +147,30 @@ export function useSelectionModel({
     () =>
       groupingDisabledReasonOf({
         selectedCount: selectedNodeCount,
-        selectedViewerCards,
+        selectedCardNodes,
         selectedArtifactCards,
-        artifactViewers,
+        cardLayer,
         origins: authoredDocument.origins,
       }),
     [
-      artifactViewers,
+      cardLayer,
       authoredDocument.origins,
       selectedArtifactCards,
       selectedNodeCount,
-      selectedViewerCards,
+      selectedCardNodes,
     ],
   );
   const collectSpec = React.useMemo(() => collectSpecOf(registry), [registry]);
   const selectedCollectionSources = React.useMemo(
-    () => collectionSourcesOf({ nodes: viewerNodes, edges: viewerEdges }),
-    [viewerEdges, viewerNodes],
+    () => collectionSourcesOf({ nodes: cardNodes, edges: cardEdges }),
+    [cardEdges, cardNodes],
   );
   const collectionDisabledReason = collectionDisabledReasonOf({
     collectSpec,
     selectedCount: selectedNodeCount,
     sources: selectedCollectionSources,
     origins: authoredDocument.origins,
-    bindings: artifactViewers.bindings,
+    bindings: cardLayer.bindings,
     nodes,
   });
 
@@ -182,11 +179,11 @@ export function useSelectionModel({
     !canRunSavedGraph || runSelectionBusy || !selectedNodesAreRunnable;
 
   const selectedForegroundCount =
-    selectedWorkflowCount + selectedViewerCount + selectedAgentIds.size;
+    selectedWorkflowCount + selectedCardCount + selectedAgentIds.size;
   const foregroundCardCount =
     authoredDocument.nodes.length +
     authoredDocument.agents.length +
-    artifactViewers.nodes.length;
+    cardLayer.nodes.length;
   const { canCleanUpCanvas, canTidySelection } = cleanupEligibility({
     registryReady: Boolean(registry),
     canvasReady,
@@ -202,7 +199,7 @@ export function useSelectionModel({
     pasteSettings,
     selectedNodeCount,
     selectedWorkflowCount,
-    selectedViewerCount,
+    selectedCardCount,
     selectedForegroundCount,
     foregroundCardCount,
     selectedArtifactCards,

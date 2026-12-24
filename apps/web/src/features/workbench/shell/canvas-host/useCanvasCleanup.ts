@@ -6,7 +6,7 @@ import { createUuid } from "@/features/workbench/authoring/uuid";
 import type { NodeRegistry } from "@/lib/api";
 import { reportClientError } from "@/lib/report-client-error";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { PendingConnectionRoute } from "../../authoring/ConnectionRouteDialog";
 import type {
   AuthoredGraphDocument,
@@ -22,7 +22,7 @@ import {
 } from "../../cell-canvas/cleanup/contract";
 import type { EngineConnectNoticeState } from "../use-service-engine-prompt";
 import {
-  artifactViewerLayerChanged,
+  cardLayerChanged,
   cleanupLead,
   cleanupUndoLead,
 } from "./canvas-controller-model";
@@ -73,11 +73,11 @@ export interface UseCanvasCleanupInput {
   readonly running?: boolean;
   readonly localAuthoringEnabledRef: React.RefObject<boolean>;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
-  readonly artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
+  readonly cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   readonly nodesRef: React.RefObject<WorkflowNode[]>;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  readonly commitArtifactViewers: (
-    updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  readonly commitCardLayer: (
+    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   readonly selectedNodeIdSet: ReadonlySet<string>;
   readonly selectedAgentIds: ReadonlySet<string>;
@@ -126,10 +126,10 @@ export function useCanvasCleanup({
   registry,
   localAuthoringEnabledRef,
   authoredDocumentRef,
-  artifactViewersRef,
+  cardLayerRef,
   nodesRef,
   applyAuthoringCommands,
-  commitArtifactViewers,
+  commitCardLayer,
   selectedNodeIdSet,
   selectedAgentIds,
   nodeInstanceStates,
@@ -226,7 +226,7 @@ export function useCanvasCleanup({
           ? new Set<string>([
               ...selectedNodeIdSet,
               ...selectedAgentIds,
-              ...artifactViewersRef.current.nodes
+              ...cardLayerRef.current.nodes
                 .filter((node) => node.selected)
                 .map((node) => node.id),
             ])
@@ -237,11 +237,11 @@ export function useCanvasCleanup({
         algorithm: preferredLayout,
       };
       return withPlanner(({ planWorkbenchCanvasCleanup }) => {
-        const currentViewers = artifactViewersRef.current;
+        const currentCards = cardLayerRef.current;
         const plan = planWorkbenchCanvasCleanup({
           workspaceId,
           document: authoredDocumentRef.current,
-          artifactViewers: currentViewers,
+          cardLayer: currentCards,
           registry,
           nodes: nodesRef.current,
           nodeInstanceStates,
@@ -255,10 +255,8 @@ export function useCanvasCleanup({
         if (plan.graphCommands.length > 0) {
           applyAuthoringCommands(plan.graphCommands);
         }
-        if (
-          artifactViewerLayerChanged(currentViewers, plan.nextArtifactViewers)
-        ) {
-          commitArtifactViewers(() => plan.nextArtifactViewers);
+        if (cardLayerChanged(currentCards, plan.nextCardLayer)) {
+          commitCardLayer(() => plan.nextCardLayer);
         }
         if (plan.bounds && cellCanvasHandle && canvasSectionRef.current) {
           const rect = canvasSectionRef.current.getBoundingClientRect();
@@ -305,7 +303,7 @@ export function useCanvasCleanup({
     },
     [
       applyAuthoringCommands,
-      artifactViewersRef,
+      cardLayerRef,
       authoredDocumentRef,
       canvasSectionRef,
       cellCanvasHandle,
@@ -313,7 +311,7 @@ export function useCanvasCleanup({
       params,
       cleanupTargetKey,
       collapsedAppendices,
-      commitArtifactViewers,
+      commitCardLayer,
       configSections,
       dismissEngineConnectNotice,
       withPlanner,
@@ -337,19 +335,17 @@ export function useCanvasCleanup({
             mode === "initial"
               ? stack.reduce(mergeCleanupUndoSnapshots)
               : stack[stack.length - 1]!;
-          const currentViewers = artifactViewersRef.current;
+          const currentCards = cardLayerRef.current;
           const undo = buildCleanupUndoPlan(
             authoredDocumentRef.current,
-            currentViewers,
+            currentCards,
             snapshot,
           );
           if (undo.graphCommands.length > 0) {
             applyAuthoringCommands(undo.graphCommands);
           }
-          if (
-            artifactViewerLayerChanged(currentViewers, undo.nextArtifactViewers)
-          ) {
-            commitArtifactViewers(() => undo.nextArtifactViewers);
+          if (cardLayerChanged(currentCards, undo.nextCardLayer)) {
+            commitCardLayer(() => undo.nextCardLayer);
           }
           if (mode === "initial" || stack.length === 1) {
             setCleanupHistory(null);
@@ -369,10 +365,10 @@ export function useCanvasCleanup({
     [
       activeCleanupHistory,
       applyAuthoringCommands,
-      artifactViewersRef,
+      cardLayerRef,
       authoredDocumentRef,
       cleanupTargetKey,
-      commitArtifactViewers,
+      commitCardLayer,
       withPlanner,
     ],
   );

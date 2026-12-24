@@ -64,7 +64,7 @@ function makeHead(args: {
             agents: [],
             presentation: {
               views: [],
-              viewers: [],
+              cards: [],
               links: [],
               bindings: [],
               annotations: [],

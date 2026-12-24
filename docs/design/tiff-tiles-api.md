@@ -74,6 +74,6 @@ Selecting a card keeps its thumbnail draggable. Pan and zoom, inline editing,
 the Stage or a Selection Link can activate the viewer and open the page pyramid.
 Page switches destroy the old viewer and its pending work. Controls use the
 shared UI kit. Header/ports remain canvas drag and wiring surfaces; image gestures
-stay inside the image. Legacy saved artifact viewers share this card body.
+stay inside the image.
 
 Reference: https://openseadragon.github.io/docs/OpenSeadragon.TileSource.html

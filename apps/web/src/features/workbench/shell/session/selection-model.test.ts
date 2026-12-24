@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { ArtifactRef, NodeRegistry, NodeSpec } from "@/lib/api";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import {
   COLLECTION_OPERATOR_ID,
   collectDisabledReason,
@@ -68,32 +68,32 @@ function callSpec(graphId: string, title: string): NodeSpec {
 
 function card(
   id: string,
-  patch: Partial<ArtifactViewerNode["data"]> = {},
+  patch: Partial<ArtifactCardNode["data"]> = {},
   selected = true,
-): ArtifactViewerNode {
+): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 10, y: 20 },
     selected,
     data: { layout: null, mode: null, artifactRef: null, ...patch },
   };
 }
 
-function feed(source: string, target: string): ArtifactViewerEdge {
+function feed(source: string, target: string): ArtifactCardEdge {
   return {
     id: `${source}->${target}`,
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source,
     target,
-    targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+    targetHandle: CARD_INPUT_HANDLE_ID,
     data: { sourcePortName: "result" },
   };
 }
 
 function layer(
-  patch: Partial<ArtifactViewerCanvasState> = {},
-): ArtifactViewerCanvasState {
+  patch: Partial<ArtifactCardCanvasState> = {},
+): ArtifactCardCanvasState {
   return {
     views: [],
     nodes: [],
@@ -143,7 +143,7 @@ describe("selectedCardIds", () => {
           {
             ...card("note-1"),
             selected: true,
-          } as unknown as ArtifactViewerCanvasState["annotations"][number],
+          } as unknown as ArtifactCardCanvasState["annotations"][number],
         ],
       },
     );
@@ -267,7 +267,7 @@ describe("collecting held cards", () => {
   });
 
   it("reads output-fed and Library cards as sources, and skips the rest", () => {
-    const viewers = layer({
+    const cards = layer({
       nodes: [
         card("from-output", { mode: "artifact" }),
         card("from-library", { artifactRef: IMAGE_REF }),
@@ -276,7 +276,7 @@ describe("collecting held cards", () => {
       ],
       edges: [feed("producer", "from-output")],
     });
-    expect(collectionSourcesOf(viewers)).toEqual([
+    expect(collectionSourcesOf(cards)).toEqual([
       {
         kind: "output",
         cardId: "from-output",
@@ -294,13 +294,13 @@ describe("collecting held cards", () => {
   });
 
   it("explains a mixed or wired selection before asking the operator", () => {
-    const viewers = layer({
+    const cards = layer({
       nodes: [
         card("one", { artifactRef: IMAGE_REF }),
         card("two", { artifactRef: { ...IMAGE_REF, artifact_id: "photo-2" } }),
       ],
     });
-    const sources = collectionSourcesOf(viewers);
+    const sources = collectionSourcesOf(cards);
     const base = {
       collectSpec: collect,
       sources,
@@ -325,9 +325,9 @@ describe("collecting held cards", () => {
         bindings: [
           {
             id: "link",
-            sourceViewerId: "one",
-            targetViewerId: "elsewhere",
-          } as unknown as ArtifactViewerCanvasState["bindings"][number],
+            sourceCardId: "one",
+            targetCardId: "elsewhere",
+          } as unknown as ArtifactCardCanvasState["bindings"][number],
         ],
       }),
     ).toBe("Disconnect what these artifacts feed before collecting them.");
@@ -337,34 +337,34 @@ describe("collecting held cards", () => {
   });
 
   it("asks for a run before a sequence of unknown values", () => {
-    const viewers = layer({
+    const cards = layer({
       nodes: [card("from-output", { mode: "artifact" })],
     });
-    const selectedViewerCards = viewers.nodes;
+    const selectedCardNodes = cards.nodes;
     expect(
       groupingDisabledReasonOf({
         selectedCount: 2,
-        selectedViewerCards,
+        selectedCardNodes,
         selectedArtifactCards: [],
-        artifactViewers: viewers,
+        cardLayer: cards,
         origins: [],
       }),
     ).toBe("Select only artifacts to collect.");
     expect(
       groupingDisabledReasonOf({
         selectedCount: 1,
-        selectedViewerCards,
-        selectedArtifactCards: selectedArtifactCardsOf(viewers, []),
-        artifactViewers: viewers,
+        selectedCardNodes,
+        selectedArtifactCards: selectedArtifactCardsOf(cards, []),
+        cardLayer: cards,
         origins: [],
       }),
     ).toBe("Run the producing node first, so its artifact is known.");
   });
 
   it("knows a held Library card's value", () => {
-    const viewers = layer({ nodes: [card("lib", { artifactRef: IMAGE_REF })] });
-    expect(selectedArtifactCardsOf(viewers, [])).toEqual([
-      { node: viewers.nodes[0], value: IMAGE_REF },
+    const cards = layer({ nodes: [card("lib", { artifactRef: IMAGE_REF })] });
+    expect(selectedArtifactCardsOf(cards, [])).toEqual([
+      { node: cards.nodes[0], value: IMAGE_REF },
     ]);
   });
 });

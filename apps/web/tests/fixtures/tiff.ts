@@ -90,8 +90,9 @@ export async function savedTiffCanvas(
         command: {
           kind: "replace_presentation",
           presentation: {
-            viewers: artifacts.map((artifact, index) => ({
-              id: `artifact-viewer-${randomUUID()}`,
+            views: [],
+            cards: artifacts.map((artifact, index) => ({
+              id: `card-${randomUUID()}`,
               artifact_ref: {
                 artifact_id: artifact.id,
                 artifact_type: "file.tiff",

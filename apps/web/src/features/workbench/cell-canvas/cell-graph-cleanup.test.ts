@@ -9,11 +9,11 @@ import type {
 } from "@/lib/api";
 
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
-import { presentationFromArtifactViewers } from "../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../artifacts/card-presentation";
+import { presentationFromCardLayer } from "../artifacts/card-presentation";
 import type { AnnotationNode } from "../authoring/annotations";
 import {
   applyGraphCommandNormalized,
@@ -304,13 +304,13 @@ function origin(
   };
 }
 
-function viewer(
+function cardNode(
   id: string,
   x: number,
   y: number,
   key: { id: string; schema_version: number } | null,
   layout: { width?: number; bodyHeight?: number } | null = null,
-): ArtifactViewerNode {
+): ArtifactCardNode {
   return {
     id,
     position: { x, y },
@@ -334,12 +334,12 @@ function link(
   sourcePort: string,
   target: string,
   routeOffset?: { x: number; y: number },
-): ArtifactViewerEdge {
+): ArtifactCardEdge {
   return {
     id,
     source,
     target,
-    targetHandle: "artifact-viewer-input",
+    targetHandle: "card-input",
     data: {
       sourcePortName: sourcePort,
       ...(routeOffset ? { routeOffset } : {}),
@@ -347,11 +347,11 @@ function link(
   };
 }
 
-function viewers(
-  nodes: ArtifactViewerNode[],
-  edges: ArtifactViewerEdge[] = [],
+function makeCardLayer(
+  nodes: ArtifactCardNode[],
+  edges: ArtifactCardEdge[] = [],
   annotations: AnnotationNode[] = [],
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return { views: [], nodes, edges, bindings: [], annotations };
 }
 
@@ -438,27 +438,27 @@ function normalize(document: AuthoredGraphDocument): AuthoredGraphDocument {
 
 interface Canvas {
   readonly document: AuthoredGraphDocument;
-  readonly viewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   readonly cards: ReadonlyMap<string, CellCardModel>;
   readonly scene: ReturnType<typeof cellGraphFromAuthoredDocument>;
 }
 
 /**
  * The canvas the plan produces: commands applied to the document, presentation
- * taken from the plan's viewer state, and every card read back the way the
+ * taken from the plan's card state, and every card read back the way the
  * canvas reads it. Assertions are made on cells, ports, and routes because that
  * is what a person actually sees.
  */
 function canvasOf(
   document: AuthoredGraphDocument,
-  viewerState: ArtifactViewerCanvasState,
+  cardState: ArtifactCardCanvasState,
 ): Canvas {
   const scene = cellGraphFromAuthoredDocument(document, registry, {
-    presentation: presentationFromArtifactViewers(viewerState),
+    presentation: presentationFromCardLayer(cardState),
   });
   return {
     document,
-    viewers: viewerState,
+    cardLayer: cardState,
     scene,
     cards: new Map(scene.graph.cards.map((card) => [card.id, card])),
   };
@@ -466,22 +466,22 @@ function canvasOf(
 
 interface Scenario {
   readonly source: AuthoredGraphDocument;
-  readonly viewerState: ArtifactViewerCanvasState;
+  readonly cardState: ArtifactCardCanvasState;
 }
 
 function planned(
   source: AuthoredGraphDocument,
-  viewerState: ArtifactViewerCanvasState,
+  cardState: ArtifactCardCanvasState,
   options?: Parameters<typeof planCellGraphCleanup>[3],
 ) {
-  const before = canvasOf(source, viewerState);
-  const plan = planCellGraphCleanup(source, viewerState, registry, options);
+  const before = canvasOf(source, cardState);
+  const plan = planCellGraphCleanup(source, cardState, registry, options);
   return {
     plan,
     before,
     after: canvasOf(
       applyCommands(source, plan.graphCommands),
-      plan.nextArtifactViewers,
+      plan.nextCardLayer,
     ),
   };
 }
@@ -490,7 +490,7 @@ function plannedScenario(
   scenario: Scenario,
   options?: Parameters<typeof planCellGraphCleanup>[3],
 ) {
-  return planned(scenario.source, scenario.viewerState, options);
+  return planned(scenario.source, scenario.cardState, options);
 }
 
 function cardOf(canvas: Canvas, id: string): CellCardModel {
@@ -582,11 +582,14 @@ describe("planCellGraphCleanup: a single pipeline", () => {
         ),
       ],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("image-card", 700, 400, PNG),
-        viewer("markdown-card", 900, 380, MD, { width: 1200, bodyHeight: 600 }),
-        viewer("table-card", 1400, 420, TABLE, {
+        cardNode("image-card", 700, 400, PNG),
+        cardNode("markdown-card", 900, 380, MD, {
+          width: 1200,
+          bodyHeight: 600,
+        }),
+        cardNode("table-card", 1400, 420, TABLE, {
           width: 1200,
           bodyHeight: 900,
         }),
@@ -596,7 +599,7 @@ describe("planCellGraphCleanup: a single pipeline", () => {
         link("extract-out", "extract", "table", "table-card"),
       ],
     );
-    return { source, viewerState };
+    return { source, cardState };
   }
 
   it("resizes every card to the size its kind is worth", () => {
@@ -618,7 +621,7 @@ describe("planCellGraphCleanup: a single pipeline", () => {
       after.document.nodes.find((entry) => entry.id === "extract")?.layout,
     ).toBeNull();
     expect(
-      after.viewers.nodes.find((entry) => entry.id === "markdown-card")?.data
+      after.cardLayer.nodes.find((entry) => entry.id === "markdown-card")?.data
         .layout,
     ).toEqual({ width: 400, bodyHeight: 300 });
     expect(plan.affectedCardCount).toBe(6);
@@ -758,11 +761,14 @@ describe("planCellGraphCleanup: branches and stacked experiments", () => {
         ),
       ],
     );
-    const viewerState = viewers(
-      [viewer("top-card", 700, -210, PNG), viewer("tiff-card", 200, 800, TIFF)],
+    const cardState = makeCardLayer(
+      [
+        cardNode("top-card", 700, -210, PNG),
+        cardNode("tiff-card", 200, 800, TIFF),
+      ],
       [link("top-out", "top", "png", "top-card")],
     );
-    return { source, viewerState };
+    return { source, cardState };
   }
 
   it.each(algorithms)(
@@ -830,16 +836,16 @@ describe("planCellGraphCleanup: paired cards and strays", () => {
       sizedNode("producer", "test.read_png", 0, 0),
       sizedNode("stray", "test.counter", 60, 1400),
     ]);
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("wired-md", 420, 0, MD),
+        cardNode("wired-md", 420, 0, MD),
         // 25px clear of the wired card, level with it: a side-by-side compare.
-        viewer("companion-md", 420 + 250 + 25, 10, MD),
-        viewer("stray-card", 600, 1600, SCALAR_INT),
+        cardNode("companion-md", 420 + 250 + 25, 10, MD),
+        cardNode("stray-card", 600, 1600, SCALAR_INT),
       ],
       [link("producer-out", "producer", "png", "wired-md")],
     );
-    return { source, viewerState };
+    return { source, cardState };
   }
 
   it.each(algorithms)(
@@ -861,17 +867,17 @@ describe("planCellGraphCleanup: paired cards and strays", () => {
   it.each(algorithms)(
     "keeps both comparisons beside the wired card on a second %s pass",
     (algorithm) => {
-      const { source, viewerState } = scenario();
+      const { source, cardState } = scenario();
       const cards = {
-        ...viewerState,
-        nodes: [...viewerState.nodes, viewer("second-md", 700, 60, MD)],
+        ...cardState,
+        nodes: [...cardState.nodes, cardNode("second-md", 700, 60, MD)],
       };
       const options = { params: { algorithm } };
       const { after } = planned(source, cards, options);
 
       const again = planCellGraphCleanup(
         after.document,
-        after.viewers,
+        after.cardLayer,
         registry,
         options,
       );
@@ -915,19 +921,19 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       ],
       [edge("a-b", "mess-b", "png", "mess-a", "png")],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("mess-card", 1900, 700, PNG),
-        viewer("far-card", 900, 120, MD, { width: 800, bodyHeight: 500 }),
+        cardNode("mess-card", 1900, 700, PNG),
+        cardNode("far-card", 900, 120, MD, { width: 800, bodyHeight: 500 }),
       ],
       [link("a-out", "mess-a", "png", "mess-card")],
     );
-    return { source, viewerState };
+    return { source, cardState };
   }
 
   it("arranges only the selection, at the selection's own corner", () => {
-    const { source, viewerState } = scenario();
-    const { plan, after } = planned(source, viewerState, {
+    const { source, cardState } = scenario();
+    const { plan, after } = planned(source, cardState, {
       selectedCardIds: new Set(["mess-a", "mess-b", "mess-card"]),
     });
     // Anchored where the selection already stood, not at the graph's safe origin.
@@ -953,7 +959,7 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       body_height: 500,
       appendix_height: 400,
     });
-    const farCard = after.viewers.nodes.find(
+    const farCard = after.cardLayer.nodes.find(
       (entry) => entry.id === "far-card",
     );
     expect(farCard?.position).toEqual({ x: 900, y: 120 });
@@ -979,11 +985,11 @@ describe("planCellGraphCleanup: a scoped selection", () => {
         selectedCardIds: new Set(["a", "b", "c"]),
         params: { algorithm },
       };
-      const { after } = planned(source, viewers([]), options);
+      const { after } = planned(source, makeCardLayer([]), options);
 
       const again = planCellGraphCleanup(
         after.document,
-        after.viewers,
+        after.cardLayer,
         registry,
         options,
       );
@@ -994,8 +1000,8 @@ describe("planCellGraphCleanup: a scoped selection", () => {
   );
 
   it("treats a single selected card as no selection at all", () => {
-    const { source, viewerState } = scenario();
-    const { plan } = planned(source, viewerState, {
+    const { source, cardState } = scenario();
+    const { plan } = planned(source, cardState, {
       selectedCardIds: new Set(["mess-a"]),
     });
     expect(plan.experimentCount).toBe(1);
@@ -1016,7 +1022,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     const empty = annotation("empty", "section", 350, 350, 900, 300);
     frame.data.memberIds = ["member"];
     empty.data.memberIds = [];
-    const { after } = planned(source, viewers([], [], [frame, empty]));
+    const { after } = planned(source, makeCardLayer([], [], [frame, empty]));
     const member = cardOf(after, "member");
     expect(cardOf(after, "graph")).toMatchObject({
       col: member.col - 2,
@@ -1030,7 +1036,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
       widthCells: 36,
       heightCells: 12,
     });
-    expect(after.viewers.annotations).toEqual([frame, empty]);
+    expect(after.cardLayer.annotations).toEqual([frame, empty]);
   });
 
   it("clears a nudged wire and keeps a distant note in place", () => {
@@ -1045,12 +1051,12 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
         }),
       ],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [],
       [],
       [annotation("note", "text", 1800, 380, 240, 120, "look here")],
     );
-    const { plan, after } = planned(source, viewerState);
+    const { plan, after } = planned(source, cardState);
     // A wire the author nudged by hand has no reason to keep that nudge.
     expect(
       after.document.edges.find((entry) => entry.id === "l-r")?.route_offset,
@@ -1059,7 +1065,9 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
       plan.graphCommands.filter((command) => command.kind === "update_edge"),
     ).toHaveLength(1);
     // A note with no card near it keeps its place, on the grid.
-    const note = after.viewers.annotations.find((entry) => entry.id === "note");
+    const note = after.cardLayer.annotations.find(
+      (entry) => entry.id === "note",
+    );
     expect(note?.position).toEqual({ x: 1800, y: 375 });
   });
 
@@ -1067,15 +1075,13 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     const source = documentOf([
       sizedNode("producer", "test.read_png", 100, 100),
     ]);
-    const viewerState = viewers(
-      [viewer("card", 600, 100, PNG)],
+    const cardState = makeCardLayer(
+      [cardNode("card", 600, 100, PNG)],
       [link("out", "producer", "png", "card", { x: 30, y: 20 })],
     );
-    const { plan, after } = planned(source, viewerState);
-    expect(
-      plan.nextArtifactViewers.edges[0]?.data?.routeOffset,
-    ).toBeUndefined();
-    expect(after.viewers.edges[0]?.data?.routeOffset).toBeUndefined();
+    const { plan, after } = planned(source, cardState);
+    expect(plan.nextCardLayer.edges[0]?.data?.routeOffset).toBeUndefined();
+    expect(after.cardLayer.edges[0]?.data?.routeOffset).toBeUndefined();
   });
 });
 
@@ -1108,11 +1114,14 @@ describe("buildCleanupUndoPlan", () => {
       ],
       [assistant],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("image-card", 700, 400, PNG),
-        viewer("markdown-card", 900, 380, MD, { width: 1200, bodyHeight: 600 }),
-        viewer("map-card", 2000, 900, MAP, { width: 900, bodyHeight: 700 }),
+        cardNode("image-card", 700, 400, PNG),
+        cardNode("markdown-card", 900, 380, MD, {
+          width: 1200,
+          bodyHeight: 600,
+        }),
+        cardNode("map-card", 2000, 900, MAP, { width: 900, bodyHeight: 700 }),
       ],
       [
         link("ocr-out", "ocr", "markdown", "markdown-card", { x: 5, y: -5 }),
@@ -1122,29 +1131,23 @@ describe("buildCleanupUndoPlan", () => {
     );
 
     const before = normalize(source);
-    const beforeViewers = structuredClone(viewerState);
+    const beforeCardLayer = structuredClone(cardState);
 
-    const plan = planCellGraphCleanup(source, viewerState, registry, {
+    const plan = planCellGraphCleanup(source, cardState, registry, {
       params: { algorithm },
     });
     expect(plan.changed).toBe(true);
-    expect(foreground(canvasOf(source, viewerState))).toHaveLength(7);
+    expect(foreground(canvasOf(source, cardState))).toHaveLength(7);
 
     const cleaned = applyCommands(source, plan.graphCommands);
-    const cleanedViewers = plan.nextArtifactViewers;
-    expect(clashes(foreground(canvasOf(cleaned, cleanedViewers)), 1)).toEqual(
-      [],
-    );
+    const cleanedCards = plan.nextCardLayer;
+    expect(clashes(foreground(canvasOf(cleaned, cleanedCards)), 1)).toEqual([]);
     // Something really did move, or the undo proves nothing.
     expect(normalize(cleaned).nodes[0]?.position).not.toEqual(
       before.nodes[0]?.position,
     );
 
-    const undo = buildCleanupUndoPlan(
-      cleaned,
-      cleanedViewers,
-      plan.undoSnapshot,
-    );
+    const undo = buildCleanupUndoPlan(cleaned, cleanedCards, plan.undoSnapshot);
     expect(undo.changed).toBe(true);
     const restored = normalize(
       applyCommands(cleaned, undo.graphCommands as GraphCommand[]),
@@ -1164,14 +1167,12 @@ describe("buildCleanupUndoPlan", () => {
     expect(restored.agents[0]?.width).toEqual(assistant.width);
     expect(restored.agents[0]?.height).toEqual(assistant.height);
 
-    expect(cleanedViewers.nodes.map((entry) => entry.position)).not.toEqual(
-      beforeViewers.nodes.map((entry) => entry.position),
+    expect(cleanedCards.nodes.map((entry) => entry.position)).not.toEqual(
+      beforeCardLayer.nodes.map((entry) => entry.position),
     );
-    expect(undo.nextArtifactViewers.nodes).toEqual(beforeViewers.nodes);
-    expect(undo.nextArtifactViewers.edges).toEqual(beforeViewers.edges);
-    expect(undo.nextArtifactViewers.annotations).toEqual(
-      beforeViewers.annotations,
-    );
+    expect(undo.nextCardLayer.nodes).toEqual(beforeCardLayer.nodes);
+    expect(undo.nextCardLayer.edges).toEqual(beforeCardLayer.edges);
+    expect(undo.nextCardLayer.annotations).toEqual(beforeCardLayer.annotations);
   });
 
   it.each(["undo", "restore initial"])(
@@ -1192,14 +1193,14 @@ describe("buildCleanupUndoPlan", () => {
           }),
         ],
       );
-      const viewerState = viewers(
-        [viewer("preview", 2500, 1200, MD)],
+      const cardState = makeCardLayer(
+        [cardNode("preview", 2500, 1200, MD)],
         [link("b-preview", "b", "data", "preview")],
         [annotation("note", "text", 3000, 1000, 250, 125)],
       );
       const selectedCardIds = new Set(["a", "b"]);
-      const first = planned(source, viewerState, { selectedCardIds });
-      const second = planned(first.after.document, first.after.viewers, {
+      const first = planned(source, cardState, { selectedCardIds });
+      const second = planned(first.after.document, first.after.cardLayer, {
         selectedCardIds,
         params: { columnGapCells: 8 },
       });
@@ -1211,7 +1212,7 @@ describe("buildCleanupUndoPlan", () => {
         },
       ]);
       const moved = {
-        ...second.after.viewers,
+        ...second.after.cardLayer,
         edges: [link("b-preview", "b", "data", "preview", { x: 25, y: 40 })],
         annotations: [annotation("note", "text", 3250, 900, 250, 125)],
       };
@@ -1234,22 +1235,20 @@ describe("buildCleanupUndoPlan", () => {
         action === "undo" ? null : { x: 25, y: 0 },
       );
       expect(restored.edges[1]?.route_offset).toEqual({ x: 75, y: 100 });
-      expect(undo.nextArtifactViewers.annotations[0]).toBe(
-        moved.annotations[0],
-      );
-      expect(undo.nextArtifactViewers.edges[0]).toBe(moved.edges[0]);
+      expect(undo.nextCardLayer.annotations[0]).toBe(moved.annotations[0]);
+      expect(undo.nextCardLayer.edges[0]).toBe(moved.edges[0]);
       expect(snapshot.nodeSnapshots.has("a")).toBe(false);
     },
   );
 
   it("is a no-op when nothing was recorded", () => {
     const source = documentOf([sizedNode("solo", "test.read_png", 100, 100)]);
-    const undo = buildCleanupUndoPlan(source, viewers([]), {
+    const undo = buildCleanupUndoPlan(source, makeCardLayer([]), {
       nodeSnapshots: new Map(),
       edgeRouteOffsets: new Map(),
       agentSnapshots: new Map(),
-      viewerSnapshots: new Map(),
-      viewerEdgeRouteOffsets: new Map(),
+      cardSnapshots: new Map(),
+      cardEdgeRouteOffsets: new Map(),
       annotationSnapshots: new Map(),
     });
     expect(undo.changed).toBe(false);
@@ -1264,17 +1263,17 @@ describe("planCellGraphCleanup: the plan itself", () => {
     const source = documentOf([
       sizedNode("solo", "test.read_png", 4 * CELL_SIZE, 5 * CELL_SIZE),
     ]);
-    const { plan } = planned(source, viewers([]));
+    const { plan } = planned(source, makeCardLayer([]));
     expect(plan.changed).toBe(false);
     expect(plan.graphCommands).toEqual([]);
-    expect(plan.nextArtifactViewers).toEqual(viewers([]));
+    expect(plan.nextCardLayer).toEqual(makeCardLayer([]));
     expect(plan.experimentCount).toBe(0);
     expect(plan.affectedCardCount).toBe(1);
   });
 
   it("can leave sizes alone and only tidy the layout", () => {
     const source = documentOf([node("solo", "test.read_png", 100, 100)]);
-    const { plan } = planned(source, viewers([]), { resizeCards: false });
+    const { plan } = planned(source, makeCardLayer([]), { resizeCards: false });
     expect(
       plan.graphCommands.some(
         (command) => command.kind === "update_node_layout",
@@ -1299,7 +1298,7 @@ describe("planCellGraphCleanup: the plan itself", () => {
       [],
       [big],
     );
-    const { plan } = planned(source, viewers([]));
+    const { plan } = planned(source, makeCardLayer([]));
     const configs = plan.graphCommands.filter(
       (command) => command.kind === "configure_agent",
     );
@@ -1313,14 +1312,14 @@ describe("planCellGraphCleanup: the plan itself", () => {
       16 * CELL_SIZE,
     );
     expect(
-      cardOf(planned(source, viewers([])).after, "assistant").widthCells,
+      cardOf(planned(source, makeCardLayer([])).after, "assistant").widthCells,
     ).toBe(14);
   });
 
   it("keeps a card that only the presentation knows about", () => {
     const source = documentOf([sizedNode("solo", "test.read_png", 0, 0)]);
-    const viewerState = viewers([viewer("ghost", 3000, 3000, PNG)]);
-    const { plan, after } = planned(source, viewerState);
+    const cardState = makeCardLayer([cardNode("ghost", 3000, 3000, PNG)]);
+    const { plan, after } = planned(source, cardState);
     expect(cardOf(after, "solo")).toMatchObject({ col: 4, row: 5 });
     // The card follows the graph, so it is parked too, not left at 3000,3000.
     expect(cardOf(after, "ghost").col).toBeGreaterThan(
@@ -1331,7 +1330,7 @@ describe("planCellGraphCleanup: the plan itself", () => {
 
   it("records what it overwrote without editing the document", () => {
     const source = documentOf([node("solo", "test.read_png", 111, 222)]);
-    const plan = planCellGraphCleanup(source, viewers([]), registry);
+    const plan = planCellGraphCleanup(source, makeCardLayer([]), registry);
     expect(source.nodes[0]?.position).toEqual({ x: 111, y: 222 });
     expect(plan.undoSnapshot.nodeSnapshots.get("solo")?.position).toEqual({
       x: 111,
@@ -1358,12 +1357,15 @@ describe("planCellGraphCleanup: tunable parameters", () => {
         origin("tr-scan", ["tiff-card"], "transliterate", "regions", TIFF),
       ],
     );
-    const viewerState = viewers(
-      [viewer("top-card", 400, 0, PNG), viewer("tiff-card", 100, 500, TIFF)],
+    const cardState = makeCardLayer(
+      [
+        cardNode("top-card", 400, 0, PNG),
+        cardNode("tiff-card", 100, 500, TIFF),
+      ],
       [link("top-out", "top", "png", "top-card")],
     );
 
-    const { after } = planned(source, viewerState, {
+    const { after } = planned(source, cardState, {
       params: {
         columnGapCells: 7,
         laneGapCells: 5,
@@ -1401,18 +1403,18 @@ describe("planCellGraphCleanup: tunable parameters", () => {
 
   it("scales canonical card sizes via compact and roomy presets", () => {
     const source = documentOf([sizedNode("producer", "test.read_png", 0, 0)]);
-    const viewerState = viewers(
-      [viewer("md-card", 500, 0, MD), viewer("tbl-card", 900, 0, TABLE)],
+    const cardState = makeCardLayer(
+      [cardNode("md-card", 500, 0, MD), cardNode("tbl-card", 900, 0, TABLE)],
       [
         link("out-md", "producer", "png", "md-card"),
         link("out-tbl", "producer", "png", "tbl-card"),
       ],
     );
 
-    const compact = planned(source, viewerState, {
+    const compact = planned(source, cardState, {
       params: { cardSize: "compact" },
     }).after;
-    const roomy = planned(source, viewerState, {
+    const roomy = planned(source, cardState, {
       params: { cardSize: "roomy" },
     }).after;
 
@@ -1447,16 +1449,16 @@ describe("planCellGraphCleanup: tunable parameters", () => {
       ],
       [origin("ocr-img", ["img-card"], "ocr", "document", PNG)],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("img-card", 100, 200, PNG),
-        viewer("md-card", 900, 200, MD),
-        viewer("pair-md", 900 + 250 + 25, 200, MD),
+        cardNode("img-card", 100, 200, PNG),
+        cardNode("md-card", 900, 200, MD),
+        cardNode("pair-md", 900 + 250 + 25, 200, MD),
       ],
       [link("ocr-out", "ocr", "markdown", "md-card", { x: 15, y: 10 })],
     );
 
-    const { after } = planned(source, viewerState, {
+    const { after } = planned(source, cardState, {
       params: {
         tuckProviders: false,
         alignPorts: false,
@@ -1477,7 +1479,10 @@ describe("planCellGraphCleanup: tunable parameters", () => {
 
     // Without clearRouteOffsets, manual offsets remain untouched
     expect(after.document.edges[0]?.route_offset).toEqual({ x: 40, y: -20 });
-    expect(after.viewers.edges[0]?.data?.routeOffset).toEqual({ x: 15, y: 10 });
+    expect(after.cardLayer.edges[0]?.data?.routeOffset).toEqual({
+      x: 15,
+      y: 10,
+    });
   });
 
   it.each(algorithms)(
@@ -1508,11 +1513,11 @@ describe("planCellGraphCleanup: tunable parameters", () => {
         ],
       );
       const options = { params: { algorithm } };
-      const { after } = planned(source, viewers([]), options);
+      const { after } = planned(source, makeCardLayer([]), options);
 
       const again = planCellGraphCleanup(
         after.document,
-        after.viewers,
+        after.cardLayer,
         registry,
         options,
       );
@@ -1532,20 +1537,23 @@ describe("planCellGraphCleanup: tunable parameters", () => {
       [edge("ocr-engine", "mistral", "engine", "ocr", "engine")],
       [origin("ocr-image", ["image-card"], "ocr", "document", PNG)],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("image-card", 700, 400, PNG),
-        viewer("markdown-card", 900, 380, MD, { width: 1200, bodyHeight: 600 }),
+        cardNode("image-card", 700, 400, PNG),
+        cardNode("markdown-card", 900, 380, MD, {
+          width: 1200,
+          bodyHeight: 600,
+        }),
       ],
       [link("ocr-out", "ocr", "markdown", "markdown-card")],
     );
 
-    const first = planCellGraphCleanup(source, viewerState, registry);
+    const first = planCellGraphCleanup(source, cardState, registry);
     expect(first.changed).toBe(true);
     const docAfterFirst = applyCommands(source, first.graphCommands);
     const second = planCellGraphCleanup(
       docAfterFirst,
-      first.nextArtifactViewers,
+      first.nextCardLayer,
       registry,
     );
     expect(second.changed).toBe(false);
@@ -1566,40 +1574,43 @@ describe("planCellGraphCleanup: tunable parameters", () => {
       ],
       [origin("ocr-image", ["image-card"], "ocr", "document", PNG)],
     );
-    const viewerState = viewers(
+    const cardState = makeCardLayer(
       [
-        viewer("image-card", 710, 405, PNG),
-        viewer("markdown-card", 910, 385, MD, { width: 900, bodyHeight: 500 }),
+        cardNode("image-card", 710, 405, PNG),
+        cardNode("markdown-card", 910, 385, MD, {
+          width: 900,
+          bodyHeight: 500,
+        }),
       ],
       [link("ocr-out", "ocr", "markdown", "markdown-card", { x: 10, y: 10 })],
     );
 
     const beforeDoc = normalize(source);
-    const beforeViewers = structuredClone(viewerState);
+    const beforeCardLayer = structuredClone(cardState);
 
     // Cleanup 1: scoped selection with compact sizes
-    const p1 = planCellGraphCleanup(source, viewerState, registry, {
+    const p1 = planCellGraphCleanup(source, cardState, registry, {
       selectedCardIds: new Set(["ocr", "image-card", "markdown-card"]),
       params: { algorithm: "compact", cardSize: "compact", columnGapCells: 3 },
     });
     expect(p1.changed).toBe(true);
     const doc1 = applyCommands(source, p1.graphCommands);
-    const viewers1 = p1.nextArtifactViewers;
+    const cards1 = p1.nextCardLayer;
 
     // Cleanup 2: whole canvas with roomy sizes and wide gutters
-    const p2 = planCellGraphCleanup(doc1, viewers1, registry, {
+    const p2 = planCellGraphCleanup(doc1, cards1, registry, {
       params: { algorithm: "vertical", cardSize: "roomy", columnGapCells: 8 },
     });
     expect(p2.changed).toBe(true);
     const doc2 = applyCommands(doc1, p2.graphCommands);
-    const viewers2 = p2.nextArtifactViewers;
+    const cards2 = p2.nextCardLayer;
 
     // Merged initial snapshot reverts all the way back to the original canvas in one pass
     const initialSnapshot = mergeCleanupUndoSnapshots(
       p1.undoSnapshot,
       p2.undoSnapshot,
     );
-    const revert = buildCleanupUndoPlan(doc2, viewers2, initialSnapshot);
+    const revert = buildCleanupUndoPlan(doc2, cards2, initialSnapshot);
     expect(revert.changed).toBe(true);
     const restored = normalize(applyCommands(doc2, revert.graphCommands));
 
@@ -1609,8 +1620,8 @@ describe("planCellGraphCleanup: tunable parameters", () => {
       expect(entry?.layout ?? null).toEqual(original.layout ?? null);
     }
     expect(restored.edges[0]?.route_offset).toEqual({ x: 25, y: -50 });
-    expect(revert.nextArtifactViewers.nodes).toEqual(beforeViewers.nodes);
-    expect(revert.nextArtifactViewers.edges).toEqual(beforeViewers.edges);
+    expect(revert.nextCardLayer.nodes).toEqual(beforeCardLayer.nodes);
+    expect(revert.nextCardLayer.edges).toEqual(beforeCardLayer.edges);
   });
 });
 
@@ -1674,7 +1685,7 @@ function pageStep(extended: boolean) {
   );
   return {
     source,
-    viewerState: viewers([]),
+    cardState: makeCardLayer([]),
     feeds: variables.map(([id]) => id),
   };
 }
@@ -1806,7 +1817,7 @@ describe.each(algorithms)("Scan page step in %s", (algorithm) => {
 
       const again = planCellGraphCleanup(
         after.document,
-        after.viewers,
+        after.cardLayer,
         registry,
         { params: { algorithm } },
       );
@@ -1838,7 +1849,7 @@ describe.each(algorithms)("Scan page step in %s", (algorithm) => {
       ],
     );
 
-    const { after, plan } = planned(source, viewers([]), {
+    const { after, plan } = planned(source, makeCardLayer([]), {
       selectedCardIds: new Set(["a", "b"]),
       params: { algorithm },
     });
@@ -1916,9 +1927,9 @@ it("packs ten uneven Library cards while leaving their port cells clear", () => 
     [],
     keys.map((key) => origin("origin-" + key, [key], "template", key, MD)),
   );
-  const cards = viewers(
+  const cards = makeCardLayer(
     keys.map((key, i) =>
-      viewer(key, 20, 1800 - i * 180, MD, {
+      cardNode(key, 20, 1800 - i * 180, MD, {
         width: i % 2 ? 375 : 425,
         bodyHeight: i % 3 ? 225 : 325,
       }),
@@ -1933,7 +1944,7 @@ it("packs ten uneven Library cards while leaving their port cells clear", () => 
   const { after, plan } = planned(source, cards, options);
   const again = planCellGraphCleanup(
     after.document,
-    after.viewers,
+    after.cardLayer,
     registry,
     options,
   );
@@ -1980,7 +1991,7 @@ it("keeps uneven parallel branches in distinct swimlanes across a fork and join"
     ],
   );
 
-  const { after, plan } = planned(source, viewers([]), {
+  const { after, plan } = planned(source, makeCardLayer([]), {
     params: { algorithm: "lanes", resizeCards: false },
   });
 
@@ -2013,7 +2024,7 @@ it.each(algorithms)(
       ],
     );
 
-    const { after, plan } = planned(source, viewers([]), {
+    const { after, plan } = planned(source, makeCardLayer([]), {
       params: { algorithm },
     });
 

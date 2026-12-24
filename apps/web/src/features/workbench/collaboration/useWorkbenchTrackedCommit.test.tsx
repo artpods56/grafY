@@ -61,7 +61,7 @@ import type {
   SavedGraphNode,
 } from "@/lib/api";
 
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import {
@@ -123,7 +123,7 @@ function graphDocument(
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],
@@ -351,7 +351,7 @@ function useTrackedCommitHarness(props: {
     submitMove: () => undefined,
     submitMoveAnnotations: () => undefined,
   });
-  const [, setArtifactViewers] = React.useState<ArtifactViewerCanvasState>({
+  const [, setCardLayer] = React.useState<ArtifactCardCanvasState>({
     nodes: [],
     edges: [],
     bindings: [],
@@ -365,7 +365,7 @@ function useTrackedCommitHarness(props: {
     localAuthoringBlockedMessageRef,
     nodeRegistry: null,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
   });
 
@@ -417,7 +417,7 @@ function useTrackedCommitHarness(props: {
     requestCanvasRefit: authoring.requestCanvasRefit,
     refreshNodeRegistry: noop,
     applyAuthoringCommands,
-    setArtifactViewers,
+    setCardLayer,
     authoredDocumentRef: authoring.authoredDocumentRef,
     setRunError,
     executionRunning: props.executionRunning,

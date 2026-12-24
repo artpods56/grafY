@@ -1,5 +1,5 @@
 import type { WorkflowEdge } from "../../authoring/types";
-import type { ArtifactViewerEdge } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardEdge } from "../../artifacts/card-presentation";
 import type { RunInstanceFacts } from "../run/run-button-model";
 import { staleReason, type SavedCause } from "../run/run-freshness-model";
 import { DECISION_ITEMS_PORT, DECISION_CANDIDATES_PORT } from "./stage-sources";
@@ -13,7 +13,7 @@ export function hasNewerSources(
     WorkflowEdge,
     "target" | "source" | "targetPort" | "data"
   >[],
-  links: readonly Pick<ArtifactViewerEdge, "source" | "target">[],
+  links: readonly Pick<ArtifactCardEdge, "source" | "target">[],
   states: Readonly<Record<string, RunInstanceFacts>>,
   saved: ReadonlyMap<string, SavedCause>,
 ): boolean {

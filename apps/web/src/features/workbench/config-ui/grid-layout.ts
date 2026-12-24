@@ -76,7 +76,7 @@ export interface CanvasGridSettings {
   snapWhileResizing: boolean;
   /**
    * When off (default), workflow nodes have no corner resize — body grows via
-   * field controls (e.g. textarea width/height). Artifact Viewers keep their
+   * field controls (e.g. textarea width/height). Artifact cards keep their
    * corner handle.
    */
   allowWorkflowCornerResize: boolean;

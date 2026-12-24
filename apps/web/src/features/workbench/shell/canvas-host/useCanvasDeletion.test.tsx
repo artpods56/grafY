@@ -3,7 +3,7 @@
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -28,7 +28,7 @@ const deleteUndo = vi.hoisted(() => ({
     restored: {
       nodeIds: [] as string[],
       agentIds: [] as string[],
-      viewerIds: [] as string[],
+      artifactCardIds: [] as string[],
       annotationIds: [] as string[],
     },
   },
@@ -46,11 +46,11 @@ const removals = vi.hoisted(() => ({
   partitionCellRemovals: vi.fn((..._args: unknown[]) => ({
     graphCommands: [],
     removedWorkflowNodeIds: [],
-    removedViewerIds: [],
+    removedCardIds: [],
     removedAnnotationIds: [],
-    removedViewerEdgeIds: [],
-    frozenViewers: [],
-    removedEmptyPreviewViewerIds: [],
+    removedCardEdgeIds: [],
+    frozenCards: [],
+    removedEmptyPreviewCardIds: [],
   })),
 }));
 vi.mock("../workbench-cell-canvas", () => ({
@@ -61,7 +61,7 @@ function emptyDocument(): AuthoredGraphDocument {
   return { name: "graph", nodes: [], edges: [], origins: [], agents: [] };
 }
 
-function emptyViewers(): ArtifactViewerCanvasState {
+function emptyCards(): ArtifactCardCanvasState {
   return { nodes: [], edges: [], bindings: [], annotations: [], views: [] };
 }
 
@@ -69,23 +69,23 @@ function makeInput(
   overrides: Partial<UseCanvasDeletionInput> = {},
 ): UseCanvasDeletionInput {
   const document = emptyDocument();
-  const viewers = emptyViewers();
+  const cards = emptyCards();
   return {
     canvasTargetRef: { current: { kind: "draft", sessionId: "draft" } },
     authoredDocument: document,
     authoredDocumentRef: { current: document },
     nodes: [],
     nodesRef: { current: [] },
-    artifactViewers: viewers,
-    artifactViewersRef: { current: viewers },
+    cardLayer: cards,
+    cardLayerRef: { current: cards },
     artifactOriginCanvasEdges: [],
     canvasSelection: {
       clearWorkflowSelection: vi.fn(),
       selectOnly: vi.fn(),
     },
     applyAuthoringCommands: vi.fn(),
-    commitArtifactViewers: vi.fn(() => true),
-    removeArtifactViewer: vi.fn(),
+    commitCardLayer: vi.fn(() => true),
+    removeArtifactCard: vi.fn(),
     removeAnnotation: vi.fn(),
     pruneInspectedPipes: vi.fn(),
     localAuthoringEnabled: true,
@@ -120,7 +120,7 @@ beforeEach(() => {
   deleteUndo.batch.restored = {
     nodeIds: [],
     agentIds: [],
-    viewerIds: [],
+    artifactCardIds: [],
     annotationIds: [],
   };
   deleteUndo.headAfterDelete.mockImplementation((before: unknown) => before);
@@ -133,11 +133,11 @@ beforeEach(() => {
   removals.partitionCellRemovals.mockImplementation(() => ({
     graphCommands: [],
     removedWorkflowNodeIds: [],
-    removedViewerIds: [],
+    removedCardIds: [],
     removedAnnotationIds: [],
-    removedViewerEdgeIds: [],
-    frozenViewers: [],
-    removedEmptyPreviewViewerIds: [],
+    removedCardEdgeIds: [],
+    frozenCards: [],
+    removedEmptyPreviewCardIds: [],
   }));
 });
 
@@ -322,18 +322,18 @@ describe("useCanvasDeletion.deleteUndo", () => {
 
   it("undo during a Run restores commands, presentation and selection", async () => {
     const input = makeInput({ running: true });
-    const restoredPresentation = emptyViewers();
+    const restoredPresentation = emptyCards();
     deleteUndo.batch.presentation = restoredPresentation;
     const restoredSelection = {
       nodeIds: ["card-1"],
       agentIds: [],
-      viewerIds: [],
+      artifactCardIds: [],
       annotationIds: [],
     };
     deleteUndo.batch.restored = restoredSelection;
 
     const { result, key } = await deletedWithNotice(input);
-    vi.mocked(input.commitArtifactViewers).mockClear();
+    vi.mocked(input.commitCardLayer).mockClear();
 
     await React.act(async () => {
       result.current.deleteUndo.undo(key);
@@ -343,17 +343,15 @@ describe("useCanvasDeletion.deleteUndo", () => {
       deleteUndo.snapshot,
       expect.objectContaining({
         document: input.authoredDocumentRef.current,
-        presentation: input.artifactViewersRef.current,
+        presentation: input.cardLayerRef.current,
       }),
     );
     expect(input.applyAuthoringCommands).toHaveBeenCalledWith(
       deleteUndo.batch.commands,
     );
-    expect(input.commitArtifactViewers).toHaveBeenCalledTimes(1);
-    const updater = vi.mocked(input.commitArtifactViewers).mock.calls[0]?.[0];
-    expect(updater?.(input.artifactViewersRef.current)).toBe(
-      restoredPresentation,
-    );
+    expect(input.commitCardLayer).toHaveBeenCalledTimes(1);
+    const updater = vi.mocked(input.commitCardLayer).mock.calls[0]?.[0];
+    expect(updater?.(input.cardLayerRef.current)).toBe(restoredPresentation);
     expect(input.canvasSelection.selectOnly).toHaveBeenCalledWith(
       restoredSelection,
     );

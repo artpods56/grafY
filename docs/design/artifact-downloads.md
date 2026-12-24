@@ -3,7 +3,7 @@
 - **Status:** Proposal (open for review)
 - **Date:** 2026-08-13
 - **Audience:** Engineers changing artifact persistence, the `/v1` artifacts API,
-  or the workbench artifact viewer
+  or workbench artifact cards
 - **Related:** [backend architecture](backend-architecture.md),
   [product vocabulary](../../CONTEXT.md)
 
@@ -12,7 +12,7 @@
 This design introduces a small, explicit **download contract**: every artifact
 declares the *export formats* it can be rendered into, a single endpoint turns
 an artifact into a chosen format, and the frontend offers a **Download** action
-on the **Artifact Viewer node** (under its "..." menu) with a format picker. It
+on the **artifact card** (under its "..." menu) with a format picker. It
 does **not** change how artifacts are stored, resolved, or previewed.
 
 ### What this proposal does and does not change
@@ -23,7 +23,7 @@ does **not** change how artifacts are stored, resolved, or previewed.
 - Add one new endpoint `GET /workspaces/{workspace_id}/artifacts/{artifact_id}/download?format=...`
   that renders the artifact into the requested format and returns it as a
   proper attachment.
-- Add a **Download** item + format picker to the Artifact Viewer node's
+- Add a **Download** item + format picker to the artifact card's
   "..." overflow menu (replacing the table-only "Download JSON" link).
 - Keep the existing `/content` endpoint as the *raw stored bytes* stream.
 

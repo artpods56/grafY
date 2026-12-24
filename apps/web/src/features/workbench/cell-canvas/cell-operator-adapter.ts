@@ -643,7 +643,7 @@ export function buildOperatorCardsAndSurfaces(
     engineSettingsHref?: string;
     /** Latest result fingerprint per node id, for upstream table column pickers. */
     fingerprintsByNodeId?: Readonly<Record<string, string | null | undefined>>;
-    /** Card titles by viewer id, for origin labels in table column pickers. */
+    /** Card titles by card id, for origin labels in table column pickers. */
     cardTitlesById?: Readonly<Record<string, string | undefined>>;
     /** Workspace/graph fetch scope for upstream table column pickers. */
     tableColumnScope?: TableColumnFetchScope | null;

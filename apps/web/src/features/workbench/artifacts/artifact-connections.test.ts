@@ -5,9 +5,9 @@ import type {
   RunNodeResult,
 } from "@/lib/api";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  type ArtifactViewerEdge,
-} from "./artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  type ArtifactCardEdge,
+} from "./card-presentation";
 import {
   artifactCardOutputPort,
   artifactDiscoverySourceTitle,
@@ -28,11 +28,11 @@ const sequence: ArtifactRefSequence = {
   ordered: true,
   index_key: "order_index",
 };
-const feed: ArtifactViewerEdge = {
+const feed: ArtifactCardEdge = {
   id: "feed",
-  type: ARTIFACT_VIEWER_EDGE_TYPE,
+  type: ARTIFACT_CARD_EDGE_TYPE,
   source: "producer",
-  target: "viewer",
+  target: "card",
   data: { sourcePortName: "image" },
 };
 const run: RunNodeResult = {
@@ -76,7 +76,7 @@ describe("artifact source resolution", () => {
     ).toEqual({ kind: "fixed", value: saved, output: null });
   });
 
-  it("does not pass a whole artifact through a projected viewer", () => {
+  it("does not pass a whole artifact through a card with a projection", () => {
     const projected = {
       ...feed,
       data: { sourcePortName: "image", projection: { path: ["field"] } },

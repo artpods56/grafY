@@ -102,7 +102,7 @@ import { TableColumnPicker } from "./artifact-renderers/table/column-picker";
 import type { PaneChromeSlots } from "./presentation/chrome-types";
 import { PaneChromeProvider } from "./presentation/pane-chrome-context";
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
-import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
+import type { ArtifactCardInteractionContext } from "./artifact-interactions";
 
 const MAP_ARTIFACT: ArtifactSummary = {
   artifact_id: "map-artifact",
@@ -724,7 +724,7 @@ describe("Table artifact rendering", () => {
     const onSelectionChange = vi.fn();
     const onFieldsChange = vi.fn();
     const onActivityChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: ["place", "district"],
       selection: { kind: "key-selection", items: [] },
       incoming: [
@@ -879,7 +879,7 @@ describe("Table artifact rendering", () => {
       });
     vi.stubGlobal("fetch", fetchMock);
     const onSelectionChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: ["place"],
       selection: { kind: "key-selection", items: [] },
       incoming: [],
@@ -981,7 +981,7 @@ describe("Table artifact rendering", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const onSelectionChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: ["parcel_id"],
       selection: { kind: "key-selection", items: [] },
       incoming: [],
@@ -1094,7 +1094,7 @@ describe("Table artifact rendering", () => {
       shouldRetryOnError: false,
     };
     const renderWithIncoming = async (
-      incoming: ArtifactViewerInteractionContext["incoming"],
+      incoming: ArtifactCardInteractionContext["incoming"],
     ) => {
       await act(async () => {
         root.render(
@@ -1157,7 +1157,7 @@ describe("GIS map artifact rendering", () => {
   async function renderGeo(
     mode: "map" | "raw" = "map",
     descriptor = GEO_RENDER_DESCRIPTOR,
-    interaction?: ArtifactViewerInteractionContext,
+    interaction?: ArtifactCardInteractionContext,
   ) {
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) =>
       Promise.resolve(
@@ -1286,7 +1286,7 @@ describe("GIS map artifact rendering", () => {
 
   it("focuses exact features once per selection without filtering rasters", async () => {
     const onActivityChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: [],
       selection: { kind: "key-selection", items: [] },
       incoming: [
@@ -1371,7 +1371,7 @@ describe("GIS map artifact rendering", () => {
 
   it("reports linked focus progress and a zero-match result", async () => {
     const onActivityChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: [],
       selection: { kind: "key-selection", items: [] },
       incoming: [
@@ -1436,7 +1436,7 @@ describe("GIS map artifact rendering", () => {
 
   it("explains when selected values cannot be mapped to map fields", async () => {
     const onActivityChange = vi.fn();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: [],
       selection: { kind: "key-selection", items: [] },
       incoming: [
@@ -1627,8 +1627,8 @@ describe("Table record lineage in a Stage pane", () => {
   }
 
   function stageInteraction(
-    overrides: Partial<ArtifactViewerInteractionContext> = {},
-  ): ArtifactViewerInteractionContext {
+    overrides: Partial<ArtifactCardInteractionContext> = {},
+  ): ArtifactCardInteractionContext {
     return {
       outgoingFields: [],
       selection: { kind: "key-selection", items: [] },
@@ -1645,7 +1645,7 @@ describe("Table record lineage in a Stage pane", () => {
   function lineage(
     syncMode: "follow" | "filter" | "pinned",
     rowIndices: number[],
-  ): ArtifactViewerInteractionContext["lineageIncoming"] {
+  ): ArtifactCardInteractionContext["lineageIncoming"] {
     return {
       syncMode,
       sourcePaneId: "pane-map",
@@ -1657,11 +1657,11 @@ describe("Table record lineage in a Stage pane", () => {
     };
   }
 
-  async function mountTable(interaction: ArtifactViewerInteractionContext) {
+  async function mountTable(interaction: ArtifactCardInteractionContext) {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const render = async (next: ArtifactViewerInteractionContext) => {
+    const render = async (next: ArtifactCardInteractionContext) => {
       await act(async () => {
         root.render(
           createElement(

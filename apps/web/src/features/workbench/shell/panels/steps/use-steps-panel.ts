@@ -8,7 +8,7 @@ import { saveArtifactToLibrary, type SavedGraphOrigin } from "@/lib/api";
 import { formatDate, t } from "@/lib/i18n";
 
 import type { ArtifactCardValue } from "../../../artifacts/artifact-card";
-import type { ArtifactViewerNode } from "../../../artifacts/artifact-viewer";
+import type { ArtifactCardNode } from "../../../artifacts/card-presentation";
 import type { GraphCommand } from "../../../authoring/graph-document";
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -48,7 +48,7 @@ export interface StepsPanelInput {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly SavedGraphOrigin[];
-  readonly artifactCards: readonly ArtifactViewerNode[];
+  readonly artifactCards: readonly ArtifactCardNode[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;
   readonly keys: Readonly<Record<string, EngineKeyState>>;

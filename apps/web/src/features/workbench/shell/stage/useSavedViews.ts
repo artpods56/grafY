@@ -4,7 +4,7 @@
  * The Stage's saved Named Views (`presentation.views`): which saved view the
  * open Stage is, whether it has unsaved changes, and the CRUD the View bar
  * runs — select, save, update, reset, rename, duplicate, delete, and a blank
- * view. Every write is one `commitArtifactViewers` the room hears, so the
+ * view. Every write is one `commitCardLayer` the room hears, so the
  * views ride along with the artifact cards.
  *
  * View transitions go through `requestLeave` so the decision queue can
@@ -16,7 +16,7 @@ import { useMemo } from "react";
 import { t } from "@/lib/i18n";
 
 import type { PaneSyncMode } from "../../artifacts/artifact-interactions";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { namedResultCards } from "../../artifacts/saved-views";
 import { createUuid } from "../../authoring/uuid";
 import type { PaneSourceOption } from "./pane-source-options";
@@ -63,7 +63,7 @@ export type SavedViewLeaveIntent =
 export interface UseSavedViewsInput {
   readonly stageView: StageView | null;
   readonly savedViews: readonly SavedPresentationView[];
-  readonly artifactViewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">;
+  readonly cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "edges">;
   /** Each pane's live sync mode, saved along with a view. */
   readonly paneModes: Readonly<Record<string, PaneSyncMode>>;
   readonly stageOptions: readonly PaneSourceOption[];
@@ -71,8 +71,8 @@ export interface UseSavedViewsInput {
   readonly localAuthoringEnabled: boolean;
   /** The decision queue the open Stage shows, if any. */
   readonly decisionQueueNodeId: string | null;
-  readonly commitArtifactViewers: (
-    updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  readonly commitCardLayer: (
+    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   readonly session: Pick<StageSession, "openSavedView" | "dismissStage">;
   /** Clears the empty-review marker (`setEmptyReviewGraph(null)`). */
@@ -104,20 +104,20 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   const {
     stageView,
     savedViews,
-    artifactViewers,
+    cardLayer,
     paneModes,
     stageOptions,
     canEditProject,
     localAuthoringEnabled,
     decisionQueueNodeId,
-    commitArtifactViewers,
+    commitCardLayer,
     session,
     clearEmptyReview,
     requestLeave,
     createId = createUuid,
   } = input;
   const { openSavedView, dismissStage } = session;
-  const { nodes, edges } = artifactViewers;
+  const { nodes, edges } = cardLayer;
   const cardForOutput = useMemo(
     () => namedResultCards({ nodes, edges }),
     [nodes, edges],
@@ -170,7 +170,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
       cardForOutput,
     });
     if (!saved) return;
-    const committed = commitArtifactViewers((current) => ({
+    const committed = commitCardLayer((current) => ({
       ...current,
       views: [...current.views, saved],
     }));
@@ -184,7 +184,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
       cardForOutput,
     });
     if (!next) return;
-    const committed = commitArtifactViewers((current) => ({
+    const committed = commitCardLayer((current) => ({
       ...current,
       views: current.views.map((view) => (view.id === next.id ? next : view)),
     }));
@@ -211,7 +211,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     if (!canEditViews) return;
     const trimmed = title.trim().slice(0, SAVED_VIEW_TITLE_MAX_LENGTH).trim();
     if (!trimmed) return;
-    commitArtifactViewers((current) => ({
+    commitCardLayer((current) => ({
       ...current,
       views: current.views.map((view) =>
         view.id === viewId ? { ...view, title: trimmed } : view,
@@ -230,7 +230,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
         savedViewTitles,
       ),
     };
-    const committed = commitArtifactViewers((current) => ({
+    const committed = commitCardLayer((current) => ({
       ...current,
       views: [...current.views, copy],
     }));
@@ -251,7 +251,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   };
   const deleteViewNow = (viewId: string) => {
     if (!canEditViews) return;
-    const committed = commitArtifactViewers((current) => ({
+    const committed = commitCardLayer((current) => ({
       ...current,
       views: current.views.filter((view) => view.id !== viewId),
     }));

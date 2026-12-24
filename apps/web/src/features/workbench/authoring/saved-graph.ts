@@ -126,7 +126,7 @@ function sortedRecord(value: unknown): unknown {
 
 export function savedGraphFingerprint(graph: GraphDraft): string {
   const presentation = graph.document.presentation ?? {
-    viewers: [],
+    cards: [],
     links: [],
     bindings: [],
     annotations: [],
@@ -144,7 +144,7 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
       left.id.localeCompare(right.id),
     ),
     presentation: {
-      viewers: [...presentation.viewers].sort((left, right) =>
+      cards: [...presentation.cards].sort((left, right) =>
         left.id.localeCompare(right.id),
       ),
       links: [...presentation.links].sort((left, right) =>
@@ -163,7 +163,7 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
 
 /**
  * Fingerprint of execution-relevant graph structure only.
- * Presentation (viewers/annotations) must not block materialization.
+ * Presentation (cards/annotations) must not block materialization.
  */
 export function savedGraphExecutionFingerprint(graph: GraphDraft): string {
   const normalized = {

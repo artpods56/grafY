@@ -323,7 +323,7 @@ describe("SelectionLinkDialog", () => {
     expect(document.body.textContent).toContain("Link selection");
 
     const dispatch = await renderDialog(
-      editing({ bindingId: "artifact-viewer-binding-stored" }),
+      editing({ bindingId: "card-binding-stored" }),
     );
     expect(document.body.textContent).toContain("Edit selection link");
     await clickButton("Remove link");
@@ -335,7 +335,7 @@ describe("SelectionLinkDialog", () => {
     await clickButton("Save link");
     expect(dispatch).toHaveBeenCalledWith({
       type: "save_requested",
-      newBindingId: expect.stringMatching(/^artifact-viewer-binding-/),
+      newBindingId: expect.stringMatching(/^card-binding-/),
     });
 
     await clickButton("Cancel");

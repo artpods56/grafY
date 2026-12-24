@@ -49,7 +49,7 @@ function options() {
           origins: [],
           presentation: {
             views: id === "main" ? main : clean,
-            viewers: [],
+            cards: [],
             links: [],
             bindings: [],
             annotations: [],

@@ -4,11 +4,11 @@ import { createUuid } from "@/features/workbench/authoring/uuid";
 
 import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+} from "../../artifacts/card-presentation";
 import { resolveArtifactCardConnection } from "../../artifacts/artifact-connections";
 import { artifactDropCommands } from "../../artifacts/artifact-drop";
 import {
@@ -42,15 +42,15 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import type { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import type { CellResolvedConnection } from "../workbench-cell-canvas";
 
 type ApplyAuthoringCommands = ReturnType<
   typeof useWorkbenchAuthoringReducer
 >["applyAuthoringCommands"];
-type CommitArtifactViewers = ReturnType<
-  typeof useArtifactViewerCommands
->["commitArtifactViewers"];
+type CommitCardLayer = ReturnType<
+  typeof useCardLayerCommands
+>["commitCardLayer"];
 
 /**
  * Everything the connection sub-hook needs from the canvas host: the graph it
@@ -69,9 +69,9 @@ export interface UseCanvasConnectionsInput {
   /** The live ref to the authored document, read mid-gesture. */
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   /** The artifact-card layer of the open graph. */
-  artifactViewers: ArtifactViewerCanvasState;
+  cardLayer: ArtifactCardCanvasState;
   applyAuthoringCommands: ApplyAuthoringCommands;
-  commitArtifactViewers: CommitArtifactViewers;
+  commitCardLayer: CommitCardLayer;
   clearRunError: () => void;
   setPendingConnectionRoute: React.Dispatch<
     React.SetStateAction<PendingConnectionRoute | null>
@@ -103,9 +103,9 @@ export function useCanvasConnections({
   registry,
   authoredDocument,
   authoredDocumentRef,
-  artifactViewers,
+  cardLayer,
   applyAuthoringCommands,
-  commitArtifactViewers,
+  commitCardLayer,
   clearRunError,
   setPendingConnectionRoute,
 }: UseCanvasConnectionsInput): CanvasConnections {
@@ -225,21 +225,19 @@ export function useCanvasConnections({
       if (candidate.kind === "artifact-card") {
         const resolved = resolveArtifactCardConnection(
           candidate,
-          artifactViewers.nodes,
-          artifactViewers.edges,
+          cardLayer.nodes,
+          cardLayer.edges,
           nodes,
           registry?.artifact_conversions ?? [],
         );
         return resolved !== null;
       }
-      if (candidate.kind === "artifact-viewer") {
+      if (candidate.kind === "card") {
         const sourceNode = nodes.find(
           (node) => node.id === candidate.sourceNodeId,
         );
         return Boolean(
-          artifactViewers.nodes.some(
-            (node) => node.id === candidate.targetViewerId,
-          ) &&
+          cardLayer.nodes.some((node) => node.id === candidate.targetCardId) &&
           sourceNode?.data.spec.outputs.some(
             (port) => port.name === candidate.sourcePort,
           ),
@@ -256,8 +254,8 @@ export function useCanvasConnections({
       );
     },
     [
-      artifactViewers.edges,
-      artifactViewers.nodes,
+      cardLayer.edges,
+      cardLayer.nodes,
       authoredDocument.origins,
       edges,
       nodes,
@@ -272,8 +270,8 @@ export function useCanvasConnections({
       if (connection.kind === "artifact-card") {
         const resolved = resolveArtifactCardConnection(
           connection,
-          artifactViewers.nodes,
-          artifactViewers.edges,
+          cardLayer.nodes,
+          cardLayer.edges,
           nodes,
           registry?.artifact_conversions ?? [],
         );
@@ -306,20 +304,20 @@ export function useCanvasConnections({
         setPendingConnectionRoute(null);
         return;
       }
-      if (connection.kind === "artifact-viewer") {
-        const edge: ArtifactViewerEdge = {
-          id: `artifact-viewer-edge-${createUuid()}`,
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+      if (connection.kind === "card") {
+        const edge: ArtifactCardEdge = {
+          id: `card-link-${createUuid()}`,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: connection.sourceNodeId,
-          target: connection.targetViewerId,
-          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          target: connection.targetCardId,
+          targetHandle: CARD_INPUT_HANDLE_ID,
           data: { sourcePortName: connection.sourcePort },
         };
-        commitArtifactViewers((current) => ({
+        commitCardLayer((current) => ({
           ...current,
           edges: [
             ...current.edges.filter(
-              (candidate) => candidate.target !== connection.targetViewerId,
+              (candidate) => candidate.target !== connection.targetCardId,
             ),
             edge,
           ],
@@ -406,12 +404,12 @@ export function useCanvasConnections({
     [
       addWorkflowEdge,
       applyAuthoringCommands,
-      artifactViewers.edges,
-      artifactViewers.nodes,
+      cardLayer.edges,
+      cardLayer.nodes,
       authoredDocument.origins,
       authoredDocumentRef,
       clearRunError,
-      commitArtifactViewers,
+      commitCardLayer,
       edges,
       isValidConnection,
       nodes,

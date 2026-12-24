@@ -12,10 +12,10 @@ import { getCollaborativeHead } from "@/lib/api/projects";
 import { useEffectReducer } from "@/lib/state";
 
 import {
-  presentationFromArtifactViewers,
-  type ArtifactViewerCanvasState,
+  presentationFromCardLayer,
+  type ArtifactCardCanvasState,
   type GraphPresentation,
-} from "../artifacts/artifact-viewer";
+} from "../artifacts/card-presentation";
 import {
   applyGraphCommandNormalized,
   type AuthoredGraphDocument,
@@ -67,9 +67,9 @@ const NO_GRAPHS: readonly GraphDefinition[] = [];
 const HEAD_REFRESH_ERROR = "The Project head could not be refreshed.";
 
 export interface PresentationRoomSync {
-  submitReplace: (state: ArtifactViewerCanvasState) => void;
+  submitReplace: (state: ArtifactCardCanvasState) => void;
   submitMove: (
-    positions: readonly { viewer_id: string; x: number; y: number }[],
+    positions: readonly { card_id: string; x: number; y: number }[],
   ) => void;
   submitMoveAnnotations: (
     positions: readonly { annotation_id: string; x: number; y: number }[],
@@ -111,8 +111,8 @@ export interface UseWorkbenchSyncReducerOptions {
     commands: readonly GraphCommand[],
     options?: { readonly syncRoom?: boolean },
   ) => void;
-  readonly setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
+  readonly setCardLayer: React.Dispatch<
+    React.SetStateAction<ArtifactCardCanvasState>
   >;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly setRunError: (message: string | null) => void;
@@ -173,8 +173,8 @@ interface SyncEffectHost {
   readonly router: { replace: (href: string) => void };
   readonly setRunError: (message: string | null) => void;
   readonly replacePresentation: (presentation: GraphPresentation) => void;
-  readonly setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
+  readonly setCardLayer: React.Dispatch<
+    React.SetStateAction<ArtifactCardCanvasState>
   >;
   readonly applyAuthoringCommands: (
     commands: readonly GraphCommand[],
@@ -322,14 +322,14 @@ function applyRemoteBatch(
       host.replacePresentation(planned.presentation);
       continue;
     }
-    if (planned.kind === "moveArtifactViewers") {
+    if (planned.kind === "moveCards") {
       const positions = new Map(
         planned.positions.map((position) => [
-          position.viewer_id,
+          position.card_id,
           { x: position.x, y: position.y },
         ]),
       );
-      host.setArtifactViewers((current) => ({
+      host.setCardLayer((current) => ({
         ...current,
         nodes: current.nodes.map((node) => {
           const position = positions.get(node.id);
@@ -345,7 +345,7 @@ function applyRemoteBatch(
           { x: position.x, y: position.y },
         ]),
       );
-      host.setArtifactViewers((current) => ({
+      host.setCardLayer((current) => ({
         ...current,
         annotations: current.annotations.map((annotation) => {
           const position = positions.get(annotation.id);
@@ -383,7 +383,7 @@ export function useWorkbenchSyncReducer({
   requestCanvasRefit,
   refreshNodeRegistry,
   applyAuthoringCommands,
-  setArtifactViewers,
+  setCardLayer,
   authoredDocumentRef,
   setRunError,
   canEditProject,
@@ -441,7 +441,7 @@ export function useWorkbenchSyncReducer({
         router,
         setRunError,
         replacePresentation,
-        setArtifactViewers,
+        setCardLayer,
         applyAuthoringCommands,
         authoredDocumentRef,
         headRefreshControllerRef,
@@ -460,7 +460,7 @@ export function useWorkbenchSyncReducer({
       clearHeadRefreshRetry,
       replacePresentation,
       router,
-      setArtifactViewers,
+      setCardLayer,
       setRunError,
       workspaceId,
     ],
@@ -910,10 +910,10 @@ export function useWorkbenchSyncReducer({
   ]);
   React.useEffect(() => {
     presentationRoomSyncRef.current = {
-      submitReplace: (viewers) => {
+      submitReplace: (cards) => {
         const command = inOpenGraph({
           kind: "replace_presentation",
-          presentation: presentationFromArtifactViewers(viewers),
+          presentation: presentationFromCardLayer(cards),
         });
         if (!command) return;
         submitRoomCommands([command], "Presentation sync failed.");
@@ -921,7 +921,7 @@ export function useWorkbenchSyncReducer({
       submitMove: (positions) => {
         if (positions.length === 0) return;
         const command = inOpenGraph({
-          kind: "move_artifact_viewers",
+          kind: "move_cards",
           positions: [...positions],
         });
         if (!command) return;

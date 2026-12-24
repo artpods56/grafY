@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { ArtifactRef } from "@/lib/api";
 
 import {
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphOrigin,
@@ -78,7 +78,7 @@ describe("Schema Builder conversion on the canvas", () => {
         }),
       ],
     });
-    const original: ArtifactViewerNode = {
+    const original: ArtifactCardNode = {
       id: "card",
       selected: true,
       position: { x: 400, y: 200 },
@@ -111,7 +111,7 @@ describe("Schema Builder conversion on the canvas", () => {
       origins: [origin],
       agents: [],
     };
-    const initialPresentation: ArtifactViewerCanvasState = {
+    const initialPresentation: ArtifactCardCanvasState = {
       views: [],
       nodes: secondCard
         ? [
@@ -153,16 +153,16 @@ describe("Schema Builder conversion on the canvas", () => {
     let open: ReturnType<typeof useSchemaBuilderConversion>["open"] | undefined;
     let applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
     let setPresentation: React.Dispatch<
-      React.SetStateAction<ArtifactViewerCanvasState>
+      React.SetStateAction<ArtifactCardCanvasState>
     >;
     let read = () => ({
       document: graph,
-      viewers: initialPresentation,
+      cards: initialPresentation,
       selected: [] as string[],
     });
     function Probe() {
       const [document, setDocument] = React.useState(graph);
-      const [viewers, setViewers] = React.useState(initialPresentation);
+      const [cards, setCards] = React.useState(initialPresentation);
       const [selected, setSelected] = React.useState<ReadonlySet<string>>(
         new Set(["recipient"]),
       );
@@ -170,21 +170,21 @@ describe("Schema Builder conversion on the canvas", () => {
         new Set(),
       );
       const documentRef = React.useRef(document);
-      const viewersRef = React.useRef(viewers);
+      const cardsRef = React.useRef(cards);
       const enabled = React.useRef(true);
       const target = React.useRef({
         kind: "draft" as const,
         sessionId: "draft",
       });
       React.useLayoutEffect(() => {
-        viewersRef.current = viewers;
-      }, [viewers]);
+        cardsRef.current = cards;
+      }, [cards]);
       const { selectOnly } = useCanvasSelection({
-        setArtifactViewers: setViewers,
+        setCardLayer: setCards,
         setSelectedNodeIdSet: setSelected,
         setSelectedEdgeIdSet: setSelectedEdges,
       });
-      setPresentation = setViewers;
+      setPresentation = setCards;
       applyAuthoringCommands = (commands) => {
         const result = reduceWorkbenchAuthoringState(
           { document: documentRef.current, nodeOverlays: {}, error: null },
@@ -199,14 +199,14 @@ describe("Schema Builder conversion on the canvas", () => {
         spec,
         document,
         authoredDocumentRef: documentRef,
-        artifactViewers: viewers,
-        artifactViewersRef: viewersRef,
+        cardLayer: cards,
+        cardLayerRef: cardsRef,
         localAuthoringEnabled: true,
         localAuthoringEnabledRef: enabled,
         canvasTargetRef: target,
         applyAuthoringCommands,
-        commitArtifactViewers: (update) => {
-          setViewers(update);
+        commitCardLayer: (update) => {
+          setCards(update);
           return true;
         },
         selectOnly,
@@ -214,7 +214,7 @@ describe("Schema Builder conversion on the canvas", () => {
         toastManager,
       });
       open = conversion.open;
-      read = () => ({ document, viewers, selected: [...selected] });
+      read = () => ({ document, cards, selected: [...selected] });
       return (
         <>
           <button onClick={() => conversion.open(original.id)}>
@@ -288,7 +288,7 @@ describe("Schema Builder conversion on the canvas", () => {
           enabled: true,
         },
       ]);
-      expect(converted.viewers.nodes).toEqual([]);
+      expect(converted.cards.nodes).toEqual([]);
       expect(converted.document.origins).toEqual([]);
       expect(builder?.input_plugs).toEqual([]);
       expect(builder?.config?.fields).toMatchObject([
@@ -308,7 +308,7 @@ describe("Schema Builder conversion on the canvas", () => {
 
       await click("Undo");
       expect(read().document).toEqual(graph);
-      expect(read().viewers).toEqual(initialPresentation);
+      expect(read().cards).toEqual(initialPresentation);
       expect(read().selected).toEqual([]);
     } finally {
       await unmount();
@@ -347,8 +347,8 @@ describe("Schema Builder conversion on the canvas", () => {
               },
             ]);
           } else {
-            setPresentation((viewers) => ({
-              ...viewers,
+            setPresentation((cards) => ({
+              ...cards,
               nodes: [
                 {
                   id: "preview",
@@ -401,16 +401,16 @@ describe("Schema Builder conversion on the canvas", () => {
         ),
       ].filter((button) => button.textContent === "Undo");
       expect(undo).toHaveLength(2);
-      expect(read().viewers.nodes).toEqual([]);
+      expect(read().cards.nodes).toEqual([]);
 
       await React.act(async () => undo[1]!.click());
 
-      expect(read().viewers.nodes.map((node) => node.id)).toEqual(["card"]);
+      expect(read().cards.nodes.map((node) => node.id)).toEqual(["card"]);
       expect(read().document.origins).toEqual(graph.origins);
 
       await React.act(async () => undo[0]!.click());
 
-      expect(read().viewers.nodes.map((node) => node.id)).toEqual([
+      expect(read().cards.nodes.map((node) => node.id)).toEqual([
         "card",
         "card-2",
       ]);

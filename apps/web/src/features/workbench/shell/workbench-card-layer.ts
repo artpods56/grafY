@@ -12,23 +12,23 @@ import {
   withAnnotationText,
   withAnnotationTitle,
   withoutAnnotation,
-  withViewerBindingSaved,
-  withViewerEdge,
-  withViewerEdgeRoute,
-  withViewerLayout,
-  withViewerMode,
-  withViewerTitle,
-  withoutViewer,
-  withoutViewerBinding,
-} from "../artifacts/artifact-viewer-edits";
+  withCardBindingSaved,
+  withCardEdge,
+  withCardEdgeRoute,
+  withCardLayout,
+  withCardMode,
+  withCardTitle,
+  withoutCard,
+  withoutCardBinding,
+} from "../artifacts/card-edits";
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdgeUpdate,
-  ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardEdgeUpdate,
+  ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import type {
-  ArtifactViewerActivity,
-  ArtifactViewerBinding,
+  ArtifactCardActivity,
+  ArtifactCardBinding,
 } from "../artifacts/artifact-interactions";
 import type { WorkflowEdgeRouteOffset } from "../authoring/types";
 import type {
@@ -37,11 +37,11 @@ import type {
 } from "../authoring/graph-document";
 
 /**
- * The room side of the artifact-viewer layer. The workbench owns the socket and hands
+ * The room side of the card layer. The workbench owns the socket and hands
  * this ref to the hook; the hook never learns how a command reaches the server.
  */
-export type ArtifactViewerRoomSync = {
-  submitReplace: (state: ArtifactViewerCanvasState) => void;
+export type CardLayerRoomSync = {
+  submitReplace: (state: ArtifactCardCanvasState) => void;
 };
 
 // A selection write shallow-copies an item. Every other field is significant,
@@ -73,10 +73,10 @@ function sceneItems<T extends { selected?: boolean }>(
   return changed ? next : previous;
 }
 
-function sceneViewers(
-  state: ArtifactViewerCanvasState,
-  previous?: ArtifactViewerCanvasState,
-): ArtifactViewerCanvasState {
+function sceneCards(
+  state: ArtifactCardCanvasState,
+  previous?: ArtifactCardCanvasState,
+): ArtifactCardCanvasState {
   const nodes = sceneItems(state.nodes, previous?.nodes ?? []);
   const annotations = sceneItems(
     state.annotations,
@@ -95,16 +95,16 @@ function sceneViewers(
 }
 
 /** Keep queued canvas edits visible to the next gesture in the same event. */
-export function useArtifactViewerState(
-  initial: ArtifactViewerCanvasState | (() => ArtifactViewerCanvasState),
+export function useCardLayerState(
+  initial: ArtifactCardCanvasState | (() => ArtifactCardCanvasState),
 ) {
   const [{ state, scene }, setState] = React.useState(() => {
     const state = typeof initial === "function" ? initial() : initial;
-    return { state, scene: sceneViewers(state) };
+    return { state, scene: sceneCards(state) };
   });
   const stateRef = React.useRef(state);
-  const setArtifactViewers = React.useCallback<
-    React.Dispatch<React.SetStateAction<ArtifactViewerCanvasState>>
+  const setCardLayer = React.useCallback<
+    React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>
   >((action) => {
     const next =
       typeof action === "function" ? action(stateRef.current) : action;
@@ -112,15 +112,15 @@ export function useArtifactViewerState(
     stateRef.current = next;
     setState(({ scene }) => ({
       state: next,
-      scene: sceneViewers(next, scene),
+      scene: sceneCards(next, scene),
     }));
   }, []);
-  return [state, setArtifactViewers, stateRef, scene] as const;
+  return [state, setCardLayer, stateRef, scene] as const;
 }
 
-export type ArtifactViewerCommandDeps = {
-  artifactViewers: ArtifactViewerCanvasState;
-  artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
+export type CardLayerCommandDeps = {
+  cardLayer: ArtifactCardCanvasState;
+  cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   /** Only `origins` is read: a removed card takes the constants it fed with it. */
   authoredDocumentRef: React.RefObject<{
     readonly origins: readonly AuthoredGraphOrigin[];
@@ -128,22 +128,20 @@ export type ArtifactViewerCommandDeps = {
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   localAuthoringEnabledRef: React.RefObject<boolean>;
   localAuthoringBlockedMessageRef: React.RefObject<string>;
-  presentationRoomSyncRef: React.RefObject<ArtifactViewerRoomSync>;
-  artifactViewerActivityRevisionRef: React.RefObject<number>;
+  presentationRoomSyncRef: React.RefObject<CardLayerRoomSync>;
+  artifactCardActivityRevisionRef: React.RefObject<number>;
   setRunError: React.Dispatch<React.SetStateAction<string | null>>;
-  setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
-  >;
-  setArtifactViewerActivities: React.Dispatch<
+  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
+  setArtifactCardActivities: React.Dispatch<
     React.SetStateAction<
-      Record<string, { activity: ArtifactViewerActivity; revision: number }>
+      Record<string, { activity: ArtifactCardActivity; revision: number }>
     >
   >;
 };
 
 /**
- * Edits to the artifact-viewer layer: the mapping from a user gesture to a committed
- * `ArtifactViewerCanvasState`, plus the per-node interaction state that travels with it.
+ * Edits to the card layer: the mapping from a user gesture to a committed
+ * `ArtifactCardCanvasState`, plus the per-node interaction state that travels with it.
  *
  * Every committed edit takes the same path: refuse while local authoring is blocked, then
  * publish the whole state to the room on a microtask.
@@ -155,95 +153,87 @@ export type ArtifactViewerCommandDeps = {
  * canvas as it was — otherwise a drop the server refused would quietly take the
  * selection away from whatever the person already held.
  */
-export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
+export function useCardLayerCommands(deps: CardLayerCommandDeps) {
   const {
-    artifactViewers,
-    artifactViewersRef,
-    artifactViewerActivityRevisionRef,
+    cardLayer,
+    cardLayerRef,
+    artifactCardActivityRevisionRef,
     applyAuthoringCommands,
     authoredDocumentRef,
     localAuthoringBlockedMessageRef,
     localAuthoringEnabledRef,
     presentationRoomSyncRef,
-    setArtifactViewerActivities,
-    setArtifactViewers,
+    setArtifactCardActivities,
+    setCardLayer,
     setRunError,
   } = deps;
 
-  const commitArtifactViewers = React.useCallback(
+  const commitCardLayer = React.useCallback(
     (
-      updater: (
-        current: ArtifactViewerCanvasState,
-      ) => ArtifactViewerCanvasState,
+      updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
     ) => {
       if (!localAuthoringEnabledRef.current) {
         setRunError(localAuthoringBlockedMessageRef.current);
         return false;
       }
-      const next = updater(artifactViewersRef.current);
-      setArtifactViewers(next);
+      const next = updater(cardLayerRef.current);
+      setCardLayer(next);
       queueMicrotask(() => {
         presentationRoomSyncRef.current.submitReplace(next);
       });
       return true;
     },
     [
-      artifactViewersRef,
+      cardLayerRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
       presentationRoomSyncRef,
-      setArtifactViewers,
+      setCardLayer,
       setRunError,
     ],
   );
 
-  const updateArtifactViewerLayout = React.useCallback(
-    (nodeId: string, layout: ArtifactViewerNode["data"]["layout"]) => {
-      commitArtifactViewers((current) =>
-        withViewerLayout(current, nodeId, layout),
-      );
+  const updateArtifactCardLayout = React.useCallback(
+    (nodeId: string, layout: ArtifactCardNode["data"]["layout"]) => {
+      commitCardLayer((current) => withCardLayout(current, nodeId, layout));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const updateArtifactViewerEdge = React.useCallback(
-    (edgeId: string, update: ArtifactViewerEdgeUpdate) => {
-      commitArtifactViewers((current) =>
-        withViewerEdge(current, edgeId, update),
-      );
+  const updateArtifactCardEdge = React.useCallback(
+    (edgeId: string, update: ArtifactCardEdgeUpdate) => {
+      commitCardLayer((current) => withCardEdge(current, edgeId, update));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const updateArtifactViewerEdgeRoute = React.useCallback(
+  const updateArtifactCardEdgeRoute = React.useCallback(
     (edgeId: string, routeOffset: WorkflowEdgeRouteOffset) => {
-      commitArtifactViewers((current) =>
-        withViewerEdgeRoute(current, edgeId, routeOffset),
+      commitCardLayer((current) =>
+        withCardEdgeRoute(current, edgeId, routeOffset),
       );
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const updateArtifactViewerMode = React.useCallback(
+  const updateArtifactCardMode = React.useCallback(
     (nodeId: string, mode: string) => {
-      commitArtifactViewers((current) => withViewerMode(current, nodeId, mode));
+      commitCardLayer((current) => withCardMode(current, nodeId, mode));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const updateArtifactViewerTitle = React.useCallback(
+  const updateArtifactCardTitle = React.useCallback(
     (nodeId: string, title: string | null) => {
-      commitArtifactViewers((current) =>
-        withViewerTitle(current, nodeId, title),
-      );
+      commitCardLayer((current) => withCardTitle(current, nodeId, title));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const updateArtifactViewerActivity = React.useCallback(
-    (nodeId: string, activity: ArtifactViewerActivity | null) => {
+  const updateArtifactCardActivity = React.useCallback(
+    (nodeId: string, activity: ArtifactCardActivity | null) => {
       if (!activity) {
-        setArtifactViewerActivities((current) => {
+        setArtifactCardActivities((current) => {
           if (!current[nodeId]) return current;
           const next = { ...current };
           delete next[nodeId];
@@ -251,9 +241,9 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
         });
         return;
       }
-      const revision = artifactViewerActivityRevisionRef.current + 1;
-      artifactViewerActivityRevisionRef.current = revision;
-      setArtifactViewerActivities((current) => {
+      const revision = artifactCardActivityRevisionRef.current + 1;
+      artifactCardActivityRevisionRef.current = revision;
+      setArtifactCardActivities((current) => {
         return {
           ...current,
           [nodeId]: {
@@ -263,25 +253,21 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
         };
       });
     },
-    [artifactViewerActivityRevisionRef, setArtifactViewerActivities],
+    [artifactCardActivityRevisionRef, setArtifactCardActivities],
   );
 
-  const saveArtifactViewerBinding = React.useCallback(
-    (binding: ArtifactViewerBinding) => {
-      commitArtifactViewers((current) =>
-        withViewerBindingSaved(current, binding),
-      );
+  const saveArtifactCardBinding = React.useCallback(
+    (binding: ArtifactCardBinding) => {
+      commitCardLayer((current) => withCardBindingSaved(current, binding));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
-  const removeArtifactViewerBinding = React.useCallback(
+  const removeArtifactCardBinding = React.useCallback(
     (bindingId: string) => {
-      commitArtifactViewers((current) =>
-        withoutViewerBinding(current, bindingId),
-      );
+      commitCardLayer((current) => withoutCardBinding(current, bindingId));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   /**
@@ -290,7 +276,7 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
    * input with nothing on the canvas that says where it came from.
    */
   const dropOriginsCarriedByCards = React.useCallback(
-    (cards: readonly (ArtifactViewerNode | undefined)[]) => {
+    (cards: readonly (ArtifactCardNode | undefined)[]) => {
       const cardIds = new Set(cards.flatMap((card) => (card ? [card.id] : [])));
       const commands = authoredDocumentRef.current.origins
         .filter((origin) =>
@@ -306,13 +292,13 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
     [applyAuthoringCommands, authoredDocumentRef],
   );
 
-  const removeArtifactViewer = React.useCallback(
+  const removeArtifactCard = React.useCallback(
     (nodeId: string) => {
       dropOriginsCarriedByCards([
-        artifactViewers.nodes.find((node) => node.id === nodeId),
+        cardLayer.nodes.find((node) => node.id === nodeId),
       ]);
-      commitArtifactViewers((current) => withoutViewer(current, nodeId));
-      setArtifactViewerActivities((current) => {
+      commitCardLayer((current) => withoutCard(current, nodeId));
+      setArtifactCardActivities((current) => {
         if (!current[nodeId]) return current;
         const next = { ...current };
         delete next[nodeId];
@@ -320,72 +306,66 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
       });
     },
     [
-      artifactViewers.nodes,
-      commitArtifactViewers,
+      cardLayer.nodes,
+      commitCardLayer,
       dropOriginsCarriedByCards,
-      setArtifactViewerActivities,
+      setArtifactCardActivities,
     ],
   );
 
   const updateAnnotationLayout = React.useCallback(
     (nodeId: string, layout: AnnotationLayout) => {
-      commitArtifactViewers((current) =>
+      commitCardLayer((current) =>
         withAnnotationLayout(current, nodeId, layout),
       );
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   const updateAnnotationText = React.useCallback(
     (nodeId: string, text: string) => {
-      commitArtifactViewers((current) =>
-        withAnnotationText(current, nodeId, text),
-      );
+      commitCardLayer((current) => withAnnotationText(current, nodeId, text));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   const updateAnnotationTitle = React.useCallback(
     (nodeId: string, title: string) => {
-      commitArtifactViewers((current) =>
-        withAnnotationTitle(current, nodeId, title),
-      );
+      commitCardLayer((current) => withAnnotationTitle(current, nodeId, title));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   const updateAnnotationColor = React.useCallback(
     (nodeId: string, color: AnnotationColor) => {
-      commitArtifactViewers((current) =>
-        withAnnotationColor(current, nodeId, color),
-      );
+      commitCardLayer((current) => withAnnotationColor(current, nodeId, color));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   const removeAnnotation = React.useCallback(
     (nodeId: string) => {
-      commitArtifactViewers((current) => withoutAnnotation(current, nodeId));
+      commitCardLayer((current) => withoutAnnotation(current, nodeId));
     },
-    [commitArtifactViewers],
+    [commitCardLayer],
   );
 
   return {
-    commitArtifactViewers,
+    commitCardLayer,
     dropOriginsCarriedByCards,
     removeAnnotation,
-    removeArtifactViewer,
+    removeArtifactCard,
     updateAnnotationColor,
     updateAnnotationLayout,
     updateAnnotationText,
     updateAnnotationTitle,
-    removeArtifactViewerBinding,
-    saveArtifactViewerBinding,
-    updateArtifactViewerActivity,
-    updateArtifactViewerEdge,
-    updateArtifactViewerEdgeRoute,
-    updateArtifactViewerLayout,
-    updateArtifactViewerMode,
-    updateArtifactViewerTitle,
+    removeArtifactCardBinding,
+    saveArtifactCardBinding,
+    updateArtifactCardActivity,
+    updateArtifactCardEdge,
+    updateArtifactCardEdgeRoute,
+    updateArtifactCardLayout,
+    updateArtifactCardMode,
+    updateArtifactCardTitle,
   };
 }

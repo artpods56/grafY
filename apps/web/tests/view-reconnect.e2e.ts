@@ -1,3 +1,4 @@
+import type { ProjectHead } from "../src/lib/api/contract";
 import { researchClient } from "./support/mcp";
 import { submitRecord } from "./support/review";
 import { expect, test } from "./support/stack";
@@ -35,7 +36,7 @@ test("the same Use URL follows a named output once its producer is replaced", as
   ]);
   const graph = { project_id: projectId, graph_id: "register" };
   const card = {
-    id: "artifact-viewer-settlements",
+    id: "card-settlements",
     title: "Verified settlements",
     position: { x: 200, y: 90 },
   };
@@ -101,18 +102,28 @@ test("the same Use URL follows a named output once its producer is replaced", as
       to_port: "items",
       value: await items(name, 1),
     };
+    // Removing the original producer rebinds the saved View to its card.
+    // Keep that updated pane source when replacing the card's feed.
+    const head = await owner.get<ProjectHead>(
+      `/v1/workspaces/${workspaceId}/projects/${projectId}/head`,
+    );
+    const register = head.body.document.graphs.find(
+      (entry) => entry.id === graph.graph_id,
+    );
+    if (!register) throw new Error("Missing settlements graph");
     await apply(
       { kind: "add_origin", origin },
       {
         kind: "replace_presentation",
         presentation: {
-          viewers: [card],
+          views: register.document.presentation?.views ?? [],
+          cards: [card],
           links: [
             {
-              id: "artifact-viewer-edge-table",
+              id: "card-link-table",
               source_node_id: id,
               source_port_name: "resolved",
-              target_viewer_id: card.id,
+              target_card_id: card.id,
             },
           ],
         },

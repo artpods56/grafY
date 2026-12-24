@@ -4,9 +4,9 @@ import type { RelatedLineageArtifact } from "@/lib/api";
 
 import type { ArtifactLineageIncoming } from "../../artifacts/artifact-interactions";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
@@ -98,7 +98,7 @@ function edge(source: string, target: string, enabled = true): WorkflowEdge {
   };
 }
 
-function card(id: string, title: string, y = 0): ArtifactViewerNode {
+function card(id: string, title: string, y = 0): ArtifactCardNode {
   return {
     id,
     position: { x: 0, y },
@@ -106,11 +106,7 @@ function card(id: string, title: string, y = 0): ArtifactViewerNode {
   };
 }
 
-function feed(
-  nodeId: string,
-  cardId: string,
-  port: string,
-): ArtifactViewerEdge {
+function feed(nodeId: string, cardId: string, port: string): ArtifactCardEdge {
   return {
     id: `${nodeId}-${cardId}`,
     source: nodeId,
@@ -124,8 +120,8 @@ function input(overrides: Partial<StageFlowInput>): StageFlowInput {
     nodes: [],
     edges: [],
     origins: [],
-    viewers: [],
-    viewerEdges: [],
+    cards: [],
+    cardEdges: [],
     instanceStates: {},
     artifactTypes: [],
     openPanes: [],
@@ -201,7 +197,7 @@ const MAP_GRAPH = input({
     edge("raster", "compose"),
   ],
   origins: [{ to_node: "match", to_port: "table", source_card_ids: ["ocr"] }],
-  viewers: [OCR],
+  cards: [OCR],
 });
 
 function ids(items: readonly { readonly id: string }[]): string[] {
@@ -213,7 +209,7 @@ describe("buildStageFlowGraph: nodes", () => {
     const graph = buildStageFlowGraph(
       input({
         ...MAP_GRAPH,
-        viewers: [OCR, card("loose", "Notes")],
+        cards: [OCR, card("loose", "Notes")],
         showAllSteps: true,
       }),
     );
@@ -246,7 +242,7 @@ describe("buildStageFlowGraph: nodes", () => {
   it("keeps a loose card that is open in a pane", () => {
     const graph = buildStageFlowGraph(
       input({
-        viewers: [card("loose", "Notes")],
+        cards: [card("loose", "Notes")],
         openPanes: [pane("p1", 1, { kind: "card", cardId: "loose" })],
         activePaneId: "p1",
       }),
@@ -336,7 +332,7 @@ describe("buildStageFlowGraph: nodes", () => {
         origins: [
           { to_node: "right", to_port: "in", source_card_ids: ["ocr"] },
         ],
-        viewers: [OCR],
+        cards: [OCR],
       }),
     );
     const subtitle = (id: string) =>
@@ -373,8 +369,8 @@ describe("buildStageFlowGraph: edges and plumbing", () => {
         origins: [
           { to_node: "match", to_port: "table", source_card_ids: ["ocr"] },
         ],
-        viewers: [OCR, card("view", "Places")],
-        viewerEdges: [feed("match", "view", "places")],
+        cards: [OCR, card("view", "Places")],
+        cardEdges: [feed("match", "view", "places")],
         showAllSteps: true,
       }),
     );
@@ -428,8 +424,8 @@ describe("buildStageFlowGraph: edges and plumbing", () => {
     const fed = buildStageFlowGraph(
       input({
         ...MAP_GRAPH,
-        viewers: [OCR, card("layer-card", "Layer")],
-        viewerEdges: [feed("vector", "layer-card", "layer")],
+        cards: [OCR, card("layer-card", "Layer")],
+        cardEdges: [feed("vector", "layer-card", "layer")],
       }),
     );
     expect(ids(fed.nodes)).toContain("step:vector");
@@ -749,7 +745,7 @@ describe("buildStageFlowGraph: drawer lineage", () => {
           edge("vector", "compose"),
         ],
         origins: MAP_GRAPH.origins,
-        viewers: MAP_GRAPH.viewers,
+        cards: MAP_GRAPH.cards,
         openPanes: [
           {
             paneId: "p-review",

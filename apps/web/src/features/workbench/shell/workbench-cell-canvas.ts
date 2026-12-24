@@ -33,13 +33,13 @@ import {
 } from "../artifacts/artifact-connections";
 import type { ArtifactOriginEdge } from "../artifacts/artifact-origin-edge";
 import {
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
   type CanvasWorkflowNode,
   type GraphPresentation,
-} from "../artifacts/artifact-viewer";
+} from "../artifacts/card-presentation";
 import { singleInputRef } from "./single-input-ref";
 import {
   effectivePortShape,
@@ -62,7 +62,7 @@ import type {
   CellCardMove,
   CellConnectionEnds,
 } from "../cell-canvas/CellCanvas";
-import type { CellViewerPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
+import type { CellCardPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
 import type { TableColumnFetchScope } from "../config-ui/table-columns";
 import type {
   ArtifactCardSurfaceData,
@@ -83,8 +83,8 @@ import {
   type CellNodeSecretState,
   type CellOriginLink,
   type CellPipeMetadata,
-  type CellViewerImages,
-  type CellViewerMetadata,
+  type CellCardImages,
+  type CellCardMetadata,
 } from "../cell-canvas/cell-document-adapter";
 import { CELL_SIZE, cellToWorldOrigin } from "../cell-canvas/cell-model";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
@@ -335,15 +335,15 @@ function isPdfRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
  * (both standalone cards and producer-linked cards whose run produced a PDF).
  */
 export function singlePdfCardArtifactIds(
-  artifactViewerNodes: readonly ArtifactViewerNode[],
-  artifactViewerEdges: readonly ArtifactViewerEdge[],
+  artifactCardNodes: readonly ArtifactCardNode[],
+  artifactCardEdges: readonly ArtifactCardEdge[],
   nodes: readonly WorkflowNode[],
   registry: NodeRegistry,
 ): string[] {
   const seen = new Set<string>();
   const ids: string[] = [];
-  for (const card of artifactViewerNodes) {
-    const value = artifactCardConnectionValue(card, artifactViewerEdges, nodes);
+  for (const card of artifactCardNodes) {
+    const value = artifactCardConnectionValue(card, artifactCardEdges, nodes);
     const refs = cardArtifactRefs(value);
     if (refs.length !== 1) continue;
     const lead = refs[0];
@@ -421,13 +421,13 @@ function stackImageUrl(
   return artifactInlineContentUrl(workspaceId, ref.artifact_id);
 }
 
-export function viewerImagesFor(
+export function cardImagesFor(
   refs: readonly ArtifactRef[],
   workspaceId: string,
   registry: NodeRegistry,
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>,
   pdfPageInfos?: ReadonlyMap<string, PdfPageInfoState>,
-): CellViewerImages {
+): CellCardImages {
   if (refs.length === 1 && refs[0] && isPdfRef(refs[0], registry)) {
     const lead = refs[0];
     const pdfInfo = pdfPageInfos?.get(lead.artifact_id);
@@ -766,8 +766,8 @@ export function buildWorkbenchCellScene({
   canRun,
   runDisabledReason,
   canvasEdges,
-  artifactViewerEdges,
-  artifactViewerNodes,
+  artifactCardEdges,
+  artifactCardNodes,
   artifactOriginEdges,
   libraryItemsByArtifactId,
   imageNaturalSizes,
@@ -800,8 +800,8 @@ export function buildWorkbenchCellScene({
   /** Shown on each operator run control while `canRun` is false. */
   runDisabledReason?: string;
   canvasEdges?: readonly WorkflowEdge[];
-  artifactViewerEdges?: readonly ArtifactViewerEdge[];
-  artifactViewerNodes?: readonly ArtifactViewerNode[];
+  artifactCardEdges?: readonly ArtifactCardEdge[];
+  artifactCardNodes?: readonly ArtifactCardNode[];
   artifactOriginEdges?: readonly ArtifactOriginEdge[];
   /** The Library's files by artifact id, to name a card's single artifact. */
   libraryItemsByArtifactId?: ReadonlyMap<string, PlacedLibraryItem>;
@@ -903,31 +903,31 @@ export function buildWorkbenchCellScene({
     };
   }
 
-  let viewerOutputValues:
+  let cardOutputValues:
     | Map<
         string,
         { artifactTypeId: string; schemaVersion: number; shape: "one" | "many" }
       >
     | undefined;
-  let viewerImages: Map<string, CellViewerImages> | undefined;
-  let viewerMetadata: Map<string, CellViewerMetadata> | undefined;
-  let viewerArtifacts: Map<string, ArtifactRef> | undefined;
-  let viewerTiffTexts:
+  let cardImages: Map<string, CellCardImages> | undefined;
+  let cardMetadata: Map<string, CellCardMetadata> | undefined;
+  let cardArtifacts: Map<string, ArtifactRef> | undefined;
+  let cardTiffTexts:
     Map<string, NonNullable<ArtifactCardSurfaceData["tiffText"]>> | undefined;
-  if (artifactViewerNodes) {
-    viewerOutputValues = new Map();
-    viewerImages = new Map();
-    viewerMetadata = new Map();
-    viewerArtifacts = new Map();
-    viewerTiffTexts = new Map();
+  if (artifactCardNodes) {
+    cardOutputValues = new Map();
+    cardImages = new Map();
+    cardMetadata = new Map();
+    cardArtifacts = new Map();
+    cardTiffTexts = new Map();
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
     // A text card keeps its scan view while it waits for a result, so every
     // waiting one gets a surface.
     const rememberWaitingTiffText = (cardId: string) => {
-      if (!workspaceId || !artifactViewerEdges) {
+      if (!workspaceId || !artifactCardEdges) {
         return;
       }
-      const feed = artifactViewerEdges.find((edge) => edge.target === cardId);
+      const feed = artifactCardEdges.find((edge) => edge.target === cardId);
       const producer = feed ? nodesById.get(feed.source) : undefined;
       const port = producer?.data.spec.outputs.find(
         (item) => item.name === feed?.data?.sourcePortName,
@@ -958,7 +958,7 @@ export function buildWorkbenchCellScene({
             )
           : null;
       const producerState = waitingProducerState(producer?.data.execution);
-      viewerTiffTexts?.set(cardId, {
+      cardTiffTexts?.set(cardId, {
         url: null,
         recognized,
         ...(producerState ? { producerState } : {}),
@@ -972,9 +972,9 @@ export function buildWorkbenchCellScene({
           : {}),
       });
     };
-    for (const card of artifactViewerNodes) {
+    for (const card of artifactCardNodes) {
       // The placed artifact, or the one a following card shows from its run.
-      const sourceEdge = artifactViewerEdges?.find((e) => e.target === card.id);
+      const sourceEdge = artifactCardEdges?.find((e) => e.target === card.id);
       const producer = sourceEdge && nodeById.get(sourceEdge.source);
       const areaOutput =
         producer &&
@@ -986,7 +986,7 @@ export function buildWorkbenchCellScene({
           nodeInstanceStates[producer.id]?.state === "stale");
       const value = artifactCardConnectionValue(
         card,
-        artifactViewerEdges ?? [],
+        artifactCardEdges ?? [],
         areaOutput ? pictureNodes : nodes,
       );
       const refs = cardArtifactRefs(value);
@@ -994,15 +994,15 @@ export function buildWorkbenchCellScene({
         rememberWaitingTiffText(card.id);
         continue;
       }
-      viewerOutputValues.set(card.id, {
+      cardOutputValues.set(card.id, {
         artifactTypeId: value.artifact_type,
         schemaVersion: value.schema_version,
         shape: "item_refs" in value ? "many" : "one",
       });
       if (workspaceId) {
-        viewerImages.set(
+        cardImages.set(
           card.id,
-          viewerImagesFor(
+          cardImagesFor(
             refs,
             workspaceId,
             registry,
@@ -1012,13 +1012,13 @@ export function buildWorkbenchCellScene({
         );
         const lead = refs[0];
         if (lead) {
-          viewerArtifacts.set(card.id, lead);
+          cardArtifacts.set(card.id, lead);
           if (isTiffTextRef(lead, registry)) {
-            const feed = artifactViewerEdges?.find(
+            const feed = artifactCardEdges?.find(
               (edge) => edge.target === card.id,
             );
             const port = feed?.data?.sourcePortName;
-            viewerTiffTexts.set(card.id, {
+            cardTiffTexts.set(card.id, {
               ...(feed &&
               port &&
               lead.artifact_type === "ocr.tiff_recognized_text"
@@ -1041,7 +1041,7 @@ export function buildWorkbenchCellScene({
       // A sequence has no one file name; its card says its count instead,
       // and its spread names every item.
       if (refs.length > 1) {
-        viewerMetadata.set(card.id, {
+        cardMetadata.set(card.id, {
           stackItems: refs.map((ref, index) => {
             const item = libraryItemsByArtifactId?.get(ref.artifact_id);
             const byteSizeLabel = item
@@ -1095,7 +1095,7 @@ export function buildWorkbenchCellScene({
             }
           : undefined;
       if (libraryItem || pdfPages || pdfError || outOfDate) {
-        viewerMetadata.set(card.id, {
+        cardMetadata.set(card.id, {
           outOfDate,
           ...(libraryItem
             ? {
@@ -1141,7 +1141,7 @@ export function buildWorkbenchCellScene({
     : undefined;
 
   let pipeMetadataById: Map<string, CellPipeMetadata> | undefined;
-  if (canvasEdges || artifactViewerEdges) {
+  if (canvasEdges || artifactCardEdges) {
     pipeMetadataById = new Map();
     for (const edge of canvasEdges ?? []) {
       const projection = edge.data?.projection;
@@ -1169,16 +1169,16 @@ export function buildWorkbenchCellScene({
         incompatible: Boolean(edge.data?.compatibilityIssues?.length),
       });
     }
-    const viewerState = {
-      nodes: artifactViewerNodes ?? [],
-      edges: artifactViewerEdges ?? [],
+    const cardState = {
+      nodes: artifactCardNodes ?? [],
+      edges: artifactCardEdges ?? [],
     };
-    for (const edge of artifactViewerEdges ?? []) {
+    for (const edge of artifactCardEdges ?? []) {
       const projection = edge.data?.projection;
-      const effect = classifyViewerEdgeRemoval(
+      const effect = classifyCardEdgeRemoval(
         edge,
         document,
-        viewerState,
+        cardState,
         artifactOriginEdges ?? [],
         nodes,
       );
@@ -1188,7 +1188,7 @@ export function buildWorkbenchCellScene({
           : null,
         conversionLabel: null,
         sourcePortLabel: edge.data?.sourcePortName,
-        removeLabel: viewerRemoveActionFor(effect).label,
+        removeLabel: cardRemoveActionFor(effect).label,
       });
     }
   }
@@ -1198,7 +1198,7 @@ export function buildWorkbenchCellScene({
     fingerprintsByNodeId[nodeId] = instance.last_result_fingerprint ?? null;
   }
   const cardTitlesById: Record<string, string | undefined> = {};
-  for (const card of artifactViewerNodes ?? []) {
+  for (const card of artifactCardNodes ?? []) {
     const title = card.data.title?.trim();
     if (title) cardTitlesById[card.id] = title;
   }
@@ -1212,13 +1212,13 @@ export function buildWorkbenchCellScene({
     secrets,
     engineSettingsHref,
     originLinks,
-    viewerOutputValues,
+    cardOutputValues,
     pipeMetadataById,
-    viewerImages,
-    viewerMetadata,
+    cardImages,
+    cardMetadata,
     workspaceId: workspaceId ?? undefined,
-    viewerArtifacts,
-    viewerTiffTexts,
+    cardArtifacts,
+    cardTiffTexts,
     fingerprintsByNodeId,
     cardTitlesById,
     tableColumnScope,
@@ -1271,10 +1271,10 @@ export type CellResolvedConnection =
   | ({ readonly kind: "workflow" } & GraphConnection)
   | ({ readonly kind: "artifact-card" } & ArtifactCardConnection)
   | {
-      readonly kind: "artifact-viewer";
+      readonly kind: "card";
       readonly sourceNodeId: string;
       readonly sourcePort: string;
-      readonly targetViewerId: string;
+      readonly targetCardId: string;
     };
 
 export function resolveCellPortEndpoint(
@@ -1302,7 +1302,7 @@ export function resolveCellPortEndpoint(
 
 export function cellConnectionToWorkbenchConnection(
   nodes: readonly WorkflowNode[],
-  viewers: readonly ArtifactViewerCanvasState["nodes"][number][],
+  cards: readonly ArtifactCardCanvasState["nodes"][number][],
   {
     sourceCardId,
     sourcePortId,
@@ -1332,7 +1332,7 @@ export function cellConnectionToWorkbenchConnection(
   if (
     !sourceNode &&
     sourcePortId === ARTIFACT_CARD_OUTPUT_HANDLE &&
-    viewers.some((viewer) => viewer.id === sourceCardId) &&
+    cards.some((card) => card.id === sourceCardId) &&
     targetEndpoint
   ) {
     return {
@@ -1346,14 +1346,14 @@ export function cellConnectionToWorkbenchConnection(
   if (
     sourceEndpoint &&
     !targetNode &&
-    targetPortId === ARTIFACT_VIEWER_INPUT_HANDLE &&
-    viewers.some((viewer) => viewer.id === targetCardId)
+    targetPortId === CARD_INPUT_HANDLE_ID &&
+    cards.some((card) => card.id === targetCardId)
   ) {
     return {
-      kind: "artifact-viewer",
+      kind: "card",
       sourceNodeId: sourceCardId,
       sourcePort: sourceEndpoint.portName,
-      targetViewerId: targetCardId,
+      targetCardId,
     };
   }
   return null;
@@ -1362,7 +1362,7 @@ export function cellConnectionToWorkbenchConnection(
 export function partitionCellSelection(
   { cardIds, pipeIds }: CellSelectionSnapshot,
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
 ): CanvasSelection {
   return {
     nodeIds: document.nodes
@@ -1371,10 +1371,10 @@ export function partitionCellSelection(
     agentIds: document.agents
       .filter(({ id }) => cardIds.has(id))
       .map(({ id }) => id),
-    viewerIds: artifactViewers.nodes
+    artifactCardIds: cardLayer.nodes
       .filter(({ id }) => cardIds.has(id))
       .map(({ id }) => id),
-    annotationIds: artifactViewers.annotations
+    annotationIds: cardLayer.annotations
       .filter(({ id }) => cardIds.has(id))
       .map(({ id }) => id),
     edgeIds: [...pipeIds],
@@ -1384,16 +1384,14 @@ export function partitionCellSelection(
 export function partitionCellMoves(
   moves: readonly CellCardMove[],
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
 ) {
-  const viewerIds = new Set(artifactViewers.nodes.map(({ id }) => id));
-  const annotationIds = new Set(
-    artifactViewers.annotations.map(({ id }) => id),
-  );
-  const viewerPositions = moves
-    .filter(({ cardId }) => viewerIds.has(cardId))
+  const artifactCardIds = new Set(cardLayer.nodes.map(({ id }) => id));
+  const annotationIds = new Set(cardLayer.annotations.map(({ id }) => id));
+  const cardPositions = moves
+    .filter(({ cardId }) => artifactCardIds.has(cardId))
     .map(({ cardId, col, row }) => ({
-      viewer_id: cardId,
+      card_id: cardId,
       ...cellToWorldOrigin(col, row),
     }));
   const annotationPositions = moves
@@ -1404,7 +1402,7 @@ export function partitionCellMoves(
     }));
   return {
     graphCommands: graphCommandsFromCellMovesForDocument(document, moves),
-    viewerPositions,
+    cardPositions,
     annotationPositions,
   };
 }
@@ -1415,22 +1413,22 @@ export function partitionCellMoves(
  * three honest outcomes: keep the picture the person was looking at, take away
  * a card that had nothing to show, or leave the card to the wiring below it.
  */
-export type ViewerEdgeUnlinkEffect =
+export type CardEdgeUnlinkEffect =
   | {
       readonly kind: "freeze-snapshot";
-      readonly viewerId: string;
+      readonly cardId: string;
       readonly artifactRef: ArtifactCardValue;
     }
-  | { readonly kind: "remove-empty-preview"; readonly viewerId: string }
-  | { readonly kind: "unlink-only"; readonly viewerId: string };
+  | { readonly kind: "remove-empty-preview"; readonly cardId: string }
+  | { readonly kind: "unlink-only"; readonly cardId: string };
 
 /**
- * The connection-accurate tooltip and inspector copy for removing one viewer
- * feed edge, matching the exact effect `classifyViewerEdgeRemoval` predicts.
+ * The tooltip and inspector copy for removing one card
+ * feed edge, matching the exact effect `classifyCardEdgeRemoval` predicts.
  */
-export function viewerRemoveActionFor(
-  effect: ViewerEdgeUnlinkEffect,
-): CellViewerPipeRemoveAction {
+export function cardRemoveActionFor(
+  effect: CardEdgeUnlinkEffect,
+): CellCardPipeRemoveAction {
   switch (effect.kind) {
     case "freeze-snapshot":
       return {
@@ -1461,12 +1459,12 @@ export function viewerRemoveActionFor(
  * overwritten; a card the graph still reads from stays; only a card left with
  * nothing to show and nothing downstream goes with its link.
  */
-export function classifyViewerEdgeRemoval(
-  edge: ArtifactViewerEdge,
+export function classifyCardEdgeRemoval(
+  edge: ArtifactCardEdge,
   document: AuthoredGraphDocument,
-  artifactViewers: {
-    readonly nodes: readonly ArtifactViewerNode[];
-    readonly edges: readonly ArtifactViewerEdge[];
+  cardLayer: {
+    readonly nodes: readonly ArtifactCardNode[];
+    readonly edges: readonly ArtifactCardEdge[];
   },
   artifactOriginEdges: readonly Pick<
     ArtifactOriginEdge,
@@ -1477,26 +1475,22 @@ export function classifyViewerEdgeRemoval(
     readonly removedCardIds?: ReadonlySet<string>;
     readonly removedPipeIds?: ReadonlySet<string>;
   },
-): ViewerEdgeUnlinkEffect {
-  const card = artifactViewers.nodes.find((node) => node.id === edge.target);
-  if (!card) return { kind: "unlink-only", viewerId: edge.target };
+): CardEdgeUnlinkEffect {
+  const card = cardLayer.nodes.find((node) => node.id === edge.target);
+  if (!card) return { kind: "unlink-only", cardId: edge.target };
 
-  const resolved = artifactCardConnectionValue(
-    card,
-    artifactViewers.edges,
-    nodes,
-  );
+  const resolved = artifactCardConnectionValue(card, cardLayer.edges, nodes);
   if (resolved && cardArtifactRefs(resolved).length > 0) {
     return {
       kind: "freeze-snapshot",
-      viewerId: card.id,
+      cardId: card.id,
       artifactRef: resolved,
     };
   }
   // A card that already holds its own artifacts keeps them: unlinking the live
   // feed falls back to what it carried, it never discards it.
   if (cardArtifactRefs(card.data.artifactRef).length > 0) {
-    return { kind: "unlink-only", viewerId: card.id };
+    return { kind: "unlink-only", cardId: card.id };
   }
   // Anything still reading from the card needs it to stay where it is.
   const hasDownstreamOrigin = artifactOriginEdges.some(
@@ -1505,18 +1499,18 @@ export function classifyViewerEdgeRemoval(
       !options?.removedPipeIds?.has(originEdge.id) &&
       !options?.removedCardIds?.has(originEdge.target),
   );
-  if (hasDownstreamOrigin) return { kind: "unlink-only", viewerId: card.id };
+  if (hasDownstreamOrigin) return { kind: "unlink-only", cardId: card.id };
   for (const origin of document.origins) {
     if (options?.removedCardIds?.has(origin.to_node)) continue;
     if (origin.source_card_ids?.includes(card.id) ?? false) {
-      return { kind: "unlink-only", viewerId: card.id };
+      return { kind: "unlink-only", cardId: card.id };
     }
   }
-  return { kind: "remove-empty-preview", viewerId: card.id };
+  return { kind: "remove-empty-preview", cardId: card.id };
 }
 
 /** A card whose shown output the removal froze onto `data.artifactRef`. */
-export interface FrozenViewer {
+export interface FrozenCard {
   readonly id: string;
   readonly artifactRef: ArtifactCardValue;
 }
@@ -1525,7 +1519,7 @@ export function partitionCellRemovals(
   cardIds: readonly string[],
   pipeIds: readonly string[],
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
   artifactOriginEdges: readonly Pick<
     ArtifactOriginEdge,
     "id" | "source" | "target" | "data"
@@ -1537,13 +1531,13 @@ export function partitionCellRemovals(
   const removedWorkflowNodeIds = document.nodes
     .filter(({ id }) => cards.has(id))
     .map(({ id }) => id);
-  const removedViewerIds = artifactViewers.nodes
+  const removedCardIds = cardLayer.nodes
     .filter(({ id }) => cards.has(id))
     .map(({ id }) => id);
-  const removedAnnotationIds = artifactViewers.annotations
+  const removedAnnotationIds = cardLayer.annotations
     .filter(({ id }) => cards.has(id))
     .map(({ id }) => id);
-  const removedViewerEdgeIds = artifactViewers.edges
+  const removedCardEdgeIds = cardLayer.edges
     .filter(
       ({ id, source, target }) =>
         pipes.has(id) || cards.has(source) || cards.has(target),
@@ -1569,32 +1563,32 @@ export function partitionCellRemovals(
   // An unlink of a preview feed is not a deletion of the card, but it does end
   // what the card was showing, so each cut feed decides the card's fate.
   const frozen = new Map<string, ArtifactCardValue>();
-  const removedEmptyPreviewViewerIds: string[] = [];
-  for (const edge of artifactViewers.edges) {
+  const removedEmptyPreviewCardIds: string[] = [];
+  for (const edge of cardLayer.edges) {
     if (!pipes.has(edge.id) || cards.has(edge.target)) continue;
-    const effect = classifyViewerEdgeRemoval(
+    const effect = classifyCardEdgeRemoval(
       edge,
       document,
-      artifactViewers,
+      cardLayer,
       artifactOriginEdges,
       nodes,
       { removedCardIds: cards, removedPipeIds: pipes },
     );
     if (effect.kind === "freeze-snapshot") {
-      if (!frozen.has(effect.viewerId)) {
-        frozen.set(effect.viewerId, effect.artifactRef);
+      if (!frozen.has(effect.cardId)) {
+        frozen.set(effect.cardId, effect.artifactRef);
       }
     } else if (effect.kind === "remove-empty-preview") {
-      if (!removedViewerIds.includes(effect.viewerId)) {
-        removedViewerIds.push(effect.viewerId);
+      if (!removedCardIds.includes(effect.cardId)) {
+        removedCardIds.push(effect.cardId);
       }
-      if (!removedEmptyPreviewViewerIds.includes(effect.viewerId)) {
-        removedEmptyPreviewViewerIds.push(effect.viewerId);
+      if (!removedEmptyPreviewCardIds.includes(effect.cardId)) {
+        removedEmptyPreviewCardIds.push(effect.cardId);
       }
     }
   }
 
-  const frozenViewers: FrozenViewer[] = [...frozen.entries()].map(
+  const frozenCards: FrozenCard[] = [...frozen.entries()].map(
     ([id, artifactRef]) => ({ id, artifactRef }),
   );
 
@@ -1604,11 +1598,11 @@ export function partitionCellRemovals(
       ...originCommands,
     ],
     removedWorkflowNodeIds,
-    removedViewerIds,
+    removedCardIds,
     removedAnnotationIds,
-    removedViewerEdgeIds,
-    frozenViewers,
-    removedEmptyPreviewViewerIds,
+    removedCardEdgeIds,
+    frozenCards,
+    removedEmptyPreviewCardIds,
   };
 }
 

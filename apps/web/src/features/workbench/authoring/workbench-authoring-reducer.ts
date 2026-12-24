@@ -71,7 +71,7 @@ export type WorkbenchAuthoringEffect =
   | { readonly kind: "reportBlockedError"; readonly message: string }
   | { readonly kind: "clearRunError" }
   | {
-      readonly kind: "pruneArtifactViewerEdges";
+      readonly kind: "pruneArtifactCardEdges";
       readonly nodeIds: readonly string[];
     }
   | {
@@ -217,7 +217,7 @@ function applyCommands(
 
   const removedNodes = removedNodeIds(action.commands);
   if (removedNodes.length > 0) {
-    exec({ kind: "pruneArtifactViewerEdges", nodeIds: removedNodes });
+    exec({ kind: "pruneArtifactCardEdges", nodeIds: removedNodes });
   }
   exec({ kind: "clearRunError" });
   if (action.options?.syncRoom !== false) {

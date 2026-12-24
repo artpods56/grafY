@@ -1,7 +1,7 @@
+import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { describe, expect, it } from "vitest";
 import { detectCellDockedJoins, isPortPairDocked } from "./cell-docking";
 import {
-  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   type CellCardModel,
   type CellPipeModel,
@@ -144,7 +144,7 @@ describe("detectCellDockedJoins", () => {
   it("docks an operator output flush into a punched artifact card's input port", () => {
     const feed: CellPort = {
       ...input,
-      id: ARTIFACT_CARD_INPUT_PORT_ID,
+      id: CARD_INPUT_HANDLE_ID,
       rowOffset: 2,
     };
     const artifact: CellCardModel = {
@@ -166,7 +166,7 @@ describe("detectCellDockedJoins", () => {
     expect(result.routablePipes).toEqual([]);
     // The operator output is a list; the feed stays a single port.
     expect(result.dockedJoins[0]).toMatchObject({
-      targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+      targetPortId: CARD_INPUT_HANDLE_ID,
       sequence: true,
       sourceSequence: true,
       targetSequence: false,

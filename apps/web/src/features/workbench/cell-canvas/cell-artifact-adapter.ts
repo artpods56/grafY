@@ -7,6 +7,7 @@
  * agent by its own box, so each keeps its own bounds and its own way back to
  * the saved document.
  */
+import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { annotationColor } from "./annotation-palette";
 import type {
   ArtifactRef,
@@ -58,7 +59,6 @@ import {
   snapPixelsToCell,
 } from "./cell-adapter-shared";
 import {
-  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   CARD_PLATE_BOTTOM_INSET,
   CARD_PLATE_INSET_X,
@@ -72,9 +72,9 @@ import {
 } from "./cell-model";
 import type { CellNodeRunState } from "./cell-operator-adapter";
 
-type PresentationViewers = NonNullable<
+type PresentationCards = NonNullable<
   SavedGraphDocument["presentation"]
->["viewers"];
+>["cards"];
 type PresentationAnnotations = NonNullable<
   SavedGraphDocument["presentation"]
 >["annotations"];
@@ -83,7 +83,7 @@ type PresentationLinks = NonNullable<
 >["links"];
 
 /** What an artifact card can paint of its current value. */
-export interface CellViewerImages {
+export interface CellCardImages {
   /** The first item's picture, or null when the browser cannot paint it. */
   imageUrl: string | null;
   /** Up to two following items' pictures, for the fanned stack. */
@@ -95,7 +95,7 @@ export interface CellViewerImages {
 }
 
 /** What the caller knows about an artifact card's file, already worded. */
-export interface CellViewerMetadata {
+export interface CellCardMetadata {
   outOfDate?: boolean;
   /** The file's name as the Library shows it. */
   filename?: string | null;
@@ -112,7 +112,7 @@ export interface CellViewerMetadata {
 
 function artifactDownloadFormats(
   catalogSpec: ArtifactTypeSpec | undefined,
-  savedFormats: CellViewerMetadata["exportFormats"],
+  savedFormats: CellCardMetadata["exportFormats"],
 ): NonNullable<ArtifactCardSurfaceData["downloadFormats"]> {
   const formats = new Set(
     catalogSpec?.export_formats?.map(({ format }) => format),
@@ -286,14 +286,15 @@ export function buildAgentCardsAndSurfaces(document: AuthoredGraphDocument): {
 }
 
 function inferNumericRange(
-  viewer: PresentationViewers[number],
+  cardNode: PresentationCards[number],
   origins: AuthoredGraphDocument["origins"],
   specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
   isInteger: boolean,
 ): NumericRange | undefined {
   let range: NumericRange | undefined;
   for (const origin of origins) {
-    if (!originBelongsToCard(origin, viewer.id, viewer.artifact_ref)) continue;
+    if (!originBelongsToCard(origin, cardNode.id, cardNode.artifact_ref))
+      continue;
     const field = configFieldOfPort(origin.to_port);
     if (field === null) continue;
     const schema = numericConfigProperty(
@@ -350,24 +351,24 @@ function inferNumericRange(
  * Artifact cards: what each following card shows, sized by the picture it
  * paints or the layout its author left it at.
  */
-export function buildViewerCardsAndSurfaces(
+export function buildArtifactCardsAndSurfaces(
   document: AuthoredGraphDocument,
   registry: NodeRegistry,
   specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
   options: {
-    viewers: PresentationViewers;
+    cards: PresentationCards;
     links: PresentationLinks;
-    viewerOutputValues?: ReadonlyMap<
+    cardOutputValues?: ReadonlyMap<
       string,
       { artifactTypeId: string; schemaVersion?: number; shape: "one" | "many" }
     >;
-    viewerImages?: ReadonlyMap<string, CellViewerImages>;
-    viewerMetadata?: ReadonlyMap<string, CellViewerMetadata>;
-    /** Set with `viewerArtifacts` so a live renderer can read the workspace. */
+    cardImages?: ReadonlyMap<string, CellCardImages>;
+    cardMetadata?: ReadonlyMap<string, CellCardMetadata>;
+    /** Set with `cardArtifacts` so a live renderer can read the workspace. */
     workspaceId?: string;
     /** Lead artifact of each card, when the caller has resolved one. */
-    viewerArtifacts?: ReadonlyMap<string, ArtifactRef>;
-    viewerTiffTexts?: ReadonlyMap<
+    cardArtifacts?: ReadonlyMap<string, ArtifactRef>;
+    cardTiffTexts?: ReadonlyMap<
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
     >;
@@ -377,20 +378,20 @@ export function buildViewerCardsAndSurfaces(
 ): { cards: CellCardModel[]; surfaces: Map<string, CellCardSurfaceData> } {
   const cards: CellCardModel[] = [];
   const surfaces = new Map<string, CellCardSurfaceData>();
-  for (const viewer of options.viewers) {
+  for (const cardNode of options.cards) {
     if (
-      !viewer?.id ||
-      typeof viewer.position?.x !== "number" ||
-      !Number.isFinite(viewer.position.x) ||
-      typeof viewer.position?.y !== "number" ||
-      !Number.isFinite(viewer.position.y)
+      !cardNode?.id ||
+      typeof cardNode.position?.x !== "number" ||
+      !Number.isFinite(cardNode.position.x) ||
+      typeof cardNode.position?.y !== "number" ||
+      !Number.isFinite(cardNode.position.y)
     ) {
       continue;
     }
     const feedLink = options.links.find(
-      (link) => link.target_viewer_id === viewer.id,
+      (link) => link.target_card_id === cardNode.id,
     );
-    const ref = viewer.artifact_ref ?? null;
+    const ref = cardNode.artifact_ref ?? null;
     const feedNode = feedLink
       ? document.nodes.find((n) => n.id === feedLink.source_node_id)
       : undefined;
@@ -400,7 +401,7 @@ export function buildViewerCardsAndSurfaces(
     );
     const fallbackType =
       feedNode && feedPort ? portArtifactType(feedNode, feedPort) : undefined;
-    const liveOutput = options.viewerOutputValues?.get(viewer.id);
+    const liveOutput = options.cardOutputValues?.get(cardNode.id);
     // A following card shows what its producer last made, which may be
     // narrower than the port's declared type (a PNG out of an image port).
     const artifactKey: ArtifactTypeKey | null = ref
@@ -421,19 +422,19 @@ export function buildViewerCardsAndSurfaces(
             candidate.key.schema_version === artifactKey.schema_version,
         )
       : undefined;
-    const images = options.viewerImages?.get(viewer.id);
+    const images = options.cardImages?.get(cardNode.id);
     const minHeightCells = feedLink
       ? STRIP_FIRST_PORT_ROW + 2
       : MIN_ARTIFACT_HEIGHT_CELLS;
     const layout = resolvePresentationMetadataByKind(previewKind).cardLayout;
     const rawCells = layout.isPictureSized
-      ? cellArtifactImageCells(images?.naturalSize, viewer.layout)
+      ? cellArtifactImageCells(images?.naturalSize, cardNode.layout)
       : {
           widthCells: Math.min(
             MAX_ARTIFACT_WIDTH_CELLS,
             Math.max(
               MIN_ARTIFACT_WIDTH_CELLS,
-              snapPixelsToCell(viewer.layout?.width ?? layout.defaultWidth),
+              snapPixelsToCell(cardNode.layout?.width ?? layout.defaultWidth),
             ),
           ),
           heightCells: Math.min(
@@ -441,17 +442,17 @@ export function buildViewerCardsAndSurfaces(
             Math.max(
               minHeightCells,
               snapPixelsToCell(
-                viewer.layout?.body_height ?? layout.defaultHeight,
+                cardNode.layout?.body_height ?? layout.defaultHeight,
               ),
             ),
           ),
         };
     const widthCells = rawCells.widthCells;
     const heightCells = Math.max(minHeightCells, rawCells.heightCells);
-    const viewerPorts: CellPort[] = [];
+    const cardPorts: CellPort[] = [];
     if (feedLink || !ref) {
-      viewerPorts.push({
-        id: ARTIFACT_CARD_INPUT_PORT_ID,
+      cardPorts.push({
+        id: CARD_INPUT_HANDLE_ID,
         name: "feed",
         direction: "input",
         rowOffset: FIRST_PORT_ROW,
@@ -460,7 +461,7 @@ export function buildViewerCardsAndSurfaces(
       });
     }
     if (ref || liveOutput) {
-      viewerPorts.push({
+      cardPorts.push({
         id: ARTIFACT_CARD_OUTPUT_PORT_ID,
         name: "artifact",
         direction: "output",
@@ -475,10 +476,10 @@ export function buildViewerCardsAndSurfaces(
           : (liveOutput?.shape ?? "one"),
       });
     }
-    const metadata = options.viewerMetadata?.get(viewer.id);
-    const artifact = options.viewerArtifacts?.get(viewer.id);
-    const tiffText = options.viewerTiffTexts?.get(viewer.id);
-    const customTitle = viewer.title?.trim() || undefined;
+    const metadata = options.cardMetadata?.get(cardNode.id);
+    const artifact = options.cardArtifacts?.get(cardNode.id);
+    const tiffText = options.cardTiffTexts?.get(cardNode.id);
+    const customTitle = cardNode.title?.trim() || undefined;
     const filename =
       metadata?.filename ?? feedPort?.title ?? feedLink?.source_port_name;
     const itemCount =
@@ -488,7 +489,7 @@ export function buildViewerCardsAndSurfaces(
         ? `${itemCount} items`
         : undefined;
     cards.push({
-      id: viewer.id,
+      id: cardNode.id,
       kind: "artifact",
       title:
         customTitle ??
@@ -496,10 +497,10 @@ export function buildViewerCardsAndSurfaces(
           ? feedPort.title
           : typeLabel),
       subtitle: itemCountLabel ?? (feedLink ? "From output" : typeLabel),
-      ...cellOriginFromWorld(viewer.position),
+      ...cellOriginFromWorld(cardNode.position),
       widthCells,
       heightCells,
-      ports: viewerPorts,
+      ports: cardPorts,
       resizable: true,
       resizeBounds: {
         minWidthCells: MIN_ARTIFACT_WIDTH_CELLS,
@@ -511,13 +512,13 @@ export function buildViewerCardsAndSurfaces(
     const numericRange =
       artifactTypeId === "scalar.integer" || artifactTypeId === "scalar.number"
         ? inferNumericRange(
-            viewer,
+            cardNode,
             document.origins,
             specsByNode,
             artifactTypeId === "scalar.integer",
           )
         : undefined;
-    surfaces.set(viewer.id, {
+    surfaces.set(cardNode.id, {
       kind: "artifact",
       previewKind,
       artifactTypeId,

@@ -43,32 +43,33 @@ to test. We migrate the stored data once and delete the readers.
 
 ## Checkpoints are rewritten once
 
-Checkpoints are append-only. Migration `0013_explicit_document_fields` is a
-one-time exception: it rewrites `project_heads.document` and
-`project_checkpoints.document` in place. The follow-up `0014_presentation_cards`,
-which renames `presentation.viewers` to `presentation.cards`, is the only other
-use of it.
+Checkpoints are append-only. Two migrations make a one-time exception and
+rewrite `project_heads.document` and `project_checkpoints.document` in place.
 
 Dropping the restore points would lose people's history, and keeping them as they
-were would keep the old readers. The rewrite adds no revision and changes no
-values a person set. It writes the nullability that an unset field stood for and
+were would keep the old readers. Neither rewrite adds a revision.
+`0013_explicit_document_fields` writes the nullability that an unset field stood for and
 removes the ignored `base_url`. A section without a member list becomes an empty
 named graph (`member_ids: []`) in its old place, because the migration does not
 guess members from positions. People add the cards back in the Graphs panel.
 
-Downgrading rewrites the same two columns once more. The previous models refuse a
+Downgrading 0013 rewrites the same two columns once more. The previous models refuse a
 member list on anything but a section, even an empty one, so the downgrade removes
 `member_ids` from every other annotation. Sections keep theirs, and the explicit
 `nullable` values and the missing `base_url` stay, because the previous models
 accept them. The downgrade makes the documents readable to the previous release.
-It does not bring back the original checkpoints; only the backup does. This is not
-a precedent for editing checkpoints in place.
+Only the backup restores the original checkpoints. These exceptions set no
+precedent for editing checkpoints in place.
 
-`0014_presentation_cards` changes names only, so its downgrade is an exact inverse.
-Card ids start with `card-`, link ids with `card-link-` and binding ids with
-`card-binding-`, and every reference to them follows: links, bindings, named graph
-members, View panes, origins and Agent context. It also renames the canvas item a
-feedback report points at, the only card id stored outside a Project document.
+`0014_presentation_cards` stores canvas cards in `presentation.cards`. Links
+address a `target_card_id` and bindings also carry a `source_card_id`. The
+migration assigns ID prefixes by record type (`card-`, `card-link-` and
+`card-binding-`) because the suffix of a card ID can look like a link ID.
+It updates references in origins, Agent context, named graph membership and
+saved View panes. The only card ID outside a Project document lives in
+`feedback_reports.element.canvas_item_id`, which changes with the picked card.
+Downgrading 0014 reverses these renames exactly. The matching client sends
+`move_cards` with a `card_id` for each position.
 
 ## What stays
 

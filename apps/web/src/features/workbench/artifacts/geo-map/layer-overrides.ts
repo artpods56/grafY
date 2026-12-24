@@ -1,7 +1,7 @@
 import type maplibregl from "maplibre-gl";
 
 import type { GeoRenderLayer } from "@/lib/api";
-import type { ArtifactViewerIncomingBinding } from "../artifact-interactions";
+import type { ArtifactCardIncomingBinding } from "../artifact-interactions";
 
 import {
   baseRenderFilter,
@@ -23,7 +23,7 @@ import { DEFAULT_LABEL_STYLE, LINKED_SELECTION_HEX } from "./style-constants";
 export function applyInteractionOverrides(
   map: maplibregl.Map,
   layers: readonly GeoRenderLayer[],
-  incoming: readonly ArtifactViewerIncomingBinding[],
+  incoming: readonly ArtifactCardIncomingBinding[],
   lineageIndices: ReadonlyMap<string, readonly number[]> | null = null,
 ) {
   applyLayerOverrides(map, layers);

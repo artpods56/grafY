@@ -22,12 +22,12 @@ import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { getPdfInfo } from "@/lib/api/pdf";
 
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  artifactViewersFromPresentation,
+  ARTIFACT_CARD_EDGE_TYPE,
+  cardLayerFromPresentation,
   emptyGraphPresentation,
   type GraphPresentation,
-  type ArtifactViewerEdge,
-} from "../../artifacts/artifact-viewer";
+  type ArtifactCardEdge,
+} from "../../artifacts/card-presentation";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import {
   createWorkflowNodeData,
@@ -39,7 +39,7 @@ import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import {
   type CanvasSceneInput,
   useCanvasScene,
-  artifactViewerCanvasEdges,
+  artifactCardCanvasEdges,
   workflowCanvasEdges,
 } from "./useCanvasScene";
 
@@ -181,7 +181,7 @@ function producer(): WorkflowNode {
   } as unknown as WorkflowNode;
 }
 
-function feed(projectionPath?: string[]): ArtifactViewerEdge {
+function feed(projectionPath?: string[]): ArtifactCardEdge {
   return {
     id: "feed-1",
     source: "producer",
@@ -190,7 +190,7 @@ function feed(projectionPath?: string[]): ArtifactViewerEdge {
       sourcePortName: "rows",
       ...(projectionPath ? { projection: { path: projectionPath } } : {}),
     },
-  } as unknown as ArtifactViewerEdge;
+  } as unknown as ArtifactCardEdge;
 }
 
 const artifactTypes = [
@@ -203,15 +203,15 @@ const artifactTypes = [
   },
 ] as unknown as ArtifactTypes;
 
-describe("artifactViewerCanvasEdges", () => {
+describe("artifactCardCanvasEdges", () => {
   it("offers the whole output, then each projected field by title", () => {
-    const [edge] = artifactViewerCanvasEdges(
+    const [edge] = artifactCardCanvasEdges(
       [feed(["title"])],
       [producer()],
       artifactTypes,
     );
 
-    expect(edge?.type).toBe(ARTIFACT_VIEWER_EDGE_TYPE);
+    expect(edge?.type).toBe(ARTIFACT_CARD_EDGE_TYPE);
     expect(
       edge?.data?.routeOptions?.map((route) => route.projectionTitle),
     ).toEqual([undefined, "Author", "Title"]);
@@ -219,7 +219,7 @@ describe("artifactViewerCanvasEdges", () => {
   });
 
   it("keeps a field the type no longer projects, without a title", () => {
-    const [edge] = artifactViewerCanvasEdges(
+    const [edge] = artifactCardCanvasEdges(
       [feed(["isbn"])],
       [producer()],
       artifactTypes,
@@ -234,7 +234,7 @@ describe("artifactViewerCanvasEdges", () => {
   });
 
   it("offers only the whole output when the producer is gone", () => {
-    const [edge] = artifactViewerCanvasEdges([feed()], [], artifactTypes);
+    const [edge] = artifactCardCanvasEdges([feed()], [], artifactTypes);
 
     expect(edge?.data?.routeOptions).toEqual([
       { conversionPath: [], conversionTitles: [] },
@@ -263,7 +263,7 @@ function sceneInput({
   }));
   const sharedPresentation: GraphPresentation = {
     ...emptyGraphPresentation(),
-    viewers: ["scan", "document"].map((id, index) => ({
+    cards: ["scan", "document"].map((id, index) => ({
       id,
       position: { x: index * 500, y: 500 },
       artifact_ref: {
@@ -322,7 +322,7 @@ function sceneInput({
     },
     graphSemantics: null,
     sharedPresentation,
-    artifactViewers: artifactViewersFromPresentation(sharedPresentation),
+    cardLayer: cardLayerFromPresentation(sharedPresentation),
     nodes,
     edges: [
       {
@@ -536,7 +536,7 @@ it("updates the running header without rebuilding the scene or computing resting
   const input = {
     ...sceneInput(),
     sharedPresentation,
-    artifactViewers: artifactViewersFromPresentation(sharedPresentation),
+    cardLayer: cardLayerFromPresentation(sharedPresentation),
     nodeInstanceStates: { step: instance },
   };
   const frame: NodeProgressMessage = {

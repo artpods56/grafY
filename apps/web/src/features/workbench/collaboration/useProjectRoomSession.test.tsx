@@ -98,7 +98,7 @@ function graphDocument(
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],

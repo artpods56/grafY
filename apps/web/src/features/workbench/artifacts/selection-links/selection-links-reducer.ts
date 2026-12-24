@@ -1,7 +1,7 @@
 /**
  * Selection links: one card's selected rows or features shown in another card.
  *
- * A stored link is a presentation binding (`ArtifactViewerBinding`): source
+ * A stored link is a presentation binding (`ArtifactCardBinding`): source
  * card, target card, field pairs and effects. It lives in the graph document and
  * is not held here. This module owns what is not stored: each card's published
  * fields and current selection, and the editor a person uses to create, change
@@ -15,9 +15,9 @@ import {
   targetRowsForBinding,
   type ArtifactInteractionField,
   type ArtifactKeySelection,
-  type ArtifactViewerBinding,
-  type ArtifactViewerEffect,
-  type ArtifactViewerIncomingBinding,
+  type ArtifactCardBinding,
+  type ArtifactCardEffect,
+  type ArtifactCardIncomingBinding,
 } from "../artifact-interactions";
 import {
   resolvePresentationMetadataByKind,
@@ -58,7 +58,7 @@ export interface SelectionLinkDraft {
   readonly sourceCardId: string;
   readonly targetCardId: string | null;
   readonly mappings: readonly SelectionLinkMappingDraft[];
-  readonly effects: readonly ArtifactViewerEffect[];
+  readonly effects: readonly ArtifactCardEffect[];
 }
 
 export type SelectionLinkEditor =
@@ -108,7 +108,7 @@ export type SelectionLinksAction =
   | { readonly type: "new_link_started"; readonly sourceCardId: string }
   | {
       readonly type: "link_edit_started";
-      readonly binding: ArtifactViewerBinding;
+      readonly binding: ArtifactCardBinding;
     }
   | { readonly type: "target_chosen"; readonly targetCardId: string }
   | {
@@ -118,14 +118,14 @@ export type SelectionLinksAction =
     }
   | { readonly type: "mapping_added" }
   | { readonly type: "mapping_removed"; readonly index: number }
-  | { readonly type: "effect_toggled"; readonly effect: ArtifactViewerEffect }
+  | { readonly type: "effect_toggled"; readonly effect: ArtifactCardEffect }
   /** `newBindingId` is used only when the draft is a new link. */
   | { readonly type: "save_requested"; readonly newBindingId: string }
   | { readonly type: "remove_requested" }
   | { readonly type: "cancelled" };
 
 export type SelectionLinksEffect =
-  | { readonly type: "save_link"; readonly binding: ArtifactViewerBinding }
+  | { readonly type: "save_link"; readonly binding: ArtifactCardBinding }
   | { readonly type: "remove_link"; readonly bindingId: string };
 
 /** The empty row a new link starts with, and the row a cleared pair becomes. */
@@ -140,8 +140,8 @@ const BLANK_MAPPING: SelectionLinkMappingDraft = {
  */
 function defaultEffects(
   capability: SelectionLinkCapability,
-): ArtifactViewerEffect[] {
-  const chosen: ArtifactViewerEffect[] = [];
+): ArtifactCardEffect[] {
+  const chosen: ArtifactCardEffect[] = [];
   for (const effect of ["focus", "highlight"] as const) {
     if (capability.effects.includes(effect)) chosen.push(effect);
   }
@@ -302,8 +302,8 @@ export function reduceSelectionLinks(
           error: null,
           draft: {
             bindingId: binding.id,
-            sourceCardId: binding.sourceViewerId,
-            targetCardId: binding.targetViewerId,
+            sourceCardId: binding.sourceCardId,
+            targetCardId: binding.targetCardId,
             mappings:
               binding.mappings.length === 0
                 ? [BLANK_MAPPING]
@@ -487,8 +487,8 @@ export function reduceSelectionLinks(
         type: "save_link",
         binding: {
           id: draft.bindingId ?? action.newBindingId,
-          sourceViewerId: draft.sourceCardId,
-          targetViewerId: draft.targetCardId,
+          sourceCardId: draft.sourceCardId,
+          targetCardId: draft.targetCardId,
           mappings: complete,
           effects: [...draft.effects],
           emptySelection: "show_all",
@@ -562,14 +562,14 @@ export function suggestMapping(
  */
 export function liveLinkCardIds(
   state: Pick<SelectionLinksState, "selections" | "editor">,
-  bindings: readonly ArtifactViewerBinding[],
+  bindings: readonly ArtifactCardBinding[],
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const binding of bindings) {
-    const selection = state.selections[binding.sourceViewerId];
+    const selection = state.selections[binding.sourceCardId];
     if (!selection || selection.items.length === 0) continue;
-    ids.add(binding.sourceViewerId);
-    ids.add(binding.targetViewerId);
+    ids.add(binding.sourceCardId);
+    ids.add(binding.targetCardId);
   }
   if (state.editor.phase === "editing") {
     const { sourceCardId, targetCardId } = state.editor.draft;
@@ -582,14 +582,14 @@ export function liveLinkCardIds(
 /** What one card receives from every link that targets it. */
 export function incomingForCard(
   cardId: string,
-  bindings: readonly ArtifactViewerBinding[],
+  bindings: readonly ArtifactCardBinding[],
   selections: Readonly<Record<string, ArtifactKeySelection>>,
-): ArtifactViewerIncomingBinding[] {
-  const incoming: ArtifactViewerIncomingBinding[] = [];
+): ArtifactCardIncomingBinding[] {
+  const incoming: ArtifactCardIncomingBinding[] = [];
   for (const binding of bindings) {
-    if (binding.targetViewerId !== cardId) continue;
+    if (binding.targetCardId !== cardId) continue;
     const selection =
-      selections[binding.sourceViewerId] ?? EMPTY_ARTIFACT_KEY_SELECTION;
+      selections[binding.sourceCardId] ?? EMPTY_ARTIFACT_KEY_SELECTION;
     incoming.push({
       bindingId: binding.id,
       effects: [...binding.effects],
@@ -603,11 +603,11 @@ export function incomingForCard(
 /** The fields a source card has to put in each selection, in link order. */
 export function outgoingFieldsForCard(
   cardId: string,
-  bindings: readonly ArtifactViewerBinding[],
+  bindings: readonly ArtifactCardBinding[],
 ): string[] {
   const fields: string[] = [];
   for (const binding of bindings) {
-    if (binding.sourceViewerId !== cardId) continue;
+    if (binding.sourceCardId !== cardId) continue;
     for (const mapping of binding.mappings) {
       if (!fields.includes(mapping.sourceField))
         fields.push(mapping.sourceField);

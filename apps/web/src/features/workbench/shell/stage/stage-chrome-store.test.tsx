@@ -3,7 +3,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerBinding } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardBinding } from "../../artifacts/artifact-interactions";
 import { useSelectionLinks } from "../../artifacts/selection-links/useSelectionLinks";
 import { useStageLineageLinks } from "../../artifacts/selection-links/useStageLineageLinks";
 import {
@@ -348,11 +348,11 @@ describe("useStageChromeStore & real render isolation", () => {
 
   it("keeps unbound Stage table row brushing Stage-local without dispatching into parent useSelectionLinks", async () => {
     let parentRenders = 0;
-    const bindings: readonly ArtifactViewerBinding[] = [
+    const bindings: readonly ArtifactCardBinding[] = [
       {
         id: "b1",
-        sourceViewerId: "card-bound-src",
-        targetViewerId: "card-bound-dst",
+        sourceCardId: "card-bound-src",
+        targetCardId: "card-bound-dst",
         mappings: [{ sourceField: "id", targetField: "id" }],
         effects: ["highlight"],
         emptySelection: "show_all",
@@ -447,7 +447,7 @@ describe("useStageChromeStore & real render isolation", () => {
     }
 
     const boundCardIds = new Set(
-      bindings.flatMap((b) => [b.sourceViewerId, b.targetViewerId]),
+      bindings.flatMap((b) => [b.sourceCardId, b.targetCardId]),
     );
     const noop = () => {};
 

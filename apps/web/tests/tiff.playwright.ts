@@ -132,8 +132,8 @@ test("Select area saves, runs only the step and returns to a static cropped card
     ["register-rgb.tif"],
     (name) => readFile(resolve(process.env.TIFF_FIXTURE_DIR!, name)),
   );
-  const viewer = head.document.graphs[0]!.document.presentation!.viewers![0]!;
-  const outputId = "artifact-viewer-" + randomUUID();
+  const card = head.document.graphs[0]!.document.presentation!.cards![0]!;
+  const outputId = "card-" + randomUUID();
   const commands = [
     ...["area", "downstream"].map((id, index) => ({
       kind: "add_node",
@@ -152,7 +152,7 @@ test("Select area saves, runs only the step and returns to a static cropped card
         id: "scan",
         to_node: "area",
         to_port: "tiff",
-        source_card_ids: [viewer.id],
+        source_card_ids: [card.id],
         value: {
           artifact_type: "file.tiff",
           schema_version: 1,
@@ -173,8 +173,9 @@ test("Select area saves, runs only the step and returns to a static cropped card
     {
       kind: "replace_presentation",
       presentation: {
-        viewers: [
-          viewer,
+        views: [],
+        cards: [
+          card,
           {
             id: outputId,
             position: { x: 1075, y: 0 },
@@ -183,10 +184,10 @@ test("Select area saves, runs only the step and returns to a static cropped card
         ],
         links: [
           {
-            id: "artifact-viewer-edge-" + randomUUID(),
+            id: "card-link-" + randomUUID(),
             source_node_id: "area",
             source_port_name: "window",
-            target_viewer_id: outputId,
+            target_card_id: outputId,
           },
         ],
       },

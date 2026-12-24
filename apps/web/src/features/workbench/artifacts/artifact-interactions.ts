@@ -1,18 +1,18 @@
 export type ArtifactInteractionScalar = string | number | boolean | null;
 
-export type ArtifactViewerEffect = "filter" | "highlight" | "focus";
+export type ArtifactCardEffect = "filter" | "highlight" | "focus";
 
-export interface ArtifactViewerFieldMapping {
+export interface ArtifactCardFieldMapping {
   sourceField: string;
   targetField: string;
 }
 
-export interface ArtifactViewerBinding {
+export interface ArtifactCardBinding {
   id: string;
-  sourceViewerId: string;
-  targetViewerId: string;
-  mappings: ArtifactViewerFieldMapping[];
-  effects: ArtifactViewerEffect[];
+  sourceCardId: string;
+  targetCardId: string;
+  mappings: ArtifactCardFieldMapping[];
+  effects: ArtifactCardEffect[];
   emptySelection: "show_all";
 }
 
@@ -26,14 +26,14 @@ export interface ArtifactKeySelection {
   items: ArtifactKeySelectionItem[];
 }
 
-export interface ArtifactViewerIncomingBinding {
+export interface ArtifactCardIncomingBinding {
   bindingId: string;
-  effects: ArtifactViewerEffect[];
+  effects: ArtifactCardEffect[];
   sourceSelectionCount: number;
   rows: Array<Record<string, ArtifactInteractionScalar>>;
 }
 
-export interface ArtifactViewerActivity {
+export interface ArtifactCardActivity {
   state: "working" | "success" | "warning" | "error";
   title: string;
   message: string;
@@ -96,13 +96,13 @@ export interface ArtifactLineageIncoming {
   readonly hops?: number | null;
 }
 
-export interface ArtifactViewerInteractionContext {
+export interface ArtifactCardInteractionContext {
   outgoingFields: string[];
   selection: ArtifactKeySelection;
-  incoming: ArtifactViewerIncomingBinding[];
+  incoming: ArtifactCardIncomingBinding[];
   onFieldsChange: (fields: ArtifactInteractionField[]) => void;
   onSelectionChange: (selection: ArtifactKeySelection) => void;
-  onActivityChange: (activity: ArtifactViewerActivity | null) => void;
+  onActivityChange: (activity: ArtifactCardActivity | null) => void;
   /** A Stage pane's selection resolved by record lineage; absent on a canvas card. */
   readonly lineageIncoming?: ArtifactLineageIncoming | null;
   /** Publishes this viewer's exact item selection to the other Stage panes. */
@@ -139,7 +139,7 @@ export function interactionScalarFromTableCell(cell: {
 }
 
 export function targetRowsForBinding(
-  binding: ArtifactViewerBinding,
+  binding: ArtifactCardBinding,
   selection: ArtifactKeySelection,
 ): Array<Record<string, ArtifactInteractionScalar>> {
   if (

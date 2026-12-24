@@ -5,7 +5,7 @@ import * as React from "react";
 import type { ArtifactRef } from "@/lib/api";
 
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { COLLECTION_PORT } from "../../authoring/collection";
 import { configPortSectionKey } from "../../authoring/config-input-ports";
 import type {
@@ -34,7 +34,7 @@ import type { WorkflowNode } from "../../execution/execution-plan";
 import type { useWorkbenchRunReducer } from "../../execution/useWorkbenchRunReducer";
 import type { useServiceEnginePrompt } from "../use-service-engine-prompt";
 import type { useArtifactCardCommands } from "../workbench-artifact-cards";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import {
   cellConnectionToWorkbenchConnection,
   partitionCellMoves,
@@ -52,7 +52,7 @@ import type { CanvasScene } from "./useCanvasScene";
 
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 type RunState = ReturnType<typeof useWorkbenchRunReducer>;
-type ViewerCommands = ReturnType<typeof useArtifactViewerCommands>;
+type CardLayerCommands = ReturnType<typeof useCardLayerCommands>;
 type CardCommands = ReturnType<typeof useArtifactCardCommands>;
 type EnginePrompt = ReturnType<typeof useServiceEnginePrompt>;
 type NodeCommands = ReturnType<typeof useNodeCommands>;
@@ -77,9 +77,9 @@ export interface UseCanvasBindingsInput {
   readonly canEditProject: boolean;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly nodes: readonly WorkflowNode[];
-  readonly artifactViewers: ArtifactViewerCanvasState;
-  readonly setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
+  readonly cardLayer: ArtifactCardCanvasState;
+  readonly setCardLayer: React.Dispatch<
+    React.SetStateAction<ArtifactCardCanvasState>
   >;
   readonly presentationRoomSyncRef: React.RefObject<PresentationRoomSync>;
   readonly selectedNodeIds: readonly string[];
@@ -105,12 +105,12 @@ export interface UseCanvasBindingsInput {
   readonly toggleAppendix: (cardId: string) => void;
   readonly onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
   readonly onPlaceOutputPort: NonNullable<CellCanvasProps["onPlaceOutputPort"]>;
-  readonly updateAnnotationColor: ViewerCommands["updateAnnotationColor"];
-  readonly updateAnnotationText: ViewerCommands["updateAnnotationText"];
-  readonly updateAnnotationTitle: ViewerCommands["updateAnnotationTitle"];
-  readonly updateAnnotationLayout: ViewerCommands["updateAnnotationLayout"];
-  readonly updateArtifactViewerLayout: ViewerCommands["updateArtifactViewerLayout"];
-  readonly updateArtifactViewerTitle: ViewerCommands["updateArtifactViewerTitle"];
+  readonly updateAnnotationColor: CardLayerCommands["updateAnnotationColor"];
+  readonly updateAnnotationText: CardLayerCommands["updateAnnotationText"];
+  readonly updateAnnotationTitle: CardLayerCommands["updateAnnotationTitle"];
+  readonly updateAnnotationLayout: CardLayerCommands["updateAnnotationLayout"];
+  readonly updateArtifactCardLayout: CardLayerCommands["updateArtifactCardLayout"];
+  readonly updateArtifactCardTitle: CardLayerCommands["updateArtifactCardTitle"];
   readonly canMergeArtifactCards: CardCommands["canMergeArtifactCards"];
   readonly mergeArtifactCards: CardCommands["mergeArtifactCards"];
   readonly reorderArtifactCardItem: CardCommands["reorderArtifactCardItem"];
@@ -173,8 +173,8 @@ export function useCanvasBindings({
   canEditProject,
   authoredDocumentRef,
   nodes,
-  artifactViewers,
-  setArtifactViewers,
+  cardLayer,
+  setCardLayer,
   presentationRoomSyncRef,
   selectedNodeIds,
   selectedEdgeIdSet,
@@ -197,8 +197,8 @@ export function useCanvasBindings({
   updateAnnotationText,
   updateAnnotationTitle,
   updateAnnotationLayout,
-  updateArtifactViewerLayout,
-  updateArtifactViewerTitle,
+  updateArtifactCardLayout,
+  updateArtifactCardTitle,
   canMergeArtifactCards,
   mergeArtifactCards,
   reorderArtifactCardItem,
@@ -242,7 +242,7 @@ export function useCanvasBindings({
    */
   const canvasLiveRef = React.useRef({
     nodes,
-    artifactViewers,
+    cardLayer,
     activeServicePort,
     openGraphId,
     canvasCenter,
@@ -259,8 +259,8 @@ export function useCanvasBindings({
     toggleInspectedPipe,
     setConfigSection,
     applyAuthoringCommands,
-    setArtifactViewers,
-    updateArtifactViewerLayout,
+    setCardLayer,
+    updateArtifactCardLayout,
     updateAnnotationLayout,
     removeNodeInputPlug,
     pickEngine,
@@ -272,7 +272,7 @@ export function useCanvasBindings({
   React.useLayoutEffect(() => {
     canvasLiveRef.current = {
       nodes,
-      artifactViewers,
+      cardLayer,
       activeServicePort,
       openGraphId,
       canvasCenter,
@@ -289,8 +289,8 @@ export function useCanvasBindings({
       toggleInspectedPipe,
       setConfigSection,
       applyAuthoringCommands,
-      setArtifactViewers,
-      updateArtifactViewerLayout,
+      setCardLayer,
+      updateArtifactCardLayout,
       updateAnnotationLayout,
       removeNodeInputPlug,
       pickEngine,
@@ -306,16 +306,16 @@ export function useCanvasBindings({
       (moves) => {
         const live = canvasLiveRef.current;
         if (!localAuthoringEnabledRef.current) return;
-        const { graphCommands, viewerPositions, annotationPositions } =
+        const { graphCommands, cardPositions, annotationPositions } =
           partitionCellMoves(
             moves,
             authoredDocumentRef.current,
-            live.artifactViewers,
+            live.cardLayer,
           );
         live.applyAuthoringCommands(graphCommands);
-        if (viewerPositions.length || annotationPositions.length) {
-          const viewers = new Map(
-            viewerPositions.map(({ viewer_id, x, y }) => [viewer_id, { x, y }]),
+        if (cardPositions.length || annotationPositions.length) {
+          const cards = new Map(
+            cardPositions.map(({ card_id, x, y }) => [card_id, { x, y }]),
           );
           const annotations = new Map(
             annotationPositions.map(({ annotation_id, x, y }) => [
@@ -323,10 +323,10 @@ export function useCanvasBindings({
               { x, y },
             ]),
           );
-          live.setArtifactViewers((current) => ({
+          live.setCardLayer((current) => ({
             ...current,
             nodes: current.nodes.map((node) => {
-              const position = viewers.get(node.id);
+              const position = cards.get(node.id);
               return position ? { ...node, position } : node;
             }),
             annotations: current.annotations.map((node) => {
@@ -334,8 +334,8 @@ export function useCanvasBindings({
               return position ? { ...node, position } : node;
             }),
           }));
-          if (viewerPositions.length)
-            presentationRoomSyncRef.current.submitMove(viewerPositions);
+          if (cardPositions.length)
+            presentationRoomSyncRef.current.submitMove(cardPositions);
           if (annotationPositions.length)
             presentationRoomSyncRef.current.submitMoveAnnotations(
               annotationPositions,
@@ -352,17 +352,15 @@ export function useCanvasBindings({
         const { cardId, widthCells, heightCells } = commit;
         const width = widthCells * CELL_SIZE;
         const height = heightCells * CELL_SIZE;
-        const viewer = live.artifactViewers.nodes.find(
-          (node) => node.id === cardId,
-        );
-        if (viewer) {
-          live.updateArtifactViewerLayout(cardId, {
-            ...viewer.data.layout,
+        const card = live.cardLayer.nodes.find((node) => node.id === cardId);
+        if (card) {
+          live.updateArtifactCardLayout(cardId, {
+            ...card.data.layout,
             width,
             bodyHeight: height,
           });
         } else if (
-          live.artifactViewers.annotations.some((node) => node.id === cardId)
+          live.cardLayer.annotations.some((node) => node.id === cardId)
         ) {
           live.updateAnnotationLayout(cardId, { width, height });
         } else {
@@ -428,7 +426,7 @@ export function useCanvasBindings({
       const live = canvasLiveRef.current;
       const connection = cellConnectionToWorkbenchConnection(
         live.nodes,
-        live.artifactViewers.nodes,
+        live.cardLayer.nodes,
         candidate,
       );
       return connection !== null && live.isValidConnection(connection);
@@ -440,7 +438,7 @@ export function useCanvasBindings({
       const live = canvasLiveRef.current;
       const connection = cellConnectionToWorkbenchConnection(
         live.nodes,
-        live.artifactViewers.nodes,
+        live.cardLayer.nodes,
         candidate,
       );
       if (connection) live.onConnect(connection);
@@ -464,7 +462,7 @@ export function useCanvasBindings({
         partitionCellSelection(
           selection,
           authoredDocumentRef.current,
-          live.artifactViewers,
+          live.cardLayer,
         ),
       );
     },
@@ -628,7 +626,7 @@ export function useCanvasBindings({
             onConvertToSchemaBuilder: localAuthoringEnabled
               ? onConvertToSchemaBuilderOpen
               : undefined,
-            onArtifactRename: updateArtifactViewerTitle,
+            onArtifactRename: updateArtifactCardTitle,
             inlineEditingCardId,
             onSetInlineEditingCardId: setInlineEditingCardId,
             onInlineArtifactSaved: handleInlineArtifactSaved,
@@ -698,7 +696,7 @@ export function useCanvasBindings({
       updateAnnotationColor,
       updateAnnotationText,
       updateAnnotationTitle,
-      updateArtifactViewerTitle,
+      updateArtifactCardTitle,
       updateConfig,
     ],
   );

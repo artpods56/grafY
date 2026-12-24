@@ -393,9 +393,7 @@ describe("ProjectRoomCommandOutbox", () => {
       createCommandId: nextId(["command-a", "command-b", "command-c"]),
     });
 
-    const replaceDocument = (
-      viewerId: string,
-    ): readonly RoomProjectCommand[] => [
+    const replaceDocument = (cardId: string): readonly RoomProjectCommand[] => [
       {
         kind: "in_graph",
         graph_id: GRAPH_ID,
@@ -409,7 +407,7 @@ describe("ProjectRoomCommandOutbox", () => {
             agents: [],
             presentation: {
               views: [],
-              viewers: [{ id: viewerId, position: { x: 1, y: 1 } }],
+              cards: [{ id: cardId, position: { x: 1, y: 1 } }],
               links: [],
               bindings: [],
               annotations: [],

@@ -1,3 +1,4 @@
+import { CARD_INPUT_HANDLE_ID } from "../../artifacts/card-presentation";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +37,6 @@ import type {
   OperatorCardSurfaceData,
 } from "../cell-contracts";
 import {
-  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   artifactCardOutputRow,
   type CellCardModel,
@@ -2576,7 +2576,7 @@ describe("punched wells", () => {
       ports: [
         {
           ...ARTIFACT_CARD.ports[0]!,
-          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          id: CARD_INPUT_HANDLE_ID,
           rowOffset: 2,
         },
         {
@@ -2610,7 +2610,7 @@ describe("punched wells", () => {
       ports: [
         {
           ...ARTIFACT_CARD.ports[0]!,
-          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          id: CARD_INPUT_HANDLE_ID,
           rowOffset: 2,
         },
         {
@@ -3074,7 +3074,7 @@ describe("CellArtifactCard stack style", () => {
       ...ARTIFACT_CARD,
       ports: [
         {
-          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          id: CARD_INPUT_HANDLE_ID,
           name: "feed",
           direction: "input",
           rowOffset: 2,

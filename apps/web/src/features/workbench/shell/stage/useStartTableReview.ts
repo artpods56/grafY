@@ -29,9 +29,9 @@ import type { GraphCommand } from "../../authoring/graph-document";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { createUuid } from "../../authoring/uuid";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
 import {
   buildTableReviewInsertPlan,
@@ -51,9 +51,9 @@ export interface UseStartTableReviewInput {
   readonly localAuthoringEnabled: boolean;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly artifactViewers: {
-    readonly nodes: readonly ArtifactViewerNode[];
-    readonly edges: readonly ArtifactViewerEdge[];
+  readonly cardLayer: {
+    readonly nodes: readonly ArtifactCardNode[];
+    readonly edges: readonly ArtifactCardEdge[];
   };
   readonly registry: NodeRegistry | null;
   /** A map pane already open in the Stage, preferred as the queue's companion. */
@@ -128,10 +128,7 @@ export function useStartTableReview(
         (spec) => spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID,
       );
       if (!decisionSpec) return;
-      const anchor = resolveTableReviewAnchor(
-        source,
-        atStart.artifactViewers.edges,
-      );
+      const anchor = resolveTableReviewAnchor(source, atStart.cardLayer.edges);
       if (!anchor) return;
       const createId = atStart.createId ?? createUuid;
       const operationId = createId();
@@ -203,8 +200,8 @@ export function useStartTableReview(
             artifact,
             nodes: live.nodes,
             edges: live.edges,
-            viewers: live.artifactViewers.nodes,
-            viewerEdges: live.artifactViewers.edges,
+            cards: live.cardLayer.nodes,
+            cardEdges: live.cardLayer.edges,
             registry: live.registry
               ? { artifact_types: live.registry.artifact_types }
               : null,

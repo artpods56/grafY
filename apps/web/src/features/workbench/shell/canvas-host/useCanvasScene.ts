@@ -11,12 +11,12 @@ import {
 
 import { artifactOriginConnections } from "../../artifacts/artifact-connections";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
   type GraphPresentation,
-} from "../../artifacts/artifact-viewer";
+} from "../../artifacts/card-presentation";
 import { usePdfPageInfos } from "../../artifacts/use-pdf-page-infos";
 import {
   connectionRouteForPortSelection,
@@ -163,12 +163,12 @@ function sameProjectionPath(
  * Output-card feeds as the canvas draws them: the whole output, or one of the
  * fields its type projects (sorted by title), with the active field's title.
  */
-export function artifactViewerCanvasEdges(
-  viewerEdges: readonly ArtifactViewerEdge[],
+export function artifactCardCanvasEdges(
+  cardEdges: readonly ArtifactCardEdge[],
   nodes: readonly WorkflowNode[],
   artifactTypes: ArtifactTypes | undefined,
-): ArtifactViewerEdge[] {
-  return viewerEdges.map((edge) => {
+): ArtifactCardEdge[] {
+  return cardEdges.map((edge) => {
     const sourceNode = nodes.find((node) => node.id === edge.source);
     const sourcePort = sourceNode?.data.spec.outputs.find(
       (port) => port.name === edge.data?.sourcePortName,
@@ -216,8 +216,8 @@ export function artifactViewerCanvasEdges(
     )?.projectionTitle;
     return {
       ...edge,
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
-      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      type: ARTIFACT_CARD_EDGE_TYPE,
+      targetHandle: CARD_INPUT_HANDLE_ID,
       data: {
         ...edge.data,
         sourcePortName: edge.data?.sourcePortName ?? "",
@@ -238,7 +238,7 @@ export interface CanvasSceneInput {
   graphSemantics: ResolvedGraphSemantics | null;
   sharedPresentation: GraphPresentation;
   /** The artifact-card layer of the open Graph. */
-  artifactViewers: ArtifactViewerCanvasState;
+  cardLayer: ArtifactCardCanvasState;
   nodes: readonly WorkflowNode[];
   edges: readonly WorkflowEdge[];
   selectedEdgeIdSet: ReadonlySet<string>;
@@ -297,7 +297,7 @@ export function useCanvasScene({
   authoredDocument,
   graphSemantics,
   sharedPresentation,
-  artifactViewers: activeArtifactViewers,
+  cardLayer: activeCardLayer,
   nodes,
   edges,
   selectedEdgeIdSet,
@@ -330,15 +330,15 @@ export function useCanvasScene({
   const baseArtifactOriginEdges = React.useMemo(
     () =>
       artifactOriginConnections(
-        activeArtifactViewers.nodes,
-        activeArtifactViewers.edges,
+        activeCardLayer.nodes,
+        activeCardLayer.edges,
         nodes,
         authoredDocument.origins,
         graphSemantics,
       ),
     [
-      activeArtifactViewers.nodes,
-      activeArtifactViewers.edges,
+      activeCardLayer.nodes,
+      activeCardLayer.edges,
       nodes,
       authoredDocument.origins,
       graphSemantics,
@@ -369,14 +369,14 @@ export function useCanvasScene({
     ],
   );
 
-  const viewerCanvasEdges = React.useMemo<ArtifactViewerEdge[]>(
+  const cardCanvasEdges = React.useMemo<ArtifactCardEdge[]>(
     () =>
-      artifactViewerCanvasEdges(
-        activeArtifactViewers.edges,
+      artifactCardCanvasEdges(
+        activeCardLayer.edges,
         nodes,
         registry?.artifact_types,
       ),
-    [activeArtifactViewers.edges, nodes, registry?.artifact_types],
+    [activeCardLayer.edges, nodes, registry?.artifact_types],
   );
 
   // The Library panel's cached tree names the files artifact cards show.
@@ -395,13 +395,13 @@ export function useCanvasScene({
     () =>
       registry
         ? singlePdfCardArtifactIds(
-            activeArtifactViewers.nodes,
-            viewerCanvasEdges,
+            activeCardLayer.nodes,
+            cardCanvasEdges,
             nodes,
             registry,
           )
         : [],
-    [activeArtifactViewers.nodes, viewerCanvasEdges, nodes, registry],
+    [activeCardLayer.nodes, cardCanvasEdges, nodes, registry],
   );
   const { pageInfos: pdfPageInfos, retry: retryPdfInfo } = usePdfPageInfos(
     workspaceId,
@@ -512,8 +512,8 @@ export function useCanvasScene({
       canRun: canRunSavedGraph,
       runDisabledReason: runBlockedReason ?? undefined,
       canvasEdges,
-      artifactViewerEdges: viewerCanvasEdges,
-      artifactViewerNodes: activeArtifactViewers.nodes,
+      artifactCardEdges: cardCanvasEdges,
+      artifactCardNodes: activeCardLayer.nodes,
       artifactOriginEdges: baseArtifactOriginEdges,
       libraryItemsByArtifactId,
       imageNaturalSizes: cellImageNaturalSizes,
@@ -539,10 +539,10 @@ export function useCanvasScene({
     });
     return sceneCache.stabilize(built);
   }, [
-    activeArtifactViewers.nodes,
+    activeCardLayer.nodes,
     activeGraph,
     baseArtifactOriginEdges,
-    viewerCanvasEdges,
+    cardCanvasEdges,
     authoredDocument,
     callPath,
     canCancelRun,
@@ -584,7 +584,7 @@ export function useCanvasScene({
   return {
     artifactOriginCanvasEdges,
     canvasEdges,
-    artifactViewerCanvasEdges: viewerCanvasEdges,
+    artifactCardCanvasEdges: cardCanvasEdges,
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,

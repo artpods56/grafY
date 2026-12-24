@@ -11,7 +11,7 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { isInlineEditableSchemaArtifact } from "../../artifacts/artifact-renderers/inline-schema-edit-session";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   GraphCommand,
@@ -38,13 +38,13 @@ import {
   reduceConversionSession,
 } from "./schema-builder-conversion-session";
 
-function standaloneCard(viewers: ArtifactViewerCanvasState, cardId: string) {
-  if (viewers.edges.some((edge) => edge.target === cardId)) return null;
-  return viewers.nodes.find((card) => card.id === cardId) ?? null;
+function standaloneCard(cards: ArtifactCardCanvasState, cardId: string) {
+  if (cards.edges.some((edge) => edge.target === cardId)) return null;
+  return cards.nodes.find((card) => card.id === cardId) ?? null;
 }
 
-function sourceArtifact(viewers: ArtifactViewerCanvasState, cardId: string) {
-  const card = standaloneCard(viewers, cardId);
+function sourceArtifact(cards: ArtifactCardCanvasState, cardId: string) {
+  const card = standaloneCard(cards, cardId);
   const refs = cardArtifactRefs(card?.data.artifactRef);
   const ref = refs.length === 1 ? refs[0] : undefined;
   return ref && isInlineEditableSchemaArtifact(ref) ? ref : null;
@@ -59,13 +59,13 @@ export function useSchemaBuilderConversion({
   spec,
   document,
   authoredDocumentRef,
-  artifactViewers,
-  artifactViewersRef,
+  cardLayer,
+  cardLayerRef,
   canvasTargetRef,
   localAuthoringEnabled,
   localAuthoringEnabledRef,
   applyAuthoringCommands,
-  commitArtifactViewers,
+  commitCardLayer,
   selectOnly,
   onConverted,
   toastManager,
@@ -74,14 +74,14 @@ export function useSchemaBuilderConversion({
   spec: NodeSpec | undefined;
   document: AuthoredGraphDocument;
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
-  artifactViewers: ArtifactViewerCanvasState;
-  artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
+  cardLayer: ArtifactCardCanvasState;
+  cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   canvasTargetRef: React.RefObject<CanvasPlacementTarget | null>;
   localAuthoringEnabled: boolean;
   localAuthoringEnabledRef: React.RefObject<boolean>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  commitArtifactViewers: (
-    update: (state: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  commitCardLayer: (
+    update: (state: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   selectOnly: (selection: CanvasSelection) => void;
   onConverted: (cardId: string) => void;
@@ -98,12 +98,12 @@ export function useSchemaBuilderConversion({
           initiating: request.target,
         });
       const source = () => {
-        const viewers = artifactViewersRef.current;
-        const card = standaloneCard(viewers, request.cardId);
+        const cards = cardLayerRef.current;
+        const card = standaloneCard(cards, request.cardId);
         if (
           !currentCanvas() ||
           !card ||
-          sourceArtifact(viewers, card.id)?.artifact_id !==
+          sourceArtifact(cards, card.id)?.artifact_id !==
             request.artifact.artifact_id
         ) {
           throw new Error(t("canvas.convertSchema.canvasChanged"));
@@ -135,11 +135,11 @@ export function useSchemaBuilderConversion({
           nodeId,
         );
         if (!converted) throw new Error(t("canvas.convertSchema.rejected"));
-        commitArtifactViewers((current) => {
+        commitCardLayer((current) => {
           const cleared = withoutPresentationSelection(current);
           return {
             ...cleared,
-            nodes: cleared.nodes.filter((viewer) => viewer.id !== card.id),
+            nodes: cleared.nodes.filter((cardNode) => cardNode.id !== card.id),
           };
         });
         selectOnly({ nodeIds: [nodeId] });
@@ -151,12 +151,12 @@ export function useSchemaBuilderConversion({
           actionProps: {
             children: t("notice.undo"),
             onClick: () => {
-              const viewers = artifactViewersRef.current;
+              const cards = cardLayerRef.current;
               const onCanvas = currentCanvas();
               if (
                 !onCanvas ||
-                viewers.nodes.some((viewer) => viewer.id === card.id) ||
-                viewers.edges.some((edge) => edge.source === nodeId) ||
+                cards.nodes.some((cardNode) => cardNode.id === card.id) ||
+                cards.edges.some((edge) => edge.source === nodeId) ||
                 !canUndoSchemaBuilderConversion(
                   authoredDocumentRef.current,
                   converted,
@@ -179,14 +179,14 @@ export function useSchemaBuilderConversion({
                 )
               )
                 return;
-              commitArtifactViewers((viewers) => {
-                const cleared = withoutPresentationSelection(viewers);
+              commitCardLayer((cards) => {
+                const cleared = withoutPresentationSelection(cards);
                 return {
                   ...cleared,
                   nodes: [...cleared.nodes, { ...card, selected: true }],
                 };
               });
-              selectOnly({ viewerIds: [card.id] });
+              selectOnly({ artifactCardIds: [card.id] });
               toastManager.close(toastId);
             },
           },
@@ -206,7 +206,7 @@ export function useSchemaBuilderConversion({
   );
 
   const request = session.kind === "idle" ? null : session.request;
-  const card = request ? standaloneCard(artifactViewers, request.cardId) : null;
+  const card = request ? standaloneCard(cardLayer, request.cardId) : null;
   const { data: plan = null, error: loadError } = useSWR(
     request
       ? ([
@@ -233,7 +233,7 @@ export function useSchemaBuilderConversion({
     blockers.push(t("canvas.convertSchema.editingPaused"));
   if (
     request &&
-    sourceArtifact(artifactViewers, request.cardId)?.artifact_id !==
+    sourceArtifact(cardLayer, request.cardId)?.artifact_id !==
       request.artifact.artifact_id
   ) {
     blockers.push(t("canvas.convertSchema.sourceChanged"));
@@ -270,7 +270,7 @@ export function useSchemaBuilderConversion({
     },
   };
   const open = useCanvasCallback((cardId: string) => {
-    const artifact = sourceArtifact(artifactViewersRef.current, cardId);
+    const artifact = sourceArtifact(cardLayerRef.current, cardId);
     const target = canvasTargetRef.current;
     if (
       !artifact ||

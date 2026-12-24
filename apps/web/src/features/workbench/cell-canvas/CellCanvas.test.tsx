@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,6 @@ import type {
   CellRemotePeerState,
 } from "./cell-contracts";
 import {
-  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   CELL_SIZE,
   artifactCardOutputRow,
@@ -1679,7 +1679,7 @@ describe("CellCanvas", () => {
           col: source!.col + source!.widthCells,
           ports: [
             {
-              id: ARTIFACT_CARD_INPUT_PORT_ID,
+              id: CARD_INPUT_HANDLE_ID,
               name: "feed",
               direction: "input",
               rowOffset: output.rowOffset,
@@ -1692,7 +1692,7 @@ describe("CellCanvas", () => {
       pipes: [
         {
           ...TEST_GRAPH.pipes[0]!,
-          targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+          targetPortId: CARD_INPUT_HANDLE_ID,
         },
       ],
     };
@@ -1725,14 +1725,14 @@ describe("CellCanvas", () => {
 
     render(props);
     expect(join()?.getAttribute("aria-label")).toBe(
-      "Docked pipe out to artifact-viewer-input",
+      "Docked pipe out to card-input",
     );
     expect(join()?.querySelector("[data-docked-strands]")).toBeNull();
     expect(
       container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
     ).toBe("M328,112.5 L372,112.5");
     const feed = container.querySelector(
-      `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
+      `[data-port-id="${CARD_INPUT_HANDLE_ID}"]`,
     );
     expect(feed?.querySelector('[data-port-ring="single"]')).not.toBeNull();
     // The socket paints no stub of its own: the docked pipe runs under the
@@ -3105,7 +3105,7 @@ describe("punched pipe geometry", () => {
     expect(
       punchedPortCardCentre(card, {
         ...output,
-        id: ARTIFACT_CARD_INPUT_PORT_ID,
+        id: CARD_INPUT_HANDLE_ID,
         direction: "input",
         rowOffset: 2,
       }),

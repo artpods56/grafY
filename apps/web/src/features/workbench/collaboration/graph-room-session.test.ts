@@ -59,7 +59,7 @@ function graphDocument(
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],
@@ -105,8 +105,8 @@ function headGraph(
   return head?.document.graphs.find((candidate) => candidate.id === graphId);
 }
 
-function viewers(head: CollaborativeHead | null, graphId: string) {
-  return headGraph(head, graphId)?.document.presentation?.viewers ?? [];
+function cards(head: CollaborativeHead | null, graphId: string) {
+  return headGraph(head, graphId)?.document.presentation?.cards ?? [];
 }
 
 /** The Graph this head is showing, used to prove a peer left it alone. */
@@ -136,7 +136,7 @@ function renameGraph(
 
 function replacePresentation(
   graphId: string,
-  viewerIds: readonly string[],
+  artifactCardIds: readonly string[],
 ): RoomProjectCommand {
   return {
     kind: "in_graph",
@@ -145,7 +145,7 @@ function replacePresentation(
       kind: "replace_presentation",
       presentation: {
         views: [],
-        viewers: viewerIds.map((id, index) => ({
+        cards: artifactCardIds.map((id, index) => ({
           id,
           position: { x: index + 1, y: index + 2 },
           layout: null,
@@ -725,7 +725,7 @@ describe("ProjectRoomSession", () => {
 
     const commands = [
       renameGraph(GRAPH_ID, "Renamed graph", "Main"),
-      replacePresentation(GRAPH_ID, ["artifact-viewer-1"]),
+      replacePresentation(GRAPH_ID, ["card-1"]),
     ];
     const pending = session.submitCommands(commands);
 
@@ -751,7 +751,7 @@ describe("ProjectRoomSession", () => {
     expect(session.getHead()?.collaboration_sequence).toBe(5);
     // The batch advanced the Project once and renamed only the Graph it named.
     expect(headGraph(session.getHead(), GRAPH_ID)?.name).toBe("Renamed graph");
-    expect(viewers(session.getHead(), GRAPH_ID)).toHaveLength(1);
+    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
     expect(headGraph(session.getHead(), OTHER_GRAPH_ID)?.name).toBe("Second");
     expect(session.getHead()?.name).toBe("Room project");
   });
@@ -1107,14 +1107,14 @@ describe("ProjectRoomSession", () => {
 
     socket.emitMessage(
       accepted("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, [
-        replacePresentation(GRAPH_ID, ["artifact-viewer-1"]),
+        replacePresentation(GRAPH_ID, ["card-1"]),
       ]),
     );
     expect(session.getHead()?.collaboration_sequence).toBe(5);
-    expect(viewers(session.getHead(), GRAPH_ID)).toHaveLength(1);
+    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
     // An accepted command only ever touches the Graph it was addressed to.
     expect(headGraph(session.getHead(), OTHER_GRAPH_ID)).toBe(otherGraphBefore);
-    expect(viewers(session.getHead(), OTHER_GRAPH_ID)).toEqual([]);
+    expect(cards(session.getHead(), OTHER_GRAPH_ID)).toEqual([]);
 
     session.replaceHead(
       projectHead({
@@ -1124,7 +1124,7 @@ describe("ProjectRoomSession", () => {
     );
 
     expect(session.getHead()?.collaboration_sequence).toBe(5);
-    expect(viewers(session.getHead(), GRAPH_ID)).toHaveLength(1);
+    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
   });
 
   it("applies a peer's accepted command to the Graph it addresses, not the open one", () => {
@@ -1137,7 +1137,7 @@ describe("ProjectRoomSession", () => {
     // The peer rearranged a Graph this client is not looking at.
     socket.emitMessage(
       accepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [
-        replacePresentation(OTHER_GRAPH_ID, ["artifact-viewer-9"]),
+        replacePresentation(OTHER_GRAPH_ID, ["card-9"]),
       ]),
     );
 
@@ -1147,7 +1147,7 @@ describe("ProjectRoomSession", () => {
       expect.objectContaining({ sequence: 5 }),
       { local: false },
     );
-    expect(viewers(session.getHead(), OTHER_GRAPH_ID)).toHaveLength(1);
+    expect(cards(session.getHead(), OTHER_GRAPH_ID)).toHaveLength(1);
     // The Graph the client has open is byte-for-byte the document it had.
     expect(openGraphDocument(session.getHead())).toBe(openDocumentBefore);
   });
@@ -1163,7 +1163,7 @@ describe("ProjectRoomSession", () => {
     // what lets the next accepted command apply instead of stalling forever.
     socket.emitMessage(
       accepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [
-        replacePresentation(UNKNOWN_GRAPH_ID, ["artifact-viewer-9"]),
+        replacePresentation(UNKNOWN_GRAPH_ID, ["card-9"]),
       ]),
     );
 
@@ -1213,9 +1213,9 @@ describe("ProjectRoomSession", () => {
             graphDocument({
               presentation: {
                 views: [],
-                viewers: [
+                cards: [
                   {
-                    id: "e2-viewer",
+                    id: "card-e2",
                     position: { x: 30, y: 40 },
                     layout: null,
                     mode: null,
@@ -1401,22 +1401,22 @@ describe("ProjectRoomSession", () => {
     });
 
     const first = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["artifact-viewer-1"]),
+      replacePresentation(GRAPH_ID, ["card-1"]),
     ]);
     expect(socket.sent).toHaveLength(1);
 
     const second = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["artifact-viewer-2"]),
+      replacePresentation(GRAPH_ID, ["card-2"]),
     ]);
     const third = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["artifact-viewer-3"]),
+      replacePresentation(GRAPH_ID, ["card-3"]),
     ]);
     await expect(second).rejects.toMatchObject({ errorCode: "superseded" });
     expect(socket.sent).toHaveLength(1);
 
     socket.emitMessage(
       accepted("ffffffff-ffff-4fff-8fff-ffffffffffff", 5, [
-        replacePresentation(GRAPH_ID, ["artifact-viewer-1"]),
+        replacePresentation(GRAPH_ID, ["card-1"]),
       ]),
     );
     socket.emitMessage(receipt("ffffffff-ffff-4fff-8fff-ffffffffffff"));
@@ -1425,7 +1425,7 @@ describe("ProjectRoomSession", () => {
     const drainedFrame = JSON.parse(socket.sent[1]!) as Record<string, unknown>;
     expect(drainedFrame.observed_sequence).toBe(5);
     expect(drainedFrame.commands).toEqual([
-      replacePresentation(GRAPH_ID, ["artifact-viewer-3"]),
+      replacePresentation(GRAPH_ID, ["card-3"]),
     ]);
     third.catch(() => undefined);
   });

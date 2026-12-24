@@ -22,7 +22,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type {
   ArtifactInteractionField,
-  ArtifactViewerEffect,
+  ArtifactCardEffect,
 } from "../artifact-interactions";
 import {
   MAX_SELECTION_LINK_MAPPINGS,
@@ -42,7 +42,7 @@ const EFFECT_LABEL = {
   focus: "Zoom to it",
   filter: "Show only matching",
   highlight: "Highlight it",
-} satisfies Record<ArtifactViewerEffect, string>;
+} satisfies Record<ArtifactCardEffect, string>;
 
 /**
  * One mapping's field choices: the placeholder row, the card's own fields, and
@@ -296,7 +296,7 @@ export function SelectionLinkDialog({
                     onClick={() =>
                       dispatch({
                         type: "save_requested",
-                        newBindingId: `artifact-viewer-binding-${createUuid()}`,
+                        newBindingId: `card-binding-${createUuid()}`,
                       })
                     }
                   >

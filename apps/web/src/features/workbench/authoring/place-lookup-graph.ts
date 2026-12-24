@@ -19,7 +19,7 @@ import type {
   SavedGraphNode,
 } from "@/lib/api";
 
-import { emptyGraphPresentation } from "../artifacts/artifact-viewer";
+import { emptyGraphPresentation } from "../artifacts/card-presentation";
 import { nodeSecretInputs } from "./node-secrets";
 import {
   GRAPH_ARTIFACT_TYPE_VARIABLE,

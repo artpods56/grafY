@@ -1,12 +1,12 @@
 import type { NodeRegistry } from "@/lib/api";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import type { WorkflowNode } from "../authoring/types";
 import type {
   CellNodeRunState,
-  CellViewerImages,
+  CellCardImages,
 } from "../cell-canvas/cell-document-adapter";
 import {
   planCellGraphCleanup,
@@ -17,7 +17,7 @@ import type { RoomInstanceState } from "../collaboration/protocol";
 import {
   buildAppendixSpec,
   cellNodeStatus,
-  viewerImagesFor,
+  cardImagesFor,
 } from "./workbench-cell-canvas";
 
 export {
@@ -28,7 +28,7 @@ export {
 export function planWorkbenchCanvasCleanup({
   workspaceId,
   document,
-  artifactViewers,
+  cardLayer,
   registry,
   nodes,
   nodeInstanceStates,
@@ -41,7 +41,7 @@ export function planWorkbenchCanvasCleanup({
 }: {
   workspaceId?: string | null;
   document: AuthoredGraphDocument;
-  artifactViewers: ArtifactViewerCanvasState;
+  cardLayer: ArtifactCardCanvasState;
   registry: NodeRegistry;
   nodes: readonly WorkflowNode[];
   nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>;
@@ -68,40 +68,36 @@ export function planWorkbenchCanvasCleanup({
     };
   }
 
-  const viewerOutputValues = new Map<
+  const cardOutputValues = new Map<
     string,
     { artifactTypeId: string; schemaVersion: number; shape: "one" | "many" }
   >();
-  const viewerImages = new Map<string, CellViewerImages>();
-  for (const card of artifactViewers.nodes) {
-    const value = artifactCardConnectionValue(
-      card,
-      artifactViewers.edges,
-      nodes,
-    );
+  const cardImages = new Map<string, CellCardImages>();
+  for (const card of cardLayer.nodes) {
+    const value = artifactCardConnectionValue(card, cardLayer.edges, nodes);
     const refs = cardArtifactRefs(value);
     if (!value || refs.length === 0) continue;
-    viewerOutputValues.set(card.id, {
+    cardOutputValues.set(card.id, {
       artifactTypeId: value.artifact_type,
       schemaVersion: value.schema_version,
       shape: "item_refs" in value ? "many" : "one",
     });
     if (workspaceId) {
-      viewerImages.set(
+      cardImages.set(
         card.id,
-        viewerImagesFor(refs, workspaceId, registry, imageNaturalSizes),
+        cardImagesFor(refs, workspaceId, registry, imageNaturalSizes),
       );
     }
   }
 
-  return planCellGraphCleanup(document, artifactViewers, registry, {
+  return planCellGraphCleanup(document, cardLayer, registry, {
     selectedCardIds,
     resizeCards,
     params,
     nodeRunState,
     collapsedAppendices,
     configSections,
-    viewerImages,
-    viewerOutputValues,
+    cardImages,
+    cardOutputValues,
   });
 }

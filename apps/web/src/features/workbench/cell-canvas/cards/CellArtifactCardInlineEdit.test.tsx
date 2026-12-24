@@ -50,7 +50,7 @@ const TEXT_ARTIFACT: ArtifactRef = {
 
 function textCard(title = "Text"): CellCardModel {
   return {
-    id: "artifact-viewer-1",
+    id: "card-1",
     kind: "artifact",
     title,
     subtitle: "Text",
@@ -357,7 +357,7 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       payload: { value: "Updated instructions" },
       derived_from_artifact_id: "art-text-1",
     });
-    expect(onInlineArtifactSaved).toHaveBeenCalledWith("artifact-viewer-1", {
+    expect(onInlineArtifactSaved).toHaveBeenCalledWith("card-1", {
       artifact_id: "art-text-2",
       artifact_type: "scalar.text",
       schema_version: 1,
@@ -491,10 +491,7 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       );
     });
 
-    expect(onRename).toHaveBeenCalledWith(
-      "artifact-viewer-1",
-      "Prompt Template",
-    );
+    expect(onRename).toHaveBeenCalledWith("card-1", "Prompt Template");
 
     // Re-render with custom title and clear it back to default.
     await React.act(async () => {
@@ -531,6 +528,6 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       );
     });
 
-    expect(onRename).toHaveBeenLastCalledWith("artifact-viewer-1", null);
+    expect(onRename).toHaveBeenLastCalledWith("card-1", null);
   });
 });

@@ -208,7 +208,7 @@ export function createGraphDraft(
 type PresentationBody = NonNullable<SavedGraphDocument["presentation"]>;
 
 function emptyPresentation(): PresentationBody {
-  return { viewers: [], links: [], bindings: [], annotations: [], views: [] };
+  return { cards: [], links: [], bindings: [], annotations: [], views: [] };
 }
 
 /**
@@ -216,7 +216,7 @@ function emptyPresentation(): PresentationBody {
  *
  * The canvas keeps its artifact cards in a slice of state separate from the authored
  * document, so a slice that fell behind the nodes would otherwise be sent as a body the
- * server has to refuse: a card link naming a deleted node, or card wiring whose viewer is
+ * server has to refuse: a card link naming a deleted node, or wiring whose card is
  * gone, is a 422 against a canvas the person can see does not contain it.
  * Graph frames survive removal of their last member with an explicit empty list.
  */
@@ -225,21 +225,22 @@ function presentationForDocument(
   document: AuthoredGraphDocument,
 ): PresentationBody {
   const nodeIds = new Set(document.nodes.map((node) => node.id));
-  const viewerIds = new Set(presentation.viewers.map((viewer) => viewer.id));
+  const artifactCardIds = new Set(presentation.cards.map((card) => card.id));
   const links = presentation.links.filter(
     (link) =>
-      nodeIds.has(link.source_node_id) && viewerIds.has(link.target_viewer_id),
+      nodeIds.has(link.source_node_id) &&
+      artifactCardIds.has(link.target_card_id),
   );
   const bindings = presentation.bindings.filter(
     (binding) =>
-      viewerIds.has(binding.source_viewer_id) &&
-      viewerIds.has(binding.target_viewer_id),
+      artifactCardIds.has(binding.source_card_id) &&
+      artifactCardIds.has(binding.target_card_id),
   );
   const views = pruneSavedViews(
     presentation.views,
     {
       node: (id) => !nodeIds.has(id),
-      card: (id) => !viewerIds.has(id),
+      card: (id) => !artifactCardIds.has(id),
     },
     presentation,
   );
@@ -257,14 +258,14 @@ function presentationForDocument(
 
 export function pruneGraphMembership(
   document: AuthoredGraphDocument,
-  { viewers, annotations }: PresentationBody,
+  { cards, annotations }: PresentationBody,
 ): PresentationBody["annotations"] {
   if (!annotations.some((annotation) => annotation.member_ids.length))
     return annotations;
   const members = new Set([
     ...document.nodes.map((node) => node.id),
     ...document.agents.map((agent) => agent.id),
-    ...viewers.map((viewer) => viewer.id),
+    ...cards.map((card) => card.id),
     ...annotations.filter((a) => a.kind === "text").map((a) => a.id),
   ]);
   let changed = false;

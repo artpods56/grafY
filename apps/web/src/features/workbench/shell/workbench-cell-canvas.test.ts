@@ -20,15 +20,15 @@ import {
 } from "../artifacts/artifact-origin-edge";
 import type { ArtifactCardValue } from "../artifacts/artifact-card";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  artifactViewersFromPresentation,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  cardLayerFromPresentation,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
   type GraphPresentation,
-} from "../artifacts/artifact-viewer";
+} from "../artifacts/card-presentation";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
 import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
 import { withInstanceStates } from "../execution/run-execution/state";
@@ -46,12 +46,12 @@ import {
   buildWorkbenchCellScene,
   cellConnectionToWorkbenchConnection,
   cellRemotePeersFromParticipants,
-  classifyViewerEdgeRemoval,
+  classifyCardEdgeRemoval,
   resolveCellPortEndpoint,
   partitionCellMoves,
   partitionCellRemovals,
   partitionCellSelection,
-  viewerRemoveActionFor,
+  cardRemoveActionFor,
 } from "./workbench-cell-canvas";
 import {
   buildCleanupUndoPlan,
@@ -188,7 +188,7 @@ const graph: AuthoredGraphDocument = {
 };
 const presentation: GraphPresentation = {
   views: [],
-  viewers: [
+  cards: [
     {
       id: "card",
       position: { x: 0, y: 300 },
@@ -201,7 +201,7 @@ const presentation: GraphPresentation = {
       id: "link",
       source_node_id: "source",
       source_port_name: "result",
-      target_viewer_id: "card",
+      target_card_id: "card",
     },
   ],
   annotations: [
@@ -218,7 +218,7 @@ const presentation: GraphPresentation = {
   ],
   bindings: [],
 };
-const viewers = artifactViewersFromPresentation(presentation);
+const cards = cardLayerFromPresentation(presentation);
 const { nodes } = hydrateAuthoredGraphDocument(graph, registry);
 const [sourceNode, targetNode] = nodes;
 assert(sourceNode && targetNode);
@@ -402,7 +402,7 @@ describe("buildWorkbenchCellScene", () => {
         source_port_name: "window",
       })),
     };
-    const cards = artifactViewersFromPresentation(layout);
+    const cards = cardLayerFromPresentation(layout);
     const retained = {
       ...run,
       outputs: [{ ...run.outputs[0]!, port: "window", value: raster }],
@@ -415,8 +415,8 @@ describe("buildWorkbenchCellScene", () => {
       registry: catalog,
       presentation: layout,
       nodes: hydrated.nodes,
-      artifactViewerNodes: cards.nodes,
-      artifactViewerEdges: cards.edges,
+      artifactCardNodes: cards.nodes,
+      artifactCardEdges: cards.edges,
       nodeInstanceStates: { source: { ...instance, state: "stale" } },
       canRun: true,
       resultByNodeId: { source: retained },
@@ -1454,7 +1454,7 @@ it("uses the rendered shape for mapped outputs and the declared shape for inputs
 
 it("translates workflow connections and rejects a missing port", () => {
   expect(
-    cellConnectionToWorkbenchConnection(nodes, viewers.nodes, candidate),
+    cellConnectionToWorkbenchConnection(nodes, cards.nodes, candidate),
   ).toEqual({
     kind: "workflow",
     source: "source",
@@ -1464,16 +1464,16 @@ it("translates workflow connections and rejects a missing port", () => {
     targetPlug: "plug-a",
   });
   expect(
-    cellConnectionToWorkbenchConnection(nodes, viewers.nodes, {
+    cellConnectionToWorkbenchConnection(nodes, cards.nodes, {
       ...candidate,
       targetPortId: "missing",
     }),
   ).toBeNull();
 });
 
-it("translates artifact card and viewer connections", () => {
+it("translates connections into and out of artifact cards", () => {
   expect(
-    cellConnectionToWorkbenchConnection(nodes, viewers.nodes, {
+    cellConnectionToWorkbenchConnection(nodes, cards.nodes, {
       ...candidate,
       sourceCardId: "card",
       sourcePortId: ARTIFACT_CARD_OUTPUT_HANDLE,
@@ -1486,16 +1486,16 @@ it("translates artifact card and viewer connections", () => {
     targetPlug: "plug-a",
   });
   expect(
-    cellConnectionToWorkbenchConnection(nodes, viewers.nodes, {
+    cellConnectionToWorkbenchConnection(nodes, cards.nodes, {
       ...candidate,
       targetCardId: "card",
-      targetPortId: ARTIFACT_VIEWER_INPUT_HANDLE,
+      targetPortId: CARD_INPUT_HANDLE_ID,
     }),
   ).toEqual({
-    kind: "artifact-viewer",
+    kind: "card",
     sourceNodeId: "source",
     sourcePort: "result",
-    targetViewerId: "card",
+    targetCardId: "card",
   });
 });
 
@@ -1507,12 +1507,12 @@ it("partitions mixed selection across authoring and presentation", () => {
         pipeIds: new Set(["edge", "link"]),
       },
       graph,
-      viewers,
+      cards,
     ),
   ).toEqual({
     nodeIds: ["source"],
     agentIds: ["agent"],
-    viewerIds: ["card"],
+    artifactCardIds: ["card"],
     annotationIds: ["note"],
     edgeIds: ["edge", "link"],
   });
@@ -1527,7 +1527,7 @@ it("partitions mixed moves and converts cells to world coordinates", () => {
         row: -2,
       })),
       graph,
-      viewers,
+      cards,
     ),
   ).toEqual({
     graphCommands: [
@@ -1537,7 +1537,7 @@ it("partitions mixed moves and converts cells to world coordinates", () => {
         agent: { ...graph.agents[0], position: { x: 75, y: -50 } },
       },
     ],
-    viewerPositions: [{ viewer_id: "card", x: 75, y: -50 }],
+    cardPositions: [{ card_id: "card", x: 75, y: -50 }],
     annotationPositions: [{ annotation_id: "note", x: 75, y: -50 }],
   });
 });
@@ -1548,7 +1548,7 @@ it("partitions removals and includes links incident to removed cards", () => {
       ["source", "agent", "card", "note", "unknown"],
       ["edge"],
       graph,
-      viewers,
+      cards,
     ),
   ).toEqual({
     graphCommands: [
@@ -1557,14 +1557,14 @@ it("partitions removals and includes links incident to removed cards", () => {
       { kind: "remove_agent", agent_id: "agent" },
     ],
     removedWorkflowNodeIds: ["source"],
-    removedViewerIds: ["card"],
+    removedCardIds: ["card"],
     removedAnnotationIds: ["note"],
-    removedViewerEdgeIds: ["link"],
-    frozenViewers: [],
-    removedEmptyPreviewViewerIds: [],
+    removedCardEdgeIds: ["link"],
+    frozenCards: [],
+    removedEmptyPreviewCardIds: [],
   });
   expect(
-    partitionCellRemovals([], ["link"], graph, viewers).removedViewerEdgeIds,
+    partitionCellRemovals([], ["link"], graph, cards).removedCardEdgeIds,
   ).toEqual(["link"]);
 });
 
@@ -1613,28 +1613,28 @@ describe("unlinking an output preview", () => {
     },
   });
 
-  const feed: ArtifactViewerEdge = {
+  const feed: ArtifactCardEdge = {
     id: "link",
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: "source",
     target: "card",
-    targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+    targetHandle: CARD_INPUT_HANDLE_ID,
     data: { sourcePortName: "result" },
   };
 
   const card = (
-    data: Partial<ArtifactViewerNode["data"]> = {},
-  ): ArtifactViewerNode => ({
+    data: Partial<ArtifactCardNode["data"]> = {},
+  ): ArtifactCardNode => ({
     id: "card",
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 300 },
     data: { layout: null, mode: "artifact", title: "Scan", ...data },
   });
 
   const preview = (
-    node: ArtifactViewerNode,
-    edges: readonly ArtifactViewerEdge[] = [feed],
-  ): ArtifactViewerCanvasState => ({
+    node: ArtifactCardNode,
+    edges: readonly ArtifactCardEdge[] = [feed],
+  ): ArtifactCardCanvasState => ({
     views: [],
     nodes: [node],
     edges: [...edges],
@@ -1656,13 +1656,13 @@ describe("unlinking an output preview", () => {
   });
 
   const classify = (
-    state: ArtifactViewerCanvasState,
+    state: ArtifactCardCanvasState,
     workflowNodes: readonly WorkflowNode[],
     originEdges: readonly ArtifactOriginEdge[] = [],
     document: AuthoredGraphDocument = graph,
-    options?: Parameters<typeof classifyViewerEdgeRemoval>[5],
+    options?: Parameters<typeof classifyCardEdgeRemoval>[5],
   ) =>
-    classifyViewerEdgeRemoval(
+    classifyCardEdgeRemoval(
       feed,
       document,
       state,
@@ -1674,7 +1674,7 @@ describe("unlinking an output preview", () => {
   it("freezes the single output the card shows onto the card", () => {
     expect(classify(preview(card()), [runProducing(single)])).toEqual({
       kind: "freeze-snapshot",
-      viewerId: "card",
+      cardId: "card",
       artifactRef: single,
     });
   });
@@ -1683,7 +1683,7 @@ describe("unlinking an output preview", () => {
     const effect = classify(preview(card()), [runProducing(sequence)]);
     expect(effect).toEqual({
       kind: "freeze-snapshot",
-      viewerId: "card",
+      cardId: "card",
       artifactRef: sequence,
     });
   });
@@ -1693,32 +1693,32 @@ describe("unlinking an output preview", () => {
     // its own, and an unlink never throws that away.
     expect(
       classify(preview(card({ artifactRef: single })), [sourceNode]),
-    ).toEqual({ kind: "unlink-only", viewerId: "card" });
+    ).toEqual({ kind: "unlink-only", cardId: "card" });
   });
 
   it("removes a preview that has nothing to show and nothing downstream", () => {
     expect(classify(preview(card()), [sourceNode])).toEqual({
       kind: "remove-empty-preview",
-      viewerId: "card",
+      cardId: "card",
     });
   });
 
   it("keeps an empty preview a step still reads from", () => {
     expect(classify(preview(card()), [sourceNode], [originEdge()])).toEqual({
       kind: "unlink-only",
-      viewerId: "card",
+      cardId: "card",
     });
     // The card goes only when the wire below it goes in the same gesture.
     expect(
       classify(preview(card()), [sourceNode], [originEdge()], graph, {
         removedPipeIds: new Set(["origin-edge"]),
       }),
-    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+    ).toEqual({ kind: "remove-empty-preview", cardId: "card" });
     expect(
       classify(preview(card()), [sourceNode], [originEdge()], graph, {
         removedCardIds: new Set(["target"]),
       }),
-    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+    ).toEqual({ kind: "remove-empty-preview", cardId: "card" });
   });
 
   it("keeps an empty preview an input still names, by ownership", () => {
@@ -1739,18 +1739,18 @@ describe("unlinking an output preview", () => {
     };
     expect(classify(preview(card()), [sourceNode], [], owned)).toEqual({
       kind: "unlink-only",
-      viewerId: "card",
+      cardId: "card",
     });
     // The step it fed is going too, so nothing is left to protect.
     expect(
       classify(preview(card()), [sourceNode], [], owned, {
         removedCardIds: new Set(["target"]),
       }),
-    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+    ).toEqual({ kind: "remove-empty-preview", cardId: "card" });
   });
 
   it("says nothing about a feed whose card is already gone", () => {
-    const empty: ArtifactViewerCanvasState = {
+    const empty: ArtifactCardCanvasState = {
       views: [],
       nodes: [],
       edges: [feed],
@@ -1759,12 +1759,12 @@ describe("unlinking an output preview", () => {
     };
     expect(classify(empty, [sourceNode])).toEqual({
       kind: "unlink-only",
-      viewerId: "card",
+      cardId: "card",
     });
   });
 
   const partition = (
-    state: ArtifactViewerCanvasState,
+    state: ArtifactCardCanvasState,
     workflowNodes: readonly WorkflowNode[],
     originEdges: readonly ArtifactOriginEdge[] = [],
   ) =>
@@ -1783,10 +1783,10 @@ describe("unlinking an output preview", () => {
       [runProducing(sequence)],
       [originEdge()],
     );
-    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
-    expect(removal.removedViewerIds).toEqual([]);
-    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
-    expect(removal.frozenViewers).toEqual([
+    expect(removal.removedCardEdgeIds).toEqual(["link"]);
+    expect(removal.removedCardIds).toEqual([]);
+    expect(removal.removedEmptyPreviewCardIds).toEqual([]);
+    expect(removal.frozenCards).toEqual([
       { id: "card", artifactRef: sequence },
     ]);
     expect(removal.graphCommands).toEqual([]);
@@ -1794,17 +1794,17 @@ describe("unlinking an output preview", () => {
 
   it("removes the empty preview along with its feed", () => {
     const removal = partition(preview(card()), [sourceNode]);
-    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
-    expect(removal.removedViewerIds).toEqual(["card"]);
-    expect(removal.removedEmptyPreviewViewerIds).toEqual(["card"]);
-    expect(removal.frozenViewers).toEqual([]);
+    expect(removal.removedCardEdgeIds).toEqual(["link"]);
+    expect(removal.removedCardIds).toEqual(["card"]);
+    expect(removal.removedEmptyPreviewCardIds).toEqual(["card"]);
+    expect(removal.frozenCards).toEqual([]);
   });
 
   it("leaves an empty preview that a step still reads from", () => {
     const removal = partition(preview(card()), [sourceNode], [originEdge()]);
-    expect(removal.removedViewerIds).toEqual([]);
-    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
-    expect(removal.frozenViewers).toEqual([]);
+    expect(removal.removedCardIds).toEqual([]);
+    expect(removal.removedEmptyPreviewCardIds).toEqual([]);
+    expect(removal.frozenCards).toEqual([]);
   });
 
   it("takes a card the person selected itself without doubling it", () => {
@@ -1816,9 +1816,9 @@ describe("unlinking an output preview", () => {
       [],
       [sourceNode],
     );
-    expect(removal.removedViewerIds).toEqual(["card"]);
-    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
-    expect(removal.frozenViewers).toEqual([]);
+    expect(removal.removedCardIds).toEqual(["card"]);
+    expect(removal.removedEmptyPreviewCardIds).toEqual([]);
+    expect(removal.frozenCards).toEqual([]);
   });
 
   it("still partitions plain workflow and origin removals as before", () => {
@@ -1830,18 +1830,18 @@ describe("unlinking an output preview", () => {
       [originEdge()],
       [sourceNode],
     );
-    expect(removal.frozenViewers).toEqual([]);
-    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
+    expect(removal.frozenCards).toEqual([]);
+    expect(removal.removedEmptyPreviewCardIds).toEqual([]);
     // The card lost the step it followed, so its feed went with it — and only it.
-    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
-    expect(removal.removedViewerIds).toEqual([]);
+    expect(removal.removedCardEdgeIds).toEqual(["link"]);
+    expect(removal.removedCardIds).toEqual([]);
   });
 
   it("maps each unlink effect to honest non-destructive or empty-preview copy", () => {
     expect(
-      viewerRemoveActionFor({
+      cardRemoveActionFor({
         kind: "freeze-snapshot",
-        viewerId: "card",
+        cardId: "card",
         artifactRef: picture,
       }),
     ).toEqual({
@@ -1850,9 +1850,9 @@ describe("unlinking an output preview", () => {
       destructive: false,
     });
     expect(
-      viewerRemoveActionFor({
+      cardRemoveActionFor({
         kind: "remove-empty-preview",
-        viewerId: "card",
+        cardId: "card",
       }),
     ).toEqual({
       label: "Remove empty preview",
@@ -1860,9 +1860,9 @@ describe("unlinking an output preview", () => {
       destructive: true,
     });
     expect(
-      viewerRemoveActionFor({
+      cardRemoveActionFor({
         kind: "unlink-only",
-        viewerId: "card",
+        cardId: "card",
       }),
     ).toEqual({
       label: "Unlink preview",
@@ -1874,7 +1874,7 @@ describe("unlinking an output preview", () => {
   it("assigns Remove empty preview on an unrun preview pipe in buildWorkbenchCellScene", () => {
     const emptyPresentation: GraphPresentation = {
       ...presentation,
-      viewers: [
+      cards: [
         {
           id: "card",
           position: { x: 0, y: 300 },
@@ -1887,11 +1887,11 @@ describe("unlinking an output preview", () => {
           id: "link",
           source_node_id: "source",
           source_port_name: "result",
-          target_viewer_id: "card",
+          target_card_id: "card",
         },
       ],
     };
-    const viewers = artifactViewersFromPresentation(emptyPresentation);
+    const cards = cardLayerFromPresentation(emptyPresentation);
     const { nodes: hydratedNodes } = hydrateAuthoredGraphDocument(
       graph,
       registry,
@@ -1904,8 +1904,8 @@ describe("unlinking an output preview", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
       canRun: true,
-      artifactViewerNodes: viewers.nodes,
-      artifactViewerEdges: viewers.edges,
+      artifactCardNodes: cards.nodes,
+      artifactCardEdges: cards.edges,
     });
     expect(built.graph.pipes.find((p) => p.id === "link")).toMatchObject({
       removeLabel: "Remove empty preview",
@@ -1913,7 +1913,7 @@ describe("unlinking an output preview", () => {
   });
 });
 
-it("wires workflow metadata, live viewer outputs, origin edges, service providers, and origin deletions", () => {
+it("wires workflow metadata, live card outputs, origin edges, service providers, and origin deletions", () => {
   const serviceOutput: Port = {
     name: "service",
     kind: "service",
@@ -1969,7 +1969,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
   };
   const followingPresentation: GraphPresentation = {
     ...presentation,
-    viewers: [
+    cards: [
       {
         id: "card",
         position: { x: 0, y: 300 },
@@ -1989,7 +1989,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
         id: "link-proj",
         source_node_id: "source",
         source_port_name: "result",
-        target_viewer_id: "card-proj",
+        target_card_id: "card-proj",
       },
     ],
   };
@@ -2020,9 +2020,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
       },
     },
   };
-  const hydratedViewers = artifactViewersFromPresentation(
-    followingPresentation,
-  );
+  const hydratedCards = cardLayerFromPresentation(followingPresentation);
   const canvasEdges: WorkflowEdge[] = [
     {
       id: "edge",
@@ -2048,10 +2046,10 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
       },
     },
   ];
-  const viewerEdges: ArtifactViewerEdge[] = [
+  const cardEdges: ArtifactCardEdge[] = [
     {
       id: "link",
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: "source",
       target: "card",
       data: {
@@ -2060,7 +2058,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
     },
     {
       id: "link-proj",
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: "source",
       target: "card-proj",
       data: {
@@ -2094,8 +2092,8 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
     collapsedAppendices: new Set(),
     canRun: true,
     canvasEdges,
-    artifactViewerEdges: viewerEdges,
-    artifactViewerNodes: hydratedViewers.nodes,
+    artifactCardEdges: cardEdges,
+    artifactCardNodes: hydratedCards.nodes,
     artifactOriginEdges: originEdges,
   });
 
@@ -2107,7 +2105,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
   });
   expect(
     built.graph.cards.find((c) => c.id === "card")?.ports.map((p) => p.id),
-  ).toEqual([ARTIFACT_VIEWER_INPUT_HANDLE, ARTIFACT_CARD_OUTPUT_HANDLE]);
+  ).toEqual([CARD_INPUT_HANDLE_ID, ARTIFACT_CARD_OUTPUT_HANDLE]);
   expect(built.graph.pipes.find((p) => p.id === "edge")).toMatchObject({
     projectionLabel: "Text body",
     conversionLabel: "CSV → Table",
@@ -2133,7 +2131,7 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
     [],
     ["artifact-origin:origin-1:card"],
     followingDoc,
-    hydratedViewers,
+    hydratedCards,
     originEdges,
   );
   expect(removal.graphCommands).toEqual([
@@ -2186,7 +2184,7 @@ describe("artifact card downloads", () => {
     ({ id, bundle, previewKind, authorable, formats, expected }) => {
       const presentation: GraphPresentation = {
         views: [],
-        viewers: [
+        cards: [
           {
             id: "downloadable",
             position: { x: 0, y: 0 },
@@ -2202,7 +2200,7 @@ describe("artifact card downloads", () => {
         annotations: [],
         bindings: [],
       };
-      const viewers = artifactViewersFromPresentation(presentation);
+      const cards = cardLayerFromPresentation(presentation);
       const { surfaceById } = buildWorkbenchCellScene({
         workspaceId: "ws",
         document: graph,
@@ -2230,8 +2228,8 @@ describe("artifact card downloads", () => {
         nodeInstanceStates: {},
         collapsedAppendices: new Set(),
         canRun: false,
-        artifactViewerEdges: viewers.edges,
-        artifactViewerNodes: viewers.nodes,
+        artifactCardEdges: cards.edges,
+        artifactCardNodes: cards.nodes,
       });
       expect(surfaceById.downloadable).toMatchObject({
         downloadFormats: expected,
@@ -2249,7 +2247,7 @@ describe("artifact card pictures", () => {
   });
   const pictures: GraphPresentation = {
     views: [],
-    viewers: [
+    cards: [
       {
         id: "png",
         position: { x: 0, y: 300 },
@@ -2310,13 +2308,13 @@ describe("artifact card pictures", () => {
         id: "follow-link",
         source_node_id: "source",
         source_port_name: "result",
-        target_viewer_id: "follow",
+        target_card_id: "follow",
       },
     ],
     annotations: [],
     bindings: [],
   };
-  const pictureViewers = artifactViewersFromPresentation(pictures);
+  const pictureCardLayer = cardLayerFromPresentation(pictures);
   const produced = png("live");
   const run = {
     node_id: "source",
@@ -2349,8 +2347,8 @@ describe("artifact card pictures", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
       canRun: true,
-      artifactViewerEdges: pictureViewers.edges,
-      artifactViewerNodes: pictureViewers.nodes,
+      artifactCardEdges: pictureCardLayer.edges,
+      artifactCardNodes: pictureCardLayer.nodes,
     });
   /** The stored picture, which the focus view and a spread's pages show. */
   const url = (id: string) => artifactInlineContentUrl("ws", id);
@@ -2420,7 +2418,7 @@ describe("artifact card pictures", () => {
     };
     const textPresentation: GraphPresentation = {
       views: [],
-      viewers: [
+      cards: [
         {
           id: "regions",
           position: { x: 0, y: 0 },
@@ -2433,13 +2431,13 @@ describe("artifact card pictures", () => {
           id: "feed",
           source_node_id: "source",
           source_port_name: "result",
-          target_viewer_id: "regions",
+          target_card_id: "regions",
         },
       ],
       annotations: [],
       bindings: [],
     };
-    const textViewers = artifactViewersFromPresentation(textPresentation);
+    const textCards = cardLayerFromPresentation(textPresentation);
     const textRun = {
       node_id: "source",
       status: "succeeded",
@@ -2476,8 +2474,8 @@ describe("artifact card pictures", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
       canRun: true,
-      artifactViewerEdges: textViewers.edges,
-      artifactViewerNodes: textViewers.nodes,
+      artifactCardEdges: textCards.edges,
+      artifactCardNodes: textCards.nodes,
     });
 
     const surface = surfaceById.regions;
@@ -2560,8 +2558,8 @@ describe("artifact card pictures", () => {
         nodeInstanceStates: {},
         collapsedAppendices: new Set(),
         canRun: true,
-        artifactViewerEdges: pictureViewers.edges,
-        artifactViewerNodes: pictureViewers.nodes,
+        artifactCardEdges: pictureCardLayer.edges,
+        artifactCardNodes: pictureCardLayer.nodes,
       });
 
       expect(scene.surfaceById.follow).toMatchObject({
@@ -2589,7 +2587,7 @@ describe("artifact card pictures", () => {
     };
     const waiting: GraphPresentation = {
       views: [],
-      viewers: [
+      cards: [
         {
           id: "regions",
           position: { x: 0, y: 0 },
@@ -2602,7 +2600,7 @@ describe("artifact card pictures", () => {
           id: "feed",
           source_node_id: "source",
           source_port_name: "result",
-          target_viewer_id: "regions",
+          target_card_id: "regions",
         },
       ],
       annotations: [],
@@ -2615,7 +2613,7 @@ describe("artifact card pictures", () => {
     const textSource = hydrated.find((node) => node.id === "source");
     const textTarget = hydrated.find((node) => node.id === "target");
     assert(textSource && textTarget);
-    const viewers = artifactViewersFromPresentation(waiting);
+    const cards = cardLayerFromPresentation(waiting);
     const input = {
       workspaceId: "ws",
       document: textGraph,
@@ -2625,8 +2623,8 @@ describe("artifact card pictures", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set<string>(),
       canRun: true,
-      artifactViewerEdges: viewers.edges,
-      artifactViewerNodes: viewers.nodes,
+      artifactCardEdges: cards.edges,
+      artifactCardNodes: cards.nodes,
     };
 
     const surface = buildWorkbenchCellScene(input).surfaceById.regions;
@@ -2862,7 +2860,7 @@ describe("artifact card pictures", () => {
     };
     const pdfCard = {
       id: "pdf-card",
-      type: "grafyArtifactViewerNode" as const,
+      type: "grafyArtifactCardNode" as const,
       position: { x: 0, y: 0 },
       data: {
         layout: null,
@@ -2885,7 +2883,7 @@ describe("artifact card pictures", () => {
       presentation: {
         views: [],
         bindings: [],
-        viewers: [
+        cards: [
           {
             id: "pdf-card",
             position: { x: 0, y: 0 },
@@ -2903,8 +2901,8 @@ describe("artifact card pictures", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
       canRun: true,
-      artifactViewerNodes: [pdfCard],
-      artifactViewerEdges: [],
+      artifactCardNodes: [pdfCard],
+      artifactCardEdges: [],
       pdfPageInfos: new Map([["doc-1", { status: "ready", pageCount: 4 }]]),
       onRetryPdfInfo,
     });
@@ -2938,7 +2936,7 @@ describe("artifact card pictures", () => {
       presentation: {
         views: [],
         bindings: [],
-        viewers: [
+        cards: [
           {
             id: "pdf-card",
             position: { x: 0, y: 0 },
@@ -2956,8 +2954,8 @@ describe("artifact card pictures", () => {
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
       canRun: true,
-      artifactViewerNodes: [pdfCard],
-      artifactViewerEdges: [],
+      artifactCardNodes: [pdfCard],
+      artifactCardEdges: [],
       pdfPageInfos: new Map([
         [
           "doc-1",
@@ -3011,9 +3009,9 @@ describe("planWorkbenchCanvasCleanup", () => {
       ],
     };
     const hydrated = hydrateAuthoredGraphDocument(scrambled, registry);
-    const viewers = artifactViewersFromPresentation({
+    const cards = cardLayerFromPresentation({
       views: [],
-      viewers: [
+      cards: [
         {
           id: "card-stray",
           position: { x: 1400, y: 900 },
@@ -3030,7 +3028,7 @@ describe("planWorkbenchCanvasCleanup", () => {
     const plan = planWorkbenchCanvasCleanup({
       workspaceId: "ws-1",
       document: scrambled,
-      artifactViewers: viewers,
+      cardLayer: cards,
       registry,
       nodes: hydrated.nodes,
       nodeInstanceStates: {},
@@ -3057,15 +3055,15 @@ describe("planWorkbenchCanvasCleanup", () => {
     };
     const undo = buildCleanupUndoPlan(
       movedDocument,
-      plan.nextArtifactViewers,
+      plan.nextCardLayer,
       plan.undoSnapshot,
     );
     expect(undo.changed).toBe(true);
-    expect(undo.nextArtifactViewers.nodes[0]?.position).toEqual({
+    expect(undo.nextCardLayer.nodes[0]?.position).toEqual({
       x: 1400,
       y: 900,
     });
-    expect(undo.nextArtifactViewers.nodes[0]?.data.layout).toMatchObject({
+    expect(undo.nextCardLayer.nodes[0]?.data.layout).toMatchObject({
       width: 900,
       bodyHeight: 700,
     });

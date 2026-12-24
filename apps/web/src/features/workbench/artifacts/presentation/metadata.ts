@@ -13,7 +13,7 @@
  */
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 
-import type { ArtifactViewerEffect } from "../artifact-interactions";
+import type { ArtifactCardEffect } from "../artifact-interactions";
 import {
   DEFAULT_ARTIFACT_CARD_WIDTH,
   DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
@@ -33,7 +33,7 @@ export interface SelectionLinkCapability {
   /** It publishes its fields and a selection of rows or features. */
   readonly source: boolean;
   /** What it does with rows selected in another card. Empty: never a target. */
-  readonly effects: readonly ArtifactViewerEffect[];
+  readonly effects: readonly ArtifactCardEffect[];
 }
 
 export const NO_SELECTION_LINKS: SelectionLinkCapability = {

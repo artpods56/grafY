@@ -8,7 +8,7 @@ import type {
   AuthoredGraphOrigin,
 } from "../authoring/graph-document";
 import { nodeSpecFixture } from "../test-fixtures";
-import { buildViewerCardsAndSurfaces } from "./cell-artifact-adapter";
+import { buildArtifactCardsAndSurfaces } from "./cell-artifact-adapter";
 
 describe("numeric ranges for artifact cards", () => {
   function rangeFor(
@@ -69,12 +69,12 @@ describe("numeric ranges for artifact cards", () => {
         origin(configPortName("second")), // Legacy value-only origin.
       ],
     };
-    const { surfaces } = buildViewerCardsAndSurfaces(
+    const { surfaces } = buildArtifactCardsAndSurfaces(
       document,
       registry,
       new Map([["target", spec]]),
       {
-        viewers: [
+        cards: [
           { id: "card", position: { x: 0, y: 0 }, artifact_ref: artifact },
         ],
         links: [],

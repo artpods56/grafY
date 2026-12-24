@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../artifact-interactions";
 
 export interface SelectionLinkMenuItem {
   id: string;
@@ -18,7 +18,7 @@ export interface SelectionLinkLine {
 
 export interface SelectionLinksContextValue {
   /** The context a card's table or map preview takes; undefined when the card cannot take part. */
-  interactionFor(cardId: string): ArtifactViewerInteractionContext | undefined;
+  interactionFor(cardId: string): ArtifactCardInteractionContext | undefined;
   /** Card-menu entries for this card's links (empty in a read-only session). */
   menuItemsFor(cardId: string): readonly SelectionLinkMenuItem[];
   /** One line per stored link whose two cards are on the canvas. */

@@ -175,7 +175,7 @@ describe("artifact card value", () => {
     expect(mergedArtifactCardValue(target, ref("aaaa"))).toBeNull();
   });
 
-  it("tells a card that carries artifacts from a viewer that does not", () => {
+  it("distinguishes cards that carry artifacts from empty cards", () => {
     expect(presentsArtifacts(ref("aaaa"))).toBe(true);
     expect(presentsArtifacts(null)).toBe(false);
     expect(presentsArtifacts(undefined)).toBe(false);

@@ -108,7 +108,7 @@ function graphDocument(nodes: readonly SavedGraphNode[]): PanelDocument {
     edges: [],
     origins: [],
     presentation: {
-      viewers: [
+      cards: [
         {
           id: "v1",
           artifact_ref: { artifact_type: "scalar.text", schema_version: 1 },

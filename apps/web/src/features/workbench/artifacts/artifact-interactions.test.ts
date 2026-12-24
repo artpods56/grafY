@@ -5,13 +5,13 @@ import {
   interactionScalarFromTableCell,
   targetRowsForBinding,
   type ArtifactKeySelection,
-  type ArtifactViewerBinding,
+  type ArtifactCardBinding,
 } from "./artifact-interactions";
 
-const BINDING: ArtifactViewerBinding = {
-  id: "artifact-viewer-binding-1",
-  sourceViewerId: "artifact-viewer-table",
-  targetViewerId: "artifact-viewer-map",
+const BINDING: ArtifactCardBinding = {
+  id: "card-binding-1",
+  sourceCardId: "card-table",
+  targetCardId: "card-map",
   mappings: [
     { sourceField: "normalized_name", targetField: "transliteration" },
     { sourceField: "district", targetField: "district" },
@@ -20,7 +20,7 @@ const BINDING: ArtifactViewerBinding = {
   emptySelection: "show_all",
 };
 
-describe("artifact viewer interaction mapping", () => {
+describe("artifact card interaction mapping", () => {
   it("maps composite typed keys without coercing their values", () => {
     const selection: ArtifactKeySelection = {
       kind: "key-selection",

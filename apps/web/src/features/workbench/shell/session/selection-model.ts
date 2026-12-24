@@ -9,11 +9,11 @@ import {
 } from "../../artifacts/artifact-card";
 import { artifactGroupingDisabledReason } from "../../artifacts/artifact-grouping";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import {
   collectDisabledReason,
   isCollectionSpec,
@@ -42,15 +42,13 @@ import { boundConfigFieldsInDocument } from "../../authoring/config-input-ports"
 export function selectedCardIds(
   nodes: readonly WorkflowNode[],
   selectedAgentIds: ReadonlySet<string>,
-  artifactViewers: Pick<ArtifactViewerCanvasState, "nodes" | "annotations">,
+  cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "annotations">,
 ): string[] {
   return [
     ...nodes.flatMap((node) => (node.selected ? [node.id] : [])),
     ...selectedAgentIds,
-    ...artifactViewers.nodes.flatMap((node) =>
-      node.selected ? [node.id] : [],
-    ),
-    ...artifactViewers.annotations.flatMap((node) =>
+    ...cardLayer.nodes.flatMap((node) => (node.selected ? [node.id] : [])),
+    ...cardLayer.annotations.flatMap((node) =>
       node.selected ? [node.id] : [],
     ),
   ];
@@ -150,22 +148,18 @@ export function selectedNodesAreRunnable(
 }
 
 export interface SelectedArtifactCard {
-  readonly node: ArtifactViewerNode;
+  readonly node: ArtifactCardNode;
   readonly value: ArtifactCardValue;
 }
 
 /** Held artifact cards whose value is known (stored, or live on a producer). */
 export function selectedArtifactCardsOf(
-  artifactViewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">,
+  cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "edges">,
   nodes: readonly WorkflowNode[],
 ): SelectedArtifactCard[] {
-  return artifactViewers.nodes.flatMap((node) => {
+  return cardLayer.nodes.flatMap((node) => {
     if (!node.selected) return [];
-    const value = artifactCardConnectionValue(
-      node,
-      artifactViewers.edges,
-      nodes,
-    );
+    const value = artifactCardConnectionValue(node, cardLayer.edges, nodes);
     return value ? [{ node, value }] : [];
   });
 }
@@ -187,29 +181,29 @@ export function collectsIntoSequence(
 /** Why the held cards cannot be put in an ordered sequence, or null. */
 export function groupingDisabledReasonOf({
   selectedCount,
-  selectedViewerCards,
+  selectedCardNodes,
   selectedArtifactCards,
-  artifactViewers,
+  cardLayer,
   origins,
 }: {
   selectedCount: number;
-  selectedViewerCards: readonly ArtifactViewerNode[];
+  selectedCardNodes: readonly ArtifactCardNode[];
   selectedArtifactCards: readonly SelectedArtifactCard[];
-  artifactViewers: ArtifactViewerCanvasState;
+  cardLayer: ArtifactCardCanvasState;
   origins: AuthoredGraphDocument["origins"];
 }): string | null {
-  if (selectedCount !== selectedViewerCards.length) {
+  if (selectedCount !== selectedCardNodes.length) {
     return "Select only artifacts to collect.";
   }
   if (
-    selectedViewerCards.length > 0 &&
-    selectedArtifactCards.length !== selectedViewerCards.length
+    selectedCardNodes.length > 0 &&
+    selectedArtifactCards.length !== selectedCardNodes.length
   ) {
     return "Run the producing node first, so its artifact is known.";
   }
   return artifactGroupingDisabledReason({
     cards: selectedArtifactCards.map(({ node }) => node),
-    state: artifactViewers,
+    state: cardLayer,
     origins,
     values: Object.fromEntries(
       selectedArtifactCards.map(({ node, value }) => [node.id, value]),
@@ -227,15 +221,15 @@ export function collectSpecOf(
 
 /** Held cards a collection could gather: Library cards and cards on a node's output. */
 export function collectionSourcesOf(
-  artifactViewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">,
+  cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "edges">,
 ): CollectionSource[] {
-  return artifactViewers.nodes.flatMap((node): CollectionSource[] => {
+  return cardLayer.nodes.flatMap((node): CollectionSource[] => {
     if (!node.selected) return [];
-    const feed = artifactViewers.edges.find(
+    const feed = cardLayer.edges.find(
       (edge) =>
-        edge.type === ARTIFACT_VIEWER_EDGE_TYPE &&
+        edge.type === ARTIFACT_CARD_EDGE_TYPE &&
         edge.target === node.id &&
-        edge.targetHandle === ARTIFACT_VIEWER_INPUT_HANDLE,
+        edge.targetHandle === CARD_INPUT_HANDLE_ID,
     );
     if (feed && node.data.mode === "artifact") {
       return [
@@ -275,7 +269,7 @@ export function collectionDisabledReasonOf({
   selectedCount: number;
   sources: readonly CollectionSource[];
   origins: AuthoredGraphDocument["origins"];
-  bindings: ArtifactViewerCanvasState["bindings"];
+  bindings: ArtifactCardCanvasState["bindings"];
   nodes: readonly WorkflowNode[];
 }): string | null {
   if (!collectSpec) return null;
@@ -294,8 +288,7 @@ export function collectionDisabledReasonOf({
     carried ||
     bindings.some(
       (binding) =>
-        cardIds.has(binding.sourceViewerId) ||
-        cardIds.has(binding.targetViewerId),
+        cardIds.has(binding.sourceCardId) || cardIds.has(binding.targetCardId),
     )
   ) {
     return "Disconnect what these artifacts feed before collecting them.";

@@ -1,7 +1,7 @@
 import type { CollaborativeHead } from "@/lib/api";
 import type { EffectReducer, ExecEffect } from "@/lib/state";
 
-import type { GraphPresentation } from "../artifacts/artifact-viewer";
+import type { GraphPresentation } from "../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   GraphCommand,
@@ -187,9 +187,9 @@ export type RemoteBatchStep =
       readonly presentation: GraphPresentation;
     }
   | {
-      readonly kind: "moveArtifactViewers";
+      readonly kind: "moveCards";
       readonly positions: readonly {
-        readonly viewer_id: string;
+        readonly card_id: string;
         readonly x: number;
         readonly y: number;
       }[];
@@ -709,13 +709,13 @@ function planInGraphCommand(
       localCommands: [],
     };
   }
-  if (body.kind === "move_artifact_viewers") {
+  if (body.kind === "move_cards") {
     return {
       steps: [
         {
-          kind: "moveArtifactViewers",
+          kind: "moveCards",
           positions: body.positions.map((position) => ({
-            viewer_id: position.viewer_id,
+            card_id: position.card_id,
             x: position.x,
             y: position.y,
           })),

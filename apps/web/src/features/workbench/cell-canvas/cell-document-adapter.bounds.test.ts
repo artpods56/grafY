@@ -107,7 +107,7 @@ const KIND_SCHEMA: Record<
   },
   agent: { schema: "GraphAgent", width: "width", height: "height" },
   artifact: {
-    schema: "GraphPresentationViewerLayout",
+    schema: "GraphPresentationCardLayout",
     width: "width",
     height: "body_height",
   },
@@ -215,9 +215,9 @@ type Presentation = NonNullable<SavedGraphDocument["presentation"]>;
 /** One card of every kind, so every contract is read off the same scene. */
 const SCENE_PRESENTATION: Presentation = {
   views: [],
-  viewers: [
+  cards: [
     {
-      id: "viewer",
+      id: "card",
       position: { x: 400, y: 0 },
       layout: { width: 250, body_height: 150, appendix_height: null },
       mode: "artifact",
@@ -433,7 +433,7 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     "sends no node layout for an %s resize and keeps its own range legal",
     (kind) => {
       const document = scene();
-      const cardId = kind === "artifact" ? "viewer" : "note";
+      const cardId = kind === "artifact" ? "card" : "note";
       const bounds = cardOfKind(document, kind).resizeBounds;
       assert(bounds);
       // These cards live in the presentation, not in a node layout, so the node
@@ -577,10 +577,10 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     }
   });
 
-  it("keeps a measured image footprint inside GraphPresentationViewerLayout", () => {
-    const widthBounds = numericBounds("GraphPresentationViewerLayout", "width");
+  it("keeps a measured image footprint inside GraphPresentationCardLayout", () => {
+    const widthBounds = numericBounds("GraphPresentationCardLayout", "width");
     const bodyBounds = numericBounds(
-      "GraphPresentationViewerLayout",
+      "GraphPresentationCardLayout",
       "body_height",
     );
     const naturals = [
@@ -620,8 +620,8 @@ function presentationSavedAt(
   if (kind === "artifact") {
     return {
       ...SCENE_PRESENTATION,
-      viewers: SCENE_PRESENTATION.viewers.map((viewer) => ({
-        ...viewer,
+      cards: SCENE_PRESENTATION.cards.map((card) => ({
+        ...card,
         layout: { width, body_height: height, appendix_height: null },
       })),
     };

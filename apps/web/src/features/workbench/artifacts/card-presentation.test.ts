@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  artifactViewersFromPresentation,
-  presentationFromArtifactViewers,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "./artifact-viewer";
-import type { ArtifactViewerBinding } from "./artifact-interactions";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  cardLayerFromPresentation,
+  presentationFromCardLayer,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "./card-presentation";
+import type { ArtifactCardBinding } from "./artifact-interactions";
 import {
-  withoutViewer,
-  withoutViewerEdgesFromNodes,
-  withViewerMode,
-} from "./artifact-viewer-edits";
+  withoutCard,
+  withoutCardEdgesFromNodes,
+  withCardMode,
+} from "./card-edits";
 import { pruneSavedViews, type SavedPresentationView } from "./saved-views";
 
 describe("shared presentation", () => {
@@ -25,9 +25,9 @@ describe("shared presentation", () => {
       schema_version: 1,
       content_hash: "c".repeat(64),
     };
-    const loaded = artifactViewersFromPresentation({
+    const loaded = cardLayerFromPresentation({
       views: [],
-      viewers: [
+      cards: [
         {
           id: "artifact-card",
           position: { x: 40, y: 80 },
@@ -38,18 +38,18 @@ describe("shared presentation", () => {
       bindings: [],
       annotations: [],
     });
-    const saved = presentationFromArtifactViewers(loaded);
+    const saved = presentationFromCardLayer(loaded);
 
-    expect(saved.viewers).toHaveLength(1);
-    expect(saved.viewers?.[0]?.artifact_ref).toEqual(reference);
+    expect(saved.cards).toHaveLength(1);
+    expect(saved.cards?.[0]?.artifact_ref).toEqual(reference);
     expect(saved.links).toEqual([]);
   });
 
   it("round-trips geometry and semantic source identity without runtime payload", () => {
-    const nodes: ArtifactViewerNode[] = [
+    const nodes: ArtifactCardNode[] = [
       {
-        id: "artifact-viewer-1",
-        type: ARTIFACT_VIEWER_NODE_TYPE,
+        id: "card-1",
+        type: ARTIFACT_CARD_NODE_TYPE,
         position: { x: 412, y: -88 },
         data: {
           layout: {
@@ -68,19 +68,19 @@ describe("shared presentation", () => {
         },
       },
       {
-        id: "artifact-viewer-2",
-        type: ARTIFACT_VIEWER_NODE_TYPE,
+        id: "card-2",
+        type: ARTIFACT_CARD_NODE_TYPE,
         position: { x: 940, y: -88 },
         data: { layout: null, mode: "map" },
       },
     ];
-    const edges: ArtifactViewerEdge[] = [
+    const edges: ArtifactCardEdge[] = [
       {
-        id: "artifact-viewer-edge-1",
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        id: "card-link-1",
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: "source-node",
-        target: "artifact-viewer-1",
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        target: "card-1",
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: {
           sourcePortName: "features",
           ...({
@@ -92,11 +92,11 @@ describe("shared presentation", () => {
         },
       },
     ];
-    const bindings: ArtifactViewerBinding[] = [
+    const bindings: ArtifactCardBinding[] = [
       {
-        id: "artifact-viewer-binding-1",
-        sourceViewerId: "artifact-viewer-1",
-        targetViewerId: "artifact-viewer-2",
+        id: "card-binding-1",
+        sourceCardId: "card-1",
+        targetCardId: "card-2",
         mappings: [
           { sourceField: "historical_name", targetField: "transliteration" },
           { sourceField: "district", targetField: "district" },
@@ -106,7 +106,7 @@ describe("shared presentation", () => {
       },
     ];
 
-    const presentation = presentationFromArtifactViewers({
+    const presentation = presentationFromCardLayer({
       views: [],
       nodes,
       edges,
@@ -116,9 +116,9 @@ describe("shared presentation", () => {
 
     expect(presentation).toEqual({
       views: [],
-      viewers: [
+      cards: [
         {
-          id: "artifact-viewer-1",
+          id: "card-1",
           position: { x: 412, y: -88 },
           layout: {
             width: 560,
@@ -128,7 +128,7 @@ describe("shared presentation", () => {
           mode: "raw",
         },
         {
-          id: "artifact-viewer-2",
+          id: "card-2",
           position: { x: 940, y: -88 },
           layout: null,
           mode: "map",
@@ -136,19 +136,19 @@ describe("shared presentation", () => {
       ],
       links: [
         {
-          id: "artifact-viewer-edge-1",
+          id: "card-link-1",
           source_node_id: "source-node",
           source_port_name: "features",
-          target_viewer_id: "artifact-viewer-1",
+          target_card_id: "card-1",
           projection: null,
           route_offset: null,
         },
       ],
       bindings: [
         {
-          id: "artifact-viewer-binding-1",
-          source_viewer_id: "artifact-viewer-1",
-          target_viewer_id: "artifact-viewer-2",
+          id: "card-binding-1",
+          source_card_id: "card-1",
+          target_card_id: "card-2",
           mappings: [
             {
               source_field: "historical_name",
@@ -165,12 +165,12 @@ describe("shared presentation", () => {
     expect(JSON.stringify(presentation)).not.toContain("do-not-persist");
     expect(JSON.stringify(presentation)).not.toContain("private.example");
 
-    expect(artifactViewersFromPresentation(presentation)).toEqual({
+    expect(cardLayerFromPresentation(presentation)).toEqual({
       views: [],
       nodes: [
         {
-          id: "artifact-viewer-1",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-1",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 412, y: -88 },
           data: {
             layout: {
@@ -183,19 +183,19 @@ describe("shared presentation", () => {
           },
         },
         {
-          id: "artifact-viewer-2",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-2",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 940, y: -88 },
           data: { layout: null, mode: "map", title: null },
         },
       ],
       edges: [
         {
-          id: "artifact-viewer-edge-1",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          id: "card-link-1",
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "source-node",
-          target: "artifact-viewer-1",
-          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          target: "card-1",
+          targetHandle: CARD_INPUT_HANDLE_ID,
           data: { sourcePortName: "features" },
         },
       ],
@@ -205,13 +205,13 @@ describe("shared presentation", () => {
   });
 
   it("round-trips presentation link projection and route offset", () => {
-    const edges: ArtifactViewerEdge[] = [
+    const edges: ArtifactCardEdge[] = [
       {
-        id: "artifact-viewer-edge-1",
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        id: "card-link-1",
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: "source-node",
-        target: "artifact-viewer-1",
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        target: "card-1",
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: {
           sourcePortName: "items",
           projection: { path: ["role"] },
@@ -219,12 +219,12 @@ describe("shared presentation", () => {
         },
       },
     ];
-    const presentation = presentationFromArtifactViewers({
+    const presentation = presentationFromCardLayer({
       views: [],
       nodes: [
         {
-          id: "artifact-viewer-1",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-1",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 0, y: 0 },
           data: { layout: null, mode: null },
         },
@@ -235,17 +235,15 @@ describe("shared presentation", () => {
     });
 
     expect(presentation.links?.[0]).toEqual({
-      id: "artifact-viewer-edge-1",
+      id: "card-link-1",
       source_node_id: "source-node",
       source_port_name: "items",
-      target_viewer_id: "artifact-viewer-1",
+      target_card_id: "card-1",
       projection: { path: ["role"] },
       route_offset: { x: 12, y: -8 },
     });
 
-    expect(
-      artifactViewersFromPresentation(presentation).edges[0]?.data,
-    ).toEqual({
+    expect(cardLayerFromPresentation(presentation).edges[0]?.data).toEqual({
       sourcePortName: "items",
       projection: { path: ["role"] },
       routeOffset: { x: 12, y: -8 },
@@ -253,15 +251,15 @@ describe("shared presentation", () => {
   });
 
   it("omits incomplete draft mappings and trims complete mappings", () => {
-    const presentation = presentationFromArtifactViewers({
+    const presentation = presentationFromCardLayer({
       views: [],
       nodes: [],
       edges: [],
       bindings: [
         {
-          id: "artifact-viewer-binding-empty",
-          sourceViewerId: "artifact-viewer-source",
-          targetViewerId: "artifact-viewer-target",
+          id: "card-binding-empty",
+          sourceCardId: "card-source",
+          targetCardId: "card-target",
           mappings: [
             { sourceField: "", targetField: "" },
             { sourceField: "source_only", targetField: "" },
@@ -271,9 +269,9 @@ describe("shared presentation", () => {
           emptySelection: "show_all",
         },
         {
-          id: "artifact-viewer-binding-complete",
-          sourceViewerId: "artifact-viewer-source",
-          targetViewerId: "artifact-viewer-target",
+          id: "card-binding-complete",
+          sourceCardId: "card-source",
+          targetCardId: "card-target",
           mappings: [
             {
               sourceField: "  historical_name  ",
@@ -300,13 +298,13 @@ describe("shared presentation", () => {
     ]);
   });
 
-  it("serializes viewer layout with API snake_case fields", () => {
-    const presentation = presentationFromArtifactViewers({
+  it("serializes card layout with API snake_case fields", () => {
+    const presentation = presentationFromCardLayer({
       views: [],
       nodes: [
         {
-          id: "artifact-viewer-1",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-1",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 10, y: 20 },
           data: {
             layout: { width: 520, appendixHeight: 300 },
@@ -319,7 +317,7 @@ describe("shared presentation", () => {
       annotations: [],
     });
 
-    expect(presentation.viewers?.[0]?.layout).toEqual({
+    expect(presentation.cards?.[0]?.layout).toEqual({
       width: 520,
       body_height: null,
       appendix_height: 300,
@@ -327,12 +325,12 @@ describe("shared presentation", () => {
   });
 
   it("preserves compact 150×75 artifact card layouts and caps oversized layouts at 1200×1200", () => {
-    const compact = presentationFromArtifactViewers({
+    const compact = presentationFromCardLayer({
       views: [],
       nodes: [
         {
-          id: "artifact-viewer-small",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-small",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 0, y: 0 },
           data: {
             layout: { width: 150, bodyHeight: 75 },
@@ -340,8 +338,8 @@ describe("shared presentation", () => {
           },
         },
         {
-          id: "artifact-viewer-huge",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          id: "card-huge",
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 0, y: 0 },
           data: {
             layout: { width: 3000, bodyHeight: 3000 },
@@ -354,18 +352,18 @@ describe("shared presentation", () => {
       annotations: [],
     });
 
-    expect(compact.viewers?.[0]?.layout).toEqual({
+    expect(compact.cards?.[0]?.layout).toEqual({
       width: 150,
       body_height: 75,
       appendix_height: null,
     });
-    expect(compact.viewers?.[1]?.layout).toEqual({
+    expect(compact.cards?.[1]?.layout).toEqual({
       width: 1200,
       body_height: 1200,
       appendix_height: null,
     });
 
-    const hydrated = artifactViewersFromPresentation(compact);
+    const hydrated = cardLayerFromPresentation(compact);
     expect(hydrated.nodes[0]?.data.layout).toEqual({
       width: 150,
       bodyHeight: 75,
@@ -377,11 +375,11 @@ describe("shared presentation", () => {
   });
 
   it("hydrates API snake_case layout and drops invalid links", () => {
-    const state = artifactViewersFromPresentation({
+    const state = cardLayerFromPresentation({
       views: [],
-      viewers: [
+      cards: [
         {
-          id: "artifact-viewer-1",
+          id: "card-1",
           position: { x: 10, y: 20 },
           layout: {
             width: 520,
@@ -391,7 +389,7 @@ describe("shared presentation", () => {
           mode: "map",
         },
         {
-          id: "artifact-viewer-2",
+          id: "card-2",
           position: { x: -30, y: 44 },
           layout: null,
           mode: null,
@@ -399,34 +397,34 @@ describe("shared presentation", () => {
       ],
       links: [
         {
-          id: "artifact-viewer-edge-1",
+          id: "card-link-1",
           source_node_id: "source-a",
           source_port_name: "image",
-          target_viewer_id: "artifact-viewer-1",
+          target_card_id: "card-1",
         },
         {
-          id: "artifact-viewer-edge-replacement",
+          id: "card-link-replacement",
           source_node_id: "source-b",
           source_port_name: "features",
-          target_viewer_id: "artifact-viewer-1",
+          target_card_id: "card-1",
         },
         {
-          id: "artifact-viewer-edge-2",
+          id: "card-link-2",
           source_node_id: "source-d",
           source_port_name: "document",
-          target_viewer_id: "artifact-viewer-2",
+          target_card_id: "card-2",
         },
         {
-          id: "artifact-viewer-edge-empty-port",
+          id: "card-link-empty-port",
           source_node_id: "source-f",
           source_port_name: "",
-          target_viewer_id: "artifact-viewer-2",
+          target_card_id: "card-2",
         },
         {
-          id: "artifact-viewer-edge-unknown-target",
+          id: "card-link-unknown-target",
           source_node_id: "source-e",
           source_port_name: "table",
-          target_viewer_id: "artifact-viewer-missing",
+          target_card_id: "card-missing",
         },
       ],
       bindings: [],
@@ -439,19 +437,19 @@ describe("shared presentation", () => {
     });
     expect(state.edges).toEqual([
       {
-        id: "artifact-viewer-edge-1",
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        id: "card-link-1",
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: "source-a",
-        target: "artifact-viewer-1",
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        target: "card-1",
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: { sourcePortName: "image" },
       },
       {
-        id: "artifact-viewer-edge-2",
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        id: "card-link-2",
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: "source-d",
-        target: "artifact-viewer-2",
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        target: "card-2",
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: { sourcePortName: "document" },
       },
     ]);
@@ -489,8 +487,8 @@ describe("saved views in the presentation", () => {
   };
 
   function loaded() {
-    return artifactViewersFromPresentation({
-      viewers: [CARD],
+    return cardLayerFromPresentation({
+      cards: [CARD],
       links: [],
       bindings: [],
       annotations: [],
@@ -499,9 +497,9 @@ describe("saved views in the presentation", () => {
   }
 
   it("carries views through load, card edits and save", () => {
-    const state = withViewerMode(loaded(), "card-1", "table");
+    const state = withCardMode(loaded(), "card-1", "table");
     expect(state.views).toEqual([VIEW]);
-    expect(presentationFromArtifactViewers(state).views).toEqual([VIEW]);
+    expect(presentationFromCardLayer(state).views).toEqual([VIEW]);
   });
 
   it("keeps a sibling tool with a same-named local node and prunes its last explicit map", () => {
@@ -521,7 +519,7 @@ describe("saved views in the presentation", () => {
   });
 
   it("drops a removed card's pane and collapses its split", () => {
-    const state = withoutViewer(loaded(), "card-1");
+    const state = withoutCard(loaded(), "card-1");
     expect(state.views).toEqual([
       {
         ...VIEW,
@@ -532,7 +530,7 @@ describe("saved views in the presentation", () => {
   });
 
   it("drops a removed step's pane, and a view with nothing left", () => {
-    const state = withoutViewerEdgesFromNodes(loaded(), ["step"]);
+    const state = withoutCardEdgesFromNodes(loaded(), ["step"]);
     expect(state.views[0]?.panes.map((pane) => pane.id)).toEqual(["pa"]);
     expect(
       pruneSavedViews(state.views, { card: (id) => id === "card-1" }),
@@ -582,16 +580,16 @@ describe("saved views in the presentation", () => {
       id: "feed",
       source_node_id: "step",
       source_port_name: "out",
-      target_viewer_id: target.id,
+      target_card_id: target.id,
     };
     const input = {
-      viewers: [CARD, target],
+      cards: [CARD, target],
       links: [link],
       annotations: [],
       bindings: [],
       views: [VIEW],
     };
-    const state = artifactViewersFromPresentation(input);
+    const state = cardLayerFromPresentation(input);
     const expected = [
       {
         ...VIEW,
@@ -603,18 +601,18 @@ describe("saved views in the presentation", () => {
     ];
     expect(input.views[0]?.panes[1]?.source.kind).toBe("output");
     expect(state.views).toEqual(expected);
-    const detached = withoutViewerEdgesFromNodes({ ...state, views: [VIEW] }, [
+    const detached = withoutCardEdgesFromNodes({ ...state, views: [VIEW] }, [
       "step",
     ]);
     expect(detached.edges).toEqual([]);
     expect(detached.views).toEqual(expected);
-    const reconnected = artifactViewersFromPresentation({
-      ...presentationFromArtifactViewers(detached),
+    const reconnected = cardLayerFromPresentation({
+      ...presentationFromCardLayer(detached),
       links: [{ ...link, source_node_id: "new-step" }],
     });
     expect(reconnected.views).toEqual(expected);
     expect(reconnected.edges[0]?.source).toBe("new-step");
-    expect(withoutViewer(reconnected, target.id).views[0]?.panes).toEqual([
+    expect(withoutCard(reconnected, target.id).views[0]?.panes).toEqual([
       VIEW.panes[0],
     ]);
   });
@@ -630,37 +628,37 @@ describe("saved views in the presentation", () => {
       id: "feed",
       source_node_id: "step",
       source_port_name: "out",
-      target_viewer_id: target.id,
+      target_card_id: target.id,
     };
     for (const candidate of [
       {
-        viewers: [target, other],
-        links: [link, { ...link, id: "also", target_viewer_id: other.id }],
+        cards: [target, other],
+        links: [link, { ...link, id: "also", target_card_id: other.id }],
       },
       {
-        viewers: [target],
+        cards: [target],
         links: [{ ...link, projection: { path: ["name"] } }],
       },
-      { viewers: [{ ...target, title: "  " }], links: [link] },
-      { viewers: [target], links: [{ ...link, source_port_name: "other" }] },
+      { cards: [{ ...target, title: "  " }], links: [link] },
+      { cards: [target], links: [{ ...link, source_port_name: "other" }] },
     ]) {
-      const state = artifactViewersFromPresentation({
+      const state = cardLayerFromPresentation({
         ...candidate,
-        viewers: [CARD, ...candidate.viewers],
+        cards: [CARD, ...candidate.cards],
         annotations: [],
         bindings: [],
         views: [VIEW],
       });
       expect(state.views).toEqual([VIEW]);
       expect(
-        withoutViewerEdgesFromNodes(state, ["step"]).views[0]?.panes,
+        withoutCardEdgesFromNodes(state, ["step"]).views[0]?.panes,
       ).toEqual([VIEW.panes[0]]);
     }
   });
 
   it("never saves a view pane for a card the presentation no longer has", () => {
     const state = { ...loaded(), nodes: [] };
-    expect(presentationFromArtifactViewers(state).views[0]?.panes).toEqual([
+    expect(presentationFromCardLayer(state).views[0]?.panes).toEqual([
       VIEW.panes[1],
     ]);
   });

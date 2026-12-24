@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import {
@@ -9,7 +9,7 @@ import {
   type CellPort,
 } from "../../cell-canvas/cell-model";
 import {
-  artifactViewerLayerChanged,
+  cardLayerChanged,
   cleanupLead,
   cleanupUndoLead,
   discoveryAnchor,
@@ -126,13 +126,13 @@ describe("plugIdOnPort", () => {
   });
 });
 
-describe("artifactViewerLayerChanged", () => {
-  const node = { id: "card" } as ArtifactViewerCanvasState["nodes"][number];
-  const edge = { id: "feed" } as ArtifactViewerCanvasState["edges"][number];
+describe("cardLayerChanged", () => {
+  const node = { id: "card" } as ArtifactCardCanvasState["nodes"][number];
+  const edge = { id: "feed" } as ArtifactCardCanvasState["edges"][number];
   const note = {
     id: "note",
-  } as ArtifactViewerCanvasState["annotations"][number];
-  const current: ArtifactViewerCanvasState = {
+  } as ArtifactCardCanvasState["annotations"][number];
+  const current: ArtifactCardCanvasState = {
     views: [],
     nodes: [node],
     edges: [edge],
@@ -141,15 +141,15 @@ describe("artifactViewerLayerChanged", () => {
   };
 
   it("sees a replaced card, feed or note, and nothing else", () => {
-    expect(artifactViewerLayerChanged(current, { ...current })).toBe(false);
+    expect(cardLayerChanged(current, { ...current })).toBe(false);
     expect(
-      artifactViewerLayerChanged(current, { ...current, nodes: [{ ...node }] }),
+      cardLayerChanged(current, { ...current, nodes: [{ ...node }] }),
     ).toBe(true);
     expect(
-      artifactViewerLayerChanged(current, { ...current, edges: [{ ...edge }] }),
+      cardLayerChanged(current, { ...current, edges: [{ ...edge }] }),
     ).toBe(true);
     expect(
-      artifactViewerLayerChanged(current, {
+      cardLayerChanged(current, {
         ...current,
         annotations: [{ ...note }],
       }),
