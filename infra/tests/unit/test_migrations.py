@@ -13,6 +13,7 @@ from alembic.script import ScriptDirectory
 from grafy_api.shared.settings import get_settings
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_persistence import schema
+from grafy_workbench.schema.nodes import JsonSchemaBuilderConfig
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -677,7 +678,6 @@ def test_document_migration_fills_missing_members_and_preserves_named_members() 
         "llm.ocr.provider",
         "llm.crop_reader.provider",
         "llm.structured_extractor.provider",
-        "other.provider",
     ],
 )
 def test_document_migration_removes_only_node_level_base_url(operator_id: str) -> None:
@@ -693,7 +693,17 @@ def test_document_migration_removes_only_node_level_base_url(operator_id: str) -
     assert result["nodes"][0]["config"] == config
 
 
-def test_only_optional_top_level_primitives_become_nullable() -> None:
+def test_document_migration_preserves_base_url_of_other_nodes() -> None:
+    config = {"base_url": "https://service.example", "model": "vision"}
+    llm = {**_node("llm.ocr.provider", {"base_url": None}), "id": "llm"}
+    other = _node("other.provider", config)
+
+    result = _migrate_graph({"nodes": [other, llm]})
+
+    assert [node["config"] for node in result["nodes"]] == [config, {}]
+
+
+def test_only_optional_primitives_become_nullable() -> None:
     primitives: list[dict[str, Any]] = [
         {"id": kind, "name": kind, "kind": kind}
         for kind in ("string", "integer", "number", "boolean")
@@ -705,18 +715,21 @@ def test_only_optional_top_level_primitives_become_nullable() -> None:
         {"kind": "number", "nullable": True},
         {
             "kind": "object",
-            "fields": [{"id": "child", "name": "child", "kind": "string"}],
+            "fields": [
+                {"id": "child", "name": "child", "kind": "string", "required": True}
+            ],
         },
         {"kind": "sequence", "item_kind": "integer"},
         {"kind": "schema"},
         {"kind": "enum", "enum_values": ["a", "b"]},
         {"kind": "ref", "ref": "address"},
     ]
+    definitions = [{"id": "address", "name": "address", "kind": "object"}]
     fields = [
         *primitives,
         *[{"id": str(i), "name": str(i), **field} for i, field in enumerate(unchanged)],
     ]
-    node = _node("schema.builder", {"fields": fields})
+    node = _node("schema.builder", {"fields": fields, "definitions": definitions})
     expected = [
         *[{**field, "nullable": True} for field in primitives],
         *fields[len(primitives) :],
@@ -724,7 +737,53 @@ def test_only_optional_top_level_primitives_become_nullable() -> None:
 
     result = _migrate_graph({"nodes": [node]})
 
-    assert result["nodes"][0]["config"]["fields"] == expected
+    config = result["nodes"][0]["config"]
+    JsonSchemaBuilderConfig.model_validate(config)
+    assert config == {"fields": expected, "definitions": definitions}
+
+
+def test_nested_and_definition_primitives_become_nullable() -> None:
+    child = {"id": "child", "name": "child", "kind": "string"}
+    group = {"id": "group", "name": "group", "kind": "object"}
+    rows = {"id": "rows", "name": "rows", "kind": "sequence", "item_kind": "object"}
+    node = _node(
+        "schema.builder",
+        {
+            "fields": [{**group, "fields": [{**rows, "fields": [child]}]}],
+            "definitions": [{**group, "fields": [child]}],
+        },
+    )
+    nullable_child = {**child, "nullable": True}
+
+    result = _migrate_graph({"nodes": [node]})
+
+    config = result["nodes"][0]["config"]
+    JsonSchemaBuilderConfig.model_validate(config)
+    assert config == {
+        "fields": [{**group, "fields": [{**rows, "fields": [nullable_child]}]}],
+        "definitions": [{**group, "fields": [nullable_child]}],
+    }
+
+
+def test_stored_null_becomes_false_where_it_never_allowed_null() -> None:
+    fields: list[dict[str, Any]] = [
+        {"kind": "string", "required": True, "nullable": None},
+        {"kind": "enum", "enum_values": ["a"], "nullable": None},
+        {
+            "kind": "sequence",
+            "item_kind": "string",
+            "nullable": None,
+            "item_options": {"nullable": None, "max_length": 5},
+        },
+    ]
+    fields = [{"id": str(i), "name": str(i), **f} for i, f in enumerate(fields)]
+
+    result = _migrate_graph({"nodes": [_node("schema.builder", {"fields": fields})]})
+
+    config = result["nodes"][0]["config"]
+    JsonSchemaBuilderConfig.model_validate(config)
+    assert [field["nullable"] for field in config["fields"]] == [False] * 3
+    assert config["fields"][2]["item_options"] == {"nullable": False, "max_length": 5}
 
 
 def test_document_backfill_updates_only_changed_heads_and_checkpoint_revisions(

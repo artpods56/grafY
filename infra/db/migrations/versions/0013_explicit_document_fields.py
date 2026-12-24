@@ -1,4 +1,4 @@
-"""Make membership and nullability explicit and remove saved node base URLs."""
+"""Make membership and nullability explicit and remove saved LLM base URLs."""
 
 from typing import Any, cast
 
@@ -11,7 +11,18 @@ branch_labels = None
 depends_on = None
 
 
+# Only these nodes ignored a saved ``base_url``. It now comes from the credential.
+_LLM_OPERATORS = frozenset(
+    {
+        "llm.crop_reader.provider",
+        "llm.ocr.provider",
+        "llm.structured_extractor.provider",
+    }
+)
+
+
 def _make_nullable_explicit(fields: object) -> bool:
+    """Write the nullability that an unset ``nullable`` stood for at every depth."""
     # Node config can contain unfinished edits that do not yet validate.
     if not isinstance(fields, list):
         return False
@@ -20,12 +31,28 @@ def _make_nullable_explicit(fields: object) -> bool:
         if not isinstance(value, dict):
             continue
         field = cast(dict[str, object], value)
-        if field.get("kind") not in ("string", "integer", "number", "boolean"):
+        if _make_nullable_explicit(field.get("fields")):
+            changed = True
+
+        item_options = field.get("item_options")
+        if isinstance(item_options, dict):
+            options = cast(dict[str, object], item_options)
+            if "nullable" in options and options["nullable"] is None:
+                options["nullable"] = False
+                changed = True
+
+        if field.get("nullable") is not None:
             continue
-        if field.get("required") or field.get("item_kind"):
-            continue
-        if field.get("nullable") is None:
+        if (
+            field.get("kind") in ("string", "integer", "number", "boolean")
+            and not field.get("required")
+            and not field.get("item_kind")
+        ):
             field["nullable"] = True
+            changed = True
+        elif "nullable" in field:
+            # A stored null meant "not nullable" here, but no longer validates.
+            field["nullable"] = False
             changed = True
     return changed
 
@@ -41,13 +68,14 @@ def _update_document(project: dict[str, Any]) -> bool:
 
         for node in document.get("nodes", []):
             config = node.get("config", {})
-            if "base_url" in config:
+            if node["operator_id"] in _LLM_OPERATORS and "base_url" in config:
                 del config["base_url"]
                 changed = True
 
             if node["operator_id"] == "schema.builder":
-                if _make_nullable_explicit(config.get("fields")):
-                    changed = True
+                for name in ("fields", "definitions"):
+                    if _make_nullable_explicit(config.get(name)):
+                        changed = True
     return changed
 
 
