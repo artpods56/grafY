@@ -4,19 +4,9 @@ import asyncio
 import hashlib
 from collections.abc import Sequence
 from itertools import batched
-from typing import Literal, Protocol, cast, final, override, runtime_checkable
+from typing import Literal, Protocol, final, override, runtime_checkable
 
-from grafy_core.artifacts import (
-    ArtifactPreviewKind,
-    ArtifactReferenceContract,
-    ArtifactTypeKey,
-    ArtifactTypeSpec,
-    JsonObject,
-    NodeConfig,
-    NodeInput,
-    NodeOutput,
-)
-from grafy_core.nodes.config_ui import field_ui, validate_config_ui_schema
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import (
     CropTextReader,
     TextReading,
@@ -24,34 +14,20 @@ from grafy_core.contracts.ocr import (
     TiffPage,
     TiffPageOpener,
 )
-from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.files import TIFF_FILE
-from grafy_core.nodes.context import UserFacingNodeError
-from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes.config_ui import field_ui, validate_config_ui_schema
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.providers.cache import CacheSpec, ProviderCache
-from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_core.runtime.artifact_values import inline_model_artifact
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import Field, JsonValue, TypeAdapter
 
+from grafy_plugin_map_toponyms.contracts import (
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.progress import cached_progress
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_label_crop import read_label_crop
-
-
-class TiffRecognizedRegion(TextRegion):
-    reading: TextReading | None
-
-
-class TiffRecognizedText(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source: Ref[TiffFile]
-    raster: Ref[VirtualRaster] | None = None
-    window: TiffPixelWindow
-    regions: list[TiffRecognizedRegion]
-
+from grafy_plugin_map_toponyms.recognition.label_crop import read_label_crop
 
 _CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
 _CROP_VERSION = "label-crop@1"
@@ -91,27 +67,6 @@ def _crop_request(
         "preprocessing": _CROP_VERSION,
         "options": options,
     }
-
-
-MAP_TOPONYMS.register(
-    inline_model_artifact(
-        ArtifactTypeSpec(
-            key=ArtifactTypeKey("ocr.tiff_recognized_text", 1),
-            title="Recognized TIFF text",
-            payload_schema=cast(JsonObject, TiffRecognizedText.model_json_schema()),
-            references=(
-                ArtifactReferenceContract(
-                    path=("source",), target=TIFF_FILE.key, shape="one"
-                ),
-                ArtifactReferenceContract(
-                    path=("raster",), target=VIRTUAL_RASTER.key, shape="one"
-                ),
-            ),
-            preview_kind=ArtifactPreviewKind.TIFF_TEXT,
-        ),
-        TiffRecognizedText,
-    )
-)
 
 
 _DEFAULT_BATCH_SIZE = 8

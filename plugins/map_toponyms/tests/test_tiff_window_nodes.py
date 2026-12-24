@@ -2,8 +2,6 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
-
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.contracts.ocr import (
@@ -16,14 +14,17 @@ from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.text_regions import DetectInWindowsConfig
-from grafy_plugin_map_toponyms.window_grid import WindowGridConfig
-from grafy_plugin_map_toponyms.window_nodes import (
+from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
+from grafy_plugin_map_toponyms.detection.detect_window import (
     DetectWindowInput,
     DetectWindowNode,
+)
+from grafy_plugin_map_toponyms.detection.split_window import (
     SplitWindowInput,
     SplitWindowNode,
 )
+from grafy_plugin_map_toponyms.detection.window_grid import WindowGridConfig
+from pydantic import ValidationError
 
 SOURCE = Ref[TiffFile].from_key(artifact_id=UUID(int=1), key=TIFF_FILE.key)
 RASTER = Ref[VirtualRaster].from_key(artifact_id=UUID(int=2), key=VIRTUAL_RASTER.key)

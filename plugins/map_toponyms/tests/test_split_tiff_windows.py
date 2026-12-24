@@ -7,30 +7,30 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import (
     ServiceCacheIdentity,
     TextBoxDetector,
     TextRegion,
     TiffPage,
 )
-from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
-from grafy_plugin_map_toponyms.window_grid import WindowGridConfig
-from grafy_plugin_map_toponyms.text_regions import (
-    DetectInWindowsConfig,
+from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
+from grafy_plugin_map_toponyms.detection.legacy_windows import (
     DetectInWindowsInput,
     DetectTiffTextInWindowsNode,
     SplitTiffWindowsConfig,
     SplitTiffWindowsInput,
     SplitTiffWindowsNode,
 )
-from grafy_plugin_map_toponyms.tiff_scan import (
+from grafy_plugin_map_toponyms.detection.tiff_scan import (
     CORE_EDGE,
     MAX_READS,
     Window,
     _plan,  # pyright: ignore[reportPrivateUsage]
 )
+from grafy_plugin_map_toponyms.detection.window_grid import WindowGridConfig
 from PIL import Image
 from pydantic import ValidationError
 

@@ -5,8 +5,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from grafy_core.artifacts import NoConfig
-from grafy_core.contracts.ocr import PixelAffine, TextReading, TiffPage
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import PixelAffine, TextReading, TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_plugin_gis.nodes import (
@@ -15,14 +15,14 @@ from grafy_plugin_gis.nodes import (
     TableToGeoFeaturesOutput,
     table_to_geo_features,
 )
-from grafy_plugin_map_toponyms.georeference import (
-    GeoreferencePlacesInput,
-    GeoreferencePlacesNode,
-)
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
+)
+from grafy_plugin_map_toponyms.places.georeference import (
+    GeoreferencePlacesInput,
+    GeoreferencePlacesNode,
 )
 from pyproj import CRS
 from shapely import Polygon, wkt

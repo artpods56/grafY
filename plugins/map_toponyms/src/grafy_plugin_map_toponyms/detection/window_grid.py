@@ -4,15 +4,15 @@ from io import BytesIO
 from math import ceil, floor
 from typing import Self, cast
 
-from PIL import Image
-from pydantic import Field, model_validator
-
 from grafy_core.artifacts import NodeConfig
 from grafy_core.contracts.ocr import TiffPage
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.tiff_scan import CORE_EDGE, MAX_READS, Window
+from PIL import Image
+from pydantic import Field, model_validator
+
+from grafy_plugin_map_toponyms.detection.tiff_scan import CORE_EDGE, MAX_READS, Window
 
 _OVERVIEW_THUMBNAIL_EDGE = 1024
 DEFAULT_SPLIT_EDGE = 12_000

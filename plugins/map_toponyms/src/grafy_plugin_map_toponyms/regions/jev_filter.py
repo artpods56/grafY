@@ -12,18 +12,16 @@ from uuid import uuid4
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import PixelPolygon, TextRegion, TiffPage, TiffPageOpener
-from grafy_core.providers.verification import verify_http_credential
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.plugins import (
-    NodeHttpEgressContract,
-    NodeSecretInput,
-)
+from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.plugins import NodeHttpEgressContract, NodeSecretInput
 from grafy_core.providers.cache import CacheSpec, ProviderCache
-from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
+from grafy_core.providers.http import ProviderRequest, post_json
+from grafy_core.providers.verification import verify_http_credential
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import (
     BaseModel,
@@ -36,12 +34,9 @@ from pydantic import (
     model_validator,
 )
 
-import grafy_workbench.table.plugin as _table_plugin
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_core.providers.http import ProviderRequest, post_json
-from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
-
-_ = _table_plugin.__name__
+from grafy_plugin_map_toponyms.progress import cached_progress
 
 _JEV_ORIGIN = "https://api.typesafe.ai"
 JEV_URL = f"{_JEV_ORIGIN}/v1/systemone"
@@ -53,11 +48,6 @@ _MIN_IMAGE_EDGE = 280
 _MAX_IMAGE_EDGE = 1568
 _PROGRESS = "Classifying TIFF regions with Visual Jev"
 _ADVANCED: dict[str, JsonValue] = {"x-grafy-advanced": True}
-
-
-def _cached_progress(message: str, hits: list[bool]) -> str:
-    cached = sum(hits)
-    return message if cached == 0 else f"{message} · {cached} cached"
 
 
 type _Kind = Literal[
@@ -467,7 +457,7 @@ class FilterTiffJevNode(
                     hits.append(hit)
                     if total <= 16 or len(hits) % 16 == 0 or len(hits) == total:
                         await context.progress(
-                            _cached_progress(_PROGRESS, hits),
+                            cached_progress(_PROGRESS, hits),
                             current=len(hits),
                             total=total,
                         )

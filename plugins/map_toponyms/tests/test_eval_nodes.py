@@ -3,7 +3,10 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
+from grafy_api.bootstrap.families import build_application_registry
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.eval import TextScorer
+from grafy_core.contracts.metrics import EvalItemResult
 from grafy_core.contracts.ocr import (
     ServiceCacheIdentity,
     TextBoxDetector,
@@ -11,30 +14,44 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.metrics import EvalItemResult
+from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
-from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
-from grafy_workbench.eval.nodes import (
-    AggregateEvalConfig,
-    AggregateEvalInput,
-    AggregateEvalNode,
-)
-from grafy_workbench.eval.scorers import CerTextScorer, CerTextScorerConfig
-from grafy_plugin_map_toponyms import eval_nodes as ev
-from grafy_plugin_map_toponyms.text_regions import (
-    DetectInWindowsConfig,
-    DetectInWindowsInput,
-    DetectTiffTextInWindowsNode,
+from grafy_plugin_map_toponyms.contracts import (
     TiffPixelWindow,
-    TiffTextRegions,
-)
-from grafy_plugin_map_toponyms.tiff_recognition import (
     TiffRecognizedRegion,
     TiffRecognizedText,
+    TiffTextRegions,
 )
+from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
+from grafy_plugin_map_toponyms.detection.detect_window import (
+    DetectWindowInput,
+    DetectWindowNode,
+)
+from grafy_plugin_map_toponyms.detection.legacy_windows import (
+    DetectInWindowsInput,
+    DetectTiffTextInWindowsNode,
+)
+from grafy_plugin_map_toponyms.evaluation.cyrillic_place_scorer import (
+    CyrillicPlaceConfig,
+    CyrillicPlaceTextScorer,
+)
+from grafy_plugin_map_toponyms.evaluation.obb_iou_scorer import (
+    ObbIouConfig,
+    ObbIouRegionScorer,
+)
+from grafy_plugin_map_toponyms.evaluation.tiff_ocr import (
+    EvalTiffOcrConfig,
+    EvalTiffOcrInput,
+    EvalTiffOcrNode,
+    EvalTiffOcrOutput,
+)
+from grafy_plugin_map_toponyms.evaluation.tiff_regions import (
+    EvalTiffRegionsConfig,
+    EvalTiffRegionsInput,
+    EvalTiffRegionsNode,
+)
+from grafy_workbench.eval.metrics import aggregate_eval_results
 
 CTX = NodeExecutionContext(workspace_id=uuid4())
 SOURCE = Ref[TiffFile](artifact_id=uuid4(), artifact_type="file.tiff", schema_version=1)
@@ -106,7 +123,7 @@ async def test_detect_reference_window(explicit: bool) -> None:
 
 
 async def test_region_errors_pool_across_tiles() -> None:
-    scorer = ev.ObbIouRegionScorer(ev.ObbIouConfig())
+    scorer = ObbIouRegionScorer(ObbIouConfig())
     tiles: list[EvalItemResult] = []
     cases = [
         ([box(0, 10)], [box(0, 10)], ["tp"]),
@@ -116,21 +133,17 @@ async def test_region_errors_pool_across_tiles() -> None:
         ([box(40, 45)], [box(0, 10)], ["fp", "fn"]),
     ]
     for i, (pred, ref, statuses) in enumerate(cases):
-        out = await ev.EvalTiffRegionsNode().run(
+        out = await EvalTiffRegionsNode().run(
             CTX,
-            ev.EvalTiffRegionsConfig(item_key=str(i)),
-            ev.EvalTiffRegionsInput(
+            EvalTiffRegionsConfig(item_key=str(i)),
+            EvalTiffRegionsInput(
                 predicted=regions(*pred), reference=regions(*ref), scorer=scorer
             ),
         )
         assert [row["status"] for row in out.matches.rows] == statuses
         tiles.append(out.result)
     assert tiles[0].metrics["f1"].value == 1
-    summary = (
-        await AggregateEvalNode().run(
-            CTX, AggregateEvalConfig(), AggregateEvalInput(results=tiles)
-        )
-    ).summary
+    summary, _ = aggregate_eval_results(tiles, run_label="", worst_k=10)
     for key in ("micro_f1", "micro_precision", "micro_recall"):
         assert isclose(summary.micro_metrics[key].value, 1 / 6)
     for key in ("splits", "merges", "clipped"):
@@ -140,19 +153,19 @@ async def test_region_errors_pool_across_tiles() -> None:
 async def test_rotated_box_and_window_guard() -> None:
     triangle = TextRegion(polygon=[(5, 0), (10, 5), (5, 10)])
     diamond = TextRegion(polygon=[(5, 0), (10, 5), (5, 10), (0, 5)])
-    scorer = ev.ObbIouRegionScorer(ev.ObbIouConfig())
+    scorer = ObbIouRegionScorer(ObbIouConfig())
     score = await scorer.score([triangle], [triangle])
     assert score.matches[0].pred_area == 50
     assert isclose(score.metrics["mean_iou"].value, 1)
-    raw = await ev.ObbIouRegionScorer(ev.ObbIouConfig(use_oriented_bbox=False)).score(
+    raw = await ObbIouRegionScorer(ObbIouConfig(use_oriented_bbox=False)).score(
         [triangle], [diamond]
     )
     assert isclose(raw.matches[0].iou, 0.5)
     with pytest.raises(UserFacingNodeError, match="window"):
-        await ev.EvalTiffRegionsNode().run(
+        await EvalTiffRegionsNode().run(
             CTX,
-            ev.EvalTiffRegionsConfig(),
-            ev.EvalTiffRegionsInput(
+            EvalTiffRegionsConfig(),
+            EvalTiffRegionsInput(
                 predicted=regions().model_copy(update={"window": TiffPixelWindow()}),
                 reference=regions(),
                 scorer=scorer,
@@ -170,7 +183,7 @@ async def test_rotated_box_and_window_guard() -> None:
     ],
 )
 async def test_cyrillic_normalization(pred: str, ref: str) -> None:
-    scorer = ev.CyrillicPlaceTextScorer(ev.CyrillicPlaceConfig())
+    scorer = CyrillicPlaceTextScorer(CyrillicPlaceConfig())
     result = await scorer.score(pred, ref)
     assert result.passed
     assert {k: v.value for k, v in result.metrics.items()} == dict(
@@ -196,20 +209,20 @@ def recognized(*items: tuple[int, str]) -> TiffRecognizedText:
 
 
 async def evaluate(
-    config: ev.EvalTiffOcrConfig,
+    config: EvalTiffOcrConfig,
     scorer: TextScorer,
     pred: TiffRecognizedText,
     ref: TiffRecognizedText,
-) -> ev.EvalTiffOcrOutput:
-    return await ev.EvalTiffOcrNode().run(
-        CTX, config, ev.EvalTiffOcrInput(predicted=pred, reference=ref, scorer=scorer)
+) -> EvalTiffOcrOutput:
+    return await EvalTiffOcrNode().run(
+        CTX, config, EvalTiffOcrInput(predicted=pred, reference=ref, scorer=scorer)
     )
 
 
 async def test_spatial_blank_specificity_and_missed_readings() -> None:
-    scorer = ev.CyrillicPlaceTextScorer(ev.CyrillicPlaceConfig())
+    scorer = CyrillicPlaceTextScorer(CyrillicPlaceConfig())
     result = await evaluate(
-        ev.EvalTiffOcrConfig(),
+        EvalTiffOcrConfig(),
         scorer,
         recognized((20, "wrong"), (10, "Бѣлыничи"), (40, "extra")),
         recognized((0, ""), (10, "Белыничи"), (20, ""), (30, "Москва")),
@@ -226,14 +239,19 @@ async def test_spatial_blank_specificity_and_missed_readings() -> None:
     assert result.result.metrics["scored_regions"].value == 2
     assert result.result.item_key == f"{SOURCE.artifact_id}:p2:10,20,64,32"
     for pred, expected in [(recognized(), 1.0), (recognized((0, "extra")), 0.0)]:
-        empty = await evaluate(ev.EvalTiffOcrConfig(), scorer, pred, recognized())
+        empty = await evaluate(EvalTiffOcrConfig(), scorer, pred, recognized())
         assert empty.result.primary_metric == "region_exact_match"
         assert empty.result.metrics["blank_specificity"].value == expected
 
 
 async def test_index_pairing_pools_character_denominators() -> None:
-    scorer = CerTextScorer(CerTextScorerConfig())
-    config = ev.EvalTiffOcrConfig(pairing="index", item_key="first")
+    registry = build_application_registry()
+    cer = registry.node_registration("eval.scorer.text_cer", 1).node_class
+    provider = await cer().run(
+        CTX, cer.config_contract.model(), cer.input_contract.model()
+    )
+    scorer = provider.scorer
+    config = EvalTiffOcrConfig(pairing="index", item_key="first")
     first = await evaluate(
         config,
         scorer,
@@ -254,13 +272,9 @@ async def test_index_pairing_pools_character_denominators() -> None:
         recognized((0, "")),
         recognized((0, "")),
     )
-    summary = (
-        await AggregateEvalNode().run(
-            CTX,
-            AggregateEvalConfig(),
-            AggregateEvalInput(results=[blank.result, first.result, second.result]),
-        )
-    ).summary
+    summary, _ = aggregate_eval_results(
+        [blank.result, first.result, second.result], run_label="", worst_k=10
+    )
     assert summary.scorer == "eval.scorer.text_cer"
     assert summary.micro_metrics["region_exact_match"].value == 0.5
     assert summary.macro_metrics["cer"].count == 2
@@ -272,19 +286,17 @@ async def test_index_pairing_pools_character_denominators() -> None:
 async def test_optimal_assignment_beats_greedy_for_competing_detections() -> None:
     pred = [box(2, 12), box(0, 10), box(40, 50)]
     gold = [box(2, 12), box(4, 14)]
-    optimal = ev.ObbIouRegionScorer(ev.ObbIouConfig())
+    optimal = ObbIouRegionScorer(ObbIouConfig())
     for left, right in ((pred, gold), (gold, pred)):
         result = await optimal.score(left, right)
         assert sum(r.status == "tp" for r in result.matches) == 2
-    greedy = await ev.ObbIouRegionScorer(ev.ObbIouConfig(matching="greedy")).score(
-        pred, gold
-    )
+    greedy = await ObbIouRegionScorer(ObbIouConfig(matching="greedy")).score(pred, gold)
     assert sum(r.status == "tp" for r in greedy.matches) == 1
 
 
 async def test_optimal_matching_prioritizes_two_valid_pairs_over_one_perfect_pair() -> (
     None
 ):
-    scorer = ev.ObbIouRegionScorer(ev.ObbIouConfig(iou_threshold=0.24))
+    scorer = ObbIouRegionScorer(ObbIouConfig(iou_threshold=0.24))
     result = await scorer.score([box(10, 20), box(16, 26)], [box(10, 20), box(4, 14)])
     assert result.metrics["f1"].value == 1.0

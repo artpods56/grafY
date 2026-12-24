@@ -2,7 +2,7 @@ from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
-from grafy_plugin_map_toponyms import MAP_TOPONYMS
+from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
 
 
 def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
@@ -29,8 +29,6 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
         ("ocr.collect_map_places", 1),
         ("ocr.georeference_places", 1),
         ("ocr.filter_tiff_jev", 1),
-        ("ocr.export_label_studio", 1),
-        ("ocr.import_label_studio", 1),
         ("table.match_places", 1),
         ("table.transliterate_cyrillic", 1),
         ("text.transliterate_cyrillic", 1),

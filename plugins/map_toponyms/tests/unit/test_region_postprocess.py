@@ -3,24 +3,24 @@ from collections.abc import Sequence
 from math import cos, radians, sin
 from uuid import UUID, uuid4
 
-from grafy_core.nodes.config_ui import validate_config_ui_schema
-from grafy_core.contracts.ocr import PixelPoint, TextRegion, TiffPage
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import PixelPoint, TextRegion, TiffPage
+from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
-from grafy_plugin_map_toponyms.region_postprocess import (
-    PostprocessOptions,
-    PostprocessRegionsConfig,
-    PostprocessRegionsInput,
-    PostprocessTiffRegionsNode,
-    postprocess_regions,
-)
+from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.region_postprocess.geometry import (
     axis_vector,
     measure_region,
     project_interval,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
+from grafy_plugin_map_toponyms.region_postprocess.node import (
+    PostprocessRegionsConfig,
+    PostprocessRegionsInput,
+    PostprocessTiffRegionsNode,
+)
+from grafy_plugin_map_toponyms.region_postprocess.pipeline import postprocess_regions
+from grafy_plugin_map_toponyms.region_postprocess.types import PostprocessOptions
 from shapely import Polygon
 
 type Box = list[PixelPoint]

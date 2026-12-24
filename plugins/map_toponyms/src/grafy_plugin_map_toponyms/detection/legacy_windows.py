@@ -1,52 +1,30 @@
-"""Detect text in a selected area or page of a TIFF and place it on the source page."""
+"""Unlisted v1 operators for saved graphs that use TIFF windows."""
 
-from typing import Literal, cast, final, override
+from typing import Literal, final, override
 
-from grafy_core.artifacts import (
-    ArtifactPreviewKind,
-    ArtifactReferenceContract,
-    ArtifactTypeKey,
-    ArtifactTypeSpec,
-    JsonObject,
-    NodeConfig,
-    NodeInput,
-    NodeOutput,
-)
-from grafy_core.nodes.config_ui import field_ui, when_field_eq
-from grafy_core.contracts.ocr import (
-    TextBoxDetector,
-    TextRegion,
-    TiffPage,
-    TiffPageOpener,
-)
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.files import TIFF_FILE
+from grafy_core.contracts.ocr import TextBoxDetector, TiffPage, TiffPageOpener
+from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref
-from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_core.runtime.artifact_values import inline_model_artifact
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.window_grid import (
+from grafy_plugin_map_toponyms.detection.detect_io import (
+    DetectInWindowsConfig,
+    DetectTextOutput,
+)
+from grafy_plugin_map_toponyms.detection.tiff_scan import Window, detect_area
+from grafy_plugin_map_toponyms.detection.window_grid import (
     DEFAULT_SPLIT_EDGE,
     WindowGridConfig,
     split_windows,
 )
-from grafy_plugin_map_toponyms.tiff_scan import (
-    Window,
-    detect_area,
-)
-
-
-class TiffPixelWindow(BaseModel):
-    page: int = Field(default=0, ge=0, title="TIFF page (zero-based)")
-    col: int = Field(default=0, ge=0, title="Left pixel")
-    row: int = Field(default=0, ge=0, title="Top pixel")
-    width: int = Field(default=512, gt=0, title="Width in pixels")
-    height: int = Field(default=512, gt=0, title="Height in pixels")
 
 
 class DetectTextConfig(TiffPixelWindow, NodeConfig):
@@ -94,36 +72,6 @@ class DetectTextConfig(TiffPixelWindow, NodeConfig):
     )
 
 
-class TiffTextRegions(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source: Ref[TiffFile]
-    window: TiffPixelWindow
-    regions: list[TextRegion]
-    raster: Ref[VirtualRaster] | None = None
-
-
-MAP_TOPONYMS.register(
-    inline_model_artifact(
-        ArtifactTypeSpec(
-            key=ArtifactTypeKey("ocr.tiff_text_regions", 1),
-            title="TIFF text regions",
-            payload_schema=cast(JsonObject, TiffTextRegions.model_json_schema()),
-            references=(
-                ArtifactReferenceContract(
-                    path=("source",), target=TIFF_FILE.key, shape="one"
-                ),
-                ArtifactReferenceContract(
-                    path=("raster",), target=VIRTUAL_RASTER.key, shape="one"
-                ),
-            ),
-            preview_kind=ArtifactPreviewKind.TIFF_TEXT,
-        ),
-        TiffTextRegions,
-    )
-)
-
-
 def _source_and_raster(
     tiff_input: Ref[TiffFile] | Ref[VirtualRaster], page: TiffPage
 ) -> tuple[Ref[TiffFile], Ref[VirtualRaster] | None]:
@@ -142,10 +90,6 @@ def _source_and_raster(
 class DetectTextInput(NodeInput):
     tiff: Ref[TiffFile] | Ref[VirtualRaster] = Field(title="TIFF")
     detector: TextBoxDetector = Field(title="Detector")
-
-
-class DetectTextOutput(NodeOutput):
-    regions: TiffTextRegions = Field(title="Text regions")
 
 
 @MAP_TOPONYMS.node(
@@ -216,14 +160,6 @@ class DetectTiffTextNode(Node[DetectTextConfig, DetectTextInput, DetectTextOutpu
                 regions=regions,
             )
         )
-
-
-class DetectInWindowsConfig(NodeConfig):
-    strategy: Literal["Automatic", "Single crop"] = Field(
-        default="Automatic",
-        title="Window strategy",
-        json_schema_extra=field_ui(widget="segmented"),
-    )
 
 
 class DetectInWindowsInput(NodeInput):

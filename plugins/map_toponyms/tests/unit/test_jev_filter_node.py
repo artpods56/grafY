@@ -9,8 +9,8 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from grafy_core.contracts.ocr import TextRegion, TiffPage
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import TextRegion, TiffPage
 from grafy_core.nodes.context import (
     NodeExecutionContext,
     UserFacingNodeError,
@@ -20,14 +20,14 @@ from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import NodeSecretInput
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
-from grafy_core.providers.http import ProviderRequest, post_json
 from grafy_core.providers.clients import serve_client
-from grafy_plugin_map_toponyms.jev_filter import (
+from grafy_core.providers.http import ProviderRequest, post_json
+from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
+from grafy_plugin_map_toponyms.regions.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,
     FilterTiffJevNode,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
 from PIL import Image
 from pydantic import JsonValue, SecretStr
 

@@ -4,30 +4,18 @@ import re
 import unicodedata
 from typing import Annotated, final, override
 
+from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
+from grafy_core.artifacts.lineage import PortIdentityLineage
+from grafy_core.contracts.artifacts import MarkdownValue
+from grafy_core.contracts.ocr import TextReading
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
+from grafy_core.nodes import ExclusiveGroup, Node, NodeExecutionContext, RequiresInput
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.nodes.context import UserFacingNodeError
 from pydantic import Field, StrictStr, StringConstraints
 
-from grafy_core.contracts.artifacts import MarkdownValue
-from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes.config_ui import field_ui
-from grafy_core.contracts.ocr import TextReading
-from grafy_core.artifacts.lineage import PortIdentityLineage
-from grafy_core.nodes.context import UserFacingNodeError
-from grafy_core.nodes import (
-    ExclusiveGroup,
-    Node,
-    NodeExecutionContext,
-    RequiresInput,
-)
-from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
-
+from grafy_plugin_map_toponyms.contracts import TiffRecognizedRegion, TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.tiff_recognition import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-)
-import grafy_workbench.text.nodes as _text_nodes
-
-_ = _text_nodes.__name__
 
 _LATIN = {
     "а": "a",

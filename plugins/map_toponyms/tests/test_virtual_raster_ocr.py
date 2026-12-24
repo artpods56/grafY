@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from grafy_core.artifacts import NoConfig
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import (
     CropTextReader,
     PixelPolygon,
@@ -17,33 +18,22 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
-from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
-from grafy_plugin_map_toponyms.jev_filter import (
-    FilterTiffJevConfig,
-    FilterTiffJevInput,
-    FilterTiffJevNode,
-    _JevVerdict,  # pyright: ignore[reportPrivateUsage]
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
 )
-from grafy_plugin_map_toponyms.label_nodes import (
-    FilterReadingsConfig,
-    FilterReadingsInput,
-    FilterReadingsNode,
-    PrepareLabelsConfig,
-    PrepareLabelsInput,
-    PrepareMapLabelsNode,
+from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
+from grafy_plugin_map_toponyms.detection.detect_window import (
+    DetectWindowInput,
+    DetectWindowNode,
 )
-from grafy_plugin_map_toponyms.region_postprocess.node import (
-    PostprocessRegionsConfig,
-    PostprocessRegionsInput,
-    PostprocessTiffRegionsNode,
-)
-from grafy_plugin_map_toponyms.text_regions import (
-    DetectInWindowsConfig,
+from grafy_plugin_map_toponyms.detection.legacy_windows import (
     DetectInWindowsInput,
     DetectTextConfig,
     DetectTextInput,
@@ -52,15 +42,32 @@ from grafy_plugin_map_toponyms.text_regions import (
     SplitTiffWindowsConfig,
     SplitTiffWindowsInput,
     SplitTiffWindowsNode,
-    TiffPixelWindow,
-    TiffTextRegions,
 )
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.recognition.filter_readings import (
+    FilterReadingsConfig,
+    FilterReadingsInput,
+    FilterReadingsNode,
+)
+from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
     RecognizeConfig,
     RecognizeInput,
-    TiffRecognizedRegion,
-    TiffRecognizedText,
+)
+from grafy_plugin_map_toponyms.region_postprocess.node import (
+    PostprocessRegionsConfig,
+    PostprocessRegionsInput,
+    PostprocessTiffRegionsNode,
+)
+from grafy_plugin_map_toponyms.regions.jev_filter import (
+    FilterTiffJevConfig,
+    FilterTiffJevInput,
+    FilterTiffJevNode,
+    _JevVerdict,  # pyright: ignore[reportPrivateUsage]
+)
+from grafy_plugin_map_toponyms.regions.prepare_labels import (
+    PrepareLabelsConfig,
+    PrepareLabelsInput,
+    PrepareMapLabelsNode,
 )
 from grafy_plugin_map_toponyms.transliteration import (
     TransliterateCyrillicTextNode,

@@ -4,11 +4,11 @@ from math import isfinite
 from typing import final, override
 
 from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
-from grafy_core.contracts.ocr import PixelAffine, PixelPoint, TiffPageOpener
 from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
-from grafy_core.nodes.context import UserFacingNodeError
-from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.contracts.ocr import PixelAffine, PixelPoint, TiffPageOpener
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
+from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes.context import UserFacingNodeError
 from pydantic import Field
 from pyproj import CRS, Transformer
 from pyproj.exceptions import CRSError
@@ -17,12 +17,8 @@ from shapely import (
     make_valid,  # pyright: ignore[reportUnknownVariableType]
 )
 
-import grafy_workbench.table.plugin as _table_plugin
+from grafy_plugin_map_toponyms.contracts import TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_plugin_map_toponyms.tiff_recognition import TiffRecognizedText
-
-# The table family notes Table as table.data, which the output port derives from.
-_ = _table_plugin.__name__
 
 _COLUMNS = [
     TableColumn(

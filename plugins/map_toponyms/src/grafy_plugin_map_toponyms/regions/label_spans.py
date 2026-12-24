@@ -9,10 +9,7 @@ from grafy_core.contracts.ocr import PixelPoint, TextRegion
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from shapely import Polygon, make_valid  # pyright: ignore[reportUnknownVariableType]
 
-from grafy_plugin_map_toponyms.tiff_recognition import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-)
+from grafy_plugin_map_toponyms.contracts import TiffRecognizedRegion, TiffRecognizedText
 
 # A bar this long for its height is lettering, not a tree glyph or a hatch stroke.
 _ELONGATED_RATIO = 2.5
