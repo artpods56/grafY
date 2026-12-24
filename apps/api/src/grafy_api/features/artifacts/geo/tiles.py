@@ -187,13 +187,16 @@ class ArtifactGeoTileService:
                 fit_min_zoom(bounds), *(source.info.min_zoom for source in sources)
             )
             natural_max_zoom = max(source.info.max_zoom for source in sources)
-            minzoom = max(layer.min_zoom, natural_min_zoom)
+            # Clamp the advertised range to the layer's configured zooms so
+            # TileJSON never offers a z the tile endpoint would reject.
+            minzoom = min(max(layer.min_zoom, natural_min_zoom), layer.max_zoom)
+            maxzoom = max(min(layer.max_zoom, natural_max_zoom), layer.min_zoom)
             return GeoRasterTileJsonResponse(
                 name=layer.title,
                 tiles=[tile_url],
                 bounds=bounds,
                 minzoom=minzoom,
-                maxzoom=max(minzoom, min(layer.max_zoom, natural_max_zoom)),
+                maxzoom=maxzoom,
             )
         if layer.source.kind == "raster_scan":
             source_artifact = (
@@ -213,13 +216,17 @@ class ArtifactGeoTileService:
                 tiler=tiler,
                 mask_cache=self._mask_cache,
             )
-            minzoom = max(layer.min_zoom, fit_min_zoom(resolved.bounds))
+            natural_min_zoom = fit_min_zoom(resolved.bounds)
+            # Clamp the advertised range to the layer's configured zooms so
+            # TileJSON never offers a z the tile endpoint would reject.
+            minzoom = min(max(layer.min_zoom, natural_min_zoom), layer.max_zoom)
+            maxzoom = max(min(layer.max_zoom, resolved.info.max_zoom), layer.min_zoom)
             return GeoRasterTileJsonResponse(
                 name=layer.title,
                 tiles=[tile_url],
                 bounds=resolved.bounds,
                 minzoom=minzoom,
-                maxzoom=max(minzoom, min(layer.max_zoom, resolved.info.max_zoom)),
+                maxzoom=maxzoom,
             )
         return GeoRasterTileJsonResponse(
             name=layer.title,
@@ -287,7 +294,14 @@ class ArtifactGeoTileService:
                     tiler, source, workspace_id=workspace_id, z=z, x=x, y=y
                 )
 
-        rendered = await asyncio.gather(*(render(source) for source in overlapping))
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(render(source)) for source in overlapping]
+            rendered = [task.result() for task in tasks]
+        except BaseExceptionGroup as exc_group:
+            # Match asyncio.gather semantics: propagate the first failure while
+            # the TaskGroup has already cancelled and settled the sibling tasks.
+            raise exc_group.exceptions[0] from None
         drawn = [tile for tile in rendered if tile is not None]
         if not drawn:
             return None

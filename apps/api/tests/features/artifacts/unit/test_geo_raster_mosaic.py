@@ -35,6 +35,9 @@ SHEET_BOUNDS: dict[str, tuple[float, float, float, float]] = {
     "west.tif": (10.0, 10.0, 20.0, 20.0),
     "east.tif": (100.0, 10.0, 110.0, 20.0),
     "overlap.tif": (15.0, 10.0, 30.0, 20.0),
+    # A tiny footprint whose natural min zoom (~15) exceeds a configured
+    # max_zoom of 10, exercising the TileJSON clamp.
+    "tiny.tif": (10.0, 10.0, 10.002, 10.002),
 }
 
 
@@ -301,3 +304,22 @@ def test_bounds_intersect_tile(
 ) -> None:
     z, x, y = tile
     assert bounds_intersect_tile(bounds, z=z, x=x, y=y) is expected
+
+
+async def test_tilejson_clamps_advertised_zooms_to_the_layer_config(
+    harness: Harness,
+) -> None:
+    """A tiny footprint (natural minzoom ~15) with max_zoom=10 must not
+    advertise a zoom the tile endpoint would reject."""
+    tiny = await harness.tiff("tiny.tif")
+    layer = await harness.mosaic([tiny], min_zoom=0, max_zoom=10)
+
+    tilejson = await harness.tiles.load_raster_tilejson(layer, workspace_id=WS)
+
+    # The natural min zoom of the tiny footprint exceeds the configured max.
+    assert fit_min_zoom(SHEET_BOUNDS["tiny.tif"]) > 10
+    # TileJSON must stay within the layer's configured range.
+    assert 0 <= tilejson.minzoom <= tilejson.maxzoom <= 10
+    # Every advertised zoom must be accepted by the tile endpoint.
+    for z in range(tilejson.minzoom, tilejson.maxzoom + 1):
+        assert 0 <= z <= 10

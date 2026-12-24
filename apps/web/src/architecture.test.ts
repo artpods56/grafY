@@ -208,14 +208,6 @@ const SLICE_IMPORTS: Record<string, string[]> = {
 const WORKBENCH_ROUTE_TABLE = `${WORKBENCH}/routes.ts`;
 const WORKBENCH_ROUTE_READERS = ["collaboration", "shell"];
 
-/**
- * Pure feature-root leaves that slices may import without treating the root as
- * a barrel. TIFF geometry is already checked for UI/I/O independence below.
- */
-const WORKBENCH_PURE_ROOT_LEAVES = new Set([
-  `${WORKBENCH}/artifacts/tiff-window.ts`,
-]);
-
 /** `agents`, for `features/workbench/agents/stream.ts`; `null` outside the feature. */
 function workbenchSlice(module: string): string | null {
   if (!module.startsWith(`${WORKBENCH}/`)) return null;
@@ -363,9 +355,8 @@ describe("module architecture", () => {
         if (target === null) continue;
         if (target === "root") {
           if (
-            WORKBENCH_PURE_ROOT_LEAVES.has(to) ||
-            (to === WORKBENCH_ROUTE_TABLE &&
-              WORKBENCH_ROUTE_READERS.includes(slice))
+            to === WORKBENCH_ROUTE_TABLE &&
+            WORKBENCH_ROUTE_READERS.includes(slice)
           ) {
             continue;
           }

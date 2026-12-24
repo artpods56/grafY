@@ -159,7 +159,14 @@ async def load_mosaic_infos(
                 mask_cache=mask_cache,
             )
 
-    return list(await asyncio.gather(*(load(artifact) for artifact in artifacts)))
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(load(artifact)) for artifact in artifacts]
+        return [task.result() for task in tasks]
+    except BaseExceptionGroup as exc_group:
+        # Match asyncio.gather semantics: propagate the first failure while
+        # the TaskGroup has already cancelled and settled the sibling tasks.
+        raise exc_group.exceptions[0] from None
 
 
 async def load_geo_raster_info(
