@@ -4,21 +4,17 @@
  */
 
 import { type ArtifactRef } from "@/lib/api";
-import {
-  fetchArtifactJsonPayload,
-  getArtifactTablePage,
-} from "@/lib/api/artifacts";
+import { getArtifactTablePage } from "@/lib/api/artifacts";
 
 import { artifactTypeKey } from "../artifact-type-key";
 import {
   EMPTY_PLACE_CANDIDATES,
-  parsePlaceCandidates,
   parseTablePlaceCandidates,
   type ParsedPlaceCandidates,
   type TablePageLike,
   type TablePlaceCandidatesOptions,
 } from "./place-candidates-model";
-import { GEO_PLACE_CANDIDATES, TABLE_DATA } from "./selection-tools";
+import { TABLE_DATA } from "./selection-tools";
 
 // The table page route takes at most 100 rows, and rows × columns (25 by
 // default) × characters per cell must stay within 2,000,000.
@@ -32,7 +28,7 @@ export interface PlaceCandidatesAnswer {
   readonly tablePage: TablePageLike | null;
 }
 
-/** `options` name what a table page does not carry; the older type has it all. */
+/** `options` name what a table page does not carry. */
 export async function readPlaceCandidatesArtifact(
   workspaceId: string,
   ref: ArtifactRef,
@@ -59,14 +55,6 @@ export async function readPlaceCandidatesAnswer(
     id: ref.artifact_type,
     schema_version: ref.schema_version,
   });
-  if (typeKey === artifactTypeKey(GEO_PLACE_CANDIDATES)) {
-    return {
-      candidates: parsePlaceCandidates(
-        await fetchArtifactJsonPayload(workspaceId, ref.artifact_id, signal),
-      ),
-      tablePage: null,
-    };
-  }
   if (typeKey !== artifactTypeKey(TABLE_DATA))
     return { candidates: EMPTY_PLACE_CANDIDATES, tablePage: null };
   const page = await getArtifactTablePage(

@@ -36,7 +36,6 @@ import {
   type EditableTextRegion,
   type PixelPoint,
 } from "../editors/tiff-text-regions/types";
-import type { GeoMapCandidatePin } from "../geo-map/edit-overlay";
 import {
   matchingGraphNodesForSelection,
   matchingProjectToolsForSelection,
@@ -223,38 +222,6 @@ export function parseRecognizedReadingsPayload(
     readings.push({ index, text });
   }
   return readings;
-}
-
-/**
- * Lookup pins for `GeoMapPreview`'s `grafy-edit-overlay`, read from a
- * `geo.place_candidates@1` payload: `{source, candidates: [{id, label, lon,
- * lat, distance_km}]}`. Every field is named by the type, so nothing here
- * guesses which column holds a coordinate or a name. A candidate missing its
- * id, label, or a placeable point is skipped, and anything that is not that
- * shape gives no pins.
- */
-export function parsePlaceCandidatesPayload(
-  payload: unknown,
-): GeoMapCandidatePin[] {
-  if (!isRecord(payload) || !Array.isArray(payload.candidates)) return [];
-  const source = typeof payload.source === "string" ? payload.source : "";
-  const pins: GeoMapCandidatePin[] = [];
-  for (const candidate of payload.candidates) {
-    if (!isRecord(candidate)) continue;
-    const { id, label, lon, lat, distance_km: distance } = candidate;
-    if (typeof id !== "string" || typeof label !== "string") continue;
-    if (typeof lon !== "number" || lon < -180 || lon > 180) continue;
-    if (typeof lat !== "number" || lat < -90 || lat > 90) continue;
-    pins.push({
-      id,
-      label,
-      source,
-      lon,
-      lat,
-      distanceKm: typeof distance === "number" ? distance : null,
-    });
-  }
-  return pins;
 }
 
 /** Everything the pane sees about this scope's live calls. */

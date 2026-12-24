@@ -104,7 +104,7 @@ function cells(
 }
 
 describe("planCandidateTableColumns", () => {
-  it("keeps the fixed columns for the older candidates answer", () => {
+  it("keeps the fixed columns for shared rows that carry no columns", () => {
     expect(titles(planCandidateTableColumns({ rows: [] }))).toEqual([
       "#",
       "Place",

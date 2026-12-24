@@ -39,7 +39,6 @@ import {
   failureMessage,
   extractPrimaryArtifactRef,
   parseDetectedRegionsPayload,
-  parsePlaceCandidatesPayload,
   parseRecognizedReadingsPayload,
   useLiveNodeTool,
   type UseLiveNodeToolInput,
@@ -93,22 +92,6 @@ const REGIONS_PAYLOAD: Record<string, unknown> = {
   ],
 };
 
-const WINDOW_FIELDS = {
-  page: { type: "integer" },
-  col: { type: "integer" },
-  row: { type: "integer" },
-  width: { type: "integer" },
-  height: { type: "integer" },
-};
-
-const WINDOW_SCHEMA = {
-  type: "object",
-  properties: {
-    ...WINDOW_FIELDS,
-    scope: { type: "string", enum: ["Selected area", "Whole TIFF page"] },
-  },
-};
-
 const GEO_SCHEMA = {
   type: "object",
   properties: { radius_km: { type: "number" } },
@@ -144,10 +127,18 @@ const detect = operator(
   "detect",
   nodeSpecFixture({
     operator_id: "ocr.detect_tiff_text",
+    operator_version: 2,
     title: "Detect text",
-    inputs: [artifactInput("tiff", "file.tiff")],
+    inputs: [
+      artifactPortFixture({
+        name: "window",
+        direction: "input",
+        required: true,
+        artifact_type: typeKey("file.tiff"),
+        also_accepts: [typeKey("image.virtual_raster")],
+      }),
+    ],
     outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
-    config_schema: WINDOW_SCHEMA,
   }),
 );
 
@@ -179,7 +170,7 @@ function lookupNode(id: string, title: string): WorkflowNode {
           artifact_type: typeKey("geo.point"),
         }),
       ],
-      outputs: [artifactOutput("places", "geo.place_candidates")],
+      outputs: [artifactOutput("places", "table.data")],
       config_schema: GEO_SCHEMA,
     }),
   );
@@ -187,26 +178,6 @@ function lookupNode(id: string, title: string): WorkflowNode {
 
 const lookup = lookupNode("lookup", "Find places");
 const alternate = lookupNode("alternate", "Find nearby places");
-
-/** `ocr.detect_tiff_text@1` as the backend declares it now: `file.tiff@1` primary, `image.virtual_raster@1` also accepted. */
-const detectEither = operator(
-  "detect-either",
-  nodeSpecFixture({
-    operator_id: "ocr.detect_tiff_text",
-    title: "Detect text",
-    inputs: [
-      artifactPortFixture({
-        name: "tiff",
-        direction: "input",
-        required: true,
-        artifact_type: typeKey("file.tiff"),
-        also_accepts: [typeKey("image.virtual_raster")],
-      }),
-    ],
-    outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
-    config_schema: WINDOW_SCHEMA,
-  }),
-);
 
 const VIRTUAL_RASTER_REF: ArtifactRef = {
   artifact_id: "raster-1",
@@ -244,10 +215,7 @@ function response(
   return { fingerprint, outputs };
 }
 
-function ref(
-  artifactId: string,
-  artifactType = "geo.place_candidates",
-): ArtifactRef {
+function ref(artifactId: string, artifactType = "table.data"): ArtifactRef {
   return {
     artifact_id: artifactId,
     artifact_type: artifactType,
@@ -641,94 +609,6 @@ describe("parseRecognizedReadingsPayload", () => {
     ).toEqual([]);
     expect(parseRecognizedReadingsPayload(null, [0])).toEqual([]);
     expect(parseRecognizedReadingsPayload({ value: "text" }, [0])).toEqual([]);
-  });
-});
-
-describe("parsePlaceCandidatesPayload", () => {
-  it("reads each candidate's id, label, point, and distance by name", () => {
-    const pins = parsePlaceCandidatesPayload({
-      source: "GeoNames",
-      query: "Минск",
-      near: { lon: 27.5, lat: 53.9 },
-      candidates: [
-        {
-          id: "625144",
-          label: "Мінск",
-          lon: 27.5667,
-          lat: 53.9006,
-          distance_km: 4.6,
-          matched_by: ["name", "near"],
-          detail: "Minsk City, Belarus",
-          attributes: {},
-        },
-        {
-          id: "629634",
-          label: "Мінск Грушаўка",
-          lon: 27.5,
-          lat: 53.88,
-          distance_km: null,
-          matched_by: ["name"],
-          detail: null,
-          attributes: {},
-        },
-      ],
-    });
-
-    expect(pins).toEqual([
-      {
-        id: "625144",
-        label: "Мінск",
-        source: "GeoNames",
-        lon: 27.5667,
-        lat: 53.9006,
-        distanceKm: 4.6,
-      },
-      {
-        id: "629634",
-        label: "Мінск Грушаўка",
-        source: "GeoNames",
-        lon: 27.5,
-        lat: 53.88,
-        distanceKm: null,
-      },
-    ]);
-  });
-
-  it("skips a candidate missing its id, label, or a placeable point", () => {
-    const pins = parsePlaceCandidatesPayload({
-      source: "GeoNames",
-      candidates: [
-        { label: "No id", lon: 27, lat: 53 },
-        { id: "1", lon: 27, lat: 53 },
-        { id: "2", label: "Text coordinates", lon: "27", lat: "53" },
-        { id: "3", label: "Off the map", lon: 400, lat: 53 },
-        { id: "4", label: "Kept", lon: 27, lat: 53 },
-      ],
-    });
-    expect(pins.map((pin) => pin.id)).toEqual(["4"]);
-  });
-
-  it("does not read a table or a feature collection as candidates", () => {
-    expect(
-      parsePlaceCandidatesPayload({
-        columns: [{ id: "lon" }, { id: "lat" }, { id: "name" }],
-        rows: [{ lon: 27, lat: 53, name: "Мінск" }],
-      }),
-    ).toEqual([]);
-    expect(
-      parsePlaceCandidatesPayload({
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: { name: "Мінск" },
-            geometry: { type: "Point", coordinates: [27, 53] },
-          },
-        ],
-      }),
-    ).toEqual([]);
-    expect(parsePlaceCandidatesPayload(null)).toEqual([]);
-    expect(parsePlaceCandidatesPayload("a string")).toEqual([]);
   });
 });
 
@@ -1174,49 +1054,55 @@ describe("useLiveNodeTool", () => {
 });
 
 describe("live tools on an image.virtual_raster pane", () => {
-  it("runs a matching node from a virtual raster selection and passes the raster ref cleanly", async () => {
+  const raster = {
+    source: TIFF_REF,
+    steps: [{ transform_id: "image.grayscale", version: 1, config: {} }],
+    masks: [],
+    window: null,
+  };
+
+  it("sends the raster's layers with the drawn window", async () => {
     api.callNodeTool.mockResolvedValue(
       response({ regions: ref("regions-1", "ocr.tiff_text_regions") }),
     );
     const view = mount(
       input({
-        nodes: [detectEither],
+        nodes: [detect],
         selection: {
           kind: "tiff-window",
           tiffRef: VIRTUAL_RASTER_REF,
+          raster,
           window: WINDOW,
         },
       }),
     );
     const tool = toolAt(view, 0);
     expect(tool.operatorId).toBe("ocr.detect_tiff_text");
-    expect(tool.binding.artifactArgs).toEqual([
-      { toPort: "tiff", ref: VIRTUAL_RASTER_REF },
-    ]);
 
     start(view, tool);
     await flush();
 
     expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
       arguments: [
-        { to_port: "tiff", value: VIRTUAL_RASTER_REF, conversion_path: [] },
+        {
+          to_port: "window",
+          inline: {
+            artifact_type: "image.virtual_raster",
+            schema_version: 1,
+            payload: { ...raster, window: WINDOW },
+          },
+          conversion_path: [],
+        },
       ],
       call_path: [],
-      config_overrides: {
-        scope: "Selected area",
-        page: 2,
-        col: 10,
-        row: 20,
-        width: 100,
-        height: 50,
-      },
+      config_overrides: {},
     });
     expect(view.current.result?.primaryRef).toEqual(
       ref("regions-1", "ocr.tiff_text_regions"),
     );
   });
 
-  it("offers nothing when the only matching node accepts file.tiff@1 alone", () => {
+  it("offers nothing until the raster's layers are read", () => {
     const view = mount(
       input({
         nodes: [detect],

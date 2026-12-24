@@ -27,14 +27,12 @@ const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   callNodeTool: vi.fn(),
   callGraphTool: vi.fn(),
-  fetchArtifactJsonPayload: vi.fn(),
   getArtifactTablePage: vi.fn(),
 }));
 
 vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
   createArtifact: api.createArtifact,
-  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
   getArtifactTablePage: api.getArtifactTablePage,
 }));
 vi.mock("@/lib/api/runs", async (importOriginal) => ({
@@ -70,7 +68,7 @@ const lookupStep = {
           name: "matches",
           direction: "output",
           required: false,
-          artifact_type: { id: "geo.place_candidates", schema_version: 1 },
+          artifact_type: { id: "table.data", schema_version: 1 },
         }),
       ],
     }),
@@ -122,13 +120,29 @@ function record(key: string, name: string): PinnedToolRecord {
   };
 }
 
-const payload = (name: string) => ({
-  source: "GeoNames",
-  query: name,
-  near: null,
-  candidates: [
-    { id: `${name}-1`, label: `${name} One`, lon: 30, lat: 53 },
-    { id: `${name}-2`, label: `${name} Two`, lon: 31, lat: 54 },
+const placeColumns = ["id", "label", "lon", "lat", "source"].map((id) => ({
+  id,
+  title: id,
+  value_type: "text",
+}));
+
+const candidatesPage = (name: string) => ({
+  columns: placeColumns,
+  rows: [
+    {
+      id: `${name}-1`,
+      label: `${name} One`,
+      lon: 30,
+      lat: 53,
+      source: "GeoNames",
+    },
+    {
+      id: `${name}-2`,
+      label: `${name} Two`,
+      lon: 31,
+      lat: 54,
+      source: "GeoNames",
+    },
   ],
 });
 
@@ -138,7 +152,7 @@ function answer(id: string) {
     outputs: {
       matches: {
         artifact_id: id,
-        artifact_type: "geo.place_candidates",
+        artifact_type: "table.data",
         schema_version: 1,
         content_hash: null,
       },
@@ -147,8 +161,8 @@ function answer(id: string) {
 }
 
 function mockApi() {
-  api.fetchArtifactJsonPayload.mockImplementation(
-    async (_workspace: string, id: string) => payload(id),
+  api.getArtifactTablePage.mockImplementation(
+    async (_workspace: string, id: string) => candidatesPage(id),
   );
 }
 
@@ -592,10 +606,9 @@ describe("usePinnedLiveTool", () => {
 
   it("answers an empty result as no matches", async () => {
     mockApi();
-    api.fetchArtifactJsonPayload.mockResolvedValue({
-      source: "GeoNames",
-      query: "Alpha",
-      candidates: [],
+    api.getArtifactTablePage.mockResolvedValue({
+      columns: placeColumns,
+      rows: [],
     });
     api.callNodeTool.mockResolvedValue(answer("Alpha"));
     const hook = mountHook({
@@ -669,7 +682,6 @@ describe("usePinnedLiveTool on a table answer", () => {
       512,
       expect.any(AbortSignal),
     );
-    expect(api.fetchArtifactJsonPayload).not.toHaveBeenCalled();
     expect(hook.result().rows).toMatchObject([
       { label: "Bircza", pinIndex: null, lon: null, source: "GeoNames" },
       { label: "Bóbrka", pinIndex: 1, lon: 24.2, lat: 49.7 },
@@ -746,19 +758,5 @@ describe("usePinnedLiveTool on a table answer", () => {
     await flush();
     expect(api.callNodeTool).toHaveBeenCalledOnce();
     expect(api.getArtifactTablePage).toHaveBeenCalledOnce();
-  });
-
-  it("keeps reading a stored candidates answer as JSON", async () => {
-    mockApi();
-    api.callNodeTool.mockResolvedValue(answer("Alpha"));
-    const hook = mountHook({
-      toolNodeId: "lookup",
-      record: record("a", "Alpha"),
-    });
-    await settle(() => hook.result().state.phase.kind === "ready");
-    expect(api.getArtifactTablePage).not.toHaveBeenCalled();
-    expect(hook.result().rows).toHaveLength(2);
-    expect(hook.result().columns).toBeUndefined();
-    expect(hook.result().detectedColumns).toBeUndefined();
   });
 });

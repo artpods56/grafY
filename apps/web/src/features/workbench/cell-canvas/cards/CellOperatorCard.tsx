@@ -5,7 +5,6 @@ import type { CardPreviewMode } from "../cell-card-geometry";
 import { t } from "@/lib/i18n";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import * as React from "react";
-import { Surface } from "@/components/ui/surface";
 import {
   TiffWindowContext,
   CropErrorsContext,
@@ -286,13 +285,6 @@ const s = stylex.create({
     color: tokens.colorTextEmphasis,
   },
   operatorIcon: { flexShrink: 0, display: "inline-flex" },
-  legacy: {
-    flexShrink: 0,
-    fontSize: tokens.fontSizeXs,
-    color: tokens.colorMuted,
-    paddingInline: "5px",
-    lineHeight: "15px",
-  },
   // An artifact's title names its type and is short: it keeps its whole
   // width, and the file name beside it gives way instead.
   titleFixed: {
@@ -2218,17 +2210,6 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       headerMeta={
         <>
           {surface.areaPreview && headerExtra}
-          {surface.legacy && (
-            <Surface
-              tone="sunken"
-              shape="pill"
-              padding="none"
-              xstyle={[s.legacy, zoomInk.micro]}
-              title="Older version kept for existing graphs"
-            >
-              Legacy
-            </Surface>
-          )}
           {headerMeta}
         </>
       }

@@ -81,7 +81,7 @@ export interface UsePinnedLiveToolResult {
   readonly rows: readonly PlaceCandidateRow[];
   /** Who answered, for example `GeoNames`; `""` before an answer. */
   readonly sourceLabel: string;
-  /** The result table's columns; absent before an answer and for the older type. */
+  /** The result table's columns; absent before an answer. */
   readonly columns?: readonly PlaceTableColumn[];
   /** The columns read as each role. */
   readonly detectedColumns?: ResolvedTablePlaceColumns;

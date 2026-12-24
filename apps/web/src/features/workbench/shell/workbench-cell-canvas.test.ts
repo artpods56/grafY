@@ -30,11 +30,7 @@ import {
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
-import type {
-  WorkflowEdge,
-  WorkflowNode,
-  WorkflowNodeConfig,
-} from "../authoring/types";
+import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphNode,
@@ -479,7 +475,13 @@ describe("buildWorkbenchCellScene", () => {
         source: {
           ...instance,
           state,
-          error: state === "failed" ? "Broken" : null,
+          ...(state === "failed"
+            ? {
+                error: "Node 'source' operator failed (NodeError): Broken",
+                error_code: "step_reported",
+                error_detail: { message: "Broken" },
+              }
+            : {}),
         },
       },
       collapsedAppendices: new Set(["source"]),
@@ -865,30 +867,74 @@ describe("buildWorkbenchCellScene", () => {
         registry: ocrRegistry,
       })?.heightCells,
     ).toBe(8);
+  });
 
-    // Multi-line errors grow up to 6 cells without overflowing the card.
-    const longErrorNode: WorkflowNode = {
-      ...ocrNode,
-      data: {
-        ...ocrNode.data,
-        run: {
-          ...ocrNode.data.run!,
-          status: "failed",
-          error: Array.from(
-            { length: 7 },
-            (_, idx) =>
-              `Line ${idx + 1}: provider returned an unexpected failure`,
-          ).join("\n"),
-        },
+  it("grows a long error up to 6 cells without overflowing the card", () => {
+    const message = Array.from(
+      { length: 7 },
+      (_, index) =>
+        `Line ${index + 1}: provider returned an unexpected failure`,
+    ).join("\n");
+
+    const appendix = buildAppendixSpec({
+      node: sourceNode,
+      instance: {
+        ...instance,
+        state: "failed",
+        error: message,
+        error_code: "step_reported",
+        error_detail: { message },
       },
-    };
-    expect(
-      buildAppendixSpec({ node: longErrorNode, status: "error" }),
-    ).toMatchObject({
+    });
+
+    expect(appendix).toMatchObject({
       kind: "error",
       title: "Run failed",
       heightCells: 6,
     });
+  });
+
+  it("shows the sentence a check before the run wrote for the person", () => {
+    const node: WorkflowNode = {
+      ...sourceNode,
+      data: {
+        ...sourceNode.data,
+        execution: {
+          status: "failed",
+          error: "Text needs “Items” connected before it can run.",
+        },
+      },
+    };
+
+    const appendix = buildAppendixSpec({ node });
+
+    expect(appendix?.errorText).toContain(
+      "Text needs “Items” connected before it can run.",
+    );
+  });
+
+  it.each([
+    ["on the room instance", true],
+    ["on the stored result", false],
+  ])("keeps a failure %s without a code off the card", (_, inRoom) => {
+    const error = "Node 'source' operator test.text failed (ValueError): boom";
+    const node: WorkflowNode = {
+      ...sourceNode,
+      data: {
+        ...sourceNode.data,
+        execution: { status: "failed", error },
+        run: { ...run, status: "failed", outputs: [], error },
+      },
+    };
+    const failed = { ...instance, state: "failed" as const, error };
+
+    const appendix = buildAppendixSpec({
+      node,
+      instance: inRoom ? failed : undefined,
+    });
+
+    expect(appendix?.kind).toBe("error");
+    expect(appendix?.errorText).not.toMatch(/boom|ValueError|'source'/);
   });
 
   it("merges a run's repeated output-port entries into one tray row", () => {
@@ -2327,73 +2373,7 @@ describe("artifact card pictures", () => {
     expect(tiffCard?.heightCells).toBe(14);
   });
 
-  it("wires a TIFF card's crop window to its one consumer", () => {
-    const patches: [string, WorkflowNodeConfig][] = [];
-    const consumer: WorkflowNode = {
-      ...targetNode,
-      data: {
-        ...targetNode.data,
-        spec: { ...targetNode.data.spec, operator_id: "ocr.detect_tiff_text" },
-        compatibility: { status: "supported" },
-        config: {
-          page: 1,
-          col: 2,
-          row: 3,
-          width: 40,
-          height: 50,
-          scope: "Whole TIFF page",
-          strategy: "Single crop",
-        },
-      },
-    };
-    const { surfaceById } = buildWorkbenchCellScene({
-      workspaceId: "ws",
-      document: graph,
-      registry,
-      presentation: pictures,
-      nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, consumer],
-      nodeInstanceStates: {},
-      collapsedAppendices: new Set(),
-      canRun: true,
-      artifactViewerEdges: pictureViewers.edges,
-      artifactViewerNodes: pictureViewers.nodes,
-      artifactOriginEdges: [
-        {
-          id: "origin-edge",
-          type: ARTIFACT_ORIGIN_EDGE_TYPE,
-          source: "tiff",
-          target: "target",
-          targetPort: "tiff",
-          data: { originId: "origin-tiff" },
-        },
-      ],
-      onOperatorConfigChange: (nodeId, patch) => {
-        patches.push([nodeId, patch]);
-      },
-    });
-    const surface = surfaceById.tiff;
-    assert(surface?.kind === "artifact");
-    expect(surface.tiffWindow).toMatchObject({
-      artifactId: "t",
-      selection: {
-        window: { page: 1, col: 2, row: 3, width: 40, height: 50 },
-        wholePage: true,
-        singleCrop: true,
-      },
-    });
-    surface.tiffWindow?.selection.onChange?.({
-      page: 2,
-      col: 0,
-      row: 0,
-      width: 8,
-      height: 9,
-    });
-    expect(patches).toEqual([
-      ["target", { page: 2, col: 0, row: 0, width: 8, height: 9 }],
-    ]);
-  });
-
-  it("links TIFF text to the scan window its producer reads", () => {
+  it("reads a recognition card from the text its producer stored", () => {
     const textArtifact = {
       artifact_id: "regions",
       artifact_type: "ocr.tiff_recognized_text",
@@ -2440,30 +2420,17 @@ describe("artifact card pictures", () => {
       ...sourceNode,
       data: {
         ...sourceNode.data,
-        spec: { ...sourceNode.data.spec, operator_id: "ocr.detect_tiff_text" },
-        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
+        spec: {
+          ...sourceNode.data.spec,
+          operator_id: "ocr.recognize_tiff_text",
+        },
         run: textRun,
       },
     };
+
     const { surfaceById } = buildWorkbenchCellScene({
       workspaceId: "ws",
-      document: {
-        ...graph,
-        origins: [
-          {
-            id: "fed-tiff",
-            to_node: "source",
-            to_port: "tiff",
-            collection_mode: "direct",
-            conversion_path: [],
-            value: {
-              artifact_id: "scan",
-              artifact_type: "file.tiff",
-              schema_version: 1,
-            },
-          },
-        ],
-      },
+      document: graph,
       registry,
       presentation: textPresentation,
       nodes: [producer, targetNode],
@@ -2472,325 +2439,14 @@ describe("artifact card pictures", () => {
       canRun: true,
       artifactViewerEdges: textViewers.edges,
       artifactViewerNodes: textViewers.nodes,
-      onOperatorConfigChange: () => {},
     });
+
     const surface = surfaceById.regions;
     assert(surface?.kind === "artifact");
     expect(surface.previewKind).toBe("tiff-text");
     expect(surface.tiffText).toMatchObject({
       url: artifactInlineContentUrl("ws", "regions"),
       recognized: true,
-      linkedWindow: {
-        artifactId: "scan",
-        selection: {
-          window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-        },
-      },
-    });
-  });
-
-  it("links TIFF text to a preprocessed virtual raster fed through the card origin", () => {
-    const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
-    const textSpec: NodeSpec = {
-      ...spec,
-      operator_id: "ocr.detect_tiff_text",
-      outputs: [{ ...output, artifact_type: textType }],
-    };
-    const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };
-    const rasterRef = {
-      artifact_id: "raster",
-      artifact_type: "image.virtual_raster",
-      schema_version: 1,
-    };
-    const textGraph: AuthoredGraphDocument = {
-      ...graph,
-      nodes: graph.nodes.map((node) =>
-        node.id === "source"
-          ? { ...node, operator_id: textSpec.operator_id }
-          : node,
-      ),
-      origins: [
-        {
-          id: "fed-raster",
-          to_node: "source",
-          to_port: "tiff",
-          collection_mode: "direct",
-          conversion_path: [],
-          value: rasterRef,
-        },
-      ],
-    };
-    const viewers = artifactViewersFromPresentation({
-      views: [],
-      viewers: [
-        {
-          id: "regions",
-          position: { x: 0, y: 0 },
-          artifact_ref: {
-            artifact_id: "regions",
-            artifact_type: "ocr.tiff_text_regions",
-            schema_version: 1,
-          },
-          mode: "artifact",
-        },
-      ],
-      links: [
-        {
-          id: "feed",
-          source_node_id: "source",
-          source_port_name: "result",
-          target_viewer_id: "regions",
-        },
-      ],
-      annotations: [],
-      bindings: [],
-    });
-    const { nodes: hydrated } = hydrateAuthoredGraphDocument(
-      textGraph,
-      textRegistry,
-    );
-    const producer = {
-      ...hydrated.find((node) => node.id === "source")!,
-      data: {
-        ...hydrated.find((node) => node.id === "source")!.data,
-        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-      },
-    };
-    const { surfaceById } = buildWorkbenchCellScene({
-      workspaceId: "ws",
-      document: textGraph,
-      registry: textRegistry,
-      presentation: {
-        views: [],
-        viewers: [
-          {
-            id: "regions",
-            position: { x: 0, y: 0 },
-            artifact_ref: {
-              artifact_id: "regions",
-              artifact_type: "ocr.tiff_text_regions",
-              schema_version: 1,
-            },
-            mode: "artifact",
-          },
-        ],
-        links: [
-          {
-            id: "feed",
-            source_node_id: "source",
-            source_port_name: "result",
-            target_viewer_id: "regions",
-          },
-        ],
-        annotations: [],
-        bindings: [],
-      },
-      nodes: [producer, hydrated.find((node) => node.id === "target")!],
-      nodeInstanceStates: {},
-      collapsedAppendices: new Set(),
-      canRun: true,
-      artifactViewerEdges: viewers.edges,
-      artifactViewerNodes: viewers.nodes,
-      onOperatorConfigChange: () => {},
-    });
-    const surface = surfaceById.regions;
-    assert(surface?.kind === "artifact");
-    expect(surface.previewKind).toBe("tiff-text");
-    // The linked window keeps the raster's own type, so the pane and its live
-    // calls are pointed at the preprocessed image, not a hardcoded file.tiff.
-    expect(surface.tiffText?.linkedWindow).toMatchObject({
-      artifactId: "raster",
-      artifactType: "image.virtual_raster",
-      schemaVersion: 1,
-      selection: {
-        window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-      },
-    });
-  });
-
-  it("follows the producer's tiff input upstream to a Preprocess image node's produced raster", () => {
-    const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
-    const tiffInput: Port = {
-      name: "tiff",
-      kind: "artifact",
-      direction: "input",
-      artifact_type: { id: "file.tiff", schema_version: 1 },
-      also_accepts: [{ id: "image.virtual_raster", schema_version: 1 }],
-      accepted_shapes: ["one"],
-      shape: "one",
-      required: true,
-      variadic: false,
-      instance_plugs: false,
-    };
-    const textSpec: NodeSpec = {
-      ...spec,
-      operator_id: "ocr.detect_tiff_text",
-      inputs: [input, tiffInput],
-      outputs: [{ ...output, artifact_type: textType }],
-    };
-    const preprocessSpec: NodeSpec = {
-      ...spec,
-      operator_id: "image.preprocess",
-      inputs: [
-        {
-          ...tiffInput,
-          artifact_type: { id: "file.tiff", schema_version: 1 },
-          also_accepts: undefined,
-        },
-      ],
-      outputs: [
-        {
-          ...output,
-          name: "tiff",
-          artifact_type: { id: "image.virtual_raster", schema_version: 1 },
-        },
-      ],
-    };
-    const rasterRef = {
-      artifact_id: "raster",
-      artifact_type: "image.virtual_raster",
-      schema_version: 1,
-    };
-    const textRegistry: NodeRegistry = {
-      ...registry,
-      nodes: [spec, textSpec, preprocessSpec],
-    };
-    // No card origin feeds the producer's tiff port: an upstream Preprocess
-    // image node does, and its last run produced the virtual raster.
-    const textGraph: AuthoredGraphDocument = {
-      ...graph,
-      nodes: [
-        ...graph.nodes.map((node) =>
-          node.id === "source"
-            ? { ...node, operator_id: textSpec.operator_id }
-            : node,
-        ),
-        {
-          ...source,
-          id: "preprocess",
-          operator_id: preprocessSpec.operator_id,
-        },
-      ],
-      edges: [
-        ...graph.edges,
-        {
-          id: "preprocess-feed",
-          from_node: "preprocess",
-          from_port: "tiff",
-          to_node: "source",
-          to_port: "tiff",
-          collection_mode: "direct",
-          enabled: true,
-          conversion_path: [],
-        },
-      ],
-      origins: [],
-    };
-    const viewers = artifactViewersFromPresentation({
-      views: [],
-      viewers: [
-        {
-          id: "regions",
-          position: { x: 0, y: 0 },
-          artifact_ref: {
-            artifact_id: "regions",
-            artifact_type: "ocr.tiff_text_regions",
-            schema_version: 1,
-          },
-          mode: "artifact",
-        },
-      ],
-      links: [
-        {
-          id: "feed",
-          source_node_id: "source",
-          source_port_name: "result",
-          target_viewer_id: "regions",
-        },
-      ],
-      annotations: [],
-      bindings: [],
-    });
-    const { nodes: hydrated } = hydrateAuthoredGraphDocument(
-      textGraph,
-      textRegistry,
-    );
-    const hydratedById = new Map(hydrated.map((node) => [node.id, node]));
-    const producer = {
-      ...hydratedById.get("source")!,
-      data: {
-        ...hydratedById.get("source")!.data,
-        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-      },
-    };
-    const preprocess = {
-      ...hydratedById.get("preprocess")!,
-      data: {
-        ...hydratedById.get("preprocess")!.data,
-        execution: { status: "succeeded" as const },
-        run: {
-          node_id: "preprocess",
-          status: "succeeded",
-          error: null,
-          outputs: [
-            {
-              port: "tiff",
-              kind: "single",
-              artifacts: [{ ...rasterRef, content_hash: null }],
-              value: rasterRef,
-            },
-          ],
-          result_fingerprint: "fp",
-          created_at: null,
-        } satisfies NonNullable<WorkflowNode["data"]["run"]>,
-      },
-    };
-    const { surfaceById } = buildWorkbenchCellScene({
-      workspaceId: "ws",
-      document: textGraph,
-      registry: textRegistry,
-      presentation: {
-        views: [],
-        viewers: [
-          {
-            id: "regions",
-            position: { x: 0, y: 0 },
-            artifact_ref: {
-              artifact_id: "regions",
-              artifact_type: "ocr.tiff_text_regions",
-              schema_version: 1,
-            },
-            mode: "artifact",
-          },
-        ],
-        links: [
-          {
-            id: "feed",
-            source_node_id: "source",
-            source_port_name: "result",
-            target_viewer_id: "regions",
-          },
-        ],
-        annotations: [],
-        bindings: [],
-      },
-      nodes: [producer, hydratedById.get("target")!, preprocess],
-      nodeInstanceStates: {},
-      collapsedAppendices: new Set(),
-      canRun: true,
-      artifactViewerEdges: viewers.edges,
-      artifactViewerNodes: viewers.nodes,
-      onOperatorConfigChange: () => {},
-    });
-    const surface = surfaceById.regions;
-    assert(surface?.kind === "artifact");
-    expect(surface.tiffText?.linkedWindow).toMatchObject({
-      artifactId: "raster",
-      artifactType: "image.virtual_raster",
-      schemaVersion: 1,
-      selection: {
-        window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-      },
     });
   });
 
@@ -2875,11 +2531,12 @@ describe("artifact card pictures", () => {
     },
   );
 
-  it("shows a linked TIFF on a text card before its producer runs", () => {
+  it("gives a text card its waiting surface before its producer runs", () => {
     const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
     const textSpec: NodeSpec = {
       ...spec,
       operator_id: "ocr.detect_tiff_text",
+      operator_version: 2,
       outputs: [{ ...output, artifact_type: textType }],
     };
     const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };
@@ -2887,23 +2544,9 @@ describe("artifact card pictures", () => {
       ...graph,
       nodes: graph.nodes.map((node) =>
         node.id === "source"
-          ? { ...node, operator_id: textSpec.operator_id }
+          ? { ...node, operator_id: textSpec.operator_id, operator_version: 2 }
           : node,
       ),
-      origins: [
-        {
-          id: "fed-tiff",
-          to_node: "source",
-          to_port: "tiff",
-          collection_mode: "direct",
-          conversion_path: [],
-          value: {
-            artifact_id: "scan",
-            artifact_type: "file.tiff",
-            schema_version: 1,
-          },
-        },
-      ],
     };
     const waiting: GraphPresentation = {
       views: [],
@@ -2933,65 +2576,36 @@ describe("artifact card pictures", () => {
     const textSource = hydrated.find((node) => node.id === "source");
     const textTarget = hydrated.find((node) => node.id === "target");
     assert(textSource && textTarget);
-    const producer = {
-      ...textSource,
-      data: {
-        ...textSource.data,
-        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-      },
-    };
-    const thumb = imageThumbnailUrl(imagePath("ws", "scan"), 0);
     const viewers = artifactViewersFromPresentation(waiting);
     const input = {
       workspaceId: "ws",
       document: textGraph,
       registry: textRegistry,
       presentation: waiting,
-      nodes: [producer, textTarget],
+      nodes: [textSource, textTarget],
       nodeInstanceStates: {},
       collapsedAppendices: new Set<string>(),
       canRun: true,
       artifactViewerEdges: viewers.edges,
       artifactViewerNodes: viewers.nodes,
-      imageNaturalSizes: new Map([[thumb, { width: 1200, height: 1600 }]]),
-      onOperatorConfigChange: () => {},
     };
-    const { graph: fitted, surfaceById } = buildWorkbenchCellScene(input);
-    const surface = surfaceById.regions;
+
+    const surface = buildWorkbenchCellScene(input).surfaceById.regions;
+
     assert(surface?.kind === "artifact");
     expect(surface.previewKind).toBe("tiff-text");
     expect(surface.artifact).toBeUndefined();
     expect(surface.workspaceId).toBe("ws");
-    expect(surface.tiffText).toMatchObject({
-      url: null,
-      recognized: false,
-      linkedWindow: {
-        artifactId: "scan",
-        selection: {
-          window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
-        },
-      },
-    });
-    const card = fitted.cards.find((item) => item.id === "regions");
-    expect(card?.widthCells).toBe(10);
-    expect(card?.heightCells).toBe(14);
-
-    // A producer with no TIFF input links no window. Its card still gets the
-    // surface that keeps the last scan open.
-    const unlinked = buildWorkbenchCellScene({
-      ...input,
-      document: { ...textGraph, origins: [] },
-    }).surfaceById.regions;
-    assert(unlinked?.kind === "artifact");
-    expect(unlinked.tiffText).toEqual({ url: null, recognized: false });
+    // The card keeps its last scan open while it waits.
+    expect(surface.tiffText).toEqual({ url: null, recognized: false });
 
     const recognition = buildWorkbenchCellScene({
       ...input,
       nodes: [
         {
-          ...producer,
+          ...textSource,
           data: {
-            ...producer.data,
+            ...textSource.data,
             spec: {
               ...textSpec,
               outputs: [
@@ -3026,6 +2640,7 @@ describe("artifact card pictures", () => {
         ],
       },
     }).surfaceById.regions;
+
     assert(recognition?.kind === "artifact");
     expect(recognition.artifact).toBeUndefined();
     expect(recognition.tiffText).toEqual({

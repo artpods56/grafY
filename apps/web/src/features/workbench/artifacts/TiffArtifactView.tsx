@@ -15,14 +15,12 @@ import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { useCanvasCallback } from "../authoring/useCanvasCallback";
 import { AreaMiniMap } from "./AreaMiniMap";
-import { LegacyArea } from "./LegacyArea";
 import { areaProblem, type TiffWindow } from "./tiff-window";
 import type OpenSeadragon from "openseadragon";
 import * as stylex from "@stylexjs/stylex";
 import {
   ChevronLeft,
   ChevronRight,
-  Crop,
   Image as ImageIcon,
   Map as MapIcon,
   Maximize,
@@ -49,11 +47,7 @@ import {
 } from "@/lib/api/images";
 import type { ImageInfo } from "@/lib/api/contract";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import {
-  TiffAreaOverlay,
-  type TiffWindowSelection,
-  type AreaSession,
-} from "./TiffAreaOverlay";
+import { TiffAreaOverlay, type AreaSession } from "./TiffAreaOverlay";
 import { TiffRegionsEditOverlay } from "./editors/tiff-text-regions/TiffRegionsEditOverlay";
 import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
 import type {
@@ -437,7 +431,8 @@ export function TiffArtifactView({
    * its regions are not drawn, and this says why.
    */
   outdatedNotice?: string;
-  selection?: TiffWindowSelection;
+  /** The fixed area this raster was cut to: drawn, framed and never edited. */
+  selection?: { window: TiffWindow; readOnly: true };
   /** A pane owns the browsed page even while its crop dimensions are pending. */
   pagination?: { page: number; onChange: (page: number) => void };
   /** The page's pixel size, once its tile pyramid describes it. */
@@ -454,11 +449,9 @@ export function TiffArtifactView({
    */
   previewRegions?: readonly EditableTextRegion[];
 }) {
-  const locked = !!(
-    selection?.readOnly ||
-    (areaSession?.fieldsSlot && preview?.area)
-  );
-  const initialPage = selection?.window.page ?? overlay?.page ?? 0;
+  const area = selection?.window;
+  const locked = !!(area || (areaSession?.fieldsSlot && preview?.area));
+  const initialPage = area?.page ?? overlay?.page ?? 0;
   const scope = JSON.stringify([
     workspaceId,
     viewerKey ?? artifactId,
@@ -551,11 +544,11 @@ export function TiffArtifactView({
       layerControls={controls}
       overlay={overlay?.page === page ? overlay : undefined}
       outdatedNotice={outdatedNotice}
-      selection={selection}
+      area={area}
       regionEditor={regionEditor}
       previewRegions={previewRegions}
       shortcutsActive
-      allowPageChange={!locked && Boolean(selection || !overlay)}
+      allowPageChange={!locked && !overlay}
       onSize={onSize}
       onRetry={() => setAttempt(attempt + 1)}
       onRequestOpenInStage={onRequestOpenInStage}
@@ -625,7 +618,7 @@ function TiffPage({
   layerControls,
   overlay,
   outdatedNotice,
-  selection,
+  area,
   allowPageChange,
   onSize,
   onRequestOpenInStage,
@@ -650,7 +643,7 @@ function TiffPage({
   onSize?: (width: number, height: number, page: number) => void;
   overlay?: TiffOverlay;
   outdatedNotice?: string;
-  selection?: TiffWindowSelection;
+  area?: TiffWindow;
   allowPageChange: boolean;
   onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
@@ -692,9 +685,8 @@ function TiffPage({
     (areaSession?.fieldsSlot && layers?.path === layersPath
       ? layers.error
       : null);
-  const [localEdit, setEditing] = useState(false);
   const editor = !!areaSession?.fieldsSlot;
-  const editing = !!areaSession || localEdit;
+  const editing = !!areaSession;
   const draft = areaSession?.draft;
   const ready = draft?.phase === "ready" ? draft : null;
   const fieldsSlot = areaSession?.fieldsSlot;
@@ -724,19 +716,13 @@ function TiffPage({
   );
   const regionDispatch = regionEditor?.dispatch;
   const editingRegions = regionState !== null;
-  const editableSelection =
-    editingRegions || selection?.wholePage ? undefined : selection;
   const bounds = overlay?.bounds;
   const home = useMemo(() => {
     if (bounds) return { ...bounds, page };
     if (!layersInfo) return null;
     const frame =
       ready?.frame ??
-      visibleFrame(
-        layersInfo,
-        page,
-        selection?.window ?? layerControls?.preview.area,
-      );
+      visibleFrame(layersInfo, page, area ?? layerControls?.preview.area);
     return editor || !sameArea(frame, wholePage(page, layersInfo))
       ? frame
       : null;
@@ -746,7 +732,7 @@ function TiffPage({
     layersInfo,
     page,
     ready?.frame,
-    selection?.window,
+    area,
     layerControls?.preview,
   ]);
   const padding = editor ? 24 : 0;
@@ -894,7 +880,7 @@ function TiffPage({
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
     if (!image) return;
-    if (!bounds || (editableSelection && editing)) image.setClip(null);
+    if (!bounds) image.setClip(null);
     else
       image.setClip(
         new opened.Rect(bounds.col, bounds.row, bounds.width, bounds.height),
@@ -902,7 +888,7 @@ function TiffPage({
     if (hasFramedResult.current || !home) return;
     fit(viewer, home, padding);
     hasFramedResult.current = true;
-  }, [opened, bounds, showMap, editableSelection, editing, home, padding]);
+  }, [opened, bounds, showMap, home, padding]);
 
   // The session's region, framed once per revision on the page it names, once
   // the tile source describes that page. Applied after the result framing so
@@ -1017,13 +1003,9 @@ function TiffPage({
     setOpened(null);
     setLoaded(false);
     setTileError(null);
-    setEditing(false);
     setSelectedReading(null);
     hasFramedResult.current = false;
   }, [showMap]);
-  const detectionWindow =
-    !!editableSelection?.onChange && !editableSelection.readOnly;
-  const area = selection?.readOnly ? selection.window : undefined;
   const fitArea = useCallback(() => {
     if (opened) fit(opened.viewer, home, padding);
   }, [opened, home, padding]);
@@ -1084,7 +1066,6 @@ function TiffPage({
     const hasTools =
       !!area ||
       (canShowMap && !editing) ||
-      (showImageTools && detectionWindow) ||
       (showImageTools && canStartRegions) ||
       (showImageTools && error !== null);
     if (!hasTools && !hasViewportBar) return null;
@@ -1120,22 +1101,6 @@ function TiffPage({
               onClick={toggleMap}
             >
               {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
-            </IconButton>
-          ) : null}
-          {showImageTools && detectionWindow ? (
-            <IconButton
-              size="xs"
-              label={t("area.editDetection")}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === "Escape") setEditing(false);
-              }}
-              onKeyUp={(event) => event.stopPropagation()}
-              pressed={editing}
-              disabled={!loaded}
-              onClick={() => setEditing((value) => !value)}
-            >
-              <Crop size={14} />
             </IconButton>
           ) : null}
           {showImageTools && canStartRegions ? (
@@ -1193,7 +1158,6 @@ function TiffPage({
     allowPageChange,
     canShowMap,
     canStartRegions,
-    detectionWindow,
     editing,
     editingRegions,
     error,
@@ -1274,7 +1238,6 @@ function TiffPage({
         if (editing && !editingRegions && event.key === "Escape") {
           event.stopPropagation();
           cancel();
-          setEditing(false);
         }
       }}
     >
@@ -1365,27 +1328,14 @@ function TiffPage({
               )}
             </>
           ) : (
-            editableSelection &&
-            (editableSelection.window.page === page || editing) &&
-            (localEdit ? (
-              <LegacyArea
-                key={JSON.stringify(editableSelection.window)}
-                viewer={opened.viewer}
-                PixelPoint={opened.Point}
-                size={info}
-                page={page}
-                selection={editableSelection}
-                close={() => setEditing(false)}
-                ready={loaded && !!matchingSource && !error}
-              />
-            ) : (
+            area?.page === page && (
               <TiffAreaOverlay
                 viewer={opened.viewer}
                 PixelPoint={opened.Point}
                 size={info}
-                area={editableSelection.window}
+                area={area}
               />
-            ))
+            )
           )}
         </>
       )}
@@ -1480,22 +1430,6 @@ function TiffPage({
                 </IconButton>
               )}
               {fitControls}
-              {detectionWindow && (
-                <IconButton
-                  size="2xs"
-                  label={t("area.editDetection")}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === "Escape") setEditing(false);
-                  }}
-                  onKeyUp={(event) => event.stopPropagation()}
-                  pressed={editing}
-                  disabled={!loaded}
-                  onClick={() => setEditing(!editing)}
-                >
-                  <Crop size={14} />
-                </IconButton>
-              )}
               {allowPageChange && info && info.page_count > 1 && (
                 <span {...stylex.props(s.group)}>
                   <IconButton

@@ -212,33 +212,30 @@ describe("stageSourceOptions", () => {
     expect(options.map((option) => option.id)).toContain("node:decide");
   });
 
-  it.each(["table.data", "geo.place_candidates"])(
-    "offers a lookup answering with %s as a live-tool pane",
-    (answer) => {
-      const lookup = step("lookup", "gis.geonames.lookup", {
-        typedInputs: { name: "scalar.text", near: "geo.point" },
-        outputs: { candidates: answer },
-      });
-      const options = stageSourceOptions({
-        nodes: [TABLE, lookup],
-        edges: [],
-        viewers: [],
-      });
-      expect(
-        options.filter((option) => option.source.kind === "live-tool"),
-      ).toEqual([
-        {
-          id: "live-tool:lookup",
-          group: "tools",
-          mark: { kind: "artifact", artifactTypeId: answer },
-          label: "“lookup”",
-          detail: "Search on request",
-          source: { kind: "live-tool", nodeId: "lookup" },
-        },
-      ]);
-      expect(isPlaceLookupStep(lookup)).toBe(true);
-    },
-  );
+  it("offers a lookup answering with a table as a live-tool pane", () => {
+    const lookup = step("lookup", "gis.geonames.lookup", {
+      typedInputs: { name: "scalar.text", near: "geo.point" },
+      outputs: { candidates: "table.data" },
+    });
+    const options = stageSourceOptions({
+      nodes: [TABLE, lookup],
+      edges: [],
+      viewers: [],
+    });
+    expect(
+      options.filter((option) => option.source.kind === "live-tool"),
+    ).toEqual([
+      {
+        id: "live-tool:lookup",
+        group: "tools",
+        mark: { kind: "artifact", artifactTypeId: "table.data" },
+        label: "“lookup”",
+        detail: "Search on request",
+        source: { kind: "live-tool", nodeId: "lookup" },
+      },
+    ]);
+    expect(isPlaceLookupStep(lookup)).toBe(true);
+  });
 
   it("offers no lookup for a step that only reads and writes tables", () => {
     const tableSteps = [
@@ -922,7 +919,7 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
     operator_id: "gis.geonames.lookup",
     title: "Lookup",
     inputs: [port("name", "input", "scalar.text")],
-    outputs: [port("places", "output", "geo.place_candidates")],
+    outputs: [port("places", "output", "table.data")],
   });
   const options = stageSourceOptions({
     graphId: "open",

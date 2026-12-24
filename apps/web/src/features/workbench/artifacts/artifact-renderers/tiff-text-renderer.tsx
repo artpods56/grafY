@@ -13,8 +13,7 @@ import {
   type PixelPolygon,
   type TiffRegionEditorSession,
 } from "../TiffArtifactView";
-import { readTiffWindow, type TiffWindow } from "../tiff-window";
-import type { TiffWindowSelection } from "../TiffAreaOverlay";
+import { readTiffWindow } from "../tiff-window";
 import { useVirtualRaster } from "../virtual-raster";
 import {
   TiffRegionsEditControls,
@@ -172,30 +171,14 @@ export function currentTiffOverlay(
 
 const NO_PENDING_ACTIONS: readonly TiffTextRegionsEditorAction[] = [];
 
-/**
- * The page area these regions were detected in. A linked scan's own window wins;
- * otherwise the payload's `window` is the area its producer was pointed at.
- */
-function windowOf(
-  linked: TiffWindow | undefined,
-  payload: TiffTextRegionsPayload["window"] | undefined,
-): TiffWindow | null {
-  const source = linked ?? payload;
-  if (!source) return null;
-  const { page, col, row, width, height } = source;
-  return { page, col, row, width, height };
-}
-
 export function TiffTextArtifact({
   url,
   workspaceId,
   height,
-  linkedWindow,
   recognized = false,
   origin,
   overview = false,
   inputNotice,
-  onSize,
   artifactRef,
   editing = false,
   canEdit = false,
@@ -212,13 +195,6 @@ export function TiffTextArtifact({
   workspaceId: string;
   /** A card's plate height. Omitted in a pane, which fills its body. */
   height?: number;
-  linkedWindow?: {
-    artifactId: string;
-    /** The wired scan's actual type, when it is not `file.tiff@1` (e.g. `image.virtual_raster@1`). */
-    artifactType?: string;
-    schemaVersion?: number;
-    selection: TiffWindowSelection;
-  };
   recognized?: boolean;
   origin?: ResultOrigin;
   overview?: boolean;
@@ -227,8 +203,6 @@ export function TiffTextArtifact({
    * recognized result of its own: says what is shown and why.
    */
   inputNotice?: string;
-  /** The linked scan's pixel size, once its tile pyramid describes it. */
-  onSize?: (width: number, height: number) => void;
   artifactRef?: ArtifactRef;
   editing?: boolean;
   canEdit?: boolean;
@@ -278,7 +252,7 @@ export function TiffTextArtifact({
       );
     },
   );
-  const current = currentTiffOverlay(data, url, linkedWindow?.artifactId);
+  const current = currentTiffOverlay(data, url);
   const parsed = useMemo(() => {
     if (editing && canEdit && current && data) {
       return parseTiffTextRegionsPayload(data.rawPayload);
@@ -316,16 +290,6 @@ export function TiffTextArtifact({
     () => (editPayload ? editingOverlay(editPayload) : current),
     [editPayload, current],
   );
-  // The scan wired to this card's producer, with the type it really has — a
-  // `Preprocess image` output arrives as `image.virtual_raster@1`.
-  const linkedRef = useMemo<ArtifactRef | null>(() => {
-    if (!linkedWindow) return null;
-    return {
-      artifact_id: linkedWindow.artifactId,
-      artifact_type: linkedWindow.artifactType ?? "file.tiff",
-      schema_version: linkedWindow.schemaVersion ?? 1,
-    };
-  }, [linkedWindow]);
   const displayOverlay = useMemo(() => {
     if (!liveOverlay) return undefined;
     return overview || inputNotice !== undefined
@@ -334,7 +298,7 @@ export function TiffTextArtifact({
   }, [liveOverlay, overview, inputNotice]);
   // Tool inputs always follow detection. A held picture while loading is
   // never a source of regions, tool arguments or recognition provenance.
-  const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef ?? linkedRef;
+  const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef;
   const { data: linkedRaster } = useVirtualRaster(
     workspaceId,
     liveTools && scanRef?.artifact_type === "image.virtual_raster"
@@ -413,10 +377,8 @@ export function TiffTextArtifact({
 
   // --- live tools ------------------------------------------------------------
   const host = liveTools !== undefined;
-  const window = useMemo(
-    () => windowOf(linkedWindow?.selection.window, liveOverlay?.bounds),
-    [linkedWindow?.selection.window, liveOverlay],
-  );
+  // The page area these regions were detected in.
+  const window = liveOverlay?.bounds;
   const selectedRegions = useMemo(() => {
     if (!state) return null;
     const regions = state.payload.regions;
@@ -622,9 +584,7 @@ export function TiffTextArtifact({
           (held && { page: held.page, bounds: held.bounds, polygons: [] })
         }
         outdatedNotice={outdatedNotice}
-        selection={activeSession ? undefined : linkedWindow?.selection}
         regionEditor={regionEditor}
-        onSize={onSize}
         onRequestOpenInStage={onRequestOpenInStage}
         previewRegions={previewRegions}
       />

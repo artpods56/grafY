@@ -146,49 +146,6 @@ const detector = {
   ),
 };
 
-/** `ocr.detect_tiff_text@1` as the backend declares it now: file.tiff primary, virtual raster also accepted. */
-const detectorEither = {
-  id: "step-detect",
-  position: { x: 0, y: 0 },
-  data: createWorkflowNodeData(
-    nodeSpecFixture({
-      operator_id: "ocr.detect_tiff_text",
-      title: "Detect text",
-      config_schema: {
-        type: "object",
-        properties: {
-          scope: {
-            type: "string",
-            enum: ["Selected area", "Whole TIFF page"],
-          },
-          page: { type: "integer" },
-          col: { type: "integer" },
-          row: { type: "integer" },
-          width: { type: "integer" },
-          height: { type: "integer" },
-        },
-      },
-      inputs: [
-        artifactPortFixture({
-          name: "tiff",
-          direction: "input",
-          required: true,
-          artifact_type: { id: "file.tiff", schema_version: 1 },
-          also_accepts: [{ id: "image.virtual_raster", schema_version: 1 }],
-        }),
-      ],
-      outputs: [
-        artifactPortFixture({
-          name: "regions",
-          direction: "output",
-          required: false,
-          artifact_type: { id: "ocr.tiff_text_regions", schema_version: 1 },
-        }),
-      ],
-    }),
-  ),
-};
-
 const catalog = {
   areas: [],
   artifact_conversions: [],
@@ -484,9 +441,7 @@ describe("TiffTextArtifact preprocessed raster", () => {
       fingerprint: "fp-1",
       outputs: { regions: foundRef },
     });
-    const { container } = mountRaster({
-      liveTools: hostOf({ nodes: [detectorEither] }),
-    });
+    const { container } = mountRaster();
     await settle(() => !!container.querySelector('[aria-label="Scan source"]'));
     await React.act(async () => scanSourceRadios(container)[0]?.click());
 
@@ -494,15 +449,22 @@ describe("TiffTextArtifact preprocessed raster", () => {
 
     const body = api.callNodeTool.mock.calls[0]?.[4];
     expect(body).toMatchObject({
-      arguments: [{ to_port: "tiff", value: rasterRef }],
-      config_overrides: {
-        scope: "Selected area",
-        page: 0,
-        col: 0,
-        row: 0,
-        width: 800,
-        height: 600,
-      },
+      arguments: [
+        {
+          to_port: "window",
+          inline: {
+            artifact_type: "image.virtual_raster",
+            schema_version: 1,
+            payload: {
+              source: scanRef,
+              steps: [{ transform_id: "image.grayscale" }],
+              masks: [],
+              window: WINDOW,
+            },
+          },
+        },
+      ],
+      config_overrides: {},
     });
   });
 
@@ -517,49 +479,6 @@ describe("TiffTextArtifact preprocessed raster", () => {
         container.querySelector('[data-pane-slot="viewport-bar"]') !== null,
     );
     expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
-  });
-
-  it("flips a linked card fed by a virtual raster back to the real original TIFF", async () => {
-    const infoUrls = stubFetch(rasterPayload);
-    const { container } = mountRaster({
-      linkedWindow: {
-        artifactId: rasterRef.artifact_id,
-        artifactType: rasterRef.artifact_type,
-        schemaVersion: rasterRef.schema_version,
-        selection: {
-          window: WINDOW,
-          wholePage: false,
-          onChange: vi.fn(),
-        },
-      },
-    });
-    await settle(() =>
-      infoUrls.some((url) => url.includes("/artifacts/raster-1/image/info")),
-    );
-
-    const viewportBefore = container.querySelector("[data-tiff-viewport]");
-    expect(viewportBefore).not.toBeNull();
-
-    const radios = scanSourceRadios(container);
-    expect(radios[1]?.getAttribute("aria-checked")).toBe("true");
-
-    await React.act(async () => {
-      radios[0]?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await settle(() =>
-      infoUrls.some((url) => url.includes("/artifacts/tiff-1/image/info")),
-    );
-
-    // Clicking Original on a linked card must load the underlying `file.tiff`
-    // (`tiff-1`), not stay stuck on `linkedWindow.artifactId` (`raster-1`),
-    // while still keeping the viewport mounted in place.
-    expect(container.querySelector("[data-tiff-viewport]")).toBe(
-      viewportBefore,
-    );
-    expect(scanSourceRadios(container)[0]?.getAttribute("aria-checked")).toBe(
-      "true",
-    );
   });
 
   it("remounts the viewer and resets the toggle when switching to a different source TIFF", async () => {
@@ -673,73 +592,6 @@ describe("TiffTextArtifact preprocessed raster", () => {
     expect(radiosSheet2[1]?.getAttribute("aria-checked")).toBe("true");
     expect(radiosSheet2[0]?.getAttribute("aria-checked")).toBe("false");
   });
-
-  it.each([scanRef, { ...rasterRef, artifact_id: "raster-new" }])(
-    "detaches regions when the detector switches from a raster to $artifact_id on the same TIFF",
-    async (input) => {
-      const infoUrls = stubFetch(rasterPayload);
-      const linkedWindow = (ref: ArtifactRef) => ({
-        artifactId: ref.artifact_id,
-        artifactType: ref.artifact_type,
-        selection: { window: WINDOW, onChange: vi.fn() },
-      });
-      const { container, root } = mountRaster({
-        linkedWindow: linkedWindow(rasterRef),
-      });
-      await settle(
-        () => !!container.querySelector('[aria-label="Scan source"]'),
-      );
-      expect(container.querySelector("img")?.hidden).toBe(true);
-      const before = infoUrls.length;
-
-      await React.act(async () =>
-        root.render(
-          <PaneShell ariaLabel="Text regions" headerLeading="Regions">
-            <TiffTextArtifact
-              workspaceId={WORKSPACE}
-              url={artifactInlineContentUrl(
-                WORKSPACE,
-                rasterRegionsRef.artifact_id,
-              )}
-              artifactRef={rasterRegionsRef}
-              linkedWindow={linkedWindow(input)}
-            />
-          </PaneShell>,
-        ),
-      );
-
-      expect(infoUrls.slice(before)).toEqual([
-        expect.stringContaining(
-          "/artifacts/" + input.artifact_id + "/image/info",
-        ),
-      ]);
-      expect(container.querySelector("img")?.hidden).toBe(false);
-    },
-  );
-
-  it("hides the toggle and shows the newly wired scan when a linked card is rewired", async () => {
-    const infoUrls = stubFetch(rasterPayload);
-    const { container } = mountRaster({
-      linkedWindow: {
-        artifactId: "tiff-other",
-        artifactType: "file.tiff",
-        schemaVersion: 1,
-        selection: {
-          window: WINDOW,
-          wholePage: false,
-          onChange: vi.fn(),
-        },
-      },
-    });
-    await settle(
-      () =>
-        infoUrls.some((url) =>
-          url.includes("/artifacts/tiff-other/image/info"),
-        ) &&
-        container.querySelector('[data-pane-slot="viewport-bar"]') !== null,
-    );
-    expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
-  });
 });
 
 describe("Stage scan details", () => {
@@ -839,7 +691,7 @@ describe("Stage scan details", () => {
             previewKind="tiff"
             canEdit={false}
             editing={false}
-            liveTools={hostOf({ nodes: [detectorEither] })}
+            liveTools={hostOf()}
           />
         </PaneShell>,
       ),
@@ -855,7 +707,19 @@ describe("Stage scan details", () => {
     await runDetector(container);
 
     expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
-      arguments: [{ to_port: "tiff", value: rasterRef }],
+      arguments: [
+        {
+          to_port: "window",
+          inline: {
+            artifact_type: "image.virtual_raster",
+            payload: {
+              source: scanRef,
+              steps: [{ transform_id: "image.grayscale" }],
+              window: WINDOW,
+            },
+          },
+        },
+      ],
     });
   });
 

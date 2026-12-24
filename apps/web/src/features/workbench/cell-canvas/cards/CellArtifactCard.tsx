@@ -2685,11 +2685,7 @@ function ArtifactPreview({
                 { width, height },
               )
           : undefined;
-      if (
-        workspaceId &&
-        artifact?.artifact_type === "image.virtual_raster" &&
-        !surface.tiffWindow
-      ) {
+      if (workspaceId && artifact?.artifact_type === "image.virtual_raster") {
         if (previewMode === "offscreen") return null;
         return (
           <VirtualRasterCard
@@ -2715,19 +2711,8 @@ function ArtifactPreview({
               workspaceId={workspaceId}
               artifactId={artifact.artifact_id}
               name={alt}
-              preview={
-                artifact.artifact_type === "image.virtual_raster" &&
-                artifact.schema_version === 1
-                  ? { virtual: true }
-                  : undefined
-              }
-              selection={surface.tiffWindow?.selection}
               onRequestOpenInStage={onRequestOpenInStage}
-              onSize={
-                artifact.artifact_type === "image.virtual_raster"
-                  ? undefined
-                  : onSize
-              }
+              onSize={onSize}
             />
           </div>
         );
@@ -2781,7 +2766,6 @@ function ArtifactPreview({
     }
     case "tiff-text": {
       const { workspaceId, tiffText } = surface;
-      const scanId = tiffText?.linkedWindow?.artifactId;
       const editing = interactive && inlineEditingCardId === card.id;
       // A region edit in progress keeps the viewer mounted even when the
       // card leaves the viewport: tearing it down would drop the session.
@@ -2810,7 +2794,6 @@ function ArtifactPreview({
             inputNotice={showingInput ? inputNotice : undefined}
             workspaceId={workspaceId}
             height={height}
-            linkedWindow={tiffText.linkedWindow}
             recognized={tiffText.recognized}
             origin={tiffText.origin}
             overview={
@@ -2845,15 +2828,6 @@ function ArtifactPreview({
               onInlineArtifactSaved?.(card.id, nextRef)
             }
             onRequestOpenInStage={onRequestOpenInStage}
-            onSize={
-              scanId
-                ? (width, height) =>
-                    onImageLoad?.(
-                      imageThumbnailUrl(imagePath(workspaceId, scanId), 0),
-                      { width, height },
-                    )
-                : undefined
-            }
           />
         );
       }

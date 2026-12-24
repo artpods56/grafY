@@ -46,26 +46,6 @@ const REGIONS_PAYLOAD: Record<string, unknown> = {
   regions: [],
 };
 
-const WINDOW_FIELDS = {
-  page: { type: "integer" },
-  col: { type: "integer" },
-  row: { type: "integer" },
-  width: { type: "integer" },
-  height: { type: "integer" },
-};
-
-const WINDOW_SCHEMA = {
-  type: "object",
-  properties: {
-    ...WINDOW_FIELDS,
-    scope: {
-      type: "string",
-      enum: ["Selected area", "Whole TIFF page"],
-    },
-    strategy: { type: "string" },
-  },
-};
-
 function typeKey(id: string, schemaVersion = 1): ArtifactTypeKey {
   return { id, schema_version: schemaVersion };
 }
@@ -163,13 +143,18 @@ function registry(conversions: readonly ArtifactConversionSpec[] = []) {
   return { artifact_conversions: conversions };
 }
 
+/** The area input of the v2 window steps. */
+const WINDOW_INPUT = artifactInput("window", "file.tiff", 1, {
+  also_accepts: [typeKey("image.virtual_raster")],
+});
+
 function detectSpec(extra: Partial<NodeSpec> = {}): NodeSpec {
   return nodeSpecFixture({
     operator_id: "ocr.detect_tiff_text",
+    operator_version: 2,
     title: "Detect text in TIFF window",
-    inputs: [artifactInput("tiff", "file.tiff"), serviceInput("detector")],
+    inputs: [WINDOW_INPUT, serviceInput("detector")],
     outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
-    config_schema: WINDOW_SCHEMA,
     ...extra,
   });
 }
@@ -194,7 +179,7 @@ describe("tiff-window", () => {
   const wired = [yolo, detect];
   const edges = [enabledEdge("yolo", "detect", "detector")];
 
-  it("matches detect text, records the selected-area scope, and names the engine", () => {
+  it("matches detect text, sends the window inline, and names the engine", () => {
     const [match] = matchingGraphNodesForSelection(
       windowSelection(),
       wired,
@@ -207,55 +192,19 @@ describe("tiff-window", () => {
       operatorId: "ocr.detect_tiff_text",
       engineLabel: "YOLO26",
       binding: {
-        artifactArgs: [{ toPort: "tiff", ref: TIFF_REF }],
-        ephemeralArtifacts: [],
-        configOverrides: {
-          scope: "Selected area",
-          page: 2,
-          col: 10,
-          row: 20,
-          width: 100,
-          height: 50,
-        },
+        artifactArgs: [],
+        ephemeralArtifacts: [
+          {
+            toPort: "window",
+            artifactType: "image.virtual_raster",
+            schemaVersion: 1,
+            payload: { source: TIFF_REF, steps: [], masks: [], window: WINDOW },
+          },
+        ],
+        configOverrides: {},
         primaryOutputPort: "regions",
         primaryOutputTypeKey: "ocr.tiff_text_regions@1",
       },
-    });
-    expect(Object.keys(match?.binding.configOverrides ?? {})).toEqual([
-      "scope",
-      "page",
-      "col",
-      "row",
-      "width",
-      "height",
-    ]);
-  });
-
-  it("omits scope when the config schema has no scope field", () => {
-    const bare = operator(
-      "bare",
-      detectSpec({
-        title: "Window crop",
-        operator_id: "ocr.split_tiff_windows",
-        inputs: [artifactInput("tiff", "file.tiff")],
-        config_schema: { type: "object", properties: WINDOW_FIELDS },
-      }),
-    );
-    const [match] = matchingGraphNodesForSelection(
-      windowSelection(),
-      [bare],
-      [],
-      registry(),
-    );
-    expect(match?.operatorId).toBe("ocr.split_tiff_windows");
-    expect(match?.title).toBe("Window crop");
-    expect(match?.engineLabel).toBeNull();
-    expect(match?.binding.configOverrides).toEqual({
-      page: 2,
-      col: 10,
-      row: 20,
-      width: 100,
-      height: 50,
     });
   });
 
@@ -277,10 +226,7 @@ describe("tiff-window", () => {
     const optional = operator(
       "optional",
       detectSpec({
-        inputs: [
-          artifactInput("tiff", "file.tiff"),
-          serviceInput("detector", false),
-        ],
+        inputs: [WINDOW_INPUT, serviceInput("detector", false)],
       }),
     );
     const [match] = matchingGraphNodesForSelection(
@@ -293,7 +239,7 @@ describe("tiff-window", () => {
     expect(match?.engineLabel).toBeNull();
   });
 
-  it("does not match on the title, a missing window field, a boundary, or a provider", () => {
+  it("does not match on the title, a missing window input, a boundary, or a provider", () => {
     const titled = operator(
       "titled",
       nodeSpecFixture({
@@ -301,16 +247,15 @@ describe("tiff-window", () => {
         title: "Detect text in TIFF window",
         inputs: [artifactInput("prompt", "scalar.text")],
         outputs: [artifactOutput("note", "scalar.text")],
-        config_schema: WINDOW_SCHEMA,
       }),
     );
-    const shortSchema = operator(
-      "short",
+    const noWindow = operator(
+      "no-window",
       detectSpec({
-        config_schema: {
-          type: "object",
-          properties: { page: {}, col: {}, row: {}, width: {} },
-        },
+        inputs: [
+          artifactInput("prompt", "scalar.text"),
+          serviceInput("detector"),
+        ],
       }),
     );
     const boundary = operator(
@@ -324,67 +269,15 @@ describe("tiff-window", () => {
     expect(
       matchingGraphNodesForSelection(
         windowSelection(),
-        [titled, shortSchema, boundary, outputBoundary, yolo],
+        [titled, noWindow, boundary, outputBoundary, yolo],
         [
-          enabledEdge("yolo", "short", "detector"),
+          enabledEdge("yolo", "no-window", "detector"),
           enabledEdge("yolo", "boundary", "detector"),
           enabledEdge("yolo", "out", "detector"),
         ],
         registry(),
       ),
     ).toEqual([]);
-  });
-
-  it("accepts a TIFF through also_accepts with no conversion", () => {
-    const port = artifactInput("scan", "file.png", 1, {
-      also_accepts: [typeKey("file.tiff")],
-    });
-    const node = operator(
-      "also",
-      detectSpec({ inputs: [port, serviceInput("detector", false)] }),
-    );
-    const [match] = matchingGraphNodesForSelection(
-      windowSelection(),
-      [node],
-      [],
-      registry(),
-    );
-    expect(match?.binding.artifactArgs).toEqual([
-      { toPort: "scan", ref: TIFF_REF },
-    ]);
-  });
-
-  it("records the shortest conversion into the TIFF port", () => {
-    const node = operator(
-      "raster",
-      detectSpec({
-        inputs: [
-          artifactInput("image", "image.raster"),
-          serviceInput("detector", false),
-        ],
-      }),
-    );
-    const [match] = matchingGraphNodesForSelection(
-      windowSelection(),
-      [node],
-      [],
-      registry([
-        conversion("tiff.long", typeKey("file.tiff"), typeKey("file.png")),
-        conversion("png.raster", typeKey("file.png"), typeKey("image.raster")),
-        conversion(
-          "tiff.raster",
-          typeKey("file.tiff"),
-          typeKey("image.raster"),
-        ),
-      ]),
-    );
-    expect(match?.binding.artifactArgs).toEqual([
-      {
-        toPort: "image",
-        ref: TIFF_REF,
-        conversionPath: [{ id: "tiff.raster", version: 1 }],
-      },
-    ]);
   });
 
   it("keeps graph order when two nodes match", () => {
@@ -413,66 +306,15 @@ describe("image.virtual_raster selections", () => {
     schema_version: 1,
   };
 
-  const virtualWindowSelection = (): PaneSelection => ({
-    kind: "tiff-window",
-    tiffRef: VIRTUAL_RASTER_REF,
-    window: WINDOW,
-  });
-
-  /** `ocr.detect_tiff_text@1` now: accepts `file.tiff@1`, also `image.virtual_raster@1`. */
-  function detectEitherSpec(): NodeSpec {
-    return detectSpec({
-      inputs: [
-        artifactInput("tiff", "file.tiff", 1, {
-          also_accepts: [typeKey("image.virtual_raster")],
-        }),
-        serviceInput("detector"),
-      ],
-    });
-  }
-
-  it("matches detect_tiff_text on a file.tiff@1 selection through its primary type", () => {
-    const [match] = matchingGraphNodesForSelection(
-      windowSelection(),
-      [yolo, operator("detect", detectEitherSpec())],
+  it("offers no window tool until the raster's own layers are read", () => {
+    const matches = matchingGraphNodesForSelection(
+      { kind: "tiff-window", tiffRef: VIRTUAL_RASTER_REF, window: WINDOW },
+      [yolo, detect],
       [enabledEdge("yolo", "detect", "detector")],
       registry(),
     );
-    expect(match?.binding.artifactArgs).toEqual([
-      { toPort: "tiff", ref: TIFF_REF },
-    ]);
-  });
 
-  it("matches detect_tiff_text on an image.virtual_raster@1 selection through also_accepts", () => {
-    const [match] = matchingGraphNodesForSelection(
-      virtualWindowSelection(),
-      [yolo, operator("detect", detectEitherSpec())],
-      [enabledEdge("yolo", "detect", "detector")],
-      registry(),
-    );
-    expect(match?.operatorId).toBe("ocr.detect_tiff_text");
-    expect(match?.binding.artifactArgs).toEqual([
-      { toPort: "tiff", ref: VIRTUAL_RASTER_REF },
-    ]);
-    expect(match?.binding.configOverrides).toEqual({
-      scope: "Selected area",
-      page: 2,
-      col: 10,
-      row: 20,
-      width: 100,
-      height: 50,
-    });
-  });
-
-  it("rejects an operator that only accepts file.tiff@1 when the selection is a virtual raster", () => {
-    expect(
-      matchingGraphNodesForSelection(
-        virtualWindowSelection(),
-        [yolo, detect],
-        [enabledEdge("yolo", "detect", "detector")],
-        registry(),
-      ),
-    ).toEqual([]);
+    expect(matches).toEqual([]);
   });
 
   it("sends the virtual raster ref for the required tiff port of a regions-subset call", () => {
@@ -647,7 +489,7 @@ describe("geo-query", () => {
         operator_id: "gis.geonames.lookup",
         title: "Look up place in GeoNames",
         inputs,
-        outputs: [artifactOutput("candidates", "geo.place_candidates")],
+        outputs: [artifactOutput("candidates", "table.data")],
         config_schema: {
           type: "object",
           properties: { radius_km: { type: "number" } },
@@ -684,7 +526,7 @@ describe("geo-query", () => {
       },
     ]);
     expect(match?.binding.configOverrides).toEqual({});
-    expect(match?.binding.primaryOutputTypeKey).toBe("geo.place_candidates@1");
+    expect(match?.binding.primaryOutputTypeKey).toBe("table.data@1");
   });
 
   it("looks a record with no pin up by name when the point is optional", () => {
@@ -836,28 +678,29 @@ describe("geo-query", () => {
     );
   }
 
-  it.each([
-    ["gis.geonames.lookup", "table.data"],
-    ["gis.sgkp.lookup", "table.data"],
-    ["gis.geonames.lookup", "geo.place_candidates"],
-  ])("offers %s answering with %s", (operatorId, answer) => {
-    const node = placeNode(operatorId, [artifactOutput("candidates", answer)]);
-    const [match] = matchingGraphNodesForSelection(
-      { kind: "geo-query", name: "Bircza", near },
-      [node],
-      [],
-      registry(),
-    );
-    expect(match?.binding.primaryOutputPort).toBe("candidates");
-    expect(match?.binding.primaryOutputTypeKey).toBe(`${answer}@1`);
-    expect(isGeoQueryNode(node, [])).toBe(true);
-  });
+  it.each(["gis.geonames.lookup", "gis.sgkp.lookup"])(
+    "offers %s answering with a table",
+    (operatorId) => {
+      const node = placeNode(operatorId, [
+        artifactOutput("candidates", "table.data"),
+      ]);
+      const [match] = matchingGraphNodesForSelection(
+        { kind: "geo-query", name: "Bircza", near },
+        [node],
+        [],
+        registry(),
+      );
+      expect(match?.binding.primaryOutputPort).toBe("candidates");
+      expect(match?.binding.primaryOutputTypeKey).toBe("table.data@1");
+      expect(isGeoQueryNode(node, [])).toBe(true);
+    },
+  );
 
   it("offers a sibling Graph of the person's own that answers with a table", () => {
     const [tool] = matchingProjectToolsForSelection(
       { kind: "geo-query", name: "Bircza", near },
       { graphId: "open", nodes: [], edges: [] },
-      [lookupGraph("atlas", ["name"], false, "table.data")],
+      [lookupGraph("atlas", ["name"])],
       registry(),
     );
     expect(tool?.targetKind).toBe("graph");
@@ -1083,12 +926,7 @@ describe("typed TIFF windows", () => {
         "tool",
         detectSpec({
           operator_id,
-          operator_version: 2,
-          inputs: [
-            artifactInput("window", "file.tiff", 1, {
-              also_accepts: [typeKey("image.virtual_raster")],
-            }),
-          ],
+          inputs: [WINDOW_INPUT],
         }),
       );
       const raster = {
@@ -1145,7 +983,7 @@ describe("typed TIFF windows", () => {
       });
     },
   );
-  it("does not infer legacy compatibility from geometry fields", () => {
+  it("offers no other step that takes a TIFF", () => {
     const node = operator(
       "other",
       detectSpec({

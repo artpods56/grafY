@@ -5,7 +5,7 @@ export function lookupGraph(
   id: string,
   inputs: readonly ("name" | "near")[] = [],
   requiredNear = false,
-  answerType = "geo.place_candidates",
+  answerType = "table.data",
 ): GraphDefinition {
   function node(
     id: string,

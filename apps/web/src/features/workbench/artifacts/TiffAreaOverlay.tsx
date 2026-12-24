@@ -28,14 +28,6 @@ import {
 import { sameArea } from "./image-frame";
 import { useAreaCamera, type AreaViewer } from "./use-area-camera";
 
-export type TiffWindowSelection = {
-  window: TiffWindow;
-  wholePage?: boolean;
-  singleCrop?: boolean;
-  readOnly?: boolean;
-  saveLabel?: string;
-  onChange?: (window: TiffWindow, whole?: boolean) => void;
-};
 export interface AreaSession {
   readonly draft: AreaDraft;
   readonly dispatch: (action: AreaAction) => void;

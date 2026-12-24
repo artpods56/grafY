@@ -1781,7 +1781,7 @@ const lookupStep = {
           name: "matches",
           direction: "output",
           required: false,
-          artifact_type: { id: "geo.place_candidates", schema_version: 1 },
+          artifact_type: { id: "table.data", schema_version: 1 },
         }),
       ],
     }),
@@ -1805,34 +1805,43 @@ const liveGraph: PaneLiveToolGraph = {
   canStartRun: true,
 };
 
-const lookupPayload = {
-  source: "GeoNames",
-  query: "Alpha",
-  near: { lon: 1, lat: 2 },
-  candidates: [
-    { id: "g1", label: "Mahilow", lon: 30.33, lat: 53.9, distance_km: 12 },
-    { id: "g2", label: "Nowhere", lon: null, lat: null },
-    { id: "g3", label: "Babruysk", lon: 29.68, lat: 53.14, distance_km: null },
-  ],
-};
+/** A lookup's answer as the table page the pane reads. */
+function lookupPage(
+  source: string,
+  places: readonly Record<string, string | number | null>[],
+): TablePage {
+  const columns = ["id", "label", "lon", "lat", "distance_km", "source"];
+  return {
+    ...makeTablePage(),
+    columns: columns.map((id) => ({ id, title: id, value_type: "text" })),
+    rows: places.map((place) =>
+      Object.fromEntries(
+        Object.entries({ ...place, source }).map(([id, value]) => [
+          id,
+          { display: value, truncated: false, original_length: null },
+        ]),
+      ),
+    ),
+    row_indices: places.map((_, index) => index),
+    total_rows: places.length,
+    total_columns: columns.length,
+  };
+}
+
+const geonamesPage = lookupPage("GeoNames", [
+  { id: "g1", label: "Mahilow", lon: 30.33, lat: 53.9, distance_km: 12 },
+  { id: "g3", label: "Babruysk", lon: 29.68, lat: 53.14, distance_km: null },
+]);
 
 function mockLookup() {
   mockArtifacts();
-  api.fetchArtifactJsonPayload.mockImplementation(
-    async (_workspace: string, id: string) => {
-      if (id === "items-1") return itemsPayload;
-      if (id === "lookup-1") return lookupPayload;
-      return { columns: [], rows: [] };
-    },
+  api.getArtifactTablePage.mockImplementation(
+    async (_workspace: string, id: string) =>
+      id === "lookup-1" ? geonamesPage : makeTablePage(),
   );
   api.callNodeTool.mockResolvedValue({
     fingerprint: "fp-lookup",
-    outputs: {
-      matches: {
-        ...artifact("lookup-1"),
-        artifact_type: "geo.place_candidates",
-      },
-    },
+    outputs: { matches: artifact("lookup-1") },
   });
 }
 
@@ -2199,22 +2208,16 @@ describe("DecisionQueueBridge pinned live tool", () => {
       api.callGraphTool.mockResolvedValue({
         fingerprint: "fp-archive",
         outputs: {
-          matches: {
-            ...artifact("archive-result"),
-            artifact_type: "geo.place_candidates",
-          },
+          matches: artifact("archive-result"),
         },
       });
-      api.fetchArtifactJsonPayload.mockImplementation(
+      api.getArtifactTablePage.mockImplementation(
         async (_workspace: string, id: string) => {
-          if (id === "items-1") return itemsPayload;
           if (id === "archive-result")
-            return {
-              ...lookupPayload,
-              source: "Archive",
-              candidates: [{ id: "g1", label: "Historic", lon: 12, lat: 34 }],
-            };
-          return lookupPayload;
+            return lookupPage("Archive", [
+              { id: "g1", label: "Historic", lon: 12, lat: 34 },
+            ]);
+          return id === "lookup-1" ? geonamesPage : makeTablePage();
         },
       );
       const { container } = mount({
@@ -2405,10 +2408,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       answer({
         fingerprint: "fp-beta",
         outputs: {
-          matches: {
-            ...artifact("lookup-1"),
-            artifact_type: "geo.place_candidates",
-          },
+          matches: artifact("lookup-1"),
         },
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -3220,12 +3220,11 @@ describe("pinned live tool helpers", () => {
     });
     expect(
       followableLookupTools([
-        tool("lookup", "geo.place_candidates@1"),
         tool("gazetteer", "table.data@1"),
         tool("ocr", "scalar.text@1"),
         tool("bare", null),
       ]).map((match) => match.nodeId),
-    ).toEqual(["lookup", "gazetteer"]);
+    ).toEqual(["gazetteer"]);
   });
 });
 

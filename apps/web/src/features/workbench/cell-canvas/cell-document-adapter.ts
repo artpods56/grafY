@@ -76,10 +76,6 @@ export function cellGraphFromAuthoredDocument(
     /** Workspace the live artifact renderers read, with `viewerArtifacts`. */
     workspaceId?: string;
     viewerArtifacts?: ReadonlyMap<string, ArtifactRef>;
-    viewerTiffWindows?: ReadonlyMap<
-      string,
-      NonNullable<ArtifactCardSurfaceData["tiffWindow"]>
-    >;
     viewerTiffTexts?: ReadonlyMap<
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
@@ -123,7 +119,6 @@ export function cellGraphFromAuthoredDocument(
       viewerMetadata: options?.viewerMetadata,
       workspaceId: options?.workspaceId,
       viewerArtifacts: options?.viewerArtifacts,
-      viewerTiffWindows: options?.viewerTiffWindows,
       viewerTiffTexts: options?.viewerTiffTexts,
       nodeRunState: options?.nodeRunState,
     },
