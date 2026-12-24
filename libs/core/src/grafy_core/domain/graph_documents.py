@@ -370,11 +370,7 @@ class GraphPresentationAnnotation(GraphValue):
     text: str = Field(default="", max_length=8_000)
     title: str = Field(default="", max_length=200)
     color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
-    # Omission preserves old documents byte-for-byte. An explicit empty list
-    # is a graph without members and must never capture nearby cards.
-    member_ids: tuple[GraphIdentifier, ...] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    member_ids: tuple[GraphIdentifier, ...] = ()
 
     @field_validator("id")
     @classmethod
@@ -403,7 +399,7 @@ class GraphPresentationAnnotation(GraphValue):
                 f"Presentation annotation {self.id} of kind {self.kind!r} "
                 "must not carry a title"
             )
-        if self.kind != "section" and self.member_ids is not None:
+        if self.kind != "section" and self.member_ids:
             raise ValueError("Only a section may have graph members")
         return self
 
@@ -946,7 +942,7 @@ class GraphPresentationDocument(GraphValue):
         frames = {a.id for a in self.annotations if a.kind == "section"}
         assigned: set[str] = set()
         for annotation in self.annotations:
-            for member in annotation.member_ids or ():
+            for member in annotation.member_ids:
                 if member in frames:
                     raise ValueError("A named graph cannot contain a graph frame")
                 if member in assigned:
@@ -1201,7 +1197,7 @@ class GraphDocument(GraphValue):
         missing = {
             member
             for annotation in presentation.annotations
-            for member in annotation.member_ids or ()
+            for member in annotation.member_ids
         }
         if not missing:
             return presentation

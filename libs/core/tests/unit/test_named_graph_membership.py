@@ -1,18 +1,15 @@
-"""Compatibility of named graph frames with saved projects and old revisions."""
+"""Named graph membership in saved Projects."""
 
-import json
 from pathlib import Path
 
 import pytest
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from grafy_core.domain.graph_documents import GraphDocument, GraphPresentationDocument
 from grafy_core.domain.projects import ProjectCheckpoint
-from grafy_core.kernel.project import ProjectDocument
 
 _HISTORY = Path(__file__).with_name("fixtures") / "legacy_canvas_checkpoint.json"
 _CHECKPOINT = TypeAdapter(ProjectCheckpoint)
-_JSON = TypeAdapter(dict[str, JsonValue])
 
 
 def _named_canvas() -> GraphDocument:
@@ -31,23 +28,21 @@ def _named_canvas() -> GraphDocument:
     )
 
 
-def test_legacy_checkpoint_and_document_round_trip_without_new_fields() -> None:
-    raw = _HISTORY.read_bytes()
-    checkpoint = _CHECKPOINT.validate_json(raw)
-    original = _JSON.validate_json(raw)
-    assert _JSON.validate_json(_CHECKPOINT.dump_json(checkpoint)) == original
-    project = ProjectDocument.model_validate(original["document"])
-    assert project == checkpoint.document
-    # Compare canonical bytes, including number representation, before hashing.
-    before = json.dumps(original["document"], sort_keys=True).encode()
-    after = json.dumps(project.model_dump(mode="json"), sort_keys=True).encode()
-    assert after == before
+def test_checkpoint_serializes_empty_members_for_sections_and_notes() -> None:
+    checkpoint = _CHECKPOINT.validate_json(_HISTORY.read_bytes())
+
+    stored = _CHECKPOINT.dump_json(checkpoint)
+    replay = _CHECKPOINT.validate_json(stored)
+
+    assert replay == checkpoint
+    project = replay.document
     assert project.callees_of("main") == ("spelling",)
     assert project.callers_of("spelling")[0].node_id == "normalize"
     assert project.get_graph("spelling").name == "Graph 2"
     canvas = project.get_graph("main").document
     assert canvas.schema_version == 7
-    assert all(a.member_ids is None for a in canvas.presentation.annotations)
+    assert [a.member_ids for a in canvas.presentation.annotations] == [(), (), ()]
+    assert stored.count(b'"member_ids":[]') == 3
 
 
 def test_explicit_members_survive_a_round_trip_and_moving_outside_the_frame() -> None:
@@ -97,7 +92,7 @@ def test_removing_cards_prunes_references_and_preserves_explicit_empty_graphs() 
         (1, ("source",), "already has a graph membership"),
         (1, ("annotation-row",), "cannot contain a graph frame"),
         (0, ("annotation-row",), "cannot contain a graph frame"),
-        (2, (), "Only a section may have graph members"),
+        (2, ("source",), "Only a section may have graph members"),
     ],
 )
 def test_invalid_membership_is_rejected(

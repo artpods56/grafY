@@ -646,6 +646,7 @@ def test_schema_builder_compound_rejects_partial_field_conflict() -> None:
 def test_replace_and_move_artifact_viewers() -> None:
     document = GraphDocument(nodes=(_node("n1"),))
     presentation = GraphPresentationDocument(
+        views=(),
         viewers=(
             GraphPresentationViewer(
                 id="artifact-viewer-1",
@@ -704,6 +705,7 @@ def test_replace_and_move_artifact_viewers() -> None:
 def test_replace_and_move_annotations() -> None:
     document = GraphDocument()
     presentation = GraphPresentationDocument(
+        views=(),
         annotations=(
             GraphPresentationAnnotation(
                 id="annotation-1",

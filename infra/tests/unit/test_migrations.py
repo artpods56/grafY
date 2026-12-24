@@ -1,12 +1,17 @@
 import asyncio
+import json
 import os
+from copy import deepcopy
+from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from grafy_api.shared.settings import get_settings
+from grafy_core.domain.graph_documents import GraphDocument
 from grafy_persistence import schema
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Connection
@@ -118,12 +123,14 @@ def test_revisions_form_one_chain() -> None:
         "0010_credential_preferences.py",
         "0011_review_grant.py",
         "0012_project_trash.py",
+        "0013_explicit_document_fields.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0012_project_trash"]
+    assert script.get_heads() == ["0013_explicit_document_fields"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0013_explicit_document_fields",
         "0012_project_trash",
         "0011_review_grant",
         "0010_credential_preferences",
@@ -609,6 +616,216 @@ def test_output_checks_and_history_are_created_and_dropped(
             tables = _table_names(connection)
             assert "output_checks" not in tables
             assert "instance_result_history" not in tables
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+def _migrate_graph(document: dict[str, Any]) -> dict[str, Any]:
+    migration = import_module(
+        "infra.db.migrations.versions.0013_explicit_document_fields"
+    )
+    project: dict[str, Any] = {
+        "graphs": [{"id": "main", "name": "Main", "document": deepcopy(document)}]
+    }
+
+    changed = migration._update_document(project)
+    result = project["graphs"][0]["document"]
+    GraphDocument.model_validate(result)
+
+    assert changed
+    changed_again = migration._update_document(project)
+    assert not changed_again
+    return result
+
+
+def _node(operator_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": "node",
+        "kind": "builtin",
+        "operator_id": operator_id,
+        "operator_version": 1,
+        "position": {"x": 0, "y": 0},
+        "config": config,
+    }
+
+
+def test_document_migration_fills_missing_members_and_preserves_named_members() -> None:
+    layout = {"position": {"x": 0, "y": 0}, "layout": {"width": 100, "height": 80}}
+    annotations = [
+        {"id": "annotation-a", "kind": "section", **layout},
+        {"id": "annotation-b", "kind": "section", "member_ids": None, **layout},
+        {
+            "id": "annotation-c",
+            "kind": "section",
+            "member_ids": ["annotation-note"],
+            **layout,
+        },
+        {"id": "annotation-note", "kind": "text", "text": "Keep me", **layout},
+    ]
+
+    result = _migrate_graph({"presentation": {"annotations": annotations}})
+
+    migrated = result["presentation"]["annotations"]
+    assert [a["member_ids"] for a in migrated] == [[], [], ["annotation-note"], []]
+    assert migrated[3]["text"] == "Keep me"
+
+
+@pytest.mark.parametrize(
+    "operator_id",
+    [
+        "llm.ocr.provider",
+        "llm.crop_reader.provider",
+        "llm.structured_extractor.provider",
+        "other.provider",
+    ],
+)
+def test_document_migration_removes_only_node_level_base_url(operator_id: str) -> None:
+    config = {
+        "model": "vision",
+        "options": {"base_url": "nested"},
+        "fields": [{"id": "name", "name": "name", "kind": "string"}],
+    }
+    node = _node(operator_id, {**config, "base_url": "https://old.example"})
+
+    result = _migrate_graph({"nodes": [node]})
+
+    assert result["nodes"][0]["config"] == config
+
+
+def test_only_optional_top_level_primitives_become_nullable() -> None:
+    primitives: list[dict[str, Any]] = [
+        {"id": kind, "name": kind, "kind": kind}
+        for kind in ("string", "integer", "number", "boolean")
+    ]
+    primitives.append({"id": "old", "name": "old", "kind": "string", "nullable": None})
+    unchanged = [
+        {"kind": "string", "required": True},
+        {"kind": "integer", "nullable": False},
+        {"kind": "number", "nullable": True},
+        {
+            "kind": "object",
+            "fields": [{"id": "child", "name": "child", "kind": "string"}],
+        },
+        {"kind": "sequence", "item_kind": "integer"},
+        {"kind": "schema"},
+        {"kind": "enum", "enum_values": ["a", "b"]},
+        {"kind": "ref", "ref": "address"},
+    ]
+    fields = [
+        *primitives,
+        *[{"id": str(i), "name": str(i), **field} for i, field in enumerate(unchanged)],
+    ]
+    node = _node("schema.builder", {"fields": fields})
+    expected = [
+        *[{**field, "nullable": True} for field in primitives],
+        *fields[len(primitives) :],
+    ]
+
+    result = _migrate_graph({"nodes": [node]})
+
+    assert result["nodes"][0]["config"]["fields"] == expected
+
+
+def test_document_backfill_updates_only_changed_heads_and_checkpoint_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    database_path = tmp_path / "documents.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    workspace, project = uuid4().hex, uuid4().hex
+    legacy: dict[str, Any] = {
+        "graphs": [
+            {"id": "main", "name": "Main", "document": {}},
+            {
+                "id": "other",
+                "name": "Other",
+                "document": {
+                    "nodes": [
+                        _node("llm.ocr.provider", {"base_url": None, "model": "ocr"})
+                    ]
+                },
+            },
+        ]
+    }
+    try:
+        command.upgrade(config, "0012_project_trash")
+        with engine.begin() as connection:
+            connection.exec_driver_sql("CREATE TABLE writes (source TEXT)")
+            for table in ("project_heads", "project_checkpoints"):
+                connection.exec_driver_sql(f"""
+                    CREATE TRIGGER count_{table} AFTER UPDATE OF document ON {table}
+                    BEGIN INSERT INTO writes VALUES ('{table}'); END
+                """)
+            connection.execute(
+                text("""
+                INSERT INTO project_heads
+                (workspace_id, project_id, room_epoch, collaboration_sequence,
+                 checkpoint_sequence, checkpoint_revision, name, document, updated_at)
+                VALUES (:workspace, :project, :epoch, 0, 0, 101, 'Project', :doc, CURRENT_TIMESTAMP)
+                """),
+                {
+                    "workspace": workspace,
+                    "project": project,
+                    "epoch": uuid4().hex,
+                    "doc": json.dumps(legacy),
+                },
+            )
+            connection.execute(
+                text("""
+                INSERT INTO project_checkpoints
+                (workspace_id, project_id, revision, name, document, created_at)
+                VALUES (:workspace, :project, :revision, 'Project', :doc, CURRENT_TIMESTAMP)
+                """),
+                [
+                    {
+                        "workspace": workspace,
+                        "project": project,
+                        "revision": revision,
+                        "doc": json.dumps(
+                            legacy if revision == 101 else {"graphs": []}
+                        ),
+                    }
+                    for revision in range(1, 102)
+                ],
+            )
+
+        command.upgrade(config, "0013_explicit_document_fields")
+
+        with engine.connect() as connection:
+            documents = (
+                connection.execute(
+                    text("""
+                        SELECT document FROM project_heads UNION ALL
+                        SELECT document FROM project_checkpoints WHERE revision = 101
+                    """)
+                )
+                .scalars()
+                .all()
+            )
+            assert len(documents) == 2
+            for raw in documents:
+                graphs = json.loads(raw)["graphs"]
+                assert graphs[0]["document"] == {}
+                graph = GraphDocument.model_validate(graphs[1]["document"])
+                assert graph.nodes[0].config == {"model": "ocr"}
+            writes = (
+                connection.execute(text("SELECT source FROM writes ORDER BY source"))
+                .scalars()
+                .all()
+            )
+            assert writes == ["project_checkpoints", "project_heads"]
+
+        command.downgrade(config, "0012_project_trash")
+        command.upgrade(config, "0013_explicit_document_fields")
+
+        with engine.connect() as connection:
+            count = connection.scalar(text("SELECT COUNT(*) FROM writes"))
+            assert count == 2
     finally:
         engine.dispose()
         get_settings.cache_clear()

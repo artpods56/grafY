@@ -269,7 +269,18 @@ class ReplacePresentationCommand(CollaborationValue):
     kind: Literal[GraphCommandKind.REPLACE_PRESENTATION] = (
         GraphCommandKind.REPLACE_PRESENTATION
     )
-    presentation: GraphPresentationDocument
+    presentation: GraphPresentationDocument = Field(
+        json_schema_extra={"required": ["views"]}
+    )
+
+    @field_validator("presentation")
+    @classmethod
+    def require_views(
+        cls, presentation: GraphPresentationDocument
+    ) -> GraphPresentationDocument:
+        if "views" not in presentation.model_fields_set:
+            raise ValueError("A presentation replacement must include views")
+        return presentation
 
 
 class MoveArtifactViewerPosition(CollaborationValue):
@@ -858,31 +869,6 @@ def _surviving_edges_and_origins(
     return surviving_edges, surviving_origins
 
 
-def replace_presentation_keeping_views(
-    document: GraphDocument,
-    command: ReplacePresentationCommand,
-) -> GraphPresentationDocument:
-    """The presentation a replacement command leaves behind.
-
-    A command that sets ``views`` is honored as given, including an explicit
-    empty tuple. One that omits the field (an older client) keeps the views the
-    Graph already saved, pruned for any card the replacement dropped, so
-    replacing cards or links never wipes saved views by accident.
-    """
-    if "views" in command.presentation.model_fields_set:
-        return command.presentation
-    old_viewer_ids = {viewer.id for viewer in document.presentation.viewers}
-    new_viewer_ids = {viewer.id for viewer in command.presentation.viewers}
-    removed_viewer_ids = old_viewer_ids - new_viewer_ids
-    return command.presentation.model_copy(
-        update={
-            "views": document.presentation.prune_for_removed_viewers(
-                removed_viewer_ids
-            ).views
-        }
-    )
-
-
 def apply_graph_command(
     *,
     document: GraphDocument,
@@ -1209,9 +1195,7 @@ def _apply_graph_command(
         return command.document
 
     if isinstance(command, ReplacePresentationCommand):
-        return document.with_topology(
-            presentation=replace_presentation_keeping_views(document, command)
-        )
+        return document.with_topology(presentation=command.presentation)
 
     if isinstance(command, MoveArtifactViewersCommand):
         for position in command.positions:
