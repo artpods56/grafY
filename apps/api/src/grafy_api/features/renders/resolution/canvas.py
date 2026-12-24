@@ -56,34 +56,32 @@ class CanvasResolution:
                     focused=focus_set is not None,
                 )
             )
-        visible_cards = {
-            viewer.id
-            for viewer in document.presentation.viewers
+        visible_card_ids = {
+            card.id
+            for card in document.presentation.cards
             if focus_set is None
             or any(
-                link.source_node_id in focus_set and link.target_viewer_id == viewer.id
+                link.source_node_id in focus_set and link.target_card_id == card.id
                 for link in document.presentation.links
             )
         }
-        visible_viewers = [
-            viewer
-            for viewer in document.presentation.viewers
-            if viewer.id in visible_cards
+        visible_cards = [
+            card for card in document.presentation.cards if card.id in visible_card_ids
         ]
         artifact_ids: list[UUID] = []
-        for viewer in visible_viewers:
-            ref = first_ref(viewer.artifact_ref)
+        for card in visible_cards:
+            ref = first_ref(card.artifact_ref)
             if ref is not None:
                 artifact_ids.append(ref.artifact_id)
         artifacts = await self._content.get_many(access.workspace_id, artifact_ids)
 
         thumbnails: dict[UUID, bytes | None] = {}
         cards: list[draw.CanvasCardSpec] = []
-        for viewer in visible_viewers:
-            rect = layout.card_world_rect(viewer)
+        for card in visible_cards:
+            rect = layout.card_world_rect(card)
             artifact_type: str | None = None
             thumbnail: bytes | None = None
-            ref = first_ref(viewer.artifact_ref)
+            ref = first_ref(card.artifact_ref)
             artifact = artifacts.get(ref.artifact_id) if ref is not None else None
             if artifact is not None:
                 artifact_type = artifact.artifact_type
@@ -94,8 +92,8 @@ class CanvasResolution:
                 thumbnail = thumbnails[artifact.id]
             cards.append(
                 draw.CanvasCardSpec(
-                    id=viewer.id,
-                    title=viewer.title or viewer.id,
+                    id=card.id,
+                    title=card.title or card.id,
                     artifact_type=artifact_type,
                     x=rect[0],
                     y=rect[1],
@@ -119,13 +117,13 @@ class CanvasResolution:
         links = [
             draw.CanvasLinkSpec(
                 source_node_id=link.source_node_id,
-                target_viewer_id=link.target_viewer_id,
+                target_card_id=link.target_card_id,
             )
             for link in document.presentation.links
             if focus_set is None
             or (
                 link.source_node_id in focus_set
-                and link.target_viewer_id in visible_cards
+                and link.target_card_id in visible_card_ids
             )
         ]
         annotations = (

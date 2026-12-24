@@ -9,7 +9,7 @@ a cut; here the ``gap`` pixels between the two children are that hairline. Ratio
 are clamped to the same ``[0.2, 0.8]`` range the web clamps to.
 
 ``canvas_world_bounds`` is the exact bounding box of everything drawn on a
-canvas: nodes (position plus their saved layout), presentation viewers/cards and
+canvas: nodes (position plus their saved layout), presentation cards and
 annotations, padded so chrome is not clipped. With ``focus_node_ids`` only the
 named nodes and the cards linked from them count.
 """
@@ -21,7 +21,7 @@ from grafy_core.domain.graph_documents import (
     GRAPH_PRESENTATION_VIEW_MIN_RATIO,
     GraphDocument,
     GraphNode,
-    GraphPresentationViewer,
+    GraphPresentationCard,
     GraphPresentationViewSplitNode,
 )
 
@@ -138,10 +138,10 @@ def node_world_rect(node: GraphNode) -> tuple[float, float, float, float]:
 
 
 def card_world_rect(
-    viewer: GraphPresentationViewer,
+    card: GraphPresentationCard,
 ) -> tuple[float, float, float, float]:
     """``(min_x, min_y, max_x, max_y)`` of one canvas artifact card."""
-    layout = viewer.layout
+    layout = card.layout
     width = (
         layout.width
         if layout is not None and layout.width is not None
@@ -158,10 +158,10 @@ def card_world_rect(
         else DEFAULT_CARD_APPENDIX_HEIGHT
     )
     return (
-        viewer.position.x,
-        viewer.position.y,
-        viewer.position.x + width,
-        viewer.position.y + body + appendix,
+        card.position.x,
+        card.position.y,
+        card.position.x + width,
+        card.position.y + body + appendix,
     )
 
 
@@ -180,15 +180,15 @@ def canvas_world_bounds(
     for node in graph.nodes:
         if focus is None or node.id in focus:
             rects.append(node_world_rect(node))
-    for viewer in graph.presentation.viewers:
+    for card in graph.presentation.cards:
         if focus is not None:
             linked = any(
-                link.source_node_id in focus and link.target_viewer_id == viewer.id
+                link.source_node_id in focus and link.target_card_id == card.id
                 for link in graph.presentation.links
             )
             if not linked:
                 continue
-        rects.append(card_world_rect(viewer))
+        rects.append(card_world_rect(card))
     if focus is None:
         for annotation in graph.presentation.annotations:
             rects.append(

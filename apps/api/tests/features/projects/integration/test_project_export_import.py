@@ -16,8 +16,8 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphOrigin,
     GraphPoint,
+    GraphPresentationCard,
     GraphPresentationDocument,
-    GraphPresentationViewer,
 )
 from grafy_core.domain.identity import Workspace, WorkspaceKind, WorkspaceRole
 from grafy_core.kernel.project import (
@@ -252,9 +252,9 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
                         ),
                     ),
                     presentation=GraphPresentationDocument(
-                        viewers=(
-                            GraphPresentationViewer(
-                                id="artifact-viewer-card",
+                        cards=(
+                            GraphPresentationCard(
+                                id="card-result",
                                 position=GraphPoint(x=10, y=10),
                                 artifact_ref=ref,
                             ),
@@ -277,7 +277,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
                                 AgentContextLink(
                                     id="ctx-card",
                                     kind="card",
-                                    card_id="artifact-viewer-card",
+                                    card_id="card-result",
                                 ),
                             ),
                         ),
@@ -328,7 +328,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
     graphs = head.response.json()["document"]["graphs"]
     main_doc = next(graph["document"] for graph in graphs if graph["id"] == "main")
     assert main_doc["origins"] == []
-    assert main_doc["presentation"]["viewers"] == []
+    assert main_doc["presentation"]["cards"] == []
     assert main_doc["agents"][0]["context"] == []
     assert "upload_key" not in main_doc["nodes"][0]["config"]
 

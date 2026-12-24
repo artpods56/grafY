@@ -1425,7 +1425,7 @@ async def test_import_project_stages_multi_graph_document_and_sanitizes(
     from grafy_core.domain.graph_documents import (
         GraphOrigin,
         GraphPresentationDocument,
-        GraphPresentationViewer,
+        GraphPresentationCard,
     )
     from grafy_core.kernel.project import (
         CALL_NODE_KIND,
@@ -1464,9 +1464,9 @@ async def test_import_project_stages_multi_graph_document_and_sanitizes(
                         ),
                     ),
                     presentation=GraphPresentationDocument(
-                        viewers=(
-                            GraphPresentationViewer(
-                                id="artifact-viewer-card",
+                        cards=(
+                            GraphPresentationCard(
+                                id="card-result",
                                 position=GraphPoint(x=0, y=0),
                                 artifact_ref=ref,
                             ),
@@ -1497,7 +1497,7 @@ async def test_import_project_stages_multi_graph_document_and_sanitizes(
     assert [g.id for g in imported.head.document.graphs] == ["main", "sub"]
     imported_main = imported.head.document.get_graph("main")
     assert imported_main.document.origins == ()
-    assert imported_main.document.presentation.viewers == ()
+    assert imported_main.document.presentation.cards == ()
     assert imported_main.document.nodes[0].config_dict() == {"keep": "yes"}
     assert imported_main.refresh_generations == {}
     assert imported.head.document.get_graph("sub").refresh_generations == {}

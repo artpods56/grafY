@@ -16,7 +16,7 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
     graph = graph_of(head, graph_id)
     document = graph.document
     followed: dict[str, str] = {
-        link.target_viewer_id: _port_label(link.source_node_id, link.source_port_name)
+        link.target_card_id: _port_label(link.source_node_id, link.source_port_name)
         for link in document.presentation.links
     }
     return {
@@ -93,23 +93,23 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
         ],
         "cards": [
             {
-                "id": viewer.id,
-                "x": viewer.position.x,
-                "y": viewer.position.y,
-                **({"follows": followed[viewer.id]} if viewer.id in followed else {}),
+                "id": card.id,
+                "x": card.position.x,
+                "y": card.position.y,
+                **({"follows": followed[card.id]} if card.id in followed else {}),
                 **(
                     {}
-                    if viewer.artifact_ref is None
-                    else {"artifact": viewer.artifact_ref.model_dump(mode="json")}
+                    if card.artifact_ref is None
+                    else {"artifact": card.artifact_ref.model_dump(mode="json")}
                 ),
             }
-            for viewer in document.presentation.viewers
+            for card in document.presentation.cards
         ],
         "card_bindings": [
             {
                 "id": binding.id,
-                "source_card": binding.source_viewer_id,
-                "target_card": binding.target_viewer_id,
+                "source_card": binding.source_card_id,
+                "target_card": binding.target_card_id,
                 "fields": {
                     mapping.source_field: mapping.target_field
                     for mapping in binding.mappings

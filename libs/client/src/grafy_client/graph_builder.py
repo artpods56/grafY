@@ -33,7 +33,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationDocument,
     GraphPresentationLink,
     GraphPresentationView,
-    GraphPresentationViewer,
+    GraphPresentationCard,
     GraphProjection,
 )
 from grafy_core.nodes import ArtifactTypeVariable, Node
@@ -168,7 +168,7 @@ class GraphBuilder:
         self._nodes: list[_AuthoredNode] = []
         self._edges: list[GraphEdge] = []
         self._origins: list[GraphOrigin] = []
-        self._cards: list[GraphPresentationViewer] = []
+        self._cards: list[GraphPresentationCard] = []
         self._card_links: list[GraphPresentationLink] = []
         self._card_bindings: list[GraphPresentationBinding] = []
         # Loaded from an existing Graph and carried through unchanged: nodes the
@@ -224,7 +224,7 @@ class GraphBuilder:
             )
         builder._edges = list(document.edges)
         builder._origins = list(document.origins)
-        builder._cards = list(document.presentation.viewers)
+        builder._cards = list(document.presentation.cards)
         builder._card_links = list(document.presentation.links)
         builder._card_bindings = list(document.presentation.bindings)
         builder._views = document.presentation.views
@@ -247,11 +247,11 @@ class GraphBuilder:
 
     def card(self, card_id: str) -> CardHandle:
         """The handle of a card this builder holds, by id."""
-        for viewer in self._cards:
-            if viewer.id == card_id:
+        for card in self._cards:
+            if card.id == card_id:
                 return CardHandle(
-                    card_id=viewer.id,
-                    artifact_ref=viewer.artifact_ref,
+                    card_id=card.id,
+                    artifact_ref=card.artifact_ref,
                     builder_identity=self._identity,
                 )
         raise GraphBuilderError(f"No card {card_id!r} in this graph")
@@ -684,17 +684,17 @@ class GraphBuilder:
                 return True
         return False
 
-    def _own_card(self, card: CardHandle) -> GraphPresentationViewer:
-        if card.builder_identity is not self._identity:
+    def _own_card(self, handle: CardHandle) -> GraphPresentationCard:
+        if handle.builder_identity is not self._identity:
             raise GraphBuilderError("Cannot use a card from another graph builder")
-        for viewer in self._cards:
-            if viewer.id == card.card_id:
-                return viewer
-        raise GraphBuilderError(f"Card {card.card_id} is not in this graph")
+        for card in self._cards:
+            if card.id == handle.card_id:
+                return card
+        raise GraphBuilderError(f"Card {handle.card_id} is not in this graph")
 
     def _next_card_id(self) -> str:
         return _fresh_id(
-            "artifact-viewer", len(self._cards) + 1, {card.id for card in self._cards}
+            "card", len(self._cards) + 1, {card.id for card in self._cards}
         )
 
     def _card_position(self, position: GraphPoint | None) -> GraphPoint:
@@ -724,13 +724,13 @@ class GraphBuilder:
             raise GraphBuilderError("Cannot place into a handle from another builder")
         card_id: str | None = None
         if isinstance(source, CardHandle):
-            viewer = self._own_card(source)
-            if viewer.artifact_ref is None:
+            card = self._own_card(source)
+            if card.artifact_ref is None:
                 raise GraphBuilderError(
-                    f"Card {viewer.id} follows a node output and holds no artifact"
+                    f"Card {card.id} follows a node output and holds no artifact"
                 )
-            value: ArtifactValue = viewer.artifact_ref
-            card_id = viewer.id
+            value: ArtifactValue = card.artifact_ref
+            card_id = card.id
         else:
             value = source
         target_node = self._find_node(target.node_id)
@@ -852,14 +852,14 @@ class GraphBuilder:
         The Workbench's Library drop: the card carries the reference and executes
         nothing. Pass the card to :meth:`place` to feed it into a node input.
         """
-        viewer = GraphPresentationViewer(
+        card = GraphPresentationCard(
             id=card_id or self._next_card_id(),
             position=self._card_position(position),
             artifact_ref=artifact,
         )
-        self._add_card(viewer)
+        self._add_card(card)
         return CardHandle(
-            card_id=viewer.id,
+            card_id=card.id,
             artifact_ref=artifact,
             builder_identity=self._identity,
         )
@@ -886,34 +886,34 @@ class GraphBuilder:
             raise GraphBuilderError(
                 f"Node {source.node_id} has no output port {source.port!r}"
             )
-        viewer = GraphPresentationViewer(
+        card = GraphPresentationCard(
             id=card_id or self._next_card_id(),
             position=self._card_position(position),
             mode="artifact",
         )
-        self._add_card(viewer)
+        self._add_card(card)
         self._card_links.append(
             GraphPresentationLink(
                 id=_fresh_id(
-                    "artifact-viewer-edge",
+                    "card-link",
                     len(self._card_links) + 1,
                     {link.id for link in self._card_links},
                 ),
                 source_node_id=source.node_id,
                 source_port_name=source.port,
-                target_viewer_id=viewer.id,
+                target_card_id=card.id,
                 projection=(
                     GraphProjection(path=tuple(projection)) if projection else None
                 ),
             )
         )
-        return CardHandle(card_id=viewer.id, builder_identity=self._identity)
+        return CardHandle(card_id=card.id, builder_identity=self._identity)
 
-    def _add_card(self, viewer: GraphPresentationViewer) -> None:
+    def _add_card(self, card: GraphPresentationCard) -> None:
         for existing in self._cards:
-            if existing.id == viewer.id:
-                raise GraphBuilderError(f"Card id {viewer.id!r} is already in use")
-        self._cards.append(viewer)
+            if existing.id == card.id:
+                raise GraphBuilderError(f"Card id {card.id!r} is already in use")
+        self._cards.append(card)
 
     def bind_cards(
         self,
@@ -929,19 +929,19 @@ class GraphBuilder:
         the field of the target card it must equal. ``effects`` decide what the
         target does with the matches; the default is the Workbench's own.
         """
-        source_viewer = self._own_card(source)
-        target_viewer = self._own_card(target)
+        source_card = self._own_card(source)
+        target_card = self._own_card(target)
         if not fields:
             raise GraphBuilderError("A card binding needs at least one field pair")
         try:
             binding = GraphPresentationBinding(
                 id=_fresh_id(
-                    "artifact-viewer-binding",
+                    "card-binding",
                     len(self._card_bindings) + 1,
                     {binding.id for binding in self._card_bindings},
                 ),
-                source_viewer_id=source_viewer.id,
-                target_viewer_id=target_viewer.id,
+                source_card_id=source_card.id,
+                target_card_id=target_card.id,
                 mappings=tuple(
                     GraphPresentationBindingMapping(
                         source_field=source_field, target_field=target_field
@@ -1030,7 +1030,7 @@ class GraphBuilder:
                 edges=tuple(self._edges),
                 origins=tuple(self._origins),
                 presentation=GraphPresentationDocument(
-                    viewers=tuple(self._cards),
+                    cards=tuple(self._cards),
                     links=tuple(self._card_links),
                     bindings=tuple(self._card_bindings),
                     annotations=tuple(self._annotations),

@@ -26,8 +26,8 @@ from grafy_core.domain.collaboration import (
     InGraphCommand,
     MoveAnnotationPosition,
     MoveAnnotationsCommand,
-    MoveArtifactViewerPosition,
-    MoveArtifactViewersCommand,
+    MoveCardPosition,
+    MoveCardsCommand,
     MoveNodePosition,
     MoveNodesCommand,
     PROJECT_COMMAND_ADAPTER,
@@ -74,7 +74,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationAnnotation,
     GraphPresentationDocument,
     GraphPresentationLink,
-    GraphPresentationViewer,
+    GraphPresentationCard,
     GraphAnnotationLayout,
     GraphArtifactTypeBinding,
     GraphDocument,
@@ -427,9 +427,9 @@ def test_cross_workspace_copy_keeps_an_unsatisfied_artifact_card_reference() -> 
     )
     document = GraphDocument(
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card",
+            cards=(
+                GraphPresentationCard(
+                    id="card-result",
                     position=GraphPoint(x=1, y=2),
                     artifact_ref=reference,
                 ),
@@ -439,7 +439,7 @@ def test_cross_workspace_copy_keeps_an_unsatisfied_artifact_card_reference() -> 
 
     copied = sanitize_document_for_cross_workspace_copy(document)
 
-    assert copied.presentation.viewers[0].artifact_ref == reference
+    assert copied.presentation.cards[0].artifact_ref == reference
 
 
 def test_command_hmac_digest_covers_the_batch_and_its_order() -> None:
@@ -644,22 +644,22 @@ def test_schema_builder_compound_rejects_partial_field_conflict() -> None:
     assert document.nodes[0].input_plugs[0].id == "a"
 
 
-def test_replace_and_move_artifact_viewers() -> None:
+def test_replace_and_move_cards() -> None:
     document = GraphDocument(nodes=(_node("n1"),))
     presentation = PresentationReplacement(
         views=(),
-        viewers=(
-            GraphPresentationViewer(
-                id="artifact-viewer-1",
+        cards=(
+            GraphPresentationCard(
+                id="card-1",
                 position=GraphPoint(x=10, y=20),
             ),
         ),
         links=(
             GraphPresentationLink(
-                id="artifact-viewer-edge-1",
+                id="card-link-1",
                 source_node_id="n1",
                 source_port_name="out",
-                target_viewer_id="artifact-viewer-1",
+                target_card_id="card-1",
             ),
         ),
         annotations=(
@@ -684,21 +684,21 @@ def test_replace_and_move_artifact_viewers() -> None:
         document=document,
         command=replace,
     )
-    assert len(with_presentation.presentation.viewers) == 1
+    assert len(with_presentation.presentation.cards) == 1
     assert with_presentation.presentation.annotations[0].text == "hello"
     moved = apply_graph_command(
         document=with_presentation,
-        command=MoveArtifactViewersCommand(
+        command=MoveCardsCommand(
             positions=(
-                MoveArtifactViewerPosition(
-                    viewer_id="artifact-viewer-1",
+                MoveCardPosition(
+                    card_id="card-1",
                     x=99,
                     y=11,
                 ),
             ),
         ),
     )
-    assert moved.presentation.viewers[0].position == GraphPoint(x=99, y=11)
+    assert moved.presentation.cards[0].position == GraphPoint(x=99, y=11)
     assert moved.presentation.links[0].source_node_id == "n1"
     assert moved.presentation.annotations[0].text == "hello"
 
@@ -747,18 +747,18 @@ def test_remove_nodes_prunes_presentation_links() -> None:
     document = GraphDocument(
         nodes=(_node("n1"), _node("n2")),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-1",
+            cards=(
+                GraphPresentationCard(
+                    id="card-1",
                     position=GraphPoint(x=0, y=0),
                 ),
             ),
             links=(
                 GraphPresentationLink(
-                    id="artifact-viewer-edge-1",
+                    id="card-link-1",
                     source_node_id="n1",
                     source_port_name="out",
-                    target_viewer_id="artifact-viewer-1",
+                    target_card_id="card-1",
                 ),
             ),
         ),
@@ -767,7 +767,7 @@ def test_remove_nodes_prunes_presentation_links() -> None:
         document=document,
         command=RemoveNodesCommand(node_ids=("n1",)),
     )
-    assert pruned.presentation.viewers[0].id == "artifact-viewer-1"
+    assert pruned.presentation.cards[0].id == "card-1"
     assert pruned.presentation.links == ()
 
 
@@ -1666,34 +1666,34 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
             ),
         ),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-output",
+            cards=(
+                GraphPresentationCard(
+                    id="card-output",
                     position=GraphPoint(x=10, y=20),
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-output-2",
+                GraphPresentationCard(
+                    id="card-output-2",
                     position=GraphPoint(x=30, y=40),
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-card",
+                GraphPresentationCard(
+                    id="card-result",
                     position=GraphPoint(x=50, y=60),
                     artifact_ref=artifact_ref,
                 ),
             ),
             links=(
                 GraphPresentationLink(
-                    id="artifact-viewer-edge-1",
+                    id="card-link-1",
                     source_node_id="reader",
                     source_port_name="text",
-                    target_viewer_id="artifact-viewer-output",
+                    target_card_id="card-output",
                 ),
             ),
             bindings=(
                 GraphPresentationBinding(
-                    id="artifact-viewer-binding-keep",
-                    source_viewer_id="artifact-viewer-output",
-                    target_viewer_id="artifact-viewer-output-2",
+                    id="card-binding-keep",
+                    source_card_id="card-output",
+                    target_card_id="card-output-2",
                     mappings=(
                         GraphPresentationBindingMapping(
                             source_field="id", target_field="id"
@@ -1702,9 +1702,9 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
                     effects=("highlight",),
                 ),
                 GraphPresentationBinding(
-                    id="artifact-viewer-binding-drop",
-                    source_viewer_id="artifact-viewer-card",
-                    target_viewer_id="artifact-viewer-output",
+                    id="card-binding-drop",
+                    source_card_id="card-result",
+                    target_card_id="card-output",
                     mappings=(
                         GraphPresentationBindingMapping(
                             source_field="id", target_field="id"
@@ -1737,12 +1737,12 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
                     AgentContextLink(
                         id="ctx-keep-card",
                         kind="card",
-                        card_id="artifact-viewer-output",
+                        card_id="card-output",
                     ),
                     AgentContextLink(
                         id="ctx-drop-card",
                         kind="card",
-                        card_id="artifact-viewer-card",
+                        card_id="card-result",
                     ),
                     AgentContextLink(
                         id="ctx-library",
@@ -1785,12 +1785,12 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
     assert sanitized.get_graph("helper").refresh_generations == {}
     assert sanitized_main.document.origins == ()
     assert sanitized_main.document.nodes[0].config_dict() == {"keep": {"nested": True}}
-    assert [v.id for v in sanitized_main.document.presentation.viewers] == [
-        "artifact-viewer-output",
-        "artifact-viewer-output-2",
+    assert [card.id for card in sanitized_main.document.presentation.cards] == [
+        "card-output",
+        "card-output-2",
     ]
     assert [b.id for b in sanitized_main.document.presentation.bindings] == [
-        "artifact-viewer-binding-keep"
+        "card-binding-keep"
     ]
     assert [a.id for a in sanitized_main.document.presentation.annotations] == [
         "annotation-note"

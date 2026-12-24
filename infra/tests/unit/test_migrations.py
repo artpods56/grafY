@@ -14,11 +14,27 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from grafy_api.shared.settings import get_settings
+from grafy_core.domain.feedback import (
+    FeedbackClient,
+    FeedbackElement,
+    FeedbackKind,
+    FeedbackRect,
+    FeedbackStatus,
+)
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.kernel.project import ProjectDocument
 from grafy_persistence import schema
 from grafy_workbench.schema.nodes import JsonSchemaBuilderConfig
-from sqlalchemy import JSON, DateTime, Uuid, bindparam, create_engine, inspect, text
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Uuid,
+    bindparam,
+    create_engine,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -129,12 +145,14 @@ def test_revisions_form_one_chain() -> None:
         "0011_review_grant.py",
         "0012_project_trash.py",
         "0013_explicit_document_fields.py",
+        "0014_presentation_cards.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0013_explicit_document_fields"]
+    assert script.get_heads() == ["0014_presentation_cards"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0014_presentation_cards",
         "0013_explicit_document_fields",
         "0012_project_trash",
         "0011_review_grant",
@@ -1092,4 +1110,457 @@ def test_document_migration_round_trips_heads_and_checkpoints(
 
         assert after_second_upgrade == [upgraded] * 102
     finally:
+        get_settings.cache_clear()
+
+
+def _cards_migration() -> Any:
+    return import_module("infra.db.migrations.versions.0014_presentation_cards")
+
+
+ORIGIN: dict[str, Any] = {"x": 0, "y": 0}
+FRAME: dict[str, Any] = {"position": ORIGIN, "layout": {"width": 100, "height": 80}}
+TABLE_REF: dict[str, Any] = {
+    "artifact_id": "00000000-0000-0000-0000-000000000001",
+    "artifact_type": "table.data",
+    "schema_version": 1,
+}
+# Two nodes and an Agent whose ids read like card ids of either release.
+MEMBERS_NOT_CARDS = ["reader", "card-reader", "artifact-viewer-reader", "card-agent"]
+
+
+def _canvas_project(
+    *,
+    presentation: dict[str, Any],
+    source_card_ids: list[str | None],
+    context_card_ids: list[str],
+) -> dict[str, Any]:
+    """A Project whose canvas uses every field that can name a card.
+
+    ``presentation`` holds what the migration renames. Everything written here has to
+    come through unchanged, including text and settings that quote a card id.
+    """
+    presentation["annotations"].append(
+        {
+            "id": "annotation-note",
+            "kind": "text",
+            "text": "artifact-viewer-output",
+            "member_ids": [],
+            **FRAME,
+        }
+    )
+    nodes = [
+        {**_node("table.merge", {"quoted": ["artifact-viewer-output"]}), "id": node_id}
+        for node_id in ("reader", "card-reader", "artifact-viewer-reader")
+    ]
+    origin = {
+        "id": "origin-1",
+        "to_node": "reader",
+        "to_port": "tables",
+        "value": {
+            "sequence_id": "00000000-0000-0000-0000-000000000002",
+            "artifact_type": TABLE_REF["artifact_type"],
+            "schema_version": TABLE_REF["schema_version"],
+            "item_refs": [TABLE_REF, TABLE_REF, TABLE_REF],
+        },
+        "source_card_ids": source_card_ids,
+    }
+    agent = {
+        "id": "card-agent",
+        "name": "Archivist",
+        "context": [
+            {
+                "id": "context-node",
+                "kind": "node_output",
+                "node_id": "reader",
+                "port": "table",
+            },
+            *[
+                {"id": f"context-{index}", "kind": "card", "card_id": card_id}
+                for index, card_id in enumerate(context_card_ids)
+            ],
+        ],
+    }
+    document = {
+        "nodes": nodes,
+        "origins": [origin],
+        "agents": [agent],
+        "presentation": presentation,
+    }
+    return {
+        "graphs": [
+            {"id": "empty", "name": "Empty", "document": {}},
+            {"id": "main", "name": "Main", "document": document},
+        ]
+    }
+
+
+def _saved_view(card_id: str) -> dict[str, Any]:
+    leaves = [{"kind": "leaf", "pane_id": pane_id} for pane_id in ("card-pane", "node")]
+    return {
+        "id": "view-1",
+        "title": "Compare",
+        "root": {
+            "kind": "split",
+            "id": "split",
+            "axis": "row",
+            "first": leaves[0],
+            "second": leaves[1],
+        },
+        "panes": [
+            {"id": "card-pane", "source": {"kind": "card", "card_id": card_id}},
+            {
+                "id": "node",
+                "source": {
+                    "kind": "output",
+                    "node_id": "artifact-viewer-reader",
+                    "port": "table",
+                },
+            },
+        ],
+    }
+
+
+def _project_with_viewers() -> dict[str, Any]:
+    """What revision 0013 stores."""
+    return _canvas_project(
+        presentation={
+            "viewers": [
+                {"id": "artifact-viewer-output", "position": ORIGIN, "title": "Places"},
+                {
+                    "id": "artifact-viewer-file",
+                    "position": ORIGIN,
+                    "artifact_ref": TABLE_REF,
+                },
+                # Card ids that read like the link ids of either release.
+                {"id": "artifact-viewer-edge-1", "position": ORIGIN},
+                {"id": "artifact-viewer-link-1", "position": ORIGIN},
+            ],
+            "links": [
+                {
+                    "id": "artifact-viewer-edge-1",
+                    "source_node_id": "card-reader",
+                    "source_port_name": "table",
+                    "target_viewer_id": "artifact-viewer-output",
+                },
+            ],
+            "bindings": [
+                {
+                    "id": "artifact-viewer-binding-1",
+                    "source_viewer_id": "artifact-viewer-file",
+                    "target_viewer_id": "artifact-viewer-output",
+                    "mappings": [{"source_field": "id", "target_field": "id"}],
+                    "effects": ["filter"],
+                },
+            ],
+            "annotations": [
+                {
+                    "id": "annotation-graph",
+                    "kind": "section",
+                    "member_ids": [
+                        "artifact-viewer-output",
+                        *MEMBERS_NOT_CARDS,
+                        "artifact-viewer-edge-1",
+                        "artifact-viewer-link-1",
+                        "annotation-note",
+                    ],
+                    **FRAME,
+                },
+            ],
+            "views": [_saved_view("artifact-viewer-file")],
+        },
+        source_card_ids=["artifact-viewer-file", None, "artifact-viewer-removed"],
+        context_card_ids=["artifact-viewer-output", "artifact-viewer-removed"],
+    )
+
+
+def _project_with_cards() -> dict[str, Any]:
+    """The same Project in revision 0014."""
+    return _canvas_project(
+        presentation={
+            "cards": [
+                {"id": "card-output", "position": ORIGIN, "title": "Places"},
+                {"id": "card-file", "position": ORIGIN, "artifact_ref": TABLE_REF},
+                {"id": "card-edge-1", "position": ORIGIN},
+                {"id": "card-link-1", "position": ORIGIN},
+            ],
+            "links": [
+                {
+                    "id": "card-link-1",
+                    "source_node_id": "card-reader",
+                    "source_port_name": "table",
+                    "target_card_id": "card-output",
+                },
+            ],
+            "bindings": [
+                {
+                    "id": "card-binding-1",
+                    "source_card_id": "card-file",
+                    "target_card_id": "card-output",
+                    "mappings": [{"source_field": "id", "target_field": "id"}],
+                    "effects": ["filter"],
+                },
+            ],
+            "annotations": [
+                {
+                    "id": "annotation-graph",
+                    "kind": "section",
+                    "member_ids": [
+                        "card-output",
+                        *MEMBERS_NOT_CARDS,
+                        "card-edge-1",
+                        "card-link-1",
+                        "annotation-note",
+                    ],
+                    **FRAME,
+                },
+            ],
+            "views": [_saved_view("card-file")],
+        },
+        source_card_ids=["card-file", None, "card-removed"],
+        context_card_ids=["card-output", "card-removed"],
+    )
+
+
+def test_card_migration_renames_every_card_reference_and_nothing_else() -> None:
+    migration = _cards_migration()
+    project = _project_with_viewers()
+
+    changed = migration._upgrade_document(project)
+    changed_again = migration._upgrade_document(project)
+
+    assert changed
+    assert not changed_again
+    assert project == _project_with_cards()
+
+
+def test_live_models_read_a_migrated_canvas_without_dropping_members() -> None:
+    project = _project_with_viewers()
+
+    _cards_migration()._upgrade_document(project)
+    stored = ProjectDocument.model_validate(project)
+
+    presentation = stored.get_graph("main").document.presentation
+    expected = project["graphs"][1]["document"]["presentation"]
+    assert [card.id for card in presentation.cards] == [
+        card["id"] for card in expected["cards"]
+    ]
+    assert (
+        list(presentation.annotations[0].member_ids)
+        == (expected["annotations"][0]["member_ids"])
+    )
+
+
+def test_card_downgrade_restores_every_card_reference_and_nothing_else() -> None:
+    migration = _cards_migration()
+    project = _project_with_cards()
+
+    changed = migration._downgrade_document(project)
+    changed_again = migration._downgrade_document(project)
+
+    assert changed
+    assert not changed_again
+    assert project == _project_with_viewers()
+
+
+WRONG_SHAPES: list[object] = [None, {}, "text", 1, [None, "text", 1, [], {}]]
+MALFORMED_CANVASES: list[dict[str, object]] = [
+    {"origins": [{"source_card_ids": None}, {"source_card_ids": {}}]},
+    {"origins": [{"source_card_ids": [None, 1, ["card-1"], {}]}]},
+    {"agents": [{"context": None}, {"context": [None, {}]}]},
+    {"agents": [{"id": ["card-1"], "context": [{"card_id": None}]}]},
+    {"presentation": {"links": [{"id": None}, {"id": ["card-link-1"]}]}},
+    {"presentation": {"bindings": [{"id": 1}]}},
+    {"presentation": {"annotations": [{"member_ids": None}, {"member_ids": "card-1"}]}},
+    {"presentation": {"annotations": [{"member_ids": [None, 1, ["card-1"], {}]}]}},
+    {"presentation": {"views": [{"panes": None}, {"panes": [None, {}]}]}},
+    {
+        "presentation": {
+            "views": [{"panes": [{"source": None}, {"source": ["card-1"]}]}]
+        }
+    },
+    *[{"origins": shape, "agents": shape, "nodes": shape} for shape in WRONG_SHAPES],
+    *[
+        {"presentation": {name: shape}}
+        for name in ("links", "bindings", "annotations", "views")
+        for shape in WRONG_SHAPES
+    ],
+]
+
+
+def _single_canvas(document: dict[str, object]) -> dict[str, object]:
+    return {"graphs": [{"document": document}]}
+
+
+@pytest.mark.parametrize(
+    "project", [*MALFORMED_PROJECTS, *map(_single_canvas, MALFORMED_CANVASES)]
+)
+def test_card_migration_leaves_malformed_shapes_alone(project: object) -> None:
+    migration = _cards_migration()
+    upgraded = deepcopy(project)
+    downgraded = deepcopy(project)
+
+    upgrade_changed = migration._upgrade_document(upgraded)
+    downgrade_changed = migration._downgrade_document(downgraded)
+
+    assert not upgrade_changed
+    assert not downgrade_changed
+    assert upgraded == downgraded == project
+
+
+@pytest.mark.parametrize("cards", WRONG_SHAPES)
+def test_card_migration_renames_the_field_around_malformed_cards(cards: object) -> None:
+    migration = _cards_migration()
+    project = _single_canvas({"presentation": {"viewers": deepcopy(cards)}})
+
+    migration._upgrade_document(project)
+    upgraded = deepcopy(project)
+    migration._downgrade_document(project)
+
+    assert upgraded == _single_canvas({"presentation": {"cards": cards}})
+    assert project == _single_canvas({"presentation": {"viewers": cards}})
+
+
+@pytest.mark.parametrize(
+    "element", [None, [], "text", {}, {"canvas_item_id": None}, {"canvas_item_id": 1}]
+)
+def test_card_migration_leaves_reports_without_a_canvas_item_alone(
+    element: object,
+) -> None:
+    migration = _cards_migration()
+    stored = deepcopy(element)
+
+    upgrade_changed = migration._upgrade_element(stored)
+    downgrade_changed = migration._downgrade_element(stored)
+
+    assert not upgrade_changed
+    assert not downgrade_changed
+    assert stored == element
+
+
+async def _seed_feedback(database_url: str, canvas_item_ids: list[str | None]) -> None:
+    now = datetime.now(UTC)
+    client = FeedbackClient(
+        viewport_width=1,
+        viewport_height=1,
+        device_pixel_ratio=1,
+        user_agent="test",
+        color_scheme="light",
+    )
+    rect = FeedbackRect(x=0, y=0, width=1, height=1)
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            for item_id in canvas_item_ids:
+                element = FeedbackElement(
+                    tag="div", selector="div", canvas_item_id=item_id, rect=rect
+                )
+                await connection.execute(
+                    schema.feedback_reports.insert().values(
+                        id=uuid4(),
+                        kind=FeedbackKind.BUG,
+                        message="Broken",
+                        page_path="/",
+                        # A report about no element stores SQL NULL.
+                        element=None if item_id is None else element,
+                        client=client,
+                        status=FeedbackStatus.OPEN,
+                        created_at=now,
+                    )
+                )
+    finally:
+        await engine.dispose()
+
+
+async def _reported_canvas_items(database_url: str) -> list[str | None]:
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            elements = await connection.scalars(
+                select(schema.feedback_reports.c.element)
+            )
+            items = [element and element.canvas_item_id for element in elements]
+            return sorted(items, key=str)
+    finally:
+        await engine.dispose()
+
+
+def test_card_migration_round_trips_stored_documents_and_reports(
+    round_trip_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAFY_DATABASE_URL", round_trip_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    before = _project_with_viewers()
+    after = _project_with_cards()
+
+    try:
+        command.upgrade(config, "0013_explicit_document_fields")
+        asyncio.run(_seed_project_document(round_trip_url, before))
+        asyncio.run(
+            _seed_feedback(round_trip_url, ["artifact-viewer-output", "node-1", None])
+        )
+
+        command.upgrade(config, "0014_presentation_cards")
+        first_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
+        first_items = asyncio.run(_reported_canvas_items(round_trip_url))
+
+        assert first_upgrade == [after] * 102
+        ProjectDocument.model_validate(first_upgrade[0])
+        assert first_items == [None, "card-output", "node-1"]
+
+        command.downgrade(config, "0013_explicit_document_fields")
+        downgraded = asyncio.run(_stored_project_documents(round_trip_url))
+        downgraded_items = asyncio.run(_reported_canvas_items(round_trip_url))
+
+        assert downgraded == [before] * 102
+        assert downgraded_items == [None, "artifact-viewer-output", "node-1"]
+
+        command.upgrade(config, "0014_presentation_cards")
+        second_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
+        second_items = asyncio.run(_reported_canvas_items(round_trip_url))
+
+        assert second_upgrade == first_upgrade
+        assert second_items == first_items
+    finally:
+        get_settings.cache_clear()
+
+
+def test_card_migration_writes_only_the_rows_it_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "cards.sqlite3"
+    database_url = f"sqlite+aiosqlite:///{database_path}"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    try:
+        command.upgrade(config, "0013_explicit_document_fields")
+        asyncio.run(_seed_project_document(database_url, {"graphs": []}))
+        asyncio.run(_seed_feedback(database_url, ["node-1", None]))
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE project_checkpoints SET document = :doc WHERE revision = 101"
+                ),
+                {"doc": json.dumps(_project_with_viewers())},
+            )
+            connection.exec_driver_sql("CREATE TABLE writes (source TEXT)")
+            for table, column in (
+                ("project_heads", "document"),
+                ("project_checkpoints", "document"),
+                ("feedback_reports", "element"),
+            ):
+                connection.exec_driver_sql(f"""
+                    CREATE TRIGGER count_{table} AFTER UPDATE OF {column} ON {table}
+                    BEGIN INSERT INTO writes VALUES ('{table}'); END
+                """)
+
+        command.upgrade(config, "0014_presentation_cards")
+
+        with engine.connect() as connection:
+            writes = connection.scalars(text("SELECT source FROM writes")).all()
+        assert writes == ["project_checkpoints"]
+    finally:
+        engine.dispose()
         get_settings.cache_clear()

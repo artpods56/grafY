@@ -317,7 +317,7 @@ def test_builder_adds_typed_builtin_node_without_a_plugin_pin() -> None:
         "origins": [],
         "agents": [],
         "presentation": {
-            "viewers": [],
+            "cards": [],
             "links": [],
             "bindings": [],
             "annotations": [],
@@ -581,7 +581,7 @@ def test_a_library_card_placed_on_an_input_owns_the_origin() -> None:
     assert origin.value == TEXT_REF
     assert origin.to_plug == "plug-0001"
     assert origin.source_card_ids == (card.card_id,)
-    assert document.presentation.viewers[0].artifact_ref == TEXT_REF
+    assert document.presentation.cards[0].artifact_ref == TEXT_REF
     assert document.nodes[0].artifact_type_binding_map() == {"T": TEXT}
 
 
@@ -622,18 +622,18 @@ def test_output_cards_follow_a_node_and_bind_to_each_other() -> None:
     graph = GraphBuilder(_catalog())
     text = graph.add(TextNode, TextConfig(text="x"), node_id="text")
     shown = graph.add_output_card(text.output("text"))
-    library = graph.add_artifact_card(TEXT_REF, card_id="artifact-viewer-library")
+    library = graph.add_artifact_card(TEXT_REF, card_id="card-library")
 
     binding_id = graph.bind_cards(shown, library, {"site": "site_id"})
     presentation = graph.build().presentation
 
-    assert [viewer.id for viewer in presentation.viewers] == [
+    assert [card.id for card in presentation.cards] == [
         shown.card_id,
-        "artifact-viewer-library",
+        "card-library",
     ]
-    assert presentation.viewers[0].mode == "artifact"
+    assert presentation.cards[0].mode == "artifact"
     link = presentation.links[0]
-    assert (link.source_node_id, link.source_port_name, link.target_viewer_id) == (
+    assert (link.source_node_id, link.source_port_name, link.target_card_id) == (
         "text",
         "text",
         shown.card_id,

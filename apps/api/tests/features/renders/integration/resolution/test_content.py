@@ -16,8 +16,8 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphPoint,
+    GraphPresentationCard,
     GraphPresentationDocument,
-    GraphPresentationViewer,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
 )
@@ -87,10 +87,10 @@ async def test_canvas_batches_and_deduplicates_card_metadata(
     document = make_document()
     presentation = document.presentation.model_copy(
         update={
-            "viewers": (
-                *document.presentation.viewers,
-                GraphPresentationViewer(
-                    id="artifact-viewer-duplicate-table",
+            "cards": (
+                *document.presentation.cards,
+                GraphPresentationCard(
+                    id="card-duplicate-table",
                     position=GraphPoint(x=1800.0, y=500.0),
                     layout=CARD_LAYOUT,
                     title="Card",
@@ -154,7 +154,7 @@ async def test_view_does_not_fetch_or_render_orphaned_panes(
         id="orphan-pane",
         source=GraphPresentationViewPaneSourceCard(
             kind="card",
-            card_id="artifact-viewer-card3",
+            card_id="card-3",
         ),
     )
     view = view.model_copy(update={"panes": (*view.panes, orphan)})
@@ -265,16 +265,16 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     view = image_view()
     document = GraphDocument(
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card3",
+            cards=(
+                GraphPresentationCard(
+                    id="card-3",
                     position=GraphPoint(x=0, y=0),
                     layout=CARD_LAYOUT,
                     title="Card",
                     artifact_ref=artifact.ref(),
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-copy",
+                GraphPresentationCard(
+                    id="card-copy",
                     position=GraphPoint(x=500, y=0),
                     layout=CARD_LAYOUT,
                     title="Card",

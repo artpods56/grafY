@@ -38,7 +38,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationAnnotation,
     GraphPresentationDocument,
     GraphPresentationView,
-    GraphPresentationViewer,
+    GraphPresentationCard,
     GraphArtifactTypeBinding,
     GraphDocument,
     AgentContextLink,
@@ -107,7 +107,7 @@ class GraphCommandKind(StrEnum):
     REMOVE_ORIGINS = "remove_origins"
     REPLACE_DOCUMENT = "replace_document"
     REPLACE_PRESENTATION = "replace_presentation"
-    MOVE_ARTIFACT_VIEWERS = "move_artifact_viewers"
+    MOVE_CARDS = "move_cards"
     MOVE_ANNOTATIONS = "move_annotations"
 
 
@@ -299,17 +299,15 @@ class ReplacePresentationCommand(CollaborationValue):
     presentation: PresentationReplacement
 
 
-class MoveArtifactViewerPosition(CollaborationValue):
-    viewer_id: str
+class MoveCardPosition(CollaborationValue):
+    card_id: str
     x: float
     y: float
 
 
-class MoveArtifactViewersCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.MOVE_ARTIFACT_VIEWERS] = (
-        GraphCommandKind.MOVE_ARTIFACT_VIEWERS
-    )
-    positions: tuple[MoveArtifactViewerPosition, ...] = Field(min_length=1)
+class MoveCardsCommand(CollaborationValue):
+    kind: Literal[GraphCommandKind.MOVE_CARDS] = GraphCommandKind.MOVE_CARDS
+    positions: tuple[MoveCardPosition, ...] = Field(min_length=1)
 
 
 class MoveAnnotationPosition(CollaborationValue):
@@ -345,7 +343,7 @@ GraphCommand = Annotated[
     | RemoveOriginsCommand
     | ReplaceDocumentCommand
     | ReplacePresentationCommand
-    | MoveArtifactViewersCommand
+    | MoveCardsCommand
     | MoveAnnotationsCommand,
     Field(discriminator="kind"),
 ]
@@ -658,16 +656,14 @@ def sanitize_document_for_portable_transfer(
         stripped_corrections += removed_corrections
         sanitized_nodes.append(clean_node)
 
-    removed_viewer_ids = {
-        viewer.id
-        for viewer in document.presentation.viewers
-        if viewer.artifact_ref is not None
+    removed_card_ids = {
+        card.id for card in document.presentation.cards if card.artifact_ref is not None
     }
     # The artifact-ref cards stay home, so a saved view keeps only the panes that
     # do not point at one: steps travel, workspace-local artifacts do not. No
     # node is removed here, so the card-based prune covers the whole
     # presentation, links to removed cards included.
-    presentation = document.presentation.prune_for_removed_viewers(removed_viewer_ids)
+    presentation = document.presentation.prune_for_removed_cards(removed_card_ids)
 
     stripped_library_context_links = 0
     stripped_card_context_links = 0
@@ -678,7 +674,7 @@ def sanitize_document_for_portable_transfer(
             if link.kind == "library_item":
                 stripped_library_context_links += 1
                 continue
-            if link.kind == "card" and link.card_id in removed_viewer_ids:
+            if link.kind == "card" and link.card_id in removed_card_ids:
                 stripped_card_context_links += 1
                 continue
             kept_context.append(link)
@@ -694,7 +690,7 @@ def sanitize_document_for_portable_transfer(
     )
     summary = PortableSanitizationSummary(
         stripped_origins=len(document.origins),
-        stripped_artifact_cards=len(removed_viewer_ids),
+        stripped_artifact_cards=len(removed_card_ids),
         stripped_library_context_links=stripped_library_context_links,
         stripped_card_context_links=stripped_card_context_links,
         stripped_legacy_config_keys=stripped_legacy_config_keys,
@@ -783,7 +779,7 @@ def sanitize_document_for_cross_workspace_copy(
     )
     known_nodes = {node.id for node in sanitized_nodes}
     presentation = GraphPresentationDocument(
-        viewers=document.presentation.viewers,
+        cards=document.presentation.cards,
         links=tuple(
             link
             for link in document.presentation.links
@@ -829,16 +825,16 @@ def sanitize_project_for_cross_workspace_copy(
     )
 
 
-def _viewer_or_raise(
+def _card_or_raise(
     document: GraphDocument,
-    viewer_id: str,
-) -> GraphPresentationViewer:
-    for viewer in document.presentation.viewers:
-        if viewer.id == viewer_id:
-            return viewer
+    card_id: str,
+) -> GraphPresentationCard:
+    for card in document.presentation.cards:
+        if card.id == card_id:
+            return card
     raise _rejected(
-        code="missing_viewer",
-        message=f"Graph command targets missing artifact viewer {viewer_id}",
+        code="missing_card",
+        message=f"Graph command targets missing card {card_id}",
     )
 
 
@@ -1214,20 +1210,20 @@ def _apply_graph_command(
     if isinstance(command, ReplacePresentationCommand):
         return document.with_topology(presentation=command.presentation.to_document())
 
-    if isinstance(command, MoveArtifactViewersCommand):
+    if isinstance(command, MoveCardsCommand):
         for position in command.positions:
-            _viewer_or_raise(document, position.viewer_id)
+            _card_or_raise(document, position.card_id)
         positions = {
-            position.viewer_id: GraphPoint(x=position.x, y=position.y)
+            position.card_id: GraphPoint(x=position.x, y=position.y)
             for position in command.positions
         }
         return document.with_topology(
             presentation=GraphPresentationDocument(
-                viewers=tuple(
-                    viewer.model_copy(update={"position": positions[viewer.id]})
-                    if viewer.id in positions
-                    else viewer
-                    for viewer in document.presentation.viewers
+                cards=tuple(
+                    card.model_copy(update={"position": positions[card.id]})
+                    if card.id in positions
+                    else card
+                    for card in document.presentation.cards
                 ),
                 links=document.presentation.links,
                 bindings=document.presentation.bindings,
@@ -1246,7 +1242,7 @@ def _apply_graph_command(
             }
             return document.with_topology(
                 presentation=GraphPresentationDocument(
-                    viewers=document.presentation.viewers,
+                    cards=document.presentation.cards,
                     links=document.presentation.links,
                     bindings=document.presentation.bindings,
                     annotations=tuple(
@@ -1619,8 +1615,8 @@ __all__ = [
     "InGraphCommand",
     "MoveAnnotationPosition",
     "MoveAnnotationsCommand",
-    "MoveArtifactViewerPosition",
-    "MoveArtifactViewersCommand",
+    "MoveCardPosition",
+    "MoveCardsCommand",
     "MoveNodePosition",
     "MoveNodesCommand",
     "PROJECT_COMMAND_ADAPTER",

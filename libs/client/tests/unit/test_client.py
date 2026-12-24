@@ -1139,7 +1139,7 @@ async def test_project_export_and_import_client_methods(
                                     "edges": [],
                                     "origins": [],
                                     "presentation": {
-                                        "viewers": [],
+                                        "cards": [],
                                         "links": [],
                                         "bindings": [],
                                         "annotations": [],

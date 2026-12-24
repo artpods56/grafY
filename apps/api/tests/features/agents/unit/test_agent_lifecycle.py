@@ -155,7 +155,7 @@ async def test_forced_stop_reaps_notifications_created_by_the_last_outcome() -> 
             await parked.wait()
             return []
 
-    link = AgentContextLink(id="c1", kind="card", card_id="artifact-viewer-card-1")
+    link = AgentContextLink(id="c1", kind="card", card_id="card-1")
     harness = TurnHarness(
         ScriptedModel(chunks=["unused"]),
         agents=[RESEARCH_AGENT.model_copy(update={"context": (link,)})],

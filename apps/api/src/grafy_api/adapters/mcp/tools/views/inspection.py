@@ -160,7 +160,7 @@ def _pane_problems(
                     f"its outputs are {listed[0]}"
                 ]
     if source.kind == "card":
-        cards = {viewer.id for viewer in document.presentation.viewers}
+        cards = {card.id for card in document.presentation.cards}
         if source.card_id not in cards:
             return [f"{label}: no card {source.card_id!r} in this Graph"]
     return []

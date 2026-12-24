@@ -17,7 +17,7 @@ def _named_canvas() -> GraphDocument:
     canvas = checkpoint.document.get_graph("main").document
     old = canvas.presentation
     row, check, note = old.annotations
-    check_ids = ("normalize", "artifact-viewer-name", "annotation-note")
+    check_ids = ("normalize", "card-name", "annotation-note")
     annotations = (
         row.model_copy(update={"member_ids": ("source", "agent-1")}),
         check.model_copy(update={"member_ids": check_ids}),
@@ -56,7 +56,7 @@ def test_explicit_members_survive_a_round_trip_and_moving_outside_the_frame() ->
     assert replay.presentation.annotations[0].member_ids == ("source", "agent-1")
     assert replay.presentation.annotations[1].member_ids == (
         "normalize",
-        "artifact-viewer-name",
+        "card-name",
         "annotation-note",
     )
     assert replay.presentation.links[0].source_node_id == "normalize"
@@ -66,11 +66,11 @@ def test_removing_cards_prunes_references_and_preserves_explicit_empty_graphs() 
     canvas = _named_canvas()
     pruned = canvas.presentation.prune_for_removed_nodes({"normalize"})
     assert pruned.annotations[1].member_ids == (
-        "artifact-viewer-name",
+        "card-name",
         "annotation-note",
     )
     assert pruned.links == ()
-    pruned = pruned.prune_for_removed_viewers({"artifact-viewer-name"})
+    pruned = pruned.prune_for_removed_cards({"card-name"})
     assert pruned.annotations[1].member_ids == ("annotation-note",)
     # A note can vanish in a presentation replacement, an agent in a topology edit.
     result = canvas.with_topology(

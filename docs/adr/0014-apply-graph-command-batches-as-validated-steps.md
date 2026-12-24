@@ -24,7 +24,7 @@ is written out separately, the same rules diverge:
 - compare-and-set uses five different equality checks;
 - cascade rules (what is dropped when a node or input plug goes away) live in
   three places;
-- `move_artifact_viewers` and `move_annotations` rebuild
+- `move_cards` and `move_annotations` rebuild
   `GraphPresentationDocument` field by field, so a new presentation field
   would be reset silently;
 - patching one node by id is written out seven times.
@@ -122,7 +122,7 @@ compare-and-set conflict instead of always reloading the head.
 
 `graph.command.accepted` gains `diff`, computed by the server from the
 documents before and after the batch. The diff lists, per collection (nodes,
-edges, origins, viewers, links, bindings, annotations, plus the graph name),
+edges, origins, cards, links, bindings, annotations, plus the graph name),
 the entities whose value changed, keyed by id, each with `before` and
 `after`. `before` is `null` for an insert and `after` is `null` for a removal.
 

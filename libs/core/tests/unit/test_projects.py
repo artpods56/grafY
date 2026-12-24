@@ -19,8 +19,8 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationAnnotation,
     GraphPresentationDocument,
     GraphPresentationLink,
-    GraphPresentationViewer,
-    GraphPresentationViewerLayout,
+    GraphPresentationCard,
+    GraphPresentationCardLayout,
     SAVED_GRAPH_SCHEMA_VERSION,
     GraphAnnotationLayout,
     GraphArtifactTypeBinding,
@@ -287,11 +287,11 @@ ARTIFACT_CARD_REF = ArtifactRef.from_key(
 def test_artifact_card_reference_round_trips_without_a_link() -> None:
     document = GraphDocument(
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card",
+            cards=(
+                GraphPresentationCard(
+                    id="card-result",
                     position=GraphPoint(x=4.0, y=8.0),
-                    layout=GraphPresentationViewerLayout(width=320, body_height=240),
+                    layout=GraphPresentationCardLayout(width=320, body_height=240),
                     artifact_ref=ARTIFACT_CARD_REF,
                 ),
             ),
@@ -301,7 +301,7 @@ def test_artifact_card_reference_round_trips_without_a_link() -> None:
     payload = document.model_dump(mode="json")
 
     assert payload["schema_version"] == 7
-    assert payload["presentation"]["viewers"][0]["artifact_ref"] == {
+    assert payload["presentation"]["cards"][0]["artifact_ref"] == {
         "artifact_id": "00000000-0000-0000-0000-0000000000aa",
         "artifact_type": "table.data",
         "schema_version": 1,
@@ -310,13 +310,11 @@ def test_artifact_card_reference_round_trips_without_a_link() -> None:
     assert GraphDocument.model_validate(payload) == document
 
 
-def test_presentation_viewer_layout_accepts_compact_card_floor_and_rejects_below() -> (
-    None
-):
-    compact = GraphPresentationViewer(
-        id="artifact-viewer-compact",
+def test_presentation_card_layout_accepts_compact_floor_and_rejects_below() -> None:
+    compact = GraphPresentationCard(
+        id="card-compact",
         position=GraphPoint(x=0.0, y=0.0),
-        layout=GraphPresentationViewerLayout(width=150, body_height=75),
+        layout=GraphPresentationCardLayout(width=150, body_height=75),
         artifact_ref=ARTIFACT_CARD_REF,
     )
     payload = compact.model_dump(mode="json")
@@ -325,25 +323,25 @@ def test_presentation_viewer_layout_accepts_compact_card_floor_and_rejects_below
         "body_height": 75.0,
         "appendix_height": None,
     }
-    assert GraphPresentationViewer.model_validate(payload) == compact
+    assert GraphPresentationCard.model_validate(payload) == compact
 
     with pytest.raises(ValidationError, match="at least one of width"):
-        GraphPresentationViewerLayout()
+        GraphPresentationCardLayout()
     with pytest.raises(ValidationError):
-        GraphPresentationViewerLayout(width=149)
+        GraphPresentationCardLayout(width=149)
     with pytest.raises(ValidationError):
-        GraphPresentationViewerLayout(body_height=74)
+        GraphPresentationCardLayout(body_height=74)
     with pytest.raises(ValidationError):
-        GraphPresentationViewerLayout(appendix_height=10)
+        GraphPresentationCardLayout(appendix_height=10)
     with pytest.raises(ValidationError):
-        GraphPresentationViewerLayout(width=16_385)
+        GraphPresentationCardLayout(width=16_385)
 
 
 def test_artifact_card_sequence_round_trips_in_order() -> None:
     # A card that carries many artifacts keeps their order, because that order
     # is what the card passes on.
-    card = GraphPresentationViewer(
-        id="artifact-viewer-card",
+    card = GraphPresentationCard(
+        id="card-result",
         position=GraphPoint(x=0.0, y=0.0),
         artifact_ref=ArtifactRefSequence(
             artifact_type="file.jpg",
@@ -362,13 +360,13 @@ def test_artifact_card_sequence_round_trips_in_order() -> None:
             ],
         ),
     )
-    document = GraphDocument(presentation=GraphPresentationDocument(viewers=(card,)))
+    document = GraphDocument(presentation=GraphPresentationDocument(cards=(card,)))
 
     payload = document.model_dump(mode="json")
 
     assert [
         item["artifact_id"]
-        for item in payload["presentation"]["viewers"][0]["artifact_ref"]["item_refs"]
+        for item in payload["presentation"]["cards"][0]["artifact_ref"]["item_refs"]
     ] == [
         "00000000-0000-0000-0000-000000000001",
         "00000000-0000-0000-0000-000000000002",
@@ -385,9 +383,9 @@ def test_artifact_card_keeps_its_reference_when_the_artifact_is_missing() -> Non
             "nodes": [],
             "edges": [],
             "presentation": {
-                "viewers": [
+                "cards": [
                     {
-                        "id": "artifact-viewer-card",
+                        "id": "card-result",
                         "position": {"x": 0.0, "y": 0.0},
                         "artifact_ref": {
                             "artifact_id": "00000000-0000-0000-0000-00000000dead",
@@ -400,24 +398,24 @@ def test_artifact_card_keeps_its_reference_when_the_artifact_is_missing() -> Non
         }
     )
 
-    card = document.presentation.viewers[0]
+    card = document.presentation.cards[0]
     assert card.artifact_ref is not None
     assert isinstance(card.artifact_ref, ArtifactRef)
     assert card.artifact_ref.artifact_id == UUID("00000000-0000-0000-0000-00000000dead")
     reloaded = GraphDocument.model_validate(document.model_dump(mode="json"))
-    assert reloaded.presentation.viewers[0].artifact_ref == card.artifact_ref
+    assert reloaded.presentation.cards[0].artifact_ref == card.artifact_ref
 
 
-def test_presentation_viewer_without_artifact_reference_reads_as_unset() -> None:
+def test_presentation_card_without_artifact_reference_reads_as_unset() -> None:
     document = GraphDocument.model_validate(
         {
             "schema_version": SAVED_GRAPH_SCHEMA_VERSION,
             "nodes": [],
             "edges": [],
             "presentation": {
-                "viewers": [
+                "cards": [
                     {
-                        "id": "artifact-viewer-node-output",
+                        "id": "card-node-output",
                         "position": {"x": 1.0, "y": 2.0},
                     }
                 ]
@@ -425,9 +423,9 @@ def test_presentation_viewer_without_artifact_reference_reads_as_unset() -> None
         }
     )
 
-    assert document.presentation.viewers[0].artifact_ref is None
+    assert document.presentation.cards[0].artifact_ref is None
     assert (
-        document.model_dump(mode="json")["presentation"]["viewers"][0]["artifact_ref"]
+        document.model_dump(mode="json")["presentation"]["cards"][0]["artifact_ref"]
         is None
     )
 
@@ -435,19 +433,19 @@ def test_presentation_viewer_without_artifact_reference_reads_as_unset() -> None
 def test_artifact_card_cannot_be_a_presentation_link_target() -> None:
     with pytest.raises(ValidationError, match="cannot target artifact card"):
         GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card",
+            cards=(
+                GraphPresentationCard(
+                    id="card-result",
                     position=GraphPoint(x=0.0, y=0.0),
                     artifact_ref=ARTIFACT_CARD_REF,
                 ),
             ),
             links=(
                 GraphPresentationLink(
-                    id="artifact-viewer-edge-1",
+                    id="card-link-1",
                     source_node_id="source",
                     source_port_name="result",
-                    target_viewer_id="artifact-viewer-card",
+                    target_card_id="card-result",
                 ),
             ),
         )
@@ -461,18 +459,18 @@ def test_graph_document_rejects_presentation_link_to_a_missing_node() -> None:
     defence and the authority, so it must not weaken along with the client fix.
     """
     presentation = GraphPresentationDocument(
-        viewers=(
-            GraphPresentationViewer(
-                id="artifact-viewer-1",
+        cards=(
+            GraphPresentationCard(
+                id="card-1",
                 position=GraphPoint(x=0.0, y=0.0),
             ),
         ),
         links=(
             GraphPresentationLink(
-                id="artifact-viewer-edge-1",
+                id="card-link-1",
                 source_node_id="deleted-node",
                 source_port_name="result",
-                target_viewer_id="artifact-viewer-1",
+                target_card_id="card-1",
             ),
         ),
     )
@@ -480,8 +478,7 @@ def test_graph_document_rejects_presentation_link_to_a_missing_node() -> None:
     with pytest.raises(
         ValidationError,
         match=(
-            "Presentation link artifact-viewer-edge-1 references missing "
-            "source node deleted-node"
+            "Presentation link card-link-1 references missing source node deleted-node"
         ),
     ):
         GraphDocument(nodes=(_node("surviving-node"),), presentation=presentation)
@@ -1082,24 +1079,24 @@ def test_project_browser_item_carries_head_counts_and_archived_state() -> None:
     assert replace(item, archived_at=AFTERNOON).is_archived is True
 
 
-def test_presentation_viewer_title_normalizes_whitespace_and_bounds() -> None:
-    named = GraphPresentationViewer(
-        id="artifact-viewer-prompt",
+def test_presentation_card_title_normalizes_whitespace_and_bounds() -> None:
+    named = GraphPresentationCard(
+        id="card-prompt",
         position=GraphPoint(x=0.0, y=0.0),
         title="  Reusable Prompt  ",
     )
     assert named.title == "Reusable Prompt"
 
-    blank = GraphPresentationViewer(
-        id="artifact-viewer-blank",
+    blank = GraphPresentationCard(
+        id="card-blank",
         position=GraphPoint(x=0.0, y=0.0),
         title="   ",
     )
     assert blank.title is None
 
     with pytest.raises(ValidationError):
-        GraphPresentationViewer(
-            id="artifact-viewer-long",
+        GraphPresentationCard(
+            id="card-long",
             position=GraphPoint(x=0.0, y=0.0),
             title="x" * 161,
         )

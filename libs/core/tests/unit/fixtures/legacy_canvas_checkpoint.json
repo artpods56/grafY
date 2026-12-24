@@ -39,13 +39,13 @@
           }],
           "origins": [],
           "presentation": {
-            "viewers": [{
-              "id": "artifact-viewer-name", "position": { "x": 1100.0, "y": 150.0 },
+            "cards": [{
+              "id": "card-name", "position": { "x": 1100.0, "y": 150.0 },
               "layout": null, "mode": null, "title": "Transcription", "artifact_ref": null
             }],
             "links": [{
-              "id": "artifact-viewer-edge-name", "source_node_id": "normalize",
-              "source_port_name": "transcription", "target_viewer_id": "artifact-viewer-name",
+              "id": "card-link-name", "source_node_id": "normalize",
+              "source_port_name": "transcription", "target_card_id": "card-name",
               "projection": null, "route_offset": null
             }],
             "bindings": [],
@@ -98,7 +98,7 @@
             "conversion_path": [], "route_offset": null
           }],
           "origins": [],
-          "presentation": { "viewers": [], "links": [], "bindings": [], "annotations": [], "views": [] }
+          "presentation": { "cards": [], "links": [], "bindings": [], "annotations": [], "views": [] }
         }
       }
     ]

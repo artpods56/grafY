@@ -51,7 +51,7 @@ class ProjectContextReader(AgentContextReader):
             storage=self._storage,
             workspace_id=workspace_id,
         )
-        viewers = {viewer.id: viewer for viewer in document.presentation.viewers}
+        cards = {card.id: card for card in document.presentation.cards}
         nodes = {node.id: node for node in document.nodes}
         titles = RegistryNodePorts(self._registry)
         blocks: list[ContextBlock] = []
@@ -84,11 +84,11 @@ class ProjectContextReader(AgentContextReader):
                         refs = output_artifact_refs(value)
                     blocks.append(ContextBlock(label, text, artifacts=refs))
                 elif link.kind == "card" and link.card_id:
-                    viewer = viewers.get(link.card_id)
-                    if viewer is None or viewer.artifact_ref is None:
+                    card = cards.get(link.card_id)
+                    if card is None or card.artifact_ref is None:
                         blocks.append(ContextBlock("A card", "[this card is gone]"))
                     else:
-                        value = viewer.artifact_ref
+                        value = card.artifact_ref
                         rendered = await views.render(outputs={"card": value})
                         # The view names a port. The heading already says it is a card.
                         body = (

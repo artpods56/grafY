@@ -253,7 +253,7 @@ def test_mcp_places_an_authored_artifact_and_can_replace_its_bound_origin(
         project = stage.ok(
             "create_project", {"name": "Authored artifacts"}, token=token
         )
-        card_id = "artifact-viewer-authored-text"
+        card_id = "card-authored-text"
         prior: str | None = None
         for value in ("Draft", "Revision"):
             created = stage.ok(
@@ -300,10 +300,10 @@ def test_mcp_places_an_authored_artifact_and_can_replace_its_bound_origin(
                 token=token,
             )
             document = head["document"]["graphs"][0]["document"]
-            viewer = document["presentation"]["viewers"][0]
+            card = document["presentation"]["cards"][0]
             origin = document["origins"][0]
-            assert viewer["id"] == card_id
-            assert viewer["artifact_ref"]["artifact_id"] == prior
+            assert card["id"] == card_id
+            assert card["artifact_ref"]["artifact_id"] == prior
             assert origin["source_card_ids"] == [card_id]
             assert origin["value"]["artifact_id"] == prior
 
@@ -332,7 +332,7 @@ def _counting_graph() -> dict[str, object]:
         ],
         "cards": [
             {
-                "id": "artifact-viewer-count",
+                "id": "card-count",
                 "follows": {"node": "count", "port": "count"},
             }
         ],
@@ -381,9 +381,7 @@ def test_an_agent_authors_runs_and_reads_a_graph(tmp_path: Path) -> None:
         "collect",
         "count",
     ]
-    assert document["presentation"]["links"][0]["target_viewer_id"] == (
-        "artifact-viewer-count"
-    )
+    assert document["presentation"]["links"][0]["target_card_id"] == "card-count"
     assert finished["status"] == "succeeded", finished
     assert result["instance"]["state"] == "fresh"
     assert "count" in result["outputs"]
@@ -505,9 +503,9 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
                 "graph_id": "main",
                 "nodes": [{"id": "import", "operator_id": "table.import"}],
                 "cards": [
-                    {"id": "artifact-viewer-file", "artifacts": [source]},
+                    {"id": "card-file", "artifacts": [source]},
                     {
-                        "id": "artifact-viewer-table",
+                        "id": "card-table",
                         "follows": {"node": "import", "port": "table"},
                     },
                 ],
@@ -515,13 +513,13 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
                     {
                         "target": {"node": "import", "port": "file"},
                         "artifacts": [source],
-                        "card": "artifact-viewer-file",
+                        "card": "card-file",
                     }
                 ],
                 "card_bindings": [
                     {
-                        "source_card": "artifact-viewer-table",
-                        "target_card": "artifact-viewer-file",
+                        "source_card": "card-table",
+                        "target_card": "card-file",
                         "fields": {"site": "site"},
                         "effects": ["filter"],
                     }
@@ -567,7 +565,7 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
     assert page["total_rows"] == 3
     assert roman["row_indices"] == [0, 2]
     document = head["document"]["graphs"][0]["document"]
-    assert document["origins"][0]["source_card_ids"] == ["artifact-viewer-file"]
+    assert document["origins"][0]["source_card_ids"] == ["card-file"]
     assert document["presentation"]["bindings"][0]["effects"] == ["filter"]
 
 

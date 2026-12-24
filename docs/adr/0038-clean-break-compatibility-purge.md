@@ -64,6 +64,12 @@ accept them. The downgrade makes the documents readable to the previous release.
 It does not bring back the original checkpoints; only the backup does. This is not
 a precedent for editing checkpoints in place.
 
+`0014_presentation_cards` changes names only, so its downgrade is an exact inverse.
+Card ids start with `card-`, link ids with `card-link-` and binding ids with
+`card-binding-`, and every reference to them follows: links, bindings, named graph
+members, View panes, origins and Agent context. It also renames the canvas item a
+feedback report points at, the only card id stored outside a Project document.
+
 ## What stays
 
 These look like compatibility code and are not removed:

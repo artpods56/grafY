@@ -125,9 +125,9 @@ def _project_showing_artifact(
     assert head_response.status_code == 200, head_response.text
     head = head_response.data
     presentation = {
-        "viewers": [
+        "cards": [
             {
-                "id": "artifact-viewer-card",
+                "id": "card-result",
                 "position": {"x": 0.0, "y": 0.0},
                 "artifact_ref": {
                     "artifact_id": str(artifact_id),

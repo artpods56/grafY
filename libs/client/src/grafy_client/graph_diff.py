@@ -22,8 +22,8 @@ from grafy_core.domain.collaboration import (
     GraphCommand,
     MoveAnnotationPosition,
     MoveAnnotationsCommand,
-    MoveArtifactViewerPosition,
-    MoveArtifactViewersCommand,
+    MoveCardPosition,
+    MoveCardsCommand,
     MoveNodePosition,
     MoveNodesCommand,
     PresentationReplacement,
@@ -137,14 +137,14 @@ def _presentation_commands(
 ) -> list[GraphCommand]:
     if before == after:
         return []
-    old_viewers = _by_id(before.viewers)
+    old_cards = _by_id(before.cards)
     old_annotations = _by_id(before.annotations)
-    viewers_only_moved = [viewer.id for viewer in after.viewers] == [
-        viewer.id for viewer in before.viewers
+    cards_only_moved = [card.id for card in after.cards] == [
+        card.id for card in before.cards
     ] and all(
-        viewer.model_copy(update={"position": old_viewers[viewer.id].position})
-        == old_viewers[viewer.id]
-        for viewer in after.viewers
+        card.model_copy(update={"position": old_cards[card.id].position})
+        == old_cards[card.id]
+        for card in after.cards
     )
     annotations_only_moved = [annotation.id for annotation in after.annotations] == [
         annotation.id for annotation in before.annotations
@@ -156,7 +156,7 @@ def _presentation_commands(
         for annotation in after.annotations
     )
     if (
-        not viewers_only_moved
+        not cards_only_moved
         or not annotations_only_moved
         or before.links != after.links
         or before.bindings != after.bindings
@@ -168,15 +168,13 @@ def _presentation_commands(
             )
         ]
     commands: list[GraphCommand] = []
-    moved_viewers = tuple(
-        MoveArtifactViewerPosition(
-            viewer_id=viewer.id, x=viewer.position.x, y=viewer.position.y
-        )
-        for viewer in after.viewers
-        if viewer.position != old_viewers[viewer.id].position
+    moved_cards = tuple(
+        MoveCardPosition(card_id=card.id, x=card.position.x, y=card.position.y)
+        for card in after.cards
+        if card.position != old_cards[card.id].position
     )
-    if moved_viewers:
-        commands.append(MoveArtifactViewersCommand(positions=moved_viewers))
+    if moved_cards:
+        commands.append(MoveCardsCommand(positions=moved_cards))
     moved_annotations = tuple(
         MoveAnnotationPosition(
             annotation_id=annotation.id,

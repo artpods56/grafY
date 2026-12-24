@@ -201,7 +201,7 @@ def test_reconnecting_a_named_card_keeps_the_views_it_sends(
 
         body = _presentation(stage, project_id, token)
         assert body["views"] == []
-        card = body["viewers"][0]
+        card = body["cards"][0]
         card["title"] = "Count"
         apply({"kind": "replace_presentation", "presentation": body})
         stage.ok("save_view", {**address, "view": _spec(card["id"])}, token=token)
@@ -280,7 +280,7 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
 
         # Everything the view does not own is exactly as it was.
         after = _presentation(stage, project_id, token)
-        for part in ("viewers", "links", "bindings", "annotations"):
+        for part in ("cards", "links", "bindings", "annotations"):
             assert after[part] == before[part], part
         assert [item["id"] for item in after["views"]] == [view["id"]]
 

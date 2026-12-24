@@ -63,7 +63,7 @@ class CanvasEdgeSpec:
 @dataclass(frozen=True, slots=True)
 class CanvasLinkSpec:
     source_node_id: str
-    target_viewer_id: str
+    target_card_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,7 +228,7 @@ def draw_canvas(
     # Presentation links: node to card, thinner.
     for link in spec.links:
         source = node_rects.get(link.source_node_id)
-        target = card_rects.get(link.target_viewer_id)
+        target = card_rects.get(link.target_card_id)
         if source is None or target is None:
             continue
         p0 = to_screen((source[2], (source[1] + source[3]) / 2))

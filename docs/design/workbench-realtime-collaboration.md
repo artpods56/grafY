@@ -122,7 +122,7 @@ Capability names are the ones in
 | Level            | Kinds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Project          | `rename_project`, `add_graph`, `rename_graph`, `remove_graph`, `refresh_node`, `add_call_node`                                                                                                                                                                                                                                                                                                                                                                                       |
-| Inside one Graph | `in_graph(graph_id, command)` wrapping `add_node`, `duplicate_node`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins`, `replace_document`, `replace_presentation`, `move_artifact_viewers`, `move_annotations` |
+| Inside one Graph | `in_graph(graph_id, command)` wrapping `add_node`, `duplicate_node`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins`, `replace_document`, `replace_presentation`, `move_cards`, `move_annotations` |
 
 `rename_graph` and `rename_project` are Project-level commands, not bodies of a Graph
 document: a Graph's name is not inside its document, so a save that carries a new name
@@ -601,7 +601,7 @@ preferences, which is where such a preference belongs. Anything Project-scoped t
 is persisted must never be keyed by a workspace slug and a Graph id alone — slug-to-id
 resolution is not atomic, so a reused slug could load someone else's layout. Key it by
 `(user_id, workspace_id, project_id)`, clear it on sign-out, actor change or view
-revocation, and re-key only after an authorized bootstrap. Artifact Viewer structure is
+revocation, and re-key only after an authorized bootstrap. Card structure is
 not browser state at all: it lives on the shared head.
 
 ## Node secrets, the head, and four traps

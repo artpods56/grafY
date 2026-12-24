@@ -13,8 +13,8 @@ from grafy_core.domain.graph_documents import (
     GraphNodeLayout,
     GraphPoint,
     GraphPresentationDocument,
-    GraphPresentationViewer,
-    GraphPresentationViewerLayout,
+    GraphPresentationCard,
+    GraphPresentationCardLayout,
 )
 from pydantic import Field
 
@@ -88,9 +88,9 @@ async def move_items(
                 for agent in document.agents
             ),
             presentation=GraphPresentationDocument(
-                viewers=tuple(
-                    viewer.model_copy(update=update(viewer.id, viewer.position))
-                    for viewer in presentation.viewers
+                cards=tuple(
+                    card.model_copy(update=update(card.id, card.position))
+                    for card in presentation.cards
                 ),
                 links=presentation.links,
                 bindings=presentation.bindings,
@@ -147,29 +147,27 @@ async def resize_item(
                 return replace_node(
                     document, node.model_copy(update={"layout": layout})
                 )
-        for viewer in presentation.viewers:
-            if viewer.id == id:
+        for card in presentation.cards:
+            if card.id == id:
                 layout = (
                     None
                     if width is None and height is None
-                    else GraphPresentationViewerLayout(
+                    else GraphPresentationCardLayout(
                         width=width
                         if width is not None
-                        else (None if viewer.layout is None else viewer.layout.width),
+                        else (None if card.layout is None else card.layout.width),
                         body_height=height
                         if height is not None
-                        else (
-                            None if viewer.layout is None else viewer.layout.body_height
-                        ),
+                        else (None if card.layout is None else card.layout.body_height),
                     )
                 )
-                resized = viewer.model_copy(update={"layout": layout})
+                resized = card.model_copy(update={"layout": layout})
                 return document.with_topology(
                     presentation=presentation.model_copy(
                         update={
-                            "viewers": tuple(
+                            "cards": tuple(
                                 resized if item.id == id else item
-                                for item in presentation.viewers
+                                for item in presentation.cards
                             )
                         }
                     )
@@ -256,21 +254,21 @@ async def arrange_graph(project_id: UUID, graph_id: str) -> dict[str, Any]:
     def transform(document: GraphDocument) -> GraphDocument:
         positions = _layered_positions(document)
         followed = {
-            link.target_viewer_id: link.source_node_id
+            link.target_card_id: link.source_node_id
             for link in document.presentation.links
         }
         stacked: dict[str, int] = defaultdict(int)
-        viewers: list[GraphPresentationViewer] = []
-        for viewer in document.presentation.viewers:
-            node_id = followed.get(viewer.id)
+        cards: list[GraphPresentationCard] = []
+        for card in document.presentation.cards:
+            node_id = followed.get(card.id)
             if node_id is None or node_id not in positions:
-                viewers.append(viewer)
+                cards.append(card)
                 continue
             anchor = positions[node_id]
             offset = stacked[node_id]
             stacked[node_id] += 1
-            viewers.append(
-                viewer.model_copy(
+            cards.append(
+                card.model_copy(
                     update={
                         "position": GraphPoint(
                             x=anchor.x + CARD_OFFSET * 0.9,
@@ -285,7 +283,7 @@ async def arrange_graph(project_id: UUID, graph_id: str) -> dict[str, Any]:
                 for node in document.nodes
             ),
             presentation=document.presentation.model_copy(
-                update={"viewers": tuple(viewers)}
+                update={"cards": tuple(cards)}
             ),
         )
 

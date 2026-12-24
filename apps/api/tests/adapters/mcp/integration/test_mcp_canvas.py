@@ -178,7 +178,7 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
             token=token,
         )
 
-    assert moved["commands"] == ["move_nodes", "move_artifact_viewers"]
+    assert moved["commands"] == ["move_nodes", "move_cards"]
     assert resized["commands"] == ["update_node_layout"]
     two = next(
         n for n in cast(list[dict[str, Any]], after["nodes"]) if n["id"] == "two"
