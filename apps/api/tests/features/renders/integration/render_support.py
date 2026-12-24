@@ -48,6 +48,7 @@ from grafy_core.artifacts.collections import (
     JsonCollection,
     save_json_collections,
 )
+from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn, TableValueType
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import (
@@ -60,9 +61,11 @@ from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.kernel.results import StoredResult
 from grafy_core.kernel.state import InstanceState
 from grafy_core.ports.storage import SaveFileCommand
+from grafy_core.runtime.artifact_values import ArtifactFiles
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
+from grafy_workbench.table.persistence import table_artifact
 from PIL import Image
 from pydantic import HttpUrl, SecretStr
 
@@ -85,40 +88,32 @@ async def add_artifact(uow: InMemoryUnitOfWork, artifact: ArtifactObject) -> Non
         await entered.commit()
 
 
-def _table_payload(rows: int) -> JsonObject:
-    columns = [
-        {"id": "name", "title": "Name", "value_type": "text"},
-        {"id": "pop", "title": "Population", "value_type": "integer"},
-    ]
-    table_rows: list[dict[str, object]] = [
-        {"name": f"city-{index}", "pop": 1000 + index} for index in range(rows)
-    ]
-    return cast(JsonObject, {"columns": columns, "rows": table_rows})
-
-
-async def seed_table(uow: InMemoryUnitOfWork, *, rows: int = 50) -> ArtifactObject:
-    artifact = ArtifactObject(
-        workspace_id=WORKSPACE_ID,
-        artifact_type="table.data",
-        schema_version=1,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload=_table_payload(rows),
-        byte_size=None,
-        sha256=None,
-        metadata={},
-        id=TABLE_ID,
+async def seed_table(
+    uow: InMemoryUnitOfWork, storage: LocalFileObjectStore, *, rows: int = 50
+) -> ArtifactObject:
+    table = Table(
+        columns=[
+            TableColumn(id="name", title="Name", value_type=TableValueType.TEXT),
+            TableColumn(
+                id="pop", title="Population", value_type=TableValueType.INTEGER
+            ),
+        ],
+        rows=[{"name": f"city-{index}", "pop": 1000 + index} for index in range(rows)],
     )
+    encoded = await table_artifact().write(
+        table, ArtifactFiles(storage=storage, bucket="test", workspace_id=WORKSPACE_ID)
+    )
+    assert encoded.stored is not None
     artifact = ArtifactObject(
         workspace_id=WORKSPACE_ID,
-        artifact_type="table.data",
-        schema_version=1,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload=artifact.inline_payload,
-        byte_size=None,
-        sha256=None,
-        metadata={"row_count": rows},
+        artifact_type=TABLE_DATA.key.id,
+        schema_version=TABLE_DATA.key.schema_version,
+        content_type=encoded.content_type,
+        bucket=encoded.stored.bucket,
+        object_key=encoded.stored.path,
+        byte_size=encoded.byte_size,
+        sha256=encoded.sha256,
+        metadata=encoded.metadata,
         id=TABLE_ID,
     )
     await add_artifact(uow, artifact)

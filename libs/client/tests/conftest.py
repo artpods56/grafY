@@ -19,3 +19,16 @@ async def client(transport: FakeTransport) -> AsyncIterator[GrafyClient]:
         transport=transport,
     ) as sdk:
         yield sdk
+
+
+@pytest.fixture
+def validation_problem() -> dict[str, object]:
+    return {
+        "type": "urn:grafy:error:request.validation_failed",
+        "title": "Request validation failed",
+        "status": 422,
+        "detail": "Invalid request",
+        "instance": "/v1/workspaces",
+        "code": "request.validation_failed",
+        "error_id": "ea463fdc-b71e-43c6-b2e1-1f93a0e91cc1",
+    }

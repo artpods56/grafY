@@ -55,7 +55,7 @@ def test_plugin_node_kind_is_rejected() -> None:
 @pytest.mark.parametrize(
     "pin",
     [
-        {"scope": "system", "slug": "external.llm", "revision": 3},
+        {"scope": "system", "slug": "llm", "revision": 3},
         None,
     ],
 )
@@ -93,7 +93,7 @@ def test_implementation_identity_is_the_build_digest() -> None:
                 "build_digest": "a" * 64,
                 "plugin_release_pin": {
                     "scope": "system",
-                    "slug": "external.llm",
+                    "slug": "llm",
                     "revision": 3,
                 },
             }

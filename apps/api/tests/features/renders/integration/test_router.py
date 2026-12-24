@@ -293,7 +293,7 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
 
     async def seed() -> None:
-        await seed_table(harness.uow, rows=5)
+        await seed_table(harness.uow, harness.storage, rows=5)
 
     asyncio.run(seed())
     hub = _FakeHub()

@@ -2,6 +2,7 @@
 
 import json
 from io import BytesIO
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -18,10 +19,16 @@ from grafy_core.artifacts import (
     ArtifactRefSequence,
     ArtifactTypeKey,
 )
+from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn
 from grafy_core.domain.agent_conversations import ToolCallPayload
 from grafy_core.domain.graph_documents import GraphAgent, GraphDocument
+from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
+from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
+from grafy_core.runtime.materialization import MaterializationProvenance
+from grafy_core.runtime.persistence import ArtifactWriteContext
+from grafy_storage import LocalFileObjectStore
 from grafy_testkit.kernel.builders import make_node
 
 from apps.api.tests.features.agents.unit.test_toolbox import (
@@ -199,29 +206,34 @@ async def test_a_long_value_is_clipped_and_says_so(
 
 
 async def test_a_table_is_shown_as_its_first_rows_with_the_total(
-    registry: PluginRegistry,
+    registry: PluginRegistry, tmp_path: Path
 ) -> None:
     store = InMemoryDataStore()
-    table: dict[str, object] = {
-        "columns": [
-            {"id": "year", "title": "Year", "value_type": "unknown"},
-            {"id": "event", "title": "Event", "value_type": "unknown"},
+    storage = LocalFileObjectStore(tmp_path)
+    values = ArtifactValues(
+        registry.artifacts,
+        uow=InMemoryUnitOfWork(store),
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    table = Table(
+        columns=[
+            TableColumn(id="year", title="Year"),
+            TableColumn(id="event", title="Event"),
         ],
-        "rows": [{"year": 1600 + n, "event": f"flood {n}"} for n in range(30)],
-    }
-    ref = await put(
-        store,
-        ArtifactObject(
-            workspace_id=WORKSPACE,
-            artifact_type="table.data",
-            schema_version=1,
-            content_type="application/json",
-            storage_backend="inline",
-            inline_payload=table,
+        rows=[{"year": 1600 + n, "event": f"flood {n}"} for n in range(30)],
+    )
+    ref = await values.write(
+        TABLE_DATA.key,
+        table,
+        ArtifactWriteContext(
+            node_context=NodeExecutionContext(workspace_id=WORKSPACE, node_id="table"),
+            provenance=MaterializationProvenance(refs_by_input={}),
         ),
     )
 
-    seen = await views(registry, store).render(outputs={"table": ref})
+    seen = await views(registry, store, storage).render(outputs={"table": ref})
 
     lines = seen.splitlines()
     assert lines[1].startswith("Artifact id:") and "(table.data)" in lines[1]

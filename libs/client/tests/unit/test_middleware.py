@@ -11,6 +11,7 @@ from grafy_client.errors import (
     RequestValidationError,
     ServerError,
     TransportError,
+    error_body,
 )
 from grafy_testkit.http.transport import FakeTransport
 from pydantic import SecretStr
@@ -30,10 +31,19 @@ from pydantic import SecretStr
 async def test_checked_and_raw_share_pat_but_only_checked_raises(
     status: int, error: type[GrafyClientError], transport: FakeTransport
 ) -> None:
+    problem = {
+        "type": "urn:grafy:error:test.rejected",
+        "title": "Request rejected",
+        "status": status,
+        "detail": "Rejected test-pat",
+        "instance": "/api/v1/workspaces",
+        "code": "test.rejected",
+        "error_id": "4823199f-7f6a-4f23-a1fe-af61086cdd54",
+    }
     transport.replies.extend(
         httpx.Response(
             status,
-            json={"detail": "Rejected test-pat"},
+            json=problem,
             headers={"X-Request-ID": "trace"},
         )
         for _ in range(2)
@@ -50,7 +60,8 @@ async def test_checked_and_raw_share_pat_but_only_checked_raises(
         assert caught.value.detail == "Rejected <redacted>"
         raw = await client.raw.get("/v1/workspaces")
         assert raw.status_code == status
-        assert raw.json() == {"detail": "Rejected test-pat"}
+        assert raw.json() == problem
+        assert error_body(raw).status == status
     assert transport.closed
     assert len(transport.calls) == 2
     for request in transport.calls:

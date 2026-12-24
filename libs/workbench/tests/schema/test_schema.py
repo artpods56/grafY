@@ -160,6 +160,7 @@ async def test_schema_builder_compiles_inline_fields_to_canonical_object_schema(
                         "id": "confidence",
                         "name": "confidence",
                         "kind": "number",
+                        "nullable": True,
                     },
                     {
                         "id": "reviewed",
@@ -192,9 +193,9 @@ async def test_schema_builder_compiles_inline_fields_to_canonical_object_schema(
                 "type": "string",
                 "description": "Invoice number",
             },
-            "page_count": {"type": ["integer", "null"]},
-            "confidence": {"type": ["number", "null"]},
-            "reviewed": {"type": ["boolean", "null"]},
+            "page_count": {"type": "integer"},
+            "confidence": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+            "reviewed": {"type": "boolean"},
             "tags": {"type": "array", "items": {"type": "string"}},
         },
         "additionalProperties": False,
@@ -260,7 +261,7 @@ async def test_schema_builder_inserts_connected_object_and_sequence_item_schemas
     schema = json.loads(output.json_schema.value)
     assert schema["properties"] == {
         "customer": json.loads(customer_schema),
-        "status": {"type": ["string", "null"]},
+        "status": {"type": "string"},
         "line_items": {
             "type": "array",
             "items": json.loads(line_schema),
@@ -456,6 +457,7 @@ async def test_schema_builder_presence_and_nullability_are_independent(
         {"kind": "string", "min_length": 2, "max_length": 1},
         {"kind": "string", "min_length": -1},
         {"kind": "string", "nullable": "false"},
+        {"kind": "string", "nullable": None},
         {"kind": "sequence", "item_kind": "string", "max_length": 2},
         {"kind": "sequence", "item_kind": "integer", "max_items": 1.5},
         {"kind": "sequence", "item_kind": "integer", "min_items": 4, "max_items": 3},

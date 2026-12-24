@@ -5,7 +5,6 @@ from typing import cast
 from uuid import UUID
 
 import pytest
-from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.storage import (
@@ -20,6 +19,7 @@ from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ResolutionError
 from grafy_core.runtime.table_storage import (
+    iter_table_csv,
     load_table_artifact,
     load_table_manifest,
     load_table_page,
@@ -116,17 +116,16 @@ def _table_values(
     )
 
 
-def test_table_manifest_accepts_legacy_storage_format() -> None:
-    manifest = TableManifest.model_validate(
-        {
-            "format": "notarius.table.chunked-json.v1",
-            "columns": [],
-            "row_count": 0,
-            "chunks": [],
-        }
-    )
+def test_table_manifest_rejects_unknown_storage_format() -> None:
+    payload: dict[str, object] = {
+        "format": "unknown",
+        "columns": [],
+        "row_count": 0,
+        "chunks": [],
+    }
 
-    assert manifest.format == "notarius.table.chunked-json.v1"
+    with pytest.raises(ValidationError, match="format"):
+        TableManifest.model_validate(payload)
 
 
 def sample_table() -> Table:
@@ -251,6 +250,7 @@ async def test_chunked_table_round_trip_and_cross_chunk_page(tmp_path: Path) -> 
         )
     assert artifact is not None
     assert artifact.inline_payload is None
+    assert artifact.metadata["storage_format"] == "grafy.table.chunked-json.v1"
     assert artifact.metadata["row_count"] == 205
     assert artifact.metadata["column_count"] == 2
     assert artifact.metadata["chunk_count"] == 3
@@ -267,7 +267,36 @@ async def test_chunked_table_round_trip_and_cross_chunk_page(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_empty_and_legacy_inline_tables_remain_resolvable(tmp_path: Path) -> None:
+async def test_csv_export_streams_rows_across_manifest_chunks(tmp_path: Path) -> None:
+    uow = InMemoryUnitOfWork()
+    storage = FakeFileObjectStore(tmp_path / "artifacts")
+    values = _table_values(uow, storage)
+    table = Table(
+        columns=[TableColumn(id="name", title="Name")],
+        rows=[{"name": f"city, {index}"} for index in range(101)],
+    )
+    ref = await values.write(
+        TABLE_DATA.key,
+        table,
+        ArtifactWriteContext(
+            node_context=NodeExecutionContext(
+                workspace_id=TEST_WORKSPACE_ID, node_id="table"
+            ),
+            provenance=MaterializationProvenance(refs_by_input={}),
+        ),
+    )
+    stored = await values.open(ref, TEST_WORKSPACE_ID)
+
+    parts = [
+        part async for part in iter_table_csv(stored.row, storage, buffer_bytes=64)
+    ]
+
+    expected = "name\r\n" + "".join(f'"city, {index}"\r\n' for index in range(101))
+    assert b"".join(parts) == expected.encode("utf-8-sig")
+
+
+@pytest.mark.asyncio
+async def test_empty_table_remains_resolvable(tmp_path: Path) -> None:
     uow = InMemoryUnitOfWork()
     storage = FakeFileObjectStore(tmp_path / "artifacts")
     values = _table_values(uow, storage)
@@ -288,30 +317,10 @@ async def test_empty_and_legacy_inline_tables_remain_resolvable(tmp_path: Path) 
             provenance=MaterializationProvenance(refs_by_input={}),
         ),
     )
-    legacy = sample_table()
-    legacy_artifact = ArtifactObject(
-        workspace_id=TEST_WORKSPACE_ID,
-        artifact_type=TABLE_DATA.key.id,
-        schema_version=TABLE_DATA.key.schema_version,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload=cast(JsonObject, legacy.model_dump(mode="json")),
-    )
-    async with uow as uow:
-        await uow.artifacts.add(legacy_artifact)
-        await uow.commit()
 
-    legacy_page = await load_table_page(
-        legacy_artifact,
-        storage,
-        offset=1,
-        limit=10,
-    )
+    resolved = await values.resolve(empty_ref, TEST_WORKSPACE_ID)
 
-    assert await values.resolve(empty_ref, TEST_WORKSPACE_ID) == empty
-    assert await values.resolve(legacy_artifact.ref(), TEST_WORKSPACE_ID) == legacy
-    assert legacy_page.total_rows == 2
-    assert legacy_page.rows == legacy.rows[1:]
+    assert resolved == empty
 
 
 @pytest.mark.asyncio

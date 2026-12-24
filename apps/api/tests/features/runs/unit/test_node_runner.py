@@ -672,9 +672,11 @@ async def test_computes_a_node_from_the_result_its_upstream_stored(
     parent_ref = parent_outputs["json_schema"]
     assert isinstance(parent_ref, ArtifactRef)
     assert parent_ref.key() == JSON_SCHEMA.key
-    assert await harness.text_of(parent_ref) == (
+    parent_schema = await harness.text_of(parent_ref)
+
+    assert parent_schema == (
         '{"type":"object","properties":{"Line":{"type":"object","properties":'
-        '{"Amount":{"type":["integer","null"]}},"additionalProperties":false}},'
+        '{"Amount":{"type":"integer"}},"additionalProperties":false}},'
         '"additionalProperties":false}'
     )
     # The child ran once: the parent read its stored output rather than re-running it.

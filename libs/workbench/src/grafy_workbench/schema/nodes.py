@@ -65,10 +65,7 @@ type Bound = Annotated[
 class SchemaValueOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    nullable: StrictBool | None = Field(
-        default=None,
-        description="When unset, only optional legacy primitive fields allow null.",
-    )
+    nullable: StrictBool = False
     title: StrictStr = ""
     description: StrictStr = ""
     min_length: Count | None = None
@@ -319,9 +316,6 @@ def _field_schema(
         schema = {"type": "string", "enum": field.enum_values}
     else:
         schema = {"type": kind.value}
-        if field.nullable is None and not field.required and not field.item_kind:
-            # Preserve the exact type array emitted by saved @1 primitive fields.
-            schema["type"] = [kind.value, "null"]
 
     if field.item_kind:
         if field.item_options:

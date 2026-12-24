@@ -151,10 +151,7 @@ class TableChunkDescriptor(BaseModel):
 class TableManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    format: Literal[
-        "grafy.table.chunked-json.v1",
-        "notarius.table.chunked-json.v1",
-    ] = "grafy.table.chunked-json.v1"
+    format: Literal["grafy.table.chunked-json.v1"] = "grafy.table.chunked-json.v1"
     columns: list[TableColumn]
     row_count: StrictInt = Field(ge=0)
     chunks: list[TableChunkDescriptor]

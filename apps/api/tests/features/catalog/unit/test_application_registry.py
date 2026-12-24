@@ -69,14 +69,14 @@ def _stored_node(**overrides: object) -> dict[str, object]:
         _stored_node(
             plugin_release_pin={
                 "scope": "workspace",
-                "slug": "external.gis",
+                "slug": "gis",
                 "revision": 99,
             }
         ),
         _stored_node(
             plugin_release={
                 "scope": "system",
-                "slug": "external.gis",
+                "slug": "gis",
                 "revision": 99,
             }
         ),

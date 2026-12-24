@@ -157,13 +157,10 @@ class TextValue(BaseModel):
     value: StrictStr
 
 
-TextValuePayload = TextValue
-
-
 TEXT_VALUE = ArtifactTypeSpec(
     key=ArtifactTypeKey("scalar.text", 1),
     title="Text",
-    payload_schema=cast(JsonObject, TextValuePayload.model_json_schema()),
+    payload_schema=cast(JsonObject, TextValue.model_json_schema()),
     materialized_json_type="string",
     export_formats=(
         ArtifactExportFormat(
@@ -275,5 +272,4 @@ __all__ = [
     "ImageRegionSet",
     "IntegerValuePayload",
     "TextValue",
-    "TextValuePayload",
 ]

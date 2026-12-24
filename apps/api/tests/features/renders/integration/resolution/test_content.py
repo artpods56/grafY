@@ -206,7 +206,7 @@ async def test_output_pane_keeps_instance_then_single_get_behavior(
 ) -> None:
     many_calls, get_calls = _track_content_calls(monkeypatch)
     harness = make_service(tmp_path)
-    await seed_table(harness.uow, rows=5)
+    await seed_table(harness.uow, harness.storage, rows=5)
     view = view_of(harness.document, "view-out")
 
     render = await harness.service.render_pane(

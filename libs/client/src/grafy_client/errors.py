@@ -1,7 +1,7 @@
-from uuid import UUID
-
 import httpx
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import ConfigDict
+
+from grafy_client.wire import ProblemDetails
 
 
 class GrafyClientError(RuntimeError):
@@ -64,18 +64,10 @@ class InvalidResponseError(GrafyClientError):
     pass
 
 
-class ErrorBody(BaseModel):
-    """RFC 9457 Problem Details envelope (also accepts legacy ``{detail}`` payloads)."""
+class ErrorBody(ProblemDetails):
+    """The API's RFC 9457 Problem Details envelope with its extensions."""
 
     model_config = ConfigDict(extra="allow")
-
-    detail: JsonValue
-    code: str | None = None
-    error_id: UUID | None = None
-    type: str | None = None
-    title: str | None = None
-    status: int | None = None
-    instance: str | None = None
 
 
 def error_body(response: httpx.Response) -> ErrorBody:
