@@ -264,20 +264,6 @@ export interface GraphDraft {
   readonly document: SavedGraphDocument;
 }
 
-/** @deprecated use EdgeCollectionMode. */
-export type RunEdgeCollectionMode = EdgeCollectionMode;
-/** @deprecated use GraphProjectionShape. */
-export type RunEdgeProjectionInput = GraphProjectionShape;
-/** @deprecated use GraphInputPlug. */
-export type InputPlugInput = GraphInputPlug;
-/** @deprecated use SavedGraphNode. */
-export type RunNodeInput = SavedGraphNode;
-/** @deprecated use GraphConversion. */
-export type ArtifactConversionInput = GraphConversion;
-/** @deprecated use the conversion path of a stored edge. */
-export type ArtifactConversionPathInput = readonly GraphConversion[];
-/** @deprecated a saved Graph is authored, not posted whole. */
-export type CreateSavedGraphRequest = GraphDraft;
 // GraphNodeSecrets is gone rather than aliased. A name that puts Graph where the
 // API puts Project is not merely untidy: it is what made a hook importing
 // getGraphNodeSecrets look plausible for a whole port cycle while the route had

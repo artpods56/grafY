@@ -8,9 +8,6 @@ export const EXTRACT_STRUCTURED_OPERATOR_ID = "extract.structured";
 export const LLM_STRUCTURED_EXTRACTOR_OPERATOR_ID =
   "llm.structured_extractor.provider";
 
-/** @deprecated Use {@link EXTRACT_STRUCTURED_OPERATOR_ID}. */
-export const ASK_A_MODEL_OPERATOR_ID = EXTRACT_STRUCTURED_OPERATOR_ID;
-
 const extractContract = { id: "extract.structured", version: 1 } as const;
 
 function artifactType(
@@ -179,7 +176,7 @@ const llmStructuredExtractor: NodeSpec = {
   origin: "builtin",
   operator_id: LLM_STRUCTURED_EXTRACTOR_OPERATOR_ID,
   operator_version: 1,
-  plugin_slug: "external.llm",
+  plugin_slug: "llm",
   title: "LLM Structured Extractor",
   description: "OpenAI-compatible model that extracts structured JSON.",
   config_schema: {
@@ -279,7 +276,7 @@ export const askAModelRegistry: NodeRegistry = {
       entry_kind: "plugin",
     },
     {
-      slug: "external.llm",
+      slug: "llm",
       title: "Language model",
       origin: "builtin",
       entry_kind: "plugin",
@@ -314,6 +311,3 @@ export const askAModelRegistry: NodeRegistry = {
   artifact_conversions: [],
   nodes: [extractStructured, llmStructuredExtractor],
 };
-
-/** Alias kept for existing sandbox imports. */
-export const extractStructuredRegistry = askAModelRegistry;

@@ -26,10 +26,10 @@ describe("schema editor", () => {
     expect(saved.config).toEqual(stored);
   });
 
-  it("freezes legacy nullability when Required changes", () => {
+  it("reads an unset nullable as false and keeps nullability when Required changes", () => {
     const { fields } = readBuilderConfig({
       fields: [
-        { id: "a", name: "a", kind: "string" },
+        { id: "a", name: "a", kind: "string", nullable: true },
         { id: "b", name: "b", kind: "sequence", item_kind: "string" },
         { id: "c", name: "c", kind: "schema" },
       ],

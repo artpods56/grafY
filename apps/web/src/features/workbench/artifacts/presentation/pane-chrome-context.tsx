@@ -7,7 +7,6 @@ import type { PaneChromeSlots } from "./chrome-types";
 /** What a `PaneShell` offers the presentation drawn inside it. */
 export interface PaneChromeHost {
   hosted: true;
-  setSlots: (slots: PaneChromeSlots) => void;
   /**
    * One presentation may publish from more than one component (a scan and its
    * region editor). Parts merge by slot; a single publisher is returned as-is
@@ -78,9 +77,6 @@ function mergePaneChromeParts(
 
 const PaneChromeContext = React.createContext<PaneChromeHost | null>(null);
 
-/** `setSlots` on the host, for a caller that publishes the whole chrome at once. */
-const LEGACY_PUBLISHER = Symbol("pane-chrome-legacy");
-
 /**
  * `useLayoutEffect` in the browser, so the chrome lands in the same frame as the
  * body; `useEffect` on the server, where neither runs and the layout one warns.
@@ -111,7 +107,6 @@ export function PaneChromeProvider({
   const host = React.useMemo<PaneChromeHost>(
     () => ({
       hosted: true,
-      setSlots: (slots) => contribute(LEGACY_PUBLISHER, slots),
       contribute,
     }),
     [contribute],

@@ -285,15 +285,40 @@ describe("publishing instances onto the canvas", () => {
     expect(nodeById(next, "b")).toBe(untouched);
   });
 
-  it("carries a failure's sentence onto the card", () => {
+  it("carries a failure's code and detail onto the card", () => {
+    const failed: InstanceState = {
+      ...instance("a", "failed", { error: "Node 'a' failed: 401" }),
+      error_code: "key_rejected",
+      error_detail: { provider: "mistral", status: 401 },
+    };
+
     const next = withInstanceStates(
       [workflowNode("a")],
-      instanceStateByNodeId([instance("a", "failed", { error: "boom" })]),
+      instanceStateByNodeId([failed]),
     );
 
     expect(nodeById(next, "a").data.execution).toEqual({
       status: "failed",
-      error: "boom",
+      failure: {
+        code: "key_rejected",
+        detail: { provider: "mistral", status: 401 },
+      },
+    });
+  });
+
+  it("reads a failure without a code as internal and drops its raw text", () => {
+    const next = withInstanceStates(
+      [workflowNode("a")],
+      instanceStateByNodeId([
+        instance("a", "failed", {
+          error: "Node 'a' failed (ValueError): boom",
+        }),
+      ]),
+    );
+
+    expect(nodeById(next, "a").data.execution).toEqual({
+      status: "failed",
+      failure: { code: "internal", detail: null },
     });
   });
 

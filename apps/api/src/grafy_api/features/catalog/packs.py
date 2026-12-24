@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-import structlog
 from grafy_core.plugins import NodeRegistration, PluginRegistry
 from grafy_shared.config.catalog import CatalogOverrides
 
@@ -12,11 +11,6 @@ from grafy_api.features.catalog.definitions import (
     PackDefinition,
     TaskDefinition,
 )
-
-logger = structlog.get_logger(__name__)
-
-_RETIRED_PACKS = frozenset({"label_studio"})
-_RETIRED_OPERATORS = frozenset({"ocr.export_label_studio", "ocr.import_label_studio"})
 
 
 def _in_task(task: TaskDefinition, node: NodeRegistration) -> bool:
@@ -146,76 +140,12 @@ class CatalogPolicy:
         )
 
         defaults = overrides.defaults.workspace_packs
-        # Retired identifiers are tolerated when disabled (logged and dropped)
-        # but rejected when enabled, so nobody thinks Label Studio is still active.
-        retired_pack_overrides = {
-            slug: enabled
-            for slug, enabled in overrides.packs.items()
-            if slug in _RETIRED_PACKS
-        }
-        retired_operator_overrides = {
-            op_id: enabled
-            for op_id, enabled in overrides.operators.items()
-            if op_id in _RETIRED_OPERATORS
-        }
-        retired_default_packs = set(defaults or ()) & _RETIRED_PACKS
-        for slug in sorted(retired_pack_overrides):
-            if not retired_pack_overrides[slug]:
-                logger.warning(
-                    "catalog.retired_pack_ignored",
-                    pack=slug,
-                    reason="pack was removed from the catalog; override ignored",
-                )
-        for op_id in sorted(retired_operator_overrides):
-            if not retired_operator_overrides[op_id]:
-                logger.warning(
-                    "catalog.retired_operator_ignored",
-                    operator=op_id,
-                    reason="operator was removed from the catalog; override ignored",
-                )
-        for slug in sorted(retired_default_packs):
-            logger.warning(
-                "catalog.retired_pack_ignored",
-                pack=slug,
-                reason="pack was removed from the catalog; default entry ignored",
-            )
-        enabled_retired_packs = sorted(
-            slug for slug, enabled in retired_pack_overrides.items() if enabled
-        )
-        enabled_retired_operators = sorted(
-            op_id for op_id, enabled in retired_operator_overrides.items() if enabled
-        )
-        if enabled_retired_packs:
-            raise ValueError(
-                "GRAFY_CATALOG_CONFIG enables retired packs that were removed "
-                f"from the catalog: {enabled_retired_packs}"
-            )
-        if enabled_retired_operators:
-            raise ValueError(
-                "GRAFY_CATALOG_CONFIG enables retired operators that were removed "
-                f"from the catalog: {enabled_retired_operators}"
-            )
-        effective_packs = {
-            slug: enabled
-            for slug, enabled in overrides.packs.items()
-            if slug not in _RETIRED_PACKS
-        }
-        effective_operators = {
-            op_id: enabled
-            for op_id, enabled in overrides.operators.items()
-            if op_id not in _RETIRED_OPERATORS
-        }
-        effective_defaults = (
-            None
-            if defaults is None
-            else [slug for slug in defaults if slug not in _RETIRED_PACKS]
-        )
-        unknown_packs = (set(effective_packs) | set(effective_defaults or ())) - slugs
+        unknown_packs = (set(overrides.packs) | set(defaults or ())) - slugs
         if unknown_packs:
             raise ValueError(
                 f"GRAFY_CATALOG_CONFIG has unknown packs: {sorted(unknown_packs)}"
             )
-        unknown_operators = set(effective_operators) - operator_ids
+        unknown_operators = set(overrides.operators) - operator_ids
         if unknown_operators:
             raise ValueError(
                 f"GRAFY_CATALOG_CONFIG has unknown operators: {sorted(unknown_operators)}"
@@ -225,7 +155,7 @@ class CatalogPolicy:
             pack.slug for pack in definitions if pack.always_on
         )
         self._disabled_packs = frozenset(
-            slug for slug, enabled in effective_packs.items() if not enabled
+            slug for slug, enabled in overrides.packs.items() if not enabled
         )
         disabled_always_on = self.always_on_slugs & self._disabled_packs
         if disabled_always_on:
@@ -234,7 +164,7 @@ class CatalogPolicy:
             )
         self._disabled_operators = frozenset(
             operator_id
-            for operator_id, enabled in effective_operators.items()
+            for operator_id, enabled in overrides.operators.items()
             if not enabled
         )
         self.default_workspace_pack_slugs = tuple(
@@ -243,11 +173,7 @@ class CatalogPolicy:
             if self.is_pack_enabled(pack.slug)
             and (
                 pack.always_on
-                or (
-                    pack.default_enabled
-                    if effective_defaults is None
-                    else pack.slug in effective_defaults
-                )
+                or (pack.default_enabled if defaults is None else pack.slug in defaults)
             )
         )
         self.packs = tuple(

@@ -160,9 +160,8 @@ Room publication follows acceptance, with replay receipts scoped to the caller.
 
 Core owns producer-neutral stored contracts, including spatial payloads, styles,
 map references, and feature metadata. GIS public aliases reuse those contracts.
-API models retain explicit compatibility differences where required response
-fields or historical reader acceptance differ from producer validation. Provider
-calls remain in GIS; a georeferenced TIFF enters a map as the stored
+Render responses return Core's layer styles directly. An API model of its own is for
+fields only the response has. Provider calls remain in GIS; a georeferenced TIFF enters a map as the stored
 `file.tiff@1` and the tiler renders its tiles on demand.
 
 Core `spatial_storage` shares feature-page reconstruction and canonical byte/hash

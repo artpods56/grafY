@@ -21,7 +21,6 @@ import type {
 } from "../config-ui/table-columns";
 import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { ResultOrigin } from "../artifacts/recognition-history";
-import type { TiffWindowSelection } from "../artifacts/TiffAreaOverlay";
 
 import type { StageViewport } from "./cell-glass-stage";
 import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";
@@ -455,7 +454,6 @@ export interface AreaStepSurface {
 }
 export interface OperatorCardSurfaceData {
   areaPreview?: AreaStepSurface;
-  legacy?: boolean;
   kind: "operator";
   /** A service provider belongs to a graph but has no independent run target. */
   isEngine?: boolean;
@@ -583,9 +581,7 @@ export interface ArtifactCardSurfaceData {
    */
   producerWorking?: boolean;
   outOfDate?: boolean;
-  /** Crop window a single TIFF card edits on the one node that consumes it. */
-  tiffWindow?: { artifactId: string; selection: TiffWindowSelection };
-  /** TIFF text overlay, and the scan window it is read against when one is wired. */
+  /** TIFF text overlay. */
   tiffText?: {
     origin?: ResultOrigin;
     /**
@@ -600,13 +596,6 @@ export interface ArtifactCardSurfaceData {
      * running, or its last run failed. Absent when it has not run.
      */
     producerState?: "working" | "failed";
-    linkedWindow?: {
-      artifactId: string;
-      /** The wired scan's actual type — `image.virtual_raster@1` when a Preprocess image step feeds the node. */
-      artifactType?: string;
-      schemaVersion?: number;
-      selection: TiffWindowSelection;
-    };
   };
 }
 
@@ -648,8 +637,8 @@ export interface AnnotationCardSurfaceData {
   color: AnnotationColorValue;
   /** A graph's name, empty for notes. */
   title: string;
-  /** An omitted list denotes a legacy frame. An empty list is authoritative. */
-  memberIds?: readonly string[];
+  /** The cards a named graph carries; empty for notes. */
+  memberIds: readonly string[];
   /** A note's text; empty for every other variant. */
   bodyText: string;
   /** Annotations sit above the frosted glass sheet and below cards. */

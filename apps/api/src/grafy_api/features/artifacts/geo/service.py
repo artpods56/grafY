@@ -17,6 +17,7 @@ from grafy_core.spatial.contracts import (
     GeoBounds,
     GeoMapDocument,
 )
+from grafy_core.spatial.styles import GeoRasterStyle, GeoVectorStyle
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import (
@@ -29,10 +30,8 @@ from grafy_api.features.artifacts.errors import GeoRenderArtifactNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
     GeoFeatureQueryResponse,
     GeoRasterRenderSourceResponse,
-    GeoRasterStyle,
     GeoRenderLayerResponse,
     GeoRenderResponse,
-    GeoVectorStyle,
 )
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.tiff import (
@@ -168,7 +167,7 @@ class ArtifactGeoService:
                     opacity=1.0,
                     min_zoom=0,
                     max_zoom=22,
-                    style=GeoVectorStyle.default(),
+                    style=GeoVectorStyle(),
                 )
                 return GeoRenderResponse(
                     artifact_id=artifact.id,
@@ -204,7 +203,7 @@ class ArtifactGeoService:
                         ),
                         bounds=resolved.bounds,
                     ),
-                    style=GeoRasterStyle.default(),
+                    style=GeoRasterStyle(),
                 )
                 return GeoRenderResponse(
                     artifact_id=artifact.id,

@@ -229,51 +229,10 @@ describe("a settled recognized-text card", () => {
     expect(contentReads).toEqual([CONTENT_URL]);
   });
 
-  it.each(["scan-1", "raster-2"])(
-    "never draws the old outlines over the new raster when the detector switches to %s on the same TIFF",
-    async (artifactId) => {
-      const cache: Cache = new Map();
-      const raster = {
-        artifact_id: "raster-1",
-        artifact_type: "image.virtual_raster",
-        schema_version: 1,
-      };
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => Response.json({ ...PAYLOAD, raster })),
-      );
-      const surface = (id: string) =>
-        surfaceOf({
-          url: CONTENT_URL,
-          recognized: false,
-          linkedWindow: {
-            artifactId: id,
-            selection: { window: PAYLOAD.window, onChange: vi.fn() },
-          },
-        });
-      await render(surface("raster-1"), "settled", cache);
-      await vi.waitFor(() =>
-        expect(container.querySelector("canvas")).not.toBeNull(),
-      );
-
-      await render(surface(artifactId), "settled", cache);
-      await flush();
-
-      expect(container.querySelector("canvas")).toBeNull();
-      expect(container.querySelector("img")?.getAttribute("src")).toContain(
-        "/artifacts/" + artifactId + "/source/region",
-      );
-    },
-  );
-
   it("keeps the old picture whole under the shine while a replacement result is pending", async () => {
     const cache = new Map();
-    const linkedWindow = {
-      artifactId: "scan-1",
-      selection: { window: PAYLOAD.window, onChange: vi.fn() },
-    };
     await render(
-      surfaceOf({ url: CONTENT_URL, recognized: true, linkedWindow }),
+      surfaceOf({ url: CONTENT_URL, recognized: true }),
       "settled",
       cache,
     );
@@ -284,7 +243,7 @@ describe("a settled recognized-text card", () => {
     vi.stubGlobal("fetch", () => next.promise);
 
     await render(
-      surfaceOf({ url: "/new-result", recognized: true, linkedWindow }),
+      surfaceOf({ url: "/new-result", recognized: true }),
       "settled",
       cache,
     );

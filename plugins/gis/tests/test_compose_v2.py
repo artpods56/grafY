@@ -1,4 +1,4 @@
-"""The variadic map composition and the unlisted v1 it replaces."""
+"""The variadic map composition."""
 
 from uuid import uuid4
 
@@ -19,9 +19,6 @@ from grafy_plugin_gis.maps.compose import (
     ComposeMapOutput,
 )
 from grafy_plugin_gis.maps.layer_config import CommonLayerConfig
-from grafy_plugin_gis.maps.legacy_compose import (
-    ComposeMapConfig as LegacyComposeMapConfig,
-)
 from grafy_plugin_gis.plugin import GIS
 from pydantic import ValidationError
 
@@ -77,7 +74,7 @@ def test_only_the_new_version_is_listed() -> None:
         if node.key[0] == "gis.map.compose"
     }
 
-    assert versions == {1: False, 2: True}
+    assert versions == {2: True}
 
 
 async def test_mixed_inputs_flatten_in_plug_order() -> None:
@@ -139,16 +136,14 @@ async def test_no_connection_is_refused() -> None:
         await compose(ComposeMapConfig())
 
 
-@pytest.mark.parametrize("config", [ComposeMapConfig, LegacyComposeMapConfig])
 @pytest.mark.parametrize(
     "bounds", [(3, 0, 1, 2), (0, -91, 1, 2), (0, 1, float("inf"), 2)]
 )
 def test_compose_rejects_invalid_initial_bounds(
-    config: type[ComposeMapConfig] | type[LegacyComposeMapConfig],
     bounds: tuple[float, float, float, float],
 ) -> None:
     with pytest.raises(ValidationError, match="initial_bounds"):
-        config(initial_bounds=bounds)
+        ComposeMapConfig(initial_bounds=bounds)
 
 
 def test_layer_rejects_inverted_zoom_range() -> None:

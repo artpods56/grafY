@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { NodeRegistry, RunEdgeCollectionMode } from "@/lib/api";
+import type { NodeRegistry, EdgeCollectionMode } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 
 import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
@@ -83,7 +83,7 @@ export interface CanvasConnections {
   updateEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   addWorkflowEdge: (
     connection: GraphConnection,
-    collectionMode: RunEdgeCollectionMode,
+    collectionMode: EdgeCollectionMode,
     route: ConnectionRoute,
   ) => string | null;
   isValidConnection: (candidate: CellResolvedConnection) => boolean;
@@ -149,7 +149,7 @@ export function useCanvasConnections({
   const addWorkflowEdge = React.useCallback(
     (
       connection: GraphConnection,
-      collectionMode: RunEdgeCollectionMode,
+      collectionMode: EdgeCollectionMode,
       route: ConnectionRoute,
     ): string | null => {
       let newlyBoundNodeId: string | null = null;

@@ -14,10 +14,11 @@ from grafy_client import (
     ProjectHead,
     RunTarget,
 )
+from grafy_client.errors import error_body
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
 from grafy_testkit.http.transport import FakeTransport
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
 
@@ -159,7 +160,7 @@ def _catalog_payload() -> dict[str, object]:
             {
                 "operator_id": "reducto.ocr.provider",
                 "operator_version": 1,
-                "plugin_slug": "external.reducto",
+                "plugin_slug": "reducto",
                 "pack_slugs": ["document_ocr"],
                 "task_slugs": ["read_document"],
                 "title": "Reducto",
@@ -719,9 +720,51 @@ async def test_table_query_and_geo_render_use_the_artifact_routes(
     assert render.initial_bounds == (14.0, 49.0, 24.0, 55.0)
 
 
+def test_error_body_preserves_problem_extensions(
+    validation_problem: dict[str, object],
+) -> None:
+    errors = [{"loc": ["body", "name"], "msg": "Field required"}]
+    response = httpx.Response(422, json={**validation_problem, "errors": errors})
+
+    problem = error_body(response)
+
+    assert problem.error_id == UUID("ea463fdc-b71e-43c6-b2e1-1f93a0e91cc1")
+    assert problem.detail == "Invalid request"
+    assert problem.model_extra == {"errors": errors}
+
+
+@pytest.mark.parametrize(
+    "field", ["type", "title", "status", "detail", "instance", "code", "error_id"]
+)
+def test_error_body_requires_each_problem_field(
+    validation_problem: dict[str, object], field: str
+) -> None:
+    del validation_problem[field]
+    response = httpx.Response(422, json=validation_problem)
+
+    with pytest.raises(ValidationError) as caught:
+        error_body(response)
+
+    assert caught.value.errors()[0]["loc"] == (field,)
+
+
+def test_error_body_rejects_detail_only() -> None:
+    response = httpx.Response(404, json={"detail": "Not found"})
+
+    with pytest.raises(ValidationError):
+        error_body(response)
+
+
+def test_error_body_requires_text_detail(validation_problem: dict[str, object]) -> None:
+    response = httpx.Response(422, json={**validation_problem, "detail": []})
+
+    with pytest.raises(ValidationError, match="detail"):
+        error_body(response)
+
+
 @pytest.mark.asyncio
 async def test_secret_verification_error_keeps_context_and_redacts_secrets(
-    client: GrafyClient, transport: FakeTransport
+    client: GrafyClient, transport: FakeTransport, validation_problem: dict[str, object]
 ) -> None:
     request_id = "33333333-3333-4333-8333-333333333333"
 
@@ -729,7 +772,10 @@ async def test_secret_verification_error_keeps_context_and_redacts_secrets(
         httpx.Response(
             422,
             headers={"X-Request-ID": request_id},
-            json={"detail": "Provider rejected sk-test-sensitive"},
+            json={
+                **validation_problem,
+                "detail": "Provider rejected sk-test-sensitive",
+            },
         )
     )
 
@@ -984,11 +1030,11 @@ async def test_an_in_process_client_refuses_a_signed_url_it_cannot_reach() -> No
                 }
             ).encode()
         else:  # pragma: no cover - the upload must never get this far
-            body = b'{"detail":"Not Found"}'
+            raise AssertionError(f"Unexpected upload request to {path}")
         await send(
             {
                 "type": "http.response.start",
-                "status": 200 if path.endswith("/uploads") else 404,
+                "status": 200,
                 "headers": [(b"content-type", b"application/json")],
             }
         )
@@ -1079,7 +1125,7 @@ async def test_project_export_and_import_client_methods(
                 200,
                 json={
                     "format": "grafy.project",
-                    "format_version": 1,
+                    "format_version": 2,
                     "name": "Dev Project",
                     "document": {
                         "graphs": [
@@ -1142,7 +1188,7 @@ async def test_project_export_and_import_client_methods(
     )
 
     assert exported.format == "grafy.project"
-    assert exported.format_version == 1
+    assert exported.format_version == 2
     assert exported.name == "Dev Project"
     assert imported.project.id == imported_id
     assert imported.project.name == "Prod Project"

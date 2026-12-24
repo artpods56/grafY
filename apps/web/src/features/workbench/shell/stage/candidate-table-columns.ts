@@ -2,14 +2,13 @@
  * Which columns a `live-tool` pane shows for a place lookup's answer, and what
  * each cell reads.
  *
- * The older `geo.place_candidates@1` answer has a fixed shape, so it keeps its
- * fixed columns. A `table.data@1` answer says what it holds: the pane leads with
- * the row number, the place and the line that tells it apart (`detail`, or
- * SGKP's powiat), then every other column that has something to say, in the
- * table's own order. Columns that only identify or locate a row (its id,
- * its point, the dictionary's cross-references) and columns empty on every row
- * stay out, so an SGKP answer reads Place, Powiat, Type, Note, Scan and a
- * GeoNames one Place, Detail, Distance, Matched by.
+ * A `table.data@1` answer says what it holds: the pane leads with the row
+ * number, the place and the line that tells it apart (`detail`, or SGKP's
+ * powiat), then every other column that has something to say, in the table's own
+ * order. Columns that only identify or locate a row (its id, its point, the
+ * dictionary's cross-references) and columns empty on every row stay out, so an
+ * SGKP answer reads Place, Powiat, Type, Note, Scan and a GeoNames one Place,
+ * Detail, Distance, Matched by.
  *
  * No React, no DOM.
  */
@@ -55,8 +54,11 @@ const NUMBER_COLUMN: CandidateTableColumn = {
   columnId: null,
 };
 
-/** The `geo.place_candidates@1` columns, which never change. */
-const LEGACY_COLUMNS: readonly CandidateTableColumn[] = [
+/**
+ * The columns of rows that name none: a View session shares its candidates as
+ * plain rows (`shared-candidates-model.ts`), without the answer table's schema.
+ */
+const SHARED_COLUMNS: readonly CandidateTableColumn[] = [
   NUMBER_COLUMN,
   { key: ":label", kind: "label", title: "Place", columnId: null },
   { key: ":detail", kind: "text", title: "Detail", columnId: null },
@@ -89,7 +91,7 @@ const DETAIL_PARTS: ReadonlySet<string> = new Set([
 ]);
 
 export interface CandidateTableInput {
-  /** The answer table's columns; absent or empty for the older type. */
+  /** The answer table's columns; a View session's shared rows carry none. */
   readonly columns?: readonly PlaceTableColumn[];
   readonly detectedColumns?: ResolvedTablePlaceColumns;
   readonly rows: readonly PlaceCandidateRow[];
@@ -154,7 +156,7 @@ export function planCandidateTableColumns({
   rows,
   visibleColumnIds,
 }: CandidateTableInput): readonly CandidateTableColumn[] {
-  if (!columns?.length) return LEGACY_COLUMNS;
+  if (!columns?.length) return SHARED_COLUMNS;
   const labelColumn = detected?.labelColumn ?? null;
   if (visibleColumnIds) {
     const byId = new Map(columns.map((column) => [column.id, column]));

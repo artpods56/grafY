@@ -635,7 +635,7 @@ describe("workspace graph browser address filters", () => {
     );
     const payload = JSON.stringify({
       format: "grafy.project",
-      format_version: 1,
+      format_version: 2,
       name: "Imported pipeline",
       document: { graphs: [] },
     });
@@ -658,7 +658,7 @@ describe("workspace graph browser address filters", () => {
       "workspace-atlas",
       expect.objectContaining({
         format: "grafy.project",
-        format_version: 1,
+        format_version: 2,
         name: "Imported pipeline",
       }),
     );
@@ -693,7 +693,7 @@ describe("workspace graph browser address filters", () => {
     );
     const payload = JSON.stringify({
       format: "grafy.project",
-      format_version: 1,
+      format_version: 2,
       name: "Warned pipeline",
       document: { graphs: [] },
     });

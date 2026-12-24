@@ -65,6 +65,7 @@ describe("savedGraphDirtiness", () => {
             color: "amber",
             position: { x: 0, y: 0 },
             layout: { width: 240, height: 160 },
+            member_ids: [],
           },
         ],
       },

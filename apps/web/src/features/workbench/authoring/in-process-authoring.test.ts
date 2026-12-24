@@ -14,7 +14,7 @@ const raster: NodeSpec = {
   role: "operator",
   operator_id: "gis.raster.import",
   operator_version: 1,
-  plugin_slug: "external.gis",
+  plugin_slug: "gis",
   origin: "builtin",
   title: "Import raster",
   description: "Import a georeferenced raster.",

@@ -11,7 +11,7 @@ from grafy_core.contracts.artifacts import (
     TEXT_VALUE,
     IntegerValuePayload,
     MarkdownValue,
-    TextValuePayload,
+    TextValue,
 )
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.artifacts.conversions import (
@@ -242,7 +242,7 @@ async def test_text_file_to_text_reads_the_handle() -> None:
 
 def test_conversion_rejects_a_blank_identity_or_title() -> None:
     source = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
-    target = scalar_artifact(TEXT_VALUE, str, TextValuePayload)
+    target = scalar_artifact(TEXT_VALUE, str, TextValue)
 
     async def convert(value: int) -> str:
         return str(value)

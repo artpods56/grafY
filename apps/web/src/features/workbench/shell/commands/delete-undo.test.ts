@@ -113,6 +113,7 @@ const presentation: GraphPresentation = {
       text: "Note",
       title: "",
       color: "#475569",
+      member_ids: [],
     },
   ],
   bindings: [],

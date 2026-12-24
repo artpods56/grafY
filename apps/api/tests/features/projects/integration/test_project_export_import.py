@@ -168,7 +168,7 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     live_export = live_res.data
     exported = live_res.response.json()
     assert exported["format"] == "grafy.project"
-    assert exported["format_version"] == 1
+    assert exported["format_version"] == 2
     assert live_export.name == "Dev pipeline v3"
     assert [g.id for g in live_export.document.graphs] == ["main", "helper"]
     # Origins are stripped on export.
@@ -292,7 +292,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 1,
+                "format_version": 2,
                 "name": "With warnings",
                 "document": doc.model_dump(mode="json"),
             }
@@ -380,7 +380,7 @@ def test_import_reports_the_corrections_it_removed(
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 1,
+                "format_version": 2,
                 "name": "Corrected letters",
                 "document": doc.model_dump(mode="json"),
             }
@@ -411,29 +411,38 @@ def test_import_reports_the_corrections_it_removed(
     assert _graph(export.document, "main").document.nodes[0].config == {"entries": []}
 
 
-def test_import_rejects_invalid_envelope_and_empty_graphs(
+def test_import_refuses_an_export_from_before_the_clean_break(
     builtin_sdk: TestSDK,
 ) -> None:
-    bad_version = builtin_sdk.raw.post(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
-        json={
-            "format": "grafy.project",
-            "format_version": 2,
-            "name": "Bad version",
-            "document": {"graphs": []},
-        },
+    document = ProjectDocument(
+        graphs=(GraphDefinition(id="main", name="Main", document=GraphDocument()),)
     )
-    assert bad_version.status_code == 422
 
-    empty_graphs = builtin_sdk.raw.post(
+    refused = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
         json={
             "format": "grafy.project",
             "format_version": 1,
+            "name": "Old export",
+            "document": document.model_dump(mode="json"),
+        },
+    )
+
+    assert refused.status_code == 422
+    assert "format_version" in refused.text
+
+
+def test_import_rejects_empty_graphs(builtin_sdk: TestSDK) -> None:
+    empty_graphs = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
+        json={
+            "format": "grafy.project",
+            "format_version": 2,
             "name": "Empty",
             "document": {"graphs": []},
         },
     )
+
     assert empty_graphs.status_code == 422
 
 

@@ -15,7 +15,7 @@ function secretNodeSpec(): NodeSpec {
     role: "operator",
     operator_id: "llm.openai.completion",
     operator_version: 1,
-    plugin_slug: "external.llm",
+    plugin_slug: "llm",
     origin: "builtin",
     title: "OpenAI-compatible completion",
     description: "Completes a prompt through an OpenAI-compatible API.",

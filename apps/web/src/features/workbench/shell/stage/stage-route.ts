@@ -3,9 +3,9 @@
  *
  * `?view=<id>` opens a saved Named View, which the Graph's presentation holds,
  * so the URL names it and nothing else. `?review=&output=` still opens
- * sequence review. `?pane=` and `?layout=` open any other view. `?focus=` is the old one-or-two card link. Parsing the
- * same URL twice returns the same view: pane ids are `p0`, `p1`, … and split
- * ids are `s0`, `s1`, … in preorder.
+ * sequence review. `?pane=` and `?layout=` open any other view.
+ * Parsing the same URL twice returns the same view. Pane ids are `p0`, `p1`, …
+ * and split ids are `s0`, `s1`, … in preorder.
  *
  * A field that may contain a colon is `encodeURIComponent`'d, so the colon
  * that separates fields is never one that belongs to an id.
@@ -17,7 +17,6 @@ import {
 } from "@/lib/url/history-param";
 
 import {
-  FOCUS_PARAM,
   REVIEW_COMPARE_PARAM,
   REVIEW_HISTORY_PARAM,
   REVIEW_ITEM_PARAM,
@@ -46,20 +45,6 @@ import {
 
 const STAGE_VIEW_ID = "stage";
 const PARSED_RATIO = 0.5;
-/** A legacy `?focus=` link names at most two cards. */
-const MAX_LEGACY_FOCUS = 2;
-
-/** The card ids a `focus` parameter names: unique, non-empty, at most two. */
-function parseFocusParam(value: string | null): string[] {
-  if (!value) return [];
-  const ids: string[] = [];
-  for (const part of value.split(",")) {
-    const id = part.trim();
-    if (id && !ids.includes(id)) ids.push(id);
-    if (ids.length === MAX_LEGACY_FOCUS) break;
-  }
-  return ids;
-}
 
 export type StageParams = Pick<URLSearchParams, "get" | "getAll">;
 
@@ -84,7 +69,6 @@ type LayoutNode =
  */
 export function parseStageUrl(
   params: StageParams | null,
-  resolveLegacyFocusKind?: (id: string) => "card" | "node",
   resolveSavedView?: (viewId: string) => SavedPresentationView | null,
 ): StageView | null {
   if (!params) return null;
@@ -95,21 +79,18 @@ export function parseStageUrl(
   }
   const review = parseReview(params);
   if (review) return review;
-  if (paneParamPresent(params)) {
-    const sources = decodeTokens(
-      readTokens(params, STAGE_PANE_PARAM),
-      MAX_STAGE_PANES,
-    );
-    if (sources.length === 0) return null;
-    const rawLayout = params.get(STAGE_LAYOUT_PARAM);
-    const layout =
-      sources.length >= 2 && rawLayout
-        ? (parseLayout(rawLayout, sources.length) ??
-          defaultLayout(sources.length))
-        : defaultLayout(sources.length);
-    return buildView(sources, layout, decisionQueueCoordinator(sources));
-  }
-  return legacyFocusView(params, resolveLegacyFocusKind);
+  const sources = decodeTokens(
+    readTokens(params, STAGE_PANE_PARAM),
+    MAX_STAGE_PANES,
+  );
+  if (sources.length === 0) return null;
+  const rawLayout = params.get(STAGE_LAYOUT_PARAM);
+  const layout =
+    sources.length >= 2 && rawLayout
+      ? (parseLayout(rawLayout, sources.length) ??
+        defaultLayout(sources.length))
+      : defaultLayout(sources.length);
+  return buildView(sources, layout, decisionQueueCoordinator(sources));
 }
 
 /**
@@ -145,7 +126,7 @@ export function serializeStageUrl(
  * `planHistoryParamWrite`: opening pushes, a change replaces, and closing
  * goes back only when this writer pushed the current entry.
  *
- * Stage is open when any of `review`, `pane`, `view`, or legacy `focus` parses, so
+ * Stage is open when `review`, `pane`, or `view` parses, so
  * this cannot be one `createHistoryParamWriter` param. A change from a pane
  * to Review stays on the entry Stage already pushed.
  */
@@ -195,7 +176,6 @@ function cleared(): Record<string, string | null> {
     [REVIEW_ITEM_PARAM]: null,
     [REVIEW_COMPARE_PARAM]: null,
     [REVIEW_HISTORY_PARAM]: null,
-    [FOCUS_PARAM]: null,
     [STAGE_PANE_PARAM]: null,
     [STAGE_LAYOUT_PARAM]: null,
     [STAGE_EXTRA_PARAM]: null,
@@ -225,26 +205,6 @@ function parseReview(params: StageParams): StageView | null {
     history: params.get(REVIEW_HISTORY_PARAM) || null,
   };
   return buildView(sources, reviewLayout(extras.length), coordinator);
-}
-
-function legacyFocusView(
-  params: StageParams,
-  resolveLegacyFocusKind?: (id: string) => "card" | "node",
-): StageView | null {
-  const ids = parseFocusParam(params.get(FOCUS_PARAM));
-  if (ids.length === 0) return null;
-  const sources = ids.map((id) => legacySource(id, resolveLegacyFocusKind));
-  return buildView(sources, defaultLayout(sources.length), null);
-}
-
-function legacySource(
-  id: string,
-  resolveLegacyFocusKind?: (id: string) => "card" | "node",
-): PaneSource {
-  if ((resolveLegacyFocusKind?.(id) ?? "card") === "node") {
-    return { kind: "node", nodeId: id };
-  }
-  return { kind: "card", cardId: id };
 }
 
 /**
@@ -495,10 +455,6 @@ function decodePart(value: string): string {
   } catch {
     return value;
   }
-}
-
-function paneParamPresent(params: StageParams): boolean {
-  return params.getAll(STAGE_PANE_PARAM).some((value) => value.trim() !== "");
 }
 
 function readTokens(params: StageParams, name: string): string[] {

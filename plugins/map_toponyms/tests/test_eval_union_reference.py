@@ -7,8 +7,8 @@ from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import TextReading, TextRegion
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
@@ -221,7 +221,9 @@ async def test_eval_tiff_regions_with_recognized_text_reference() -> None:
 @pytest.mark.asyncio
 async def test_eval_tiff_regions_with_recognized_text_reference_window_guard() -> None:
     scorer = ObbIouRegionScorer(ObbIouConfig())
-    predicted = text_regions((0, "a")).model_copy(update={"window": TiffPixelWindow()})
+    predicted = text_regions((0, "a")).model_copy(
+        update={"window": TiffPixelWindow(page=0, col=0, row=0, width=1, height=1)}
+    )
     reference = recognized((0, "a"))
 
     with pytest.raises(UserFacingNodeError, match="window"):

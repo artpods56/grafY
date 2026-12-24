@@ -414,7 +414,7 @@ def _llm_document() -> GraphDocument:
                 id="llm",
                 operator_id="llm.structured_extractor.provider",
                 operator_version=1,
-                config={"base_url": "https://llm.example/v1", "model": "gpt-mini"},
+                config={"model": "gpt-mini"},
                 position=GraphPoint(x=0, y=0),
             ),
             GraphNode(

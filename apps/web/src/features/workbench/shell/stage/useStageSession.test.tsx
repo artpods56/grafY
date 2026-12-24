@@ -58,7 +58,6 @@ describe("useStageSession", () => {
       knownCardIds: options?.knownCardIds ?? new Set<string>(),
       graphReady: options?.graphReady ?? true,
       onMissingTarget: options?.onMissingTarget,
-      resolveLegacyFocusKind: options?.resolveLegacyFocusKind,
       savedViews: options?.savedViews,
       onSavedViewOpened: options?.onSavedViewOpened,
       ...next,

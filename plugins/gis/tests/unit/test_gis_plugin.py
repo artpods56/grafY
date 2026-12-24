@@ -27,12 +27,11 @@ from grafy_core.nodes import (
     MAX_NODE_ERROR_MESSAGE_LENGTH,
     NodeExecutionContext,
     Ref,
-    RefSequence,
     UserFacingNodeError,
     derive_input_contract,
 )
 from grafy_core.plugins import (
-    LegacyNodeFunction,
+    PureNodeFunction,
     NodeHttpEgressInput,
     PluginRegistry,
 )
@@ -60,7 +59,6 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_DOCUMENT,
     GEO_MAP_LAYER,
-    GEO_PLACE_CANDIDATES,
     GEO_POINT,
 )
 from grafy_plugin_gis.features.from_table import (
@@ -81,12 +79,7 @@ from grafy_plugin_gis.features.wfs_client import (
     WfsImportError,
 )
 from grafy_plugin_gis.features.wfs_import import WfsImportConfig, ImportWfsNode
-from grafy_plugin_gis.maps.legacy_compose import (
-    ComposeMapConfig,
-    ComposeMapInput,
-    ComposeMapOutput,
-    compose_map,
-)
+from grafy_plugin_gis.maps.compose import ComposeMapConfig
 from grafy_plugin_gis.maps.layer_config import MapLayerOutput
 from grafy_plugin_gis.maps.raster_layer import (
     RasterLayerConfig,
@@ -114,29 +107,24 @@ from grafy_testkit.egress import (
 from grafy_workbench.table.plugin import TABLES
 from pydantic import ValidationError
 
-# These tests call the legacy two-argument form, not the context-aware alternative
+# These tests call the pure two-argument form, not the context-aware alternative
 # exposed by function_node's union type.
 _build_vector_layer = cast(
-    LegacyNodeFunction[VectorLayerConfig, VectorLayerInput, MapLayerOutput],
+    PureNodeFunction[VectorLayerConfig, VectorLayerInput, MapLayerOutput],
     build_vector_layer,
 )
 _build_raster_layer = cast(
-    LegacyNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
+    PureNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
     build_raster_layer,
 )
 _build_raster_mosaic = cast(
-    LegacyNodeFunction[RasterMosaicConfig, RasterMosaicInput, MapLayerOutput],
+    PureNodeFunction[RasterMosaicConfig, RasterMosaicInput, MapLayerOutput],
     build_raster_mosaic,
 )
 _build_wms_layer = cast(
-    LegacyNodeFunction[WmsLayerConfig, NodeInput, MapLayerOutput],
+    PureNodeFunction[WmsLayerConfig, NodeInput, MapLayerOutput],
     build_wms_layer,
 )
-_compose_map = cast(
-    LegacyNodeFunction[ComposeMapConfig, ComposeMapInput, ComposeMapOutput],
-    compose_map,
-)
-
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
 
 
@@ -184,13 +172,12 @@ def test_gis_registers_exact_sources_lightweight_layers_and_documents() -> None:
     registry.install(GIS)
     registry.freeze()
 
-    assert GIS.slug == "external.gis"
+    assert GIS.slug == "gis"
     assert {artifact.key for artifact in GIS.artifact_types} == {
         GEO_FEATURE_COLLECTION.key,
         GEO_MAP_LAYER.key,
         GEO_MAP_DOCUMENT.key,
         GEO_POINT.key,
-        GEO_PLACE_CANDIDATES.key,
     }
     assert (
         registry.node_registration("gis.geojson.parse", 1)
@@ -203,12 +190,6 @@ def test_gis_registers_exact_sources_lightweight_layers_and_documents() -> None:
     ).node_class.input_contract.ports["features"]
     assert vector_source.accepts == GEO_FEATURE_COLLECTION.key
     assert vector_source.preserves_ref_container is True
-    compose_layers = registry.node_registration(
-        "gis.map.compose", 1
-    ).node_class.input_contract.ports["layers"]
-    assert compose_layers.accepts == GEO_MAP_LAYER.key
-    assert compose_layers.shape.value == "many"
-    assert compose_layers.preserves_ref_container is True
     table_input = registry.node_registration(
         "gis.table.to_features", 1
     ).node_class.input_contract.ports["table"]
@@ -617,39 +598,6 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
                 "bounds": (0, 0, 1, 1),
                 "attribution": "Example",
             }
-        )
-
-
-@pytest.mark.asyncio
-async def test_compose_map_preserves_ordered_layer_refs() -> None:
-    first = artifact_ref(GEO_MAP_LAYER)
-    second = artifact_ref(GEO_MAP_LAYER)
-    sequence = ArtifactRefSequence.from_key(
-        key=GEO_MAP_LAYER.key,
-        item_refs=[first, second],
-    )
-
-    result = await _compose_map(
-        ComposeMapConfig(
-            basemap="openstreetmap",
-            initial_bounds=(13.0, 52.0, 14.0, 53.0),
-        ),
-        ComposeMapInput(layers=cast(RefSequence[GeoMapLayer], sequence)),
-    )
-    assert result.map.layers == [first, second]
-    assert result.map.initial_bounds == (13.0, 52.0, 14.0, 53.0)
-
-    with pytest.raises(ValidationError, match="requires an ordered"):
-        ComposeMapInput(
-            layers=cast(
-                RefSequence[GeoMapLayer],
-                ArtifactRefSequence(
-                    artifact_type=GEO_MAP_LAYER.key.id,
-                    schema_version=GEO_MAP_LAYER.key.schema_version,
-                    item_refs=[first],
-                    ordered=False,
-                ),
-            )
         )
 
 

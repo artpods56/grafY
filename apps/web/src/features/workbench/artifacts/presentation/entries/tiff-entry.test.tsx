@@ -115,7 +115,7 @@ it("has no trial tool or selection without a compatible step", () => {
   const tool = crop();
 
   expect(tool).toBeNull();
-  expect(view.selection).toBeUndefined();
+  expect(view.area).toBeUndefined();
   expect(view.areaSession).toBeUndefined();
 });
 it("offers an explicit trial and keeps the selected rectangle once", () => {

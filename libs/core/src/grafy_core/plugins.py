@@ -185,7 +185,7 @@ NodeFactory: TypeAlias = Callable[
     [PluginRuntimeContext],
     Node[Any, Any, Any],
 ]
-type LegacyNodeFunction[
+type PureNodeFunction[
     ConfigT: NodeConfig,
     InputT: NodeInput,
     OutputT: NodeOutput,
@@ -196,7 +196,7 @@ type ContextNodeFunction[
     OutputT: NodeOutput,
 ] = Callable[[NodeExecutionContext, ConfigT, InputT], Awaitable[OutputT]]
 type NodeFunction[ConfigT: NodeConfig, InputT: NodeInput, OutputT: NodeOutput] = (
-    LegacyNodeFunction[ConfigT, InputT, OutputT]
+    PureNodeFunction[ConfigT, InputT, OutputT]
     | ContextNodeFunction[ConfigT, InputT, OutputT]
 )
 
@@ -582,16 +582,11 @@ class Plugin:
                     "type must be a NodeOutput model"
                 )
 
-            legacy_function = cast(
-                Callable[[NodeConfig, NodeInput], Awaitable[NodeOutput]],
-                function,
+            pure_function = cast(
+                PureNodeFunction[NodeConfig, NodeInput, NodeOutput], function
             )
             context_function = cast(
-                Callable[
-                    [NodeExecutionContext, NodeConfig, NodeInput],
-                    Awaitable[NodeOutput],
-                ],
-                function,
+                ContextNodeFunction[NodeConfig, NodeInput, NodeOutput], function
             )
 
             class FunctionNodeAdapter(Node[NodeConfig, NodeInput, NodeOutput]):
@@ -605,7 +600,7 @@ class Plugin:
                 ) -> NodeOutput:
                     if accepts_context:
                         return await context_function(context, config, inputs)
-                    return await legacy_function(config, inputs)
+                    return await pure_function(config, inputs)
 
             # The registry fingerprints the implementation module. The adapter
             # belongs to the decorated function's family, even when defined here.

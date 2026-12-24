@@ -1,8 +1,8 @@
 # Send feedback reports to a coding agent
 
-Operators send a report from `/admin/feedback` to a private GitHub repository, and a
-T3 Code webhook task drafts a fix. The decisions are in
-[in-app feedback](design/in-app-feedback.md).
+Operators send a report from the feedback inbox (`/workspaces/{slug}/admin/feedback`)
+to a private GitHub repository, and a T3 Code webhook task drafts a fix. The decisions
+are in [in-app feedback](design/in-app-feedback.md).
 
 ## Repository and token
 
@@ -73,7 +73,7 @@ workflow.
 
 When a report duplicates an open issue or an older report, the agent closes the report
 with a pointer instead of opening a pull request, and the operator resolves the
-`feedback_reports` row at `/admin/feedback` as usual: GitHub never writes back to a
+`feedback_reports` row in the feedback inbox as usual: GitHub never writes back to a
 deployment.
 
 ## Orphan sweep

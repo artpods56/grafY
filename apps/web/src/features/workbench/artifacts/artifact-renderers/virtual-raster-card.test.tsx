@@ -206,7 +206,6 @@ it("opens a read-only Stage page and passes the stored window even when Original
   );
   expect(vi.mocked(callNodeTool).mock.calls[0]?.[4]).toEqual({
     arguments: [{ to_port: "window", value: artifact, conversion_path: [] }],
-    config_overrides: {},
     call_path: [],
   });
 });

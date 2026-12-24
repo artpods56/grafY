@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   SETTINGS_SECTIONS,
   parseSettingsSection,
-  settingsSectionFromHash,
   visibleSettingsSections,
   withSettingsParam,
   workspaceProjectsPath,
@@ -21,16 +20,6 @@ describe("settings sections", () => {
       "tokens",
       "mcp",
     ]);
-  });
-
-  it("maps the old Settings page's fragments to sections", () => {
-    expect(settingsSectionFromHash("#credentials")).toBe("keys");
-    expect(settingsSectionFromHash("#tool-packs")).toBe("packs");
-    expect(settingsSectionFromHash("#access-tokens")).toBe("tokens");
-    expect(settingsSectionFromHash("#members")).toBe("members");
-    expect(settingsSectionFromHash("#general")).toBe("general");
-    expect(settingsSectionFromHash("")).toBe("general");
-    expect(settingsSectionFromHash("#nowhere")).toBe("general");
   });
 
   it("reads an absent param as closed and an unknown one as general", () => {

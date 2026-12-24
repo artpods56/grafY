@@ -16,7 +16,7 @@ import type {
 } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
-  ARTIFACT_DROP_DATA_TYPE,
+  ARTIFACT_GROUPS_DATA_TYPE,
   readArtifactDrop,
 } from "../artifacts/artifact-drop";
 import {
@@ -423,7 +423,7 @@ export function AgentLinksPanel({
         onDragOver={(event) => {
           if (
             Array.from(event.dataTransfer.types ?? []).includes(
-              ARTIFACT_DROP_DATA_TYPE,
+              ARTIFACT_GROUPS_DATA_TYPE,
             )
           ) {
             event.preventDefault();

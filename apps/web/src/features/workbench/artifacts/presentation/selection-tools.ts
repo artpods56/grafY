@@ -2,7 +2,7 @@
  * Which configured nodes can run on a pane selection, and the arguments a
  * live call would hand them.
  *
- * TIFF windows bind by type. Only legacy v1 steps take geometry in config.
+ * TIFF windows bind by type.
  * A place lookup is matched by port types alone: the name goes to the node's
  * one `scalar.text` input and the pin to its one `geo.point` input, so no
  * config field has to carry a particular name. The node's title is the menu
@@ -20,7 +20,6 @@ import type {
   Port,
 } from "@/lib/api";
 
-import { legacyTiffAreaSource } from "../../authoring/legacy-tiff-operator";
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
   callNodeSpec,
@@ -92,7 +91,6 @@ export interface ToolInvocationPlan {
     readonly payload: Record<string, unknown>;
     readonly conversionPath?: readonly ArtifactConversionStep[];
   }[];
-  readonly configOverrides: Readonly<Record<string, unknown>>;
   readonly primaryOutputPort: string;
   readonly primaryOutputTypeKey: string | null;
 }
@@ -169,19 +167,11 @@ export const TABLE_DATA: ArtifactTypeKey = {
   id: "table.data",
   schema_version: 1,
 };
-/** What an older lookup answered with; stored Artifacts stay readable. */
-export const GEO_PLACE_CANDIDATES: ArtifactTypeKey = {
-  id: "geo.place_candidates",
-  schema_version: 1,
-};
 
 export function isPlaceLookupOutputTypeKey(
   key: string | null | undefined,
 ): boolean {
-  return (
-    key === artifactTypeKey(TABLE_DATA) ||
-    key === artifactTypeKey(GEO_PLACE_CANDIDATES)
-  );
+  return key === artifactTypeKey(TABLE_DATA);
 }
 
 export function isPlaceLookupOutputType(
@@ -189,34 +179,6 @@ export function isPlaceLookupOutputType(
 ): boolean {
   if (!type) return false;
   return isPlaceLookupOutputTypeKey(artifactTypeKey(type));
-}
-
-const WINDOW_CONFIG_FIELDS = ["page", "col", "row", "width", "height"] as const;
-
-/**
- * `DetectTextConfig.scope` when the scan is the drawn window.
- * The other literal on that field is "Whole TIFF page".
- */
-const SELECTED_AREA_SCOPE = "Selected area";
-
-const NO_CONFIG_FIELDS: ReadonlySet<string> = new Set();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function configFields(spec: NodeSpec): ReadonlySet<string> {
-  if (!isRecord(spec.config_schema)) return NO_CONFIG_FIELDS;
-  const properties = spec.config_schema.properties;
-  if (!isRecord(properties)) return NO_CONFIG_FIELDS;
-  return new Set(Object.keys(properties));
-}
-
-function hasEveryField(
-  fields: ReadonlySet<string>,
-  names: readonly string[],
-): boolean {
-  return names.every((name) => fields.has(name));
 }
 
 interface Acceptance {
@@ -355,62 +317,30 @@ function primaryOutput(node: WorkflowNode): {
 function planForTiffWindow(
   selection: Extract<PaneSelection, { kind: "tiff-window" }>,
   node: WorkflowNode,
-  conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  if (legacyTiffAreaSource(node.data.spec) !== "config") {
-    if (
-      node.data.spec.operator_version !== 2 ||
-      !["ocr.detect_tiff_text", "ocr.split_tiff_windows"].includes(
-        node.data.spec.operator_id,
-      )
+  if (
+    node.data.spec.operator_version !== 2 ||
+    !["ocr.detect_tiff_text", "ocr.split_tiff_windows"].includes(
+      node.data.spec.operator_id,
     )
-      return null;
-    const key = { id: "image.virtual_raster", schema_version: 1 };
-    const match = firstAcceptingInput(node, key, []);
-    if (!match) return null;
-    const { tiffRef, windowRef, window } = selection;
-    const raster =
-      tiffRef.artifact_type === "file.tiff"
-        ? { source: tiffRef, steps: [], masks: [] }
-        : selection.raster;
-    if (!windowRef && !raster) return null;
-    return {
-      artifactArgs: windowRef
-        ? [artifactArgument(match.port.name, windowRef, [])]
-        : [],
-      ephemeralArtifacts: windowRef
-        ? []
-        : [ephemeralArgument(match.port.name, key, { ...raster, window }, [])],
-      configOverrides: {},
-      ...primaryOutput(node),
-    };
-  }
-  const fields = configFields(node.data.spec);
-  if (!hasEveryField(fields, WINDOW_CONFIG_FIELDS)) return null;
-  const match = firstAcceptingInput(
-    node,
-    tiffSelectionKey(selection),
-    conversions,
-  );
+  )
+    return null;
+  const key = { id: "image.virtual_raster", schema_version: 1 };
+  const match = firstAcceptingInput(node, key, []);
   if (!match) return null;
-  const { page, col, row, width, height } = selection.window;
-  const configOverrides: Record<string, unknown> = {};
-  if (fields.has("scope")) configOverrides.scope = SELECTED_AREA_SCOPE;
-  configOverrides.page = page;
-  configOverrides.col = col;
-  configOverrides.row = row;
-  configOverrides.width = width;
-  configOverrides.height = height;
+  const { tiffRef, windowRef, window } = selection;
+  const raster =
+    tiffRef.artifact_type === "file.tiff"
+      ? { source: tiffRef, steps: [], masks: [] }
+      : selection.raster;
+  if (!windowRef && !raster) return null;
   return {
-    artifactArgs: [
-      artifactArgument(
-        match.port.name,
-        selection.tiffRef,
-        match.acceptance.steps,
-      ),
-    ],
-    ephemeralArtifacts: [],
-    configOverrides,
+    artifactArgs: windowRef
+      ? [artifactArgument(match.port.name, windowRef, [])]
+      : [],
+    ephemeralArtifacts: windowRef
+      ? []
+      : [ephemeralArgument(match.port.name, key, { ...raster, window }, [])],
     ...primaryOutput(node),
   };
 }
@@ -444,7 +374,6 @@ function planForRegions(
         match.acceptance.steps,
       ),
     ],
-    configOverrides: {},
     ...primaryOutput(node),
   };
 }
@@ -502,7 +431,6 @@ function planForGeoQuery(
   return {
     artifactArgs: [],
     ephemeralArtifacts,
-    configOverrides: {},
     primaryOutputPort: output.name,
     primaryOutputTypeKey: artifactTypeKey(outputType),
   };
@@ -552,7 +480,6 @@ function planForArtifactValue(
       artifactArgument(port.name, selection.ref, acceptance.steps),
     ],
     ephemeralArtifacts: [],
-    configOverrides: {},
     ...primaryOutput(node),
   };
 }
@@ -564,7 +491,7 @@ function invocationPlan(
 ): ToolInvocationPlan | null {
   switch (selection.kind) {
     case "tiff-window":
-      return planForTiffWindow(selection, node, conversions);
+      return planForTiffWindow(selection, node);
     case "tiff-regions-subset":
       return planForRegions(selection, node, conversions);
     case "geo-query":

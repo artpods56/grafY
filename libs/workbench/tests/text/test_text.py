@@ -10,7 +10,6 @@ from grafy_core.contracts.artifacts import (
     HtmlPageSource,
     MarkdownValue,
     TextValue,
-    TextValuePayload,
 )
 from grafy_core.artifacts import ArtifactRef, NodeInput
 from grafy_core.nodes import NodeExecutionContext
@@ -38,11 +37,6 @@ def _text_values(uow: InMemoryUnitOfWork) -> ArtifactValues:
     )
 
 
-def test_text_payload_keeps_legacy_public_identity() -> None:
-    assert TextValuePayload is TextValue
-    assert TextValuePayload.model_json_schema()["title"] == "TextValue"
-
-
 @pytest.mark.asyncio
 async def test_text_input_preserves_multiline_text() -> None:
     output = await TextInputNode().run(
@@ -59,12 +53,12 @@ async def test_text_input_preserves_multiline_text() -> None:
 @pytest.mark.parametrize(
     ("model", "payload"),
     [
-        (TextValuePayload, {"value": 1}),
+        (TextValue, {"value": 1}),
         (TextInputConfig, {"text": 1}),
     ],
 )
 def test_text_models_reject_invalid_values(
-    model: type[TextValuePayload | TextInputConfig],
+    model: type[TextValue | TextInputConfig],
     payload: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError):

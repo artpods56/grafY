@@ -253,7 +253,7 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
 async function openedTiffView(
   georeferenced?: boolean,
   extra?: {
-    selection?: React.ComponentProps<typeof TiffArtifactView>["selection"];
+    area?: React.ComponentProps<typeof TiffArtifactView>["area"];
     frame?: { col: number; row: number; width: number; height: number };
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
@@ -294,7 +294,7 @@ async function openedTiffView(
       <TiffArtifactView
         workspaceId="test-space"
         artifactId="resized-tiff"
-        selection={extra?.selection}
+        area={extra?.area}
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
@@ -638,151 +638,6 @@ describe("resizing the card", () => {
     });
     await act(async () => root.unmount());
   });
-});
-
-it("draws and moves a window in source pixels on a scaled canvas and saves only on explicit save", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () =>
-      Response.json({
-        width: 2400,
-        height: 1800,
-        page_count: 1,
-        tile_size: 256,
-        min_level: 8,
-        max_level: 10,
-        tile_format: "png",
-      }),
-    ),
-  );
-  document.body.append(host);
-  const root = createRoot(host);
-  const onChange = vi.fn();
-  const render = (
-    col: number,
-    row = 50,
-    singleCrop = false,
-    wholePage = false,
-  ) => (
-    <TiffArtifactView
-      workspaceId="test-space"
-      artifactId="pick-tiff"
-      name="Map"
-      selection={{
-        window: { page: 0, col, row, width: 100, height: 100 },
-        onChange,
-        singleCrop,
-        wholePage,
-      }}
-    />
-  );
-  try {
-    await act(async () => root.render(render(100)));
-    await act(async () =>
-      host.querySelector("img")?.dispatchEvent(new Event("load")),
-    );
-    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
-    await act(async () => {
-      open.handlers.get("open")?.();
-      open.handlers.get("tile-loaded")?.();
-    });
-    const button = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Edit detection area"]',
-    )!;
-    await act(async () => button.click());
-    let surface = host.querySelector<HTMLElement>('[role="application"]')!;
-    function scaleSurface() {
-      Object.defineProperties(surface, {
-        getBoundingClientRect: {
-          value: () => ({ left: 10, top: 20, width: 1200, height: 900 }),
-        },
-        clientWidth: { value: 2400 },
-        clientHeight: { value: 1800 },
-        setPointerCapture: { value: vi.fn() },
-        hasPointerCapture: { value: () => false },
-      });
-    }
-    scaleSurface();
-    async function pointer(type: string, x: number, y: number) {
-      const event = new MouseEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientX: x / 2 + 10,
-        clientY: y / 2 + 20,
-      });
-      Object.defineProperty(event, "pointerId", { value: 1 });
-      await act(async () => surface.dispatchEvent(event));
-    }
-
-    const control = (name: string) =>
-      Array.from(host.querySelectorAll("button")).find(
-        (b) => b.textContent === name,
-      )!;
-    const rect = () => host.querySelector('svg rect[stroke="white"]');
-    await pointer("pointerdown", 250, 100);
-    await pointer("pointerup", 130, 80);
-
-    expect(rect()?.getAttribute("width")).toBe("120");
-    expect(rect()?.getAttribute("x")).toBe("130");
-    expect(onChange).not.toHaveBeenCalled();
-
-    await pointer("pointerdown", 150, 90);
-    await pointer("pointerup", 2500, 1900);
-
-    expect(rect()?.getAttribute("x")).toBe("2280");
-    expect(rect()?.getAttribute("y")).toBe("1780");
-
-    for (const event of ["pointercancel", "lostpointercapture", "Escape"]) {
-      await pointer("pointerdown", 10, 10);
-      await pointer("pointermove", 120, 110);
-      if (event === "Escape")
-        await act(async () =>
-          surface.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-          ),
-        );
-      else await pointer(event, 120, 110);
-      expect(rect()?.getAttribute("x")).toBe("2280");
-    }
-    await pointer("pointerdown", 10, 10);
-    await pointer("pointerup", 10, 10);
-    expect(control("Save detection area").disabled).toBe(false);
-    await pointer("pointerdown", 2200, 1700);
-    await pointer("pointerup", 2500, 1900);
-    expect(onChange).not.toHaveBeenCalled();
-    await act(async () => control("Save detection area").click());
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({
-      page: 0,
-      col: 2200,
-      row: 1700,
-      width: 200,
-      height: 100,
-    });
-
-    await act(async () => root.render(render(170, 70, true)));
-    await act(async () => button.click());
-    surface = host.querySelector<HTMLElement>('[role="application"]')!;
-    scaleSurface();
-    await pointer("pointerdown", 0, 0);
-    await pointer("pointerup", 2400, 1800);
-    expect(host.textContent).toContain("4,320,000");
-    expect(host.textContent).toContain(
-      "Single crop supports up to 1,000,000 pixels",
-    );
-    expect(control("Save detection area").disabled).toBe(true);
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('[aria-label="Cancel"]')!.click(),
-    );
-    expect(onChange).toHaveBeenCalledTimes(1);
-
-    await act(async () => root.render(render(170, 70, false, true)));
-    expect(rect()).toBeNull();
-    expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
-    expect(open.viewerStart).toHaveBeenCalledTimes(1);
-  } finally {
-    await act(async () => root.unmount());
-  }
 });
 
 it("opens the source TIFF page and draws offset polygons in full-image pixels", async () => {
@@ -1723,7 +1578,7 @@ it("fits the raster frame in Original and keeps Fit page separate", async () => 
           workspaceId="ws"
           artifactId="masked"
           preview={{ virtual: true, area }}
-          selection={{ window: area, readOnly: true }}
+          area={area}
           name="Window"
         />,
       ),
@@ -1782,10 +1637,6 @@ it("frames the first detection on a live scan once across layer switches", async
         artifactId="masked"
         name="Detected text"
         preview={{ virtual: true }}
-        selection={{
-          window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
-          wholePage: true,
-        }}
         overlay={detected ? { page: 0, bounds, polygons: [] } : undefined}
       />,
     );
@@ -1915,18 +1766,6 @@ it("waits for Original metadata when the background changes before the first thu
 it.each([
   ["card", "Edit regions", "Text region tools", "Close editor"],
   ["Stage", "Edit regions", "Save", "Cancel"],
-  [
-    "Stage",
-    "Edit detection area",
-    "Selected area, page 1. Left 0, top 0, width 800, height 600.",
-    "Edit detection area",
-  ],
-  [
-    "card",
-    "Edit detection area",
-    "Selected area, page 1. Left 0, top 0, width 800, height 600.",
-    "Edit detection area",
-  ],
 ])(
   "hides %s comparison controls during %s and restores them on close",
   async (surface, edit, active, close) => {
@@ -1943,14 +1782,6 @@ it.each([
             artifact_id: "regions-card",
             artifact_type: "ocr.tiff_text_regions",
             schema_version: 1,
-          }}
-          linkedWindow={{
-            artifactId: "masked",
-            artifactType: "image.virtual_raster",
-            selection: {
-              window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
-              onChange: vi.fn(),
-            },
           }}
           canEdit
           editing={editing}
@@ -2040,52 +1871,6 @@ it("waits for the target metadata before swapping PNG and JPEG tiles on the same
     expect(open.viewers[0]!.viewport.bounds()).toEqual(camera);
     expect(open.viewerStart).toHaveBeenCalledOnce();
     expect(open.viewerDestroy).not.toHaveBeenCalled();
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
-it("browses pages without writing the linked detection window", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("fetch", async () =>
-    Response.json({
-      width: 800,
-      height: 600,
-      page_count: 3,
-      tile_size: 256,
-      min_level: 8,
-      max_level: 10,
-      tile_format: "jpg",
-    }),
-  );
-  const onChange = vi.fn();
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () =>
-      root.render(
-        <TiffArtifactView
-          workspaceId="ws"
-          artifactId="multipage"
-          name="Scan"
-          selection={{
-            window: { page: 1, col: 0, row: 0, width: 300, height: 200 },
-            onChange,
-          }}
-        />,
-      ),
-    );
-
-    await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
-        .click(),
-    );
-
-    expect(
-      host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
-    ).toBe("2");
-    expect(onChange).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
   }
@@ -2187,14 +1972,13 @@ it("retains the thumbnail until retry resolves the saved page and rectangle", as
 it("keeps a tiny read-only window visible and fits the stored page coordinates", async () => {
   const window = { page: 0, col: 200, row: 300, width: 1, height: 1 };
   const { root } = await openedTiffView(false, {
-    selection: { window, readOnly: true },
+    area: window,
   });
   try {
     const locator = document.querySelector(
       'svg[aria-label^="Selected area,"] circle',
     );
     expect(locator?.getAttribute("r")).toBe("3.5");
-    expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
 
     await act(async () =>
       Array.from(host.querySelectorAll("button"))

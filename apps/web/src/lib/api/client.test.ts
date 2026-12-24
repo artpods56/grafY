@@ -118,15 +118,17 @@ describe("browser API transport", () => {
     expect((error as ApiError).detail.length).toBeLessThanOrEqual(2_048);
   });
 
-  it("unwraps structured FastAPI detail objects into detail, code, nodeId, and field", async () => {
+  it("reads a strict RFC 9457 Problem Details body with flat fields", async () => {
     const responseBody = JSON.stringify({
-      detail: {
-        code: "invalid_document",
-        message:
-          "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
-        node_id: "n1",
-        field: "model",
-      },
+      type: "https://grafy.example/problems/invalid-document",
+      title: "Invalid document",
+      status: 422,
+      detail:
+        "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
+      code: "invalid_document",
+      node_id: "n1",
+      field: "model",
+      error_id: "err-123",
     });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(responseBody, {
@@ -151,6 +153,54 @@ describe("browser API transport", () => {
     );
     expect(apiError.nodeId).toBe("n1");
     expect(apiError.field).toBe("model");
+    expect(apiError.type).toBe(
+      "https://grafy.example/problems/invalid-document",
+    );
+    expect(apiError.title).toBe("Invalid document");
+    expect(apiError.errorId).toBe("err-123");
+  });
+
+  it("does not unwrap a nested-object detail or a bare-string body", async () => {
+    // A nested { detail: { message, code } } envelope is not RFC 9457;
+    // the raw body is kept as the detail rather than parsed into fields.
+    const nestedBody = JSON.stringify({
+      detail: { code: "invalid_document", message: "should not surface" },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(nestedBody, {
+          status: 422,
+          statusText: "Unprocessable Entity",
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify("just a string"), {
+          status: 400,
+          statusText: "Bad Request",
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let nestedError: unknown;
+    try {
+      await request("POST", "/v1/runs", { body: {} });
+    } catch (caught) {
+      nestedError = caught;
+    }
+    expect(nestedError).toBeInstanceOf(ApiError);
+    const apiError = nestedError as ApiError;
+    expect(apiError.code).toBeUndefined();
+    expect(apiError.detail).not.toBe("should not surface");
+
+    let stringError: unknown;
+    try {
+      await request("POST", "/v1/runs", { body: {} });
+    } catch (caught) {
+      stringError = caught;
+    }
+    expect(stringError).toBeInstanceOf(ApiError);
+    expect((stringError as ApiError).detail).not.toBe("just a string");
   });
 
   it("reads only a bounded error prefix and cancels the remaining body", async () => {

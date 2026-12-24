@@ -162,30 +162,6 @@ export function credentialVerificationFailure(error: unknown): {
         };
       }
     }
-    try {
-      const payload: unknown = JSON.parse(error.detail);
-      if (payload && typeof payload === "object" && "detail" in payload) {
-        const detail = payload.detail;
-        if (detail && typeof detail === "object" && "verification" in detail) {
-          const verification = detail.verification;
-          if (
-            verification &&
-            typeof verification === "object" &&
-            "message" in verification &&
-            typeof verification.message === "string"
-          ) {
-            return {
-              message: verification.message,
-              canSave:
-                "can_save_unverified" in detail &&
-                detail.can_save_unverified === true,
-            };
-          }
-        }
-      }
-    } catch {
-      // Other validation errors use plain text.
-    }
   }
   return { message: error.detail, canSave: false };
 }

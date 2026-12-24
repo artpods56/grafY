@@ -21,6 +21,7 @@ from grafy_core.domain.collaboration import (
     MoveArtifactViewerPosition,
     MoveArtifactViewersCommand,
     RemoveNodesCommand,
+    PresentationReplacement,
     ReplacePresentationCommand,
     apply_graph_command,
     sanitize_document_for_cross_workspace_copy,
@@ -571,8 +572,8 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
     reconnected = apply_graph_command(
         document=rebuilt,
         command=ReplacePresentationCommand(
-            presentation=GraphPresentationDocument(
-                viewers=(card,), links=(replacement,)
+            presentation=PresentationReplacement(
+                viewers=(card,), links=(replacement,), views=rebuilt.presentation.views
             )
         ),
     )
@@ -703,86 +704,38 @@ def test_replace_presentation_with_explicit_empty_views_clears_views() -> None:
     replaced = apply_graph_command(
         document=document,
         command=ReplacePresentationCommand(
-            presentation=GraphPresentationDocument(views=()),
+            presentation=PresentationReplacement(views=()),
         ),
     )
 
     assert replaced.presentation.views == ()
 
 
-def test_replace_presentation_without_views_keeps_them_pruned_for_removed_cards() -> (
-    None
-):
-    card = _viewer("artifact-viewer-card")
-    surviving_card = _viewer("artifact-viewer-kept")
-    view = _view(
-        "mixed",
-        "Mixed",
-        root=_split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col")),
-        panes=(
-            _card_pane("a", "artifact-viewer-card"),
-            _card_pane("b", "artifact-viewer-kept"),
-            _review_pane("c"),
-        ),
-    )
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            viewers=(card, surviving_card),
-            views=(view,),
-        ),
+def test_replace_presentation_rejects_omitted_views() -> None:
+    payload: dict[str, object] = {"kind": "replace_presentation", "presentation": {}}
+
+    with pytest.raises(ValidationError) as rejected:
+        ReplacePresentationCommand.model_validate(payload)
+
+    (error,) = rejected.value.errors()
+    assert error["type"] == "missing"
+    assert error["loc"] == ("presentation", "views")
+
+
+def test_replaced_presentation_is_stored_as_a_plain_presentation() -> None:
+    presentation = GraphPresentationDocument(
+        views=(_view("kept", "Kept", root=_leaf("a"), panes=(_review_pane("a"),)),),
     )
 
     replaced = apply_graph_command(
-        document=document,
+        document=GraphDocument(),
         command=ReplacePresentationCommand(
-            # No `views` field: an older client replacing the cards.
-            presentation=GraphPresentationDocument(
-                viewers=(surviving_card,),
-            ),
+            presentation=PresentationReplacement.from_document(presentation)
         ),
     )
 
-    kept = replaced.presentation.views
-    assert len(kept) == 1
-    assert tuple(pane.id for pane in kept[0].panes) == ("pane-b", "pane-c")
-    kept_root = kept[0].root
-    assert isinstance(kept_root, GraphPresentationViewSplitBranch)
-    assert kept_root.id == "split-2"
-
-
-def test_replace_presentation_without_views_keeps_them_when_no_card_went() -> None:
-    view = _view(
-        "stable",
-        "Stable",
-        root=_leaf("a"),
-        panes=(_card_pane("a", "artifact-viewer-card"),),
-    )
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            viewers=(_viewer("artifact-viewer-card"),),
-            views=(view,),
-        ),
-    )
-
-    replaced = apply_graph_command(
-        document=document,
-        command=ReplacePresentationCommand(
-            presentation=GraphPresentationDocument(
-                viewers=(_viewer("artifact-viewer-card"),),
-                annotations=(
-                    GraphPresentationAnnotation(
-                        id="annotation-1",
-                        kind="text",
-                        position=GraphPoint(x=0, y=0),
-                        layout=GraphAnnotationLayout(width=100, height=50),
-                        text="note",
-                    ),
-                ),
-            ),
-        ),
-    )
-
-    assert replaced.presentation.views == (view,)
+    # Values compare by class, so a leaked subclass would never equal a stored head.
+    assert replaced == GraphDocument(presentation=presentation)
 
 
 def test_moving_cards_and_annotations_keeps_views() -> None:

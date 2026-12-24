@@ -295,7 +295,7 @@ describe("Table artifact rendering", () => {
           visibleColumnIds: columns
             .slice(0, visible)
             .map((column) => column.id),
-          onVisibleColumnIdsChange: () => {},
+          onToggleColumn: () => {},
         }),
       );
 

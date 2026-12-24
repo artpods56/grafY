@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { CreateSavedGraphRequest, SavedGraphDocument } from "@/lib/api";
+import type { GraphDraft, SavedGraphDocument } from "@/lib/api";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   executionInvalidatedNodeIds,
   projectSavedGraphAgent,
   type AuthoredGraphAgent,
@@ -39,7 +39,7 @@ const edge = {
 
 function document(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Draft",
       nodes: [node("source"), node("target")],
       edges: [edge],
@@ -51,7 +51,7 @@ function document(): AuthoredGraphDocument {
 
 describe("authored graph document", () => {
   it("preserves a call node kind through document projection", () => {
-    const request = createSavedGraphRequest({
+    const request = createGraphDraft({
       name: "Draft",
       nodes: [{ ...node("call"), kind: "call" }],
       edges: [],
@@ -64,7 +64,7 @@ describe("authored graph document", () => {
 
   it("round-trips only saved graph fields", () => {
     const value = document();
-    const request = createSavedGraphRequest(value);
+    const request = createGraphDraft(value);
 
     expect(request).toEqual({
       name: value.name,
@@ -92,7 +92,7 @@ describe("authored graph document", () => {
   });
 
   it("round-trips the complete normalized durable graph payload", () => {
-    const input: CreateSavedGraphRequest = {
+    const input: GraphDraft = {
       name: "Operator-agnostic graph",
       document: {
         schema_version: 7,
@@ -184,7 +184,7 @@ describe("authored graph document", () => {
 
     const canonical = authoredGraphDocument(input);
 
-    expect(createSavedGraphRequest(canonical)).toEqual({
+    expect(createGraphDraft(canonical)).toEqual({
       name: "Operator-agnostic graph",
       document: {
         schema_version: 7,
@@ -305,7 +305,7 @@ describe("authored graph document", () => {
       presence: { userId: "other-user" },
       privateFieldDraft: "draft-only value",
     };
-    const input: CreateSavedGraphRequest = {
+    const input: GraphDraft = {
       name: "Adversarial graph",
       document: {
         schema_version: 7,
@@ -324,7 +324,7 @@ describe("authored graph document", () => {
     };
 
     const canonical = authoredGraphDocument(input);
-    const request = createSavedGraphRequest(canonical);
+    const request = createGraphDraft(canonical);
     const serialized = JSON.stringify({ canonical, request });
 
     expect(canonical.nodes[0]?.config).toEqual({
@@ -915,7 +915,7 @@ describe("saved graph request presentation", () => {
         },
       ],
     };
-    const request = createSavedGraphRequest(document(), presentation);
+    const request = createGraphDraft(document(), presentation);
     expect(request.document.presentation?.links).toEqual([]);
     expect(request.document.presentation?.views[0]).toEqual({
       ...presentation.views[0],
@@ -931,7 +931,7 @@ describe("saved graph request presentation", () => {
   });
 
   it("drops card links whose source node the document does not hold", () => {
-    const request = createSavedGraphRequest(
+    const request = createGraphDraft(
       {
         name: "Fresh graph",
         nodes: [node("source")],
@@ -962,7 +962,7 @@ describe("saved graph request presentation", () => {
   });
 
   it("drops card wiring whose viewer is gone and keeps the cards themselves", () => {
-    const request = createSavedGraphRequest(
+    const request = createGraphDraft(
       {
         name: "Cards",
         nodes: [node("source")],
@@ -1006,7 +1006,7 @@ describe("saved graph request presentation", () => {
       annotations: [],
     };
 
-    const request = createSavedGraphRequest(
+    const request = createGraphDraft(
       {
         name: "Agreeing",
         nodes: [node("source")],
@@ -1162,7 +1162,7 @@ describe("agent commands", () => {
   });
 
   it("saves the cards a person was looking at, and no conversation", () => {
-    const request = createSavedGraphRequest(graphWith([scribe]));
+    const request = createGraphDraft(graphWith([scribe]));
 
     expect(request.document.agents).toEqual([scribe]);
     // A thread is a record the server keeps, not canvas content: nothing here may carry one.
@@ -1172,7 +1172,7 @@ describe("agent commands", () => {
   });
 
   it("re-reads the cards a saved document carries", () => {
-    const saved: CreateSavedGraphRequest = {
+    const saved: GraphDraft = {
       name: "From the server",
       document: {
         schema_version: 7,

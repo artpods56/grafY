@@ -33,9 +33,11 @@ from pydantic import (
 
 from grafy_core.domain.errors import CollaborationCommandRejectedError
 from grafy_core.domain.graph_documents import (
+    GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
     GraphPoint,
     GraphPresentationAnnotation,
     GraphPresentationDocument,
+    GraphPresentationView,
     GraphPresentationViewer,
     GraphArtifactTypeBinding,
     GraphDocument,
@@ -265,11 +267,36 @@ class ReplaceDocumentCommand(CollaborationValue):
     document: GraphDocument
 
 
+class PresentationReplacement(GraphPresentationDocument):
+    """A whole presentation that must name its views.
+
+    A stored presentation defaults to no views. Here an omission would delete every
+    saved view, so the sender has to say which ones stay.
+    """
+
+    # Dropping the inherited default is the point, and Pydantic fields are keyword-only.
+    views: tuple[GraphPresentationView, ...] = Field(  # pyright: ignore[reportGeneralTypeIssues]
+        max_length=GRAPH_PRESENTATION_VIEWS_MAX_COUNT
+    )
+
+    @classmethod
+    def from_document(cls, presentation: GraphPresentationDocument) -> Self:
+        if "views" not in presentation.model_fields_set:
+            raise ValueError(
+                "A presentation replacement must include views: pass the saved "
+                "views to keep them, or views=() to delete them"
+            )
+        return cls.model_validate(dict(presentation))
+
+    def to_document(self) -> GraphPresentationDocument:
+        return GraphPresentationDocument.model_validate(dict(self))
+
+
 class ReplacePresentationCommand(CollaborationValue):
     kind: Literal[GraphCommandKind.REPLACE_PRESENTATION] = (
         GraphCommandKind.REPLACE_PRESENTATION
     )
-    presentation: GraphPresentationDocument
+    presentation: PresentationReplacement
 
 
 class MoveArtifactViewerPosition(CollaborationValue):
@@ -581,14 +608,15 @@ def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
 
 
 PROJECT_EXPORT_FORMAT: Literal["grafy.project"] = "grafy.project"
-PROJECT_EXPORT_FORMAT_VERSION: Literal[1] = 1
+# Version 1 files hold documents from before ADR 0038 and are refused.
+PROJECT_EXPORT_FORMAT_VERSION: Literal[2] = 2
 
 
 class ProjectExportDocument(CollaborationValue):
     """Versioned portable JSON envelope for transferring a whole Project."""
 
     format: Literal["grafy.project"] = PROJECT_EXPORT_FORMAT
-    format_version: Literal[1] = PROJECT_EXPORT_FORMAT_VERSION
+    format_version: Literal[2] = PROJECT_EXPORT_FORMAT_VERSION
     name: str
     document: ProjectDocument
 
@@ -856,31 +884,6 @@ def _surviving_edges_and_origins(
         or origin.to_plug in retained_plug_ids
     )
     return surviving_edges, surviving_origins
-
-
-def replace_presentation_keeping_views(
-    document: GraphDocument,
-    command: ReplacePresentationCommand,
-) -> GraphPresentationDocument:
-    """The presentation a replacement command leaves behind.
-
-    A command that sets ``views`` is honored as given, including an explicit
-    empty tuple. One that omits the field (an older client) keeps the views the
-    Graph already saved, pruned for any card the replacement dropped, so
-    replacing cards or links never wipes saved views by accident.
-    """
-    if "views" in command.presentation.model_fields_set:
-        return command.presentation
-    old_viewer_ids = {viewer.id for viewer in document.presentation.viewers}
-    new_viewer_ids = {viewer.id for viewer in command.presentation.viewers}
-    removed_viewer_ids = old_viewer_ids - new_viewer_ids
-    return command.presentation.model_copy(
-        update={
-            "views": document.presentation.prune_for_removed_viewers(
-                removed_viewer_ids
-            ).views
-        }
-    )
 
 
 def apply_graph_command(
@@ -1209,9 +1212,7 @@ def _apply_graph_command(
         return command.document
 
     if isinstance(command, ReplacePresentationCommand):
-        return document.with_topology(
-            presentation=replace_presentation_keeping_views(document, command)
-        )
+        return document.with_topology(presentation=command.presentation.to_document())
 
     if isinstance(command, MoveArtifactViewersCommand):
         for position in command.positions:
@@ -1640,6 +1641,7 @@ __all__ = [
     "RenameGraphCommand",
     "RenameProjectCommand",
     "ReplaceDocumentCommand",
+    "PresentationReplacement",
     "ReplacePresentationCommand",
     "SetNodeArtifactTypeBindingCommand",
     "SetNodeInputPlugsCommand",

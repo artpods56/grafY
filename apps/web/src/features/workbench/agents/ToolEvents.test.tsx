@@ -12,7 +12,7 @@ import type {
   ToolResultArtifact,
   ToolResultPayload,
 } from "@/lib/api/contract";
-import { ARTIFACT_DROP_DATA_TYPE } from "../artifacts/artifact-drop";
+import { ARTIFACT_GROUPS_DATA_TYPE } from "../artifacts/artifact-drop";
 
 import {
   ArtifactChip,
@@ -273,14 +273,15 @@ it("puts the artifact on a drag so the canvas and an input can take it", async (
   await act(async () => {
     dragged.dispatchEvent(event);
   });
-  const raw = dataTransfer.data[ARTIFACT_DROP_DATA_TYPE];
+  const raw = dataTransfer.data[ARTIFACT_GROUPS_DATA_TYPE];
   expect(typeof raw).toBe("string");
   const written = JSON.parse(raw ?? "") as {
     value: { artifact_id: string };
     shape: string;
-  };
-  expect(written.value.artifact_id).toBe("art-1");
-  expect(written.shape).toBe("one");
+  }[];
+  expect(written).toHaveLength(1);
+  expect(written[0]?.value.artifact_id).toBe("art-1");
+  expect(written[0]?.shape).toBe("one");
   expect(dataTransfer.effectAllowed).toBe("copy");
 });
 

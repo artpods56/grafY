@@ -19,6 +19,7 @@ from grafy_core.domain.collaboration import (
     AddOriginCommand,
     InGraphCommand,
     ProjectCommand,
+    PresentationReplacement,
     ReplacePresentationCommand,
     UpdateOriginCommand,
 )
@@ -264,7 +265,9 @@ def add_view(client: TestSDK, project_id: UUID) -> GraphPresentationView:
         [
             InGraphCommand(
                 graph_id="main",
-                command=ReplacePresentationCommand(presentation=presentation),
+                command=ReplacePresentationCommand(
+                    presentation=PresentationReplacement.from_document(presentation)
+                ),
             )
         ],
     )

@@ -135,7 +135,8 @@ def _project_showing_artifact(
                     "schema_version": 1,
                 },
             }
-        ]
+        ],
+        "views": [],
     }
     submitted = api.projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,

@@ -1,13 +1,12 @@
 import type {
-  ArtifactConversionInput,
-  ArtifactConversionPathInput,
   ArtifactTypeKey,
-  InputPlugInput,
+  EdgeCollectionMode,
+  FailureCode,
+  GraphConversion,
+  GraphInputPlug,
+  GraphProjectionShape,
   NodeSpec,
   Port,
-  RunEdgeCollectionMode,
-  RunEdgeProjectionInput,
-  RunNodeInput,
   RunNodeResult,
   SavedGraphNode,
   ServiceContractKey,
@@ -20,8 +19,8 @@ import type { CollectionMember } from "./collection-member";
 export type { WorkflowInputPlug } from "./input-plugs";
 export type { WorkflowNodeLayout } from "./node-layout";
 
-export type WorkflowEdgeProjection = RunEdgeProjectionInput;
-export type WorkflowEdgeConversion = ArtifactConversionInput;
+export type WorkflowEdgeProjection = GraphProjectionShape;
+export type WorkflowEdgeConversion = GraphConversion;
 export type WorkflowEdgeConversionPath = readonly WorkflowEdgeConversion[];
 
 export interface WorkflowEdgeRoute {
@@ -41,13 +40,13 @@ export interface WorkflowEdgeRouteOffset {
 
 export interface WorkflowEdgeUpdate {
   enabled?: boolean;
-  collectionMode?: RunEdgeCollectionMode;
+  collectionMode?: EdgeCollectionMode;
   route?: WorkflowEdgeRoute;
 }
 
 export interface WorkflowEdgeData {
   enabled: boolean;
-  collectionMode: RunEdgeCollectionMode;
+  collectionMode: EdgeCollectionMode;
   projection?: WorkflowEdgeProjection;
   conversionPath?: WorkflowEdgeConversionPath;
   /** Visual routing adjustment from the edge's natural midpoint. */
@@ -56,7 +55,7 @@ export interface WorkflowEdgeData {
   compatibilityIssues?: readonly string[];
   conversionTitles?: readonly string[];
   routeOptions?: readonly WorkflowEdgeRouteOption[];
-  allowedCollectionModes?: readonly RunEdgeCollectionMode[];
+  allowedCollectionModes?: readonly EdgeCollectionMode[];
 }
 
 export type XYPosition = { x: number; y: number };
@@ -103,9 +102,9 @@ export interface WorkflowEdge {
 }
 
 export interface WorkflowEdgeTransport {
-  collection_mode: RunEdgeCollectionMode;
-  projection: RunEdgeProjectionInput | null;
-  conversion_path: ArtifactConversionPathInput;
+  collection_mode: EdgeCollectionMode;
+  projection: GraphProjectionShape | null;
+  conversion_path: readonly GraphConversion[];
 }
 
 export function serializeWorkflowEdgeTransport(
@@ -180,9 +179,18 @@ export type NodeExecutionStatus =
   | "failed"
   | "skipped";
 
+/**
+ * Why a step failed, as a code and its detail. The raw server message is left
+ * out on purpose: it can hold node ids and exception class names.
+ */
+export interface NodeFailure {
+  readonly code: FailureCode;
+  readonly detail?: Readonly<Record<string, unknown>> | null;
+}
+
 export interface NodeExecution {
   status: NodeExecutionStatus;
-  error?: string;
+  failure?: NodeFailure;
 }
 
 export interface WorkflowNodeProgressEntry {
@@ -297,7 +305,7 @@ export function defaultNodeConfig(spec: NodeSpec): WorkflowNodeConfig {
 
 export function createWorkflowNodeData(
   spec: NodeSpec,
-  savedInputPlugs?: readonly InputPlugInput[],
+  savedInputPlugs?: readonly GraphInputPlug[],
 ): WorkflowNodeData {
   const inputPlugs = savedInputPlugs
     ? savedInputPlugs.map((plug) => ({
@@ -324,7 +332,7 @@ export function serializeRunNode(
   id: string,
   data: WorkflowNodeData,
   activeInputPlugIds?: ReadonlySet<string>,
-): RunNodeInput {
+): SavedGraphNode {
   if (!workflowNodeIsSupported(data)) {
     throw new Error(
       `Cannot serialize unsupported node ${id} (${data.spec.operator_id}@${data.spec.operator_version}) for execution`,
@@ -345,7 +353,7 @@ export function serializeRunNode(
   };
 }
 
-export function serializeInputPlugs(data: WorkflowNodeData): InputPlugInput[] {
+export function serializeInputPlugs(data: WorkflowNodeData): GraphInputPlug[] {
   return data.inputPlugs.map((plug) => ({
     id: plug.id,
     port: plug.portName,
@@ -485,9 +493,9 @@ export function portHasInstancePlugs(port: Port): boolean {
 export function originCollectionModes(
   port: Port,
   shape: Port["shape"],
-): RunEdgeCollectionMode[] {
+): EdgeCollectionMode[] {
   const accepted = acceptedPortShapes(port);
-  const modes: RunEdgeCollectionMode[] = [];
+  const modes: EdgeCollectionMode[] = [];
   if (
     accepted.includes(shape) ||
     (shape === "one" && accepted.includes("many"))
@@ -514,8 +522,8 @@ export function collectionModesForShapes(
   sourceShape: Port["shape"],
   targetPort: Port,
   targetShape: Port["shape"],
-): RunEdgeCollectionMode[] {
-  const modes: RunEdgeCollectionMode[] = [];
+): EdgeCollectionMode[] {
+  const modes: EdgeCollectionMode[] = [];
   const instancePlugs = portHasInstancePlugs(targetPort);
   if (
     acceptedPortShapes(targetPort).includes(sourceShape) ||

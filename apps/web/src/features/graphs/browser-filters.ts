@@ -6,8 +6,8 @@
  * parameters own it, and each one leaves the address when it sits on its
  * default: `q` (search text), `view` (`recent`, `starred`, `all` or
  * `archived`), `folder` (a Project folder id), and `location` (a
- * workspace slug, read only by the `/` and `/graphs` entry routes that still
- * have to choose a workspace). Anything else in the address belongs to another
+ * workspace slug, read only by the `/` entry route, which still has to choose
+ * a workspace). Anything else in the address belongs to another
  * writer — an analytics tag, a return path — and travels through untouched.
  *
  * A slug is how an address names a location here, so that is what `location`

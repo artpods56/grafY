@@ -22,21 +22,6 @@ export {
 /** One-shot companion of `settings=keys`: opens "Add key" with this preset chosen. */
 export const PROVIDER_PARAM = "provider";
 
-/** The old Settings page's fragment ids, mapped to the overlay's sections. */
-const LEGACY_HASH_SECTIONS: Readonly<Record<string, SettingsSectionId>> = {
-  credentials: "keys",
-  "tool-packs": "packs",
-  "access-tokens": "tokens",
-  members: "members",
-  general: "general",
-};
-
-/** `#credentials` → `keys`; anything else (or no hash) → `general`. */
-export function settingsSectionFromHash(hash: string): SettingsSectionId {
-  const id = hash.startsWith("#") ? hash.slice(1) : hash;
-  return LEGACY_HASH_SECTIONS[decodeURIComponent(id)] ?? "general";
-}
-
 /** The sections a Workspace shows: Members only in a shared one. */
 export function visibleSettingsSections(workspace: {
   kind: string;

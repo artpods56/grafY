@@ -132,26 +132,6 @@ describe("useReviewRoute", () => {
     expect(window.location.search).toBe("?graph=g1");
   });
 
-  it("replaces focus's entry when opened over focus", async () => {
-    window.history.pushState(null, "", `${START}&focus=a`);
-    const push = vi.spyOn(window.history, "pushState");
-    const length = window.history.length;
-
-    route.open(
-      { nodeId: "read", port: "text", index: 2 },
-      { focusOwnsEntry: true },
-    );
-    expect(push).not.toHaveBeenCalled();
-    expect(window.history.length).toBe(length);
-    expect(params().get("focus")).toBeNull();
-    expect(params().get("item")).toBe("3");
-
-    const landed = popped();
-    route.close();
-    await landed;
-    expect(window.location.search).toBe("?graph=g1");
-  });
-
   it("closes an unknown step and says so", () => {
     known = () => false;
     window.history.replaceState(

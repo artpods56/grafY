@@ -12,7 +12,7 @@ from grafy_core.nodes.context import NodeSecrets
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
 from grafy_core.contracts.table import TABLE_DATA, Table, TableValueType
-from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES, GEO_POINT
+from grafy_plugin_gis.artifacts import GEO_POINT
 from grafy_plugin_gis.lookup.geonames import (
     USERNAME,
     GeoNamesLookupConfig,
@@ -430,7 +430,6 @@ def test_plugin_registers_the_place_types_and_the_lookup_node() -> None:
 
     specs = {artifact.key: artifact for artifact in GIS.artifact_types}
     assert specs[GEO_POINT.key].bundle.format == "inline-json"
-    assert specs[GEO_PLACE_CANDIDATES.key].bundle.format == "inline-json"
     registration = registry.node_registration("gis.geonames.lookup", 1)
     inputs = registration.node_class.input_contract.ports
     assert inputs["name"].accepts == TEXT_VALUE.key

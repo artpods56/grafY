@@ -367,10 +367,6 @@ export function buildViewerCardsAndSurfaces(
     workspaceId?: string;
     /** Lead artifact of each card, when the caller has resolved one. */
     viewerArtifacts?: ReadonlyMap<string, ArtifactRef>;
-    viewerTiffWindows?: ReadonlyMap<
-      string,
-      NonNullable<ArtifactCardSurfaceData["tiffWindow"]>
-    >;
     viewerTiffTexts?: ReadonlyMap<
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
@@ -481,7 +477,6 @@ export function buildViewerCardsAndSurfaces(
     }
     const metadata = options.viewerMetadata?.get(viewer.id);
     const artifact = options.viewerArtifacts?.get(viewer.id);
-    const tiffWindow = options.viewerTiffWindows?.get(viewer.id);
     const tiffText = options.viewerTiffTexts?.get(viewer.id);
     const customTitle = viewer.title?.trim() || undefined;
     const filename =
@@ -572,7 +567,6 @@ export function buildViewerCardsAndSurfaces(
       options.nodeRunState?.[feedLink.source_node_id]?.status === "working"
         ? { producerWorking: true }
         : {}),
-      ...(tiffWindow ? { tiffWindow } : {}),
       ...(tiffText ? { tiffText } : {}),
     });
   }
@@ -643,9 +637,7 @@ export function buildAnnotationCardsAndSurfaces(
       variant,
       color: annotationColor(annotation.color),
       title,
-      ...(variant === "section" && annotation.member_ids != null
-        ? { memberIds: annotation.member_ids }
-        : {}),
+      memberIds: annotation.member_ids,
       bodyText: variant === "note" ? (annotation.text ?? "") : "",
       layer: "under-cards",
     });

@@ -715,7 +715,18 @@ async def test_deployment_default_requires_binding(
     registry.freeze()
     project_id = await secret_project(
         database,
-        document=secret_document(operator_id="llm.structured_extractor.provider"),
+        document=GraphDocument(
+            nodes=(
+                GraphNode(
+                    kind="builtin",
+                    id="llm",
+                    operator_id="llm.structured_extractor.provider",
+                    operator_version=1,
+                    config={"model": "default-model"},
+                    position=GraphPoint(x=0, y=0),
+                ),
+            )
+        ),
     )
 
     def service(

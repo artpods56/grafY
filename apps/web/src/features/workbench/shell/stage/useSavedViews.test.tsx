@@ -53,9 +53,8 @@ interface Harness {
   readonly commitArtifactViewers: ReturnType<typeof vi.fn>;
   readonly openSavedView: ReturnType<typeof vi.fn>;
   readonly dismissStage: ReturnType<typeof vi.fn>;
-  readonly openSingle: ReturnType<typeof vi.fn>;
   readonly clearEmptyReview: ReturnType<typeof vi.fn>;
-  readonly guardDecisions: ReturnType<typeof vi.fn>;
+  readonly requestLeave: ReturnType<typeof vi.fn>;
   readonly state: () => ArtifactViewerCanvasState;
   readonly setCommitted: (committed: boolean) => void;
 }
@@ -84,9 +83,8 @@ function makeHarness(
   );
   const openSavedView = vi.fn();
   const dismissStage = vi.fn();
-  const openSingle = vi.fn();
   const clearEmptyReview = vi.fn();
-  const guardDecisions = vi.fn();
+  const requestLeave = vi.fn();
   const props = (
     overrides: Partial<UseSavedViewsInput> = {},
   ): UseSavedViewsInput => ({
@@ -99,9 +97,9 @@ function makeHarness(
     localAuthoringEnabled: true,
     decisionQueueNodeId: null,
     commitArtifactViewers,
-    session: { openSavedView, dismissStage, openSingle },
+    session: { openSavedView, dismissStage },
     clearEmptyReview,
-    guardDecisions,
+    requestLeave,
     createId: () => "fixed",
     ...overrides,
   });
@@ -110,9 +108,8 @@ function makeHarness(
     commitArtifactViewers,
     openSavedView,
     dismissStage,
-    openSingle,
     clearEmptyReview,
-    guardDecisions,
+    requestLeave,
     state: () => state,
     setCommitted: (next: boolean) => {
       committed = next;
@@ -177,7 +174,7 @@ describe("useSavedViews", () => {
     expect(renderedClosed.result.current.activeSavedView).toBeNull();
   });
 
-  it("switches to a view that keeps the open review without asking", async () => {
+  it("reports when switching views keeps the active decision queue", async () => {
     const queueSaved = savedOf(queueView("x"), "Review", "view-dq");
     const harness = makeHarness([queueSaved], outputView("view-1"));
     const rendered = await renderViews(harness, {
@@ -187,9 +184,13 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.selectSavedView("view-dq");
     });
-    expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
-    expect(harness.guardDecisions).not.toHaveBeenCalled();
-    expect(harness.openSavedView).toHaveBeenCalledWith(queueSaved);
+
+    expect(harness.requestLeave).toHaveBeenCalledExactlyOnceWith({
+      kind: "openSavedView",
+      viewId: "view-dq",
+      keepsDecisionQueue: true,
+    });
+    expect(harness.openSavedView).not.toHaveBeenCalled();
   });
 
   it("guards a switch that would drop the open review", async () => {
@@ -202,13 +203,13 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.selectSavedView("view-plain");
     });
-    expect(harness.guardDecisions).toHaveBeenCalledTimes(1);
-    expect(harness.openSavedView).not.toHaveBeenCalled();
-    const proceed = harness.guardDecisions.mock.calls[0]?.[0] as () => void;
-    await React.act(async () => {
-      proceed();
+
+    expect(harness.requestLeave).toHaveBeenCalledExactlyOnceWith({
+      kind: "openSavedView",
+      viewId: "view-plain",
+      keepsDecisionQueue: false,
     });
-    expect(harness.openSavedView).toHaveBeenCalledWith(plain);
+    expect(harness.openSavedView).not.toHaveBeenCalled();
   });
 
   it("keeps the open view's tab on a reselect, and ignores unknown views", async () => {
@@ -222,7 +223,7 @@ describe("useSavedViews", () => {
       rendered.result.current.selectSavedView("view-missing");
     });
     expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
-    expect(harness.guardDecisions).not.toHaveBeenCalled();
+    expect(harness.requestLeave).not.toHaveBeenCalled();
     expect(harness.openSavedView).not.toHaveBeenCalled();
   });
 
@@ -319,6 +320,7 @@ describe("useSavedViews", () => {
       actions.deleteViewNow(saved.id);
     });
     expect(harness.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harness.requestLeave).not.toHaveBeenCalled();
     expect(harness.state().views).toEqual([saved]);
   });
 
@@ -338,7 +340,12 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.resetActiveView();
     });
-    expect(harness.openSavedView).toHaveBeenCalledWith(saved);
+    expect(harness.requestLeave).toHaveBeenCalledExactlyOnceWith({
+      kind: "resetSavedView",
+      viewId: "view-1",
+      keepsDecisionQueue: false,
+    });
+    expect(harness.openSavedView).not.toHaveBeenCalled();
 
     const adhoc = makeHarness([], outputView("adhoc-1"));
     const renderedAdhoc = await renderViews(adhoc, {
@@ -349,7 +356,7 @@ describe("useSavedViews", () => {
       renderedAdhoc.result.current.resetActiveView();
     });
     expect(adhoc.commitArtifactViewers).not.toHaveBeenCalled();
-    expect(adhoc.openSavedView).not.toHaveBeenCalled();
+    expect(adhoc.requestLeave).not.toHaveBeenCalled();
   });
 
   it("trims and truncates a renamed title, and refuses a blank one", async () => {
@@ -383,6 +390,17 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.duplicateView("view-1");
     });
+
+    expect(harness.requestLeave).toHaveBeenCalledExactlyOnceWith({
+      kind: "duplicateSavedView",
+      viewId: "view-1",
+      keepsDecisionQueue: false,
+    });
+    expect(harness.commitArtifactViewers).not.toHaveBeenCalled();
+
+    await React.act(async () => {
+      rendered.result.current.duplicateViewNow("view-1");
+    });
     expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
     const copy = harness.state().views[1];
     expect(copy?.id).toBe("view-fixed");
@@ -400,6 +418,7 @@ describe("useSavedViews", () => {
       renderedFull.result.current.duplicateView("view-0");
       renderedFull.result.current.duplicateView("view-missing");
     });
+    expect(harnessFull.requestLeave).not.toHaveBeenCalled();
     expect(harnessFull.commitArtifactViewers).not.toHaveBeenCalled();
   });
 
@@ -413,6 +432,17 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.deleteView("view-other");
     });
+
+    expect(harness.requestLeave).toHaveBeenLastCalledWith({
+      kind: "deleteSavedView",
+      viewId: "view-other",
+      isActive: false,
+    });
+    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(0);
+
+    await React.act(async () => {
+      rendered.result.current.deleteViewNow("view-other");
+    });
     expect(harness.state().views.map((item) => item.id)).toEqual([
       "view-active",
     ]);
@@ -420,6 +450,17 @@ describe("useSavedViews", () => {
 
     await React.act(async () => {
       rendered.result.current.deleteView("view-active");
+    });
+
+    expect(harness.requestLeave).toHaveBeenLastCalledWith({
+      kind: "deleteSavedView",
+      viewId: "view-active",
+      isActive: true,
+    });
+    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
+
+    await React.act(async () => {
+      rendered.result.current.deleteViewNow("view-active");
     });
     expect(harness.state().views).toEqual([]);
     expect(harness.dismissStage).toHaveBeenCalledTimes(1);
@@ -431,50 +472,28 @@ describe("useSavedViews", () => {
       stageView: view,
     });
     await React.act(async () => {
-      renderedRefused.result.current.deleteView("view-active");
+      renderedRefused.result.current.deleteViewNow("view-active");
     });
     expect(harnessRefused.dismissStage).not.toHaveBeenCalled();
   });
 
-  it("guards a blank view and opens the chooser when the guard proceeds", async () => {
-    const harness = makeHarness([], outputView("view-1"));
+  it("requests a blank view before clearing the current review", async () => {
+    const harness = makeHarness();
     const rendered = await renderViews(harness, {
-      stageView: outputView("view-1"),
       decisionQueueNodeId: "dq-1",
     });
 
     await React.act(async () => {
       rendered.result.current.newBlankView();
     });
-    expect(harness.guardDecisions).toHaveBeenCalledTimes(1);
-    expect(harness.openSingle).not.toHaveBeenCalled();
-    const proceed = harness.guardDecisions.mock.calls[0]?.[0] as () => void;
-    await React.act(async () => {
-      proceed();
+
+    expect(harness.requestLeave).toHaveBeenCalledExactlyOnceWith({
+      kind: "openBlankView",
     });
-    expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
-    expect(harness.openSingle).toHaveBeenCalledWith({ kind: "chooser" });
+    expect(harness.clearEmptyReview).not.toHaveBeenCalled();
   });
 
-  it("runs a blank view straight away when no guard is given", async () => {
-    const harness = makeHarness([], outputView("adhoc-1"));
-    const props = harness.props({
-      stageView: outputView("adhoc-1"),
-      guardDecisions: undefined,
-    });
-    const rendered = await renderHook(
-      (input: UseSavedViewsInput) => useSavedViews(input),
-      props,
-    );
-    await React.act(async () => {
-      rendered.result.current.newBlankView();
-    });
-    expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
-    expect(harness.openSingle).toHaveBeenCalledWith({ kind: "chooser" });
-  });
-
-  it("emits typed leave intents through requestLeave and checks effective decision queue", async () => {
-    const requestLeave = vi.fn();
+  it("compares the active queue with the saved view coordinator, even when both queues have panes", async () => {
     const multiQueueView: SavedPresentationView = {
       id: "view-multi",
       title: "Two queues",
@@ -520,19 +539,15 @@ describe("useSavedViews", () => {
     const rendered = await renderViews(harness, {
       stageView: view,
       decisionQueueNodeId: "dq-active",
-      requestLeave,
     });
 
     await React.act(async () => {
       rendered.result.current.selectSavedView("view-multi");
       rendered.result.current.resetActiveView();
       rendered.result.current.duplicateView("view-multi");
-      rendered.result.current.deleteView("view-active");
-      rendered.result.current.newBlankView();
     });
 
-    // Multi-queue view coordinates dq-other, so it does NOT keep dq-active.
-    expect(requestLeave.mock.calls.map((call) => call[0])).toEqual([
+    expect(harness.requestLeave.mock.calls.map((call) => call[0])).toEqual([
       {
         kind: "openSavedView",
         viewId: "view-multi",
@@ -548,8 +563,6 @@ describe("useSavedViews", () => {
         viewId: "view-multi",
         keepsDecisionQueue: false,
       },
-      { kind: "deleteSavedView", viewId: "view-active", isActive: true },
-      { kind: "openBlankView" },
     ]);
   });
 });

@@ -28,7 +28,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A section over cols 0..30, rows 0..20, holding `inside`; `outside` is beside it. */
+/** A section over cols 0..30, rows 0..20, drawn around `inside`; `outside` is beside it. */
 const GRAPH: CellGraph = {
   cards: [
     {
@@ -77,6 +77,7 @@ const SURFACES = {
     variant: "section",
     color: "slate",
     title: "Ingest",
+    memberIds: [],
     bodyText: "",
     layer: "under-cards",
   },
@@ -254,67 +255,45 @@ describe("named graphs on the canvas", () => {
     ]);
     expect(onResizeCard).not.toHaveBeenCalled();
   });
-});
 
-describe("sections on the canvas", () => {
-  it("carries the cards inside it when it is dragged, and leaves the rest", () => {
-    vi.useFakeTimers();
-    const onMoveCards = vi.fn();
-    const container = mount({ onMoveCards });
-    drag(container.querySelector('[data-card-id="section"]')!, 1, 5, 2);
-    expect(onMoveCards).toHaveBeenCalledTimes(1);
-    const moves = onMoveCards.mock.calls[0]![0] as {
-      cardId: string;
-      col: number;
-      row: number;
-    }[];
-    expect(moves.sort((a, b) => a.cardId.localeCompare(b.cardId))).toEqual([
-      { cardId: "inside", col: 8, row: 6 },
-      { cardId: "section", col: 5, row: 2 },
-    ]);
-  });
-
-  it("grows the section around a card dropped with its centre inside and its body over the edge", () => {
-    vi.useFakeTimers();
+  it("resizes an empty frame across a card without moving the card or growing", () => {
     const onMoveCards = vi.fn();
     const onResizeCard = vi.fn();
-    const container = mount({ onMoveCards, onResizeCard });
-    // `outside` spans cols 40..50. Sixteen cells left puts it on cols 24..34:
-    // the centre (col 29) is inside the section, which ends at col 30.
-    drag(header(container, "outside"), 2, -16, 0);
-    expect(onMoveCards).toHaveBeenCalledWith([
-      { cardId: "outside", col: 24, row: 4 },
-    ]);
-    // It grows to the card's far edge plus a cell of air.
+    const container = mount({
+      ...namedScene([]),
+      selectedCardIds: new Set(["section"]),
+      onMoveCards,
+      onResizeCard,
+    });
+    const grip = container.querySelector(
+      '[data-card-id="section"] [data-cell-resize-grip]',
+    )!;
+
+    // The frame ends at col 44, across the card on cols 40..50.
+    for (const [type, cols] of [
+      ["pointerdown", 0],
+      ["pointermove", 14],
+      ["pointerup", 14],
+    ] as const) {
+      React.act(() => {
+        grip.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 5,
+            clientX: 100 + cols * CELL_SIZE,
+            clientY: 100,
+          }),
+        );
+      });
+    }
+
+    expect(onResizeCard).toHaveBeenCalledTimes(1);
     expect(onResizeCard).toHaveBeenCalledWith({
       cardId: "section",
-      widthCells: 35,
+      widthCells: 44,
       heightCells: 20,
     });
-  });
-
-  it("does not let a card rest across the section's edge from outside", () => {
-    vi.useFakeTimers();
-    const onMoveCards = vi.fn();
-    const onResizeCard = vi.fn();
-    const container = mount({ onMoveCards, onResizeCard });
-    // Twelve cells left would land on cols 28..38 with its centre outside.
-    drag(header(container, "outside"), 3, -12, 0);
-    expect(onMoveCards).toHaveBeenCalledWith([
-      { cardId: "outside", col: 30, row: 4 },
-    ]);
-    expect(onResizeCard).not.toHaveBeenCalled();
-  });
-
-  it("leaves the section alone when a card is moved wholly inside it", () => {
-    vi.useFakeTimers();
-    const onMoveCards = vi.fn();
-    const onResizeCard = vi.fn();
-    const container = mount({ onMoveCards, onResizeCard });
-    drag(header(container, "inside"), 4, 6, 4);
-    expect(onMoveCards).toHaveBeenCalledWith([
-      { cardId: "inside", col: 9, row: 8 },
-    ]);
-    expect(onResizeCard).not.toHaveBeenCalled();
+    expect(onMoveCards).not.toHaveBeenCalled();
   });
 });

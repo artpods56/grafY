@@ -951,13 +951,12 @@ describe("CellOperatorCard credentials dialog", () => {
       .mockResolvedValueOnce(
         Response.json(
           {
-            detail: {
-              can_save_unverified: true,
-              verification: {
-                status: "unreachable",
-                message: "Provider unreachable.",
-                account_hint: null,
-              },
+            detail: "Provider unreachable.",
+            can_save_unverified: true,
+            verification: {
+              status: "unreachable",
+              message: "Provider unreachable.",
+              account_hint: null,
             },
           },
           { status: 422 },
@@ -1012,8 +1011,10 @@ describe("CellOperatorCard credentials dialog", () => {
     const create = vi.fn(async (): Promise<Credential> => {
       throw new ApiError(
         422,
-        JSON.stringify({
-          detail: {
+        "The key could not be verified.",
+        "credential.verification_failed",
+        {
+          extensions: {
             can_save_unverified: false,
             verification: {
               status: "invalid",
@@ -1021,7 +1022,7 @@ describe("CellOperatorCard credentials dialog", () => {
               account_hint: null,
             },
           },
-        }),
+        },
       );
     });
     const { dialog } = openDialog([

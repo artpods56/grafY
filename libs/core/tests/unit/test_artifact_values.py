@@ -18,7 +18,7 @@ from grafy_core.contracts.artifacts import (
     ImageRegionSet,
     IntegerValuePayload,
     MarkdownValue,
-    TextValuePayload,
+    TextValue,
 )
 from grafy_core.artifacts import (
     ArtifactObject,
@@ -55,7 +55,6 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_DOCUMENT,
     GEO_MAP_LAYER,
-    GEO_PLACE_CANDIDATES,
     GEO_POINT,
 )
 from grafy_plugin_gis.declaration import GIS
@@ -135,7 +134,7 @@ def test_installed_registry_keeps_the_declaration_snapshot() -> None:
 @pytest.mark.asyncio
 async def test_writing_the_wrong_class_fails_before_the_unit_of_work() -> None:
     values = ArtifactValues(
-        (scalar_artifact(TEXT_VALUE, str, TextValuePayload),),
+        (scalar_artifact(TEXT_VALUE, str, TextValue),),
         uow=cast(UnitOfWorkPort, _GuardUnitOfWork()),
         storage=cast(FileStoragePort, object()),
         bucket="artifacts",
@@ -190,7 +189,6 @@ async def test_inline_and_scalar_declarations_round_trip() -> None:
         GEO_MAP_LAYER.key,
         GEO_MAP_DOCUMENT.key,
         GEO_POINT.key,
-        GEO_PLACE_CANDIDATES.key,
     }
 
     uow = InMemoryUnitOfWork()
@@ -330,7 +328,7 @@ async def test_png_file_round_trip_keeps_bytes_and_filename() -> None:
 
 
 def test_scalar_helpers_are_not_the_schema_declaration() -> None:
-    text = scalar_artifact(TEXT_VALUE, str, TextValuePayload)
+    text = scalar_artifact(TEXT_VALUE, str, TextValue)
     number = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
     assert text.value_type is str
     assert number.value_type is int

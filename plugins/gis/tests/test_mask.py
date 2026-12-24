@@ -13,7 +13,7 @@ from grafy_core.contracts.ocr import PixelAffine, TiffPage
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
-from grafy_core.plugins import LegacyNodeFunction
+from grafy_core.plugins import PureNodeFunction
 from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_MASKS,
@@ -610,7 +610,7 @@ async def test_windowed_raster_remains_a_map_layer_source(tmp_path: Path) -> Non
     ref = await values.write(VIRTUAL_RASTER.key, raster, _write_context(_WS, "select"))
 
     build = cast(
-        LegacyNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
+        PureNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
         build_raster_layer,
     )
 

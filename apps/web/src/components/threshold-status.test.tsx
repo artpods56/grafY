@@ -27,7 +27,7 @@ describe("ThresholdStatus", () => {
       <ThresholdStatus
         title="Graph location not found"
         detail="This graph location is not available to your account."
-        action={<a href="/graphs">Return to graphs</a>}
+        action={<button type="button">Return to graphs</button>}
       />,
     );
     expect(markup).toContain(BRAND_LOGO_SRC);

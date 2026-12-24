@@ -15,8 +15,8 @@ from grafy_plugin_gis.features.from_table import (
     TableToGeoFeaturesOutput,
     table_to_geo_features,
 )
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
 )

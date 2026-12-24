@@ -3664,7 +3664,10 @@ export interface components {
         readonly GeoCategorizedPointStyle: {
             /** Categories */
             readonly categories: readonly components["schemas"]["GeoPointCategory"][];
-            /** Category Property */
+            /**
+             * Category Property
+             * @example type
+             */
             readonly category_property: string;
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -3708,11 +3711,20 @@ export interface components {
         };
         /** GeoFillStyle */
         readonly GeoFillStyle: {
-            /** Color */
+            /**
+             * Color
+             * @default #2563eb
+             */
             readonly color: string;
-            /** Enabled */
+            /**
+             * Enabled
+             * @default true
+             */
             readonly enabled: boolean;
-            /** Opacity */
+            /**
+             * Opacity
+             * @default 0.45
+             */
             readonly opacity: number;
         };
         /**
@@ -3740,55 +3752,114 @@ export interface components {
         };
         /** GeoLabelStyle */
         readonly GeoLabelStyle: {
-            /** Color */
+            /**
+             * Color
+             * @default #111827
+             */
             readonly color: string;
-            /** Halo Color */
+            /**
+             * Halo Color
+             * @default #ffffff
+             */
             readonly halo_color: string;
-            /** Halo Width */
+            /**
+             * Halo Width
+             * @default 1
+             */
             readonly halo_width: number;
-            /** Property */
+            /**
+             * Property
+             * @example name
+             */
             readonly property: string;
-            /** Size */
+            /**
+             * Size
+             * @default 12
+             */
             readonly size: number;
         };
         /** GeoLineStyle */
         readonly GeoLineStyle: {
-            /** Color */
+            /**
+             * Color
+             * @default #1d4ed8
+             */
             readonly color: string;
-            /** Enabled */
+            /**
+             * Enabled
+             * @default true
+             */
             readonly enabled: boolean;
-            /** Opacity */
+            /**
+             * Opacity
+             * @default 1
+             */
             readonly opacity: number;
-            /** Width */
+            /**
+             * Width
+             * @default 1.5
+             */
             readonly width: number;
         };
         /** GeoPointCategory */
         readonly GeoPointCategory: {
             /** Id */
             readonly id: string;
-            /** Max Zoom */
+            /**
+             * Max Zoom
+             * @default 22
+             */
             readonly max_zoom: number;
-            /** Min Zoom */
+            /**
+             * Min Zoom
+             * @default 0
+             */
             readonly min_zoom: number;
             readonly point: components["schemas"]["GeoPointStyle"];
-            /** Title */
+            /**
+             * Title
+             * @example Category 1
+             */
             readonly title: string;
-            /** Values */
+            /**
+             * Values
+             * @example [
+             *       1
+             *     ]
+             */
             readonly values: readonly components["schemas"]["GeoCategoryValue"][];
         };
         /** GeoPointStyle */
         readonly GeoPointStyle: {
-            /** Color */
+            /**
+             * Color
+             * @default #dc2626
+             */
             readonly color: string;
-            /** Enabled */
+            /**
+             * Enabled
+             * @default true
+             */
             readonly enabled: boolean;
-            /** Opacity */
+            /**
+             * Opacity
+             * @default 1
+             */
             readonly opacity: number;
-            /** Radius */
+            /**
+             * Radius
+             * @default 5
+             */
             readonly radius: number;
-            /** Stroke Color */
+            /**
+             * Stroke Color
+             * @default #ffffff
+             */
             readonly stroke_color: string;
-            /** Stroke Width */
+            /**
+             * Stroke Width
+             * @default 1
+             */
             readonly stroke_width: number;
         };
         /** GeoPropertyFieldResponse */
@@ -3818,27 +3889,46 @@ export interface components {
         };
         /** GeoRasterStyle */
         readonly GeoRasterStyle: {
-            /** Brightness Max */
+            /**
+             * Brightness Max
+             * @default 1
+             */
             readonly brightness_max: number;
-            /** Brightness Min */
+            /**
+             * Brightness Min
+             * @default 0
+             */
             readonly brightness_min: number;
-            /** Contrast */
+            /**
+             * Contrast
+             * @default 0
+             */
             readonly contrast: number;
-            /** Hue */
+            /**
+             * Hue
+             * @default 0
+             */
             readonly hue: number;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             readonly kind: "raster";
-            /** Opacity */
+            /**
+             * Opacity
+             * @default 1
+             */
             readonly opacity: number;
             /**
              * Resampling
+             * @default linear
              * @enum {string}
              */
             readonly resampling: "linear" | "nearest";
-            /** Saturation */
+            /**
+             * Saturation
+             * @default 0
+             */
             readonly saturation: number;
         };
         /** GeoRasterTileJsonResponse */
@@ -4191,8 +4281,11 @@ export interface components {
              */
             readonly kind: "text" | "section";
             readonly layout: components["schemas"]["GraphAnnotationLayout"];
-            /** Member Ids */
-            readonly member_ids?: readonly string[] | null;
+            /**
+             * Member Ids
+             * @default []
+             */
+            readonly member_ids: readonly string[];
             readonly position: components["schemas"]["GraphPoint"];
             /**
              * Text
@@ -4550,7 +4643,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            readonly format_version: 1;
+            readonly format_version: 2;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -5363,6 +5456,37 @@ export interface components {
          */
         readonly PortShape: "one" | "many";
         /**
+         * PresentationReplacement
+         * @description A whole presentation that must name its views.
+         *
+         *     A stored presentation defaults to no views. Here an omission would delete every
+         *     saved view, so the sender has to say which ones stay.
+         */
+        readonly PresentationReplacement: {
+            /**
+             * Annotations
+             * @default []
+             */
+            readonly annotations: readonly components["schemas"]["GraphPresentationAnnotation"][];
+            /**
+             * Bindings
+             * @default []
+             */
+            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
+            /**
+             * Links
+             * @default []
+             */
+            readonly links: readonly components["schemas"]["GraphPresentationLink"][];
+            /**
+             * Viewers
+             * @default []
+             */
+            readonly viewers: readonly components["schemas"]["GraphPresentationViewer"][];
+            /** Views */
+            readonly views: readonly components["schemas"]["GraphPresentationView"][];
+        };
+        /**
          * ProblemDetails
          * @description RFC 9457 Problem Details envelope emitted by every HTTP error response.
          */
@@ -5554,10 +5678,10 @@ export interface components {
             readonly format: "grafy.project";
             /**
              * Format Version
-             * @default 1
+             * @default 2
              * @constant
              */
-            readonly format_version: 1;
+            readonly format_version: 2;
             /** Name */
             readonly name: string;
         };
@@ -5954,7 +6078,7 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "replace_presentation";
-            readonly presentation: components["schemas"]["GraphPresentationDocument"];
+            readonly presentation: components["schemas"]["PresentationReplacement"];
         };
         /** RequiresServiceFeatureResponse */
         readonly RequiresServiceFeatureResponse: {

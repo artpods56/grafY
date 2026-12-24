@@ -15,7 +15,7 @@ import {
 } from "../../authoring/collection";
 import {
   authoredGraphDocument,
-  createSavedGraphRequest,
+  createGraphDraft,
   type AuthoredGraphDocument,
 } from "../../authoring/graph-document";
 import { copyNodeSettings } from "../../authoring/node-settings-clipboard";
@@ -108,7 +108,7 @@ function documentOf(
   nodes: AuthoredGraphDocument["nodes"] = [],
 ): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createSavedGraphRequest({
+    createGraphDraft({
       name: "Workflow",
       nodes,
       edges: [],

@@ -45,7 +45,7 @@ from apps.api.tests.features.renders.render_documents import (
 
 async def test_table_pane_render_with_filters_and_selection(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
-    await seed_table(harness.uow, rows=50)
+    await seed_table(harness.uow, harness.storage, rows=50)
     view = view_of(harness.document, "view-main")
     pane = pane_of(view, "table-pane")
     inspection = make_inspection(
@@ -98,7 +98,7 @@ async def test_table_pane_render_with_filters_and_selection(tmp_path: Path) -> N
 
 async def test_table_pane_feature_cap_is_max_rows_drawn(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
-    await seed_table(harness.uow, rows=MAX_TABLE_ROWS_DRAWN)
+    await seed_table(harness.uow, harness.storage, rows=MAX_TABLE_ROWS_DRAWN)
     view = view_of(harness.document, "view-main")
     pane = pane_of(view, "table-pane")
     render = await harness.service.render_pane(
@@ -343,7 +343,7 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(
 
 async def test_output_pane_resolves_latest_instance_result(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
-    await seed_table(harness.uow, rows=5)
+    await seed_table(harness.uow, harness.storage, rows=5)
     view = view_of(harness.document, "view-out")
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,

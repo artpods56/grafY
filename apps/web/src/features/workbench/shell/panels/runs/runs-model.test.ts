@@ -129,7 +129,7 @@ describe("runsModel", () => {
     expect(row?.failedNodeId).toBe("read");
   });
 
-  it("falls back to the message for a failure recorded before codes, and says an interrupted Run", () => {
+  it("reads a failure recorded without a code as internal, and says an interrupted Run", () => {
     const model = runsModel({
       ...base,
       runs: [
@@ -145,7 +145,7 @@ describe("runsModel", () => {
     });
     expect(
       model.earlier[0]?.rows.map((row) => row.failure?.code ?? null),
-    ).toEqual(["missing_input", "interrupted", null]);
+    ).toEqual(["internal", "interrupted", null]);
   });
 
   it("shows each working mapped step's pages and the time so far", () => {

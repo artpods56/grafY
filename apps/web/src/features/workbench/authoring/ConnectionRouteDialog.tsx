@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { RunEdgeCollectionMode } from "@/lib/api";
+import type { EdgeCollectionMode } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { ConnectionRoute } from "./connection-routes";
 import { formatArtifactTypeTooltip } from "../artifacts/artifact-type-label";
@@ -30,7 +30,7 @@ interface ConnectionEndpoint {
 
 export interface PendingConnectionRoute {
   connection: GraphConnection;
-  collectionMode: RunEdgeCollectionMode;
+  collectionMode: EdgeCollectionMode;
   candidates: ConnectionRoute[];
   source: ConnectionEndpoint;
   target: ConnectionEndpoint;

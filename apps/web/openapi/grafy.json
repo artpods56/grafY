@@ -3318,6 +3318,9 @@
             "type": "array"
           },
           "category_property": {
+            "examples": [
+              "type"
+            ],
             "maxLength": 1024,
             "minLength": 1,
             "title": "Category Property",
@@ -3325,6 +3328,7 @@
           },
           "kind": {
             "const": "categorized_points",
+            "default": "categorized_points",
             "title": "Kind",
             "type": "string"
           },
@@ -3453,19 +3457,25 @@
         "additionalProperties": false,
         "properties": {
           "color": {
+            "default": "#2563eb",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "enabled": {
+            "default": true,
             "title": "Enabled",
-            "type": "boolean"
+            "type": "boolean",
+            "x-grafy-widget": "switch"
           },
           "opacity": {
+            "default": 0.45,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Opacity",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           }
         },
         "required": [
@@ -3530,28 +3540,37 @@
         "additionalProperties": false,
         "properties": {
           "color": {
+            "default": "#111827",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "halo_color": {
+            "default": "#ffffff",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Halo Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "halo_width": {
+            "default": 1.0,
             "maximum": 16.0,
             "minimum": 0.0,
             "title": "Halo Width",
             "type": "number"
           },
           "property": {
+            "examples": [
+              "name"
+            ],
             "maxLength": 1024,
             "minLength": 1,
             "title": "Property",
             "type": "string"
           },
           "size": {
+            "default": 12.0,
             "maximum": 72.0,
             "minimum": 6.0,
             "title": "Size",
@@ -3572,21 +3591,28 @@
         "additionalProperties": false,
         "properties": {
           "color": {
+            "default": "#1d4ed8",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "enabled": {
+            "default": true,
             "title": "Enabled",
-            "type": "boolean"
+            "type": "boolean",
+            "x-grafy-widget": "switch"
           },
           "opacity": {
+            "default": 1.0,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Opacity",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "width": {
+            "default": 1.5,
             "maximum": 64.0,
             "minimum": 0.0,
             "title": "Width",
@@ -3610,15 +3636,18 @@
             "minLength": 1,
             "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
             "title": "Id",
-            "type": "string"
+            "type": "string",
+            "x-grafy-auto-id": true
           },
           "max_zoom": {
+            "default": 22,
             "maximum": 24.0,
             "minimum": 0.0,
             "title": "Max Zoom",
             "type": "integer"
           },
           "min_zoom": {
+            "default": 0,
             "maximum": 24.0,
             "minimum": 0.0,
             "title": "Min Zoom",
@@ -3628,12 +3657,20 @@
             "$ref": "#/components/schemas/GeoPointStyle"
           },
           "title": {
+            "examples": [
+              "Category 1"
+            ],
             "maxLength": 1024,
             "minLength": 1,
             "title": "Title",
             "type": "string"
           },
           "values": {
+            "examples": [
+              [
+                1
+              ]
+            ],
             "items": {
               "$ref": "#/components/schemas/GeoCategoryValue"
             },
@@ -3658,32 +3695,42 @@
         "additionalProperties": false,
         "properties": {
           "color": {
+            "default": "#dc2626",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "enabled": {
+            "default": true,
             "title": "Enabled",
-            "type": "boolean"
+            "type": "boolean",
+            "x-grafy-widget": "switch"
           },
           "opacity": {
+            "default": 1.0,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Opacity",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "radius": {
+            "default": 5.0,
             "maximum": 128.0,
             "minimum": 0.0,
             "title": "Radius",
             "type": "number"
           },
           "stroke_color": {
+            "default": "#ffffff",
             "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Stroke Color",
-            "type": "string"
+            "type": "string",
+            "x-grafy-widget": "color"
           },
           "stroke_width": {
+            "default": 1.0,
             "maximum": 32.0,
             "minimum": 0.0,
             "title": "Stroke Width",
@@ -3790,53 +3837,72 @@
         "additionalProperties": false,
         "properties": {
           "brightness_max": {
+            "default": 1.0,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Brightness Max",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "brightness_min": {
+            "default": 0.0,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Brightness Min",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "contrast": {
+            "default": 0.0,
             "maximum": 1.0,
             "minimum": -1.0,
             "title": "Contrast",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "hue": {
+            "default": 0.0,
             "maximum": 359.0,
             "minimum": 0.0,
             "title": "Hue",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "kind": {
             "const": "raster",
+            "default": "raster",
             "title": "Kind",
             "type": "string"
           },
           "opacity": {
+            "default": 1.0,
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Opacity",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           },
           "resampling": {
+            "default": "linear",
             "enum": [
               "linear",
               "nearest"
             ],
             "title": "Resampling",
-            "type": "string"
+            "type": "string",
+            "x-grafy-enum-labels": {
+              "linear": "Smooth",
+              "nearest": "Crisp"
+            },
+            "x-grafy-widget": "segmented"
           },
           "saturation": {
+            "default": 0.0,
             "maximum": 1.0,
             "minimum": -1.0,
             "title": "Saturation",
-            "type": "number"
+            "type": "number",
+            "x-grafy-widget": "slider"
           }
         },
         "required": [
@@ -4084,6 +4150,7 @@
           },
           "kind": {
             "const": "vector",
+            "default": "vector",
             "title": "Kind",
             "type": "string"
           },
@@ -4771,20 +4838,14 @@
             "$ref": "#/components/schemas/GraphAnnotationLayout"
           },
           "member_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Member Ids"
+            "default": [],
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Member Ids",
+            "type": "array"
           },
           "position": {
             "$ref": "#/components/schemas/GraphPoint"
@@ -5948,7 +6009,7 @@
             "type": "string"
           },
           "format_version": {
-            "const": 1,
+            "const": 2,
             "title": "Format Version",
             "type": "integer"
           },
@@ -8229,6 +8290,57 @@
         "title": "PortShape",
         "type": "string"
       },
+      "PresentationReplacement": {
+        "additionalProperties": false,
+        "description": "A whole presentation that must name its views.\n\nA stored presentation defaults to no views. Here an omission would delete every\nsaved view, so the sender has to say which ones stay.",
+        "properties": {
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationAnnotation"
+            },
+            "title": "Annotations",
+            "type": "array"
+          },
+          "bindings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationBinding"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
+          "links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "viewers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationViewer"
+            },
+            "title": "Viewers",
+            "type": "array"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationView"
+            },
+            "maxItems": 20,
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "title": "PresentationReplacement",
+        "type": "object"
+      },
       "ProblemDetails": {
         "additionalProperties": true,
         "description": "RFC 9457 Problem Details envelope emitted by every HTTP error response.",
@@ -8636,8 +8748,8 @@
             "type": "string"
           },
           "format_version": {
-            "const": 1,
-            "default": 1,
+            "const": 2,
+            "default": 2,
             "title": "Format Version",
             "type": "integer"
           },
@@ -9566,7 +9678,7 @@
             "type": "string"
           },
           "presentation": {
-            "$ref": "#/components/schemas/GraphPresentationDocument"
+            "$ref": "#/components/schemas/PresentationReplacement"
           }
         },
         "required": [

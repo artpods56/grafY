@@ -3,7 +3,7 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.plugins import Plugin
 
 LITELLM_OCR = Plugin(
-    slug="external.litellm_ocr",
+    slug="litellm_ocr",
     title="LiteLLM OCR",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,

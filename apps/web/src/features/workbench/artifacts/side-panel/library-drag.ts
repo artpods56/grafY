@@ -1,6 +1,6 @@
 import type { ArtifactRef, PlacedLibraryItem } from "@/lib/api";
 import {
-  ARTIFACT_DROP_DATA_TYPE,
+  ARTIFACT_GROUPS_DATA_TYPE,
   artifactDropPayload,
   readArtifactDrop,
   writeArtifactDropFolder,
@@ -53,7 +53,7 @@ export function libraryDragKind(
   if (types.includes("Files")) return "upload";
   if (types.includes(LIBRARY_FOLDER_DATA_TYPE)) return "folder";
   if (
-    types.includes(ARTIFACT_DROP_DATA_TYPE) ||
+    types.includes(ARTIFACT_GROUPS_DATA_TYPE) ||
     types.includes(LIBRARY_MOVE_DATA_TYPE)
   ) {
     return "artifact";
@@ -139,8 +139,7 @@ export function artifactDropGroups(
  * Write a Library artifact drag: the canvas payloads, and the id list a folder
  * drop needs to move every picked-up row.
  *
- * `items` is in tree order. One artifact writes what it always wrote; a group
- * adds the grouped type on top, so an older canvas still lands the first group.
+ * `items` is in tree order, and so are the cards it lands as.
  */
 export function writeLibraryArtifactDrag(
   dataTransfer: DataTransfer,

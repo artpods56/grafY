@@ -423,7 +423,7 @@ describe("reading what a Graph's node instances hold", () => {
     expect(canvas.node("b")?.data.execution.status).toBe("running");
     expect(canvas.node("c")?.data.execution).toEqual({
       status: "failed",
-      error: "boom",
+      failure: { code: "internal", detail: null },
     });
     // A node the instance list does not name is nobody's news: it keeps what the
     // canvas already showed rather than being reset by an absence.
@@ -774,7 +774,10 @@ describe("asking for a Run", () => {
     expect(setRunError).toHaveBeenCalledWith(null);
     expect(canvas.node("b")?.data.execution).toMatchObject({
       status: "failed",
-      error: expect.stringContaining("Cannot run test.other"),
+      failure: {
+        code: "step_reported",
+        detail: { message: expect.stringContaining("Cannot run test.other") },
+      },
     });
     expect(api.startRun).not.toHaveBeenCalled();
     await hook.unmount();

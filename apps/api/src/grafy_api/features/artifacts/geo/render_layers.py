@@ -12,17 +12,15 @@ from grafy_core.spatial.contracts import (
     GeoBounds,
     GeoMapLayer,
 )
+from grafy_core.spatial.styles import GeoFeatureStyle
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.geo.contracts import (
-    GeoCategorizedPointStyle,
     GeoJsonRenderSourceResponse,
     GeoPropertyFieldResponse,
     GeoRasterRenderSourceResponse,
-    GeoRasterStyle,
     GeoRenderLayerResponse,
-    GeoVectorStyle,
 )
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.sources import (
@@ -56,7 +54,7 @@ def feature_render_layer(
     opacity: float,
     min_zoom: int,
     max_zoom: int,
-    style: GeoVectorStyle | GeoCategorizedPointStyle,
+    style: GeoFeatureStyle,
 ) -> GeoRenderLayerResponse:
     """A stored feature collection drawn by the browser from its GeoJSON.
 
@@ -143,11 +141,7 @@ class RenderLayerResolver:
                     workspace_id=workspace_id,
                 )
             )[0]
-            style = (
-                GeoVectorStyle.model_validate(layer.style)
-                if layer.style.kind == "vector"
-                else GeoCategorizedPointStyle.model_validate(layer.style)
-            )
+            assert layer.style.kind != "raster"  # validated by GeoMapLayer
             rendered = feature_render_layer(
                 source_artifact,
                 layer_id=str(layer_artifact.id),
@@ -156,10 +150,9 @@ class RenderLayerResolver:
                 opacity=layer.opacity,
                 min_zoom=layer.min_zoom,
                 max_zoom=layer.max_zoom,
-                style=style,
+                style=layer.style,
             )
             return ResolvedRenderLayer(rendered, rendered.source.bounds)
-        raster_style = GeoRasterStyle.model_validate(layer.style)
         if layer.source.kind == "raster_scan":
             source_artifact = (
                 await resolve_exact_artifacts(
@@ -195,7 +188,7 @@ class RenderLayerResolver:
                         ),
                         bounds=bounds,
                     ),
-                    style=raster_style,
+                    style=layer.style,
                 ),
                 bounds,
             )
@@ -228,7 +221,7 @@ class RenderLayerResolver:
                         ),
                         bounds=bounds,
                     ),
-                    style=raster_style,
+                    style=layer.style,
                 ),
                 bounds,
             )
@@ -249,7 +242,7 @@ class RenderLayerResolver:
                     bounds=layer.source.bounds,
                     attribution=layer.source.attribution,
                 ),
-                style=raster_style,
+                style=layer.style,
             ),
             layer.source.bounds,
         )

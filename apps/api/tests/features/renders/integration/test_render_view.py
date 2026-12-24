@@ -24,7 +24,7 @@ from apps.api.tests.features.renders.render_documents import (
 
 async def test_view_composite_layout_active_pane_and_metadata(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
-    await seed_table(harness.uow, rows=10)
+    await seed_table(harness.uow, harness.storage, rows=10)
     await seed_geo(harness.uow, harness.storage, count=3)
     view = view_of(harness.document, "view-main")
     inspection = make_inspection(view, active_pane_id="map-pane")

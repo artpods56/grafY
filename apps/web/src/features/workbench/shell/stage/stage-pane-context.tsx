@@ -203,25 +203,6 @@ export type StagePaneState = Omit<
   keyof StagePaneActions | "flowContext"
 >;
 
-// Compile-time guard: the split re-composes `StagePaneData` exactly, so the
-// legacy `value` form and the isolated `state`/`actions`/`flowContext` form
-// stay interchangeable for every existing caller.
-type Extends<A, B> = A extends B ? true : false;
-type AssertTrue<T extends true> = T;
-type _StagePaneDataSplitCheck = AssertTrue<
-  Extends<
-    StagePaneData,
-    StagePaneState &
-      StagePaneActions & { readonly flowContext?: StageFlowPaneContext }
-  > extends true
-    ? Extends<
-        StagePaneState &
-          StagePaneActions & { readonly flowContext?: StageFlowPaneContext },
-        StagePaneData
-      >
-    : false
->;
-
 export const StagePaneStateContext = React.createContext<StagePaneState | null>(
   null,
 );
@@ -235,134 +216,21 @@ export const StageFlowContext = React.createContext<
   StageFlowPaneContext | undefined
 >(undefined);
 
-type StagePaneProviderProps =
-  | {
-      /** Legacy form: one `StagePaneData`, split into the three contexts. */
-      readonly value: StagePaneData;
-      readonly children: React.ReactNode;
-    }
-  | {
-      /**
-       * Isolated form: each half goes straight into its own context, with no
-       * wrapper object allocated around them.
-       */
-      readonly state: StagePaneState;
-      readonly actions: StagePaneActions;
-      readonly flowContext?: StageFlowPaneContext;
-      readonly children: React.ReactNode;
-    };
-
-export function StagePaneProvider(props: StagePaneProviderProps) {
-  if ("value" in props) {
-    return (
-      <LegacyStagePaneProvider value={props.value}>
-        {props.children}
-      </LegacyStagePaneProvider>
-    );
-  }
-  const { state, actions, flowContext, children } = props;
+export function StagePaneProvider({
+  state,
+  actions,
+  flowContext,
+  children,
+}: {
+  readonly state: StagePaneState;
+  readonly actions: StagePaneActions;
+  readonly flowContext?: StageFlowPaneContext;
+  readonly children: React.ReactNode;
+}) {
   return (
     <StagePaneStateContext.Provider value={state}>
       <StagePaneActionsContext.Provider value={actions}>
         <StageFlowContext.Provider value={flowContext}>
-          {children}
-        </StageFlowContext.Provider>
-      </StagePaneActionsContext.Provider>
-    </StagePaneStateContext.Provider>
-  );
-}
-
-const STAGE_PANE_ACTION_KEYS: readonly (keyof StagePaneActions)[] = [
-  "onUpdateLiveToolSource",
-  "onConfigChange",
-  "onConfigPatch",
-  "onRunNode",
-  "cancelForNode",
-  "onShowOnCanvas",
-  "onOpenDecisionQueue",
-  "onStartTableReview",
-  "onSplitBeside",
-  "onAdoptPaneArtifact",
-  "onReplaceCardArtifact",
-  "onPickServiceEngine",
-  "onSetPaneColumns",
-];
-
-interface SplitStagePaneData {
-  readonly state: StagePaneState;
-  readonly actions: StagePaneActions;
-  readonly flowContext: StageFlowPaneContext | undefined;
-}
-
-function splitStagePaneData(value: StagePaneData): SplitStagePaneData {
-  const state: Record<string, unknown> = {};
-  const actions: Record<string, unknown> = {};
-  for (const key of Object.keys(value) as (keyof StagePaneData)[]) {
-    if (key === "flowContext") continue;
-    if ((STAGE_PANE_ACTION_KEYS as readonly string[]).includes(key)) {
-      actions[key] = value[key];
-    } else {
-      state[key] = value[key];
-    }
-  }
-  return {
-    state: state as unknown as StagePaneState,
-    actions: actions as unknown as StagePaneActions,
-    flowContext: value.flowContext,
-  };
-}
-
-function sameRecordFields(a: object, b: object): boolean {
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  const aRecord = a as Record<string, unknown>;
-  const bRecord = b as Record<string, unknown>;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (aRecord[key] !== bRecord[key]) return false;
-  }
-  return true;
-}
-
-/**
- * The legacy `value` form, split into the three contexts. While every field of
- * a new `value` still matches the previous one, the previous `state`/`actions`
- * objects keep their identity, so a new `flowContext` (hover, selection) moves
- * only the flow context.
- */
-function LegacyStagePaneProvider({
-  value,
-  children,
-}: {
-  readonly value: StagePaneData;
-  readonly children: React.ReactNode;
-}) {
-  const [cached, setCached] = React.useState<SplitStagePaneData>(() =>
-    splitStagePaneData(value),
-  );
-  const next = splitStagePaneData(value);
-  // Keep the previous state/actions object while every field still matches,
-  // so a new flowContext (hover, selection) moves only the flow context.
-  const state = sameRecordFields(cached.state, next.state)
-    ? cached.state
-    : next.state;
-  const actions = sameRecordFields(cached.actions, next.actions)
-    ? cached.actions
-    : next.actions;
-  const split: SplitStagePaneData = {
-    state,
-    actions,
-    flowContext: next.flowContext,
-  };
-  if (cached.state !== state || cached.actions !== actions) {
-    // Adjusting state during render from the new `value`, so the next pass
-    // compares against this split and converges.
-    setCached(split);
-  }
-  return (
-    <StagePaneStateContext.Provider value={state}>
-      <StagePaneActionsContext.Provider value={actions}>
-        <StageFlowContext.Provider value={next.flowContext}>
           {children}
         </StageFlowContext.Provider>
       </StagePaneActionsContext.Provider>

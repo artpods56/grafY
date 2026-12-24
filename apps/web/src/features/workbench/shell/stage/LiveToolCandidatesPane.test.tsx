@@ -627,7 +627,7 @@ describe("LiveToolCandidatesPane on a table answer", () => {
     ]);
   });
 
-  it("keeps the older candidates answer's fixed columns", () => {
+  it("draws the fixed columns for candidates that name none", () => {
     const container = mount(model(READY, { rows: ROWS }));
     expect(headings(container)).toEqual([
       "#",

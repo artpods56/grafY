@@ -174,11 +174,7 @@ export function withSchemaBuilderTypeChoice(
 }
 
 export function fieldAllowsNull(field: SchemaBuilderField): boolean {
-  return (
-    field.nullable ??
-    (!field.required &&
-      ["string", "integer", "number", "boolean"].includes(field.kind))
-  );
+  return field.nullable ?? false;
 }
 
 export function schemaFieldConsumesInput(field: SchemaBuilderField): boolean {
@@ -490,6 +486,8 @@ export function editSchemaBuilderFields(
           name: "",
           kind: "string",
           required: false,
+          // An answer may leave an optional value out by giving null.
+          nullable: true,
           description: "",
         },
       ];

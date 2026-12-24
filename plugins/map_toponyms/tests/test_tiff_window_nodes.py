@@ -14,8 +14,8 @@ from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
 from grafy_plugin_map_toponyms.detection.detect_window import (
+    DetectInWindowsConfig,
     DetectWindowInput,
     DetectWindowNode,
 )

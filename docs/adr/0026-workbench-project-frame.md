@@ -53,10 +53,10 @@ compact tab bar has no Nodes tab: its ＋ opens the Add sheet (ADR 0029).
   `ws/project-actions.ts` and their dialogs through
   `ws/project-action-dialogs.tsx`, the other workbench → workspaces imports this
   ADR tolerates.
-- **Amended (slice 16): the Library page.** `features/workbench/index.ts`
-  exports `WorkspaceLibraryPage` beside `Workbench`, so the
-  `/workspaces/{slug}/library` route mounts the Data panel's Library in page
-  mode without reaching into the shell.
+- **Amended by ADR [0038](0038-clean-break-compatibility-purge.md): no Library
+  page.** The Workspace Library is a scope of the Project's Files panel.
+  `/workspaces/{slug}/library` does not resolve, and `features/workbench/index.ts`
+  exports no page for it.
 
 ## Consequences
 

@@ -4,12 +4,12 @@ from uuid import UUID
 
 import pytest
 from grafy_api.bootstrap.workbench import build_workbench_components
-from grafy_api.features.artifacts.geo.contracts import GeoRasterStyle
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.providers.egress import EgressPolicy
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.spatial.styles import GeoRasterStyle
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.system_plugins import build_explicit_plugin_registry
 from grafy_testkit.egress import (
@@ -54,7 +54,7 @@ def _wms_layer_artifact(url: str) -> ArtifactObject:
                 "bounds": [-180.0, -85.0, 180.0, 85.0],
                 "attribution": "Internal maps",
             },
-            "style": GeoRasterStyle.default().model_dump(mode="json"),
+            "style": GeoRasterStyle().model_dump(mode="json"),
         },
     )
 

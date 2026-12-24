@@ -7,9 +7,8 @@
  * view. Every write is one `commitArtifactViewers` the room hears, so the
  * views ride along with the artifact cards.
  *
- * Anything that takes an open review off the Stage asks first through
- * `requestLeave` (typed leave intents) or `guardDecisions`, except a view
- * whose effective decision queue matches the active queue.
+ * View transitions go through `requestLeave` so the decision queue can
+ * guard unsaved decisions before the session changes.
  */
 
 import { useMemo } from "react";
@@ -75,23 +74,10 @@ export interface UseSavedViewsInput {
   readonly commitArtifactViewers: (
     updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
   ) => boolean;
-  readonly session: Pick<
-    StageSession,
-    "openSavedView" | "dismissStage" | "openSingle"
-  >;
+  readonly session: Pick<StageSession, "openSavedView" | "dismissStage">;
   /** Clears the empty-review marker (`setEmptyReviewGraph(null)`). */
   readonly clearEmptyReview: () => void;
-  /**
-   * Typed leave-intent dispatcher (`useDecisionLeave.request`). When provided,
-   * every view switch/reset/duplicate/delete/blank transition routes through it
-   * instead of running immediately.
-   */
-  readonly requestLeave?: (intent: SavedViewLeaveIntent) => void;
-  /**
-   * Legacy closure guard used when `requestLeave` is omitted. Defaults to
-   * running `proceed` immediately.
-   */
-  readonly guardDecisions?: (proceed: () => void) => void;
+  readonly requestLeave: (intent: SavedViewLeaveIntent) => void;
   readonly createId?: () => string;
 }
 
@@ -128,10 +114,9 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     session,
     clearEmptyReview,
     requestLeave,
-    guardDecisions = (proceed) => proceed(),
     createId = createUuid,
   } = input;
-  const { openSavedView, dismissStage, openSingle } = session;
+  const { openSavedView, dismissStage } = session;
   const { nodes, edges } = artifactViewers;
   const cardForOutput = useMemo(
     () => namedResultCards({ nodes, edges }),
@@ -170,21 +155,11 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
       clearEmptyReview();
       return;
     }
-    const keepsDecisionQueue = viewKeepsActiveDecisions(saved);
-    if (requestLeave) {
-      requestLeave({
-        kind: "openSavedView",
-        viewId,
-        keepsDecisionQueue,
-      });
-      return;
-    }
-    clearEmptyReview();
-    if (keepsDecisionQueue) {
-      openSavedView(saved);
-    } else {
-      guardDecisions(() => openSavedView(saved));
-    }
+    requestLeave({
+      kind: "openSavedView",
+      viewId,
+      keepsDecisionQueue: viewKeepsActiveDecisions(saved),
+    });
   };
   const saveNewView = (title: string) => {
     if (!canEditViews || !stageView || savedViews.length >= MAX_SAVED_VIEWS)
@@ -226,15 +201,11 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   };
   const resetActiveView = () => {
     if (!activeSavedView) return;
-    if (requestLeave) {
-      requestLeave({
-        kind: "resetSavedView",
-        viewId: activeSavedView.id,
-        keepsDecisionQueue: viewKeepsActiveDecisions(activeSavedView),
-      });
-      return;
-    }
-    openSavedView(activeSavedView);
+    requestLeave({
+      kind: "resetSavedView",
+      viewId: activeSavedView.id,
+      keepsDecisionQueue: viewKeepsActiveDecisions(activeSavedView),
+    });
   };
   const renameView = (viewId: string, title: string) => {
     if (!canEditViews) return;
@@ -272,15 +243,11 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     if (!canEditViews) return;
     const source = savedViews.find((view) => view.id === viewId);
     if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
-    if (requestLeave) {
-      requestLeave({
-        kind: "duplicateSavedView",
-        viewId,
-        keepsDecisionQueue: viewKeepsActiveDecisions(source),
-      });
-      return;
-    }
-    duplicateViewNow(viewId);
+    requestLeave({
+      kind: "duplicateSavedView",
+      viewId,
+      keepsDecisionQueue: viewKeepsActiveDecisions(source),
+    });
   };
   const deleteViewNow = (viewId: string) => {
     if (!canEditViews) return;
@@ -294,25 +261,14 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   };
   const deleteView = (viewId: string) => {
     if (!canEditViews) return;
-    if (requestLeave) {
-      requestLeave({
-        kind: "deleteSavedView",
-        viewId,
-        isActive: activeSavedView?.id === viewId,
-      });
-      return;
-    }
-    deleteViewNow(viewId);
+    requestLeave({
+      kind: "deleteSavedView",
+      viewId,
+      isActive: activeSavedView?.id === viewId,
+    });
   };
   const newBlankView = () => {
-    if (requestLeave) {
-      requestLeave({ kind: "openBlankView" });
-      return;
-    }
-    guardDecisions(() => {
-      clearEmptyReview();
-      openSingle({ kind: "chooser" });
-    });
+    requestLeave({ kind: "openBlankView" });
   };
 
   return {

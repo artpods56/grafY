@@ -56,13 +56,14 @@ for (const scheme of ["light", "dark"] as const) {
       exceptions,
     });
 
-    // Stage: the same step opened in its own pane through the focus link. A
+    // Stage: the same step opened in its own pane through the pane link. A
     // TIFF or other artifact needs the tiler, which this disposable stack lacks.
     await expect(page.getByRole("status", { name: "Sync status" })).toHaveText(
       /Saved/,
     );
-    const cardId = await node.getAttribute("data-card-id");
-    await page.goto(`${project.path}?graph=main&focus=${cardId}`);
+    const nodeId = await node.getAttribute("data-card-id");
+    expect(nodeId).toBeTruthy();
+    await page.goto(`${project.path}?graph=main&pane=node:${nodeId}`);
     await expect(
       page.getByRole("button", { name: "Show on canvas" }),
     ).toBeVisible();

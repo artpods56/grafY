@@ -87,7 +87,6 @@ import {
   cardPictureEdge,
   cardPreviewMode,
 } from "./cell-card-geometry";
-import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import type { detectCellDockedJoins } from "./cell-docking";
 import {
   computeRestingRoutes,
@@ -950,16 +949,6 @@ export function CellCanvas({
       effect: CellCanvasInteractionEffect,
       dispatchAction: React.Dispatch<CellCanvasInteractionAction>,
     ) => {
-      // Only legacy sections can require an extra move or resize.
-      const growSectionsAround = (change: CellLayoutChange) => {
-        const fit = planSectionFit(
-          graphRef.current.cards,
-          surfaceByIdRef.current,
-          change,
-        );
-        if (fit.moves.length) onMoveCardsRef.current?.(fit.moves);
-        for (const resize of fit.resizes) onResizeCardRef.current?.(resize);
-      };
       switch (effect.kind) {
         case "attachWindowGesture": {
           detachGestureListeners(gestureListenersRef);
@@ -1177,7 +1166,6 @@ export function CellCanvas({
           return;
         case "commitMoveCards":
           onMoveCardsRef.current?.(effect.moves);
-          growSectionsAround({ moves: effect.moves });
           return;
         case "setMergeTarget":
         case "setSpreadInsertTarget":
@@ -1218,7 +1206,6 @@ export function CellCanvas({
           return;
         case "commitResizeCard":
           onResizeCardRef.current?.(effect.commit);
-          growSectionsAround({ resize: effect.commit });
           return;
         case "setStoreActivePortKey":
           store.setActivePortKey(effect.key);
@@ -3071,7 +3058,7 @@ export function CellCanvas({
             namedGraph={namedGraphs?.get(card.id)}
             card={
               !namedGraphs?.get(card.id)?.collapsed &&
-              surface.memberIds?.length &&
+              surface.memberIds.length &&
               !visualOffset &&
               (dragFrame || resizePreview || remoteCardPositions.size > 0)
                 ? frameAroundMembers(

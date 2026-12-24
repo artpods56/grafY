@@ -157,16 +157,6 @@ async def load_table_page(
         raise ValueError("Table page offset must not be negative")
     if limit < 1:
         raise ValueError("Table page limit must be positive")
-    if artifact.inline_payload is not None:
-        table = Table.model_validate(artifact.inline_payload)
-        effective_offset = min(offset, len(table.rows))
-        return TablePage(
-            columns=table.columns,
-            rows=table.rows[effective_offset : effective_offset + limit],
-            offset=effective_offset,
-            total_rows=len(table.rows),
-        )
-
     manifest = await load_table_manifest(artifact, storage)
     return await _load_table_page_from_manifest(
         artifact,
@@ -181,8 +171,6 @@ async def load_table_artifact(
     artifact: ArtifactObject,
     storage: FileStoragePort,
 ) -> Table:
-    if artifact.inline_payload is not None:
-        return Table.model_validate(artifact.inline_payload)
     manifest = await load_table_manifest(artifact, storage)
     page = await _load_table_page_from_manifest(
         artifact,
@@ -227,22 +215,6 @@ async def iter_table_csv(
     buffer_bytes: int = CSV_EXPORT_BUFFER_BYTES,
 ) -> AsyncIterator[bytes]:
     """Stream a table artifact as UTF-8 CSV with a BOM and CRLF rows."""
-
-    if artifact.inline_payload is not None:
-        table = Table.model_validate(artifact.inline_payload)
-        buffer = StringIO()
-        buffer.write("\ufeff")
-        writer = csv.writer(buffer)
-        writer.writerow([column.id for column in table.columns])
-        for row in table.rows:
-            writer.writerow([_csv_cell(row[column.id]) for column in table.columns])
-            if buffer.tell() >= buffer_bytes:
-                yield buffer.getvalue().encode("utf-8")
-                buffer.seek(0)
-                buffer.truncate(0)
-        if buffer.tell():
-            yield buffer.getvalue().encode("utf-8")
-        return
 
     manifest = await load_table_manifest(artifact, storage)
     if artifact.bucket is None:

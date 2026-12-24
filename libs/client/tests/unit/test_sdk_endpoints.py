@@ -67,7 +67,7 @@ async def test_invalid_success_does_not_expose_private_fields(
 
 
 async def test_redact_credential_input_and_validate_request_constraints(
-    client: GrafyClient, transport: FakeTransport
+    client: GrafyClient, transport: FakeTransport, validation_problem: dict[str, object]
 ) -> None:
     body = wire.CreateCredentialRequest(
         label="Office", provider_kind="demo", value="private"
@@ -76,7 +76,9 @@ async def test_redact_credential_input_and_validate_request_constraints(
     with pytest.raises(ValidationError):
         wire.CreateProjectRequest(name="")
 
-    transport.replies.append(httpx.Response(422, json={"detail": "Rejected private"}))
+    transport.replies.append(
+        httpx.Response(422, json={**validation_problem, "detail": "Rejected private"})
+    )
 
     with pytest.raises(RequestValidationError) as caught:
         await client.credentials.create_shared_credential(

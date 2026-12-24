@@ -11,7 +11,7 @@ from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_plugin_map_toponyms.contracts import TIFF_RECOGNIZED_TEXT, TIFF_TEXT_REGIONS
 
 MAP_TOPONYMS = Plugin(
-    slug="external.map_toponyms",
+    slug="map_toponyms",
     title="Historical Map Toponyms",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,

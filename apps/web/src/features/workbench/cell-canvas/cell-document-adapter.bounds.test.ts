@@ -239,6 +239,7 @@ const SCENE_PRESENTATION: Presentation = {
       text: "",
       title: "",
       color: "slate",
+      member_ids: [],
     },
   ],
 };

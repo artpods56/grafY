@@ -335,6 +335,16 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     assert properties["max_retries"]["x-grafy-advanced"] is True
 
 
+def test_config_rejects_legacy_base_url() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        VisionLlmOcrConfig.model_validate({"base_url": "https://legacy.example/v1/"})
+
+    errors = exc_info.value.errors()
+    assert len(errors) == 1
+    assert errors[0]["type"] == "extra_forbidden"
+    assert errors[0]["loc"] == ("base_url",)
+
+
 def test_config_accepts_https_and_loopback_http() -> None:
     assert (
         validate_openai_base_url("https://Example.COM/v1/") == "https://example.com/v1"
@@ -406,9 +416,7 @@ async def test_ocr_node_returns_markdown_without_blocks_or_regions() -> None:
     )
     provider = FakeProvider("# Invoice")
     node = VisionLlmOcrProviderNode(provider=provider, node_secrets=secrets)
-    config = VisionLlmOcrConfig.model_validate(
-        {"base_url": "https://legacy.example/v1/"}
-    )
+    config = VisionLlmOcrConfig()
     supplied = await node.run(
         NodeExecutionContext(workspace_id=WORKSPACE_ID, node_id="vision-ocr"),
         config,

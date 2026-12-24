@@ -45,7 +45,7 @@ export type ArtifactViewerRoomSync = {
 };
 
 // A selection write shallow-copies an item. Every other field is significant,
-// including a new data object when a legacy section gains its memberIds.
+// including the new data object of a section whose memberIds changed.
 function sameSceneItem<T extends { selected?: boolean }>(item: T, prior: T) {
   if (item === prior) return true;
   for (const key in item) {

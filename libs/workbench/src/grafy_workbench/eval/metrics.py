@@ -5,10 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from statistics import mean, median, pstdev
 
-from grafy_core.contracts.eval_metrics import (
-    compute_pr_metrics as compute_pr_metrics,
-    levenshtein_distance as levenshtein_distance,
-)
+from grafy_core.contracts.eval_metrics import compute_pr_metrics as _compute_pr_metrics
 from grafy_core.contracts.metrics import (
     ClassMetrics,
     ConfusionMatrixAggregable,
@@ -61,7 +58,7 @@ def summarize_confusion_matrix(
         tp = row[index]
         fp = predicted_totals[index] - tp
         fn = support - tp
-        precision, recall, f1 = compute_pr_metrics(tp, fp, fn)
+        precision, recall, f1 = _compute_pr_metrics(tp, fp, fn)
         per_class.append(
             ClassMetrics(
                 label=label,
@@ -76,7 +73,7 @@ def summarize_confusion_matrix(
         )
     correct = sum(metric.tp for metric in per_class)
     total = sum(metric.support for metric in per_class)
-    _, _, micro_f1 = compute_pr_metrics(
+    _, _, micro_f1 = _compute_pr_metrics(
         correct,
         sum(metric.fp for metric in per_class),
         sum(metric.fn for metric in per_class),
@@ -120,7 +117,7 @@ def _micro_metrics(
             pr_counts = [
                 value for value in values if isinstance(value, PrCountsAggregable)
             ]
-            scores = compute_pr_metrics(
+            scores = _compute_pr_metrics(
                 sum(value.tp for value in pr_counts),
                 sum(value.fp for value in pr_counts),
                 sum(value.fn for value in pr_counts),

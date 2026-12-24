@@ -195,9 +195,12 @@ must bump the artifact's schema version or the execution epoch.
 
 ## Stored-data compatibility
 
-Family slugs such as `external.gis` remain stable because saved documents and
-secret bindings already contain them. Keep artifact readers compatible
-with historical artifact metadata even when the producing operator is unavailable.
+A family slug such as `gis` is a catalog name. Saved documents record the operator id
+and version, and secret bindings record the node, so neither depends on the slug. An
+operator id and version name one contract forever: change the contract by adding a
+version, and delete an old one only through a decision such as
+[ADR 0038](../adr/0038-clean-break-compatibility-purge.md). A stored artifact whose type
+is no longer registered keeps its original JSON for inspection.
 
 Nothing here publishes, freezes, or isolates a family: ADR 0017 removed publication, the
 Docker sandbox, the guest protocol, the egress broker, and the archived notes SDK wheel

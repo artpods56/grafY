@@ -1236,12 +1236,12 @@ async def test_review_proposal_keeps_explicit_nulls_in_a_view_session(
 
 @pytest.mark.asyncio
 async def test_verify_secret_redacts_candidate_secret_on_error(
-    client: GrafyClient, transport: FakeTransport
+    client: GrafyClient, transport: FakeTransport, validation_problem: dict[str, object]
 ) -> None:
     transport.replies.append(
         httpx.Response(
             422,
-            json={"detail": "Rejected sk-candidate-secret"},
+            json={**validation_problem, "detail": "Rejected sk-candidate-secret"},
         )
     )
 

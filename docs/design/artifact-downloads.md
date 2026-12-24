@@ -152,7 +152,7 @@ existing byte-budget discipline where relevant.
 
 ### `txt` — text scalar
 For `scalar.text@1` and `text.markdown@1`, return the **value field** directly
-(`TextValuePayload.value` / `MarkdownValue.markdown`) as `text/plain; charset=utf-8`,
+(`TextValue.value` / `MarkdownValue.markdown`) as `text/plain; charset=utf-8`,
 not the JSON envelope. This is the single most valuable download for text
 artifacts and the clearest gap today: `/content` currently returns the whole
 `{"value": "..."}` envelope, which is useless for "give me the text."

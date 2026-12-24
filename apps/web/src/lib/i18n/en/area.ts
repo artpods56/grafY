@@ -72,8 +72,6 @@ export const area = {
   "area.outsideMap": "The area is outside the map",
   "area.failed": "Could not read this scan",
   "area.retry": "Retry",
-  "area.editDetection": "Edit detection area",
-  "area.saveDetection": "Save detection area",
   "area.try": "Run a step on part of this page",
   "area.detect": "Detect text here",
   "area.run": "{title} here",

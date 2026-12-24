@@ -2,14 +2,9 @@
  * A place lookup's answer read as a table, plus the numbered map pins its rows
  * stand for.
  *
- * Two wire shapes arrive here:
- *
- * - `table.data@1`, what a lookup emits today (ADR 0032): `columns` and `rows`
- *   of cell values. The role a column plays — the id, the label, the point — is
- *   read from the column names, or from the overrides a saved View carries.
- * - `geo.place_candidates@1`, the stored answer of an older lookup
- *   (`plugins/gis/src/grafy_plugin_gis/place_contracts.py`): a fixed
- *   `{source, query, near, candidates: [...]}` object. It stays readable.
+ * The answer is a `table.data@1` (ADR 0032): `columns` and `rows` of cell
+ * values. The role a column plays — the id, the label, the point — is read from
+ * the column names, or from the overrides a saved View carries.
  *
  * A row is a row whether or not it has a point: an SGKP headword with no map
  * coordinates keeps its place in the table with `lon`/`lat` null and `pinIndex`
@@ -17,8 +12,8 @@
  * carry a WGS84 point get a pin, and `pinIndex` numbers those consecutively, so
  * a table row and the pin of the same number name the same place.
  *
- * `index` is the 1-based row position; `parsePlaceCandidates` never reorders, so
- * both shapes keep the lookup's own ranking (both matches first, then by name,
+ * `index` is the 1-based row position; `parseTablePlaceCandidates` never
+ * reorders, so the lookup's own ranking stays (both matches first, then by name,
  * then by distance).
  *
  * No React, no DOM, and no fetch.
@@ -173,11 +168,6 @@ function textOrNull(value: unknown): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-/** The source label, or `""` when the payload carries none. */
-function sourceOf(value: unknown): string {
-  return textOrNull(value) ?? "";
-}
-
 function finiteInRange(value: unknown, limit: number): value is number {
   return (
     typeof value === "number" &&
@@ -215,15 +205,7 @@ function geoPointOf(
   return { lon: value.lon, lat: value.lat };
 }
 
-/** A distance from the pin; the schema refuses a non-number or a negative one. */
-function distanceKmOf(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return null;
-  }
-  return value;
-}
-
-/** The same, read from a table cell, where a number may arrive as text. */
+/** A distance from the pin, where a number may arrive as text. */
 function distanceKmFromCell(value: unknown): number | null {
   const number = numberFromCell(value);
   return number !== null && number >= 0 ? number : null;
@@ -255,21 +237,10 @@ function matchedByOfWords(value: readonly unknown[]): PlaceMatchKind | null {
   return null;
 }
 
-/** The stored `geo.place_candidates@1` carries `matched_by` as a list. */
-function matchedByOf(value: unknown): PlaceMatchKind | null {
-  if (!Array.isArray(value)) return null;
-  return matchedByOfWords(value);
-}
-
 /** A table cell carries it as `"both"`, or as a list when the table allows it. */
 function matchedByOfCell(value: unknown): PlaceMatchKind | null {
   if (Array.isArray(value)) return matchedByOfWords(value);
   return matchedNameOrNear(textOrNull(value)?.toLowerCase());
-}
-
-function attributesOf(value: unknown): Readonly<Record<string, unknown>> {
-  if (!isRecord(value)) return {};
-  return { ...value };
 }
 
 /**
@@ -287,33 +258,6 @@ function scanUrlOf(value: unknown): string | null {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return text;
-}
-
-function candidateRow(
-  value: unknown,
-  source: string,
-  index: number,
-): PlaceCandidateRow | null {
-  if (!isRecord(value)) return null;
-  const id = textOrNull(value.id);
-  const label = textOrNull(value.label);
-  if (id === null || label === null) return null;
-  if (!finiteInRange(value.lon, MAX_LON)) return null;
-  if (!finiteInRange(value.lat, MAX_LAT)) return null;
-  return {
-    index,
-    pinIndex: index,
-    id,
-    label,
-    source,
-    lon: value.lon,
-    lat: value.lat,
-    scanUrl: scanUrlOf(value.scan_url),
-    distanceKm: distanceKmOf(value.distance_km),
-    matchedBy: matchedByOf(value.matched_by),
-    detail: textOrNull(value.detail),
-    attributes: attributesOf(value.attributes),
-  };
 }
 
 /** The columns of a page, normalised to the shape the UI reads. */
@@ -518,47 +462,6 @@ export function parseTablePlaceCandidates(
 
 function hasPoint(row: PlaceCandidateRow): boolean {
   return row.lon !== null && row.lat !== null;
-}
-
-/** A `table.data@1` page, as far as this module can tell from an unknown value. */
-function isTablePageLike(
-  value: unknown,
-): value is Record<string, unknown> & TablePageLike {
-  if (!isRecord(value)) return false;
-  const { columns, rows } = value;
-  if (!Array.isArray(columns) || !Array.isArray(rows)) return false;
-  return columns.every(
-    (column) => isRecord(column) && typeof column.id === "string",
-  );
-}
-
-/**
- * A lookup answer read as table rows, whichever schema it arrived in:
- * `table.data@1` today, `geo.place_candidates@1` from stored Artifacts. Anything
- * that is neither answers with `EMPTY_PLACE_CANDIDATES`.
- */
-export function parsePlaceCandidates(payload: unknown): ParsedPlaceCandidates {
-  if (!isRecord(payload)) return EMPTY_PLACE_CANDIDATES;
-  if (isTablePageLike(payload)) {
-    return parseTablePlaceCandidates(payload, {
-      sourceFallback: textOrNull(payload.source) ?? undefined,
-      query: textOrNull(payload.query),
-      near: geoPointOf(payload.near),
-    });
-  }
-  if (!Array.isArray(payload.candidates)) return EMPTY_PLACE_CANDIDATES;
-  const source = sourceOf(payload.source);
-  const rows: PlaceCandidateRow[] = [];
-  for (const candidate of payload.candidates) {
-    const row = candidateRow(candidate, source, rows.length + 1);
-    if (row) rows.push(row);
-  }
-  return {
-    source,
-    query: textOrNull(payload.query),
-    near: geoPointOf(payload.near),
-    rows,
-  };
 }
 
 /**

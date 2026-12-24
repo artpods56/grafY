@@ -40,11 +40,6 @@ import {
   type CanvasWorkflowNode,
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
-import {
-  legacyTiffSelectionFor,
-  legacySingleTiffConsumer,
-  legacyLinkedTiffWindow,
-} from "./legacy-tiff-selection";
 import { singleInputRef } from "./single-input-ref";
 import {
   effectivePortShape,
@@ -111,7 +106,7 @@ import {
   liveProgressFor,
   type CellLiveProgressHistory,
 } from "../cell-canvas/live-progress";
-import { readFailureCopy } from "./run/read-failure";
+import { readFailureCopy, type ServerFailure } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 import { bindableInputPorts } from "../authoring/config-input-ports";
 
@@ -538,6 +533,22 @@ function estimateErrorAppendixCells(errorText: string): number {
   return APPENDIX_ERROR_MAX_CELLS;
 }
 
+/**
+ * A failed step's code and detail, from the room when it knows the step. A
+ * failure stored with no code is `internal`, because its raw text can name ids.
+ */
+function cardFailure(
+  node: WorkflowNode,
+  instance: RoomInstanceState | undefined,
+): ServerFailure {
+  if (instance)
+    return {
+      code: instance.error_code ?? "internal",
+      detail: instance.error_detail,
+    };
+  return node.data.execution.failure ?? { code: "internal" };
+}
+
 export function buildAppendixSpec({
   node,
   status,
@@ -560,7 +571,7 @@ export function buildAppendixSpec({
   corrected?: ReadonlyMap<string, { count: number; stepTitle: string }>;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
-  const { run, execution, layout, spec, artifactTypeBindings } = node.data;
+  const { run, layout, spec, artifactTypeBindings } = node.data;
   const currentNow = nowMs ?? Date.now();
   const savedAppendixCells =
     (layout?.appendixHeight ?? 0) > 0
@@ -571,17 +582,13 @@ export function buildAppendixSpec({
       : 0;
 
   if (resolvedStatus === "error") {
-    const raw = instance?.error || execution.error || run?.error || "";
     // The status sentence from failure-copy (§7.4): never an id or a class
     // name; the raw text stays out of the card.
-    const error = readFailureCopy(
-      {
-        code: instance?.error ? instance.error_code : null,
-        detail: instance?.error_detail,
-        message: raw,
-      },
-      { step: spec.title, nodeId: node.id, ...failureContext },
-    ).sentence;
+    const error = readFailureCopy(cardFailure(node, instance), {
+      step: spec.title,
+      nodeId: node.id,
+      ...failureContext,
+    }).sentence;
     const completedAtLabel =
       run?.status === "failed" &&
       (!instance?.error || instance.error === run.error)
@@ -905,8 +912,6 @@ export function buildWorkbenchCellScene({
   let viewerImages: Map<string, CellViewerImages> | undefined;
   let viewerMetadata: Map<string, CellViewerMetadata> | undefined;
   let viewerArtifacts: Map<string, ArtifactRef> | undefined;
-  let viewerTiffWindows:
-    Map<string, NonNullable<ArtifactCardSurfaceData["tiffWindow"]>> | undefined;
   let viewerTiffTexts:
     Map<string, NonNullable<ArtifactCardSurfaceData["tiffText"]>> | undefined;
   if (artifactViewerNodes) {
@@ -914,11 +919,10 @@ export function buildWorkbenchCellScene({
     viewerImages = new Map();
     viewerMetadata = new Map();
     viewerArtifacts = new Map();
-    viewerTiffWindows = new Map();
     viewerTiffTexts = new Map();
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
     // A text card keeps its scan view while it waits for a result, so every
-    // waiting one gets a surface, with or without a linked window.
+    // waiting one gets a surface.
     const rememberWaitingTiffText = (cardId: string) => {
       if (!workspaceId || !artifactViewerEdges) {
         return;
@@ -942,18 +946,9 @@ export function buildWorkbenchCellScene({
       ) {
         return;
       }
-      const linkedWindow = onOperatorConfigChange
-        ? legacyLinkedTiffWindow(
-            cardId,
-            artifactViewerEdges,
-            nodesById,
-            document,
-            onOperatorConfigChange,
-          )
-        : undefined;
       const recognized = key.id === "ocr.tiff_recognized_text";
       const regions =
-        recognized && producer && !linkedWindow
+        recognized && producer
           ? singleInputRef(
               "regions",
               producer.id,
@@ -975,18 +970,6 @@ export function buildWorkbenchCellScene({
               ),
             }
           : {}),
-        ...(linkedWindow ? { linkedWindow } : {}),
-      });
-      if (!linkedWindow) return;
-      const thumb = tiffThumbnailUrl(workspaceId, linkedWindow.artifactId);
-      viewerImages?.set(cardId, {
-        imageUrl: null,
-        stackImageUrls: [],
-        itemCount: 0,
-        naturalSize:
-          imageNaturalSizes?.get(thumb) ??
-          imageNaturalSizes?.get(linkedWindow.artifactId) ??
-          null,
       });
     };
     for (const card of artifactViewerNodes) {
@@ -1030,39 +1013,7 @@ export function buildWorkbenchCellScene({
         const lead = refs[0];
         if (lead) {
           viewerArtifacts.set(card.id, lead);
-          if (
-            refs.length === 1 &&
-            isTiffRef(lead, registry) &&
-            onOperatorConfigChange &&
-            artifactOriginEdges
-          ) {
-            const consumerId = legacySingleTiffConsumer(
-              card.id,
-              artifactOriginEdges,
-              nodesById,
-            );
-            const consumer = consumerId ? nodesById.get(consumerId) : undefined;
-            const selection = consumer
-              ? legacyTiffSelectionFor(consumer, onOperatorConfigChange)
-              : null;
-            if (selection) {
-              viewerTiffWindows.set(card.id, {
-                artifactId: lead.artifact_id,
-                selection,
-              });
-            }
-          }
           if (isTiffTextRef(lead, registry)) {
-            const linkedWindow =
-              onOperatorConfigChange && artifactViewerEdges
-                ? legacyLinkedTiffWindow(
-                    card.id,
-                    artifactViewerEdges,
-                    nodesById,
-                    document,
-                    onOperatorConfigChange,
-                  )
-                : undefined;
             const feed = artifactViewerEdges?.find(
               (edge) => edge.target === card.id,
             );
@@ -1083,24 +1034,7 @@ export function buildWorkbenchCellScene({
                 : {}),
               url: artifactInlineContentUrl(workspaceId, lead.artifact_id),
               recognized: lead.artifact_type === "ocr.tiff_recognized_text",
-              ...(linkedWindow ? { linkedWindow } : {}),
             });
-            if (linkedWindow) {
-              const thumb = tiffThumbnailUrl(
-                workspaceId,
-                linkedWindow.artifactId,
-              );
-              const images = viewerImages.get(card.id);
-              if (images && images.naturalSize == null) {
-                viewerImages.set(card.id, {
-                  ...images,
-                  naturalSize:
-                    imageNaturalSizes?.get(thumb) ??
-                    imageNaturalSizes?.get(linkedWindow.artifactId) ??
-                    null,
-                });
-              }
-            }
           }
         }
       }
@@ -1284,7 +1218,6 @@ export function buildWorkbenchCellScene({
     viewerMetadata,
     workspaceId: workspaceId ?? undefined,
     viewerArtifacts,
-    viewerTiffWindows,
     viewerTiffTexts,
     fingerprintsByNodeId,
     cardTitlesById,

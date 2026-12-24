@@ -3,7 +3,7 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.plugins import Plugin
 
 MISTRAL = Plugin(
-    slug="external.mistral",
+    slug="mistral",
     title="Mistral",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,

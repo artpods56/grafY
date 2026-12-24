@@ -22,7 +22,8 @@ from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.providers.clients import serve_client
 from grafy_core.providers.http import ProviderRequest, post_json
-from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
+from grafy_core.raster.windows import TiffPixelWindow
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.regions.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,

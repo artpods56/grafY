@@ -33,7 +33,7 @@ from grafy_testkit.egress import (
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from PIL import Image
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000931")
 API_KEY = "secret-provider-key"
@@ -180,12 +180,18 @@ def test_cache_identity_and_concurrency_follow_the_config() -> None:
     options = identity.options_payload()
     assert options["temperature"] == 0.2
     assert options["strict_schema"] is False
-    assert (
+
+
+def test_config_rejects_legacy_base_url() -> None:
+    with pytest.raises(ValidationError) as exc_info:
         LlmStructuredExtractorConfig.model_validate(
             {"base_url": "https://legacy.example/v1", "model": "gpt-4.1-mini"}
-        ).model
-        == "gpt-4.1-mini"
-    )
+        )
+
+    errors = exc_info.value.errors()
+    assert len(errors) == 1
+    assert errors[0]["type"] == "extra_forbidden"
+    assert errors[0]["loc"] == ("base_url",)
 
 
 @pytest.mark.parametrize(

@@ -37,7 +37,7 @@ function cancels(effects: readonly PinnedLiveToolEffect[]): Cancel[] {
 
 const TABLE_REF: ArtifactRef = {
   artifact_id: "artifact-candidates",
-  artifact_type: "geo.place_candidates",
+  artifact_type: "table.data",
   schema_version: 1,
 };
 

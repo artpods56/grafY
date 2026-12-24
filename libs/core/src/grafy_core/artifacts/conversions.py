@@ -22,7 +22,7 @@ from grafy_core.contracts.artifacts import (
     IntegerValuePayload,
     MarkdownValue,
     NumberValuePayload,
-    TextValuePayload,
+    TextValue,
 )
 from grafy_core.artifacts.conversion_types import ArtifactConversionKey, Conversion
 from grafy_core.artifacts.documents import (
@@ -54,7 +54,7 @@ type CanonicalArtifactConversionMap = Mapping[
 _READ_LIMIT = 256 * 1024 * 1024
 
 _INTEGER = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
-_TEXT = scalar_artifact(TEXT_VALUE, str, TextValuePayload)
+_TEXT = scalar_artifact(TEXT_VALUE, str, TextValue)
 _NUMBER = scalar_artifact(NUMBER_VALUE, float, NumberValuePayload)
 _BOOLEAN = scalar_artifact(BOOLEAN_VALUE, bool, BooleanValuePayload)
 _MARKDOWN = inline_model_artifact(MARKDOWN, MarkdownValue)

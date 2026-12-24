@@ -96,7 +96,7 @@ function registry(): NodeRegistry {
         entry_kind: "plugin",
       },
       {
-        slug: "external.mistral",
+        slug: "mistral",
         title: "Mistral OCR",
         origin: "builtin",
         entry_kind: "plugin",
@@ -166,7 +166,7 @@ function registry(): NodeRegistry {
       node(
         "mistral.ocr.provider",
         "Mistral OCR",
-        "external.mistral",
+        "mistral",
         [],
         [
           servicePortFixture({
@@ -419,7 +419,7 @@ describe("NodeSelector", () => {
     const extractor = node(
       "llm.structured_extractor.provider",
       "LLM Structured Extractor",
-      "external.llm",
+      "llm",
       [],
       [
         servicePortFixture({
@@ -447,7 +447,7 @@ describe("NodeSelector", () => {
         plugins: [
           ...base.plugins,
           {
-            slug: "external.llm",
+            slug: "llm",
             title: "Language model",
             origin: "builtin",
             entry_kind: "plugin",

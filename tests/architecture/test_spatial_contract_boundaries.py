@@ -33,7 +33,7 @@ ALLOWED_EDGES: dict[str, frozenset[str]] = {
 }
 EXPECTED_PRIVATE_DEFINITIONS: dict[str, frozenset[str]] = {
     "spatial.bounds": frozenset(),
-    "spatial.styles": frozenset(),
+    "spatial.styles": frozenset({"_GeoStyle"}),
     "spatial.features": frozenset(
         {"_UploadedFeatureCollection", "_validate_geometry", "_collect_positions"}
     ),

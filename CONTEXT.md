@@ -20,7 +20,7 @@ boundary.
 | --- | --- |
 | `User` | Internal account provisioned only after a valid OIDC callback. Profile email/display name are not authorization keys and never link identities. An issuer-asserted email domain may grant membership in a configured shared Workspace. |
 | `Operator` | Deployment-level account named in `GRAFY_OPERATOR_EMAILS` by its issuer-asserted email, without requiring `email_verified` (the same trust as domain Workspace grants). Only an operator may disable or re-enable a `User`, through `/v1/admin/users/{id}`; it is not a Workspace role, carries no Workspace access, and is never conferred by a PAT. An operator cannot disable their own account. |
-| `FeedbackReport` | What a signed-in `User` sends from the app about one picked screen element or a whole page: kind, message, the element's description, and optionally a cropped screenshot. It belongs to the deployment, not to a Workspace: the Workspace the page was in is recorded as context after checking the reporter's membership. Only an `Operator` reads, resolves, reopens, links to a GitHub issue, sends it to the private feedback repository, or deletes one, at `/admin/feedback`. |
+| `FeedbackReport` | What a signed-in `User` sends from the app about one picked screen element or a whole page: kind, message, the element's description, and optionally a cropped screenshot. It belongs to the deployment, not to a Workspace: the Workspace the page was in is recorded as context after checking the reporter's membership. Only an `Operator` reads, resolves, reopens, links to a GitHub issue, sends it to the private feedback repository, or deletes one, at `/workspaces/{slug}/admin/feedback`. |
 | `OidcIdentity` | Exact `(issuer, subject)` link from the configured OpenID Connect provider to one `User`. |
 | `Workspace` | Sole collaboration and tenancy boundary. `personal` has one owner and no other members; `shared` holds `viewer` / `editor` / `owner` memberships. |
 | `WorkspaceMembership` | Active or revoked role of one user in one workspace, with a monotonic authorization version. |
@@ -254,10 +254,10 @@ reference is presentation only and never counts as a caller.
 ### Canvas annotation
 
 A note or a named graph's visual boundary. The stored `section` annotation id
-is the graph id. Its member list determines the frame, which moves its members
-when dragged. A card crossing a frame keeps its membership. A legacy section
-without a list uses card centres once on read, as described in the
-[canvas decision](docs/design/adr-domain-simplification.md). Membership
+is the graph id. Its `member_ids` list is the whole membership and determines the
+frame, which moves its members when dragged. A card crossing a frame keeps its
+membership, and an empty list is an empty graph (see the
+[canvas decision](docs/design/adr-domain-simplification.md)). Membership
 affects presentation only and grants no permissions.
 
 ### Node instance
@@ -640,7 +640,7 @@ calls one extractor once. `extract.from_table` calls it once per source row,
 with a concurrency limit and an optional provider cache. A chosen list becomes
 one row per item, named fields that are not lists can be copied onto every one
 of those rows, and a record can be split into one column per field. Provider
-engines stay in the `external.llm` Plugin.
+engines stay in the `llm` Plugin.
 
 ### Node
 
@@ -793,14 +793,12 @@ recursive JSON Schema Builder. A Builder owns its inline objects and named
 object or string choice definitions. Only connected formats on top-level
 fields own input plugs. Import and Answer format conversion preserve validation
 rules or identify the unsupported keyword before replacing the schema.
-Required controls presence and Nullable controls acceptance of JSON null.
-In saved `schema.builder@1` fields without a Nullable setting, optional
-primitives still accept null, lists keep their array type, and connected
-formats keep the child schema's rules.
+Required controls presence and Nullable controls acceptance of JSON null. A
+field without a Nullable setting does not accept null.
 
 Extract turns text, images, PDFs, and table
 rows into schema-checked JSON; provider-backed execution stays in the
-`external.llm` Plugin. Plugin families provide vendor/gateway providers, heavy
+`llm` Plugin. Plugin families provide vendor/gateway providers, heavy
 native-dependency domains, and experimental project-specific vertical pipelines
 through the same registry as the builtin families.
 

@@ -198,6 +198,9 @@ export function WorkspaceRail({
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const { data: operatorStatus } = useOperatorStatus(session.user_id);
   const selected = resolveSelectedWorkspace(workspaces, activeSlug);
+  // Reports open inside any Workspace. `/workspaces` draws this rail exactly when
+  // there is no personal one to select, so fall back to a shared one.
+  const reportsWorkspace = selected ?? workspaces[0];
   const projectsHref = selected ? workspaceProjectsPath(selected.slug) : "/";
   const settingsHref = selected
     ? withSettingsParam(projectsHref, "general")
@@ -335,13 +338,9 @@ export function WorkspaceRail({
         side="right"
         onShortcuts={onShortcuts}
         onOpenReports={
-          operatorStatus?.is_operator
+          operatorStatus?.is_operator && reportsWorkspace
             ? () =>
-                router.push(
-                  selected
-                    ? workspaceFeedbackReportsPath(selected.slug)
-                    : "/admin/feedback",
-                )
+                router.push(workspaceFeedbackReportsPath(reportsWorkspace.slug))
             : undefined
         }
         trigger={

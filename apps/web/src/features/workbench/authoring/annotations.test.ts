@@ -39,6 +39,7 @@ describe("canvas annotations", () => {
         text: "",
         title: "",
         color: DEFAULT_ANNOTATION_COLOR,
+        member_ids: [],
       },
       {
         id: "annotation-section",
@@ -74,19 +75,19 @@ describe("canvas annotations", () => {
     });
   });
 
-  it("distinguishes legacy sections from explicitly empty and populated graphs", () => {
+  it("round-trips the explicit members of empty and populated graphs", () => {
     const frame = {
-      id: "annotation-old",
+      id: "annotation-empty",
       kind: "section" as const,
       layout: { width: 640, height: 400 },
       position: { x: 0, y: 0 },
       text: "",
       title: "Page ingestion",
       color: DEFAULT_ANNOTATION_COLOR,
+      member_ids: [],
     };
     const annotations = [
       frame,
-      { ...frame, id: "annotation-empty", member_ids: [] },
       {
         ...frame,
         id: "annotation-full",
@@ -95,14 +96,13 @@ describe("canvas annotations", () => {
     ];
     const hydrated = annotationsFromPresentation({ annotations });
     expect(hydrated.map((node) => node.data.memberIds)).toEqual([
-      undefined,
       [],
       ["ocr", "annotation-note"],
     ]);
     expect(serializeAnnotations(hydrated)).toStrictEqual(annotations);
   });
 
-  it("keeps words only on the kind that carries them", () => {
+  it("keeps words and members only on the kind that carries them", () => {
     const section = createAnnotationNode(
       "section",
       { x: 0, y: 0 },
@@ -111,10 +111,22 @@ describe("canvas annotations", () => {
     const note = createAnnotationNode("text", { x: 0, y: 0 }, "annotation-n");
     const [serializedSection, serializedNote] = serializeAnnotations([
       { ...section, data: { ...section.data, text: "stray", title: "Named" } },
-      { ...note, data: { ...note.data, text: "Body", title: "stray" } },
+      {
+        ...note,
+        data: {
+          ...note.data,
+          text: "Body",
+          title: "stray",
+          memberIds: ["stray"],
+        },
+      },
     ]);
     expect(serializedSection).toMatchObject({ text: "", title: "Named" });
-    expect(serializedNote).toMatchObject({ text: "Body", title: "" });
+    expect(serializedNote).toMatchObject({
+      text: "Body",
+      title: "",
+      member_ids: [],
+    });
   });
 
   it("keeps selected annotations under default workflow node z-index", () => {

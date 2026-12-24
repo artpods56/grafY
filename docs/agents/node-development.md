@@ -107,10 +107,10 @@ Hard rules enforced by `tests/architecture/test_import_boundaries.py`:
     wire shape requires a new operator version (`@2`), keeping `@1` registered
     with `listed=False` so saved graphs keep compiling and running. Never leave
     two versions of the same operator `listed=True` in one Task.
-  - When retiring an operator or Pack completely, keep `CatalogPolicy`
-    (`apps/api/src/grafy_api/features/catalog/packs.py`) tolerant of existing
-    `GRAFY_CATALOG_CONFIG` disable entries (`= false`) with a warning, while
-    rejecting `= true` and typos.
+  - `CatalogPolicy` (`apps/api/src/grafy_api/features/catalog/packs.py`) rejects
+    every identifier in `GRAFY_CATALOG_CONFIG` that the catalog does not hold,
+    even a disabled one. When you delete an operator or Pack, tell the operator to
+    remove its entries before the deploy.
 - **Catalog wiring:** every listed operator must appear in a Task in
   `apps/api/src/grafy_api/features/catalog/definitions.py` (providers join
   automatically via their Service contract in `engines`). Composition fails at

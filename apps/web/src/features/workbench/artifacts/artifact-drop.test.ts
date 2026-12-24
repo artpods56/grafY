@@ -8,7 +8,6 @@ import type { ArtifactConversionSpec, Port, SavedGraphOrigin } from "@/lib/api";
 import { artifactPortFixture } from "../test-fixtures";
 import type { WorkflowEdge } from "../authoring/types";
 import {
-  ARTIFACT_DROP_DATA_TYPE,
   ARTIFACT_GROUPS_DATA_TYPE,
   artifactDropCommands,
   artifactDropTargetFromRow,
@@ -125,7 +124,9 @@ describe("artifact drop payload", () => {
   function dataTransferStub(): DataTransfer {
     const store = new Map<string, string>();
     return {
-      types: [ARTIFACT_DROP_DATA_TYPE],
+      get types() {
+        return [...store.keys()];
+      },
       effectAllowed: "none",
       dropEffect: "none",
       setData: (type: string, value: string) => {
@@ -879,13 +880,13 @@ describe("grouped artifact drops", () => {
     });
   });
 
-  it("writes no group list for a card that is on its own", () => {
+  it("writes the group list even for a card that is on its own", () => {
     const dataTransfer = transfer();
     writeArtifactDropGroups(dataTransfer, [
       { value: ref("png"), shape: "one" },
     ]);
 
-    expect(dataTransfer.getData(ARTIFACT_GROUPS_DATA_TYPE)).toBe("");
+    expect(dataTransfer.getData(ARTIFACT_GROUPS_DATA_TYPE)).not.toBe("");
     expect(readArtifactDropGroups(dataTransfer)).toEqual([
       { value: ref("png"), shape: "one" },
     ]);
@@ -904,14 +905,12 @@ describe("grouped artifact drops", () => {
     expect(readArtifactDropGroups(dataTransfer)).toEqual([]);
   });
 
-  it("lands the card it can when the group list is unreadable", () => {
+  it("reads nothing when the group list is unreadable", () => {
     const dataTransfer = transfer();
     writeArtifactDrop(dataTransfer, ref("csv"));
     dataTransfer.setData(ARTIFACT_GROUPS_DATA_TYPE, "{ not json");
 
-    expect(readArtifactDropGroups(dataTransfer)).toEqual([
-      { value: ref("csv"), shape: "one" },
-    ]);
+    expect(readArtifactDropGroups(dataTransfer)).toEqual([]);
   });
 
   it("skips a card the reader cannot make sense of", () => {

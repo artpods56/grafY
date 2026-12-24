@@ -1,4 +1,4 @@
-"""Page-aligned split policy shared by legacy OCR and explicit TIFF windows."""
+"""Page-aligned policy for splitting a scan into TIFF windows."""
 
 from io import BytesIO
 from math import ceil, floor

@@ -6,9 +6,8 @@ import type { SettingsSectionId } from "../../routes";
 /**
  * A failure in words a person can act on (§7.4). Pure. Maps a structured
  * failure (`error_code` + `error_detail`, B1) to its sentence and its one
- * action. `read-failure.ts` prefers the code and falls back to
- * `legacy-failure-text.ts` only for failures recorded before codes were
- * (§16 S-5).
+ * action. `read-failure.ts` prefers the code; a failure recorded without one
+ * (before migration 0007) reads as `internal`.
  */
 
 /** The B1 codes, from the API contract. */

@@ -635,7 +635,7 @@ def test_an_origin_resolves_the_exact_library_reference(tmp_path: Path) -> None:
     assert "not in the Library" in unknown["content"][0]["text"]
 
 
-def test_describe_node_resolves_visible_version_and_accepts_a_legacy_pin(
+def test_describe_node_resolves_the_visible_version_and_accepts_an_unlisted_pin(
     tmp_path: Path,
 ) -> None:
     with stage_for(tmp_path, "mcp-versions.sqlite3") as stage:
@@ -649,14 +649,16 @@ def test_describe_node_resolves_visible_version_and_accepts_a_legacy_pin(
             headers={"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value},
         )
         assert subscription.data.subscribed
-        operator = {"operator_id": "ocr.detect_tiff_text"}
-
-        current = stage.ok("describe_node", operator, token=stage.editor_token)
-        legacy = stage.ok(
+        current = stage.ok(
             "describe_node",
-            {**operator, "operator_version": 1},
+            {"operator_id": "ocr.detect_tiff_text"},
+            token=stage.editor_token,
+        )
+        unlisted = stage.ok(
+            "describe_node",
+            {"operator_id": "value.apply_correction", "operator_version": 1},
             token=stage.editor_token,
         )
 
     assert current["operator_version"] == 2 and current["catalog_visible"]
-    assert legacy["operator_version"] == 1 and not legacy["catalog_visible"]
+    assert unlisted["operator_version"] == 1 and not unlisted["catalog_visible"]

@@ -22,26 +22,16 @@ from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
 )
-from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
 from grafy_plugin_map_toponyms.detection.detect_window import (
+    DetectInWindowsConfig,
     DetectWindowInput,
     DetectWindowNode,
-)
-from grafy_plugin_map_toponyms.detection.legacy_windows import (
-    DetectInWindowsInput,
-    DetectTextConfig,
-    DetectTextInput,
-    DetectTiffTextInWindowsNode,
-    DetectTiffTextNode,
-    SplitTiffWindowsConfig,
-    SplitTiffWindowsInput,
-    SplitTiffWindowsNode,
 )
 from grafy_plugin_map_toponyms.recognition.filter_readings import (
     FilterReadingsConfig,
@@ -170,17 +160,11 @@ def _page(
     height: int = 80,
     sha: str = DERIVED_SHA,
     color: tuple[int, int, int] = (240, 230, 210),
-    thumbnail: bytes | None = None,
     source_ref: Ref[TiffFile] | None = None,
 ) -> TiffPage:
     async def read(*, col: int, row: int, width: int, height: int) -> bytes:
         del col, row
         return _png(Image.new("RGB", (width, height), color))
-
-    async def read_thumbnail(*, edge: int) -> bytes:
-        del edge
-        assert thumbnail is not None
-        return thumbnail
 
     return TiffPage(
         width,
@@ -188,197 +172,12 @@ def _page(
         read,
         source_sha256=sha,
         page=page,
-        read_thumbnail=read_thumbnail if thumbnail is not None else None,
         source_ref=source_ref,
     )
 
 
 def _context() -> NodeExecutionContext:
     return NodeExecutionContext(workspace_id=UUID(int=7), node_id="ocr")
-
-
-async def test_detect_tiff_text_keeps_root_and_raster_and_isolates_the_cache() -> None:
-    opened: list[UUID] = []
-    root = _tiff()
-    virtual = _raster()
-
-    async def open_page(
-        workspace_id: UUID, artifact_id: UUID, *, page: int
-    ) -> TiffPage:
-        del workspace_id
-        opened.append(artifact_id)
-        if artifact_id == virtual.artifact_id:
-            return _page(
-                artifact_id,
-                page=page,
-                sha=DERIVED_SHA,
-                source_ref=root,
-            )
-        return _page(artifact_id, page=page, sha=RAW_SHA, color=(10, 10, 10))
-
-    detector = _Detector()
-    cache = ProviderCache(InMemoryCacheStore())
-    node = DetectTiffTextNode(open_page, cache=cache)
-    config = DetectTextConfig(
-        scope="Selected area",
-        strategy="Single crop",
-        col=0,
-        row=0,
-        width=40,
-        height=30,
-        page=0,
-    )
-    context = _context()
-
-    first = await node.run(
-        context, config, DetectTextInput(tiff=virtual, detector=detector)
-    )
-    assert opened == [virtual.artifact_id]
-    assert first.regions.source == root
-    assert first.regions.raster == virtual
-    assert detector.calls == 1
-
-    await node.run(context, config, DetectTextInput(tiff=virtual, detector=detector))
-    assert detector.calls == 1
-
-    await node.run(context, config, DetectTextInput(tiff=root, detector=detector))
-    assert detector.calls == 2
-    await node.run(context, config, DetectTextInput(tiff=root, detector=detector))
-    assert detector.calls == 2
-
-
-async def test_detect_skips_spatially_masked_window_read_cache_and_detector() -> None:
-    reads: list[tuple[int, int, int, int]] = []
-    empty_checks: list[tuple[int, int, int, int]] = []
-    cache_calls: list[str] = []
-
-    class CacheSpy:
-        async def get(self, workspace: UUID, key: str) -> bytes | None:
-            del workspace
-            cache_calls.append(key)
-            return None
-
-        async def put_if_absent(
-            self,
-            workspace: UUID,
-            key: str,
-            value: bytes,
-            *,
-            ttl_seconds: int,
-        ) -> bytes:
-            del workspace, ttl_seconds
-            cache_calls.append(key)
-            return value
-
-    async def read(*, col: int, row: int, width: int, height: int) -> bytes:
-        reads.append((col, row, width, height))
-        return _png(Image.new("RGB", (width, height)))
-
-    def window_is_empty(*, col: int, row: int, width: int, height: int) -> bool:
-        empty_checks.append((col, row, width, height))
-        return True
-
-    async def open_page(
-        workspace_id: UUID, artifact_id: UUID, *, page: int
-    ) -> TiffPage:
-        del workspace_id, artifact_id
-        return TiffPage(
-            100,
-            80,
-            read,
-            source_sha256=RAW_SHA,
-            page=page,
-            window_is_empty=window_is_empty,
-        )
-
-    detector = _Detector()
-    output = await DetectTiffTextNode(open_page, cache=ProviderCache(CacheSpy())).run(
-        _context(),
-        DetectTextConfig(
-            scope="Selected area",
-            strategy="Single crop",
-            col=0,
-            row=0,
-            width=40,
-            height=30,
-        ),
-        DetectTextInput(tiff=_tiff(), detector=detector),
-    )
-
-    assert output.regions.regions == []
-    assert empty_checks == [(0, 0, 40, 30)]
-    assert reads == []
-    assert cache_calls == []
-    assert detector.calls == 0
-
-
-async def test_split_windows_carry_the_virtual_raster_and_skip_empty_alpha() -> None:
-    root = _tiff()
-    virtual = _raster()
-    overview = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
-    for y in range(40):
-        for x in range(40):
-            overview.putpixel((x, y), (200, 180, 160, 255))
-    thumb = _png(overview)
-
-    async def open_page(
-        workspace_id: UUID, artifact_id: UUID, *, page: int
-    ) -> TiffPage:
-        del workspace_id
-        assert artifact_id == virtual.artifact_id
-        return _page(
-            artifact_id,
-            page=page,
-            width=24_000,
-            height=24_000,
-            sha=DERIVED_SHA,
-            thumbnail=thumb,
-            source_ref=root,
-        )
-
-    output = await SplitTiffWindowsNode(open_page).run(
-        _context(),
-        SplitTiffWindowsConfig(tile_width=12_000, tile_height=12_000, skip_empty=True),
-        SplitTiffWindowsInput(tiff=virtual),
-    )
-    assert len(output.windows) == 1
-    assert output.windows[0].window.col == 0
-    assert output.windows[0].window.row == 0
-    assert all(
-        item.source == root and item.raster == virtual for item in output.windows
-    )
-
-
-async def test_detect_in_windows_opens_the_raster_when_present() -> None:
-    opened: list[UUID] = []
-    root = _tiff()
-    virtual = _raster()
-
-    async def open_page(
-        workspace_id: UUID, artifact_id: UUID, *, page: int
-    ) -> TiffPage:
-        del workspace_id
-        opened.append(artifact_id)
-        return _page(artifact_id, page=page, sha=DERIVED_SHA, source_ref=root)
-
-    node = DetectTiffTextInWindowsNode(open_page)
-    reference = _regions(raster=virtual, regions=[])
-    detected = await node.run(
-        _context(),
-        DetectInWindowsConfig(strategy="Single crop"),
-        DetectInWindowsInput(reference=reference, detector=_Detector()),
-    )
-    assert opened == [virtual.artifact_id]
-    assert detected.regions.source == root
-    assert detected.regions.raster == virtual
-
-    plain = _regions(raster=None, regions=[])
-    await node.run(
-        _context(),
-        DetectInWindowsConfig(strategy="Single crop"),
-        DetectInWindowsInput(reference=plain, detector=_Detector()),
-    )
-    assert opened[-1] == root.artifact_id
 
 
 async def test_read_tiff_text_chooses_the_crop_source_and_keeps_raster() -> None:

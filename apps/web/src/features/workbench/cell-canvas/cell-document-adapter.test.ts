@@ -226,6 +226,7 @@ const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
       text: "Read this",
       title: "",
       color: "#B45309",
+      member_ids: [],
     },
     {
       id: "frame",
@@ -235,6 +236,7 @@ const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
       text: "",
       title: "",
       color: "#010203",
+      member_ids: [],
     },
   ],
   viewers: [],
@@ -619,6 +621,7 @@ describe("cell document adapter", () => {
       color: "amber",
       title: "",
       bodyText: "Read this",
+      memberIds: [],
       layer: "under-cards",
     });
     expect(frame).toMatchObject({

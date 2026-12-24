@@ -88,7 +88,6 @@ a scan beside its regions and a table.
    `review-slot` panes, and further panes are extras, still inside the
    four-pane limit. Its address stays `?review=` with `output`, `item`,
    `compare`, and `history`. Any other view is `?pane=` and `?layout=`.
-   A legacy `?focus=` link opens the same Stage, as artifact cards or Nodes.
    Parsing one URL twice returns the same view. Pane ids are `p0`, `p1`, …
    and split ids are `s0`, `s1`, … in preorder.
 
@@ -101,15 +100,13 @@ a scan beside its regions and a table.
    DOM, or fetch: a `PaneSelection` (a drawn TIFF window, a subset of its text
    regions, a geo-query, or one artifact value) becomes the configured nodes that can
    take it. `matchingGraphNodesForSelection` matches an artifact input port over the
-   catalog's canonical conversions plus the config fields the selection fills, and
+   catalog's canonical conversions. A selection fills no config field. The match
    leaves out service-provider nodes, graph boundary nodes, and a node whose required
-   service input has no enabled edge. A geo-query fills no config field: the place
-   name goes to the node's one `scalar.text` input and the record's pin to its one
-   `geo.point` input, a node with two of either is not offered, and it must answer
-   with a `table.data` of places (ADR 0032; a stored `geo.place_candidates@1` stays
-   readable). No config field is inferred from being called `lon` or `name`; the
-   result table's label and coordinate columns are read by name unless the binding
-   names them. `useLiveNodeTool.ts` owns one live call per
+   service input has no enabled edge. In a geo-query the place name goes to the
+   node's one `scalar.text` input and the record's pin to its one `geo.point` input,
+   a node with two of either is not offered, and it must answer with a `table.data`
+   of places (ADR 0032, ADR 0038). The result table's label and coordinate columns
+   are read by name unless the binding names them. `useLiveNodeTool.ts` owns one live call per
    scope key: a second run, a Stop, or the pane moving to another page or record
    aborts the previous call and drops whatever it answers later, so a window on page
    2 can never paint over page 3. `LiveToolRunnerMenu` is a `headerTools` control and

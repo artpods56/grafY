@@ -10,7 +10,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
     registry.freeze()
 
     assert isinstance(MISTRAL, Plugin)
-    assert MISTRAL.slug == "external.mistral"
+    assert MISTRAL.slug == "mistral"
     assert {registration.key for registration in MISTRAL.nodes} == {
         ("mistral.ocr.provider", 1),
     }

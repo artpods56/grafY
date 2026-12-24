@@ -419,6 +419,7 @@ describe("card press and drag", () => {
       frame: {
         kind: "annotation",
         variant: "section",
+        memberIds: [],
         color: "slate",
         title: "",
         bodyText: "",
@@ -531,6 +532,7 @@ describe("card press and drag", () => {
     const section: CellCardSurfaceData = {
       kind: "annotation",
       variant: "section",
+      memberIds: [],
       color: "slate",
       title: "Ingest",
       bodyText: "",
@@ -561,10 +563,14 @@ describe("card press and drag", () => {
         card("held", 3, 23),
         card("away", 40, 22),
       ],
-      { section, held: artifact(1), away: artifact(1) },
+      {
+        section: { ...section, memberIds: ["held"] },
+        held: artifact(1),
+        away: artifact(1),
+      },
     );
 
-    it("carries the cards whose centre is inside it", () => {
+    it("carries its members", () => {
       const phase = dragPhase(act(initial, press(scene, "section")).state);
       expect([...phase.session.movingCardIds].sort()).toEqual([
         "held",
@@ -620,7 +626,7 @@ describe("card press and drag", () => {
         ],
         {
           stat: section,
-          mov: section,
+          mov: { ...section, memberIds: ["n", "note"] },
           n: artifact(1),
           note: { ...section, variant: "note" },
         },
@@ -635,26 +641,42 @@ describe("card press and drag", () => {
       expect(phase.landingDelta).toEqual({ col: -20, row: 0 });
     });
 
-    it("lands a card that would straddle a section's edge clear of it", () => {
-      // `away` spans cols 40..50. Twelve cells left puts it on cols 28..38: it
-      // overlaps the section (cols 0..30) with its centre outside.
-      const phase = land(scene, "away", -12);
-      expect(phase.landingDelta).toEqual({ col: -10, row: 0 });
+    it("leaves behind a card that sits inside the frame without being a member", () => {
+      const unassigned = sceneOf(scene.graph.cards, {
+        section,
+        held: artifact(1),
+        away: artifact(1),
+      });
+
+      const phase = dragPhase(act(initial, press(unassigned, "section")).state);
+
+      expect([...phase.session.movingCardIds]).toEqual(["section"]);
     });
 
-    it("lets a card land with its centre inside, for the section to grow around", () => {
-      // Twenty cells left puts it on cols 20..30: wholly inside.
-      expect(land(scene, "away", -20).landingDelta).toEqual({
-        col: -20,
-        row: 0,
+    it("carries a member that sits outside the frame", () => {
+      const apart = sceneOf(scene.graph.cards, {
+        section: { ...section, memberIds: ["away"] },
+        held: artifact(1),
+        away: artifact(1),
       });
-      // Sixteen cells left puts it on cols 24..34 with its centre at 29: the
-      // section grows to take it in.
-      expect(land(scene, "away", -16).landingDelta).toEqual({
-        col: -16,
-        row: 0,
-      });
+
+      const phase = dragPhase(act(initial, press(apart, "section")).state);
+
+      expect([...phase.session.movingCardIds].sort()).toEqual([
+        "away",
+        "section",
+      ]);
     });
+
+    it.each([-12, -16, -20])(
+      "lands a card where it was dropped, %i cells over, whatever edge it crosses",
+      (cells) => {
+        // `away` spans cols 40..50 and the section ends at col 30.
+        const phase = land(scene, "away", cells);
+
+        expect(phase.landingDelta).toEqual({ col: cells, row: 0 });
+      },
+    );
   });
 
   it("keeps a punched pipe on the seam while staggered cards settle", () => {
@@ -1365,6 +1387,7 @@ describe("connect", () => {
       section: {
         kind: "annotation",
         variant: "section",
+        memberIds: [],
         color: "slate",
         title: "Ingest",
         bodyText: "",
