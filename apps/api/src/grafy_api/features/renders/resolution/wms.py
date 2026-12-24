@@ -267,9 +267,18 @@ class _TileFetch:
     ) -> dict[int, tuple[RasterSpec, ...]]:
         """The tiles that arrived before the deadline, by layer index."""
         fetched: dict[int, dict[tuple[int, int], RasterSpec]] = {}
+        loop = asyncio.get_running_loop()
+        if deadline - loop.time() <= 0:
+            # The shared View deadline already expired: schedule nothing at all.
+            self.complete = False
+            return {}
         try:
             async with asyncio.timeout_at(deadline), asyncio.TaskGroup() as group:
                 for plan in plans:
+                    if deadline - loop.time() <= 0:
+                        # Time ran out while earlier layers were being scheduled.
+                        self.complete = False
+                        break
                     layer_slots = asyncio.Semaphore(self._layer_share)
                     tiles = fetched.setdefault(plan.index, {})
                     for x, y in plan_tiles(plan.bounds, plan.zoom):

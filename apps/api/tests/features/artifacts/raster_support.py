@@ -698,11 +698,15 @@ async def make_masked(
     )
 
 
-async def add_map_layer(harness: Harness) -> ArtifactObject:
+async def add_map_layer(
+    harness: Harness, *, min_zoom: int = 0, max_zoom: int = 22
+) -> ArtifactObject:
     layer = GeoMapLayer(
         title="Masked raster",
         source=GeoRasterArtifactSource(artifact=harness.virtual.ref()),
         style=GeoRasterStyle(),
+        min_zoom=min_zoom,
+        max_zoom=max_zoom,
     )
     payload = cast(JsonObject, layer.model_dump(mode="json"))
     content = json.dumps(payload, sort_keys=True).encode()

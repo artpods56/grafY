@@ -324,3 +324,25 @@ async def test_tiles_a_source_has_no_pixels_for_leave_the_underlay_complete() ->
 
     assert underlays.layers[0].pictures == ()
     assert underlays.complete
+
+
+async def test_an_already_expired_deadline_fetches_no_tiles() -> None:
+    # Prepare
+    tiles = _Tiles(_png())
+    expired = asyncio.get_running_loop().time() - 1.0
+
+    # Act
+    underlays = await fetch_underlays(
+        tiles,
+        [_layer(), _layer()],
+        workspace_id=_WORKSPACE_ID,
+        camera=_CAMERA,
+        limits=UnderlayLimits(),
+        deadline=expired,
+    )
+
+    # Assert
+    assert tiles.requests == []
+    assert all(layer.pictures == () for layer in underlays.layers)
+    # complete=False is what the pane resolution reports as truncated=True.
+    assert not underlays.complete

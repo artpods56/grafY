@@ -218,9 +218,11 @@ class ArtifactGeoTileService:
             )
             natural_min_zoom = fit_min_zoom(resolved.bounds)
             # Clamp the advertised range to the layer's configured zooms so
-            # TileJSON never offers a z the tile endpoint would reject.
+            # TileJSON never offers a z the tile endpoint would reject. A tight
+            # mask can shrink the bounds until the natural min zoom passes the
+            # source's max zoom, so maxzoom never drops below minzoom.
             minzoom = min(max(layer.min_zoom, natural_min_zoom), layer.max_zoom)
-            maxzoom = max(min(layer.max_zoom, resolved.info.max_zoom), layer.min_zoom)
+            maxzoom = max(minzoom, min(layer.max_zoom, resolved.info.max_zoom))
             return GeoRasterTileJsonResponse(
                 name=layer.title,
                 tiles=[tile_url],
