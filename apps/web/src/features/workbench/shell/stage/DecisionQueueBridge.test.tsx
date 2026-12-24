@@ -34,6 +34,7 @@ import {
   withPaneConsent,
 } from "./DecisionQueueBridge";
 import { StagePaneProvider, type StagePaneData } from "./stage-pane-context";
+import { stagePaneProps } from "./stage-pane-props.test-support";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import type { StageView } from "./stage-types";
@@ -467,7 +468,7 @@ function mount(options: MountOptions = {}) {
       root.render(
         <WorkspaceContextScope value={workspaceScope}>
           {merged.paneData ? (
-            <StagePaneProvider value={merged.paneData}>
+            <StagePaneProvider {...stagePaneProps(merged.paneData)}>
               {bridge}
             </StagePaneProvider>
           ) : (

@@ -59,6 +59,7 @@ import {
   type StagePaneData,
   type StagePaneState,
 } from "./stage-pane-context";
+import { stagePaneProps } from "./stage-pane-props.test-support";
 import type { StageFlowPaneContext } from "./StageFlowPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import type {
@@ -325,7 +326,7 @@ function renderHost(
   paneMeta: SplitPaneRenderMeta = meta(),
 ): HTMLElement {
   return mount(
-    <StagePaneProvider value={paneData}>
+    <StagePaneProvider {...stagePaneProps(paneData)}>
       <StagePaneHost
         pane={hostPane(source)}
         meta={paneMeta}
@@ -447,7 +448,7 @@ describe("StagePaneHost in Use", () => {
   ) {
     return mount(
       <StageModeContext.Provider value={mode}>
-        <StagePaneProvider value={value}>
+        <StagePaneProvider {...stagePaneProps(value)}>
           <StagePaneHost
             pane={{ ...hostPane(source), visibleColumns: ["place"] }}
             meta={meta({ onHeaderDragStart: vi.fn() })}
@@ -763,11 +764,11 @@ describe("Stage image panes", () => {
       const paneData = imageData(sequence);
       return (
         <StagePaneProvider
-          value={{
+          {...stagePaneProps({
             ...paneData,
             selectionInteractionFor: (_, paneId, id) =>
               links.mergeInteraction(paneId!, id ?? null),
-          }}
+          })}
         >
           <StagePaneHost
             pane={hostPane(card)}
@@ -963,11 +964,11 @@ describe("Stage image panes", () => {
       const paneData = imageData(repeatedSeq);
       return (
         <StagePaneProvider
-          value={{
+          {...stagePaneProps({
             ...paneData,
             selectionInteractionFor: (_, paneId, id) =>
               links.mergeInteraction(paneId!, id ?? null),
-          }}
+          })}
         >
           <StagePaneHost
             pane={hostPane(card)}
@@ -1302,7 +1303,7 @@ describe("StagePaneHost", () => {
 
   it("draws the review's pinned tool answer in a live-tool pane on its node", () => {
     const container = mount(
-      <StagePaneProvider value={data()}>
+      <StagePaneProvider {...stagePaneProps(data())}>
         <StagePaneHost
           pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
           meta={meta()}
@@ -1333,7 +1334,9 @@ describe("StagePaneHost", () => {
     ] as const;
     const container = mount(
       <StagePaneProvider
-        value={data({ projectGraphs: [lookupGraph("atlas", ["name"])] })}
+        {...stagePaneProps(
+          data({ projectGraphs: [lookupGraph("atlas", ["name"])] }),
+        )}
       >
         {sources.map((source, index) => (
           <StagePaneHost
@@ -1368,7 +1371,7 @@ describe("StagePaneHost", () => {
 
   it("does not draw another node's answer in a live-tool pane", () => {
     const container = mount(
-      <StagePaneProvider value={data()}>
+      <StagePaneProvider {...stagePaneProps(data())}>
         <StagePaneHost
           pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
           meta={meta()}
@@ -1642,7 +1645,7 @@ describe("StagePaneHost", () => {
         { kind: "artifact", ref: second, title: "Second" },
       ];
       return (
-        <StagePaneProvider value={data()}>
+        <StagePaneProvider {...stagePaneProps(data())}>
           {sources.map((source, index) => (
             <StagePaneHost
               key={index}
@@ -1842,29 +1845,31 @@ describe("StagePaneHost", () => {
     const wiredContainer = mount(
       <WorkspaceContextScope value={workspaceScope}>
         <StagePaneProvider
-          value={data({
-            artifactTypes: tableArtifactTypes,
-            nodes: [step, decisionNode],
-            edges: [
-              {
-                id: "e1",
-                source: "step-1",
-                sourcePort: "transcript",
-                target: "decide-1",
-                targetPort: "items",
-                data: {
-                  enabled: true,
-                  collectionMode: "direct",
-                  conversionPath: [],
+          {...stagePaneProps(
+            data({
+              artifactTypes: tableArtifactTypes,
+              nodes: [step, decisionNode],
+              edges: [
+                {
+                  id: "e1",
+                  source: "step-1",
+                  sourcePort: "transcript",
+                  target: "decide-1",
+                  targetPort: "items",
+                  data: {
+                    enabled: true,
+                    collectionMode: "direct",
+                    conversionPath: [],
+                  },
                 },
+              ],
+              outputOverride: {
+                [stageOutputKey("step-1", "transcript")]: tableRef,
               },
-            ],
-            outputOverride: {
-              [stageOutputKey("step-1", "transcript")]: tableRef,
-            },
-            onOpenDecisionQueue,
-            onStartTableReview,
-          })}
+              onOpenDecisionQueue,
+              onStartTableReview,
+            }),
+          )}
         >
           <StagePaneHost
             pane={{
@@ -1905,16 +1910,18 @@ describe("StagePaneHost", () => {
     const unwiredContainer = mount(
       <WorkspaceContextScope value={workspaceScope}>
         <StagePaneProvider
-          value={data({
-            artifactTypes: tableArtifactTypes,
-            nodes: [step],
-            edges: [],
-            outputOverride: {
-              [stageOutputKey("step-1", "transcript")]: tableRef,
-            },
-            onOpenDecisionQueue,
-            onStartTableReview,
-          })}
+          {...stagePaneProps(
+            data({
+              artifactTypes: tableArtifactTypes,
+              nodes: [step],
+              edges: [],
+              outputOverride: {
+                [stageOutputKey("step-1", "transcript")]: tableRef,
+              },
+              onOpenDecisionQueue,
+              onStartTableReview,
+            }),
+          )}
         >
           <StagePaneHost
             pane={{
@@ -2015,10 +2022,10 @@ describe("StagePaneHost chooser pane", () => {
     const chooser: StagePane = { id: "pane-a", source: chooserSource };
     return mount(
       <StagePaneProvider
-        value={{
+        {...stagePaneProps({
           ...paneData,
           stagePanes: { "pane-origin": origin, "pane-a": chooser },
-        }}
+        })}
       >
         <StagePaneHost
           pane={chooser}
@@ -2234,10 +2241,12 @@ describe("StagePaneHost chooser pane", () => {
     const container = mount(
       <WorkspaceContextScope value={workspaceScope}>
         <StagePaneProvider
-          value={data({
-            artifactTypes: tableArtifactTypes,
-            onSetPaneColumns,
-          })}
+          {...stagePaneProps(
+            data({
+              artifactTypes: tableArtifactTypes,
+              onSetPaneColumns,
+            }),
+          )}
         >
           <StagePaneHost
             pane={pane}
@@ -2300,7 +2309,7 @@ function sessionPane(
 
 function renderSharedLiveTool(candidates: ViewSessionPane["candidates"]) {
   return mount(
-    <StagePaneProvider value={data()}>
+    <StagePaneProvider {...stagePaneProps(data())}>
       <ViewSessionPaneProvider value={sessionPane(candidates)}>
         <StagePaneHost
           pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
@@ -2578,53 +2587,6 @@ describe("StagePaneProvider context split", () => {
     expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
     expect(container.textContent).toContain("Parish register");
   });
-
-  it("keeps the legacy value form working and isolates flow churn through the split", () => {
-    let stateRenders = 0;
-    let actionsRenders = 0;
-    function StateSpy() {
-      useStagePaneState();
-      stateRenders += 1;
-      return null;
-    }
-    function ActionsSpy() {
-      useStagePaneActions();
-      actionsRenders += 1;
-      return null;
-    }
-    const children = (
-      <>
-        <StateSpy />
-        <ActionsSpy />
-        <StagePaneHost pane={cardPane} {...hostProps} />
-        <StagePaneHost pane={flowPane} {...hostProps} />
-      </>
-    );
-    const legacyA = data({ flowContext: idleFlow });
-    const { container, root } = mountRoot(
-      <StagePaneProvider value={legacyA}>{children}</StagePaneProvider>,
-    );
-    expect(flowStatusOf(container)).toBe("idle");
-    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
-    expect(container.textContent).toContain("Parish register");
-    const stateRendersAfterMount = stateRenders;
-    const actionsRendersAfterMount = actionsRenders;
-
-    // A rebuilt StagePaneData whose fields all match except flowContext: the
-    // split keeps the state/actions identity, so only the flow tile moves.
-    const legacyB = { ...legacyA, flowContext: brushingFlow };
-    React.act(() => {
-      root.render(
-        <StagePaneProvider value={legacyB}>{children}</StagePaneProvider>,
-      );
-    });
-
-    expect(flowStatusOf(container)).toBe("brushing");
-    expect(stateRenders).toBe(stateRendersAfterMount);
-    expect(actionsRenders).toBe(actionsRendersAfterMount);
-    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
-    expect(container.textContent).toContain("Parish register");
-  });
 });
 
 describe("Stage TIFF area actions", () => {
@@ -2695,7 +2657,7 @@ describe("Stage TIFF area actions", () => {
     });
     return (
       <TiffWindowContext.Provider value={actions}>
-        <StagePaneProvider value={paneData}>
+        <StagePaneProvider {...stagePaneProps(paneData)}>
           <StagePaneHost
             pane={hostPane(source)}
             meta={meta()}
