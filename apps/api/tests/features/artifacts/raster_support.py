@@ -33,7 +33,6 @@ from grafy_api.ports.tiler import (
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
-from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.nodes.ports import Ref
 from grafy_core.ports.storage import (
     FileStoragePort,
@@ -42,7 +41,6 @@ from grafy_core.ports.storage import (
     StoredObjectInfo,
 )
 from grafy_core.raster.transforms import (
-    VIRTUAL_RASTER,
     RasterMask,
     RasterTransform,
     RasterTransformStep,
@@ -53,31 +51,28 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
-from grafy_core.spatial.artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial.artifacts import (
+    GEO_FEATURE_COLLECTION,
+    feature_collection_artifact,
+)
 from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoMapLayer,
     GeoRasterArtifactSource,
     GeoRasterStyle,
 )
-from grafy_plugin_gis.persistence import feature_collection_artifact
-from grafy_plugin_map_toponyms.tiff_scan import (
+from grafy_plugin_gis.raster.mask import SHAPELY_RASTER_MASK_COMPILER
+from grafy_plugin_map_toponyms.detection.tiff_scan import (
     _is_fully_transparent,  # pyright: ignore[reportPrivateUsage]
 )
 from grafy_shared.config.tiler import TilerConfig
-from PIL import Image, ImageDraw
-from pydantic import BaseModel, HttpUrl, SecretStr
-
-# See plugins/image/tests/test_preprocess.py: the image plugin's node body
-# needs VirtualRaster noted before import.
-note_declaration(VirtualRaster, VIRTUAL_RASTER.key)
-
-from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER  # noqa: E402
-from grafy_plugin_image.transforms import (  # noqa: E402
+from grafy_workbench.image.transforms import (
     IMAGE_TRANSFORMS_BY_KEY,
     GrayscaleConfig,
     NormalizeBackgroundConfig,
 )
+from PIL import Image, ImageDraw
+from pydantic import BaseModel, HttpUrl, SecretStr
 
 is_fully_transparent = _is_fully_transparent
 
@@ -703,11 +698,15 @@ async def make_masked(
     )
 
 
-async def add_map_layer(harness: Harness) -> ArtifactObject:
+async def add_map_layer(
+    harness: Harness, *, min_zoom: int = 0, max_zoom: int = 22
+) -> ArtifactObject:
     layer = GeoMapLayer(
         title="Masked raster",
         source=GeoRasterArtifactSource(artifact=harness.virtual.ref()),
         style=GeoRasterStyle(),
+        min_zoom=min_zoom,
+        max_zoom=max_zoom,
     )
     payload = cast(JsonObject, layer.model_dump(mode="json"))
     content = json.dumps(payload, sort_keys=True).encode()

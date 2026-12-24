@@ -23,10 +23,8 @@ from grafy_core.nodes import (
 )
 from grafy_core.plugins import NodeCachePolicy
 
-import grafy_workbench.value.nodes as _value_nodes
+import grafy_workbench.value.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.sequence.declaration import SEQUENCES
-
-_ = _value_nodes.__name__  # notes int before these ports
 
 
 class CollectInput(NodeInput):

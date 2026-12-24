@@ -102,12 +102,22 @@ because it targets Python 3.13 while the workspace targets Python 3.14.
 
 ### Raster mosaics
 
-A `raster_mosaic` map layer stitches up to 64 georeferenced `file.tiff@1`
-sources, listed bottom to top, without writing a merged
-raster. The API keeps the stitching cheap before it reaches the tiler: it
-pre-filters sources by their WGS84 footprint, answers 204 when none overlaps the
-tile, sends a lone overlapping source to the ordinary `/geo/tiles` route, and
-calls the mosaic route only when two or more overlap.
+A `raster_mosaic` map layer stitches up to 64 georeferenced `file.tiff@1` or
+`image.virtual_raster@1` sources, listed bottom to top, without writing a merged
+raster. The API pre-filters sources by their WGS84 footprint, which a mask clips,
+and answers 204 when none overlaps the tile. What happens next depends on the
+sources that do overlap:
+
+- **None has pixel filters or masks.** The tiler does the work: a lone source goes
+  to the ordinary `/geo/tiles` route, and two or more go to the mosaic route below.
+- **At least one does.** The tiler knows nothing of filters and masks, so the API
+  renders every overlapping source separately, at most four at once, and
+  alpha-composites the results bottom to top into one PNG. Masked-out pixels stay
+  transparent, so a lower sheet shows through them; the mask's fill color is not
+  drawn. The choice is made per tile, so tiles away from the filtered sheets still
+  take the tiler's path.
+
+The tiler's mosaic route:
 
 - `POST /geo/mosaic/tiles/{z}/{x}/{y}.{ext}` takes a signed `MosaicGrant` in a
   JSON body `{"grant": ...}`. Sixty-four sources do not fit the 16 KiB header

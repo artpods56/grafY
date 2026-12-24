@@ -2,9 +2,9 @@ from uuid import uuid4
 
 import pytest
 from grafy_api.features.catalog.port_schemas import PortResponse
-from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.contracts.table import Table, TableColumn, TableValue
-from grafy_plugin_map_toponyms.place_matching import (
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_plugin_map_toponyms.places.match_places import (
     MatchPlacesConfig,
     MatchPlacesInput,
     MatchPlacesNode,

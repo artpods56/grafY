@@ -1,9 +1,8 @@
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 from uuid import UUID
 
 from grafy_core.artifacts import JsonObject
 from grafy_core.spatial.contracts import (
-    MAX_RASTER_MOSAIC_SOURCES,
     BasemapKind,
     GeoBounds,
     GeoFeatureCollectionMetadata,
@@ -16,7 +15,6 @@ from grafy_core.spatial.contracts import (
     GeoVectorStyle as StoredGeoVectorStyle,
 )
 from pydantic import (
-    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
@@ -24,8 +22,6 @@ from pydantic import (
     StrictFloat,
     StrictInt,
     StrictStr,
-    field_validator,
-    model_validator,
 )
 
 from grafy_api.features.artifacts.contracts import ArtifactExactMatchRow
@@ -39,70 +35,16 @@ type GeoArtifactKind = Literal[
 ]
 
 
-class StrictGeoModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
 class GeoPropertyFieldResponse(ApiResponse):
     id: str = Field(min_length=1, max_length=255)
     title: str = Field(min_length=1, max_length=1_024)
     value_type: GeoPropertyValueType
 
 
-class GeoArtifactRefPayload(StrictGeoModel):
-    artifact_id: UUID
-    artifact_type: StrictStr = Field(min_length=1)
-    schema_version: StrictInt = Field(ge=1)
-    content_hash: StrictStr | None = None
-
-
 class GeoFeatureManifestMetadata(GeoFeatureCollectionMetadata):
     property_fields: list[GeoPropertyFieldResponse] = Field(
         default_factory=list,
     )
-
-
-class GeoFeatureArtifactSourcePayload(StrictGeoModel):
-    kind: Literal["feature_collection"]
-    artifact: GeoArtifactRefPayload
-
-
-class GeoRasterArtifactSourcePayload(StrictGeoModel):
-    kind: Literal["raster_scan"]
-    artifact: GeoArtifactRefPayload
-
-
-class GeoRasterMosaicSourcePayload(StrictGeoModel):
-    kind: Literal["raster_mosaic"]
-    artifacts: list[GeoArtifactRefPayload] = Field(
-        min_length=1, max_length=MAX_RASTER_MOSAIC_SOURCES
-    )
-
-
-class GeoWmsSourcePayload(StrictGeoModel):
-    kind: Literal["wms"]
-    url: AnyHttpUrl
-    layer: StrictStr = Field(min_length=1, max_length=1_024)
-    version: Literal["1.1.1", "1.3.0"]
-    format: Literal["image/png", "image/jpeg"]
-    bounds: GeoBounds
-    attribution: StrictStr = Field(min_length=1, max_length=4_096)
-    style_name: StrictStr | None = Field(default=None, max_length=1_024)
-
-    @model_validator(mode="after")
-    def reject_embedded_credentials(self) -> Self:
-        if self.url.username is not None or self.url.password is not None:
-            raise ValueError("WMS URL must not contain embedded credentials")
-        return self
-
-
-GeoLayerSourcePayload = Annotated[
-    GeoFeatureArtifactSourcePayload
-    | GeoRasterArtifactSourcePayload
-    | GeoRasterMosaicSourcePayload
-    | GeoWmsSourcePayload,
-    Field(discriminator="kind"),
-]
 
 
 class GeoFillStyle(ApiResponse):
@@ -150,15 +92,6 @@ class GeoPointCategory(ApiResponse):
     min_zoom: StrictInt = Field(ge=0, le=24)
     max_zoom: StrictInt = Field(ge=0, le=24)
 
-    @model_validator(mode="after")
-    def validate_category(self) -> Self:
-        if self.min_zoom > self.max_zoom:
-            raise ValueError("min_zoom must not exceed max_zoom")
-        typed_values = [(type(value), value) for value in self.values]
-        if len(typed_values) != len(set(typed_values)):
-            raise ValueError("category values must be unique")
-        return self
-
 
 class GeoLabelStyle(ApiResponse):
     model_config = ConfigDict(extra="forbid")
@@ -193,29 +126,6 @@ class GeoCategorizedPointStyle(ApiResponse):
     categories: list[GeoPointCategory] = Field(min_length=1, max_length=128)
     label: GeoLabelStyle | None
 
-    @field_validator("category_property")
-    @classmethod
-    def validate_category_property(cls, value: str) -> str:
-        if value != value.strip():
-            raise ValueError("category property must not have surrounding whitespace")
-        return value
-
-    @model_validator(mode="after")
-    def validate_categories(self) -> Self:
-        category_ids = [category.id for category in self.categories]
-        if len(category_ids) != len(set(category_ids)):
-            raise ValueError("category ids must be unique")
-        observed_values: set[tuple[type[object], object]] = set()
-        for category in self.categories:
-            for value in category.values:
-                key = (type(value), value)
-                if key in observed_values:
-                    raise ValueError(
-                        "category values must not appear in multiple categories"
-                    )
-                observed_values.add(key)
-        return self
-
 
 class GeoRasterStyle(ApiResponse):
     model_config = ConfigDict(extra="forbid")
@@ -229,12 +139,6 @@ class GeoRasterStyle(ApiResponse):
     hue: float = Field(ge=0.0, le=359.0)
     resampling: Literal["linear", "nearest"]
 
-    @model_validator(mode="after")
-    def validate_brightness_range(self) -> Self:
-        if self.brightness_min > self.brightness_max:
-            raise ValueError("brightness_min must not exceed brightness_max")
-        return self
-
     @classmethod
     def default(cls) -> "GeoRasterStyle":
         return cls.model_validate(StoredGeoRasterStyle())
@@ -244,57 +148,6 @@ GeoLayerStyle = Annotated[
     GeoVectorStyle | GeoCategorizedPointStyle | GeoRasterStyle,
     Field(discriminator="kind"),
 ]
-
-
-class GeoMapLayerPayload(StrictGeoModel):
-    title: StrictStr = Field(min_length=1, max_length=1_024)
-    visible: bool
-    opacity: float = Field(ge=0.0, le=1.0)
-    min_zoom: StrictInt = Field(ge=0, le=24)
-    max_zoom: StrictInt = Field(ge=0, le=24)
-    source: GeoLayerSourcePayload
-    style: GeoLayerStyle
-
-    @model_validator(mode="after")
-    def validate_source_and_style(self) -> Self:
-        if self.min_zoom > self.max_zoom:
-            raise ValueError("min_zoom must not exceed max_zoom")
-        if self.source.kind == "feature_collection" and self.style.kind not in {
-            "vector",
-            "categorized_points",
-        }:
-            raise ValueError("Feature collection sources require vector style")
-        if self.style.kind == "categorized_points":
-            for category in self.style.categories:
-                if max(self.min_zoom, category.min_zoom) > min(
-                    self.max_zoom,
-                    category.max_zoom,
-                ):
-                    raise ValueError(
-                        f"Category {category.id!r} zoom range does not overlap "
-                        "the layer zoom range"
-                    )
-        if (
-            self.source.kind in {"raster_scan", "raster_mosaic", "wms"}
-            and self.style.kind != "raster"
-        ):
-            raise ValueError(
-                "Raster, raster mosaic and WMS sources require raster style"
-            )
-        return self
-
-
-class GeoMapDocumentPayload(StrictGeoModel):
-    layers: list[GeoArtifactRefPayload] = Field(min_length=1)
-    basemap: Literal["openstreetmap", "none"]
-    initial_bounds: GeoBounds | None
-
-    @model_validator(mode="after")
-    def validate_unique_layer_refs(self) -> Self:
-        ids = [layer.artifact_id for layer in self.layers]
-        if len(ids) != len(set(ids)):
-            raise ValueError("Geo map document layer references must be unique")
-        return self
 
 
 class GeoRasterRenderSourceResponse(ApiResponse):

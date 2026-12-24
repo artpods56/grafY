@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.contracts.ocr import PixelAffine
+from grafy_core.contracts.ocr import PixelAffine, shifted_pixel_affine
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
@@ -81,15 +81,7 @@ class _MaskTiler(Protocol):
 
 
 def shifted_affine(affine: PixelAffine, *, col: int, row: int) -> PixelAffine:
-    a, b, c, d, e, f = affine
-    return (
-        a,
-        b,
-        a * col + b * row + c,
-        d,
-        e,
-        d * col + e * row + f,
-    )
+    return shifted_pixel_affine(affine, col_offset=col, row_offset=row)
 
 
 @lru_cache(maxsize=64)

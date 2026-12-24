@@ -7,7 +7,15 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.artifacts.collections import load_json_collections_page
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.spatial.contracts import GeoBounds
+from grafy_core.spatial.contracts import (
+    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
+    MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
+    GeoBounds,
+    GeoMapDocument,
+    GeoMapLayer,
+)
+from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import (
     ArtifactAvailability,
@@ -16,11 +24,7 @@ from grafy_api.features.artifacts.contracts import (
     ArtifactExactMatchRow,
     interaction_values_equal,
 )
-from grafy_api.features.artifacts.geo.contracts import (
-    GeoFeatureQueryResponse,
-    GeoMapDocumentPayload,
-    GeoMapLayerPayload,
-)
+from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryResponse
 from grafy_api.shared.failures import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
@@ -28,8 +32,6 @@ from grafy_api.shared.failures import (
 
 from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
-    GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
     bounds_union,
     feature_count,
     resolve_exact_artifacts,
@@ -98,7 +100,7 @@ class FeatureQueries:
         if artifact.artifact_type == GEO_FEATURE_COLLECTION_ARTIFACT_TYPE:
             return [artifact.id]
         if artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE:
-            layer = GeoMapLayerPayload.model_validate(artifact.inline_payload)
+            layer = GeoMapLayer.model_validate(artifact.inline_payload)
             if layer.source.kind != "feature_collection":
                 return []
             _ = await resolve_exact_artifacts(
@@ -110,11 +112,11 @@ class FeatureQueries:
             )
             return [layer.source.artifact.artifact_id]
         if artifact.artifact_type == GEO_MAP_DOCUMENT_ARTIFACT_TYPE:
-            document = GeoMapDocumentPayload.model_validate(artifact.inline_payload)
+            document = GeoMapDocument.model_validate(artifact.inline_payload)
             layer_artifacts = await resolve_exact_artifacts(
                 self._availability,
                 document.layers,
-                expected_type=GEO_MAP_LAYER_ARTIFACT_TYPE,
+                expected_type=MAP_DOCUMENT_LAYER_ARTIFACT_TYPES,
                 context=f"Map document artifact {artifact.id}",
                 workspace_id=workspace_id,
             )
@@ -136,10 +138,15 @@ class FeatureQueries:
         *,
         workspace_id: UUID,
     ) -> GeoFeatureQueryResponse:
-        source_ids = await self.feature_source_ids(
-            artifact,
-            workspace_id=workspace_id,
-        )
+        try:
+            source_ids = await self.feature_source_ids(
+                artifact,
+                workspace_id=workspace_id,
+            )
+        except ValidationError as exc:
+            raise ArtifactContentUnavailableError(
+                f"Could not read feature sources for geo artifact {artifact.id}"
+            ) from exc
         if not source_ids:
             return GeoFeatureQueryResponse(
                 artifact_id=artifact.id,

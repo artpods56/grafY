@@ -1,7 +1,7 @@
 from grafy_workbench.schema import nodes, import_schema
-from grafy_workbench.schema.declaration import SCHEMAS
+from grafy_workbench.schema.declaration import SCHEMAS as DECLARED
 
-# Importing the node modules registers the schema operators.
-_ = (nodes, import_schema)
+
+SCHEMAS = DECLARED.with_operators(nodes, import_schema)
 
 __all__ = ["SCHEMAS"]

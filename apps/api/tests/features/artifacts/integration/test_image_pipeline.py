@@ -21,10 +21,9 @@ from grafy_core.runtime.persistence import (
     OutputPersister,
     PersistedNodeOutput,
 )
-from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.scenarios.sequences import CollectNode
-from grafy_workbench.image import IMAGES
+from grafy_workbench.image.plugin import IMAGES
 from PIL import Image
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
@@ -184,10 +183,9 @@ async def test_raster_writer_persists_content_without_upload_metadata(
     )
 
 
-def test_image_plugin_uses_builtin_raster_type() -> None:
+def test_image_family_owns_its_raster_and_region_types() -> None:
     registry = PluginRegistry()
     registry.install(IMAGES)
-    registry.install(IMAGE_OPERATORS)
 
     assert {spec.key for spec in registry.artifact_types} == {
         RASTER_IMAGE.key,

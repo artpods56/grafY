@@ -21,6 +21,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
+from grafy_core.artifacts.declared_values import note_declaration
 
 
 RASTER_IMAGE = ArtifactTypeSpec(
@@ -97,6 +98,7 @@ IMAGE_REGIONS = ArtifactTypeSpec(
     payload_schema=cast(JsonObject, ImageRegionSet.model_json_schema()),
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(ImageRegionSet, IMAGE_REGIONS.key)
 
 
 class IntegerValuePayload(BaseModel):
@@ -112,6 +114,7 @@ INTEGER_VALUE = ArtifactTypeSpec(
     materialized_json_type="integer",
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(int, INTEGER_VALUE.key)
 
 
 class NumberValuePayload(BaseModel):
@@ -129,6 +132,7 @@ NUMBER_VALUE = ArtifactTypeSpec(
     materialized_json_type="number",
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(float, NUMBER_VALUE.key)
 
 
 class BooleanValuePayload(BaseModel):
@@ -144,6 +148,7 @@ BOOLEAN_VALUE = ArtifactTypeSpec(
     materialized_json_type="boolean",
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(bool, BOOLEAN_VALUE.key)
 
 
 class TextValue(BaseModel):
@@ -169,6 +174,7 @@ TEXT_VALUE = ArtifactTypeSpec(
     ),
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(str, TEXT_VALUE.key)
 
 
 class MarkdownValue(BaseModel):
@@ -192,6 +198,7 @@ MARKDOWN = ArtifactTypeSpec(
     ),
     preview_kind=ArtifactPreviewKind.MARKDOWN,
 )
+note_declaration(MarkdownValue, MARKDOWN.key)
 
 
 # A name the model picks for one source. The page's template uses it as a
@@ -244,6 +251,7 @@ HTML_PAGE = ArtifactTypeSpec(
     payload_schema=cast(JsonObject, HtmlPage.model_json_schema()),
     preview_kind=ArtifactPreviewKind.HTML_PAGE,
 )
+note_declaration(HtmlPage, HTML_PAGE.key)
 
 
 __all__ = [

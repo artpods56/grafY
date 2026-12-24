@@ -5,15 +5,16 @@
 2. Upload a georeferenced TIFF to the Library in your Workspace.
 3. Open the TIFF and select **Show map**. Confirm the map frames the raster and
    the tile requests succeed. The tiler renders from the uploaded file.
-4. To use the TIFF in a Graph, connect the `file.tiff` artifact directly to
-   **Raster map layer** and connect that layer to **Compose map**. Run the
-   Graph and open the resulting map.
+4. To use the TIFF in a Graph, connect the `file.tiff` artifact to **Compose
+   map**. Run the Graph and open the resulting map. To set its opacity, zoom
+   range or title, put a **Raster map layer** in between.
 5. To join several sheets, connect them to **Raster mosaic layer** in
-   bottom-to-top order. Check the overlap and transparent edges.
-6. To draw points, lines or areas over the scan, turn a table with a WKT column
-   into features with **Table to geo features**, connect them to **Vector map
-   layer**, and gather both layers with **Group into a list**, raster first:
-   the list runs bottom to top. Connect the list to **Compose map**, run it, and
+   bottom-to-top order. Sheets can be TIFFs or masked or preprocessed rasters.
+   Check the overlap and transparent edges.
+6. To draw points, lines or areas over the scan, turn a table with a WKT column,
+   or with longitude and latitude columns, into features with **Table to geo
+   features**. Connect them to **Compose map** after the raster: layers are drawn
+   bottom to top. To style them, put a **Vector map layer** in between. Run it, and
    click a feature to see its properties. The map fetches each collection whole
    as GeoJSON, so one larger than 16 MiB is refused with 413.
 

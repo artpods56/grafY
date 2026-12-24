@@ -1,17 +1,11 @@
 from uuid import uuid4
 
 import pytest
-
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifacts.lineage import PortExplicitLineage
-from grafy_workbench.table.decisions import (
-    ApplyTableDecisionsConfig,
-    ApplyTableDecisionsInput,
-    ApplyTableDecisionsNode,
-    ReviewEvidence,
-)
-from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
-from grafy_plugin_map_toponyms.place_matching import (
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_plugin_map_toponyms.places.match_places import (
     MatchPlacesConfig,
     MatchPlacesInput,
     MatchPlacesNode,
@@ -260,12 +254,13 @@ async def test_review_can_pick_below_threshold_after_reordering_inputs() -> None
             candidates=Table(columns=candidates.columns, rows=candidates.rows[::-1]),
         ),
     )
-    review = ApplyTableDecisionsConfig(
+    registry = build_application_registry()
+    apply_decisions = registry.node_registration("table.apply_decisions", 1).node_class
+    review = apply_decisions.config_contract.model(
         key_column="reference_id",
         ignored_item_columns=["match_id"],
         ignored_candidate_columns=["match_id"],
     )
-    evidence = ReviewEvidence(review, result.matched, result.alternatives)
     decisions = Table(
         columns=[
             TableColumn(id=key, title=key)
@@ -282,20 +277,21 @@ async def test_review_can_pick_below_threshold_after_reordering_inputs() -> None
                 "record_key": alt["reference_id"],
                 "picked_candidate": alt["candidate_id"],
                 "picked_candidate_source": "related",
-                "based_on_hash": evidence.snapshot(
-                    str(alt["reference_id"]), str(alt["candidate_id"])
-                ),
+                # Saved Review snapshot for the original item and its related candidate.
+                "based_on_hash": "f95312e9492587ccb461e48491de1be0f0914b094d1a98d18a6c7af1d70dd0bb",
                 "decision_status": "picked",
             }
         ],
     )
-    reviewed = await ApplyTableDecisionsNode().run(
+
+    reviewed = await apply_decisions().run(
         ctx,
         review,
-        ApplyTableDecisionsInput(
+        apply_decisions.input_contract.model(
             items=rerun.matched, candidates=rerun.alternatives, decisions=decisions
         ),
     )
+
     assert reviewed.resolved.rows[0]["decision_status"] == "pending"
     assert reviewed.decisions.rows == [reviewed.resolved.rows[1]]
     assert reviewed.decisions.rows[0]["geometry_wkt"] == "POINT (30 55)"

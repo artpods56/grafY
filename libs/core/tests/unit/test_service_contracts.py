@@ -7,7 +7,7 @@ from typing import Annotated, Protocol, cast, override
 import pytest
 from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.nodes import (
     Node,
     NodeContractError,

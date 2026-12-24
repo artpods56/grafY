@@ -1199,20 +1199,20 @@ describe("CellOperatorCard credentials dialog", () => {
     const { dialog } = openDialog([
       {
         ...vaultInput(),
-        name: "label_studio_token",
-        title: "Label Studio API token",
+        name: "mistral_api_key",
+        title: "Mistral API key",
       },
       {
         ...vaultInput(),
-        name: "s3_secret_key",
-        title: "MinIO / S3 secret access key",
+        name: "reducto_api_key",
+        title: "Reducto API key",
       },
     ]);
     expect(
-      dialog.querySelector('[data-vault-credential="label_studio_token"]'),
+      dialog.querySelector('[data-vault-credential="mistral_api_key"]'),
     ).not.toBeNull();
     expect(
-      dialog.querySelector('[data-vault-credential="s3_secret_key"]'),
+      dialog.querySelector('[data-vault-credential="reducto_api_key"]'),
     ).not.toBeNull();
     // Several keys: the dialog says so, and each one is named.
     expect(dialog.querySelector("h2")?.textContent).toBe("Provider keys");
@@ -1220,6 +1220,6 @@ describe("CellOperatorCard credentials dialog", () => {
       [...dialog.querySelectorAll("[data-vault-credential] h3")].map(
         (heading) => heading.textContent,
       ),
-    ).toEqual(["Label Studio API token", "MinIO / S3 secret access key"]);
+    ).toEqual(["Mistral API key", "Reducto API key"]);
   });
 });

@@ -279,17 +279,17 @@ function formatKm(km: number): string {
   return (Math.round(km * 10) / 10).toFixed(1);
 }
 
-function formatLatLon(point: GeoPoint): string {
-  return `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+function formatLonLat(point: GeoPoint): string {
+  return `${point.lon.toFixed(5)}, ${point.lat.toFixed(5)}`;
 }
 
-/** `Moved 1.4 km · 53.95070, 30.62620`, or the pin alone when it has not moved. */
+/** `Moved 1.4 km · 30.62620, 53.95070`, or the pin alone when it has not moved. */
 export function formatEditPinStatus(
   activePin: GeoPoint | null,
   originalPin: GeoPoint | null,
 ): string {
   if (!finitePoint(activePin)) return "";
-  const coords = formatLatLon(activePin);
+  const coords = formatLonLat(activePin);
   if (!finitePoint(originalPin)) return coords;
   const kilometres = haversineKm(originalPin, activePin);
   if (!(kilometres > 0)) return coords;

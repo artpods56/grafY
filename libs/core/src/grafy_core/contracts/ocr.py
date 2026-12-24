@@ -107,6 +107,21 @@ type PixelAffine = tuple[float, float, float, float, float, float]
 ``y = d*col + e*row + f``, where ``(col, row)`` is a pixel corner of the page."""
 
 
+def shifted_pixel_affine(
+    affine: PixelAffine, *, col_offset: float, row_offset: float
+) -> PixelAffine:
+    """The same georeference with ``(col_offset, row_offset)`` as the new origin."""
+    a, b, c, d, e, f = affine
+    return (
+        a,
+        b,
+        a * col_offset + b * row_offset + c,
+        d,
+        e,
+        d * col_offset + e * row_offset + f,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class TiffPage:
     width: int

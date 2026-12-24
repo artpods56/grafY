@@ -1,6 +1,6 @@
 from grafy_core.contracts.artifacts import HTML_PAGE, TEXT_VALUE
 from grafy_core.plugins import PluginRegistry
-from grafy_workbench.text import TEXT
+from grafy_workbench.text.plugin import TEXT
 
 
 def test_text_plugin_preserves_catalog_identity_and_freezes() -> None:

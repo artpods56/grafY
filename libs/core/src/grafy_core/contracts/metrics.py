@@ -19,6 +19,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
+from grafy_core.artifacts.declared_values import note_declaration
 
 MetricDirection = Literal["higher_is_better", "lower_is_better", "neutral"]
 MetricUnit = Literal["ratio", "percent", "count", "distance_km", "seconds", "raw"]
@@ -259,15 +260,18 @@ EVAL_ITEM_RESULT = ArtifactTypeSpec(
     payload_schema=cast(JsonObject, EvalItemResult.model_json_schema()),
     preview_kind=ArtifactPreviewKind.EVAL_RESULT,
 )
+note_declaration(EvalItemResult, EVAL_ITEM_RESULT.key)
 EVAL_SUMMARY = ArtifactTypeSpec(
     key=ArtifactTypeKey("eval.summary", 1),
     title="Evaluation summary",
     payload_schema=cast(JsonObject, EvalSummary.model_json_schema()),
     preview_kind=ArtifactPreviewKind.EVAL_SUMMARY,
 )
+note_declaration(EvalSummary, EVAL_SUMMARY.key)
 EVAL_COMPARISON = ArtifactTypeSpec(
     key=ArtifactTypeKey("eval.comparison", 1),
     title="Evaluation comparison",
     payload_schema=cast(JsonObject, EvalComparison.model_json_schema()),
     preview_kind=ArtifactPreviewKind.EVAL_COMPARISON,
 )
+note_declaration(EvalComparison, EVAL_COMPARISON.key)

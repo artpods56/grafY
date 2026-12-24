@@ -57,7 +57,7 @@ elsewhere. Walk this list and say which entries applied:
   committed file lags the schema.
 - **Builtin families vs Plugins.** A node or artifact behavior may live in
   app-owned builtin families under `libs/workbench` and in one of `plugins/*` (gis,
-  image, llm, litellm_ocr, map_toponyms, mistral, reducto, table).
+  map_toponyms, and ai, which holds llm, litellm_ocr, mistral and reducto).
   Provider-shaped features need a decision per host, even if the decision is
   "not here".
 - **Tenancy and capabilities.** Every graph belongs to exactly one Workspace;
@@ -96,7 +96,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | Bind inputs or execute a mapped Run | `features/runs/_engine/{contract,incoming_edges,service_inputs,node_execution,map_sequences}.py` |
 | Remove a Library item or register a stored object | `features/library/delete_artifact.py`, `features/artifacts/mutations.py`, `features/uploads/register_stored.py` |
 | A domain policy, SQL implementation or file store | `libs/core/`, `libs/persistence/`, `libs/storage/` |
-| Node behavior or implementation identity | `libs/workbench/` or `plugins/<family>/`, then `bootstrap/families.py` |
+| Node behavior or implementation identity | `libs/workbench/src/grafy_workbench/<family>/`, `plugins/{gis,map_toponyms}/` or `plugins/ai/src/grafy_plugin_ai/<provider>/`, then `bootstrap/families.py` |
 | A test helper used across packages | `libs/testkit/src/grafy_testkit/`, with API fixtures under `api/` |
 
 Core paths below are relative to `libs/core/src/grafy_core/`. Each application
@@ -109,7 +109,8 @@ package exposes its service in `__init__.py`.
 | Project browser, folders, archive or favorites | `application/projects/{queries,folders,archive,user_state}.py` |
 | Artifact collections, file access or conversions | `artifacts/{collections,files,conversions}.py` |
 | Artifact files, stored models and lineage | `artifacts/{documents,stored_models,lineage,conversion_types}.py` |
-| Node definitions, execution context or ports | `nodes/{__init__,context,ports,progress,derivation,callable,declared_values,config_ports}.py` |
+| The artifact type a Python value class stands for | `artifacts/declared_values.py` |
+| Node definitions, execution context or ports | `nodes/{__init__,context,ports,progress,derivation,config_ports}.py` |
 | Shared payloads and service contracts | `contracts/{artifacts,files,metrics,schema,services,table,eval,extract,ocr}.py` |
 | Raster encoding, masks and transforms | `raster/{codec,masks,transforms}.py` |
 | Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial/contracts.py` |

@@ -3,6 +3,7 @@ from io import BytesIO
 from uuid import UUID, uuid4
 
 from grafy_core.artifacts import NoConfig
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import (
     CropTextReader,
     ServiceCacheIdentity,
@@ -10,24 +11,27 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
-from grafy_plugin_map_toponyms.label_nodes import (
+from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
+from grafy_plugin_map_toponyms.places.places_table import (
+    PlacesTableInput,
+    PlacesTableNode,
+)
+from grafy_plugin_map_toponyms.recognition.filter_readings import (
     FilterReadingsConfig,
     FilterReadingsInput,
     FilterReadingsNode,
-    PlacesTableInput,
-    PlacesTableNode,
-    PrepareLabelsConfig,
-    PrepareLabelsInput,
-    PrepareMapLabelsNode,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
     RecognizeConfig,
     RecognizeInput,
+)
+from grafy_plugin_map_toponyms.regions.prepare_labels import (
+    PrepareLabelsConfig,
+    PrepareLabelsInput,
+    PrepareMapLabelsNode,
 )
 from PIL import Image, ImageDraw
 

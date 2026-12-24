@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.catalog.schemas import NodeRegistryResponse
 from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
@@ -77,7 +78,7 @@ def catalog(tmp_path: Path) -> Iterator[Catalog]:
     path = tmp_path / "catalog.toml"
     path.write_text(
         '[defaults]\nworkspace_packs = ["ai"]\n'
-        "[packs]\nlabel_studio = false\n"
+        "[packs]\nmaps = false\n"
         '[operators]\n"ocr.filter_tiff_jev" = false\n'
     )
     settings = _settings(tmp_path, path)
@@ -133,7 +134,6 @@ def test_default_packs_include_essentials(catalog: Catalog) -> None:
         "essentials",
         "document_ocr",
         "ai",
-        "maps",
         "map_toponyms",
         "subgraphs",
         "evaluation",
@@ -150,7 +150,8 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
 
     before = _nodes(catalog_response)
-    assert len(before) == 76
+    assert before.keys() == {node.key[0] for node in build_application_registry().nodes}
+    assert before["gis.spatial_join"].pack_slugs == ["maps"]
     assert before["image.preprocess"].pack_slugs == [
         "essentials",
         "map_toponyms",
@@ -170,7 +171,7 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     }
     tasks = {task.slug: task for task in data.tasks}
     # A deployment-disabled pack takes its tasks out of the catalog.
-    assert "label_studio" not in tasks
+    assert not {"import_geo_data", "mask_raster", "compose_map"} & tasks.keys()
     assert tasks["read_document"].catalog_visible
     assert not tasks["extract_structured"].catalog_visible
     assert not tasks["score_results"].catalog_visible
@@ -258,7 +259,7 @@ def test_pack_changes_reject_mandatory_disabled_unknown_and_extra_fields(
         api.raw.put(
             f"/v1/workspaces/{WORKSPACE_ID}/packs/{slug}", json={"subscribed": True}
         )
-        for slug in ("label_studio", "typo")
+        for slug in ("maps", "typo")
     ]
     extra_field = api.raw.put(
         f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
@@ -308,7 +309,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     assert after["ocr.craft_provider"].catalog_visible
     assert after["ocr.yolo26_text_provider"].catalog_visible
     assert not after["ocr.filter_tiff_jev"].catalog_visible
-    assert not after["ocr.export_label_studio"].catalog_visible
+    assert not after["gis.map.compose"].catalog_visible
     assert not after["ocr.read_document"].catalog_visible
     assert not after["mistral.ocr.provider"].catalog_visible
 

@@ -12,7 +12,6 @@ import type {
   SavedGraphNode,
   TableIdentityHint,
 } from "@/lib/api";
-import type { DecisionStatus } from "@/lib/api/contract";
 import { isStoredNumber } from "@/lib/lossless-json";
 
 import { createUuid } from "../../authoring/uuid";
@@ -20,6 +19,7 @@ import type { GraphCommand } from "../../authoring/graph-document";
 import {
   haversineKm,
   type GeoMapCandidatePin,
+  type GeoMapDecidedPin,
   type GeoMapEditOverlay,
   type GeoMapToolMode,
   type GeoPoint,
@@ -739,19 +739,6 @@ export function buildMapEditOverlayForItem(
 }
 
 /**
- * One already-decided record drawn on the map while a different one is in hand.
- * The map preview owns how it looks; this is only where it sits and what was
- * decided there. Shaped to match `GeoMapDecidedPin` in `edit-overlay.ts`.
- */
-export interface DecisionQueueDecidedPin {
-  readonly key: string;
-  readonly lon: number;
-  readonly lat: number;
-  readonly status: DecisionStatus;
-  readonly label?: string;
-}
-
-/**
  * Every decided record but the one being edited, so the map shows the work
  * already done without a second pin on the record under the cursor. Rejected
  * records are left off: a rejection says the place is wrong, and a pin there
@@ -760,8 +747,8 @@ export interface DecisionQueueDecidedPin {
 export function buildDecidedPinsForOverlay(
   items: readonly DecisionQueueItem[],
   activeKey: string | null,
-): DecisionQueueDecidedPin[] {
-  const pins: DecisionQueueDecidedPin[] = [];
+): GeoMapDecidedPin[] {
+  const pins: GeoMapDecidedPin[] = [];
   for (const item of items) {
     if (item.key === activeKey || item.hasNewData) continue;
     const status = item.decision?.status;

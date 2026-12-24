@@ -14,6 +14,8 @@ from grafy_core.domain.identity import WorkspaceAccess
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
 from grafy_api.features.renders.draw import panes as draw
+from grafy_api.features.renders.draw.composition import pane_body_size
+from grafy_api.features.renders.models import RenderRect
 from grafy_api.features.renders.resolution.common import (
     InstanceResultReader,
     ResolvedPane,
@@ -42,9 +44,11 @@ class PaneResolution:
         document: GraphDocument,
         view: GraphPresentationView,
         pane: GraphPresentationViewPane,
+        rect: RenderRect,
         inspection: ViewInspection | None,
         instance_results: InstanceResultReader | None,
         card_artifacts: Mapping[UUID, ArtifactObject] | None = None,
+        underlay_deadline: float | None = None,
     ) -> "ResolvedPane":
         source = pane.source
         session_pane = get_session_pane(inspection, pane.id)
@@ -111,7 +115,10 @@ class PaneResolution:
 
         if content_kind == "table" and artifact is not None:
             body, truncated, summary = await self._content.table_body(
-                artifact, selection=selection, filters=filters
+                artifact,
+                selection=selection,
+                filters=filters,
+                visible_columns=pane.visible_columns,
             )
         elif content_kind == "map" and artifact is not None:
             body, truncated, summary = await self._geo.resolve_body(
@@ -121,6 +128,8 @@ class PaneResolution:
                 pane=pane,
                 inspection=inspection,
                 session_pane=session_pane,
+                body_size=pane_body_size(rect),
+                underlay_deadline=underlay_deadline,
             )
         elif content_kind in {"image", "tiff", "pdf"} and artifact is not None:
             body, truncated, summary = await self._content.image_body(

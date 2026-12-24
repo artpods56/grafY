@@ -13,10 +13,8 @@ from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
-import grafy_workbench.text.nodes as _text_nodes
+import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.table.declaration import TABLES
-
-_ = _text_nodes.__name__  # notes MarkdownValue before port derivation
 
 _TABLE_BLOCK_RE = re.compile(r"<table\b[^>]*>.*?</table>", re.IGNORECASE | re.DOTALL)
 _MD_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*$")

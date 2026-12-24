@@ -60,15 +60,11 @@ function type(input: HTMLInputElement | null, value: string) {
 describe("CredentialForm", () => {
   it("only offers curation for a provider that advertises the field", () => {
     const container = mount([
-      { kind: "label_studio", fields: ["base_url"] },
+      { kind: "mistral", fields: [] },
       { kind: "openai_compatible", fields: [], curatableFields: ["model"] },
     ]);
     click(button(container, "Add credential"));
-    click(
-      container.querySelector(
-        '[data-provider-choice="label_studio:label_studio"]',
-      ),
-    );
+    click(container.querySelector('[data-provider-choice="mistral:mistral"]'));
     expect(container.textContent).not.toContain("Curated models");
     click(button(container, "Providers"));
     click(

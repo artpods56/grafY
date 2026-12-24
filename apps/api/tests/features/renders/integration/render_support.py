@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -20,6 +21,7 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.renders.resolution.wms import UnderlayLimits
 from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import (
@@ -29,6 +31,17 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionPatchRequest,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
+    ImageProxyError,
+    TiffSource,
+    TileExtension,
+    TilerImage,
+    TilerPort,
+    TilerWindow,
+)
+from grafy_api.ports.wms import GeoTileRead, WmsPort, WmsSource
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
 from grafy_core.artifacts.collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
@@ -51,6 +64,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
 from PIL import Image
+from pydantic import HttpUrl, SecretStr
 
 from apps.api.tests.features.renders.render_documents import (
     GEO_ID,
@@ -202,6 +216,13 @@ def png_bytes(width: int = 200, height: int = 100) -> bytes:
     return buffer.getvalue()
 
 
+def solid_png_bytes(width: int, height: int, color: tuple[int, int, int]) -> bytes:
+    image = Image.new("RGB", (width, height), color)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 async def seed_image(
     uow: InMemoryUnitOfWork,
     storage: LocalFileObjectStore,
@@ -254,6 +275,291 @@ async def seed_text(uow: InMemoryUnitOfWork) -> ArtifactObject:
     return artifact
 
 
+async def seed_feature_map_layer(
+    uow: InMemoryUnitOfWork,
+    *,
+    layer_id: UUID,
+    source: ArtifactObject,
+    title: str = "Points",
+    visible: bool = True,
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="geo.map_layer",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(
+            JsonObject,
+            {
+                "title": title,
+                "visible": visible,
+                "opacity": 1.0,
+                "min_zoom": 0,
+                "max_zoom": 22,
+                "source": {
+                    "kind": "feature_collection",
+                    "artifact": source.ref().model_dump(mode="json"),
+                },
+                "style": {"kind": "vector"},
+            },
+        ),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=layer_id,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+async def seed_wms_map_layer(
+    uow: InMemoryUnitOfWork,
+    *,
+    layer_id: UUID,
+    bounds: tuple[float, float, float, float] = (2.0, 48.0, 2.2, 48.2),
+    min_zoom: int = 0,
+    max_zoom: int = 22,
+    opacity: float = 1.0,
+    visible: bool = True,
+    title: str = "Ortho",
+    service_layer: str = "ortho",
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="geo.map_layer",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(
+            JsonObject,
+            {
+                "title": title,
+                "visible": visible,
+                "opacity": opacity,
+                "min_zoom": min_zoom,
+                "max_zoom": max_zoom,
+                "source": {
+                    "kind": "wms",
+                    "url": "https://wms.example.com/maps",
+                    "layer": service_layer,
+                    "version": "1.3.0",
+                    "format": "image/png",
+                    "bounds": list(bounds),
+                    "attribution": "Example WMS",
+                },
+                "style": {"kind": "raster"},
+            },
+        ),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=layer_id,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+async def seed_tiff(
+    uow: InMemoryUnitOfWork, *, artifact_id: UUID, key: str
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="file.tiff",
+        schema_version=1,
+        content_type="image/tiff",
+        bucket="test",
+        object_key=key,
+        byte_size=4,
+        sha256=sha256(key.encode()).hexdigest(),
+        metadata={"original_filename": key},
+        id=artifact_id,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+async def seed_mosaic_map_layer(
+    uow: InMemoryUnitOfWork, *, layer_id: UUID, sources: list[ArtifactObject]
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="geo.map_layer",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(
+            JsonObject,
+            {
+                "title": "Sheets",
+                "source": {
+                    "kind": "raster_mosaic",
+                    "artifacts": [
+                        source.ref().model_dump(mode="json") for source in sources
+                    ],
+                },
+                "style": {"kind": "raster"},
+            },
+        ),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=layer_id,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+async def seed_map_document(
+    uow: InMemoryUnitOfWork,
+    *,
+    document_id: UUID,
+    layers: list[ArtifactObject],
+    initial_bounds: tuple[float, float, float, float] | None = None,
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="geo.map_document",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(
+            JsonObject,
+            {
+                "layers": [layer.ref().model_dump(mode="json") for layer in layers],
+                "basemap": "openstreetmap",
+                "initial_bounds": initial_bounds,
+            },
+        ),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=document_id,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+class FakeWmsPort:
+    """Serves solid-color PNG tiles and records every requested tile."""
+
+    def __init__(
+        self,
+        *,
+        color: tuple[int, int, int] = (200, 30, 30),
+        error: str | None = None,
+        empty: bool = False,
+    ) -> None:
+        self.requests: list[tuple[int, int, int]] = []
+        self._color = color
+        self._error = error
+        self._empty = empty
+
+    async def fetch_tile(
+        self, source: WmsSource, *, z: int, x: int, y: int
+    ) -> GeoTileRead:
+        del source
+        self.requests.append((z, x, y))
+        if self._error is not None:
+            raise ArtifactContentUnavailableError(self._error)
+        content = b"" if self._empty else solid_png_bytes(256, 256, self._color)
+        return GeoTileRead(content=content, content_type="image/png", etag=None)
+
+    async def close(self) -> None:
+        return None
+
+
+class HangingWmsPort(FakeWmsPort):
+    """Never answers one service layer after its first ``answered`` tiles."""
+
+    def __init__(self, *, hanging_layer: str = "ortho", answered: int = 0) -> None:
+        super().__init__()
+        self.hanging = 0
+        self.cancelled = 0
+        self._hanging_layer = hanging_layer
+        self._answered = answered
+
+    async def fetch_tile(
+        self, source: WmsSource, *, z: int, x: int, y: int
+    ) -> GeoTileRead:
+        tile = await super().fetch_tile(source, z=z, x=x, y=y)
+        if source.layer != self._hanging_layer:
+            return tile
+        if self._answered > 0:
+            self._answered -= 1
+            return tile
+        self.hanging += 1
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        return tile
+
+
+class SheetTiler(TilerPort):
+    """Georeferenced sheets of one solid color each, named by object key."""
+
+    def __init__(
+        self,
+        sheets: dict[
+            str, tuple[tuple[float, float, float, float], tuple[int, int, int]]
+        ],
+    ) -> None:
+        self.geo_tiles: list[tuple[str, int, int, int]] = []
+        self._sheets = sheets
+
+    async def info(self, source: TiffSource) -> ImageInfoResponse:
+        bounds, _ = self._sheets[source.key]
+        return ImageInfoResponse(
+            width=1024,
+            height=1024,
+            page_count=1,
+            has_alpha=True,
+            tile_size=256,
+            min_level=0,
+            max_level=10,
+            tile_format="png",
+            georeferenced=True,
+            bounds_wgs84=bounds,
+        )
+
+    async def geo_tile(
+        self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
+    ) -> TilerImage:
+        del extension
+        self.geo_tiles.append((source.key, z, x, y))
+        _, color = self._sheets[source.key]
+        return TilerImage(solid_png_bytes(256, 256, color), "image/png")
+
+    async def geo_mosaic_tile(
+        self,
+        sources: Sequence[TiffSource],
+        *,
+        z: int,
+        x: int,
+        y: int,
+        extension: TileExtension,
+    ) -> TilerImage:
+        return await self.geo_tile(sources[-1], z=z, x=x, y=y, extension=extension)
+
+    async def tile(
+        self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
+    ) -> TilerImage:
+        raise ImageProxyError(502, "Tiler is down")
+
+    async def thumbnail(self, source: TiffSource, *, edge: int) -> TilerImage:
+        raise ImageProxyError(502, "Tiler is down")
+
+    async def read_window(
+        self, source: TiffSource, *, col: int, row: int, width: int, height: int
+    ) -> TilerWindow:
+        raise ImageProxyError(502, "Tiler is down")
+
+    async def close(self) -> None:
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class Harness:
     service: HeadlessRenderService
@@ -270,21 +576,37 @@ def make_service(
     acquire_timeout: float = 0.5,
     timeout: float = 15.0,
     slots: asyncio.Semaphore | None = None,
+    wms: WmsPort | None = None,
+    tiler: TilerPort | None = None,
+    underlay_limits: UnderlayLimits | None = None,
 ) -> Harness:
+    tiler_config = TilerConfig.model_construct(
+        tiler_url=None if tiler is None else HttpUrl("http://tiler"),
+        tiler_shared_key=None if tiler is None else SecretStr("k" * 64),
+    )
     uow = InMemoryUnitOfWork()
     storage = LocalFileObjectStore(tmp_path / "objects")
     content = ArtifactContentService(uow, storage)
     tables = ArtifactTableService(uow, storage)
     availability = ArtifactAvailability(uow)
-    geo = ArtifactGeoService(uow, storage, availability=availability)
+    geo = ArtifactGeoService(
+        uow,
+        storage,
+        availability=availability,
+        tiler=tiler,
+        tiler_config=tiler_config,
+    )
     geo_tiles = ArtifactGeoTileService(
         uow,
         storage,
         availability=availability,
-        wms=WmsTileClient(),
+        wms=wms if wms is not None else WmsTileClient(),
+        tiler=tiler,
+        tiler_config=tiler_config,
     )
-    tiler_config = TilerConfig.model_construct()
-    images = ArtifactImageService(uow, tiler_config, HttpTiler(tiler_config))
+    images = ArtifactImageService(
+        uow, tiler_config, tiler if tiler is not None else HttpTiler(tiler_config)
+    )
     source_views = ArtifactSourceViewService(uow, storage, images)
     thumbnails = ArtifactThumbnailService(uow, storage, images)
     service = HeadlessRenderService(
@@ -298,6 +620,7 @@ def make_service(
         acquire_timeout=acquire_timeout,
         timeout=timeout,
         slots=slots,
+        underlay_limits=underlay_limits,
     )
     document = make_document()
     return Harness(

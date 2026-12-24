@@ -3,8 +3,8 @@
 A node declares a provider per config field; the API resolves the node's saved
 config and secrets, hands both to the provider together with an egress-pinned
 HTTP client, and returns whatever the upstream offered. Nothing here knows what
-a "model" is: the same contract serves provider models, Label Studio projects,
-WFS layers, or S3 buckets.
+a "model" is: the same contract serves provider models, WFS layers, or S3
+buckets.
 """
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping

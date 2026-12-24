@@ -2,9 +2,9 @@
 
 from typing import final, override
 
-from pydantic import Field
-
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.contracts.ocr import TiffPageOpener
+from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.config_ui import (
     field_ui,
     validate_config_ui_schema,
@@ -12,9 +12,9 @@ from grafy_core.nodes.config_ui import (
     when_field_eq,
     when_field_truthy,
 )
-from grafy_core.contracts.ocr import TiffPageOpener
-from grafy_core.nodes import Node, NodeExecutionContext
+from pydantic import Field
 
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.region_postprocess.pipeline import postprocess_regions
 from grafy_plugin_map_toponyms.region_postprocess.types import (
@@ -24,7 +24,6 @@ from grafy_plugin_map_toponyms.region_postprocess.types import (
     PostprocessPreset,
     preset_options,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
 
 _OUTLIERS = "Outliers & Score"
 _OVERLAP = "Overlap Merging"

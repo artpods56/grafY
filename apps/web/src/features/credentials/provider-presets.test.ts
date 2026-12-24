@@ -68,10 +68,10 @@ describe("provider presets", () => {
     expect(choiceFields(choices[0]!)).toEqual([]);
     expect(choiceFields(choices[1]!)).toEqual(["base_url"]);
     expect(
-      providerChoices([
-        { kind: "label_studio", fields: ["label_studio_url"] },
-      ]).map(choiceFields),
-    ).toEqual([["label_studio_url"]]);
+      providerChoices([{ kind: "mistral", fields: ["api_key"] }]).map(
+        choiceFields,
+      ),
+    ).toEqual([["api_key"]]);
   });
 
   it("reads a host, or nothing", () => {

@@ -13,10 +13,10 @@ from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ResolutionError
 from grafy_core.contracts.schema import JSON_SCHEMA
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
-from grafy_workbench.text import TEXT
-from grafy_workbench.value import VALUE
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.value.plugin import VALUE
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000001")
 SCHEMA_INPUT = (

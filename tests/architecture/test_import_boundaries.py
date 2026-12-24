@@ -10,21 +10,14 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from grafy_api.bootstrap.families import build_application_registry
+from grafy_workbench.implementation_identity import import_closure
 
 REPO_ROOT = next(
     p for p in Path(__file__).resolve().parents if (p / "uv.lock").is_file()
 )
 
-PUBLISHED_PLUGIN_FAMILIES = (
-    "image",
-    "table",
-    "gis",
-    "llm",
-    "litellm_ocr",
-    "map_toponyms",
-    "mistral",
-    "reducto",
-)
+PUBLISHED_PLUGIN_FAMILIES = ("ai", "gis", "map_toponyms")
 INSTALLED_PLUGIN_FAMILIES = PUBLISHED_PLUGIN_FAMILIES
 WORKBENCH_FAMILIES = (
     "image",
@@ -127,10 +120,13 @@ def test_import_boundary_scan_resolves_python_import_forms(
 def test_plugin_families_are_installed_from_the_workspace() -> None:
     root_document = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     root_project = cast(dict[str, object], root_document["project"])
-    root_dependencies = cast(list[str], root_project["dependencies"])
+    root_dependencies = {
+        _package_name(requirement)
+        for requirement in cast(list[str], root_project["dependencies"])
+    }
     assert not root_project.get("optional-dependencies")
     for family in INSTALLED_PLUGIN_FAMILIES:
-        assert f"grafy-plugin-{family.replace('_', '-')}" in root_dependencies
+        assert f"grafy_plugin_{family}" in root_dependencies
 
     workspace = cast(dict[str, object], root_document["tool"])["uv"]
     workspace = cast(dict[str, object], workspace)["workspace"]
@@ -337,9 +333,8 @@ def test_converged_operator_implementations_are_owned_by_the_application() -> No
 
     for family in WORKBENCH_FAMILIES:
         assert (REPO_ROOT / "libs/workbench/src/grafy_workbench" / family).is_dir()
-        # image/table stay dual-homed; ocr's old plugin tree is only local leftovers.
-        if family not in {"image", "table", "ocr"}:
-            assert not (REPO_ROOT / "plugins" / family).exists()
+        # A checkout can keep an old plugin directory for its untracked caches.
+        assert not (REPO_ROOT / "plugins" / family / "pyproject.toml").exists()
 
 
 def test_plugin_families_do_not_import_http_or_api_modules() -> None:
@@ -416,6 +411,67 @@ def test_system_plugins_do_not_import_other_plugin_implementations() -> None:
                     offenders.append(f"{path.relative_to(REPO_ROOT)}: {module}")
 
     assert offenders == []
+
+
+AI_ROOT = REPO_ROOT / "plugins/ai/src/grafy_plugin_ai"
+AI_PROVIDERS = tuple(
+    sorted(path.parent.name for path in AI_ROOT.glob("*/declaration.py"))
+)
+# Import names whose distribution is called something else.
+DISTRIBUTIONS = {"PIL": "pillow", "reducto": "reductoai"}
+
+
+def test_ai_package_holds_the_four_provider_families() -> None:
+    assert AI_PROVIDERS == ("litellm_ocr", "llm", "mistral", "reducto")
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+def test_ai_providers_do_not_import_each_other(provider: str) -> None:
+    """Sharing one distribution does not make the provider families one family.
+
+    An import between them would also pull the other provider's extra into this
+    one's implementation identity (ADR 0020).
+    """
+
+    own_package = f"grafy_plugin_ai.{provider}"
+    offenders: list[str] = []
+    for path in (AI_ROOT / provider).rglob("*.py"):
+        package = ".".join(path.parent.relative_to(AI_ROOT.parent).parts)
+        for module in _imported_modules(path.read_text(), package):
+            if _under(module, "grafy_plugin_ai") and not _under(module, own_package):
+                offenders.append(f"{path.relative_to(REPO_ROOT)}: {module}")
+
+    assert offenders == []
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+def test_ai_provider_imports_are_covered_by_its_own_extra(provider: str) -> None:
+    """The extra is the provider's identity scope, so it has to be complete.
+
+    The workspace installs every extra, so a missing one fails nowhere else.
+    """
+
+    project = tomllib.loads((REPO_ROOT / "plugins/ai/pyproject.toml").read_text())[
+        "project"
+    ]
+    extras = cast(dict[str, list[str]], project["optional-dependencies"])
+    declared = {
+        _package_name(requirement)
+        for requirement in (
+            *cast(list[str], project["dependencies"]),
+            *extras[provider.replace("_", "-")],
+        )
+    }
+
+    imported: set[str] = set()
+    for path in (AI_ROOT / provider).rglob("*.py"):
+        package = ".".join(path.parent.relative_to(AI_ROOT.parent).parts)
+        for module in _imported_modules(path.read_text(), package):
+            top_level = module.partition(".")[0]
+            if top_level not in sys.stdlib_module_names:
+                imported.add(DISTRIBUTIONS.get(top_level, top_level))
+
+    assert imported - {"grafy_plugin_ai"} <= declared
 
 
 FORBIDDEN_PLUGIN_OUTER_LAYER_IMPORTS = (
@@ -907,13 +963,130 @@ def test_family_implementation_identity_is_isolated(
     assert identity in workspace_modules
     assert "grafy_core.kernel.implementation_identity" not in workspace_modules
     # Every intermediate helper in a family is itself checked, including the
-    # package initializers. This also covers plugin imports of Workbench helpers.
+    # package initializers.
     assert not [
         (source, target)
         for source, target in workspace_edges
         if (source.startswith("grafy_plugin_") or _under(source, "grafy_workbench"))
         and _under(target, identity, "grafy_workbench.catalog")
     ]
+
+
+def test_family_package_initializers_are_empty() -> None:
+    """Importing a family module runs its ancestors, so their code joins its digest.
+
+    One import in a family `__init__.py` would put that module, and everything it
+    reaches, into the implementation identity of every operator below it (ADR 0020).
+    """
+    workbench = REPO_ROOT / "libs/workbench/src/grafy_workbench"
+    roots = (
+        workbench,
+        *(
+            REPO_ROOT / "plugins" / family / "src" / f"grafy_plugin_{family}"
+            for family in PUBLISHED_PLUGIN_FAMILIES
+        ),
+    )
+    initializers = [path for root in roots for path in root.rglob("__init__.py")]
+
+    offenders = [
+        str(path.relative_to(REPO_ROOT))
+        for path in initializers
+        if path.read_bytes().strip()
+    ]
+
+    assert {root / "__init__.py" for root in roots} <= set(initializers)
+    assert {workbench / family / "__init__.py" for family in WORKBENCH_FAMILIES} <= set(
+        initializers
+    )
+    assert offenders == []
+
+
+def test_operators_do_not_reach_a_family_manifest() -> None:
+    """A manifest imports every operator, so reaching one ties a node to its siblings."""
+    modules = {
+        node.node_class.__module__ for node in build_application_registry().nodes
+    }
+
+    offenders = {
+        module: manifests
+        for module in modules
+        if (
+            manifests := sorted(
+                name
+                for name in import_closure(module)
+                if name.rpartition(".")[2] == "plugin"
+            )
+        )
+    }
+
+    assert modules
+    assert offenders == {}
+
+
+def test_operators_do_not_reach_each_other() -> None:
+    """A node's digest covers its whole import closure (ADR 0020).
+
+    One operator module importing another, even through a helper, makes an edit to
+    either invalidate the results of both. Code they share belongs in a module that
+    registers no node.
+    """
+    modules = {
+        node.node_class.__module__ for node in build_application_registry().nodes
+    }
+
+    offenders = {
+        module: reached
+        for module in modules
+        if (reached := sorted((import_closure(module) & modules) - {module}))
+    }
+
+    assert modules
+    assert offenders == {}
+
+
+def test_plugins_do_not_import_the_workbench(workspace_edges: Edges) -> None:
+    """A digest stops at the top-level package, so a Workbench helper goes untracked.
+
+    Editing it would change a plugin node's output and leave its cached results in
+    place. Arithmetic that both sides need lives in `grafy_core.contracts`.
+    """
+    plugin_edges = [
+        (source, target)
+        for source, target in workspace_edges
+        if source.startswith("grafy_plugin_")
+    ]
+
+    offenders = [
+        (source, target)
+        for source, target in plugin_edges
+        if _under(target, "grafy_workbench")
+    ]
+
+    assert plugin_edges
+    assert offenders == []
+
+
+@pytest.mark.parametrize("family", ["gis", "map_toponyms"])
+def test_plugin_subpackages_do_not_import_each_other(
+    family: str, workspace_modules: dict[str, Path], workspace_edges: Edges
+) -> None:
+    """Each subpackage is one use case. What two of them share lives at the package root."""
+    root = f"grafy_plugin_{family}"
+    subpackages = {
+        module
+        for module, path in workspace_modules.items()
+        if path.name == "__init__.py" and module.rpartition(".")[0] == root
+    }
+
+    offenders = [
+        (source, target)
+        for source, target in workspace_edges
+        for subpackage in subpackages
+        if _under(source, subpackage) and _under(target, *(subpackages - {subpackage}))
+    ]
+
+    assert subpackages
+    assert offenders == []
 
 
 def test_no_legacy_api_paths(

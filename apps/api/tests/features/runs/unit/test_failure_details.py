@@ -16,8 +16,8 @@ from grafy_core.domain.run_failures import failure_code_of, failure_detail_of
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.providers.clients import serve_client
 from grafy_core.providers.http import ProviderRequest, post_json
-from grafy_plugin_mistral.ocr import MistralOcrConfig, MistralOcrProviderError
-from grafy_plugin_mistral.ocr_sdk import MistralOcrSdkProvider
+from grafy_plugin_ai.mistral.ocr import MistralOcrConfig, MistralOcrProviderError
+from grafy_plugin_ai.mistral.ocr_sdk import MistralOcrSdkProvider
 from pydantic import SecretStr
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000909")

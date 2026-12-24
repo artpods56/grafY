@@ -10,6 +10,8 @@ import {
   sourceRegionUrl,
 } from "@/lib/api/images";
 
+import type { TiffWindow } from "../../artifacts/tiff-window";
+
 /**
  * Windows up to this many pixels are served as one cropped PNG
  * (`/source/region`), not as a whole-sheet thumbnail — the route's own limit.
@@ -22,15 +24,6 @@ export const SOURCE_REGION_MAX_PIXELS = 1_000_000;
  */
 const CARD_REGION_MAX_EDGE = 1024;
 
-/** `TiffPixelWindow` in the plugin: the area of the page a detector was pointed at. */
-export type TiffTextCardWindow = {
-  readonly page: number;
-  readonly col: number;
-  readonly row: number;
-  readonly width: number;
-  readonly height: number;
-};
-
 /** A rectangle in page pixels. */
 export type PageRect = {
   readonly x: number;
@@ -41,7 +34,7 @@ export type PageRect = {
 
 /** Both single PNGs and tiled previews start in page coordinates. */
 export function tiffTextCardPictureRect(
-  window: TiffTextCardWindow | null | undefined,
+  window: TiffWindow | null | undefined,
 ): PageRect | null {
   if (window && window.width > 0 && window.height > 0) {
     return {
@@ -74,7 +67,7 @@ export function containTransform(
 export function tiffTextCardImageUrl(args: {
   workspaceId: string;
   scanId: string;
-  window?: TiffTextCardWindow | null;
+  window?: TiffWindow | null;
   /** Longest side of the crop; less for a card drawn small. */
   maxEdge?: number;
 }): string | null {

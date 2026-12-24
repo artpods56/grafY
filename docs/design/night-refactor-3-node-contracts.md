@@ -126,7 +126,6 @@ All files below are read-only. Names in each row continue to resolve through gra
 | `apps/api/src/grafy_api/v1/routes/catalog/models.py:11` | `ArtifactTypeVariable`, `InputPortSpec`, `OutputPortSpec`, `PortShape` |
 | `libs/client/src/grafy_client/graph_builder.py:20` | `ArtifactTypeVariable`, `Node` |
 | `libs/client/src/grafy_client/models.py:7` | `PortShape` |
-| `libs/core/src/grafy_core/callable_nodes.py:34` | `ConfigContract`, `InPort`, `Node`, `NodeContractError`, `NodeExecutionContext`, `OutPort`, `derive_input_contract`, `derive_output_contract` |
 | `libs/core/src/grafy_core/plugins.py:35` | `ArtifactTypeContract`, `ArtifactTypeVariable`, `ConfigContract`, `Node`, `NodeExecutionContext`, `derive_input_contract`, `derive_output_contract` |
 | `libs/core/src/grafy_core/runtime/execution.py:16` | `InputContract`, `Node`, `NodeExecutionContext`, `UserFacingNodeError`, `resolve_node_contracts` |
 | `libs/core/src/grafy_core/runtime/invocation.py:7` | `InputContract`, `OutputContract`, `PortShape`, `ResolvedNodeContracts` |

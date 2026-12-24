@@ -3,7 +3,7 @@
 A node's implementation identity answers one question: would this node's *code*
 compute differently now? It is the operator id and version, a digest of the
 static import closure of the node's implementation module inside its own family
-package, that family's locked third-party dependency versions, and a
+package, the locked third-party dependency versions that closure uses, and a
 deployment-wide execution epoch. `grafy_core` is outside the closure: a core
 change that alters node outputs bumps an artifact schema version or the epoch.
 
@@ -16,7 +16,7 @@ import hashlib
 import importlib.util
 import json
 import tomllib
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -162,14 +162,30 @@ def import_closure(module_name: str) -> frozenset[str]:
     return frozenset(_closure_files(module_name))
 
 
-def import_closure_digest(module_name: str) -> str:
-    """sha256 hex over the source bytes of every module in the closure."""
-    files = _closure_files(module_name)
+def _files_digest(files: Mapping[str, Path]) -> str:
     digest = hashlib.sha256()
     for name in sorted(files):
         file_digest = hashlib.sha256(files[name].read_bytes()).hexdigest()
         digest.update(f"{name}\0{file_digest}\n".encode("utf-8"))
     return digest.hexdigest()
+
+
+def import_closure_digest(module_name: str) -> str:
+    """sha256 hex over the source bytes of every module in the closure."""
+    return _files_digest(_closure_files(module_name))
+
+
+def _closure_extras(closure: Iterable[str]) -> frozenset[str]:
+    """The extra each subpackage in a closure would own.
+
+    A distribution holding several families names each extra after the family's
+    subpackage: ``grafy_plugin_ai.litellm_ocr.craft`` -> ``litellm-ocr``.
+    """
+    return frozenset(
+        parts[1].replace("_", "-")
+        for name in closure
+        if len(parts := name.split(".")) > 1
+    )
 
 
 def _as_mapping(value: object) -> Mapping[str, object] | None:
@@ -208,55 +224,73 @@ def _dependency_version(entry: Mapping[str, object]) -> str | None:
     return version if isinstance(version, str) else None
 
 
-def locked_dependency_versions(uv_lock: Path, project_name: str) -> tuple[str, ...]:
+class _Lock:
+    """The packages of one ``uv.lock``, parsed once."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._packages: dict[str, list[Mapping[str, object]]] = {}
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+        for entry in _entries(document, "package"):
+            name = _dependency_name(entry)
+            if name is not None:
+                self._packages.setdefault(name, []).append(entry)
+
+    def dependency_versions(
+        self, project_name: str, extras: frozenset[str]
+    ) -> tuple[str, ...]:
+        projects = self._packages.get(project_name)
+        if projects is None:
+            raise KeyError(f"Project {project_name!r} is not a package in {self._path}")
+
+        stack: list[Mapping[str, object]] = []
+        for project in projects:
+            stack.extend(_entries(project, "dependencies"))
+            optional = _as_mapping(project.get("optional-dependencies")) or {}
+            for extra in extras:
+                stack.extend(_entries(optional, extra))
+
+        result: set[str] = set()
+        visited: set[tuple[str, str | None]] = set()
+        while stack:
+            dependency = stack.pop()
+            name = _dependency_name(dependency)
+            if name is None:
+                continue
+            version = _dependency_version(dependency)
+            if (name, version) in visited:
+                continue
+            visited.add((name, version))
+            matched = False
+            for entry in self._packages.get(name, ()):
+                entry_version = _dependency_version(entry)
+                if version is not None and entry_version != version:
+                    continue
+                if _is_workspace_member(entry):
+                    continue
+                matched = True
+                if entry_version is not None:
+                    result.add(f"{name}=={entry_version}")
+                stack.extend(_entries(entry, "dependencies"))
+            if version is not None and not matched:
+                result.add(f"{name}=={version}")
+        return tuple(sorted(result))
+
+
+def locked_dependency_versions(
+    uv_lock: Path, project_name: str, extras: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
     """Sorted ``name==version`` strings for a project's locked third-party deps.
 
-    The walk starts at the project's own ``dependencies`` (never
-    ``dev-dependencies`` or optional groups) and follows the lock transitively.
+    The walk starts at the project's own ``dependencies`` and the named
+    ``extras`` (never ``dev-dependencies``) and follows the lock transitively.
+    An extra the project does not declare adds nothing, so a caller can name
+    every subpackage it reaches.
     A package whose ``source`` carries ``editable`` or ``virtual`` is a
     workspace member: it is neither included nor walked through, so a family's
     identity never carries another family or a core change inside it.
     """
-    document = tomllib.loads(uv_lock.read_text(encoding="utf-8"))
-    by_name: dict[str, list[Mapping[str, object]]] = {}
-    for entry in _entries(document, "package"):
-        name = _dependency_name(entry)
-        if name is not None:
-            by_name.setdefault(name, []).append(entry)
-    project_entries = by_name.get(project_name)
-    if project_entries is None:
-        raise KeyError(f"Project {project_name!r} is not a package in {uv_lock}")
-
-    result: set[str] = set()
-    visited: set[tuple[str, str | None]] = set()
-    stack: list[Mapping[str, object]] = [
-        dependency
-        for project in project_entries
-        for dependency in _entries(project, "dependencies")
-    ]
-    while stack:
-        dependency = stack.pop()
-        name = _dependency_name(dependency)
-        if name is None:
-            continue
-        version = _dependency_version(dependency)
-        if (name, version) in visited:
-            continue
-        visited.add((name, version))
-        matched = False
-        for entry in by_name.get(name, ()):
-            entry_version = _dependency_version(entry)
-            if version is not None and entry_version != version:
-                continue
-            if _is_workspace_member(entry):
-                continue
-            matched = True
-            if entry_version is not None:
-                result.add(f"{name}=={entry_version}")
-            stack.extend(_entries(entry, "dependencies"))
-        if version is not None and not matched:
-            result.add(f"{name}=={version}")
-    return tuple(sorted(result))
+    return _Lock(uv_lock).dependency_versions(project_name, extras)
 
 
 def family_project_name(module_name: str) -> str:
@@ -291,12 +325,13 @@ def implementation_digest(
     execution_epoch: str = EXECUTION_EPOCH,
 ) -> str:
     """The full implementation identity of one node, as a sha256 hex digest."""
+    files = _closure_files(module_name)
     return _canonical_digest(
         operator_id=operator_id,
         operator_version=operator_version,
-        closure_digest=import_closure_digest(module_name),
+        closure_digest=_files_digest(files),
         dependencies=locked_dependency_versions(
-            uv_lock, family_project_name(module_name)
+            uv_lock, family_project_name(module_name), _closure_extras(files)
         ),
         execution_epoch=execution_epoch,
     )
@@ -305,9 +340,9 @@ def implementation_digest(
 class RegistryImplementationDigests:
     """Implementation digests for a whole operator catalog, computed at load.
 
-    Every closure and lock parse happens once up front (per module and per
-    family project), which is what "at catalog load" means: fingerprinting a
-    node then reads a cache. An operator missing from the mapping raises at
+    Every module's closure is read once and the lock is parsed once, up front,
+    which is what "at catalog load" means: fingerprinting a node then reads a
+    cache. An operator missing from the mapping raises at
     lookup instead of silently receiving a default digest.
     """
 
@@ -318,22 +353,22 @@ class RegistryImplementationDigests:
         uv_lock: Path,
         execution_epoch: str = EXECUTION_EPOCH,
     ) -> None:
+        lock = _Lock(uv_lock)
         closure_digests: dict[str, str] = {}
-        dependency_sets: dict[str, tuple[str, ...]] = {}
+        dependencies: dict[str, tuple[str, ...]] = {}
         self._digests: dict[tuple[str, int], str] = {}
         for (operator_id, operator_version), module_name in modules.items():
             if module_name not in closure_digests:
-                closure_digests[module_name] = import_closure_digest(module_name)
-            project_name = family_project_name(module_name)
-            if project_name not in dependency_sets:
-                dependency_sets[project_name] = locked_dependency_versions(
-                    uv_lock, project_name
+                files = _closure_files(module_name)
+                closure_digests[module_name] = _files_digest(files)
+                dependencies[module_name] = lock.dependency_versions(
+                    family_project_name(module_name), _closure_extras(files)
                 )
             self._digests[(operator_id, operator_version)] = _canonical_digest(
                 operator_id=operator_id,
                 operator_version=operator_version,
                 closure_digest=closure_digests[module_name],
-                dependencies=dependency_sets[project_name],
+                dependencies=dependencies[module_name],
                 execution_epoch=execution_epoch,
             )
 

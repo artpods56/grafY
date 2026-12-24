@@ -80,12 +80,7 @@ import {
   removeLineageHighlight,
   syncLineageHighlight,
 } from "./lineage-overlay";
-import {
-  createGeoMapStyle,
-  fitBounds,
-  normalizedMapBounds,
-  sourceArtifactIdFromGeoJsonUrl,
-} from "./map-style";
+import { createGeoMapStyle, fitBounds, normalizedMapBounds } from "./map-style";
 import { s } from "./styles";
 import {
   DEFAULT_LABEL_STYLE,
@@ -696,8 +691,7 @@ function describeFeatureHits(
       featureIndex,
       sourceArtifactId:
         ownerLayer?.source.kind === "geojson"
-          ? (sourceArtifactIdFromGeoJsonUrl(ownerLayer.source.data_url) ??
-            fallbackArtifactId)
+          ? ownerLayer.source.artifact_id
           : fallbackArtifactId,
     });
     if (featureIndex === null) break;

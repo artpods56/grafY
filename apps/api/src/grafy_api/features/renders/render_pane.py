@@ -48,6 +48,7 @@ class RenderPane:
         self._budget.check_pixels(width, height)
 
         async def work(slot: RenderSlot) -> HeadlessRender:
+            rect = RenderRect(x=0, y=0, width=width, height=height)
             resolved = await self._resolution.resolve_pane(
                 access,
                 project_id=project_id,
@@ -55,6 +56,7 @@ class RenderPane:
                 document=document,
                 view=view,
                 pane=pane,
+                rect=rect,
                 inspection=inspection,
                 instance_results=instance_results,
             )
@@ -63,7 +65,7 @@ class RenderPane:
                 title=resolved.title,
                 content_kind=resolved.content_kind,
                 active=True,
-                rect=RenderRect(x=0, y=0, width=width, height=height),
+                rect=rect,
                 body=resolved.body,
             )
             png = await slot.draw(_draw_pane_png, frame)

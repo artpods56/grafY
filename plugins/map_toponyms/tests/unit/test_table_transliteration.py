@@ -1,10 +1,12 @@
 from uuid import uuid4
 
 import pytest
-from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactTypeKey, NoConfig, NodeInput, NodeOutput
-from grafy_core.contracts.ocr import TextReading
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE, MarkdownValue
+from grafy_core.contracts.ocr import TextReading
+from grafy_core.contracts.table import Table, TableColumn, TableValueType
+from grafy_core.nodes import Node
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import (
     ExclusiveGroup,
@@ -12,10 +14,8 @@ from grafy_core.nodes.ports import (
     Ref,
     RequiresInput,
 )
-from grafy_core.nodes import Node
-from grafy_core.contracts.table import Table, TableColumn, TableValueType
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
 )

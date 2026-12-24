@@ -24,6 +24,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
+from grafy_core.artifacts.declared_values import note_declaration
 
 
 type TableValue = (
@@ -251,6 +252,7 @@ TABLE_DATA = ArtifactTypeSpec(
     ),
     preview_kind=ArtifactPreviewKind.TABLE,
 )
+note_declaration(Table, TABLE_DATA.key)
 
 
 __all__ = [

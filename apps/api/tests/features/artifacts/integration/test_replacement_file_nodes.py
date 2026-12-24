@@ -21,7 +21,8 @@ from grafy_core.artifacts.documents import (
     TiffFile,
     XlsxFile,
 )
-from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_core.contracts.files import (
     BMP_FILE,
     CSV_FILE,
@@ -45,15 +46,15 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_LAYER,
 )
-from grafy_plugin_gis.nodes import (
+from grafy_plugin_gis.features.parse_geojson import (
     GeoJsonParseError,
     GeoJsonParseInput,
     ParseGeoJsonNode,
 )
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_image import IMAGES
-from grafy_plugin_table import TABLES
-from grafy_plugin_table.nodes import (
+from grafy_workbench.image.plugin import IMAGES
+from grafy_workbench.table.plugin import TABLES
+from grafy_workbench.table.import_file import (
     ImportTableNode,
     TableFileImportError,
     TableImportConfig,
@@ -61,8 +62,6 @@ from grafy_plugin_table.nodes import (
 )
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.file_artifacts import seed_file_artifact
-from grafy_workbench.image import IMAGES as IMAGE_ARTIFACTS
-from grafy_workbench.table import TABLES as TABLE_ARTIFACTS
 from openpyxl import Workbook
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000930")
@@ -285,7 +284,9 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
     assert active.table.rows == [{"column_1": "ignored_row"}]
     assert selected.table.rows == [{"column_1": "Belynichi", "column_2": 10}]
 
-    with pytest.raises(TableFileImportError, match="no worksheet named 'Missing'"):
+    with pytest.raises(
+        TableFileImportError, match="no worksheet with the requested name"
+    ):
         _ = await node.run(
             node_context,
             TableImportConfig(sheet_name="Missing"),
@@ -392,18 +393,22 @@ async def test_geojson_parse_validates_the_document_shape_at_run_time(
     assert isinstance(array_document, JsonFile)
     assert isinstance(projected_document, GeoJsonFile)
 
-    with pytest.raises(GeoJsonParseError, match="not a valid GeoJSON"):
+    # The user sees a fixed sentence; the cause keeps the specific reason.
+    with pytest.raises(GeoJsonParseError, match="valid GeoJSON") as array_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=array_document),
         )
-    with pytest.raises(GeoJsonParseError, match="outside WGS84"):
+    with pytest.raises(GeoJsonParseError, match="outside WGS84") as projected_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=projected_document),
         )
+
+    assert "not a valid GeoJSON" in str(array_error.value.__cause__)
+    assert "outside WGS84" in str(projected_error.value.__cause__)
 
 
 @pytest.mark.asyncio
@@ -462,8 +467,6 @@ async def test_file_artifact_reader_fails_closed_without_stored_bytes() -> None:
 
 def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     registry = PluginRegistry()
-    registry.install(IMAGE_ARTIFACTS)
-    registry.install(TABLE_ARTIFACTS)
     registry.install(IMAGES)
     registry.install(TABLES)
     registry.install(GIS)
@@ -511,8 +514,6 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     assert raster_layer.required_capabilities == ()
 
     assert {spec.key for spec in IMAGES.artifact_type_dependencies} == {
-        RASTER_IMAGE.key,
-        VIRTUAL_RASTER.key,
         PNG_FILE.key,
         JPEG_FILE.key,
         WEBP_FILE.key,
@@ -520,9 +521,11 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
         BMP_FILE.key,
     }
     assert {spec.key for spec in TABLES.artifact_type_dependencies} == {
-        TABLE_DATA.key,
         CSV_FILE.key,
         XLSX_FILE.key,
+        MARKDOWN.key,
+        JSON_DATA.key,
+        JSON_SCHEMA.key,
     }
     assert {spec.key for spec in GIS.artifact_type_dependencies} == {
         VIRTUAL_RASTER.key,

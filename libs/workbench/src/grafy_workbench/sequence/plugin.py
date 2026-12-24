@@ -1,9 +1,7 @@
-from grafy_workbench.sequence import (
-    nodes,  # registers the sequence.* operators on SEQUENCES first
-    corrections,  # registers sequence.apply_corrections second
-)
-from grafy_workbench.sequence.declaration import SEQUENCES
+from grafy_workbench.sequence import nodes, corrections
+from grafy_workbench.sequence.declaration import SEQUENCES as DECLARED
 
-_ = (nodes, corrections)
+
+SEQUENCES = DECLARED.with_operators(nodes, corrections)
 
 __all__ = ["SEQUENCES"]

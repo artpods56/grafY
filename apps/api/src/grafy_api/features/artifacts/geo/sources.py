@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Collection
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
@@ -10,21 +11,20 @@ from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.raster.transforms import (
-    VIRTUAL_RASTER,
     RasterMask,
     RasterTransformStep,
     VirtualRaster,
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial.contracts import GeoBounds
+from grafy_core.spatial.contracts import (
+    MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES,
+    GeoBounds,
+)
 from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import (
     ArtifactAvailability,
     ArtifactReferenceError,
-)
-from grafy_api.features.artifacts.geo.contracts import (
-    GeoArtifactRefPayload,
 )
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.tiff import (
@@ -39,10 +39,8 @@ from grafy_api.shared.failures import (
 )
 
 GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
-GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
-GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
-RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE, VIRTUAL_RASTER.key.id)
-MOSAIC_RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE,)
+MAX_CONCURRENT_VIRTUAL_SOURCES = 4
+"""How many virtual rasters of one mosaic are read or rendered at once."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +96,7 @@ def collection_bounds(artifact: ArtifactObject) -> GeoBounds | None:
 
 async def resolve_exact_artifacts(
     availability: ArtifactAvailability,
-    refs: list[GeoArtifactRefPayload],
+    refs: list[ArtifactRef],
     *,
     expected_type: str | Collection[str],
     context: str,
@@ -114,18 +112,9 @@ async def resolve_exact_artifacts(
                 f"{context} references {ref.artifact_type}@{ref.schema_version}, "
                 f"expected {expected}"
             )
-    exact_refs = [
-        ArtifactRef(
-            artifact_id=ref.artifact_id,
-            artifact_type=ref.artifact_type,
-            schema_version=ref.schema_version,
-            content_hash=ref.content_hash,
-        )
-        for ref in refs
-    ]
-    batch = await availability.load(workspace_id, exact_refs)
+    batch = await availability.load(workspace_id, refs)
     try:
-        return list(batch.resolve_refs(exact_refs, context=context))
+        return list(batch.resolve_refs(refs, context=context))
     except ArtifactReferenceError as exc:
         if exc.reason == "missing":
             raise ArtifactContentUnavailableError(str(exc)) from exc
@@ -137,25 +126,45 @@ async def resolve_exact_artifacts(
 
 async def load_mosaic_infos(
     availability: ArtifactAvailability,
-    refs: list[GeoArtifactRefPayload],
+    refs: list[ArtifactRef],
     tiler: TilerPort,
     *,
     context: str,
     workspace_id: UUID,
-) -> list[GeoTiffInfo]:
-    """Footprints of a mosaic's sources, bottom to top, all in one Workspace."""
+    uow: UnitOfWorkPort,
+    mask_cache: RasterMaskCache | None,
+) -> list[ResolvedGeoRaster]:
+    """A mosaic's resolved sources, bottom to top, all in one Workspace."""
     artifacts = await resolve_exact_artifacts(
         availability,
         refs,
-        expected_type=MOSAIC_RASTER_SOURCE_TYPES,
+        expected_type=MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES,
         context=context,
         workspace_id=workspace_id,
     )
-    return list(
-        await asyncio.gather(
-            *(load_geo_tiff(artifact, tiler) for artifact in artifacts)
-        )
-    )
+    # Each virtual raster reads its root TIFF in a transaction of its own, so a
+    # full mosaic must not take a connection per sheet.
+    transactions = asyncio.Semaphore(MAX_CONCURRENT_VIRTUAL_SOURCES)
+
+    async def load(artifact: ArtifactObject) -> ResolvedGeoRaster:
+        limit = transactions if is_virtual_raster_artifact(artifact) else nullcontext()
+        async with limit:
+            return await load_geo_raster_info(
+                artifact,
+                workspace_id=workspace_id,
+                uow=uow,
+                tiler=tiler,
+                mask_cache=mask_cache,
+            )
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(load(artifact)) for artifact in artifacts]
+        return [task.result() for task in tasks]
+    except BaseExceptionGroup as exc_group:
+        # Match asyncio.gather semantics: propagate the first failure while
+        # the TaskGroup has already cancelled and settled the sibling tasks.
+        raise exc_group.exceptions[0] from None
 
 
 async def load_geo_raster_info(

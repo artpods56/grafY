@@ -62,6 +62,11 @@ class PaneFrame:
     body: PaneBody
 
 
+def pane_body_size(rect: RenderRect) -> tuple[int, int]:
+    """The pixels a pane's body gets below its header strip."""
+    return max(1, rect.width), max(1, rect.height - _PANE_HEADER_HEIGHT)
+
+
 def draw_pane(frame: PaneFrame, fonts: Fonts | None = None) -> PILImage:
     """One pane with its header strip; the View composite pastes these."""
     fonts = fonts or load_fonts()
@@ -85,9 +90,7 @@ def draw_pane(frame: PaneFrame, fonts: Fonts | None = None) -> PILImage:
             radius=6,
         )
         draw.text((rect.width - badge_w - 1, 9), badge, font=fonts.small, fill=ACCENT)
-    body_image = draw_pane_body(
-        frame.body, max(1, rect.width), max(1, rect.height - _PANE_HEADER_HEIGHT), fonts
-    )
+    body_image = draw_pane_body(frame.body, *pane_body_size(rect), fonts)
     image.paste(body_image, (0, _PANE_HEADER_HEIGHT))
     draw.rectangle((0, 0, rect.width - 1, rect.height - 1), outline=DIVIDER, width=1)
     if frame.active:
@@ -158,4 +161,5 @@ __all__ = [
     "draw_pane",
     "draw_pane_body",
     "draw_view",
+    "pane_body_size",
 ]

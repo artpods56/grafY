@@ -1,6 +1,7 @@
 from grafy_workbench.eval import nodes, scorers
-from grafy_workbench.eval.declaration import EVAL
+from grafy_workbench.eval.declaration import EVAL as DECLARED
 
-_ = (nodes, scorers)
+
+EVAL = DECLARED.with_operators(nodes, scorers)
 
 __all__ = ["EVAL"]

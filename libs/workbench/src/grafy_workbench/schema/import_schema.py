@@ -6,8 +6,6 @@ from pydantic import Field, StrictStr
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import JsonFile
-from grafy_core.contracts.artifacts import TEXT_VALUE
-from grafy_core.contracts.files import JSON_FILE
 from grafy_core.contracts.schema import parse_json_schema
 from grafy_core.nodes import (
     MAX_NODE_ERROR_MESSAGE_LENGTH,
@@ -18,13 +16,9 @@ from grafy_core.nodes import (
 )
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.plugins import NodeCachePolicy
-import grafy_workbench.text.nodes as _text_nodes
+import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.schema.declaration import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
-
-_ = _text_nodes.__name__
-SCHEMAS.register_artifact_type_dependency(TEXT_VALUE)
-SCHEMAS.register_artifact_type_dependency(JSON_FILE)
 
 
 class ImportSchemaConfig(NodeConfig):

@@ -13,6 +13,10 @@ from grafy_core.contracts.eval import (
     TextScorer,
     TextScorerFeature,
 )
+from grafy_core.contracts.eval_metrics import (
+    compute_pr_metrics,
+    levenshtein_distance,
+)
 from grafy_core.contracts.metrics import (
     ConfusionMatrixAggregable,
     CounterAggregable,
@@ -33,8 +37,6 @@ from grafy_core.contracts.table import (
 
 from grafy_workbench.eval.declaration import EVAL
 from grafy_workbench.eval.metrics import (
-    compute_pr_metrics,
-    levenshtein_distance,
     normalize_text,
     summarize_confusion_matrix,
 )

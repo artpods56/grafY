@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grafy-plugin-ai"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = [
+    "grafy-core==0.1.0",
+    "pydantic",
+]
+
+# Each extra is one provider subpackage's third-party dependencies, named after it
+# with `_` as `-`. Implementation identity reads these names (ADR 0020), so an SDK
+# upgrade for one provider does not invalidate another's results.
+[project.optional-dependencies]
+llm = ["httpx>=0.28.1", "openai>=3.31,<4", "pillow"]
+mistral = ["httpx>=0.28.1", "httpx2>=2.0", "mistralai>=3.1.0,<4"]
+reducto = ["httpx>=0.28.1", "reductoai>=0.26.0,<0.27"]
+litellm-ocr = ["httpx>=0.28.1", "pillow", "shapely>=2.1.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.4.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.basedpyright]
+extends = "../../pyproject.toml"
+venvPath = "."
+venv = ".venv"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+grafy-core = { workspace = true }

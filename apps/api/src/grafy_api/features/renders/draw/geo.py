@@ -7,6 +7,7 @@ from typing import Literal
 from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
 
+from grafy_api.features.renders.draw.camera import MapCamera, MapViewportSpec
 from grafy_api.features.renders.draw.primitives import (
     ACCENT,
     DIVIDER,
@@ -39,23 +40,28 @@ class GeoLayerSpec:
 
 @dataclass(frozen=True, slots=True)
 class RasterSpec:
+    """One picture stretched over its bounds: a map tile or a whole sheet."""
+
     png: bytes
     bounds: tuple[float, float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
-class MapViewportSpec:
-    center_lon: float
-    center_lat: float
-    zoom: float
-    bearing: float
+class RasterLayerSpec:
+    """The pictures of one raster layer, which share the layer's opacity."""
+
+    pictures: tuple[RasterSpec, ...]
+    opacity: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
 class GeoPaneSpec:
+    """A map to draw. ``fit_bounds`` frames it when there is no viewport."""
+
     layers: tuple[GeoLayerSpec, ...]
-    raster: tuple[RasterSpec, ...]
+    raster: tuple[RasterLayerSpec, ...]
     viewport: MapViewportSpec | None
+    fit_bounds: tuple[float, float, float, float] | None
     selected_indices: frozenset[int]
     candidates: tuple[CandidateSpec, ...]
     feature_count: int
@@ -63,90 +69,93 @@ class GeoPaneSpec:
     bounds_text: str
 
 
-def _mercator(lon: float, lat: float, world_size: float) -> tuple[float, float]:
-    x = (lon + 180.0) / 360.0 * world_size
-    clamped = max(-85.0, min(85.0, lat))
-    s = math.sin(math.radians(clamped))
-    y = (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * world_size
-    return x, y
+_FOOTER_HEIGHT = 22
+
+
+def geo_camera(
+    viewport: MapViewportSpec | None,
+    fit_bounds: tuple[float, float, float, float] | None,
+    width: int,
+    height: int,
+) -> MapCamera:
+    """The camera of a geo pane body, whose map sits above the footer."""
+    map_height = max(1, height - _FOOTER_HEIGHT)
+    if viewport is not None:
+        return MapCamera.at(viewport, width, map_height)
+    return MapCamera.fitting(fit_bounds, width, map_height)
+
+
+def _pixel_edge(value: float) -> int:
+    """The first pixel at or after an edge.
+
+    Both sides of an edge round the same way, so adjacent tiles neither overlap
+    nor leave a gap. The epsilon absorbs floating-point noise.
+    """
+    return math.ceil(value - 1e-6)
+
+
+def _paste_picture(canvas: PILImage, raster: RasterSpec, camera: MapCamera) -> None:
+    """Stretch one picture over its bounds on a north-up canvas."""
+    picture = decode_png(raster.png)
+    if picture is None:
+        return
+    west, south, east, north = raster.bounds
+    min_x, min_y = camera.offset(west, north)
+    max_x, max_y = camera.offset(east, south)
+    left = _pixel_edge(canvas.width / 2 + min_x)
+    top = _pixel_edge(canvas.height / 2 + min_y)
+    w = max(1, _pixel_edge(canvas.width / 2 + max_x) - left)
+    h = max(1, _pixel_edge(canvas.height / 2 + max_y) - top)
+    # Sample only the visible part. At high zoom a whole sheet can
+    # project to billions of pixels even in a small review pane.
+    x0, y0 = max(0, left), max(0, top)
+    x1, y1 = min(canvas.width, left + w), min(canvas.height, top + h)
+    if x1 <= x0 or y1 <= y0:
+        return
+    box = (
+        (x0 - left) * picture.width / w,
+        (y0 - top) * picture.height / h,
+        (x1 - left) * picture.width / w,
+        (y1 - top) * picture.height / h,
+    )
+    resized = picture.resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box)
+    canvas.paste(resized, (x0, y0))
+
+
+def _composite_raster_layer(
+    image: PILImage, layer: RasterLayerSpec, camera: MapCamera
+) -> None:
+    """Assemble the layer at full opacity, then blend it onto the pane once."""
+    margin_x = margin_y = 0
+    if camera.bearing:
+        half_w, half_h = camera.north_up_half_size()
+        margin_x = max(0, math.ceil(half_w - camera.width / 2))
+        margin_y = max(0, math.ceil(half_h - camera.height / 2))
+    canvas = Image.new(
+        "RGBA", (camera.width + 2 * margin_x, camera.height + 2 * margin_y)
+    )
+    for picture in layer.pictures:
+        _paste_picture(canvas, picture, camera)
+    if camera.bearing:
+        # Pillow turns counterclockwise, the camera clockwise.
+        canvas = canvas.rotate(
+            -math.degrees(camera.bearing), resample=Image.Resampling.BILINEAR
+        ).crop((margin_x, margin_y, margin_x + camera.width, margin_y + camera.height))
+    alpha = canvas.getchannel("A").point(
+        [round(value * layer.opacity) for value in range(256)]
+    )
+    image.paste(canvas.convert("RGB"), (0, 0), alpha)
 
 
 def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> PILImage:
     image = Image.new("RGB", (width, height), MAP_BG)
     draw = ImageDraw.Draw(image)
-    footer_h = 22
-    body_h = height - footer_h
+    body_h = height - _FOOTER_HEIGHT
+    camera = geo_camera(spec.viewport, spec.fit_bounds, width, height)
+    project = camera.project
 
-    all_bounds: list[tuple[float, float, float, float]] = []
-    for layer in spec.layers:
-        if layer.bounds is not None:
-            all_bounds.append(layer.bounds)
-    for raster in spec.raster:
-        all_bounds.append(raster.bounds)
-
-    world_size: float
-    center_world: tuple[float, float]
-    scale = 1.0
-    bearing = 0.0
-    if spec.viewport is not None:
-        world_size = 256.0 * (2.0**spec.viewport.zoom)
-        center_world = _mercator(
-            spec.viewport.center_lon, spec.viewport.center_lat, world_size
-        )
-        bearing = math.radians(spec.viewport.bearing)
-    else:
-        # Auto-fit the layer bounds, measured in Mercator space because y is
-        # not linear in latitude.
-        if all_bounds:
-            min_lon = min(b[0] for b in all_bounds)
-            min_lat = min(b[1] for b in all_bounds)
-            max_lon = max(b[2] for b in all_bounds)
-            max_lat = max(b[3] for b in all_bounds)
-        else:
-            min_lon, min_lat, max_lon, max_lat = -1.0, -1.0, 1.0, 1.0
-        world_size = 256.0 * 64.0
-        corners = [
-            _mercator(lon, lat, world_size)
-            for lon, lat in ((min_lon, min_lat), (max_lon, max_lat))
-        ]
-        span_wx = max(1e-9, corners[1][0] - corners[0][0])
-        span_wy = max(1e-9, corners[1][1] - corners[0][1])
-        pad = 28.0
-        scale = min((width - 2 * pad) / span_wx, (body_h - 2 * pad) / span_wy)
-        center_world = _mercator(
-            (min_lon + max_lon) / 2, (min_lat + max_lat) / 2, world_size
-        )
-    cos_b, sin_b = math.cos(bearing), math.sin(bearing)
-
-    def project(lon: float, lat: float) -> tuple[float, float]:
-        wx, wy = _mercator(lon, lat, world_size)
-        dx, dy = wx - center_world[0], wy - center_world[1]
-        rx = dx * cos_b - dy * sin_b
-        ry = (dx * sin_b + dy * cos_b) if bearing else dy
-        return width / 2 + rx * scale, body_h / 2 + ry * scale
-
-    # Raster layers underneath, stretched over their bounds.
-    for raster in spec.raster:
-        picture = decode_png(raster.png)
-        if picture is None:
-            continue
-        west, south, east, north = raster.bounds
-        corners = [
-            project(west, north),
-            project(east, north),
-            project(east, south),
-            project(west, south),
-        ]
-        min_x = min(c[0] for c in corners)
-        max_x = max(c[0] for c in corners)
-        min_y = min(c[1] for c in corners)
-        max_y = max(c[1] for c in corners)
-        w = max(1, int(max_x - min_x))
-        h = max(1, int(max_y - min_y))
-        if w * h > 4_000_000:
-            continue
-        resized = picture.resize((w, h), Image.Resampling.BILINEAR).convert("RGB")
-        image.paste(resized, (int(min_x), int(min_y)))
+    for raster_layer in spec.raster:
+        _composite_raster_layer(image, raster_layer, camera)
 
     # Vector features.
     for layer in spec.layers:
@@ -215,7 +224,8 @@ __all__ = [
     "GeoFeatureSpec",
     "GeoLayerSpec",
     "GeoPaneSpec",
-    "MapViewportSpec",
+    "RasterLayerSpec",
     "RasterSpec",
     "draw_geo_pane",
+    "geo_camera",
 ]

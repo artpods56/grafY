@@ -109,6 +109,21 @@ def render_virtual_tile_image(
     return output.getvalue()
 
 
+def composite_tiles(contents: Sequence[bytes]) -> bytes:
+    """Alpha-composite equally sized tiles, bottom to top, into one PNG."""
+    try:
+        with Image.open(BytesIO(contents[0])) as bottom:
+            canvas = bottom.convert("RGBA")
+        for content in contents[1:]:
+            with Image.open(BytesIO(content)) as upper:
+                canvas = Image.alpha_composite(canvas, upper.convert("RGBA"))
+        output = BytesIO()
+        canvas.save(output, format="PNG")
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise WorkbenchOperationError("Could not composite the raster tiles") from exc
+    return output.getvalue()
+
+
 async def render_geo_tile(
     tiler: TilerPort, source: TiffSource, *, z: int, x: int, y: int
 ) -> GeoTileRead | None:

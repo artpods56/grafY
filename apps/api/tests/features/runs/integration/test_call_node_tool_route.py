@@ -48,7 +48,7 @@ from grafy_core.kernel.project import ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_plugin_litellm_ocr.craft import CraftDetector
+from grafy_plugin_ai.litellm_ocr.craft import CraftDetector
 from grafy_testkit.api.run_harness import (
     ARTIFACT_ID,
     LIVE_OPERATOR,

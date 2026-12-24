@@ -85,7 +85,7 @@ from grafy_testkit.api.run_harness import (
 from grafy_testkit.api.sdk import asgi_client
 from grafy_testkit.identity import ActorSwitcher
 from grafy_testkit.kernel.builders import FakeFacts, make_edge, make_node
-from grafy_plugin_llm.structured_extractor_sdk import normalize_strict_schema
+from grafy_plugin_ai.llm.structured_extractor_sdk import normalize_strict_schema
 from grafy_workbench.catalog import build_builtin_registry
 from grafy_workbench.schema.nodes import (
     JsonSchemaBuilderConfig,

@@ -23,6 +23,7 @@ from grafy_api.features.artifacts.tables.contracts import (
     TableExactMatchGroup,
     TableQueryPage,
 )
+from grafy_api.ports.wms import GeoTileRead
 
 
 class ArtifactContentService(Protocol):
@@ -77,6 +78,16 @@ class ArtifactGeoTileService(Protocol):
         *,
         include_indices: bool = False,
     ) -> bytes: ...
+
+    async def load_raster_tile(
+        self,
+        artifact: ArtifactObject,
+        *,
+        workspace_id: UUID,
+        z: int,
+        x: int,
+        y: int,
+    ) -> GeoTileRead | None: ...
 
 
 class ArtifactSourceViewService(Protocol):

@@ -1,8 +1,7 @@
-from grafy_workbench.value import (
-    nodes,  # registers the value.* operators on VALUE
-)
-from grafy_workbench.value.declaration import VALUE
+from grafy_workbench.value import nodes
+from grafy_workbench.value.declaration import VALUE as DECLARED
 
-_ = nodes
+
+VALUE = DECLARED.with_operators(nodes)
 
 __all__ = ["VALUE"]

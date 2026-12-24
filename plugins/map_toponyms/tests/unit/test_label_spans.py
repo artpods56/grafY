@@ -2,36 +2,41 @@ from math import cos, radians, sin
 from uuid import uuid4
 
 from grafy_core.artifacts import NoConfig
-from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
+from grafy_core.contracts.table import TableValueType
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
-from grafy_core.contracts.table import TableValueType
-from grafy_plugin_map_toponyms.label_nodes import (
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
+from grafy_plugin_map_toponyms.places.collect_places import (
     CollectMapPlacesInput,
     CollectMapPlacesNode,
+)
+from grafy_plugin_map_toponyms.places.places_table import (
+    PlacesTableInput,
+    PlacesTableNode,
+)
+from grafy_plugin_map_toponyms.places.table_builder import places_table
+from grafy_plugin_map_toponyms.recognition.filter_readings import (
     FilterReadingsConfig,
     FilterReadingsInput,
     FilterReadingsNode,
-    PlacesTableInput,
-    PlacesTableNode,
-    PrepareLabelsConfig,
-    PrepareLabelsInput,
-    PrepareMapLabelsNode,
-)
-from grafy_plugin_map_toponyms.label_spans import (
     filter_readings,
-    places_table,
-    prepare_labels,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_label_crop import (
+from grafy_plugin_map_toponyms.recognition.label_crop import (
     NATIVE_CROP_PIXEL_LIMIT,
     crop_pixels,
 )
-from grafy_plugin_map_toponyms.tiff_recognition import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
+from grafy_plugin_map_toponyms.regions.label_spans import prepare_labels
+from grafy_plugin_map_toponyms.regions.prepare_labels import (
+    PrepareLabelsConfig,
+    PrepareLabelsInput,
+    PrepareMapLabelsNode,
 )
 from shapely import Point, Polygon
 

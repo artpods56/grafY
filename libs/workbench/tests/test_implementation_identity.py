@@ -429,6 +429,141 @@ def test_locked_versions_unknown_project(tmp_path: Path) -> None:
         locked_dependency_versions(_lock(tmp_path, _lock_text()), "nope-e")
 
 
+_EXTRAS_LOCK = """version = 1
+
+[[package]]
+name = "{project}"
+version = "0.1.0"
+source = {{ editable = "plugins/multi" }}
+dependencies = [
+    {{ name = "base" }},
+]
+
+[package.optional-dependencies]
+fast-ocr = [
+    {{ name = "ocr-sdk" }},
+]
+llm = [
+    {{ name = "llm-sdk" }},
+]
+
+[package.dev-dependencies]
+dev = [
+    {{ name = "devonly" }},
+]
+
+[[package]]
+name = "base"
+version = "1.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "ocr-sdk"
+version = "2.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+dependencies = [
+    {{ name = "ocr-transport" }},
+]
+
+[[package]]
+name = "ocr-transport"
+version = "2.5.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "llm-sdk"
+version = "3.0.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "devonly"
+version = "9.9.9"
+source = {{ registry = "https://pypi.org/simple" }}
+"""
+
+
+@pytest.mark.parametrize(
+    ("extras", "expected"),
+    [
+        (frozenset[str](), ("base==1.0.0",)),
+        (frozenset({"llm"}), ("base==1.0.0", "llm-sdk==3.0.0")),
+        (
+            frozenset({"fast-ocr"}),
+            ("base==1.0.0", "ocr-sdk==2.0.0", "ocr-transport==2.5.0"),
+        ),
+        (
+            frozenset({"fast-ocr", "llm"}),
+            (
+                "base==1.0.0",
+                "llm-sdk==3.0.0",
+                "ocr-sdk==2.0.0",
+                "ocr-transport==2.5.0",
+            ),
+        ),
+        (frozenset({"not-an-extra", "dev"}), ("base==1.0.0",)),
+    ],
+)
+def test_locked_versions_add_only_the_named_extras(
+    tmp_path: Path, extras: frozenset[str], expected: tuple[str, ...]
+) -> None:
+    lock = _lock(tmp_path, _EXTRAS_LOCK.format(project="multi"))
+
+    locked = locked_dependency_versions(lock, "multi", extras)
+
+    assert locked == expected
+
+
+def test_digest_moves_only_with_the_extras_its_closure_reaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _fam("extras")
+    _make_family(
+        tmp_path,
+        monkeypatch,
+        name,
+        {
+            "__init__.py": "",
+            "llm/__init__.py": "",
+            "llm/node.py": "",
+            "fast_ocr/__init__.py": "",
+            "fast_ocr/node.py": "",
+            "both/__init__.py": "",
+            "both/node.py": f"from {name}.llm import node\nimport {name}.fast_ocr.node\n",
+        },
+    )
+    text = _EXTRAS_LOCK.format(project=name.replace("_", "-"))
+    lock = _lock(tmp_path, text)
+    operators = {
+        ("op.llm", 1): f"{name}.llm.node",
+        ("op.ocr", 1): f"{name}.fast_ocr.node",
+        ("op.both", 1): f"{name}.both.node",
+    }
+
+    def digests() -> dict[str, str]:
+        registry = RegistryImplementationDigests(operators, uv_lock=lock)
+        return {
+            operator_id: registry.implementation_digest(
+                _node("n", operator_id=operator_id)
+            )
+            for operator_id, _ in operators
+        }
+
+    before = digests()
+    _write(lock, text.replace('version = "3.0.0"', 'version = "3.0.1"'))
+    after_llm_sdk = digests()
+    _write(lock, text.replace('version = "2.5.0"', 'version = "2.5.1"'))
+    after_ocr_transport = digests()
+    _write(lock, text.replace('version = "1.0.0"', 'version = "1.0.1"'))
+    after_base = digests()
+
+    def moved(after: dict[str, str]) -> set[str]:
+        return {operator for operator in before if after[operator] != before[operator]}
+
+    assert moved(after_llm_sdk) == {"op.llm", "op.both"}
+    assert moved(after_ocr_transport) == {"op.ocr", "op.both"}
+    assert moved(after_base) == {"op.llm", "op.ocr", "op.both"}
+
+
 def _impl_family(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, Path]:
     name = _fam("impl")
     _make_family(
@@ -534,7 +669,7 @@ def test_epoch_operator_id_and_version_each_move_the_digest(
 
 
 def test_family_project_name() -> None:
-    assert family_project_name("grafy_plugin_gis.nodes") == "grafy-plugin-gis"
+    assert family_project_name("grafy_plugin_gis.maps.compose") == "grafy-plugin-gis"
     assert family_project_name("grafy_core.kernel") == "grafy-core"
 
 
@@ -573,8 +708,9 @@ def test_registry_digests_known_and_unknown_operators(
 
 
 def test_real_gis_closure_stays_inside_its_family() -> None:
-    closure = import_closure("grafy_plugin_gis.nodes")
-    assert "grafy_plugin_gis.nodes" in closure
+    closure = import_closure("grafy_plugin_gis.maps.vector_layer")
+    assert "grafy_plugin_gis.maps.vector_layer" in closure
+    assert "grafy_plugin_gis.maps.layer_config" in closure
     assert all(
         module == "grafy_plugin_gis" or module.startswith("grafy_plugin_gis.")
         for module in closure
@@ -590,6 +726,19 @@ def test_real_workbench_closure_stays_inside_its_package() -> None:
     )
 
 
+def test_image_select_tiff_window_excludes_sibling_image_modules() -> None:
+    module = "grafy_workbench.image.select_tiff_window"
+
+    closure = import_closure(module)
+
+    assert closure == {
+        "grafy_workbench",
+        "grafy_workbench.image",
+        "grafy_workbench.image.declaration",
+        module,
+    }
+
+
 def test_real_locked_versions_are_scoped_to_the_family() -> None:
     gis = locked_dependency_versions(UV_LOCK, "grafy-plugin-gis")
     assert any(entry.startswith("shapely==") for entry in gis)
@@ -599,8 +748,12 @@ def test_real_locked_versions_are_scoped_to_the_family() -> None:
     # Pick one third-party package the LLM or Mistral family locks but the
     # GIS family does not — its absence proves one family's dependency set
     # cannot drag another family's versions into a GIS node's identity.
-    llm = set(locked_dependency_versions(UV_LOCK, "grafy-plugin-llm"))
-    mistral = set(locked_dependency_versions(UV_LOCK, "grafy-plugin-mistral"))
+    llm = set(
+        locked_dependency_versions(UV_LOCK, "grafy-plugin-ai", frozenset({"llm"}))
+    )
+    mistral = set(
+        locked_dependency_versions(UV_LOCK, "grafy-plugin-ai", frozenset({"mistral"}))
+    )
     assert not any(entry.startswith("grafy-") for entry in llm | mistral)
     foreign = sorted((llm | mistral) - set(gis))
     assert foreign
@@ -608,6 +761,33 @@ def test_real_locked_versions_are_scoped_to_the_family() -> None:
     assert probe not in gis
     # ... and it changes the *probe's* identity, so the exclusion has teeth.
     assert probe.split("==")[0] not in {entry.split("==")[0] for entry in gis}
+
+
+def test_an_openai_upgrade_moves_only_the_llm_provider(tmp_path: Path) -> None:
+    modules = {
+        ("llm.ocr.provider", 1): "grafy_plugin_ai.llm.ocr",
+        ("mistral.ocr.provider", 1): "grafy_plugin_ai.mistral.ocr",
+        ("reducto.ocr.provider", 1): "grafy_plugin_ai.reducto.ocr",
+        ("ocr.craft_provider", 1): "grafy_plugin_ai.litellm_ocr.craft",
+    }
+    upgraded_text, replaced = re.subn(
+        r'(\[\[package\]\]\nname = "openai"\nversion = ")[^"]+',
+        r"\g<1>99.0.0",
+        UV_LOCK.read_text(encoding="utf-8"),
+    )
+    assert replaced == 1
+    upgraded_lock = _lock(tmp_path, upgraded_text)
+
+    before = RegistryImplementationDigests(modules, uv_lock=UV_LOCK)
+    after = RegistryImplementationDigests(modules, uv_lock=upgraded_lock)
+
+    moved = {
+        operator_id
+        for operator_id, _ in modules
+        if before.implementation_digest(_node("n", operator_id=operator_id))
+        != after.implementation_digest(_node("n", operator_id=operator_id))
+    }
+    assert moved == {"llm.ocr.provider"}
 
 
 def test_real_registry_digests_across_families() -> None:
@@ -670,3 +850,48 @@ def test_review_changes_only_invalidate_review(
     assert {
         name for name in modules if import_closure_digest(name) != before[name]
     } == {review}
+
+
+@pytest.mark.parametrize(
+    ("source_root", "changed"),
+    [
+        ("plugins/gis/src/grafy_plugin_gis", "grafy_plugin_gis.join.spatial_join"),
+        (
+            "plugins/map_toponyms/src/grafy_plugin_map_toponyms",
+            "grafy_plugin_map_toponyms.places.match_places",
+        ),
+        ("plugins/ai/src/grafy_plugin_ai", "grafy_plugin_ai.llm.crop_reader"),
+    ],
+    ids=["gis", "map_toponyms", "ai"],
+)
+def test_an_operator_change_leaves_its_plugin_siblings_alone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source_root: str,
+    changed: str,
+) -> None:
+    from grafy_api.bootstrap.families import build_application_registry
+
+    package = changed.split(".")[0]
+    modules = {
+        node.node_class.__module__
+        for node in build_application_registry().nodes
+        if node.node_class.__module__.startswith(f"{package}.")
+    }
+    assert changed in modules
+    root = tmp_path / package
+    shutil.copytree(REPO_ROOT / source_root, root)
+
+    def family_root(_: str) -> Path:
+        return root
+
+    monkeypatch.setattr(
+        "grafy_workbench.implementation_identity._family_root", family_root
+    )
+    before = {name: import_closure_digest(name) for name in modules}
+
+    with root.joinpath(*changed.split(".")[1:]).with_suffix(".py").open("a") as source:
+        source.write("\n# Operator changed\n")
+    after = {name: import_closure_digest(name) for name in modules}
+
+    assert {name for name in modules if after[name] != before[name]} == {changed}

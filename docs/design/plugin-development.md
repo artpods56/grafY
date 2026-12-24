@@ -3,7 +3,7 @@
 A family under `plugins/` is application code loaded into the API process under
 [ADR 0017](../adr/0017-plugins-are-application-code-in-process.md) and
 [ADR 0025](../adr/0025-packs-and-ocr-provider-architecture.md). It shares the
-workspace `grafy-core` dependency and deployment build identity with families in
+workspace `grafy-core` dependency and the deployment image with families in
 `libs/workbench`. There is no separate runtime publication step.
 
 ## Three plugin kinds and directory conventions
@@ -12,45 +12,80 @@ workspace `grafy-core` dependency and deployment build identity with families in
 **Packs**, never raw Python plugin slugs. Every package under `plugins/` falls
 into one of three kinds:
 
-1. **Vendor / gateway provider plugins** (`plugins/mistral`, `plugins/reducto`,
-   `plugins/litellm_ocr`, `plugins/llm`, future `plugins/tesseract`): grouped by
-   vendor or shared model gateway so SDKs, egress contracts, credential verifiers,
-   and clients live in one place. Each Provider node implements one
+1. **Vendor / gateway provider plugins** (`plugins/ai`): one distribution with a
+   subpackage and a `Plugin` per vendor or shared model gateway (`llm`, `mistral`,
+   `reducto`, `litellm_ocr`), so SDKs, egress contracts, credential verifiers, and
+   clients live in one place. Providers never import each other, and each one's
+   third-party dependencies go in the extra named after its subpackage (ADR 0020). Each Provider node implements one
    `@service_contract` from `grafy_core.contracts` in v1.
-2. **Heavy native-dependency domain plugins** (`plugins/gis`, `plugins/image`,
-   `plugins/table`): broadly reusable domains whose native or third-party
-   dependencies stay out of `grafy-workbench`.
+2. **Heavy native-dependency domain plugins** (`plugins/gis`): broadly reusable
+   domains whose native dependencies stay out of `grafy-workbench`. A light
+   dependency of a builtin family (`pillow`, `openpyxl`) is a `grafy-workbench`
+   extra instead.
 3. **Experimental / project-specific vertical plugins** (such as
    `plugins/map_toponyms`): specialized research pipelines whose nodes work
-   primarily together or target project-specific endpoints (such as Visual Jev
-   or Label Studio). Keeping them in their own plugin package and opt-in Pack
+   primarily together or target project-specific endpoints (such as Visual
+   Jev). Keeping them in their own plugin package and opt-in Pack
    avoids polluting `grafy-workbench` builtins or forcing premature generic
    abstractions.
 
-Standard internal layout for a vendor/provider plugin:
+`libs/workbench` holds only broadly reusable, dependency-light, vendor-neutral
+builtins and consumer nodes. Shared pooled HTTP helpers (`grafy_core.providers`)
+live in Core so both `grafy_api` shutdown hooks and multiple plugins can share
+them without cross-plugin imports.
+
+Every family has the same shape, whether it is a package of its own (`gis`,
+`map_toponyms`) or a subpackage of a shared one (`grafy_plugin_ai.<provider>`,
+`grafy_workbench.<family>`):
 
 ```text
-plugins/<name>/
-├── pyproject.toml              # depends on grafy-core (+ grafy-workbench if needed) + vendor/native deps
-├── README.md                   # contracts implemented, credentials, egress hosts
-├── src/grafy_plugin_<name>/
-│   ├── __init__.py             # re-exports the Plugin instance
-│   ├── plugin.py               # Plugin(slug=..., title=...) + registrations
-│   ├── auth.py                 # NodeSecretInput(s) + credential verifier(s)
-│   ├── client.py               # SDK/HTTP transport + egress guard wrapper
-│   ├── providers/              # Provider nodes implementing grafy_core contracts
-│   └── nodes/                  # (optional) non-provider operators
-└── tests/
+<family>/
+├── __init__.py       # empty, in every subpackage too
+├── declaration.py    # Plugin(slug=..., title=...), owned artifacts, dependencies
+├── <use case>/*.py   # operators, one per module where practical, and their helpers
+└── plugin.py         # the manifest: DECLARED.with_operators(...)
 ```
 
-`libs/workbench` holds only broadly reusable, dependency-light, vendor-neutral
-builtins and consumer nodes. Shared pooled HTTP helpers (`provider_http.py`) live
-in `grafy_core` so both `grafy_api` shutdown hooks and multiple plugins can share
-them without cross-plugin imports.
+```python
+# plugin.py
+from grafy_plugin_gis.declaration import GIS as DECLARED
+from grafy_plugin_gis.features import from_table, to_table
+
+GIS = DECLARED.with_operators(to_table, from_table)
+```
+
+A decorator registers each node on the declared `Plugin` when its module is
+imported. `with_operators` then checks that the listed modules are exactly the
+ones that registered nodes, so a forgotten or stale import fails at load.
+
+The shape keeps results from going stale for no reason. A node's implementation
+identity hashes every module it can reach by import inside its top-level package
+(ADR 0020), so:
+
+- Operators import `declaration.py`, never `plugin.py`. An operator that reached
+  the manifest would reach all its siblings, and editing one would invalidate all.
+- `__init__.py` stays empty, because importing a submodule imports its parents.
+- Code two operators share goes in a module that registers no node. Importing a
+  helper from a sibling operator ties the two identities together. In `gis` and
+  `map_toponyms`, a module that two subpackages share sits at the package root.
+- A plugin never imports `grafy_workbench`. The hash stops at the top-level package,
+  so a change there would leave the plugin's cached results in place. Arithmetic
+  both sides need goes in `grafy_core.contracts`, under the epoch rule for Core.
+- Load a family from `<family>.plugin`. The object in `declaration.py` has no
+  operators until something imports them.
+- Third-party versions count too. In a distribution that holds several families,
+  each family's dependencies go in an extra named after its subpackage, with `_`
+  written as `-` (`litellm_ocr` -> `litellm-ocr`). A node is charged for the base
+  dependencies and the extras of the subpackages it reaches, and nothing else.
+
+`tests/architecture/test_import_boundaries.py` checks that initializers are empty, that no
+operator reaches its manifest or another operator, that plugins do not import the
+Workbench or cross their own subpackages, and that each AI provider's imports are
+covered by its extra.
 
 ## Dependency and registration boundaries
 
-The family exports one `Plugin` containing node declarations, artifact contracts,
+The family's `plugin.py` exports one `Plugin` containing node declarations, artifact contracts,
 and the `Artifact` declarations that load and store those types. The API
 composition owns the finite registration tuple (`apps/api/src/grafy_api/bootstrap/families.py`).
 An absent family has no catalog entry or execution route. Python execution and
@@ -82,8 +117,8 @@ of. The field declares `field_ui(dynamic_options=True)`, the node registers
 `field_options={"model": provider}` where the provider is a
 `grafy_core.nodes.field_options.NodeFieldOptionsProvider`, and the Workbench asks
 `GET …/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options` when
-someone reaches for the picker. Provider models, Label Studio projects, feature
-server layers and bucket names all fit that one shape.
+someone reaches for the picker. Provider models, feature server
+layers and bucket names all fit that one shape.
 
 - The provider gets the node's validated config, the node's *configured* secrets
   keyed by slot name, and one `httpx.AsyncClient`. It does not choose that
@@ -120,14 +155,15 @@ offers it beside the lists. The schema emits
 `repeatable` fits an array of strings. The same contract test checks that the
 port accepts `json.schema@1` and that the field's JSON type fits the kind.
 
-Adding a new plugin family touches four places.
+Adding a new plugin family touches four places. A new provider in `plugins/ai` needs
+only its extra in place of the first, and no entry in the third.
 
 1. Add the workspace member, sources and type-check paths in the root
    `pyproject.toml`. Declare the direct dependency in `apps/api/pyproject.toml`
    and update `uv.lock` with `uv lock`.
 2. `apps/api/src/grafy_api/bootstrap/families.py` (`APPLICATION_FAMILIES`).
 3. `tests/architecture/test_import_boundaries.py` (`PUBLISHED_PLUGIN_FAMILIES`).
-4. Task assignment in `apps/api/src/grafy_api/features/catalog/packs.py`: a provider
+4. Task assignment in `apps/api/src/grafy_api/features/catalog/definitions.py`: a provider
    joins automatically when an existing Task lists its Service contract in
    `engines`; an operator goes into a Task's `operators`, or a new Task in a
    Pack. Composition fails while a listed node is in no Task.
@@ -149,20 +185,13 @@ have concurrency, wall-time, CPU and address-space limits, and a scrubbed
 environment. Cancellation must finish native work before its temporary directory
 is removed.
 
-Deterministic nodes may declare `NodeCachePolicy.EXACT`. The runtime combines
-config, input references, artifact bindings, opaque secret revisions and the
-implementation build digest in the cache key. Mutable remote reads use
-`NodeCachePolicy.NEVER`. A deployment invalidates earlier node implementations,
-including expensive GIS and provider work.
-
-Every artifact an execution writes records that digest in its metadata, including
-each item of a sequence port, because that record is how a later read tells
-whether the current build produced an output. A development process has no image
-to bake a digest into, so it derives one from its working tree: HEAD plus the
-content of every path that differs from it. Restarting an unchanged tree therefore
-keeps materialized outputs and cached invocations, and any edit to source moves
-the digest. Outside a readable repository it falls back to a per-process digest,
-which matches nothing.
+Deterministic nodes may declare `NodeCachePolicy.EXACT`. The fingerprint that
+addresses a stored result combines config, input references, artifact bindings,
+opaque secret revisions and the node's implementation identity. Mutable remote
+reads use `NodeCachePolicy.NEVER`. A deployment invalidates only the nodes whose
+identity it changed, and moving or renaming an operator's module changes it.
+`grafy_core` is outside the identity, so a Core change that alters node outputs
+must bump the artifact's schema version or the execution epoch.
 
 ## Stored-data compatibility
 

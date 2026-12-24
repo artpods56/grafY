@@ -28,7 +28,7 @@ from grafy_core.nodes.field_options import (
     redact_secrets,
 )
 from grafy_core.plugins import PluginRegistry
-from grafy_plugin_llm import LLM
+from grafy_plugin_ai.llm.plugin import LLM
 from grafy_shared.config import ProviderSecretsConfig
 from grafy_testkit.fakes.node_secrets import NodeSecretsUnitOfWork
 from pydantic import SecretStr

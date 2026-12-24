@@ -47,8 +47,11 @@ from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_workbench.extract.continuity import check_continuity, id_pattern
 from grafy_workbench.extract.declaration import EXTRACT
-from grafy_workbench.extract.nodes import require_features, schema_name_from_definition
 from grafy_workbench.extract.page_prompt import page_prompt
+from grafy_workbench.extract.requirements import (
+    require_features,
+    schema_name_from_definition,
+)
 from grafy_workbench.extract.sequence_config import (
     ExtractSequenceConfig as ExtractSequenceConfig,
 )

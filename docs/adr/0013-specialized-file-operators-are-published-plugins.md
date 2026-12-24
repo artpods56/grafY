@@ -1,7 +1,8 @@
 # ADR 0013: Specialized file operators are published Plugins
 
-- **Status:** Superseded by ADR 0017 (`external.image` and `external.table` stay, but as
-  in-process application code: no publication, no isolation, no release pin)
+- **Status:** Superseded by ADR 0017 (in-process application code: no publication, no
+  isolation, no release pin). The operators now belong to the builtin `image` and `table`
+  families
 - **Amends:** ADR 0007
 - **Amended by:** ADR 0022 (Collect, Count, Slice and Pick item were never file operators
   and are back in the builtin catalog; the text presets and the two table operators stay

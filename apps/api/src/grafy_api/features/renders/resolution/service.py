@@ -22,7 +22,7 @@ from grafy_api.features.renders.contracts import (
     ArtifactThumbnailService,
 )
 from grafy_api.features.renders.draw.canvas import CanvasSpec
-from grafy_api.features.renders.models import WorldBoundsResponse
+from grafy_api.features.renders.models import RenderRect, WorldBoundsResponse
 from grafy_api.features.renders.resolution.canvas import CanvasResolution
 from grafy_api.features.renders.resolution.common import (
     InstanceResultReader,
@@ -31,6 +31,7 @@ from grafy_api.features.renders.resolution.common import (
 from grafy_api.features.renders.resolution.content import ContentResolution
 from grafy_api.features.renders.resolution.geo import GeoResolution
 from grafy_api.features.renders.resolution.pane import PaneResolution
+from grafy_api.features.renders.resolution.wms import UnderlayLimits
 
 
 class RenderResolution:
@@ -45,6 +46,7 @@ class RenderResolution:
         geo_tiles: ArtifactGeoTileService,
         source_views: ArtifactSourceViewService,
         thumbnails: ArtifactThumbnailService,
+        underlay_limits: UnderlayLimits,
     ) -> None:
         self._content_resolution = ContentResolution(
             content=content,
@@ -57,6 +59,7 @@ class RenderResolution:
             geo=geo,
             geo_tiles=geo_tiles,
             source_views=source_views,
+            underlay_limits=underlay_limits,
         )
         self._pane_resolution = PaneResolution(
             content=self._content_resolution,
@@ -98,9 +101,11 @@ class RenderResolution:
         document: GraphDocument,
         view: GraphPresentationView,
         pane: GraphPresentationViewPane,
+        rect: RenderRect,
         inspection: ViewInspection | None,
         instance_results: InstanceResultReader | None,
         card_artifacts: Mapping[UUID, ArtifactObject] | None = None,
+        underlay_deadline: float | None = None,
     ) -> "ResolvedPane":
         return await self._pane_resolution.resolve_pane(
             access,
@@ -109,9 +114,11 @@ class RenderResolution:
             document=document,
             view=view,
             pane=pane,
+            rect=rect,
             inspection=inspection,
             instance_results=instance_results,
             card_artifacts=card_artifacts,
+            underlay_deadline=underlay_deadline,
         )
 
 

@@ -11,7 +11,7 @@ from grafy_core.contracts.services import (
     produced_contracts,
 )
 from grafy_core.contracts.table import TABLE_DATA
-from grafy_core.nodes.declared_values import declared_key
+from grafy_core.artifacts.declared_values import declared_key
 from grafy_core.nodes.ports import (
     ArtifactTypeContract,
     ArtifactTypeVariable,

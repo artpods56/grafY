@@ -21,6 +21,7 @@ import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
 import { parseLosslessJson } from "@/lib/lossless-json";
 import type {
+  GeoMapDecidedPin,
   GeoMapEditOverlay,
   GeoMapToolMode,
 } from "../../artifacts/geo-map/edit-overlay";
@@ -48,7 +49,6 @@ import {
   type DecisionQueueColumnView,
   type DecisionQueueConfig,
   type DecisionQueueCounts,
-  type DecisionQueueDecidedPin,
   type DecisionQueueFilter,
   type DecisionQueueItem,
   type DecisionQueueRows,
@@ -149,7 +149,7 @@ export interface UseDecisionQueueSessionResult {
    * Every decided record but the one in hand, so the companion map shows the
    * work already done. Tapping one takes the queue back to that record.
    */
-  readonly decidedPins: readonly DecisionQueueDecidedPin[];
+  readonly decidedPins: readonly GeoMapDecidedPin[];
   readonly selectKey: (key: string | null) => void;
   readonly selectNext: () => void;
   readonly selectPrev: () => void;

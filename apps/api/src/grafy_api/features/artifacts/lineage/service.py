@@ -30,17 +30,15 @@ from grafy_core.artifacts.lineage import (
 )
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from pydantic import ValidationError
-
-from grafy_api.features.artifacts.geo.contracts import (
-    GeoLayerSourcePayload,
-    GeoMapDocumentPayload,
-    GeoMapLayerPayload,
-)
-from grafy_api.features.artifacts.geo.sources import (
+from grafy_core.spatial.contracts import (
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
+    GeoLayerSource,
+    GeoMapDocument,
+    GeoMapLayer,
 )
+from pydantic import ValidationError
+
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 
 MAX_CLOSED_ARTIFACTS = 512
@@ -59,7 +57,7 @@ class _ClosedArtifact:
     container_layer_ids: tuple[UUID, ...] = ()
 
 
-def _layer_source_ids(source: GeoLayerSourcePayload) -> list[UUID]:
+def _layer_source_ids(source: GeoLayerSource) -> list[UUID]:
     if source.kind == "feature_collection":
         return [source.artifact.artifact_id]
     if source.kind == "raster_scan":
@@ -71,7 +69,7 @@ def _layer_source_ids(source: GeoLayerSourcePayload) -> list[UUID]:
 
 def _layer_sources(
     layer_artifact_id: UUID,
-    source: GeoLayerSourcePayload,
+    source: GeoLayerSource,
 ) -> tuple[tuple[str, UUID], ...]:
     """``(layer_id, source_artifact_id)`` pairs for one map layer's source.
 
@@ -171,7 +169,7 @@ class ArtifactLineageService:
 
         Each generation reads one batch through ``uow.artifacts.get_many`` and
         queues the parents the loaded artifacts name: provenance entries,
-        record-lineage sources, unpacked map layer sources, and the map layer
+        record-lineage sources, unpacked map layer sources, and the layer
         artifacts a map document composes. The closure is bounded by
         ``max_hops`` generations and :data:`MAX_CLOSED_ARTIFACTS` artifacts.
         """
@@ -209,16 +207,19 @@ class ArtifactLineageService:
             depth += 1
         # A map document's layer sources become readable only once its map
         # layer artifacts have loaded; attach them in the document's own
-        # layer order so downstream answers stay deterministic.
+        # layer order so downstream answers stay deterministic. Features and
+        # rasters composed directly are both the layer and its source, and the
+        # render descriptor gives such a layer the artifact's own id.
         for document_id, layer_ids in documents.items():
             sources: list[tuple[str, UUID]] = []
             for layer_id in layer_ids:
                 layer = loaded.get(layer_id)
-                if (
-                    layer is not None
-                    and layer.artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE
-                ):
+                if layer is None:
+                    continue
+                if layer.artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE:
                     sources.extend(layer.map_layer_sources)
+                else:
+                    sources.append((str(layer_id), layer_id))
             loaded[document_id] = replace(
                 loaded[document_id],
                 map_layer_sources=tuple(sources),
@@ -292,9 +293,9 @@ class ArtifactLineageService:
             ) from exc
         return descriptor
 
-    def _map_layer_payload(self, artifact: ArtifactObject) -> GeoMapLayerPayload:
+    def _map_layer_payload(self, artifact: ArtifactObject) -> GeoMapLayer:
         try:
-            return GeoMapLayerPayload.model_validate(artifact.inline_payload)
+            return GeoMapLayer.model_validate(artifact.inline_payload)
         except ValidationError as exc:
             raise ArtifactContentUnavailableError(
                 f"Could not read map layer artifact {artifact.id}"
@@ -303,9 +304,9 @@ class ArtifactLineageService:
     def _map_document_payload(
         self,
         artifact: ArtifactObject,
-    ) -> GeoMapDocumentPayload:
+    ) -> GeoMapDocument:
         try:
-            return GeoMapDocumentPayload.model_validate(artifact.inline_payload)
+            return GeoMapDocument.model_validate(artifact.inline_payload)
         except ValidationError as exc:
             raise ArtifactContentUnavailableError(
                 f"Could not read map document artifact {artifact.id}"

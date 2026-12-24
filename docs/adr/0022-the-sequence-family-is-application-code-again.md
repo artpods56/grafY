@@ -16,7 +16,8 @@ to that move. The same paragraph recorded the hole it left: the canvas Collect a
 groups unconnected artifact cards into a sequence, and "it does not replace a Collect node
 fed by live graph edges."
 
-The hole is load-bearing now that ordered Plugin consumers exist. `gis.map.compose@1` declares `layers` as an `ArtifactRefSequence` of `geo.map_layer@1` on a **non-variadic**
+The hole was load-bearing once ordered Plugin consumers existed. `gis.map.compose@1`
+(since unlisted; version 2 takes its layers on ordered plugs) declares `layers` as an `ArtifactRefSequence` of `geo.map_layer@1` on a **non-variadic**
 input, and its own model validator rejects a sequence with `ordered=False`. That port
 therefore accepts exactly one ordered sequence, and after ADR 0013 nothing in the catalog
 could produce one from live edges. A graph holding two **Raster map layer** nodes and one

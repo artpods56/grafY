@@ -159,9 +159,7 @@ const KIND_ICON: Readonly<Record<string, ProviderIconName>> = {
 const KIND_DESCRIPTION: Readonly<Record<string, string>> = {
   mistral: "Mistral AI platform",
   reducto: "Document parsing",
-  label_studio: "Labelling service",
   litellm: "LiteLLM gateway",
-  s3: "Object storage",
 };
 
 /** A kind with no presets of its own, as a single choice. */

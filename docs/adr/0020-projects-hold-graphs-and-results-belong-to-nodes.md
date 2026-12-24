@@ -79,13 +79,23 @@ A node's implementation identity is:
 - its `operator_id@operator_version`,
 - a digest of the source files its implementation module imports within its own family
   package (computed from the static import closure at catalog load),
-- the locked versions of that family's third-party dependencies, and
+- the locked versions of the third-party dependencies that closure uses, and
 - a deployment-wide **execution epoch**, bumped by hand to invalidate everything.
+
+One distribution may hold several families (`grafy-plugin-ai`, `grafy-workbench`). It
+declares a family's third-party dependencies as an extra named after that family's
+subpackage, with `_` written as `-`. A node's identity covers the distribution's base
+dependencies plus the extras of the subpackages its closure reaches, so an `openai`
+upgrade does not make a Reducto node stale.
 
 `grafy_core` is outside the closure. A core change that alters node outputs must bump
 the affected artifact type's schema version or the execution epoch. Authors bump
 `operator_version` for a semantic change the source digest cannot see, such as a
 changed upstream service.
+
+The closure follows imports, so it is only as narrow as the modules are. An
+operator never imports its family's `plugin.py`, every package `__init__.py` is
+empty, and helpers shared by operators sit in modules that register no node.
 
 For a function node the implementation module is the function's module.
 Runs use the registry digest directly. Source or import changes in a family

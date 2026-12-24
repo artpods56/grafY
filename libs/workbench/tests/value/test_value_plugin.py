@@ -1,7 +1,7 @@
 from grafy_core.contracts.artifacts import BOOLEAN_VALUE, INTEGER_VALUE, NUMBER_VALUE
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.plugins import PluginRegistry
-from grafy_workbench.value import VALUE
+from grafy_workbench.value.plugin import VALUE
 
 
 def test_value_plugin_preserves_catalog_identity_and_freezes() -> None:

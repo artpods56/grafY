@@ -4,7 +4,7 @@
 - **Amends:** [ADR 0025](0025-packs-and-ocr-provider-architecture.md) section 3
   (a Pack no longer lists operators; it lists Tasks)
 - **Related:** `CONTEXT.md` (Task, Area, Pack, Node catalog, Service contract,
-  Provider node), `apps/api/src/grafy_api/catalog_packs.py`,
+  Provider node), `apps/api/src/grafy_api/features/catalog/definitions.py`,
   `docs/design/plugin-development.md`
 
 ## Context
@@ -12,8 +12,8 @@
 A Pack did two jobs. It was the switch a Workspace owner turns on, and it was
 the grouping the node picker browsed by. Its titles mixed four kinds of thing:
 an area (`Maps & GIS`), a task (`Structured Extraction`, `Document OCR`), an
-integration (`Label Studio`) and a research vertical (`Historical Map
-Toponyms`). Browsing by Pack read as arbitrary, and a node shared by two Packs
+integration (`Label Studio`, since removed) and a research vertical
+(`Historical Map Toponyms`). Browsing by Pack read as arbitrary, and a node shared by two Packs
 had no stated reason to be in either.
 
 People think in what they want done: OCR this document, pull structured data

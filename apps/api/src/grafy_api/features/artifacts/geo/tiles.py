@@ -1,13 +1,12 @@
 """Resolve tile metadata and serve feature and raster requests."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.providers.egress import validated_public_destination
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
@@ -21,21 +20,26 @@ from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
+from grafy_core.spatial.contracts import (
+    GEO_MAP_LAYER_ARTIFACT_TYPE,
+    RASTER_SOURCE_ARTIFACT_TYPES,
+    GeoMapLayer,
+)
 from grafy_shared.config.tiler import TilerConfig
+from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.errors import GeoRasterTileNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
     GeoExactFeatureResponse,
-    GeoMapLayerPayload,
     GeoRasterTileJsonResponse,
 )
 from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
 )
 from grafy_api.features.artifacts.geo.sources import (
-    GEO_MAP_LAYER_ARTIFACT_TYPE,
-    RASTER_SOURCE_TYPES,
+    MAX_CONCURRENT_VIRTUAL_SOURCES,
+    ResolvedGeoRaster,
     bounds_union,
     load_geo_raster_info,
     load_mosaic_infos,
@@ -58,6 +62,7 @@ from grafy_api.shared.failures import (
 
 from grafy_api.features.artifacts.geo.feature_data import GeoFeatureReader
 from grafy_api.features.artifacts.geo.tile_rendering import (
+    composite_tiles,
     in_xyz_grid,
     render_geo_mosaic_tile,
     render_geo_tile,
@@ -157,39 +162,51 @@ class ArtifactGeoTileService:
             raise WorkbenchOperationError(
                 f"Artifact {artifact.id} is not a supported raster source"
             )
-        layer = GeoMapLayerPayload.model_validate(artifact.inline_payload)
+        try:
+            layer = GeoMapLayer.model_validate(artifact.inline_payload)
+        except ValidationError as exc:
+            raise ArtifactContentUnavailableError(
+                f"Could not read map layer artifact {artifact.id}"
+            ) from exc
         if layer.source.kind == "feature_collection":
             raise WorkbenchOperationError(
                 f"Map layer artifact {artifact.id} is not a raster layer"
             )
         if layer.source.kind == "raster_mosaic":
             tiler = require_raster_tiler(self._tiler, self._tiler_config)
-            infos = await load_mosaic_infos(
+            sources = await load_mosaic_infos(
                 self._availability,
                 layer.source.artifacts,
                 tiler,
                 context=f"Map layer artifact {artifact.id}",
                 workspace_id=workspace_id,
+                uow=self._uow,
+                mask_cache=self._mask_cache,
             )
-            bounds = bounds_union([info.bounds for info in infos])
+            bounds = bounds_union([source.bounds for source in sources])
             assert bounds is not None
             # The union can be wider than any one sheet, so fit it as a whole.
-            natural_min_zoom = min(fit_min_zoom(bounds), *(i.min_zoom for i in infos))
-            natural_max_zoom = max(info.max_zoom for info in infos)
-            minzoom = max(layer.min_zoom, natural_min_zoom)
+            natural_min_zoom = min(
+                fit_min_zoom(bounds), *(source.info.min_zoom for source in sources)
+            )
+            natural_max_zoom = max(source.info.max_zoom for source in sources)
+            # Clamp the advertised range to the layer's configured zooms so
+            # TileJSON never offers a z the tile endpoint would reject.
+            minzoom = min(max(layer.min_zoom, natural_min_zoom), layer.max_zoom)
+            maxzoom = max(min(layer.max_zoom, natural_max_zoom), layer.min_zoom)
             return GeoRasterTileJsonResponse(
                 name=layer.title,
                 tiles=[tile_url],
                 bounds=bounds,
                 minzoom=minzoom,
-                maxzoom=max(minzoom, min(layer.max_zoom, natural_max_zoom)),
+                maxzoom=maxzoom,
             )
         if layer.source.kind == "raster_scan":
             source_artifact = (
                 await resolve_exact_artifacts(
                     self._availability,
                     [layer.source.artifact],
-                    expected_type=RASTER_SOURCE_TYPES,
+                    expected_type=RASTER_SOURCE_ARTIFACT_TYPES,
                     context=f"Map layer artifact {artifact.id}",
                     workspace_id=workspace_id,
                 )
@@ -202,15 +219,20 @@ class ArtifactGeoTileService:
                 tiler=tiler,
                 mask_cache=self._mask_cache,
             )
-            minzoom = max(layer.min_zoom, fit_min_zoom(resolved.bounds))
+            natural_min_zoom = fit_min_zoom(resolved.bounds)
+            # Clamp the advertised range to the layer's configured zooms so
+            # TileJSON never offers a z the tile endpoint would reject. A tight
+            # mask can shrink the bounds until the natural min zoom passes the
+            # source's max zoom, so maxzoom never drops below minzoom.
+            minzoom = min(max(layer.min_zoom, natural_min_zoom), layer.max_zoom)
+            maxzoom = max(minzoom, min(layer.max_zoom, resolved.info.max_zoom))
             return GeoRasterTileJsonResponse(
                 name=layer.title,
                 tiles=[tile_url],
                 bounds=resolved.bounds,
                 minzoom=minzoom,
-                maxzoom=max(minzoom, min(layer.max_zoom, resolved.info.max_zoom)),
+                maxzoom=maxzoom,
             )
-        _ = validated_public_destination(layer.source.url, service_name="WMS")
         return GeoRasterTileJsonResponse(
             name=layer.title,
             tiles=[tile_url],
@@ -239,6 +261,77 @@ class ArtifactGeoTileService:
             tiler=tiler,
             mask_cache=self._mask_cache,
         )
+        return await self._render_resolved_tile(
+            tiler, resolved, workspace_id=workspace_id, z=z, x=x, y=y
+        )
+
+    async def _render_mosaic_tile(
+        self,
+        tiler: TilerPort,
+        sources: Sequence[ResolvedGeoRaster],
+        *,
+        workspace_id: UUID,
+        z: int,
+        x: int,
+        y: int,
+    ) -> GeoTileRead | None:
+        """Composite the sources that overlap one tile, bottom to top."""
+        overlapping = [
+            source
+            for source in sources
+            if bounds_intersect_tile(source.bounds, z=z, x=x, y=y)
+        ]
+        if not overlapping:
+            return None
+        if not any(source.steps or source.page_masks for source in overlapping):
+            tiffs = [source.info.source for source in overlapping]
+            if len(tiffs) == 1:
+                return await render_geo_tile(tiler, tiffs[0], z=z, x=x, y=y)
+            return await render_geo_mosaic_tile(tiler, tiffs, z=z, x=x, y=y)
+
+        # The tiler knows nothing of steps and masks, so the sheets are drawn
+        # one by one and composited here.
+        renders = asyncio.Semaphore(MAX_CONCURRENT_VIRTUAL_SOURCES)
+
+        async def render(source: ResolvedGeoRaster) -> GeoTileRead | None:
+            async with renders:
+                return await self._render_resolved_tile(
+                    tiler, source, workspace_id=workspace_id, z=z, x=x, y=y
+                )
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(render(source)) for source in overlapping]
+            rendered = [task.result() for task in tasks]
+        except BaseExceptionGroup as exc_group:
+            # Match asyncio.gather semantics: propagate the first failure while
+            # the TaskGroup has already cancelled and settled the sibling tasks.
+            raise exc_group.exceptions[0] from None
+        drawn = [tile for tile in rendered if tile is not None]
+        if not drawn:
+            return None
+        if len(drawn) == 1:
+            return drawn[0]
+        content = await asyncio.to_thread(
+            composite_tiles, [tile.content for tile in drawn]
+        )
+        return GeoTileRead(
+            content=content,
+            content_type="image/png",
+            etag=f'"{sha256(content).hexdigest()}"',
+        )
+
+    async def _render_resolved_tile(
+        self,
+        tiler: TilerPort,
+        resolved: ResolvedGeoRaster,
+        *,
+        workspace_id: UUID,
+        z: int,
+        x: int,
+        y: int,
+    ) -> GeoTileRead | None:
+        """Draw one raster's tile with its deferred steps and masks applied."""
         try:
             if resolved.steps:
                 resolve_raster_steps(resolved.steps, self._raster_transforms)
@@ -325,7 +418,7 @@ class ArtifactGeoTileService:
                 raise WorkbenchOperationError(
                     f"Artifact {artifact.id} is not a supported raster source"
                 )
-            layer = GeoMapLayerPayload.model_validate(artifact.inline_payload)
+            layer = GeoMapLayer.model_validate(artifact.inline_payload)
             if z < layer.min_zoom or z > layer.max_zoom:
                 raise GeoRasterTileNotFoundError("Raster tile not found")
             if layer.source.kind == "feature_collection":
@@ -336,29 +429,24 @@ class ArtifactGeoTileService:
                 if not in_xyz_grid(z, x, y):
                     return None
                 tiler = require_raster_tiler(self._tiler, self._tiler_config)
-                infos = await load_mosaic_infos(
+                sources = await load_mosaic_infos(
                     self._availability,
                     layer.source.artifacts,
                     tiler,
                     context=f"Map layer artifact {artifact.id}",
                     workspace_id=workspace_id,
+                    uow=self._uow,
+                    mask_cache=self._mask_cache,
                 )
-                overlapping = [
-                    info.source
-                    for info in infos
-                    if bounds_intersect_tile(info.bounds, z=z, x=x, y=y)
-                ]
-                if not overlapping:
-                    return None
-                if len(overlapping) == 1:
-                    return await render_geo_tile(tiler, overlapping[0], z=z, x=x, y=y)
-                return await render_geo_mosaic_tile(tiler, overlapping, z=z, x=x, y=y)
+                return await self._render_mosaic_tile(
+                    tiler, sources, workspace_id=workspace_id, z=z, x=x, y=y
+                )
             if layer.source.kind == "raster_scan":
                 source_artifact = (
                     await resolve_exact_artifacts(
                         self._availability,
                         [layer.source.artifact],
-                        expected_type=RASTER_SOURCE_TYPES,
+                        expected_type=RASTER_SOURCE_ARTIFACT_TYPES,
                         context=f"Map layer artifact {artifact.id}",
                         workspace_id=workspace_id,
                     )

@@ -599,11 +599,28 @@ async def test_bearer_key_verifiers_return_sanitized_results(
         else None
     )
 
-    unsupported = await vault.verify_candidate(
-        provider_kind="s3", value=SecretStr(VALUE)
+
+@pytest.mark.asyncio
+async def test_a_provider_without_a_verifier_is_unsupported() -> None:
+    def unused_database() -> SqlAlchemyUnitOfWork:
+        raise AssertionError("Candidate verification should not use persistence")
+
+    def unused_client() -> httpx.AsyncClient:
+        raise AssertionError("A provider without a verifier should not be contacted")
+
+    vault = CredentialService(
+        unit_of_work_factory=unused_database,
+        plugin_registry=secret_registry(),
+        encryption_key=encryption_key(),
+        http_client_factory=unused_client,
     )
-    assert unsupported.status == "unsupported"
-    assert requests == [request]
+
+    result = await vault.verify_candidate(
+        provider_kind="generic", value=SecretStr(VALUE)
+    )
+
+    assert result.status == "unsupported"
+    assert VALUE not in repr(result)
 
 
 def test_verification_limit_expires_per_user() -> None:

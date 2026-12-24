@@ -37,7 +37,7 @@ from grafy_core.plugins import (
     NodeSecretInput,
     PluginRegistry,
 )
-from grafy_workbench.value import VALUE
+from grafy_workbench.value.plugin import VALUE
 
 
 class Nested(BaseModel):

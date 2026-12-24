@@ -2,8 +2,35 @@
 
 This experimental family detects text on historical TIFF maps, prepares label
 crops, recognizes Cyrillic text, and collects and georeferences place names.
-It also provides Cyrillic transliteration, table matching, Visual Jev filtering,
-and Label Studio import and export.
+It also provides Cyrillic transliteration, table matching, and Visual Jev filtering.
 
 The detection and recognition nodes accept the builtin OCR service contracts.
 Connect a text detector and a crop text reader to run those steps.
+
+Run `uv run pytest -c pytest.ini plugins/map_toponyms/tests` from the repository root to
+check the family.
+
+## Where things are
+
+Paths are relative to `src/grafy_plugin_map_toponyms/`.
+
+| Module | Operators |
+| --- | --- |
+| `detection/` | `ocr.split_tiff_windows`, `ocr.detect_tiff_text`; `legacy_windows.py` holds the unlisted older versions |
+| `regions/` | `ocr.prepare_tiff_labels`, `ocr.filter_tiff_jev` |
+| `region_postprocess/` | `ocr.postprocess_tiff_regions` |
+| `recognition/` | `ocr.recognize_tiff_text`, `ocr.filter_tiff_readings` |
+| `places/` | `ocr.places_table`, `ocr.collect_map_places`, `ocr.georeference_places`, `table.match_places` |
+| `evaluation/` | `eval.tiff_regions`, `eval.tiff_ocr`, `eval.scorer.obb_iou`, `eval.scorer.cyrillic_place` |
+| `transliteration.py` | `table.transliterate_cyrillic`, `text.transliterate_cyrillic` |
+
+`contracts.py` holds the region and reading types, and `declaration.py` the `Plugin` that
+owns them. `plugin.py` lists the operator modules. See
+[node family development](../../docs/design/plugin-development.md) for the rules.
+
+## Evaluating against a reference
+
+The reference of `eval.tiff_regions@1` and `eval.tiff_ocr@1` can be either detected regions
+(`ocr.tiff_text_regions@1`) or recognized text (`ocr.tiff_recognized_text@1`). To make one,
+correct a detection in the TIFF region editor. For `eval.tiff_ocr`, type the text of each
+region there too: a region set where no region has text fails the run.

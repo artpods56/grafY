@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import (
     CropTextReader,
     PixelPoint,
@@ -14,24 +15,26 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.providers.clients import serve_client
-from grafy_plugin_litellm_ocr.paddle_recognizer import (
+from grafy_plugin_ai.litellm_ocr.paddle_recognizer import (
     PADDLE_MODEL,
     PADDLE_URL,
     PaddleCyrillicRecognizer,
 )
-from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_label_crop import NATIVE_CROP_PIXEL_LIMIT
-from grafy_plugin_map_toponyms.tiff_recognition import (
+from grafy_plugin_map_toponyms.contracts import (
+    TiffPixelWindow,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
+from grafy_plugin_map_toponyms.recognition.label_crop import NATIVE_CROP_PIXEL_LIMIT
+from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
     RecognizeConfig,
     RecognizeInput,
     RecognizeOutput,
-    TiffRecognizedText,
 )
 from PIL import Image, ImageDraw
 from pydantic import SecretStr

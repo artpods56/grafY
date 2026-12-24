@@ -35,7 +35,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.extract import EXTRACT
+from grafy_workbench.extract.plugin import EXTRACT
 from grafy_workbench.extract.continuity import check_continuity, id_pattern
 from grafy_workbench.extract.sequence import (
     ExtractSequenceConfig,
@@ -43,8 +43,8 @@ from grafy_workbench.extract.sequence import (
     ExtractSequenceNode,
 )
 from grafy_workbench.extract.sequence_config import ContinuityFieldMatch
-from grafy_workbench.image import IMAGES
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.image.plugin import IMAGES
+from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
 
 _SCHEMA = JsonSchemaText(

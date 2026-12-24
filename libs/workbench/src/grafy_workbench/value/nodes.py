@@ -2,14 +2,6 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from grafy_core.contracts.artifacts import (
-    BOOLEAN_VALUE,
-    INTEGER_VALUE,
-    NUMBER_VALUE,
-    BooleanValuePayload,
-    IntegerValuePayload,
-    NumberValuePayload,
-)
 from grafy_core.artifacts import (
     NodeConfig,
     NodeInput,
@@ -18,22 +10,12 @@ from grafy_core.artifacts import (
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.nodes import Binds, Ref, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.runtime.artifact_values import scalar_artifact
 
 from grafy_workbench.value.declaration import VALUE
 
 
-VALUE.register(scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload))
-VALUE.register(scalar_artifact(NUMBER_VALUE, float, NumberValuePayload))
-VALUE.register(scalar_artifact(BOOLEAN_VALUE, bool, BooleanValuePayload))
-
-
 class IntegerConfig(NodeConfig):
     value: StrictInt = Field(description="Integer emitted by the node.")
-
-
-class IntegerInput(NodeInput):
-    pass
 
 
 class IntegerOutput(NodeOutput):
@@ -49,7 +31,7 @@ class IntegerOutput(NodeOutput):
     title="Integer",
     cache_policy=NodeCachePolicy.EXACT,
 )
-async def integer(config: IntegerConfig, _inputs: IntegerInput) -> IntegerOutput:
+async def integer(config: IntegerConfig, _inputs: NodeInput) -> IntegerOutput:
     """Holds a whole number you type, for a later step to read."""
     return IntegerOutput(value=config.value)
 

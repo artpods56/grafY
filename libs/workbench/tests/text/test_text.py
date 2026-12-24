@@ -4,13 +4,15 @@ from uuid import UUID
 import pytest
 from grafy_core.contracts.artifacts import (
     HTML_PAGE,
+    MARKDOWN,
     TEXT_VALUE,
     HtmlPage,
     HtmlPageSource,
+    MarkdownValue,
     TextValue,
     TextValuePayload,
 )
-from grafy_core.artifacts import ArtifactRef
+from grafy_core.artifacts import ArtifactRef, NodeInput
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.storage import FileStoragePort
@@ -20,14 +22,8 @@ from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from pydantic import ValidationError
 
-from grafy_workbench.text.nodes import (
-    MARKDOWN,
-    TEXT,
-    MarkdownValue,
-    TextInputConfig,
-    TextInputInput,
-    TextInputNode,
-)
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.text.nodes import TextInputConfig, TextInputNode
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
 
@@ -52,7 +48,7 @@ async def test_text_input_preserves_multiline_text() -> None:
     output = await TextInputNode().run(
         NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID, node_id="input"),
         TextInputConfig(text="first line\n\nthird line\n"),
-        TextInputInput(),
+        NodeInput(),
     )
 
     assert output.text == "first line\n\nthird line\n"

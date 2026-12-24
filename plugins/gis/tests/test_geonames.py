@@ -13,7 +13,7 @@ from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
 from grafy_core.contracts.table import TABLE_DATA, Table, TableValueType
 from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES, GEO_POINT
-from grafy_plugin_gis.geonames import (
+from grafy_plugin_gis.lookup.geonames import (
     USERNAME,
     GeoNamesLookupConfig,
     GeoNamesLookupInput,

@@ -16,13 +16,13 @@ from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn, TableValu
 from grafy_plugin_gis.artifacts import GEO_POINT
 from grafy_plugin_gis.place_contracts import GeoPoint
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_gis.sgkp import (
+from grafy_plugin_gis.lookup.sgkp import (
     SGKP_ORIGIN,
-    SgkpMatchMode,
-    SgkpScope,
     SgkpLookupConfig,
     SgkpLookupInput,
     SgkpLookupNode,
+    SgkpMatchMode,
+    SgkpScope,
     web_mercator_to_wgs84,
 )
 from pydantic import ValidationError
