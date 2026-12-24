@@ -19,7 +19,7 @@ from grafy_core.runtime.materialization import (
     MaterializationError,
 )
 from grafy_core.runtime.persistence import OutputPersister, PersistedNodeOutput
-from grafy_workbench.sequence import SEQUENCES
+from grafy_workbench.sequence.plugin import SEQUENCES
 from grafy_workbench.sequence.corrections import ApplyCorrectionsNode
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")

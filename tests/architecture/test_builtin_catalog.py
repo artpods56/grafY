@@ -4,6 +4,7 @@ from grafy_api.bootstrap.families import (
 )
 from grafy_core.contracts.artifacts import (
     HTML_PAGE,
+    IMAGE_REGIONS,
     INTEGER_VALUE,
     RASTER_IMAGE,
     TEXT_VALUE,
@@ -17,16 +18,16 @@ from grafy_core.contracts.eval import (
 from grafy_core.contracts.extract import StructuredExtractor
 from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetector
 from grafy_core.contracts.metrics import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
-from grafy_core.plugins import PluginRegistry
 from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
-from grafy_plugin_image import IMAGES
-from grafy_plugin_table import TABLES
-from grafy_workbench.catalog import BUILTIN_FAMILIES, build_builtin_registry
+from grafy_workbench.catalog import build_builtin_registry
 
 EXPECTED_BUILTIN_OPERATORS = {
     ("image.select_tiff_window", 1),
+    ("image.draw_regions", 1),
+    ("image.crop_regions", 1),
+    ("image.preprocess", 1),
     ("sequence.collect", 1),
     ("sequence.count", 1),
     ("sequence.slice", 1),
@@ -37,6 +38,7 @@ EXPECTED_BUILTIN_OPERATORS = {
     ("text.input", 1),
     ("schema.builder", 1),
     ("schema.import", 1),
+    ("table.import", 1),
     ("table.apply_decisions", 1),
     ("table.merge_by_key", 1),
     ("table.expand_abbreviations", 1),
@@ -87,23 +89,14 @@ def test_builtin_catalog_keeps_artifact_support_without_retired_operators() -> N
     }
 
 
-def test_file_plugins_install_alongside_builtin_artifact_contracts() -> None:
-    registry = PluginRegistry()
-    for family in (*BUILTIN_FAMILIES, IMAGES, TABLES):
-        registry.install(family)
-    registry.freeze()
+def test_file_operators_belong_to_the_families_that_own_their_types() -> None:
+    registry = build_builtin_registry()
 
-    assert (
-        registry.node_registration("image.draw_regions", 1).plugin_slug
-        == "external.image"
-    )
-    assert (
-        registry.node_registration("image.preprocess", 1).plugin_slug
-        == "external.image"
-    )
-    assert registry.node_registration("table.import", 1).plugin_slug == "external.table"
-    assert registry.artifact_type_owner(RASTER_IMAGE.key) == "image"
-    assert registry.artifact_type_owner(VIRTUAL_RASTER.key) == "image"
+    for operator_id in ("image.draw_regions", "image.crop_regions", "image.preprocess"):
+        assert registry.node_registration(operator_id, 1).plugin_slug == "image"
+    assert registry.node_registration("table.import", 1).plugin_slug == "table"
+    for artifact_type in (RASTER_IMAGE, VIRTUAL_RASTER, IMAGE_REGIONS):
+        assert registry.artifact_type_owner(artifact_type.key) == "image"
     assert registry.artifact_type_owner(TABLE_DATA.key) == "table"
 
 

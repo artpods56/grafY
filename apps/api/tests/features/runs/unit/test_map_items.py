@@ -56,8 +56,8 @@ from grafy_core.runtime.materialization import (
 )
 from grafy_core.runtime.persistence import ArtifactWriteContext, OutputPersister
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.text import TEXT
-from grafy_workbench.value import VALUE
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.value.plugin import VALUE
 
 #: The item base the mapped step is remembered under, as ``RunService`` derives it.
 BASE = "b" * 64

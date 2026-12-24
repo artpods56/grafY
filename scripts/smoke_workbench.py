@@ -35,9 +35,8 @@ from grafy_core.runtime.persistence import (
     ArtifactWriteContext,
     OutputPersister,
 )
-from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.image import IMAGES
+from grafy_workbench.image.plugin import IMAGES
 from PIL import Image, ImageDraw
 
 WORKSPACE = Path(".grafy-artifacts/workbench-smoke").resolve()
@@ -55,7 +54,6 @@ async def main() -> None:
     storage = LocalFileObjectStore(OBJECT_STORE)
     plugin_registry = PluginRegistry()
     plugin_registry.install(IMAGES)
-    plugin_registry.install(IMAGE_OPERATORS)
     plugin_registry.freeze()
     plugin_context = PluginRuntimeContext(
         workspace=WORKSPACE,

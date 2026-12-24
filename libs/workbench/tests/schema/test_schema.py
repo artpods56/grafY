@@ -23,7 +23,7 @@ from grafy_core.contracts.schema import (
 )
 from pydantic import ValidationError
 
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.schema.nodes import (
     JsonSchemaBuilderConfig,

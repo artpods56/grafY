@@ -21,7 +21,8 @@ from grafy_core.artifacts.documents import (
     TiffFile,
     XlsxFile,
 )
-from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_core.contracts.files import (
     BMP_FILE,
     CSV_FILE,
@@ -51,9 +52,9 @@ from grafy_plugin_gis.nodes import (
     ParseGeoJsonNode,
 )
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_image import IMAGES
-from grafy_plugin_table import TABLES
-from grafy_plugin_table.nodes import (
+from grafy_workbench.image.plugin import IMAGES
+from grafy_workbench.table.plugin import TABLES
+from grafy_workbench.table.import_file import (
     ImportTableNode,
     TableFileImportError,
     TableImportConfig,
@@ -61,8 +62,6 @@ from grafy_plugin_table.nodes import (
 )
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.file_artifacts import seed_file_artifact
-from grafy_workbench.image import IMAGES as IMAGE_ARTIFACTS
-from grafy_workbench.table import TABLES as TABLE_ARTIFACTS
 from openpyxl import Workbook
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000930")
@@ -462,8 +461,6 @@ async def test_file_artifact_reader_fails_closed_without_stored_bytes() -> None:
 
 def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     registry = PluginRegistry()
-    registry.install(IMAGE_ARTIFACTS)
-    registry.install(TABLE_ARTIFACTS)
     registry.install(IMAGES)
     registry.install(TABLES)
     registry.install(GIS)
@@ -511,8 +508,6 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     assert raster_layer.required_capabilities == ()
 
     assert {spec.key for spec in IMAGES.artifact_type_dependencies} == {
-        RASTER_IMAGE.key,
-        VIRTUAL_RASTER.key,
         PNG_FILE.key,
         JPEG_FILE.key,
         WEBP_FILE.key,
@@ -520,9 +515,11 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
         BMP_FILE.key,
     }
     assert {spec.key for spec in TABLES.artifact_type_dependencies} == {
-        TABLE_DATA.key,
         CSV_FILE.key,
         XLSX_FILE.key,
+        MARKDOWN.key,
+        JSON_DATA.key,
+        JSON_SCHEMA.key,
     }
     assert {spec.key for spec in GIS.artifact_type_dependencies} == {
         VIRTUAL_RASTER.key,

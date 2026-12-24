@@ -48,8 +48,9 @@ from one static tuple. Development, tests and production take the same path;
 `GRAFY_DEV_PLUGINS` and the checked-in System inventory are gone. A family absent from the
 tuple does not exist.
 
-Families keep their own package and their own third-party dependencies, so a heavy native
-or provider dependency set stays out of `grafy-workbench`. What they lose is the ability
+Families keep their own package or subpackage and their own third-party dependencies, so a
+heavy native or provider dependency set stays out of `grafy-workbench`. The provider
+families share one distribution, `grafy-plugin-ai`, with one extra each. What they lose is the ability
 to be versioned, published, or executed somewhere else.
 
 ### Node identity is the deployment build digest
@@ -143,7 +144,9 @@ nothing ever wrote them.
   reachable now only through the operator allowlist.
 - **The `external.*` slugs stay.** They are opaque identifiers recorded in stored
   documents, catalog responses and secret bindings, and renaming them would rewrite user
-  data for no behavioural change.
+  data for no behavioural change. `external.image` and `external.table` are the exception:
+  their operators moved to the builtin `image` and `table` families. Graph documents
+  record the operator id and version, not the slug, so saved graphs are unaffected.
 - **Domain-module ownership becomes possible.** With the producer and the consumer of
   one spatial artifact in one process and one dependency layer, a `geo` module can own its
   nodes, its artifact types and its tile route. That move still needs its own decision

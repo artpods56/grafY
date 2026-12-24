@@ -19,7 +19,7 @@ from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.providers.clients import serve_client
-from grafy_plugin_litellm_ocr.paddle_recognizer import (
+from grafy_plugin_ai.litellm_ocr.paddle_recognizer import (
     PADDLE_MODEL,
     PADDLE_URL,
     PaddleCyrillicRecognizer,

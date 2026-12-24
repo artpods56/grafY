@@ -774,13 +774,13 @@ and run cleanly. An operator id absent from the deployment registry is a
 compile error.
 
 Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
-Image owns the producer-neutral `image.raster@1` and `image.virtual_raster@1`
-artifacts, the raster storage writer, and the deterministic decode that turns a
-`file.png@1` or `file.tiff@1` artifact into a raster. Pixel transforms and the
-polymorphic `image.preprocess@1` node live in the `external.image` Plugin. Table owns
+Image owns the producer-neutral `image.raster@1`, `image.virtual_raster@1` and
+`image.regions@1` artifacts, the raster storage writer, and the deterministic decode that turns a
+`file.png@1` or `file.tiff@1` artifact into a raster. It also owns the pixel
+transforms, the polymorphic `image.preprocess@1` node, and drawing and cropping regions. Table owns
 the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
-keyed by column id, plus generic Markdown table extraction (`table.extract_from_markdown`), concatenation, and `table.apply_decisions@1`.
+keyed by column id, plus CSV and XLSX import (`table.import@1`), generic Markdown table extraction (`table.extract_from_markdown`), concatenation, and `table.apply_decisions@1`.
 
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one

@@ -5,11 +5,11 @@ from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
-from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig
+from grafy_plugin_ai.llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
 from grafy_workbench.extract.sequence_config import ExtractSequenceConfig
 from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
-from grafy_plugin_table.nodes import TableImportConfig
+from grafy_workbench.table.import_file import TableImportConfig
 from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig

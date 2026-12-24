@@ -1,6 +1,6 @@
 from grafy_core.plugins import PluginRegistry
 from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.schema.plugin import SCHEMAS
 
 
 def test_schema_plugin_preserves_catalog_identity_and_freezes() -> None:

@@ -3,7 +3,7 @@
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.catalog.schemas import NodeSpecResponse
 from grafy_core.plugins import PluginRegistry
-from grafy_workbench.value import VALUE
+from grafy_workbench.value.plugin import VALUE
 
 
 def _integer_spec() -> NodeSpecResponse:

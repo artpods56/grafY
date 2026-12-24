@@ -12,7 +12,7 @@ from grafy_core.contracts.table import (
     TableValue,
     TableValueType,
 )
-from grafy_workbench.table import TABLES
+from grafy_workbench.table.plugin import TABLES
 from grafy_workbench.table.decisions import (
     DECISION_CANDIDATE_COL,
     DECISION_CONTEXT_COL,

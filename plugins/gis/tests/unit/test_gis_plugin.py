@@ -97,7 +97,7 @@ from grafy_testkit.egress import (
     resolve_loopback_host,
     trusted_loopback_network,
 )
-from grafy_workbench.table import TABLES
+from grafy_workbench.table.plugin import TABLES
 from pydantic import ValidationError
 
 # These tests call the legacy two-argument form, not the context-aware alternative

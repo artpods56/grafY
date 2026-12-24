@@ -3,8 +3,6 @@
 from collections.abc import Iterable
 
 from grafy_core.plugins import Plugin, PluginRegistry
-from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
-from grafy_plugin_table import TABLES as TABLE_OPERATORS
 from grafy_workbench.catalog import BUILTIN_FAMILIES
 
 from grafy_testkit.scenarios.arithmetic import ARITHMETIC_TEST_PLUGIN
@@ -16,8 +14,6 @@ from grafy_testkit.scenarios.sequences import SEQUENCES
 TEST_FIXTURE_PLUGINS: tuple[Plugin, ...] = (
     ARITHMETIC_TEST_PLUGIN,
     SEQUENCES,
-    IMAGE_OPERATORS,
-    TABLE_OPERATORS,
 )
 TEST_SYSTEM_PLUGINS: tuple[Plugin, ...] = (*BUILTIN_FAMILIES, *TEST_FIXTURE_PLUGINS)
 TEST_BUILD_DIGEST = "a" * 64

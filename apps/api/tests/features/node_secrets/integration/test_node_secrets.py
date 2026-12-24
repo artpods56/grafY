@@ -51,7 +51,7 @@ from grafy_testkit.identity import (
     TEST_USER_ID,
     browser_actor_override,
 )
-from grafy_workbench.text import TEXT
+from grafy_workbench.text.plugin import TEXT
 from pydantic import SecretStr
 from sqlalchemy import text
 
@@ -708,7 +708,7 @@ async def test_deployment_default_requires_binding(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, _, _ = node_secret_setup
-    from grafy_plugin_llm import LLM
+    from grafy_plugin_ai.llm.plugin import LLM
 
     registry = PluginRegistry()
     registry.install(LLM)

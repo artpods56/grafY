@@ -23,7 +23,6 @@ from grafy_core.artifacts import (
 )
 from grafy_core.artifacts.documents import (
     FILE_ARTIFACTS,
-    RASTER_IMAGE_ARTIFACT,
     PdfFile,
     RasterImage,
     TiffFile,
@@ -80,13 +79,13 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.providers.clients import serve_client
-from grafy_core.runtime.artifact_values import ArtifactValues, inline_model_artifact
+from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
-from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL
-from grafy_plugin_litellm_ocr.plugin import LITELLM_OCR
+from grafy_plugin_ai.litellm_ocr.craft import CRAFT_MODEL
+from grafy_plugin_ai.litellm_ocr.plugin import LITELLM_OCR
 from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
 from grafy_storage import LocalFileObjectStore
@@ -101,9 +100,9 @@ from grafy_testkit.api.run_harness import (
 )
 from grafy_workbench.image.plugin import IMAGES
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
-from grafy_workbench.ocr import OCR
-from grafy_workbench.table import TABLES
-from grafy_workbench.text import TEXT
+from grafy_workbench.ocr.plugin import OCR
+from grafy_workbench.table.plugin import TABLES
+from grafy_workbench.text.plugin import TEXT
 from PIL import Image
 from pydantic import Field, SecretStr
 
@@ -118,7 +117,7 @@ FIXTURES.register_service_contract_dependency(DocumentOcr)
 FIXTURES.register_artifact_type_dependency(MARKDOWN)
 FIXTURES.register_artifact_type_dependency(TABLE_DATA)
 FIXTURES.register_artifact_type_dependency(TEXT_VALUE)
-FIXTURES.register(inline_model_artifact(IMAGE_REGIONS, ImageRegionSet))
+FIXTURES.register_artifact_type_dependency(IMAGE_REGIONS)
 
 READ_KEYS: list[str] = []
 
@@ -499,8 +498,8 @@ async def _write_raster(values: ArtifactValues) -> ArtifactRef:
 
 def test_features_appear_on_provider_service_outputs() -> None:
     from grafy_api.features.catalog.port_schemas import PortResponse
-    from grafy_plugin_mistral.ocr import MistralOcrProviderNode
-    from grafy_plugin_reducto.ocr import ReductoOcrProviderNode
+    from grafy_plugin_ai.mistral.ocr import MistralOcrProviderNode
+    from grafy_plugin_ai.reducto.ocr import ReductoOcrProviderNode
 
     mistral = PortResponse.from_output_port(
         MistralOcrProviderNode.output_contract.ports["engine"]
@@ -846,11 +845,12 @@ async def test_run_service_marks_ocr_stale_when_the_provider_changes(
     registry.install(FIXTURES)
     registry.install(OCR)
     registry.install(LITELLM_OCR)
+    registry.install(IMAGES)
     registry.install(MAP_TOPONYMS)
     registry.freeze()
     secrets = RecordingNodeSecrets({"provider": "k1", "other": "k2"})
     values = ArtifactValues(
-        (*registry.artifacts, *FILE_ARTIFACTS, RASTER_IMAGE_ARTIFACT),
+        (*registry.artifacts, *FILE_ARTIFACTS),
         uow=uow_memory,
         storage=storage,
         bucket="artifacts",

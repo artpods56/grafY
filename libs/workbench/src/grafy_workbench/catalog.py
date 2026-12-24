@@ -7,16 +7,16 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 
-from grafy_workbench.eval import EVAL
-from grafy_workbench.extract import EXTRACT
-from grafy_workbench.file import FILES
-from grafy_workbench.image import IMAGES
-from grafy_workbench.ocr import OCR
-from grafy_workbench.schema import SCHEMAS
-from grafy_workbench.sequence import SEQUENCES
+from grafy_workbench.eval.plugin import EVAL
+from grafy_workbench.extract.plugin import EXTRACT
+from grafy_workbench.file.plugin import FILES
+from grafy_workbench.image.plugin import IMAGES
+from grafy_workbench.ocr.plugin import OCR
+from grafy_workbench.schema.plugin import SCHEMAS
+from grafy_workbench.sequence.plugin import SEQUENCES
 from grafy_workbench.table.plugin import TABLES
-from grafy_workbench.text import TEXT
-from grafy_workbench.value import VALUE
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.value.plugin import VALUE
 
 
 BUILTIN_FAMILIES: tuple[Plugin, ...] = (

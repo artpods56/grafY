@@ -59,12 +59,12 @@ from grafy_plugin_gis.artifacts import (
     GEO_POINT,
 )
 from grafy_plugin_gis.declaration import GIS
-from grafy_plugin_image.declaration import IMAGES
-from grafy_plugin_llm.declaration import LLM
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.image.declaration import IMAGES
+from grafy_plugin_ai.llm.declaration import LLM
+from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
-from grafy_workbench.text import TEXT
-from grafy_workbench.value import VALUE
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.value.plugin import VALUE
 from pydantic import AnyHttpUrl
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000001")

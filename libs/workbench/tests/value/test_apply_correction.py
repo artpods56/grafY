@@ -14,7 +14,7 @@ from grafy_core.plugins import NodeCachePolicy, PluginRegistry
 from grafy_core.runtime.execution import NodeRunError, NodeRuntime
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister, PersistedNodeOutput
-from grafy_workbench.value import VALUE
+from grafy_workbench.value.plugin import VALUE
 from grafy_workbench.value.nodes import ApplyCorrectionNode
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000902")

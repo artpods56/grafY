@@ -23,8 +23,8 @@ Backward compatibility with the initial OCR service contracts (`ocr.reader@1`, `
 
 `plugins/` remains strictly a backend packaging and dependency boundary. It explicitly accommodates three kinds of in-process packages:
 
-1. **Vendor / gateway provider plugins** (`plugins/mistral`, `plugins/reducto`, `plugins/litellm_ocr`, `plugins/llm`, future `plugins/tesseract`): grouped by vendor or model gateway so SDKs, egress rules, credential verifiers, and HTTP clients live in one place.
-2. **Heavy native-dependency domain plugins** (`plugins/gis`, `plugins/image`, `plugins/table`): broadly reusable domains whose native or third-party dependencies stay out of `grafy-workbench`.
+1. **Vendor / gateway provider plugins** (`plugins/ai`, one subpackage and one extra each for `llm`, `mistral`, `reducto` and `litellm_ocr`): grouped by vendor or model gateway so SDKs, egress rules, credential verifiers, and HTTP clients live in one place.
+2. **Heavy native-dependency domain plugins** (`plugins/gis`): broadly reusable domains whose native dependencies stay out of `grafy-workbench`. Image and table operators need only `pillow` and `openpyxl`, so they are builtin.
 3. **Experimental / project-specific vertical plugins** (such as `plugins/map_toponyms`): domain-specific research pipelines whose nodes work primarily together or call specialized endpoints (Visual Jev, Label Studio, Cyrillic place matching). Putting them in their own plugin package and opt-in Pack keeps `grafy-workbench` clean without forcing premature generic abstractions.
 
 `grafy-workbench` holds only broadly reusable, dependency-light, vendor-neutral builtins and consumer nodes. Shared pooled HTTP client helpers (`provider_http.py`) live in `grafy_core` so both `grafy_api` shutdown hooks and multiple plugins can use them without cross-plugin imports.
@@ -75,6 +75,6 @@ visible, the port reads **No engine enabled**.
 ## Consequences
 
 - **Breaking change for OCR contracts and legacy vendor operators:** saved graphs referencing `mistral.ocr.process`, `reducto.ocr.process`, `ocr.read`, or old service contract keys will not compile; this is accepted because no production migration is required.
-- **Credentials survive intact:** `plugins/litellm_ocr` keeps `provider_kind="litellm"` and `plugins/map_toponyms` keeps `"jev"`, `"label_studio"`, and `"s3"`, so existing encrypted Vault credentials stay valid.
+- **Credentials survive intact:** the `litellm_ocr` family keeps `provider_kind="litellm"` and `plugins/map_toponyms` keeps `"jev"`, `"label_studio"`, and `"s3"`, so existing encrypted Vault credentials stay valid.
 - **Discovery is not entitlement:** disabling a Pack or operator in `catalog.toml` or unsubscribing a Workspace hides it from Add-node and contextual discovery, but does not block execution of existing graphs or direct programmatic authoring. Data-residency enforcement, if required later, will be a separate runtime policy.
 - **Clean extension path:** adding a new engine such as Tesseract requires only a new `plugins/tesseract` package implementing `DocumentOcr` (using `bounded_subprocess` with zero secrets); it joins the `Document OCR` Pack and the canvas engine picker automatically.

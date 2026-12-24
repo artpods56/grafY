@@ -10,17 +10,12 @@ dependencies = [
     "grafy-crypto",
     "grafy-core",
     "grafy-persistence",
-    "grafy-workbench",
+    "grafy-workbench[image,table]",
     "grafy-storage",
     "grafy-shared",
+    "grafy-plugin-ai[litellm-ocr,llm,mistral,reducto]",
     "grafy-plugin-gis",
-    "grafy-plugin-image",
-    "grafy-plugin-llm",
-    "grafy-plugin-litellm-ocr",
     "grafy-plugin-map-toponyms",
-    "grafy-plugin-mistral",
-    "grafy-plugin-reducto",
-    "grafy-plugin-table",
 ]
 
 [tool.uv]
@@ -37,14 +32,9 @@ members = [
     "libs/shared",
     "libs/testkit",
     "apps/api",
+    "plugins/ai",
     "plugins/gis",
-    "plugins/image",
-    "plugins/llm",
-    "plugins/litellm_ocr",
     "plugins/map_toponyms",
-    "plugins/mistral",
-    "plugins/reducto",
-    "plugins/table",
 ]
 exclude = [
     # Own lock: the tiler targets Python 3.13, the workspace Python 3.14.
@@ -61,14 +51,9 @@ grafy-storage = { workspace = true }
 grafy-workbench = { workspace = true }
 grafy-shared = { workspace = true }
 grafy-testkit = { workspace = true }
+grafy-plugin-ai = { workspace = true }
 grafy-plugin-gis = { workspace = true }
-grafy-plugin-image = { workspace = true }
-grafy-plugin-llm = { workspace = true }
-grafy-plugin-litellm-ocr = { workspace = true }
 grafy-plugin-map-toponyms = { workspace = true }
-grafy-plugin-mistral = { workspace = true }
-grafy-plugin-reducto = { workspace = true }
-grafy-plugin-table = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -101,13 +86,8 @@ include = [
     "libs/workbench/*",
     "libs/shared/*",
     "libs/testkit/*",
-    "plugins/image/*",
-    "plugins/table/*",
-    "plugins/llm/*",
-    "plugins/litellm_ocr/*",
     "plugins/map_toponyms/*",
-    "plugins/mistral/*",
-    "plugins/reducto/*",
+    "plugins/ai/*",
     "plugins/gis/*",
     "apps/api/*",
     "tests/*",
@@ -133,13 +113,8 @@ executionEnvironments = [
         "libs/workbench/src",
         "libs/shared/src",
         "libs/testkit/src",
-        "plugins/image/src",
-        "plugins/table/src",
-        "plugins/llm/src",
-        "plugins/litellm_ocr/src",
         "plugins/map_toponyms/src",
-        "plugins/mistral/src",
-        "plugins/reducto/src",
+        "plugins/ai/src",
         "plugins/gis/src",
         "apps/api/src",
     ] },

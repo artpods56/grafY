@@ -12,14 +12,16 @@ workspace `grafy-core` dependency and deployment build identity with families in
 **Packs**, never raw Python plugin slugs. Every package under `plugins/` falls
 into one of three kinds:
 
-1. **Vendor / gateway provider plugins** (`plugins/mistral`, `plugins/reducto`,
-   `plugins/litellm_ocr`, `plugins/llm`, future `plugins/tesseract`): grouped by
-   vendor or shared model gateway so SDKs, egress contracts, credential verifiers,
-   and clients live in one place. Each Provider node implements one
+1. **Vendor / gateway provider plugins** (`plugins/ai`): one distribution with a
+   subpackage and a `Plugin` per vendor or shared model gateway (`llm`, `mistral`,
+   `reducto`, `litellm_ocr`), so SDKs, egress contracts, credential verifiers, and
+   clients live in one place. Providers never import each other, and each one's
+   third-party dependencies go in the extra named after its subpackage (ADR 0020). Each Provider node implements one
    `@service_contract` from `grafy_core.contracts` in v1.
-2. **Heavy native-dependency domain plugins** (`plugins/gis`, `plugins/image`,
-   `plugins/table`): broadly reusable domains whose native or third-party
-   dependencies stay out of `grafy-workbench`.
+2. **Heavy native-dependency domain plugins** (`plugins/gis`): broadly reusable
+   domains whose native dependencies stay out of `grafy-workbench`. A light
+   dependency of a builtin family (`pillow`, `openpyxl`) is a `grafy-workbench`
+   extra instead.
 3. **Experimental / project-specific vertical plugins** (such as
    `plugins/map_toponyms`): specialized research pipelines whose nodes work
    primarily together or target project-specific endpoints (such as Visual Jev

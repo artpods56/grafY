@@ -15,16 +15,7 @@ REPO_ROOT = next(
     p for p in Path(__file__).resolve().parents if (p / "uv.lock").is_file()
 )
 
-PUBLISHED_PLUGIN_FAMILIES = (
-    "image",
-    "table",
-    "gis",
-    "llm",
-    "litellm_ocr",
-    "map_toponyms",
-    "mistral",
-    "reducto",
-)
+PUBLISHED_PLUGIN_FAMILIES = ("ai", "gis", "map_toponyms")
 INSTALLED_PLUGIN_FAMILIES = PUBLISHED_PLUGIN_FAMILIES
 WORKBENCH_FAMILIES = (
     "image",
@@ -127,10 +118,13 @@ def test_import_boundary_scan_resolves_python_import_forms(
 def test_plugin_families_are_installed_from_the_workspace() -> None:
     root_document = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     root_project = cast(dict[str, object], root_document["project"])
-    root_dependencies = cast(list[str], root_project["dependencies"])
+    root_dependencies = {
+        _package_name(requirement)
+        for requirement in cast(list[str], root_project["dependencies"])
+    }
     assert not root_project.get("optional-dependencies")
     for family in INSTALLED_PLUGIN_FAMILIES:
-        assert f"grafy-plugin-{family.replace('_', '-')}" in root_dependencies
+        assert f"grafy_plugin_{family}" in root_dependencies
 
     workspace = cast(dict[str, object], root_document["tool"])["uv"]
     workspace = cast(dict[str, object], workspace)["workspace"]
@@ -337,9 +331,8 @@ def test_converged_operator_implementations_are_owned_by_the_application() -> No
 
     for family in WORKBENCH_FAMILIES:
         assert (REPO_ROOT / "libs/workbench/src/grafy_workbench" / family).is_dir()
-        # image/table stay dual-homed; ocr's old plugin tree is only local leftovers.
-        if family not in {"image", "table", "ocr"}:
-            assert not (REPO_ROOT / "plugins" / family).exists()
+        # A checkout can keep an old plugin directory for its untracked caches.
+        assert not (REPO_ROOT / "plugins" / family / "pyproject.toml").exists()
 
 
 def test_plugin_families_do_not_import_http_or_api_modules() -> None:

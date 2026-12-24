@@ -9,14 +9,9 @@ members = [
     "grafy-core",
     "grafy-crypto",
     "grafy-persistence",
+    "grafy-plugin-ai",
     "grafy-plugin-gis",
-    "grafy-plugin-image",
-    "grafy-plugin-litellm-ocr",
-    "grafy-plugin-llm",
     "grafy-plugin-map-toponyms",
-    "grafy-plugin-mistral",
-    "grafy-plugin-reducto",
-    "grafy-plugin-table",
     "grafy-shared",
     "grafy-storage",
     "grafy-testkit",
@@ -597,17 +592,12 @@ dependencies = [
     { name = "grafy-core" },
     { name = "grafy-crypto" },
     { name = "grafy-persistence" },
+    { name = "grafy-plugin-ai", extra = ["litellm-ocr", "llm", "mistral", "reducto"] },
     { name = "grafy-plugin-gis" },
-    { name = "grafy-plugin-image" },
-    { name = "grafy-plugin-litellm-ocr" },
-    { name = "grafy-plugin-llm" },
     { name = "grafy-plugin-map-toponyms" },
-    { name = "grafy-plugin-mistral" },
-    { name = "grafy-plugin-reducto" },
-    { name = "grafy-plugin-table" },
     { name = "grafy-shared" },
     { name = "grafy-storage" },
-    { name = "grafy-workbench" },
+    { name = "grafy-workbench", extra = ["image", "table"] },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "ijson" },
@@ -632,17 +622,12 @@ requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-crypto", editable = "libs/crypto" },
     { name = "grafy-persistence", editable = "libs/persistence" },
+    { name = "grafy-plugin-ai", extras = ["litellm-ocr", "llm", "mistral", "reducto"], editable = "plugins/ai" },
     { name = "grafy-plugin-gis", editable = "plugins/gis" },
-    { name = "grafy-plugin-image", editable = "plugins/image" },
-    { name = "grafy-plugin-litellm-ocr", editable = "plugins/litellm_ocr" },
-    { name = "grafy-plugin-llm", editable = "plugins/llm" },
     { name = "grafy-plugin-map-toponyms", editable = "plugins/map_toponyms" },
-    { name = "grafy-plugin-mistral", editable = "plugins/mistral" },
-    { name = "grafy-plugin-reducto", editable = "plugins/reducto" },
-    { name = "grafy-plugin-table", editable = "plugins/table" },
     { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-storage", editable = "libs/storage" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "httpx2", specifier = ">=2.0" },
     { name = "ijson", specifier = ">=3.5.1" },
@@ -724,12 +709,68 @@ requires-dist = [
 ]
 
 [[package]]
+name = "grafy-plugin-ai"
+version = "0.1.0"
+source = { editable = "plugins/ai" }
+dependencies = [
+    { name = "grafy-core" },
+    { name = "pydantic" },
+]
+
+[package.optional-dependencies]
+litellm-ocr = [
+    { name = "httpx" },
+    { name = "pillow" },
+    { name = "shapely" },
+]
+llm = [
+    { name = "httpx" },
+    { name = "openai" },
+    { name = "pillow" },
+]
+mistral = [
+    { name = "httpx" },
+    { name = "httpx2" },
+    { name = "mistralai" },
+]
+reducto = [
+    { name = "httpx" },
+    { name = "reductoai" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "grafy-core", editable = "libs/core" },
+    { name = "httpx", marker = "extra == 'litellm-ocr'", specifier = ">=0.28.1" },
+    { name = "httpx", marker = "extra == 'llm'", specifier = ">=0.28.1" },
+    { name = "httpx", marker = "extra == 'mistral'", specifier = ">=0.28.1" },
+    { name = "httpx", marker = "extra == 'reducto'", specifier = ">=0.28.1" },
+    { name = "httpx2", marker = "extra == 'mistral'", specifier = ">=2.0" },
+    { name = "mistralai", marker = "extra == 'mistral'", specifier = ">=3.1.0,<4" },
+    { name = "openai", marker = "extra == 'llm'", specifier = ">=3.31,<4" },
+    { name = "pillow", marker = "extra == 'litellm-ocr'" },
+    { name = "pillow", marker = "extra == 'llm'" },
+    { name = "pydantic" },
+    { name = "reductoai", marker = "extra == 'reducto'", specifier = ">=0.26.0,<0.27" },
+    { name = "shapely", marker = "extra == 'litellm-ocr'", specifier = ">=2.1.0" },
+]
+provides-extras = ["llm", "mistral", "reducto", "litellm-ocr"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8.4.2" }]
+
+[[package]]
 name = "grafy-plugin-gis"
 version = "0.1.0"
 source = { editable = "plugins/gis" }
 dependencies = [
     { name = "grafy-core" },
-    { name = "grafy-workbench" },
+    { name = "grafy-workbench", extra = ["table"] },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -746,7 +787,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["table"], editable = "libs/workbench" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -759,95 +800,12 @@ requires-dist = [
 dev = [{ name = "pytest", specifier = ">=8.4.2" }]
 
 [[package]]
-name = "grafy-plugin-image"
-version = "0.1.0"
-source = { editable = "plugins/image" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "pillow" },
-    { name = "pydantic" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "pillow" },
-    { name = "pydantic" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8.4.2" },
-    { name = "pytest-asyncio", specifier = ">=1.3.0" },
-]
-
-[[package]]
-name = "grafy-plugin-litellm-ocr"
-version = "0.1.0"
-source = { editable = "plugins/litellm_ocr" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "httpx" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "shapely" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "shapely", specifier = ">=2.1.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.4.2" }]
-
-[[package]]
-name = "grafy-plugin-llm"
-version = "0.1.0"
-source = { editable = "plugins/llm" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "openai" },
-    { name = "pydantic" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "openai", specifier = ">=3.31,<4" },
-    { name = "pydantic" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.4.2" }]
-
-[[package]]
 name = "grafy-plugin-map-toponyms"
 version = "0.1.0"
 source = { editable = "plugins/map_toponyms" }
 dependencies = [
     { name = "grafy-core" },
-    { name = "grafy-workbench" },
+    { name = "grafy-workbench", extra = ["table"] },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -863,85 +821,12 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["table"], editable = "libs/workbench" },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pyproj", specifier = ">=3.7.0" },
     { name = "shapely", specifier = ">=2.1.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.4.2" }]
-
-[[package]]
-name = "grafy-plugin-mistral"
-version = "0.1.0"
-source = { editable = "plugins/mistral" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "httpx2" },
-    { name = "mistralai" },
-    { name = "pydantic" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "httpx2", specifier = ">=2.0" },
-    { name = "mistralai", specifier = ">=3.1.0,<4" },
-    { name = "pydantic" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.4.2" }]
-
-[[package]]
-name = "grafy-plugin-reducto"
-version = "0.1.0"
-source = { editable = "plugins/reducto" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "reductoai" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "pydantic" },
-    { name = "reductoai", specifier = ">=0.26.0,<0.27" },
-]
-
-[[package]]
-name = "grafy-plugin-table"
-version = "0.1.0"
-source = { editable = "plugins/table" }
-dependencies = [
-    { name = "grafy-core" },
-    { name = "grafy-workbench" },
-    { name = "openpyxl" },
-    { name = "pydantic" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "grafy-core", editable = "libs/core" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
-    { name = "openpyxl", specifier = ">=3.1.5" },
-    { name = "pydantic" },
 ]
 
 [package.metadata.requires-dev]
@@ -990,10 +875,8 @@ dependencies = [
     { name = "grafy-client" },
     { name = "grafy-core" },
     { name = "grafy-persistence" },
-    { name = "grafy-plugin-image" },
-    { name = "grafy-plugin-table" },
     { name = "grafy-shared" },
-    { name = "grafy-workbench" },
+    { name = "grafy-workbench", extra = ["image", "table"] },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "pillow" },
@@ -1012,10 +895,8 @@ requires-dist = [
     { name = "grafy-client", editable = "libs/client" },
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-persistence", editable = "libs/persistence" },
-    { name = "grafy-plugin-image", editable = "plugins/image" },
-    { name = "grafy-plugin-table", editable = "plugins/table" },
     { name = "grafy-shared", editable = "libs/shared" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "pillow" },
@@ -1035,11 +916,22 @@ dependencies = [
     { name = "pydantic" },
 ]
 
+[package.optional-dependencies]
+image = [
+    { name = "pillow" },
+]
+table = [
+    { name = "openpyxl" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
+    { name = "openpyxl", marker = "extra == 'table'", specifier = ">=3.1.5" },
+    { name = "pillow", marker = "extra == 'image'" },
     { name = "pydantic" },
 ]
+provides-extras = ["image", "table"]
 
 [[package]]
 name = "grafy-workspace"
@@ -1052,17 +944,12 @@ dependencies = [
     { name = "grafy-core" },
     { name = "grafy-crypto" },
     { name = "grafy-persistence" },
+    { name = "grafy-plugin-ai", extra = ["litellm-ocr", "llm", "mistral", "reducto"] },
     { name = "grafy-plugin-gis" },
-    { name = "grafy-plugin-image" },
-    { name = "grafy-plugin-litellm-ocr" },
-    { name = "grafy-plugin-llm" },
     { name = "grafy-plugin-map-toponyms" },
-    { name = "grafy-plugin-mistral" },
-    { name = "grafy-plugin-reducto" },
-    { name = "grafy-plugin-table" },
     { name = "grafy-shared" },
     { name = "grafy-storage" },
-    { name = "grafy-workbench" },
+    { name = "grafy-workbench", extra = ["image", "table"] },
 ]
 
 [package.dev-dependencies]
@@ -1090,17 +977,12 @@ requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-crypto", editable = "libs/crypto" },
     { name = "grafy-persistence", editable = "libs/persistence" },
+    { name = "grafy-plugin-ai", extras = ["litellm-ocr", "llm", "mistral", "reducto"], editable = "plugins/ai" },
     { name = "grafy-plugin-gis", editable = "plugins/gis" },
-    { name = "grafy-plugin-image", editable = "plugins/image" },
-    { name = "grafy-plugin-litellm-ocr", editable = "plugins/litellm_ocr" },
-    { name = "grafy-plugin-llm", editable = "plugins/llm" },
     { name = "grafy-plugin-map-toponyms", editable = "plugins/map_toponyms" },
-    { name = "grafy-plugin-mistral", editable = "plugins/mistral" },
-    { name = "grafy-plugin-reducto", editable = "plugins/reducto" },
-    { name = "grafy-plugin-table", editable = "plugins/table" },
     { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-storage", editable = "libs/storage" },
-    { name = "grafy-workbench", editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
 ]
 
 [package.metadata.requires-dev]

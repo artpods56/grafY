@@ -47,7 +47,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.text import TEXT
+from grafy_workbench.text.plugin import TEXT
 from pydantic import Field, SecretStr, StrictStr
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000951")

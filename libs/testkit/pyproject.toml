@@ -15,9 +15,7 @@ dependencies = [
     "grafy-core",
     "grafy-persistence",
     "grafy-shared",
-    "grafy-plugin-image",
-    "grafy-plugin-table",
-    "grafy-workbench",
+    "grafy-workbench[image,table]",
     "httpx2",
     "pillow",
     "polyfactory",
@@ -33,8 +31,6 @@ grafy-shared = { workspace = true }
 grafy-api = { workspace = true }
 grafy-core = { workspace = true }
 grafy-persistence = { workspace = true }
-grafy-plugin-image = { workspace = true }
-grafy-plugin-table = { workspace = true }
 grafy-workbench = { workspace = true }
 
 [tool.basedpyright]

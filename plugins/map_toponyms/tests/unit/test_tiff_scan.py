@@ -8,7 +8,7 @@ import pytest
 from grafy_core.contracts.ocr import ServiceCacheIdentity, TextRegion, TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
-from grafy_plugin_litellm_ocr.craft import CRAFT_URL, CraftDetector
+from grafy_plugin_ai.litellm_ocr.craft import CRAFT_URL, CraftDetector
 from grafy_plugin_map_toponyms.tiff_scan import Window, detect_area
 from pydantic import SecretStr
 

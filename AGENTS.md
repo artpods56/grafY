@@ -57,7 +57,7 @@ elsewhere. Walk this list and say which entries applied:
   committed file lags the schema.
 - **Builtin families vs Plugins.** A node or artifact behavior may live in
   app-owned builtin families under `libs/workbench` and in one of `plugins/*` (gis,
-  image, llm, litellm_ocr, map_toponyms, mistral, reducto, table).
+  map_toponyms, and ai, which holds llm, litellm_ocr, mistral and reducto).
   Provider-shaped features need a decision per host, even if the decision is
   "not here".
 - **Tenancy and capabilities.** Every graph belongs to exactly one Workspace;

@@ -734,8 +734,12 @@ def test_real_locked_versions_are_scoped_to_the_family() -> None:
     # Pick one third-party package the LLM or Mistral family locks but the
     # GIS family does not — its absence proves one family's dependency set
     # cannot drag another family's versions into a GIS node's identity.
-    llm = set(locked_dependency_versions(UV_LOCK, "grafy-plugin-llm"))
-    mistral = set(locked_dependency_versions(UV_LOCK, "grafy-plugin-mistral"))
+    llm = set(
+        locked_dependency_versions(UV_LOCK, "grafy-plugin-ai", frozenset({"llm"}))
+    )
+    mistral = set(
+        locked_dependency_versions(UV_LOCK, "grafy-plugin-ai", frozenset({"mistral"}))
+    )
     assert not any(entry.startswith("grafy-") for entry in llm | mistral)
     foreign = sorted((llm | mistral) - set(gis))
     assert foreign

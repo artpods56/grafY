@@ -95,11 +95,11 @@ from grafy_core.runtime.persistence import (
     OutputPersister,
 )
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.schema import SCHEMAS
+from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
-from grafy_workbench.sequence import SEQUENCES
-from grafy_workbench.text import TEXT
-from grafy_workbench.value import VALUE
+from grafy_workbench.sequence.plugin import SEQUENCES
+from grafy_workbench.text.plugin import TEXT
+from grafy_workbench.value.plugin import VALUE
 from PIL import Image
 from pydantic import Field, SecretStr, StrictStr
 

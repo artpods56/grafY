@@ -33,7 +33,7 @@ from grafy_core.contracts.table import (
 )
 from pydantic import ValidationError
 
-from grafy_workbench.table import TABLES
+from grafy_workbench.table.plugin import TABLES
 
 from grafy_workbench.table.persistence import table_artifact
 
@@ -205,6 +205,7 @@ def test_table_plugin_registers_chunked_persistence() -> None:
         ("table.concat", 1),
         ("table.extract_from_markdown", 1),
         ("table.from_structured", 1),
+        ("table.import", 1),
         ("table.merge_by_key", 1),
         ("table.expand_abbreviations", 1),
         ("table.split_records", 1),

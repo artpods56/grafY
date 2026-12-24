@@ -19,7 +19,7 @@ import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.ocr.declaration import OCR
 
 _ = (_table_declaration.__name__, _text_nodes.__name__)
-# Image regions are owned by the image plugin; note the type so this output
+# Image regions are owned by the image family; note the type so this output
 # derives without importing that plugin from a builtin family.
 note_declaration(ImageRegionSet, IMAGE_REGIONS.key)
 
