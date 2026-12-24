@@ -1,15 +1,6 @@
-from grafy_plugin_ai.litellm_ocr import (
-    craft,
-    paddle_recognizer,
-    yolo_text,
-)
-from grafy_plugin_ai.litellm_ocr.declaration import LITELLM_OCR
+from grafy_plugin_ai.litellm_ocr import craft, paddle_recognizer, yolo_text
+from grafy_plugin_ai.litellm_ocr.declaration import LITELLM_OCR as DECLARED
 
-# Importing the node modules registers their operators.
-_ = (
-    craft,
-    paddle_recognizer,
-    yolo_text,
-)
+LITELLM_OCR = DECLARED.with_operators(craft, paddle_recognizer, yolo_text)
 
 __all__ = ["LITELLM_OCR"]

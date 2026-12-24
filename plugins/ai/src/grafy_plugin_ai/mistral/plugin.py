@@ -1,8 +1,6 @@
-from grafy_plugin_ai.mistral import (
-    ocr,  # registers the mistral.* operators on MISTRAL
-)
-from grafy_plugin_ai.mistral.declaration import MISTRAL
+from grafy_plugin_ai.mistral import ocr
+from grafy_plugin_ai.mistral.declaration import MISTRAL as DECLARED
 
-_ = ocr
+MISTRAL = DECLARED.with_operators(ocr)
 
 __all__ = ["MISTRAL"]
