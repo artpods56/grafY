@@ -14,6 +14,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
+from grafy_core.artifacts.declared_values import note_declaration
 
 
 class JsonSchemaPayload(BaseModel):
@@ -34,6 +35,7 @@ JSON_DATA = ArtifactTypeSpec(
     payload_schema={"type": "object", "additionalProperties": True},
     preview_kind=ArtifactPreviewKind.TEXT,
 )
+note_declaration(JsonData, JSON_DATA.key)
 
 
 JSON_SCHEMA = ArtifactTypeSpec(

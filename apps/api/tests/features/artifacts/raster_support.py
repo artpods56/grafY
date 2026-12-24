@@ -33,7 +33,7 @@ from grafy_api.ports.tiler import (
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.nodes.ports import Ref
 from grafy_core.ports.storage import (
     FileStoragePort,

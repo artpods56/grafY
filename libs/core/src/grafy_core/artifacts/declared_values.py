@@ -1,9 +1,9 @@
 """Value classes noted before a node contract is derived.
 
 A node class derives its ports when the class body runs. That is often before
-``ArtifactValues`` exists. ``Plugin.register`` and the built-in file and raster
-declarations note the class here first. Noting the same class and key again is
-a no-op. Noting the same class for a different key fails.
+``ArtifactValues`` exists. Core notes its own value classes next to their
+contracts, and ``Plugin.register`` notes a family's. Noting the same class and
+key again is a no-op. Noting the same class for a different key fails.
 """
 
 from grafy_core.artifacts import ArtifactTypeKey

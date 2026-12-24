@@ -109,7 +109,8 @@ package exposes its service in `__init__.py`.
 | Project browser, folders, archive or favorites | `application/projects/{queries,folders,archive,user_state}.py` |
 | Artifact collections, file access or conversions | `artifacts/{collections,files,conversions}.py` |
 | Artifact files, stored models and lineage | `artifacts/{documents,stored_models,lineage,conversion_types}.py` |
-| Node definitions, execution context or ports | `nodes/{__init__,context,ports,progress,derivation,callable,declared_values,config_ports}.py` |
+| The artifact type a Python value class stands for | `artifacts/declared_values.py` |
+| Node definitions, execution context or ports | `nodes/{__init__,context,ports,progress,derivation,callable,config_ports}.py` |
 | Shared payloads and service contracts | `contracts/{artifacts,files,metrics,schema,services,table,eval,extract,ocr}.py` |
 | Raster encoding, masks and transforms | `raster/{codec,masks,transforms}.py` |
 | Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial/contracts.py` |

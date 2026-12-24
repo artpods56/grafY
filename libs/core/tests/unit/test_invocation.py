@@ -26,7 +26,7 @@ from grafy_core.nodes import (
     derive_input_contract,
     derive_output_contract,
 )
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.runtime.artifact_values import (
     Artifact,
     ArtifactFiles,

@@ -22,7 +22,7 @@ from grafy_core.nodes import (
     UserFacingNodeError,
     bind_node_secrets,
 )
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,

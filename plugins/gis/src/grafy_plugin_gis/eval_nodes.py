@@ -14,7 +14,7 @@ from grafy_core.contracts.eval import (
     GeoPointScorer,
     GeoPointScoreResult,
 )
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.contracts.metrics import (
     EVAL_ITEM_RESULT,
     CounterAggregable,

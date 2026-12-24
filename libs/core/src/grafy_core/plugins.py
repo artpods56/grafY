@@ -53,7 +53,7 @@ from grafy_core.nodes import (
 )
 from grafy_core.nodes.callable import callable_node_class, own_callable_doc
 from grafy_core.nodes.config_ports import ConfigInputPort, config_input_ports
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.nodes.field_options import NodeFieldOptionsProvider
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.node_secrets import (

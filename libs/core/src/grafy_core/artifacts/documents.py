@@ -23,7 +23,7 @@ from grafy_core.contracts.files import (
     XLSX_FILE,
 )
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.runtime.artifact_values import (
     Artifact,
     ArtifactFiles,
