@@ -27,7 +27,7 @@ Backward compatibility with the initial OCR service contracts (`ocr.reader@1`, `
 2. **Heavy native-dependency domain plugins** (`plugins/gis`): broadly reusable domains whose native dependencies stay out of `grafy-workbench`. Image and table operators need only `pillow` and `openpyxl`, so they are builtin.
 3. **Experimental / project-specific vertical plugins** (such as `plugins/map_toponyms`): domain-specific research pipelines whose nodes work primarily together or call specialized endpoints (Visual Jev, Cyrillic place matching). Putting them in their own plugin package and opt-in Pack keeps `grafy-workbench` clean without forcing premature generic abstractions.
 
-`grafy-workbench` holds only broadly reusable, dependency-light, vendor-neutral builtins and consumer nodes. Shared pooled HTTP client helpers (`provider_http.py`) live in `grafy_core` so both `grafy_api` shutdown hooks and multiple plugins can use them without cross-plugin imports.
+`grafy-workbench` holds only broadly reusable, dependency-light, vendor-neutral builtins and consumer nodes. Shared pooled HTTP client helpers live in `grafy_core.providers` so both `grafy_api` shutdown hooks and multiple plugins can use them without cross-plugin imports.
 
 ### 2. Greenfield OCR service contracts and runner-enforced feature gating
 
@@ -77,4 +77,4 @@ visible, the port reads **No engine enabled**.
 - **Breaking change for OCR contracts and legacy vendor operators:** saved graphs referencing `mistral.ocr.process`, `reducto.ocr.process`, `ocr.read`, or old service contract keys will not compile; this is accepted because no production migration is required.
 - **Credentials survive intact:** the `litellm_ocr` family keeps `provider_kind="litellm"` and `plugins/map_toponyms` keeps `"jev"`, so their existing encrypted Vault credentials stay valid. The `"s3"` and Label Studio kinds went away with the Label Studio exchange nodes.
 - **Discovery is not entitlement:** disabling a Pack or operator in `catalog.toml` or unsubscribing a Workspace hides it from Add-node and contextual discovery, but does not block execution of existing graphs or direct programmatic authoring. Data-residency enforcement, if required later, will be a separate runtime policy.
-- **Clean extension path:** adding a new engine such as Tesseract requires only a new `plugins/tesseract` package implementing `DocumentOcr` (using `bounded_subprocess` with zero secrets); it joins the `Document OCR` Pack and the canvas engine picker automatically.
+- **Clean extension path:** adding a new engine such as Tesseract requires only a new provider family implementing `DocumentOcr`; it joins the `Document OCR` Pack and the canvas engine picker automatically.

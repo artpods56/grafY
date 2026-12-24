@@ -393,14 +393,14 @@ async def test_geojson_parse_validates_the_document_shape_at_run_time(
     assert isinstance(array_document, JsonFile)
     assert isinstance(projected_document, GeoJsonFile)
 
-    # The user sees one fixed sentence; the cause keeps the specific reason.
+    # The user sees a fixed sentence; the cause keeps the specific reason.
     with pytest.raises(GeoJsonParseError, match="valid GeoJSON") as array_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=array_document),
         )
-    with pytest.raises(GeoJsonParseError, match="valid GeoJSON") as projected_error:
+    with pytest.raises(GeoJsonParseError, match="outside WGS84") as projected_error:
         _ = await node.run(
             node_context,
             node.config_contract.model.model_validate({}),

@@ -5,7 +5,10 @@
 - **Supersedes:** ADR 0005, ADR 0006, ADR 0012, ADR 0013, ADR 0015
 - **Amends:** ADR 0007 (its builtin-family / Plugin split collapses into one kind of
   application-owned node family)
-- **Amended by:** [ADR 0025](0025-packs-and-ocr-provider-architecture.md) (separates UI discovery into Packs while keeping `plugins/` as code packaging)
+- **Amended by:** [ADR 0020](0020-projects-hold-graphs-and-results-belong-to-nodes.md) (a
+  node is identified by its own source and dependencies, not by the deployment build
+  digest, so a deploy keeps the results of nodes it did not change),
+  [ADR 0025](0025-packs-and-ocr-provider-architecture.md) (separates UI discovery into Packs while keeping `plugins/` as code packaging)
 - **Related:** `docs/design/plugin-unification.md`, `docs/design/plugin-development.md`,
   `CONTEXT.md` (Plugin, Builtin family)
 

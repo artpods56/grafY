@@ -12,12 +12,10 @@ all registered artifact contracts before building upload extension claims,
 execution materializers and artifact readers. Families that consume another
 family's type carry the same exact contract as a dependency.
 
-All registered operators have `BuiltinImplementationIdentity(build_digest)`.
-Invocation-cache keys include that identity. Materialized outputs are reusable
-only when their artifact provenance names the current build. Historical artifacts
-and execution records remain readable after deployment, while old outputs must
-be recomputed. Bindings with no producer identity, including empty sequences,
-are conservatively treated as stale.
+Every registered operator is identified by its own source and locked dependencies
+([ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md)), and
+a stored result is reusable while that identity is unchanged. Historical artifacts
+and execution records remain readable after a deployment that changes it.
 
 Node secrets keep their existing encryption and authenticated-data versions.
 The registry supplies declarations and config dependencies, so a historical

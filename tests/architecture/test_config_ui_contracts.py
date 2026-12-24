@@ -5,6 +5,7 @@ from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_gis.evaluation.geo_points import EvalGeoPointsConfig
 from grafy_plugin_gis.features.from_table import TableToGeoFeaturesConfig
+from grafy_plugin_gis.join.spatial_join import SpatialJoinConfig
 from grafy_plugin_gis.maps.vector_layer import VectorLayerConfig
 from grafy_plugin_ai.llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
@@ -21,6 +22,15 @@ from grafy_workbench.table.merge_by_key import MergeByKeyConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
 from grafy_plugin_map_toponyms.places.match_places import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
+
+# Feature candidates bring their own geometry, so column pickers are hidden.
+_TABLE_CANDIDATES: JsonValue = {
+    "portArtifactType": {
+        "port": "candidates",
+        "notIn": ["geo.feature_collection@1"],
+        "whenUnconnected": "show",
+    }
+}
 
 
 def test_registered_nodes_have_valid_config_ui_schemas() -> None:
@@ -290,14 +300,77 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
         (
             TableToGeoFeaturesConfig,
             {
+                "geometry_mode": {},
                 "geometry_column": {
                     "x-grafy-column-from-port": {
                         "port": "table",
                         "valueTypes": ["text"],
-                    }
+                    },
+                    "x-grafy-visible-when": {"field": "geometry_mode", "eq": "wkt"},
                 },
+                **{
+                    name: {
+                        "x-grafy-column-from-port": {
+                            "port": "table",
+                            "valueTypes": ["number", "integer", "decimal"],
+                        },
+                        "x-grafy-visible-when": {
+                            "field": "geometry_mode",
+                            "eq": "lon_lat",
+                        },
+                    }
+                    for name in ("lon_column", "lat_column")
+                },
+                # Both modes read the CRS, so it is always shown.
+                "source_crs": {},
                 "feature_id_column": {
                     "x-grafy-column-from-port": {"port": "table"},
+                },
+            },
+        ),
+        (
+            SpatialJoinConfig,
+            {
+                "polygon_column": {
+                    "x-grafy-column-from-port": {"port": "candidates"},
+                    "x-grafy-visible-when": {
+                        "all": [
+                            {"field": "mode", "eq": "point_in_polygon"},
+                            _TABLE_CANDIDATES,
+                        ]
+                    },
+                },
+                "boundary_tolerance_m": {
+                    "x-grafy-visible-when": {"field": "mode", "eq": "point_in_polygon"}
+                },
+                "max_rows": {},
+                **{
+                    name: {"x-grafy-visible-when": {"field": "mode", "eq": "radius"}}
+                    for name in ("radius_km", "distance_column")
+                },
+                **{
+                    name: {
+                        "x-grafy-column-from-port": {
+                            "port": "reference",
+                            "valueTypes": ["number", "integer", "decimal"],
+                        }
+                    }
+                    for name in ("reference_lon", "reference_lat")
+                },
+                **{
+                    name: {
+                        "x-grafy-column-from-port": {
+                            "port": "candidates",
+                            "valueTypes": ["number", "integer", "decimal"],
+                        },
+                        "x-grafy-visible-when": {
+                            "all": [
+                                {"field": "mode", "eq": "radius"},
+                                _TABLE_CANDIDATES,
+                            ]
+                        },
+                    }
+                    for name in ("candidate_lon", "candidate_lat")
                 },
             },
         ),

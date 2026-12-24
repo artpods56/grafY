@@ -4,7 +4,7 @@
 - **Amends:** [ADR 0025](0025-packs-and-ocr-provider-architecture.md) section 3
   (a Pack no longer lists operators; it lists Tasks)
 - **Related:** `CONTEXT.md` (Task, Area, Pack, Node catalog, Service contract,
-  Provider node), `apps/api/src/grafy_api/catalog_packs.py`,
+  Provider node), `apps/api/src/grafy_api/features/catalog/definitions.py`,
   `docs/design/plugin-development.md`
 
 ## Context

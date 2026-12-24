@@ -96,7 +96,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | Bind inputs or execute a mapped Run | `features/runs/_engine/{contract,incoming_edges,service_inputs,node_execution,map_sequences}.py` |
 | Remove a Library item or register a stored object | `features/library/delete_artifact.py`, `features/artifacts/mutations.py`, `features/uploads/register_stored.py` |
 | A domain policy, SQL implementation or file store | `libs/core/`, `libs/persistence/`, `libs/storage/` |
-| Node behavior or implementation identity | `libs/workbench/` or `plugins/<family>/`, then `bootstrap/families.py` |
+| Node behavior or implementation identity | `libs/workbench/src/grafy_workbench/<family>/`, `plugins/{gis,map_toponyms}/` or `plugins/ai/src/grafy_plugin_ai/<provider>/`, then `bootstrap/families.py` |
 | A test helper used across packages | `libs/testkit/src/grafy_testkit/`, with API fixtures under `api/` |
 
 Core paths below are relative to `libs/core/src/grafy_core/`. Each application

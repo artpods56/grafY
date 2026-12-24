@@ -525,13 +525,16 @@ through `builtin.file.geojson_to_feature_collection`, so imported GeoJSON and
 features written by GIS nodes share the same stored representation.
 
 A `geo.map_layer@1` is an inline, lightweight drawing recipe. It references one
-feature collection, one georeferenced TIFF, or an ordered list of them as a
-mosaic, or declares one public remote WMS source, and owns visibility, zoom
-range, opacity, attribution, and vector or raster style.
-A `geo.map_document@1` contains only an ordered list of map-layer references, an
-optional basemap, and optional initial bounds. It never embeds source geometry,
-pixels, or tiles. The same exact source can therefore participate in
-several independently styled maps without data duplication.
+feature collection, one georeferenced raster (`file.tiff@1` or
+`image.virtual_raster@1`), or an ordered list of such rasters as a mosaic, or
+declares one public remote WMS source, and owns visibility, zoom range, opacity,
+attribution, and vector or raster style.
+A `geo.map_document@1` contains only an ordered list of artifact references, drawn
+bottom to top, an optional basemap, and optional initial bounds. An entry is a
+map layer, or a feature collection, TIFF or virtual raster referenced directly
+and drawn with the default style. It never embeds source geometry, pixels, or
+tiles. The same exact source can therefore participate in several independently
+styled maps without data duplication.
 
 The artifact HTTP adapter resolves those references into one small immutable
 render descriptor. A raster layer in it is a tile source: a TIFF, a mosaic or a
@@ -576,7 +579,7 @@ pixel filters. `open_run_tiff_page` wires `window_is_empty` so
 `ocr.split_tiff_windows` and `detect_area` skip outside windows without reading
 pixels or calling detectors. GIS map layers and map previews
 (`ArtifactGeoService` and `ArtifactGeoTileService`) also render masked virtual
-rasters, with WGS84 bounds clipped to the mask.
+rasters, alone or as sheets of a mosaic, with WGS84 bounds clipped to the mask.
 
 The API image, thumbnail, source-view, and native-window services resolve
 `image.virtual_raster@1` on demand, key HTTP ETags and `TiffPage.source_sha256`
@@ -676,19 +679,18 @@ and a Run ignores any plug no edge feeds. Every other plug must be fed.
 ### Builtin family
 
 A node family that ships inside the `grafy-workbench` package rather than in its
-own package under `plugins/`. Builtin nodes identify by family slug and the
-deployment's build digest.
+own package under `plugins/`. Its nodes take their implementation identity from
+their own source, as a Plugin's do (ADR 0020).
 _Avoid_: bundled plugin, host plugin, system builtin plugin
 
 ### Plugin
 
-A node-family package under `plugins/<family>/` that the API process loads at
-composition: nodes, artifact types, and the declarations that load and store
-those types, under one stable slug. A Plugin is application code, not a
-deployable. It ships in the API's own image and lockfile, is installed into the
-same `PluginRegistry` as the builtin families from one static tuple, and its
-nodes identify by family slug and the deployment's build digest — exactly as a
-builtin family does. Which families exist is a build decision: a family absent
+A node family under `plugins/` that the API process loads at composition: nodes,
+artifact types, and the declarations that load and store those types, under one
+stable slug. One package may hold several: `plugins/ai` holds a Plugin per
+provider. A Plugin is application code, not a deployable. It ships in the API's
+own image and lockfile and is installed into the same `PluginRegistry` as the
+builtin families from one static tuple. Which families exist is a build decision: a family absent
 from the tuple has no nodes, no artifact types and no catalog entry.
 _Avoid_: release, revision, installation, selection, revocation, publication,
 promotion, registry, sandbox, isolated-only, system plugin
@@ -702,7 +704,10 @@ never catalog identity, and the slug is.
 See [ADR 0017](docs/adr/0017-plugins-are-application-code-in-process.md).
 
 Python execution and its presets are retired, and there is no SQL family.
-All registered nodes use the deployment build identity.
+Every registered node, builtin or Plugin, is identified by its operator id and
+version, the source it imports within its family package, and the locked
+third-party versions that source uses (ADR 0020). A deploy that changes none of
+these keeps the node's results.
 
 ### Egress guard
 
@@ -722,7 +727,7 @@ text from a document`, `Extract structured data`, `Put place names on the
 map`. A Task lists the nodes that do it, in the order a Graph usually uses
 them, and the Service contracts whose Provider nodes are its engines, so a new
 engine Plugin joins its Task without an edit. Tasks are code-defined in
-`apps/api/src/grafy_api/catalog_packs.py`; a Plugin never declares one. A node
+`apps/api/src/grafy_api/features/catalog/definitions.py`; a Plugin never declares one. A node
 may belong to several Tasks, and every listed node belongs to at least one.
 A Task may also name an assembly: some of its nodes and the wires between
 them, checked against the nodes' real ports at startup. The Nodes tab draws

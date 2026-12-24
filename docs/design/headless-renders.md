@@ -56,6 +56,10 @@ A render is a synchronous request an agent can spam, so every axis is capped:
 - A geo pane draws at most 5,000 features and a table pane at most 40 rows;
   beyond that it draws a sample and sets `truncated`. The description reports
   counts, so unseen rows and features are named, not hidden.
+- A WMS layer is drawn from at most 64 map tiles, fetched through the same
+  egress-checked route the browser uses. The zoom drops until the layer's bounds
+  fit that budget; a layer that cannot fit at its lowest zoom is left out. A tile
+  that fails is skipped, so a broken remote server never fails the render.
 - Draws run behind a two-slot concurrency semaphore: at capacity a caller gets a
   busy answer with `Retry-After: 2`, never a queue behind unbounded work, and
   each draw has a 15-second wall-clock timeout rather than pinning a worker.

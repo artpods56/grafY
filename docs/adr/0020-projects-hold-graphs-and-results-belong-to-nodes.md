@@ -93,6 +93,10 @@ the affected artifact type's schema version or the execution epoch. Authors bump
 `operator_version` for a semantic change the source digest cannot see, such as a
 changed upstream service.
 
+The closure follows imports, so it is only as narrow as the modules are. An
+operator never imports its family's `plugin.py`, every package `__init__.py` is
+empty, and helpers shared by operators sit in modules that register no node.
+
 For a function node the implementation module is the function's module.
 Runs use the registry digest directly. Source or import changes in a family
 can invalidate saved results even when the change is structural. Recompute

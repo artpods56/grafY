@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from io import BytesIO
 from typing import Any, cast
 
+from grafy_core.contracts.ocr import shifted_pixel_affine
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.raster.transforms import (
     RasterTransform,
@@ -281,15 +282,7 @@ def shift_placement(
         return placement
     affine = placement.affine
     if affine is not None:
-        a, b, c, d, e, f = affine
-        affine = (
-            a,
-            b,
-            a * pad_left + b * pad_top + c,
-            d,
-            e,
-            d * pad_left + e * pad_top + f,
-        )
+        affine = shifted_pixel_affine(affine, col_offset=pad_left, row_offset=pad_top)
     return WindowPlacement(
         col=col,
         row=row,
