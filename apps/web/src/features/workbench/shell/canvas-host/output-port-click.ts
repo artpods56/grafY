@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import type { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { XYPosition } from "../../authoring/types";
@@ -31,7 +31,7 @@ export type OutputPlacementInput = {
   readonly port: string;
   readonly previewKind?: ArtifactPreviewKind | null;
   /** The output cards on the canvas and the links that feed them. */
-  readonly viewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">;
+  readonly cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "edges">;
   /** Every card on the canvas, in cells: where a placed card must not land. */
   readonly cards: readonly (CellRect & { readonly id: string })[];
 };
@@ -49,15 +49,15 @@ export function planOutputPlacement({
   stepId,
   port,
   previewKind,
-  viewers,
+  cardLayer,
   cards,
 }: OutputPlacementInput): OutputPlacementPlan | null {
-  const viewerIds = new Set(viewers.nodes.map((node) => node.id));
-  const bound = viewers.edges.filter(
+  const artifactCardIds = new Set(cardLayer.nodes.map((node) => node.id));
+  const bound = cardLayer.edges.filter(
     (edge) =>
       edge.source === stepId &&
       edge.data?.sourcePortName === port &&
-      viewerIds.has(edge.target),
+      artifactCardIds.has(edge.target),
   );
   const whole = bound.find((edge) => !edge.data?.projection) ?? bound[0];
   if (whole) return { kind: "reveal", cardId: whole.target };
@@ -77,7 +77,7 @@ export function planOutputPlacement({
 }
 
 export type OutputPlacementDeps = {
-  readonly artifactViewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   /** The canvas's cards; null before there is a scene. */
   readonly cards: readonly (CellRect & { readonly id: string })[] | null;
   readonly canvasSelection: Pick<
@@ -101,7 +101,7 @@ const REVEAL_PADDING = 0.3;
 
 /** Explicit placement is idempotent and always works on the full graph. */
 export function usePlaceOutputPort({
-  artifactViewers,
+  cardLayer,
   cards,
   canvasSelection,
   cellCanvasHandle,
@@ -138,7 +138,7 @@ export function usePlaceOutputPort({
         stepId,
         port: output.port,
         previewKind: output.preview?.kind,
-        viewers: artifactViewers,
+        cardLayer,
         cards,
       });
       if (!plan) return;
@@ -149,7 +149,7 @@ export function usePlaceOutputPort({
       if (!id) return;
       reveal(id);
       if (plan.kind === "reveal")
-        canvasSelection.selectOnly({ viewerIds: [id] });
+        canvasSelection.selectOnly({ artifactCardIds: [id] });
       pendingRevealRef.current = null;
       if (visibleCards?.some((card) => card.id === id)) centre(id);
       else pendingRevealRef.current = id;

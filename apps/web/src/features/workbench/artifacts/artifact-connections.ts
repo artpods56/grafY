@@ -20,10 +20,10 @@ import {
   type ArtifactOriginEdge,
 } from "./artifact-origin-edge";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
+  ArtifactCardEdge,
+  ArtifactCardNode,
   CanvasWorkflowNode,
-} from "./artifact-viewer";
+} from "./card-presentation";
 import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
 import {
   portHasInstancePlugs,
@@ -90,7 +90,7 @@ export function resolveArtifactCardSource({
   run,
 }: {
   value: ArtifactCardValue | null | undefined;
-  feed: ArtifactViewerEdge | undefined;
+  feed: ArtifactCardEdge | undefined;
   run: RunNodeResult | null | undefined;
 }): ArtifactCardSource {
   if (!feed) return { kind: "fixed", value: value ?? null, output: null };
@@ -109,8 +109,8 @@ export function resolveArtifactCardSource({
 
 /** A following card may pass only the current output, never its saved fallback. */
 export function artifactCardConnectionValue(
-  card: ArtifactViewerNode,
-  feeds: readonly ArtifactViewerEdge[],
+  card: ArtifactCardNode,
+  feeds: readonly ArtifactCardEdge[],
   nodes: readonly CanvasWorkflowNode[],
 ): ArtifactCardValue | null {
   const feed = feeds.find((edge) => edge.target === card.id);
@@ -124,8 +124,8 @@ export function artifactCardConnectionValue(
 /** Resolve real canvas endpoints before applying the normal artifact-input rules. */
 export function resolveArtifactCardConnection(
   connection: ArtifactCardConnection,
-  cards: readonly ArtifactViewerNode[],
-  feeds: readonly ArtifactViewerEdge[],
+  cards: readonly ArtifactCardNode[],
+  feeds: readonly ArtifactCardEdge[],
   nodes: readonly CanvasWorkflowNode[],
   conversions: readonly ArtifactConversionSpec[],
 ) {
@@ -175,8 +175,8 @@ export function resolveArtifactCardConnection(
 
 /** Draw saved artifact inputs from the cards that still display those exact values. */
 export function artifactOriginConnections(
-  cards: readonly ArtifactViewerNode[],
-  feeds: readonly ArtifactViewerEdge[],
+  cards: readonly ArtifactCardNode[],
+  feeds: readonly ArtifactCardEdge[],
   nodes: readonly CanvasWorkflowNode[],
   origins: readonly SavedGraphOrigin[],
   semantics?: ResolvedGraphSemantics | null,

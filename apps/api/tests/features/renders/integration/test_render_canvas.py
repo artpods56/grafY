@@ -43,10 +43,10 @@ async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
     assert meta.annotation_count == 2
     assert meta.visible_node_ids == ("a", "b")
     assert set(meta.visible_card_ids) == {
-        "artifact-viewer-card1",
-        "artifact-viewer-card2",
-        "artifact-viewer-card3",
-        "artifact-viewer-plain",
+        "card-1",
+        "card-2",
+        "card-3",
+        "card-plain",
     }
     image = decode(render.png)
     assert image.size == (640, 480)

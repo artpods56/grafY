@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SavedGraphOrigin } from "@/lib/api";
 import {
-  ARTIFACT_VIEWER_NODE_TYPE,
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  presentationFromArtifactViewers,
-  artifactViewersFromPresentation,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerNode,
-} from "./artifact-viewer";
+  ARTIFACT_CARD_NODE_TYPE,
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  presentationFromCardLayer,
+  cardLayerFromPresentation,
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "./card-presentation";
 import { cardArtifactRefs } from "./artifact-card";
 import {
   collectArtifactCards,
@@ -17,10 +17,10 @@ import {
   artifactGroupingDisabledReason,
 } from "./artifact-grouping";
 
-function card(id: string, x: number, selected = true): ArtifactViewerNode {
+function card(id: string, x: number, selected = true): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     selected,
     position: { x, y: 100 },
     data: {
@@ -35,7 +35,7 @@ function card(id: string, x: number, selected = true): ArtifactViewerNode {
   };
 }
 
-function canvas(): ArtifactViewerCanvasState {
+function canvas(): ArtifactCardCanvasState {
   return {
     views: [],
     nodes: [card("b", 400), card("a", 100), card("other", 900, false)],
@@ -98,18 +98,19 @@ describe("artifact grouping", () => {
     ).toBe(false);
     const stack = grouped.nodes.find((node) => node.selected);
     if (!stack) throw new Error("Selected stack missing");
+    expect(stack.id).toMatch(/^card-/);
     expect(
       cardArtifactRefs(stack.data.artifactRef).map((ref) => ref.artifact_id),
     ).toEqual(["a", "b"]);
-    expect(presentationFromArtifactViewers(grouped).viewers).toHaveLength(2);
+    expect(presentationFromCardLayer(grouped).cards).toHaveLength(2);
     const value = stack.data.artifactRef;
     if (!value || !("item_refs" in value)) throw new Error("Sequence missing");
     stack.data.artifactRef = {
       ...value,
       item_refs: [...value.item_refs].reverse(),
     };
-    const reopened = artifactViewersFromPresentation(
-      presentationFromArtifactViewers(grouped),
+    const reopened = cardLayerFromPresentation(
+      presentationFromCardLayer(grouped),
     );
     const ungrouped = ungroupArtifactCard({
       state: reopened,
@@ -118,6 +119,7 @@ describe("artifact grouping", () => {
     });
     expect(ungrouped.nodes).toHaveLength(3);
     const restored = ungrouped.nodes.filter((node) => node.selected);
+    for (const node of restored) expect(node.id).toMatch(/^card-/);
     expect(
       restored.map((node) => {
         const first = cardArtifactRefs(node.data.artifactRef)[0];
@@ -188,10 +190,10 @@ describe("artifact grouping", () => {
     state.edges = [
       {
         id: "feed",
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: "producer",
         target: "a",
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: { sourcePortName: "file" },
       },
     ];
@@ -215,22 +217,22 @@ describe("artifact grouping", () => {
   });
 
   it("collects markdown answers that only exist on producer cards", () => {
-    const answer = (id: string, x: number): ArtifactViewerNode => ({
+    const answer = (id: string, x: number): ArtifactCardNode => ({
       id,
-      type: ARTIFACT_VIEWER_NODE_TYPE,
+      type: ARTIFACT_CARD_NODE_TYPE,
       selected: true,
       position: { x, y: 0 },
       data: { mode: "artifact", layout: null, artifactRef: null },
     });
-    const state: ArtifactViewerCanvasState = {
+    const state: ArtifactCardCanvasState = {
       views: [],
       nodes: [answer("a1", 0), answer("a2", 240)],
       edges: ["a1", "a2"].map((id) => ({
         id: `feed-${id}`,
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: `answer-${id}`,
         target: id,
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: { sourcePortName: "answer" },
       })),
       bindings: [],

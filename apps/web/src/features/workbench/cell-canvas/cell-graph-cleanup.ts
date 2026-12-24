@@ -18,11 +18,11 @@
 import type { NodeRegistry, NodeSpec, SavedGraphOrigin } from "@/lib/api";
 
 import {
-  presentationFromArtifactViewers,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  presentationFromCardLayer,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import {
   clampAnnotationLayout,
@@ -60,7 +60,7 @@ import {
   graphCommandsFromCellMovesForDocument,
   type CellNodeRunState,
   type CellOriginLink,
-  type CellViewerImages,
+  type CellCardImages,
 } from "./cell-document-adapter";
 import {
   CELL_SIZE,
@@ -83,7 +83,7 @@ import {
 } from "./cleanup/contract";
 
 /** What the cleanup knows about one card's live value, keyed by its producer. */
-type ViewerOutputValue = {
+type CardOutputValue = {
   artifactTypeId: string;
   schemaVersion?: number;
   shape: "one" | "many";
@@ -94,7 +94,7 @@ type NaturalSize = { width: number; height: number };
 
 export interface CellCleanupOptions {
   /**
-   * When 2 or more foreground cards (nodes, agents, or artifact viewers) are in
+   * When 2 or more foreground cards (nodes, agents, or artifact cards) are in
    * this set, only those cards are resized and repositioned, anchored at their
    * current top-left cell bounding box. Otherwise the entire open graph is
    * cleaned up starting at safe origin (col: 4, row: 5 -> x: 100, y: 125) so
@@ -110,15 +110,15 @@ export interface CellCleanupOptions {
   readonly configSections?: Readonly<
     Record<string, Readonly<Record<string, boolean>>>
   >;
-  readonly viewerImages?: ReadonlyMap<string, CellViewerImages>;
-  readonly viewerOutputValues?: ReadonlyMap<string, ViewerOutputValue>;
+  readonly cardImages?: ReadonlyMap<string, CellCardImages>;
+  readonly cardOutputValues?: ReadonlyMap<string, CardOutputValue>;
 }
 
 export interface CellCleanupPlan {
   /** Authoring commands to apply in one batch (move_nodes, update_node_layout, update_edge, configure_agent). */
   readonly graphCommands: readonly GraphCommand[];
-  /** Updated ArtifactViewerCanvasState (viewers, viewer edges with cleared routeOffsets, annotations). */
-  readonly nextArtifactViewers: ArtifactViewerCanvasState;
+  /** Updated ArtifactCardCanvasState (cards, card edges with cleared routeOffsets, annotations). */
+  readonly nextCardLayer: ArtifactCardCanvasState;
   /** Number of foreground cards touched by the cleanup. */
   readonly affectedCardCount: number;
   /** Number of wired experiments (connected components of >= 2 cards) arranged. */
@@ -132,7 +132,7 @@ export interface CellCleanupPlan {
   } | null;
   /** Snapshot that `buildCleanupUndoPlan` uses to restore pre-cleanup positions and layouts. */
   readonly undoSnapshot: CellCleanupUndoSnapshot;
-  /** True when at least one command or viewer/annotation change was produced. */
+  /** True when at least one command or card/annotation change was produced. */
   readonly changed: boolean;
 }
 
@@ -427,7 +427,7 @@ function canonicalAgentBox(
  * page of prose each get the shape they need to show a first screen of
  * themselves, and a file card is a chip, not a preview.
  */
-function canonicalViewerLayout(
+function canonicalCardLayout(
   previewKind: ArtifactPreviewKind | null,
   artifactTypeId: string,
   wiredTiff: boolean,
@@ -495,7 +495,7 @@ function canonicalViewerLayout(
  */
 function collectFlowEdges(
   document: AuthoredGraphDocument,
-  viewerBindings: readonly { sourceViewerId: string; targetViewerId: string }[],
+  cardBindings: readonly { sourceCardId: string; targetCardId: string }[],
   sceneCards: ReadonlyMap<string, SceneCard>,
   pipes: readonly {
     id: string;
@@ -539,8 +539,8 @@ function collectFlowEdges(
       companion: false,
     });
   };
-  for (const binding of viewerBindings) {
-    addBinding(binding.sourceViewerId, binding.targetViewerId);
+  for (const binding of cardBindings) {
+    addBinding(binding.sourceCardId, binding.targetCardId);
   }
   for (const agent of document.agents) {
     for (const tool of agent.tools) addBinding(tool.node_id, agent.id);
@@ -839,25 +839,26 @@ function cleanupCards(
  * card authored empty would never appear, and the cleanup would straighten a
  * graph with the wires missing.
  */
-function inferViewerValues(
+function inferCardValues(
   document: AuthoredGraphDocument,
-  viewers: readonly ArtifactViewerNode[],
-  viewerEdges: readonly ArtifactViewerEdge[],
+  cards: readonly ArtifactCardNode[],
+  cardEdges: readonly ArtifactCardEdge[],
   specs: ReadonlyMap<string, NodeSpec | null>,
   options: CellCleanupOptions,
 ): {
-  outputs: Map<string, ViewerOutputValue>;
+  outputs: Map<string, CardOutputValue>;
   originLinks: CellOriginLink[];
 } {
-  const outputs = new Map<string, ViewerOutputValue>(
-    options.viewerOutputValues ?? [],
+  const outputs = new Map<string, CardOutputValue>(
+    options.cardOutputValues ?? [],
   );
-  const viewerIds = new Set(viewers.map((viewer) => viewer.id));
+  const artifactCardIds = new Set(cards.map((card) => card.id));
 
   for (const origin of document.origins) {
     const shape: "one" | "many" = "item_refs" in origin.value ? "many" : "one";
     for (const cardId of origin.source_card_ids ?? []) {
-      if (!cardId || !viewerIds.has(cardId) || outputs.has(cardId)) continue;
+      if (!cardId || !artifactCardIds.has(cardId) || outputs.has(cardId))
+        continue;
       outputs.set(cardId, {
         artifactTypeId: origin.value.artifact_type,
         schemaVersion: origin.value.schema_version,
@@ -865,7 +866,7 @@ function inferViewerValues(
       });
     }
   }
-  for (const edge of viewerEdges) {
+  for (const edge of cardEdges) {
     if (outputs.has(edge.target)) continue;
     const output = outputTypeOfNode(
       specs.get(edge.source) ?? null,
@@ -877,7 +878,7 @@ function inferViewerValues(
   }
   return {
     outputs,
-    originLinks: synthesizeOriginLinks(document, viewers, viewerIds),
+    originLinks: synthesizeOriginLinks(document, cards, artifactCardIds),
   };
 }
 
@@ -898,7 +899,7 @@ function outputTypeOfNode(
   spec: NodeSpec | null,
   node: AuthoredGraphNode | undefined,
   portName: string | undefined,
-): ViewerOutputValue | null {
+): CardOutputValue | null {
   if (!spec || !node || !portName) return null;
   const port = spec.outputs.find((candidate) => candidate.name === portName);
   if (!port) return null;
@@ -925,8 +926,8 @@ function outputTypeOfNode(
  */
 function synthesizeOriginLinks(
   document: AuthoredGraphDocument,
-  viewers: readonly ArtifactViewerNode[],
-  viewerIds: ReadonlySet<string>,
+  cards: readonly ArtifactCardNode[],
+  artifactCardIds: ReadonlySet<string>,
 ): CellOriginLink[] {
   const links: CellOriginLink[] = [];
   const link = (origin: SavedGraphOrigin, sourceCardId: string) => ({
@@ -942,7 +943,8 @@ function synthesizeOriginLinks(
     if (origin.source_card_ids != null) {
       const seen = new Set<string>();
       for (const cardId of origin.source_card_ids) {
-        if (!cardId || !viewerIds.has(cardId) || seen.has(cardId)) continue;
+        if (!cardId || !artifactCardIds.has(cardId) || seen.has(cardId))
+          continue;
         seen.add(cardId);
         links.push(link(origin, cardId));
       }
@@ -953,9 +955,9 @@ function synthesizeOriginLinks(
     const remaining = new Set(
       cardArtifactRefs(origin.value).map((ref) => ref.artifact_id),
     );
-    for (const viewer of viewers) {
-      const refs = cardArtifactRefs(viewer.data.artifactRef);
-      if (!viewerIds.has(viewer.id) || refs.length === 0) continue;
+    for (const card of cards) {
+      const refs = cardArtifactRefs(card.data.artifactRef);
+      if (!artifactCardIds.has(card.id) || refs.length === 0) continue;
       if (
         refs.some(
           (ref) =>
@@ -966,7 +968,7 @@ function synthesizeOriginLinks(
         continue;
       }
       if (!refs.every((ref) => remaining.has(ref.artifact_id))) continue;
-      links.push(link(origin, viewer.id));
+      links.push(link(origin, card.id));
       for (const ref of refs) remaining.delete(ref.artifact_id);
       if (remaining.size === 0) break;
     }
@@ -1050,8 +1052,8 @@ function buildCommands(
  * cell with its canonical size, and every hand-drawn link offset dropped for
  * the same reason a wire's is.
  */
-function nextViewerState(
-  artifactViewers: ArtifactViewerCanvasState,
+function nextCardState(
+  cardLayer: ArtifactCardCanvasState,
   sizedLayouts: ReadonlyMap<string, WorkflowNodeLayout | null>,
   placements: ReadonlyMap<string, Placement>,
   annotations: ReadonlyMap<
@@ -1060,31 +1062,31 @@ function nextViewerState(
   >,
   inScopeEdge: (from: string, to: string) => boolean,
   clearRouteOffsets: boolean,
-): ArtifactViewerCanvasState {
-  const nodes = artifactViewers.nodes.map((viewer) => {
-    const placement = placements.get(viewer.id);
-    if (!placement) return viewer;
-    const layout = sizedLayouts.has(viewer.id)
-      ? (sizedLayouts.get(viewer.id) ?? null)
-      : viewer.data.layout;
+): ArtifactCardCanvasState {
+  const nodes = cardLayer.nodes.map((card) => {
+    const placement = placements.get(card.id);
+    if (!placement) return card;
+    const layout = sizedLayouts.has(card.id)
+      ? (sizedLayouts.get(card.id) ?? null)
+      : card.data.layout;
     const position = cellToWorldOrigin(placement.col, placement.row);
     if (
-      samePosition(viewer.position, position) &&
-      sameWorkflowLayout(viewer.data.layout, layout)
+      samePosition(card.position, position) &&
+      sameWorkflowLayout(card.data.layout, layout)
     ) {
-      return viewer;
+      return card;
     }
-    return { ...viewer, position, data: { ...viewer.data, layout } };
+    return { ...card, position, data: { ...card.data, layout } };
   });
   const edges = clearRouteOffsets
-    ? artifactViewers.edges.map((edge) => {
+    ? cardLayer.edges.map((edge) => {
         if (edge.data?.routeOffset == null) return edge;
         if (!inScopeEdge(edge.source, edge.target)) return edge;
         const { routeOffset: _cleared, ...rest } = edge.data;
         return { ...edge, data: rest };
       })
-    : artifactViewers.edges;
-  const annotationNodes = artifactViewers.annotations.map((annotation) => {
+    : cardLayer.edges;
+  const annotationNodes = cardLayer.annotations.map((annotation) => {
     const placed = annotations.get(annotation.id);
     if (!placed) return annotation;
     if (
@@ -1101,7 +1103,7 @@ function nextViewerState(
     };
   });
   return {
-    ...artifactViewers,
+    ...cardLayer,
     nodes,
     edges,
     annotations: annotationNodes,
@@ -1132,9 +1134,9 @@ function boundsOf(
  * and index of every untouched item, including wires across a selection. */
 function snapshotOf(
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
   commands: readonly GraphCommand[],
-  next: ArtifactViewerCanvasState,
+  next: ArtifactCardCanvasState,
 ): CellCleanupUndoSnapshot {
   const nodes = new Set<string>();
   const agents = new Set<string>();
@@ -1181,21 +1183,21 @@ function snapshotOf(
           },
         ]),
     ),
-    viewerSnapshots: new Map(
-      artifactViewers.nodes
-        .filter((viewer, index) => viewer !== next.nodes[index])
-        .map((viewer) => [
-          viewer.id,
-          { position: { ...viewer.position }, layout: viewer.data.layout },
+    cardSnapshots: new Map(
+      cardLayer.nodes
+        .filter((card, index) => card !== next.nodes[index])
+        .map((card) => [
+          card.id,
+          { position: { ...card.position }, layout: card.data.layout },
         ]),
     ),
-    viewerEdgeRouteOffsets: new Map(
-      artifactViewers.edges
+    cardEdgeRouteOffsets: new Map(
+      cardLayer.edges
         .filter((edge, index) => edge !== next.edges[index])
         .map((edge) => [edge.id, edge.data?.routeOffset]),
     ),
     annotationSnapshots: new Map(
-      artifactViewers.annotations
+      cardLayer.annotations
         .filter((annotation, index) => annotation !== next.annotations[index])
         .map((annotation) => [
           annotation.id,
@@ -1212,7 +1214,7 @@ function snapshotOf(
 
 export function planCellGraphCleanup(
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
   registry: NodeRegistry,
   options: CellCleanupOptions = {},
 ): CellCleanupPlan {
@@ -1221,10 +1223,10 @@ export function planCellGraphCleanup(
   const sizeProfile = CARD_SIZE_PROFILES[params.cardSize];
   const semantics = resolveGraphSemantics(document, registry);
   const specsByNode = resolveSpecsFromSemantics(semantics, document);
-  const values = inferViewerValues(
+  const values = inferCardValues(
     document,
-    artifactViewers.nodes,
-    artifactViewers.edges,
+    cardLayer.nodes,
+    cardLayer.edges,
     specsByNode,
     options,
   );
@@ -1234,7 +1236,7 @@ export function planCellGraphCleanup(
   // with canonical sizes.
   const before = buildScene(
     document,
-    artifactViewers,
+    cardLayer,
     registry,
     options,
     semantics,
@@ -1295,31 +1297,31 @@ export function planCellGraphCleanup(
   );
 
   const sizedLayouts = resizeCards
-    ? canonicalViewerLayouts(before, options, inScope, sizeProfile)
+    ? canonicalCardLayouts(before, options, inScope, sizeProfile)
     : new Map<string, WorkflowNodeLayout | null>();
-  const sizedViewers: ArtifactViewerCanvasState =
+  const sizedCards: ArtifactCardCanvasState =
     sizedLayouts.size === 0
-      ? artifactViewers
+      ? cardLayer
       : {
-          ...artifactViewers,
-          nodes: artifactViewers.nodes.map((viewer) =>
-            sizedLayouts.has(viewer.id)
+          ...cardLayer,
+          nodes: cardLayer.nodes.map((card) =>
+            sizedLayouts.has(card.id)
               ? {
-                  ...viewer,
+                  ...card,
                   data: {
-                    ...viewer.data,
-                    layout: sizedLayouts.get(viewer.id) ?? null,
+                    ...card.data,
+                    layout: sizedLayouts.get(card.id) ?? null,
                   },
                 }
-              : viewer,
+              : card,
           ),
         };
   const scene =
-    documentSized === document && sizedViewers === artifactViewers
+    documentSized === document && sizedCards === cardLayer
       ? before
       : buildScene(
           documentSized,
-          sizedViewers,
+          sizedCards,
           registry,
           options,
           semantics,
@@ -1337,7 +1339,7 @@ export function planCellGraphCleanup(
 
   const edges = collectFlowEdges(
     document,
-    artifactViewers.bindings,
+    cardLayer.bindings,
     sceneCards,
     scene.graph.pipes,
     (id) => scopeCards.has(id),
@@ -1436,7 +1438,7 @@ export function planCellGraphCleanup(
         string,
         { position: { x: number; y: number }; layout: AnnotationLayout }
       >()
-    : placeAnnotations(artifactViewers.annotations, cards, placements);
+    : placeAnnotations(cardLayer.annotations, cards, placements);
 
   const graphCommands = buildCommands(
     document,
@@ -1446,8 +1448,8 @@ export function planCellGraphCleanup(
     inScopeEdge,
     params.clearRouteOffsets,
   );
-  const nextArtifactViewers = nextViewerState(
-    artifactViewers,
+  const nextCardLayer = nextCardState(
+    cardLayer,
     sizedLayouts,
     placements,
     annotationPlacements,
@@ -1456,22 +1458,22 @@ export function planCellGraphCleanup(
   );
   const undoSnapshot = snapshotOf(
     document,
-    artifactViewers,
+    cardLayer,
     graphCommands,
-    nextArtifactViewers,
+    nextCardLayer,
   );
 
   return {
     graphCommands,
-    nextArtifactViewers,
+    nextCardLayer,
     affectedCardCount: placements.size,
     experimentCount: experiments.length,
     bounds: boundsOf(scopeCards, placements),
     undoSnapshot,
     changed:
       graphCommands.length > 0 ||
-      undoSnapshot.viewerSnapshots.size > 0 ||
-      undoSnapshot.viewerEdgeRouteOffsets.size > 0 ||
+      undoSnapshot.cardSnapshots.size > 0 ||
+      undoSnapshot.cardEdgeRouteOffsets.size > 0 ||
       undoSnapshot.annotationSnapshots.size > 0,
   };
 }
@@ -1542,23 +1544,23 @@ function foregroundCardsOf(scene: CleanupScene): Set<string> {
  */
 function buildScene(
   document: AuthoredGraphDocument,
-  artifactViewers: ArtifactViewerCanvasState,
+  cardLayer: ArtifactCardCanvasState,
   registry: NodeRegistry,
   options: CellCleanupOptions,
   semantics: ResolvedGraphSemantics,
   values: {
-    outputs: Map<string, ViewerOutputValue>;
+    outputs: Map<string, CardOutputValue>;
     originLinks: CellOriginLink[];
   },
 ) {
   return cellGraphFromAuthoredDocument(document, registry, {
     semantics,
-    presentation: presentationFromArtifactViewers(artifactViewers),
+    presentation: presentationFromCardLayer(cardLayer),
     nodeRunState: options.nodeRunState,
     collapsedAppendices: options.collapsedAppendices,
     configSections: options.configSections,
-    viewerImages: options.viewerImages,
-    viewerOutputValues: values.outputs,
+    cardImages: options.cardImages,
+    cardOutputValues: values.outputs,
     originLinks: values.originLinks,
   });
 }
@@ -1570,7 +1572,7 @@ function buildScene(
  * A TIFF card is only as big as its reader needs if something actually consumes
  * the window it opened; unwired, it is just a picture.
  */
-function canonicalViewerLayouts(
+function canonicalCardLayouts(
   scene: CleanupScene,
   options: CellCleanupOptions,
   inScope: (id: string) => boolean,
@@ -1587,11 +1589,11 @@ function canonicalViewerLayouts(
     );
     sizes.set(
       card.id,
-      canonicalViewerLayout(
+      canonicalCardLayout(
         artifact.previewKind,
         artifact.artifactTypeId,
         artifact.previewKind === "tiff" && wired,
-        options.viewerImages?.get(card.id)?.naturalSize,
+        options.cardImages?.get(card.id)?.naturalSize,
         profile,
       ),
     );
@@ -1626,10 +1628,10 @@ export function mergeCleanupUndoSnapshots(
       later.edgeRouteOffsets,
     ),
     agentSnapshots: mergeMaps(earlier.agentSnapshots, later.agentSnapshots),
-    viewerSnapshots: mergeMaps(earlier.viewerSnapshots, later.viewerSnapshots),
-    viewerEdgeRouteOffsets: mergeMaps(
-      earlier.viewerEdgeRouteOffsets,
-      later.viewerEdgeRouteOffsets,
+    cardSnapshots: mergeMaps(earlier.cardSnapshots, later.cardSnapshots),
+    cardEdgeRouteOffsets: mergeMaps(
+      earlier.cardEdgeRouteOffsets,
+      later.cardEdgeRouteOffsets,
     ),
     annotationSnapshots: mergeMaps(
       earlier.annotationSnapshots,
@@ -1646,11 +1648,11 @@ export function mergeCleanupUndoSnapshots(
  */
 export function buildCleanupUndoPlan(
   currentDocument: AuthoredGraphDocument,
-  currentArtifactViewers: ArtifactViewerCanvasState,
+  currentCardLayer: ArtifactCardCanvasState,
   snapshot: CellCleanupUndoSnapshot,
 ): {
   readonly graphCommands: readonly GraphCommand[];
-  readonly nextArtifactViewers: ArtifactViewerCanvasState;
+  readonly nextCardLayer: ArtifactCardCanvasState;
   readonly changed: boolean;
 } {
   const commands: GraphCommand[] = [];
@@ -1712,24 +1714,24 @@ export function buildCleanupUndoPlan(
     });
   }
 
-  const nodes = currentArtifactViewers.nodes.map((viewer) => {
-    const was = snapshot.viewerSnapshots.get(viewer.id);
-    if (!was) return viewer;
+  const nodes = currentCardLayer.nodes.map((card) => {
+    const was = snapshot.cardSnapshots.get(card.id);
+    if (!was) return card;
     if (
-      samePosition(viewer.position, was.position) &&
-      sameWorkflowLayout(viewer.data.layout, was.layout)
+      samePosition(card.position, was.position) &&
+      sameWorkflowLayout(card.data.layout, was.layout)
     ) {
-      return viewer;
+      return card;
     }
     return {
-      ...viewer,
+      ...card,
       position: was.position,
-      data: { ...viewer.data, layout: was.layout },
+      data: { ...card.data, layout: was.layout },
     };
   });
-  const edges = currentArtifactViewers.edges.map((edge) => {
-    if (!snapshot.viewerEdgeRouteOffsets.has(edge.id)) return edge;
-    const was = snapshot.viewerEdgeRouteOffsets.get(edge.id);
+  const edges = currentCardLayer.edges.map((edge) => {
+    if (!snapshot.cardEdgeRouteOffsets.has(edge.id)) return edge;
+    const was = snapshot.cardEdgeRouteOffsets.get(edge.id);
     if (sameRouteOffset(edge.data?.routeOffset, was)) return edge;
     const { routeOffset: _dropped, ...rest } = edge.data ?? {
       sourcePortName: "",
@@ -1737,7 +1739,7 @@ export function buildCleanupUndoPlan(
     if (!was) return { ...edge, data: rest };
     return { ...edge, data: { ...rest, routeOffset: was } };
   });
-  const annotations = currentArtifactViewers.annotations.map((annotation) => {
+  const annotations = currentCardLayer.annotations.map((annotation) => {
     const was = snapshot.annotationSnapshots.get(annotation.id);
     if (!was) return annotation;
     if (
@@ -1756,16 +1758,15 @@ export function buildCleanupUndoPlan(
 
   const changed =
     commands.length > 0 ||
-    nodes.some((node, index) => node !== currentArtifactViewers.nodes[index]) ||
-    edges.some((edge, index) => edge !== currentArtifactViewers.edges[index]) ||
+    nodes.some((node, index) => node !== currentCardLayer.nodes[index]) ||
+    edges.some((edge, index) => edge !== currentCardLayer.edges[index]) ||
     annotations.some(
-      (annotation, index) =>
-        annotation !== currentArtifactViewers.annotations[index],
+      (annotation, index) => annotation !== currentCardLayer.annotations[index],
     );
   return {
     graphCommands: commands,
-    nextArtifactViewers: {
-      ...currentArtifactViewers,
+    nextCardLayer: {
+      ...currentCardLayer,
       nodes,
       edges,
       annotations,

@@ -8,18 +8,18 @@ import { describe, expect, it } from "vitest";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import { ANNOTATION_NODE_TYPE } from "./annotations";
-import { ARTIFACT_VIEWER_NODE_TYPE } from "../artifacts/artifact-viewer";
+import { ARTIFACT_CARD_NODE_TYPE } from "../artifacts/card-presentation";
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import type { AnnotationNode } from "./annotations";
 import { useCanvasSelection } from "./workbench-canvas-selection";
 
-function card(id: string, selected: boolean): ArtifactViewerNode {
+function card(id: string, selected: boolean): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 0 },
     selected,
     data: { layout: null, mode: null, artifactRef: null },
@@ -49,7 +49,7 @@ async function mount(start: {
   agentIds?: readonly string[];
   nodeIds?: readonly string[];
   edgeIds?: readonly string[];
-  viewers?: readonly ArtifactViewerNode[];
+  cards?: readonly ArtifactCardNode[];
   annotations?: readonly AnnotationNode[];
 }) {
   let latest: {
@@ -57,7 +57,7 @@ async function mount(start: {
     edgeIds: string[];
     nodeIds: string[];
     selectOnly: Selection["selectOnly"];
-    viewers: ArtifactViewerCanvasState;
+    cards: ArtifactCardCanvasState;
   } | null = null;
 
   function HarnessComponent() {
@@ -70,17 +70,16 @@ async function mount(start: {
     const [edgeIds, setSelectedEdgeIdSet] = React.useState<ReadonlySet<string>>(
       new Set(start.edgeIds ?? []),
     );
-    const [viewers, setArtifactViewers] =
-      React.useState<ArtifactViewerCanvasState>({
-        views: [],
-        nodes: [...(start.viewers ?? [])],
-        edges: [],
-        bindings: [],
-        annotations: [...(start.annotations ?? [])],
-      });
+    const [cards, setCardLayer] = React.useState<ArtifactCardCanvasState>({
+      views: [],
+      nodes: [...(start.cards ?? [])],
+      edges: [],
+      bindings: [],
+      annotations: [...(start.annotations ?? [])],
+    });
     const { selectOnly } = useCanvasSelection({
       setSelectedAgentIds,
-      setArtifactViewers,
+      setCardLayer,
       setSelectedEdgeIdSet,
       setSelectedNodeIdSet,
     });
@@ -89,7 +88,7 @@ async function mount(start: {
       edgeIds: [...edgeIds],
       nodeIds: [...nodeIds],
       selectOnly,
-      viewers,
+      cards,
     };
     return null;
   }
@@ -117,15 +116,15 @@ describe("useCanvasSelection", () => {
       agentIds: ["old"],
       nodeIds: ["node"],
       edgeIds: ["edge"],
-      viewers: [card("card", true)],
+      cards: [card("card", true)],
       annotations: [note("note", true)],
     });
     await view.select({ agentIds: ["agent"] });
     expect(view.read().agentIds).toEqual(["agent"]);
     expect(view.read().nodeIds).toEqual([]);
     expect(view.read().edgeIds).toEqual([]);
-    expect(view.read().viewers.nodes[0]?.selected).toBe(false);
-    expect(view.read().viewers.annotations[0]?.selected).toBe(false);
+    expect(view.read().cards.nodes[0]?.selected).toBe(false);
+    expect(view.read().cards.annotations[0]?.selected).toBe(false);
     await view.select({ nodeIds: ["node"] });
     expect(view.read().agentIds).toEqual([]);
     view.unmount();
@@ -134,7 +133,7 @@ describe("useCanvasSelection", () => {
     const view = await mount({
       nodeIds: ["node-1"],
       edgeIds: ["edge-1"],
-      viewers: [card("card-1", true)],
+      cards: [card("card-1", true)],
       annotations: [note("note-1", true)],
     });
 
@@ -142,12 +141,12 @@ describe("useCanvasSelection", () => {
 
     expect(view.read().nodeIds).toEqual(["node-2"]);
     expect(view.read().edgeIds).toEqual([]);
-    expect(view.read().viewers.nodes.map((node) => node.selected)).toEqual([
+    expect(view.read().cards.nodes.map((node) => node.selected)).toEqual([
       false,
     ]);
-    expect(
-      view.read().viewers.annotations.map((node) => node.selected),
-    ).toEqual([false]);
+    expect(view.read().cards.annotations.map((node) => node.selected)).toEqual([
+      false,
+    ]);
     view.unmount();
   });
 
@@ -155,21 +154,21 @@ describe("useCanvasSelection", () => {
     const untouched = card("card-3", false);
     const view = await mount({
       nodeIds: ["node-1"],
-      viewers: [card("card-1", true), card("card-2", false), untouched],
+      cards: [card("card-1", true), card("card-2", false), untouched],
     });
 
-    await view.select({ viewerIds: ["card-2"] });
+    await view.select({ artifactCardIds: ["card-2"] });
 
     const read = view.read();
     expect(read.nodeIds).toEqual([]);
-    expect(read.viewers.nodes.map((node) => node.selected)).toEqual([
+    expect(read.cards.nodes.map((node) => node.selected)).toEqual([
       false,
       true,
       false,
     ]);
     // A card that was already holding nothing is handed back as the same object,
     // so a selection does not re-render every card on the canvas.
-    expect(read.viewers.nodes[2]).toBe(untouched);
+    expect(read.cards.nodes[2]).toBe(untouched);
     view.unmount();
   });
 
@@ -177,7 +176,7 @@ describe("useCanvasSelection", () => {
     const view = await mount({
       nodeIds: ["node-1"],
       edgeIds: ["edge-1"],
-      viewers: [card("card-1", true)],
+      cards: [card("card-1", true)],
     });
 
     await view.select({});
@@ -185,7 +184,7 @@ describe("useCanvasSelection", () => {
     const read = view.read();
     expect(read.nodeIds).toEqual([]);
     expect(read.edgeIds).toEqual([]);
-    expect(read.viewers.nodes.map((node) => node.selected)).toEqual([false]);
+    expect(read.cards.nodes.map((node) => node.selected)).toEqual([false]);
     view.unmount();
   });
 });

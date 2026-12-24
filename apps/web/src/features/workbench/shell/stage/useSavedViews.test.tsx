@@ -3,7 +3,7 @@
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { renderHook } from "../../test/renderHook";
 import type { PaneSourceOption } from "./pane-source-options";
 import type { StageView } from "./stage-types";
@@ -50,12 +50,12 @@ interface Harness {
   readonly props: (
     overrides?: Partial<UseSavedViewsInput>,
   ) => UseSavedViewsInput;
-  readonly commitArtifactViewers: ReturnType<typeof vi.fn>;
+  readonly commitCardLayer: ReturnType<typeof vi.fn>;
   readonly openSavedView: ReturnType<typeof vi.fn>;
   readonly dismissStage: ReturnType<typeof vi.fn>;
   readonly clearEmptyReview: ReturnType<typeof vi.fn>;
   readonly requestLeave: ReturnType<typeof vi.fn>;
-  readonly state: () => ArtifactViewerCanvasState;
+  readonly state: () => ArtifactCardCanvasState;
   readonly setCommitted: (committed: boolean) => void;
 }
 
@@ -63,7 +63,7 @@ function makeHarness(
   savedViews: readonly SavedPresentationView[] = [],
   stageView: StageView | null = outputView("adhoc-1"),
 ): Harness {
-  let state: ArtifactViewerCanvasState = {
+  let state: ArtifactCardCanvasState = {
     nodes: [],
     edges: [],
     bindings: [],
@@ -71,11 +71,9 @@ function makeHarness(
     views: [...savedViews],
   };
   let committed = true;
-  const commitArtifactViewers = vi.fn(
+  const commitCardLayer = vi.fn(
     (
-      updater: (
-        current: ArtifactViewerCanvasState,
-      ) => ArtifactViewerCanvasState,
+      updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
     ) => {
       state = updater(state);
       return committed;
@@ -90,13 +88,13 @@ function makeHarness(
   ): UseSavedViewsInput => ({
     stageView,
     savedViews: state.views,
-    artifactViewers: state,
+    cardLayer: state,
     paneModes: {},
     stageOptions: [] as PaneSourceOption[],
     canEditProject: true,
     localAuthoringEnabled: true,
     decisionQueueNodeId: null,
-    commitArtifactViewers,
+    commitCardLayer,
     session: { openSavedView, dismissStage },
     clearEmptyReview,
     requestLeave,
@@ -105,7 +103,7 @@ function makeHarness(
   });
   return {
     props,
-    commitArtifactViewers,
+    commitCardLayer,
     openSavedView,
     dismissStage,
     clearEmptyReview,
@@ -235,7 +233,7 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.saveNewView("  Fresh  ");
     });
-    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    expect(harness.commitCardLayer).toHaveBeenCalledTimes(1);
     const saved = harness.state().views[0];
     expect(saved?.id).toBe("view-fixed");
     expect(saved?.title).toBe("Fresh");
@@ -250,7 +248,7 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       renderedFull.result.current.saveNewView("One too many");
     });
-    expect(harnessFull.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harnessFull.commitCardLayer).not.toHaveBeenCalled();
 
     // A refused commit does not open anything.
     const harnessRefused = makeHarness([], view);
@@ -261,12 +259,12 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       renderedRefused.result.current.saveNewView("Refused");
     });
-    expect(harnessRefused.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    expect(harnessRefused.commitCardLayer).toHaveBeenCalledTimes(1);
     expect(harnessRefused.openSavedView).not.toHaveBeenCalled();
   });
 
   it("follows a named result on save and on update without flagging an unchanged layout", async () => {
-    const artifactViewers = {
+    const cardLayer = {
       nodes: [
         {
           id: "card-places",
@@ -284,7 +282,7 @@ describe("useSavedViews", () => {
       ],
     };
     const harness = makeHarness();
-    const rendered = await renderViews(harness, { artifactViewers });
+    const rendered = await renderViews(harness, { cardLayer });
     await React.act(async () =>
       rendered.result.current.saveNewView("Compare places"),
     );
@@ -296,7 +294,7 @@ describe("useSavedViews", () => {
     expect(harness.openSavedView).toHaveBeenCalledWith(saved);
 
     const update = makeHarness([saved], outputView(saved.id));
-    const active = await renderViews(update, { artifactViewers });
+    const active = await renderViews(update, { cardLayer });
     expect(active.result.current.activeViewDirty).toBe(false);
     await React.act(async () => active.result.current.updateActiveView());
     expect(update.state().views).toEqual([saved]);
@@ -319,7 +317,7 @@ describe("useSavedViews", () => {
       actions.deleteView(saved.id);
       actions.deleteViewNow(saved.id);
     });
-    expect(harness.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harness.commitCardLayer).not.toHaveBeenCalled();
     expect(harness.requestLeave).not.toHaveBeenCalled();
     expect(harness.state().views).toEqual([saved]);
   });
@@ -333,7 +331,7 @@ describe("useSavedViews", () => {
     await React.act(async () => {
       rendered.result.current.updateActiveView();
     });
-    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    expect(harness.commitCardLayer).toHaveBeenCalledTimes(1);
     expect(harness.state().views).toHaveLength(1);
     expect(harness.state().views[0]?.id).toBe("view-1");
 
@@ -355,7 +353,7 @@ describe("useSavedViews", () => {
       renderedAdhoc.result.current.updateActiveView();
       renderedAdhoc.result.current.resetActiveView();
     });
-    expect(adhoc.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(adhoc.commitCardLayer).not.toHaveBeenCalled();
     expect(adhoc.requestLeave).not.toHaveBeenCalled();
   });
 
@@ -375,11 +373,11 @@ describe("useSavedViews", () => {
     });
     expect(harness.state().views[0]?.title).toHaveLength(120);
 
-    const calls = harness.commitArtifactViewers.mock.calls.length;
+    const calls = harness.commitCardLayer.mock.calls.length;
     await React.act(async () => {
       rendered.result.current.renameView("view-1", "   ");
     });
-    expect(harness.commitArtifactViewers.mock.calls.length).toBe(calls);
+    expect(harness.commitCardLayer.mock.calls.length).toBe(calls);
   });
 
   it("duplicates a view under a copy title and opens it", async () => {
@@ -396,12 +394,12 @@ describe("useSavedViews", () => {
       viewId: "view-1",
       keepsDecisionQueue: false,
     });
-    expect(harness.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harness.commitCardLayer).not.toHaveBeenCalled();
 
     await React.act(async () => {
       rendered.result.current.duplicateViewNow("view-1");
     });
-    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    expect(harness.commitCardLayer).toHaveBeenCalledTimes(1);
     const copy = harness.state().views[1];
     expect(copy?.id).toBe("view-fixed");
     expect(copy?.title).toBe("My view copy");
@@ -419,7 +417,7 @@ describe("useSavedViews", () => {
       renderedFull.result.current.duplicateView("view-missing");
     });
     expect(harnessFull.requestLeave).not.toHaveBeenCalled();
-    expect(harnessFull.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harnessFull.commitCardLayer).not.toHaveBeenCalled();
   });
 
   it("dismisses the Stage only when the active view is deleted", async () => {
@@ -438,7 +436,7 @@ describe("useSavedViews", () => {
       viewId: "view-other",
       isActive: false,
     });
-    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(0);
+    expect(harness.commitCardLayer).toHaveBeenCalledTimes(0);
 
     await React.act(async () => {
       rendered.result.current.deleteViewNow("view-other");
@@ -457,7 +455,7 @@ describe("useSavedViews", () => {
       viewId: "view-active",
       isActive: true,
     });
-    expect(harness.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    expect(harness.commitCardLayer).toHaveBeenCalledTimes(1);
 
     await React.act(async () => {
       rendered.result.current.deleteViewNow("view-active");

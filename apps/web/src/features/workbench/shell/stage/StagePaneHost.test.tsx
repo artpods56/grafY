@@ -34,10 +34,10 @@ import { TiffWindowContext } from "../../authoring/tiff-window-context";
 import { useTiffWindowActions } from "../use-tiff-window-actions";
 import { createWorkflowNodeData } from "../../authoring/types";
 import {
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
@@ -179,7 +179,7 @@ const step = {
   data: createWorkflowNodeData(spec),
 };
 
-const viewer: ArtifactViewerNode = {
+const cardNode: ArtifactCardNode = {
   id: "card-1",
   position: { x: 0, y: 0 },
   data: {
@@ -222,8 +222,8 @@ function data(overrides: Partial<StagePaneData> = {}): StagePaneData {
     refreshToken: 0,
     artifactTypes: [],
     registry: null,
-    viewers: [viewer],
-    viewerEdges: [],
+    cards: [cardNode],
+    cardEdges: [],
     nodes: [step],
     edges: [],
     origins: [],
@@ -520,7 +520,7 @@ describe("StagePaneHost in Use", () => {
 
   it("keeps a named card readable while its producer is being replaced and allows a new source in Edit", () => {
     const value = data({
-      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: null } }],
+      cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef: null } }],
     });
     const reader = display(cardOption.source, value);
     expect(reader.textContent).toContain("Parish register");
@@ -617,7 +617,7 @@ describe("Stage image panes", () => {
     { key: { id: "file.image", schema_version: 1 }, preview_kind: "image" },
     { key: { id: "file.pdf", schema_version: 1 }, preview_kind: "pdf" },
   ] as unknown as StagePaneData["artifactTypes"];
-  const card = { kind: "card", cardId: viewer.id } as const;
+  const card = { kind: "card", cardId: cardNode.id } as const;
   const output = {
     kind: "output",
     nodeId: step.id,
@@ -627,7 +627,7 @@ describe("Stage image panes", () => {
   function imageData(value: ArtifactOutputValue) {
     return data({
       artifactTypes,
-      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: value } }],
+      cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef: value } }],
     });
   }
 
@@ -1057,11 +1057,11 @@ describe("StagePaneHost", () => {
       artifactCardValue([fileRef], null, { asSequence: true }),
     ]) {
       show({
-        viewers: [
+        cards: [
           {
-            ...viewer,
+            ...cardNode,
             data: {
-              ...viewer.data,
+              ...cardNode.data,
               artifactRef: seq,
             },
           },
@@ -1082,13 +1082,13 @@ describe("StagePaneHost", () => {
       created_at: null,
     };
     show({
-      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: null } }],
-      viewerEdges: [
+      cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef: null } }],
+      cardEdges: [
         {
           id: "link-1",
           source: "step-1",
           target: "card-1",
-          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          targetHandle: CARD_INPUT_HANDLE_ID,
           data: { sourcePortName: "transcript" },
         },
       ],
@@ -1109,16 +1109,16 @@ describe("StagePaneHost", () => {
   });
 
   it("draws the output a following card presents, not the empty notice", () => {
-    const fedViewer: ArtifactViewerNode = {
+    const fedCard: ArtifactCardNode = {
       id: "card-1",
       position: { x: 0, y: 0 },
       data: { layout: null, mode: "artifact", title: null, artifactRef: null },
     };
-    const feed: ArtifactViewerEdge = {
+    const feed: ArtifactCardEdge = {
       id: "link-1",
       source: "step-1",
       target: "card-1",
-      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      targetHandle: CARD_INPUT_HANDLE_ID,
       data: { sourcePortName: "transcript" },
     };
     const run: RunNodeResult = {
@@ -1143,8 +1143,8 @@ describe("StagePaneHost", () => {
     const container = renderHost(
       { kind: "card", cardId: "card-1" },
       data({
-        viewers: [fedViewer],
-        viewerEdges: [feed],
+        cards: [fedCard],
+        cardEdges: [feed],
         nodes: [producer],
       }),
       [cardOption],
@@ -1236,15 +1236,15 @@ describe("StagePaneHost", () => {
   });
 
   it("marks a card pane out of date with the step that feeds it", () => {
-    const fedViewer: ArtifactViewerNode = {
-      ...viewer,
-      data: { ...viewer.data, title: "Map" },
+    const fedCard: ArtifactCardNode = {
+      ...cardNode,
+      data: { ...cardNode.data, title: "Map" },
     };
-    const feed: ArtifactViewerEdge = {
+    const feed: ArtifactCardEdge = {
       id: "link-1",
       source: "step-1",
       target: "card-1",
-      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      targetHandle: CARD_INPUT_HANDLE_ID,
       data: { sourcePortName: "transcript" },
     };
     const run: RunNodeResult = {
@@ -1260,8 +1260,8 @@ describe("StagePaneHost", () => {
     const container = renderHost(
       { kind: "card", cardId: "card-1" },
       data({
-        viewers: [fedViewer],
-        viewerEdges: [feed],
+        cards: [fedCard],
+        cardEdges: [feed],
         nodes: [{ ...step, data: { ...step.data, run } }],
         instanceStates: { "step-1": { ...running, state: "stale" } },
       }),
@@ -2480,8 +2480,8 @@ describe("StagePaneProvider context split", () => {
     refreshToken: 0,
     artifactTypes: [],
     registry: null,
-    viewers: [viewer],
-    viewerEdges: [],
+    cards: [cardNode],
+    cardEdges: [],
     nodes: [step],
     edges: [],
     origins: [],
@@ -2643,9 +2643,9 @@ describe("Stage TIFF area actions", () => {
         agents: [],
         origins: paneData.origins,
       },
-      viewers: {
-        nodes: [...paneData.viewers],
-        edges: [...paneData.viewerEdges],
+      cards: {
+        nodes: [...paneData.cards],
+        edges: [...paneData.cardEdges],
         views: [],
         bindings: [],
         annotations: [],
@@ -2703,7 +2703,7 @@ describe("Stage TIFF area actions", () => {
       asSequence: true,
     });
     const paneData = data({
-      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef } }],
+      cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef } }],
     });
 
     const pane = mount(
@@ -2745,11 +2745,11 @@ describe("Stage TIFF area actions", () => {
     ],
     origins: [origin],
     instanceStates: { selector: fresh },
-    viewerEdges: [
+    cardEdges: [
       {
         id: "link",
         source: "selector",
-        target: viewer.id,
+        target: cardNode.id,
         data: { sourcePortName: "window" },
       },
     ],

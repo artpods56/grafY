@@ -34,7 +34,7 @@ it.each([true, false])(
         agents: [],
         origins: [],
       },
-      artifactViewers: {
+      cardLayer: {
         nodes: [],
         edges: [],
         bindings: [],
@@ -44,10 +44,10 @@ it.each([true, false])(
       nodes: [],
       canvasEdges: [edge],
       artifactOriginCanvasEdges: [],
-      artifactViewerCanvasEdges: [],
+      artifactCardCanvasEdges: [],
       updateEdge: vi.fn(),
       applyAuthoringCommands: vi.fn(),
-      updateArtifactViewerEdge: vi.fn(),
+      updateArtifactCardEdge: vi.fn(),
       removeWithUndo: vi.fn(),
     });
 

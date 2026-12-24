@@ -116,7 +116,7 @@ function makeHarness(): Harness {
     localAuthoringEnabled: true,
     nodes: [],
     edges: [],
-    artifactViewers: { nodes: [], edges: [] },
+    cardLayer: { nodes: [], edges: [] },
     registry: {
       nodes: [DECISION_SPEC],
       artifact_types: [],

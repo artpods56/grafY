@@ -18,11 +18,11 @@ import {
   type AnnotationNode,
 } from "../authoring/annotations";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import type { SavedGraphOrigin } from "@/lib/api";
 import type { GraphCommand } from "../authoring/graph-document";
 import { CELL_SIZE } from "../cell-canvas/cell-model";
@@ -53,10 +53,10 @@ function cardValue(artifactIds: readonly string[]): ArtifactCardValue {
   };
 }
 
-function card(id: string, selected = false): ArtifactViewerNode {
+function card(id: string, selected = false): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 10, y: 20 },
     selected,
     data: { layout: null, mode: null, artifactRef: cardValue([`art-${id}`]) },
@@ -80,9 +80,9 @@ function annotation(id: string, selected = false): AnnotationNode {
 }
 
 function state(
-  nodes: readonly ArtifactViewerNode[],
+  nodes: readonly ArtifactCardNode[],
   annotations: readonly AnnotationNode[] = [],
-): ArtifactViewerCanvasState {
+): ArtifactCardCanvasState {
   return {
     views: [],
     nodes: [...nodes],
@@ -93,22 +93,22 @@ function state(
 }
 
 async function mount(options: {
-  nodes?: readonly ArtifactViewerNode[];
+  nodes?: readonly ArtifactCardNode[];
   annotations?: readonly AnnotationNode[];
-  edges?: ArtifactViewerCanvasState["edges"];
+  edges?: ArtifactCardCanvasState["edges"];
   origins?: readonly SavedGraphOrigin[];
   canvasKey?: string;
   localAuthoringEnabled?: boolean;
   groupingDisabledReason?: string | null;
   resolveCardValue?: (
-    node: ArtifactViewerNode,
-  ) => NonNullable<ArtifactViewerNode["data"]["artifactRef"]> | null;
+    node: ArtifactCardNode,
+  ) => NonNullable<ArtifactCardNode["data"]["artifactRef"]> | null;
 }) {
   const base = {
     ...state(options.nodes ?? [], options.annotations ?? []),
     edges: [...(options.edges ?? [])],
   };
-  const committed: ArtifactViewerCanvasState[] = [];
+  const committed: ArtifactCardCanvasState[] = [];
   const commands: GraphCommand[][] = [];
   /** Every time the card layer asked the node layer to let go. */
   const cleared: string[] = [];
@@ -119,11 +119,11 @@ async function mount(options: {
       applyAuthoringCommands: (batch) => {
         commands.push([...batch]);
       },
-      artifactViewers: base,
+      cardLayer: base,
       canvasKey: options.canvasKey,
       authoredDocumentRef: { current: { origins: options.origins ?? [] } },
       // The real commit refuses while the canvas cannot author, and says so.
-      commitArtifactViewers: (updater) => {
+      commitCardLayer: (updater) => {
         if (!(options.localAuthoringEnabled ?? true)) return false;
         committed.push(updater(base));
         return true;
@@ -280,10 +280,10 @@ function placedCard(
   id: string,
   artifactIds: readonly string[],
   position = { x: 100, y: 200 },
-): ArtifactViewerNode {
+): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position,
     selected: false,
     data: {
@@ -334,11 +334,11 @@ describe("sequence authoring", () => {
   });
 
   it("refuses a card following a producer, another type, or a read-only canvas", async () => {
-    const follower: ArtifactViewerNode = {
+    const follower: ArtifactCardNode = {
       ...placedCard("follow", ["f1"]),
       data: { layout: null, mode: "artifact", artifactRef: single("f1") },
     };
-    const png: ArtifactViewerNode = {
+    const png: ArtifactCardNode = {
       ...placedCard("png", ["p1"]),
       data: {
         layout: null,
@@ -351,10 +351,10 @@ describe("sequence authoring", () => {
       edges: [
         {
           id: "feed",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "producer",
           target: "follow",
-          targetHandle: "artifact-viewer-input",
+          targetHandle: "card-input",
           data: { sourcePortName: "result" },
         },
       ],
@@ -527,7 +527,7 @@ describe("sequence authoring", () => {
   });
 
   it("pulls a copy out of a producer-linked sequence onto the canvas without mutating the feed", async () => {
-    const follower: ArtifactViewerNode = {
+    const follower: ArtifactCardNode = {
       ...placedCard("feed-seq", ["t1", "t2", "t3"]),
       data: {
         layout: { width: 250, bodyHeight: 200 },
@@ -541,10 +541,10 @@ describe("sequence authoring", () => {
       edges: [
         {
           id: "feed",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "producer",
           target: "feed-seq",
-          targetHandle: "artifact-viewer-input",
+          targetHandle: "card-input",
           data: { sourcePortName: "tables" },
         },
       ],
@@ -835,7 +835,7 @@ describe("replaceArtifactCardRef", () => {
   });
 
   it("leaves a producer-linked card's ref and origins alone", async () => {
-    const follower: ArtifactViewerNode = {
+    const follower: ArtifactCardNode = {
       ...placedCard("follow", ["f1"]),
       data: { layout: null, mode: "artifact", artifactRef: single("f1") },
     };
@@ -844,10 +844,10 @@ describe("replaceArtifactCardRef", () => {
       edges: [
         {
           id: "feed",
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          type: ARTIFACT_CARD_EDGE_TYPE,
           source: "producer",
           target: "follow",
-          targetHandle: "artifact-viewer-input",
+          targetHandle: "card-input",
           data: { sourcePortName: "out" },
         },
       ],
@@ -906,7 +906,7 @@ describe("replaceArtifactCardRef", () => {
     expect(readOnlyView.committed).toEqual([]);
     readOnlyView.unmount();
 
-    const oneItemSeq: ArtifactViewerNode = {
+    const oneItemSeq: ArtifactCardNode = {
       ...placedCard("seq-1", ["art-a"]),
       data: { layout: null, mode: null, artifactRef: cardValue(["art-a"]) },
     };

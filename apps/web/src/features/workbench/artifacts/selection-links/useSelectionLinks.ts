@@ -4,9 +4,9 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import {
   EMPTY_ARTIFACT_KEY_SELECTION,
-  type ArtifactViewerActivity,
-  type ArtifactViewerBinding,
-  type ArtifactViewerInteractionContext,
+  type ArtifactCardActivity,
+  type ArtifactCardBinding,
+  type ArtifactCardInteractionContext,
 } from "../artifact-interactions";
 import {
   incomingForCard,
@@ -26,13 +26,13 @@ import type {
 
 export interface UseSelectionLinksOptions {
   cards: readonly SelectionLinkCard[];
-  bindings: readonly ArtifactViewerBinding[];
+  bindings: readonly ArtifactCardBinding[];
   editable: boolean;
-  saveBinding: (binding: ArtifactViewerBinding) => void;
+  saveBinding: (binding: ArtifactCardBinding) => void;
   removeBinding: (bindingId: string) => void;
   onActivityChange: (
     cardId: string,
-    activity: ArtifactViewerActivity | null,
+    activity: ArtifactCardActivity | null,
   ) => void;
 }
 
@@ -80,7 +80,7 @@ export function useSelectionLinks({
   // Published fields are not part of a context. Rebuilding on each publish
   // would hand the preview a new context, and it would publish again.
   const interactions = React.useMemo(() => {
-    const contexts = new Map<string, ArtifactViewerInteractionContext>();
+    const contexts = new Map<string, ArtifactCardInteractionContext>();
     for (const card of state.cards) {
       const cardId = card.id;
       contexts.set(cardId, {
@@ -104,12 +104,12 @@ export function useSelectionLinks({
   const lines = React.useMemo<readonly SelectionLinkLine[]>(() => {
     const present = new Set(state.cards.map((card) => card.id));
     return bindings.flatMap((binding) =>
-      present.has(binding.sourceViewerId) && present.has(binding.targetViewerId)
+      present.has(binding.sourceCardId) && present.has(binding.targetCardId)
         ? [
             {
               id: binding.id,
-              sourceCardId: binding.sourceViewerId,
-              targetCardId: binding.targetViewerId,
+              sourceCardId: binding.sourceCardId,
+              targetCardId: binding.targetCardId,
             },
           ]
         : [],
@@ -142,12 +142,12 @@ export function useSelectionLinks({
           });
         }
         for (const binding of bindings) {
-          const isSource = binding.sourceViewerId === cardId;
-          const isTarget = binding.targetViewerId === cardId;
+          const isSource = binding.sourceCardId === cardId;
+          const isTarget = binding.targetCardId === cardId;
           if (!isSource && !isTarget) continue;
           const otherId = isSource
-            ? binding.targetViewerId
-            : binding.sourceViewerId;
+            ? binding.targetCardId
+            : binding.sourceCardId;
           const other = state.cards.find(
             (candidate) => candidate.id === otherId,
           );

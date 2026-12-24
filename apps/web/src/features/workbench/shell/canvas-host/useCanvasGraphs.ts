@@ -6,7 +6,7 @@ import {
   formatArtifactTypeContract,
   type ArtifactTypeCatalog,
 } from "../../artifacts/artifact-type-label";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { NamedGraphPresentation } from "../../cell-canvas/named-graph-presentation";
 import { projectNamedGraphs } from "../../cell-canvas/named-graph-projection";
@@ -26,7 +26,7 @@ import {
   type CanvasGraphsControls,
 } from "../panels/steps/canvas-graphs";
 import { partitionCellSelection } from "../workbench-cell-canvas";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import type { OwnRunState } from "../../execution/useRunExecution";
 import { ownRunForTargets } from "../run/run-button-model";
 import type { CanvasRunTarget } from "../run/run-launch-types";
@@ -53,14 +53,12 @@ interface CanvasGraphsInput {
   readonly definitionKey: string | null;
   readonly document: AuthoredGraphDocument;
   readonly edges: readonly WorkflowEdge[];
-  readonly presentation: ArtifactViewerCanvasState;
+  readonly presentation: ArtifactCardCanvasState;
   readonly selection: CanvasSelectionCommands;
   readonly selectedIds: readonly string[];
   readonly selectedPipeIds: ReadonlySet<string>;
   readonly scene: CellGraph | undefined;
-  readonly commit: ReturnType<
-    typeof useArtifactViewerCommands
-  >["commitArtifactViewers"];
+  readonly commit: ReturnType<typeof useCardLayerCommands>["commitCardLayer"];
   readonly fit: (options: CanvasFitViewOptions) => void;
   readonly canEdit: boolean;
   readonly canRun: boolean;

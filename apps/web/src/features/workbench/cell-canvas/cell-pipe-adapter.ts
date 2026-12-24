@@ -9,6 +9,7 @@
  */
 import type { SavedGraphDocument } from "@/lib/api";
 
+import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import type {
   AuthoredGraphDocument,
@@ -19,9 +20,9 @@ import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
 import type { CellPipeModel } from "./cell-model";
 import { PLUG_SEPARATOR, targetPortId } from "./cell-adapter-shared";
 
-type PresentationViewers = NonNullable<
+type PresentationCards = NonNullable<
   SavedGraphDocument["presentation"]
->["viewers"];
+>["cards"];
 type PresentationLinks = NonNullable<
   SavedGraphDocument["presentation"]
 >["links"];
@@ -55,7 +56,7 @@ export interface CellPipeMetadata {
  */
 export function buildCellPipes(
   document: AuthoredGraphDocument,
-  viewers: PresentationViewers,
+  cards: PresentationCards,
   presentationLinks: PresentationLinks,
   cardIds: ReadonlySet<string>,
   options?: {
@@ -94,15 +95,15 @@ export function buildCellPipes(
       const remaining = new Set(
         cardArtifactRefs(origin.value).map((ref) => ref.artifact_id),
       );
-      for (const viewer of viewers) {
-        if (!cardIds.has(viewer.id)) continue;
+      for (const card of cards) {
+        if (!cardIds.has(card.id)) continue;
         if (
           origin.source_card_ids != null &&
-          !origin.source_card_ids.includes(viewer.id)
+          !origin.source_card_ids.includes(card.id)
         ) {
           continue;
         }
-        const value = viewer.artifact_ref ?? null;
+        const value = card.artifact_ref ?? null;
         const refs = cardArtifactRefs(value);
         if (
           !value ||
@@ -113,10 +114,10 @@ export function buildCellPipes(
         ) {
           continue;
         }
-        const id = `artifact-origin:${origin.id}:${viewer.id}`;
+        const id = `artifact-origin:${origin.id}:${card.id}`;
         originPipes.push({
           id,
-          sourceCardId: viewer.id,
+          sourceCardId: card.id,
           sourcePortId: "artifact-card-output",
           targetCardId: origin.to_node,
           targetPortId: targetPort,
@@ -174,7 +175,7 @@ export function buildCellPipes(
     ...presentationLinks.flatMap((link): CellPipeModel[] => {
       if (
         !cardIds.has(link.source_node_id) ||
-        !cardIds.has(link.target_viewer_id)
+        !cardIds.has(link.target_card_id)
       ) {
         return [];
       }
@@ -184,8 +185,8 @@ export function buildCellPipes(
           id: link.id,
           sourceCardId: link.source_node_id,
           sourcePortId: link.source_port_name,
-          targetCardId: link.target_viewer_id,
-          targetPortId: "artifact-viewer-input",
+          targetCardId: link.target_card_id,
+          targetPortId: CARD_INPUT_HANDLE_ID,
           enabled: true,
           sourcePortLabel: meta?.sourcePortLabel ?? link.source_port_name,
           projectionLabel:

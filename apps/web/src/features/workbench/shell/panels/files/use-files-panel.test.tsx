@@ -44,7 +44,7 @@ function definition(id: string, title: string): GraphDefinition {
         annotations: [],
         bindings: [],
         views: [],
-        viewers: [
+        cards: [
           { id: "output", position, title },
           { id: "disconnected", position, title: "Unlinked card" },
           {
@@ -63,7 +63,7 @@ function definition(id: string, title: string): GraphDefinition {
             id: "places-link",
             source_node_id: "matcher",
             source_port_name: "rows",
-            target_viewer_id: "output",
+            target_card_id: "output",
           },
         ],
       },

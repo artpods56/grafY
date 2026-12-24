@@ -25,7 +25,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import type { ResultOrigin } from "../../artifacts/recognition-history";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
-import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../../artifacts/artifact-interactions";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { GeoMapEditOverlay } from "../../artifacts/geo-map/edit-overlay";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
@@ -304,7 +304,7 @@ function Presented({
   readonly previewKind: ArtifactPreviewKind | null;
   readonly title: string;
   readonly mode?: string | null;
-  readonly interaction?: ArtifactViewerInteractionContext;
+  readonly interaction?: ArtifactCardInteractionContext;
   readonly canEdit: boolean;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
@@ -452,9 +452,9 @@ function TableReviewChrome({
         nodes: data.nodes,
         edges: data.edges,
         origins: data.origins,
-        viewerEdges: data.viewerEdges,
+        cardEdges: data.cardEdges,
       }),
-    [data.edges, data.nodes, data.origins, data.viewerEdges, source],
+    [data.edges, data.nodes, data.origins, data.cardEdges, source],
   );
   const { onOpenDecisionQueue, onStartTableReview, canEdit } = data;
   const existingDecisionTitle = data.nodes.find(
@@ -563,12 +563,12 @@ function CardBody({
         : undefined,
     [canvasKey, cardId, onReplaceCardArtifact],
   );
-  const viewer = data.viewers.find((item) => item.id === cardId);
+  const card = data.cards.find((item) => item.id === cardId);
   const source = React.useMemo<PaneSource>(
     () => ({ kind: "card", cardId }),
     [cardId],
   );
-  if (!viewer)
+  if (!card)
     return useMode ? (
       <StageUnavailable />
     ) : (
@@ -576,11 +576,7 @@ function CardBody({
     );
   // A card that follows a step's output keeps no ref of its own; like the
   // canvas, the pane reads the value the producer's run answers with.
-  const value = artifactCardConnectionValue(
-    viewer,
-    data.viewerEdges,
-    data.nodes,
-  );
+  const value = artifactCardConnectionValue(card, data.cardEdges, data.nodes);
   const artifact = isRefSequence(value) ? value.item_refs[0] : value;
   if (!artifact)
     return useMode ? (
@@ -602,10 +598,10 @@ function CardBody({
   );
   const isTable =
     artifact.artifact_type === "table.data" && previewKind === "table";
-  const title = viewer.data.title?.trim() || "Card";
+  const title = card.data.title?.trim() || "Card";
   // A card that follows a step reads that step's result: it goes out of date
   // with it, and refreshes with it.
-  const feed = data.viewerEdges.find((edge) => edge.target === cardId);
+  const feed = data.cardEdges.find((edge) => edge.target === cardId);
   const producerId = feed?.source;
   const port = feed?.data?.sourcePortName;
   const producer = producerId
@@ -643,7 +639,7 @@ function CardBody({
               }
             : undefined
         }
-        mode={viewer.data.mode}
+        mode={card.data.mode}
         interaction={interaction}
         canEdit={data.canEdit}
         active={active}
@@ -1023,7 +1019,7 @@ function inputSourcesFor(
       (id): id is string => typeof id === "string" && id.length > 0,
     );
     const card = cardId
-      ? data.viewers.find((item) => item.id === cardId)
+      ? data.cards.find((item) => item.id === cardId)
       : undefined;
     sources[origin.to_port] = {
       kind: card ? "card" : "origin",
@@ -1062,7 +1058,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       fingerprintsByNodeId[id] = state.last_result_fingerprint ?? null;
     }
     const cardTitlesById: Record<string, string | undefined> = {};
-    for (const card of data.viewers) {
+    for (const card of data.cards) {
       const cardTitle = card.data.title?.trim();
       if (cardTitle) cardTitlesById[card.id] = cardTitle;
     }
@@ -1090,7 +1086,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
     data.instanceStates,
     data.nodes,
     data.origins,
-    data.viewers,
+    data.cards,
     node,
     nodeId,
   ]);
@@ -1496,8 +1492,8 @@ function StageFlowPaneSlot({
             nodes: state.nodes,
             edges: state.edges,
             origins: state.origins,
-            viewers: state.viewers,
-            viewerEdges: state.viewerEdges,
+            cards: state.cards,
+            cardEdges: state.cardEdges,
             instanceStates: state.instanceStates,
             artifactTypes: state.artifactTypes,
           }
@@ -1559,7 +1555,7 @@ function StageChooserPaneHost({
   readonly onClose: () => void;
 }) {
   const data = useStagePaneData();
-  const { nodes, viewers, viewerEdges } = data;
+  const { nodes, cards, cardEdges } = data;
   const originPane = source.originPaneId
     ? data.stagePanes?.[source.originPaneId]
     : undefined;
@@ -1572,7 +1568,7 @@ function StageChooserPaneHost({
         originSource.kind === "decision-queue"
           ? { kind: "output", nodeId: originSource.nodeId, port: "resolved" }
           : originSource,
-        { nodes, viewers, viewerEdges },
+        { nodes, cards, cardEdges },
       )
     : null;
   // The live pane wins: it may have run again since Split was clicked. The id
@@ -1585,10 +1581,10 @@ function StageChooserPaneHost({
     (option: PaneSourceOption) =>
       resolveStagePaneArtifactId(option.source, {
         nodes,
-        viewers,
-        viewerEdges,
+        cards,
+        cardEdges,
       }),
-    [nodes, viewerEdges, viewers],
+    [nodes, cardEdges, cards],
   );
   const candidateIds = React.useMemo(() => {
     const ids = new Set<string>();
@@ -1664,8 +1660,8 @@ function StageChooserPaneHost({
       nodes: data.nodes,
       edges: data.edges,
       origins: data.origins,
-      viewers: data.viewers,
-      viewerEdges: data.viewerEdges,
+      cards: data.cards,
+      cardEdges: data.cardEdges,
       instanceStates: data.instanceStates,
       artifactTypes: data.artifactTypes,
       stagePanes: data.stagePanes,
@@ -1677,8 +1673,8 @@ function StageChooserPaneHost({
       data.nodes,
       data.origins,
       data.stagePanes,
-      data.viewerEdges,
-      data.viewers,
+      data.cardEdges,
+      data.cards,
     ],
   );
   const toolError =

@@ -239,7 +239,7 @@ const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
       member_ids: [],
     },
   ],
-  viewers: [],
+  cards: [],
   links: [],
   bindings: [],
 };
@@ -945,7 +945,7 @@ describe("cell document adapter", () => {
     expect(graphCommandsFromCellDelete([], [])).toEqual([]);
   });
 
-  it("applies live nodeRunState, collapsedAppendices, and presentation viewers + links", () => {
+  it("applies live nodeRunState, collapsedAppendices, and presentation cards + links", () => {
     const document = authoredGraphDocument(savedDocument());
     const result = cellGraphFromAuthoredDocument(document, registry, {
       nodeRunState: {
@@ -966,9 +966,9 @@ describe("cell document adapter", () => {
       collapsedAppendices: new Set(["source"]),
       presentation: {
         ...presentation,
-        viewers: [
+        cards: [
           {
-            id: "viewer-1",
+            id: "card-1",
             position: { x: 500, y: 50 },
             layout: { width: 200, body_height: 150, appendix_height: null },
             mode: "artifact",
@@ -984,7 +984,7 @@ describe("cell document adapter", () => {
             id: "link-1",
             source_node_id: "source",
             source_port_name: "result",
-            target_viewer_id: "viewer-1",
+            target_card_id: "card-1",
             projection: { path: ["preview"] },
             route_offset: null,
           },
@@ -1003,20 +1003,20 @@ describe("cell document adapter", () => {
       appendix: { collapsed: true, title: "Run output" },
     });
 
-    const viewerCard = result.graph.cards.find((c) => c.id === "viewer-1");
-    expect(viewerCard).toMatchObject({
-      id: "viewer-1",
+    const artifactCard = result.graph.cards.find((c) => c.id === "card-1");
+    expect(artifactCard).toMatchObject({
+      id: "card-1",
       kind: "artifact",
       col: 20,
       row: 2,
       widthCells: 8,
       heightCells: 6,
     });
-    expect(viewerCard?.ports.map((p) => p.id)).toEqual([
-      "artifact-viewer-input",
+    expect(artifactCard?.ports.map((p) => p.id)).toEqual([
+      "card-input",
       "artifact-card-output",
     ]);
-    expect(result.surfaceById["viewer-1"]).toMatchObject({
+    expect(result.surfaceById["card-1"]).toMatchObject({
       kind: "artifact",
       previewKind: "image",
       artifactTypeId: "image.raster",
@@ -1025,8 +1025,8 @@ describe("cell document adapter", () => {
       id: "link-1",
       sourceCardId: "source",
       sourcePortId: "result",
-      targetCardId: "viewer-1",
-      targetPortId: "artifact-viewer-input",
+      targetCardId: "card-1",
+      targetPortId: "card-input",
       enabled: true,
       sourcePortLabel: "result",
       projectionLabel: "preview",
@@ -1037,9 +1037,9 @@ describe("cell document adapter", () => {
 
   it("marks a following card's plate while its producer is working", () => {
     const document = authoredGraphDocument(savedDocument());
-    const viewers = [
+    const cards = [
       {
-        id: "viewer-1",
+        id: "card-1",
         position: { x: 500, y: 50 },
         layout: { width: 200, body_height: 150, appendix_height: null },
         mode: "artifact",
@@ -1055,7 +1055,7 @@ describe("cell document adapter", () => {
         id: "link-1",
         source_node_id: "source",
         source_port_name: "result",
-        target_viewer_id: "viewer-1",
+        target_card_id: "card-1",
         projection: { path: ["preview"] },
         route_offset: null,
       },
@@ -1063,13 +1063,13 @@ describe("cell document adapter", () => {
     const sceneFor = (status: "working" | "done") =>
       cellGraphFromAuthoredDocument(document, registry, {
         nodeRunState: { source: { status } },
-        presentation: { ...presentation, viewers, links },
+        presentation: { ...presentation, cards, links },
       });
-    expect(sceneFor("working").surfaceById["viewer-1"]).toMatchObject({
+    expect(sceneFor("working").surfaceById["card-1"]).toMatchObject({
       producerLinked: true,
       producerWorking: true,
     });
-    const resting = sceneFor("done").surfaceById["viewer-1"];
+    const resting = sceneFor("done").surfaceById["card-1"];
     assert(resting?.kind === "artifact");
     expect(resting.producerWorking).toBeUndefined();
   });
@@ -1123,7 +1123,7 @@ describe("cell document adapter", () => {
       to_node: "source",
       to_port: "incoming",
       to_plug: "plug-a",
-      source_card_ids: ["viewer-src"],
+      source_card_ids: ["card-src"],
       value: {
         artifact_id: "a1",
         artifact_type: textType.id,
@@ -1184,9 +1184,9 @@ describe("cell document adapter", () => {
     const docPresentation: SavedGraphDocument["presentation"] = {
       views: [],
       annotations: [],
-      viewers: [
+      cards: [
         {
-          id: "viewer-src",
+          id: "card-src",
           position: { x: 0, y: 0 },
           artifact_ref: {
             artifact_id: "a1",
@@ -1196,7 +1196,7 @@ describe("cell document adapter", () => {
           mode: "artifact",
         },
         {
-          id: "viewer-follow",
+          id: "card-follow",
           position: { x: 0, y: 400 },
           artifact_ref: null,
           mode: "artifact",
@@ -1207,7 +1207,7 @@ describe("cell document adapter", () => {
           id: "follow-link",
           source_node_id: "source",
           source_port_name: "result",
-          target_viewer_id: "viewer-follow",
+          target_card_id: "card-follow",
         },
       ],
       bindings: [],
@@ -1215,8 +1215,8 @@ describe("cell document adapter", () => {
 
     const fallbackScene = cellGraphFromAuthoredDocument(doc, serviceRegistry, {
       presentation: docPresentation,
-      viewerOutputValues: new Map([
-        ["viewer-follow", { artifactTypeId: "scalar.text", shape: "many" }],
+      cardOutputValues: new Map([
+        ["card-follow", { artifactTypeId: "scalar.text", shape: "many" }],
       ]),
     });
 
@@ -1242,10 +1242,10 @@ describe("cell document adapter", () => {
       shape: "many",
     });
     const followCard = fallbackScene.graph.cards.find(
-      (c) => c.id === "viewer-follow",
+      (c) => c.id === "card-follow",
     );
     expect(followCard?.ports.map((p) => p.id)).toEqual([
-      "artifact-viewer-input",
+      "card-input",
       "artifact-card-output",
     ]);
     expect(followCard?.ports[1]).toMatchObject({
@@ -1255,11 +1255,11 @@ describe("cell document adapter", () => {
     });
     expect(
       fallbackScene.graph.pipes.find(
-        (p) => p.id === "artifact-origin:origin-1:viewer-src",
+        (p) => p.id === "artifact-origin:origin-1:card-src",
       ),
     ).toEqual({
-      id: "artifact-origin:origin-1:viewer-src",
-      sourceCardId: "viewer-src",
+      id: "artifact-origin:origin-1:card-src",
+      sourceCardId: "card-src",
       sourcePortId: "artifact-card-output",
       targetCardId: "source",
       targetPortId: "incoming::plug-a",
@@ -1277,7 +1277,7 @@ describe("cell document adapter", () => {
         {
           id: "explicit-origin-edge",
           originId: "origin-1",
-          sourceCardId: "viewer-src",
+          sourceCardId: "card-src",
           targetCardId: "source",
           targetPortId: "incoming::plug-a",
           collectionMode: "direct",
@@ -1408,10 +1408,10 @@ describe("artifact card pictures and output corner", () => {
     artifact_type: type,
     schema_version: 1,
   });
-  function viewerScene(
+  function cardScene(
     artifactRef: NonNullable<
       SavedGraphDocument["presentation"]
-    >["viewers"][number]["artifact_ref"],
+    >["cards"][number]["artifact_ref"],
     options: Omit<
       NonNullable<Parameters<typeof cellGraphFromAuthoredDocument>[2]>,
       "presentation"
@@ -1425,7 +1425,7 @@ describe("artifact card pictures and output corner", () => {
         ...options,
         presentation: {
           ...presentation,
-          viewers: [
+          cards: [
             {
               id: "card",
               position: { x: 0, y: 0 },
@@ -1448,24 +1448,22 @@ describe("artifact card pictures and output corner", () => {
 
   it("reads PNG and JPEG files as pictures and a TIFF as a scan", () => {
     for (const type of ["file.png", "file.jpeg", "file.jpg"]) {
-      expect(viewerScene(ref("a", type)).surfaceById.card).toMatchObject({
+      expect(cardScene(ref("a", type)).surfaceById.card).toMatchObject({
         previewKind: "image",
       });
     }
-    expect(viewerScene(ref("a", "file.tiff")).surfaceById.card).toMatchObject({
+    expect(cardScene(ref("a", "file.tiff")).surfaceById.card).toMatchObject({
       previewKind: "tiff",
     });
   });
 
   it("puts the output on the bottom-right row, one row clear of the edge", () => {
-    const small = viewerScene(ref("a")).graph.cards.find(
-      (c) => c.id === "card",
-    );
+    const small = cardScene(ref("a")).graph.cards.find((c) => c.id === "card");
     expect(small?.heightCells).toBe(6);
     expect(small?.ports).toEqual([
       expect.objectContaining({ id: "artifact-card-output", rowOffset: 4 }),
     ]);
-    const tall = viewerScene(ref("a"), {}, 300).graph.cards.find(
+    const tall = cardScene(ref("a"), {}, 300).graph.cards.find(
       (c) => c.id === "card",
     );
     expect(tall?.heightCells).toBe(12);
@@ -1473,8 +1471,8 @@ describe("artifact card pictures and output corner", () => {
   });
 
   it("takes the resolved picture and a sequence's next two from the caller", () => {
-    const single = viewerScene(ref("a"), {
-      viewerImages: new Map([
+    const single = cardScene(ref("a"), {
+      cardImages: new Map([
         ["card", { imageUrl: "/a", stackImageUrls: [], itemCount: 1 }],
       ]),
     });
@@ -1482,7 +1480,7 @@ describe("artifact card pictures and output corner", () => {
     expect(single.surfaceById.card).not.toHaveProperty("stackImageUrls");
     expect(single.surfaceById.card).not.toHaveProperty("itemCount");
 
-    const sequence = viewerScene(
+    const sequence = cardScene(
       {
         artifact_type: "file.png",
         schema_version: 1,
@@ -1491,7 +1489,7 @@ describe("artifact card pictures and output corner", () => {
         item_refs: [ref("a"), ref("b"), ref("c"), ref("d")],
       },
       {
-        viewerImages: new Map([
+        cardImages: new Map([
           [
             "card",
             { imageUrl: "/a", stackImageUrls: ["/b", "/c"], itemCount: 4 },
@@ -1508,8 +1506,8 @@ describe("artifact card pictures and output corner", () => {
   });
 
   it("leaves a picture without a resolved URL on its placeholder", () => {
-    const tiff = viewerScene(ref("t", "file.tiff"), {
-      viewerImages: new Map([
+    const tiff = cardScene(ref("t", "file.tiff"), {
+      cardImages: new Map([
         ["card", { imageUrl: null, stackImageUrls: [], itemCount: 1 }],
       ]),
     });
@@ -1550,10 +1548,10 @@ describe("artifact card pictures and output corner", () => {
     ).toEqual({ widthCells: 14, heightCells: 19 });
 
     // End-to-end through the adapter: unsized portrait photo adjusts heightCells and its output port row.
-    const portrait = viewerScene(
+    const portrait = cardScene(
       ref("p", "file.png"),
       {
-        viewerImages: new Map([
+        cardImages: new Map([
           [
             "card",
             {

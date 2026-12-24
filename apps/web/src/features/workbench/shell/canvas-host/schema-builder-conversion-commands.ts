@@ -1,7 +1,7 @@
 import type { NodeSpec } from "@/lib/api";
 
 import { originBelongsToCard } from "../../artifacts/artifact-card";
-import type { ArtifactViewerNode } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardNode } from "../../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphOrigin,
@@ -14,7 +14,7 @@ import { sameValue } from "../commands/delete-undo";
 
 export function schemaCardOrigins(
   document: AuthoredGraphDocument,
-  card: ArtifactViewerNode,
+  card: ArtifactCardNode,
 ): AuthoredGraphOrigin[] {
   return document.origins.filter((origin) =>
     originBelongsToCard(origin, card.id, card.data.artifactRef),
@@ -31,7 +31,7 @@ export function prepareSchemaBuilderCommands({
 }: {
   nodeId: string;
   spec: NodeSpec;
-  card: ArtifactViewerNode;
+  card: ArtifactCardNode;
   plan: SchemaBuilderConversion;
   origins: readonly AuthoredGraphOrigin[];
   idFor: () => string;

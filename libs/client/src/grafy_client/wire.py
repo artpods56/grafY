@@ -1065,8 +1065,8 @@ class GraphPresentationBinding(BaseModel):
     empty_selection: Literal["show_all"] = "show_all"
     id: Annotated[str, Field(min_length=1, max_length=255)]
     mappings: Annotated[list[GraphPresentationBindingMapping], Field(max_length=8)]
-    source_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
-    target_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
+    source_card_id: Annotated[str, Field(min_length=1, max_length=255)]
+    target_card_id: Annotated[str, Field(min_length=1, max_length=255)]
 
 
 class GraphPresentationBindingMapping(BaseModel):
@@ -1075,12 +1075,29 @@ class GraphPresentationBindingMapping(BaseModel):
     target_field: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class GraphPresentationCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphPresentationCardLayout | None = None
+    mode: Annotated[str, Field(max_length=255)] | None = None
+    position: GraphPoint
+    title: Annotated[str, Field(max_length=160)] | None = None
+
+
+class GraphPresentationCardLayout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    appendix_height: Annotated[float, Field(ge=120.0, le=16384.0)] | None = None
+    body_height: Annotated[float, Field(ge=75.0, le=16384.0)] | None = None
+    width: Annotated[float, Field(ge=150.0, le=16384.0)] | None = None
+
+
 class GraphPresentationDocument(BaseModel):
     model_config = ConfigDict(extra="forbid")
     annotations: list[GraphPresentationAnnotation] = []
     bindings: list[GraphPresentationBinding] = []
+    cards: list[GraphPresentationCard] = []
     links: list[GraphPresentationLink] = []
-    viewers: list[GraphPresentationViewer] = []
     views: Annotated[list[GraphPresentationView], Field(max_length=20)] = []
 
 
@@ -1091,7 +1108,7 @@ class GraphPresentationLink(BaseModel):
     route_offset: GraphPoint | None = None
     source_node_id: Annotated[str, Field(min_length=1, max_length=255)]
     source_port_name: Annotated[str, Field(min_length=1, max_length=255)]
-    target_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
+    target_card_id: Annotated[str, Field(min_length=1, max_length=255)]
 
 
 class GraphPresentationView(BaseModel):
@@ -1217,23 +1234,6 @@ class GraphPresentationViewSplitLeaf(BaseModel):
     pane_id: Annotated[str, Field(min_length=1, max_length=255)]
 
 
-class GraphPresentationViewer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    layout: GraphPresentationViewerLayout | None = None
-    mode: Annotated[str, Field(max_length=255)] | None = None
-    position: GraphPoint
-    title: Annotated[str, Field(max_length=160)] | None = None
-
-
-class GraphPresentationViewerLayout(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    appendix_height: Annotated[float, Field(ge=120.0, le=16384.0)] | None = None
-    body_height: Annotated[float, Field(ge=75.0, le=16384.0)] | None = None
-    width: Annotated[float, Field(ge=150.0, le=16384.0)] | None = None
-
-
 class GraphProjection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: Annotated[
@@ -1285,7 +1285,7 @@ class ImportProjectRequest(BaseModel):
     command_id: UUID | None = None
     document: ProjectDocument_Input
     format: Literal["grafy.project"]
-    format_version: Literal[2]
+    format_version: Literal[3]
     name: Annotated[str, Field(min_length=1, max_length=160)]
     project_id: UUID | None = None
 
@@ -1320,7 +1320,7 @@ class InGraphCommand(BaseModel):
         | RemoveOriginsCommand
         | ReplaceDocumentCommand
         | ReplacePresentationCommand
-        | MoveArtifactViewersCommand
+        | MoveCardsCommand
         | MoveAnnotationsCommand,
         Field(discriminator="kind"),
     ]
@@ -1482,17 +1482,17 @@ class MoveAnnotationsCommand(BaseModel):
     positions: Annotated[list[MoveAnnotationPosition], Field(min_length=1)]
 
 
-class MoveArtifactViewerPosition(BaseModel):
+class MoveCardPosition(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    viewer_id: str
+    card_id: str
     x: float
     y: float
 
 
-class MoveArtifactViewersCommand(BaseModel):
+class MoveCardsCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["move_artifact_viewers"] = "move_artifact_viewers"
-    positions: Annotated[list[MoveArtifactViewerPosition], Field(min_length=1)]
+    kind: Literal["move_cards"] = "move_cards"
+    positions: Annotated[list[MoveCardPosition], Field(min_length=1)]
 
 
 class MoveLibraryArtifactsRequest(BaseModel):
@@ -1730,8 +1730,8 @@ class PresentationReplacement(BaseModel):
     model_config = ConfigDict(extra="forbid")
     annotations: list[GraphPresentationAnnotation] = []
     bindings: list[GraphPresentationBinding] = []
+    cards: list[GraphPresentationCard] = []
     links: list[GraphPresentationLink] = []
-    viewers: list[GraphPresentationViewer] = []
     views: Annotated[list[GraphPresentationView], Field(max_length=20)]
 
 
@@ -1832,7 +1832,7 @@ class ProjectExportResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document: ProjectDocument_Output
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[2] = 2
+    format_version: Literal[3] = 3
     name: str
 
 

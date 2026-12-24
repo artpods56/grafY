@@ -4312,10 +4312,10 @@ export interface components {
             readonly id: string;
             /** Mappings */
             readonly mappings: readonly components["schemas"]["GraphPresentationBindingMapping"][];
-            /** Source Viewer Id */
-            readonly source_viewer_id: string;
-            /** Target Viewer Id */
-            readonly target_viewer_id: string;
+            /** Source Card Id */
+            readonly source_card_id: string;
+            /** Target Card Id */
+            readonly target_card_id: string;
         };
         /** GraphPresentationBindingMapping */
         readonly GraphPresentationBindingMapping: {
@@ -4323,6 +4323,31 @@ export interface components {
             readonly source_field: string;
             /** Target Field */
             readonly target_field: string;
+        };
+        /** GraphPresentationCard */
+        readonly GraphPresentationCard: {
+            /** Artifact Ref */
+            readonly artifact_ref?: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"] | null;
+            /** Id */
+            readonly id: string;
+            readonly layout?: components["schemas"]["GraphPresentationCardLayout"] | null;
+            /** Mode */
+            readonly mode?: string | null;
+            readonly position: components["schemas"]["GraphPoint"];
+            /** Title */
+            readonly title?: string | null;
+        };
+        /**
+         * GraphPresentationCardLayout
+         * @description Canvas chrome sizes for an artifact card.
+         */
+        readonly GraphPresentationCardLayout: {
+            /** Appendix Height */
+            readonly appendix_height?: number | null;
+            /** Body Height */
+            readonly body_height?: number | null;
+            /** Width */
+            readonly width?: number | null;
         };
         /** GraphPresentationDocument */
         readonly GraphPresentationDocument: {
@@ -4337,15 +4362,15 @@ export interface components {
              */
             readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
             /**
+             * Cards
+             * @default []
+             */
+            readonly cards: readonly components["schemas"]["GraphPresentationCard"][];
+            /**
              * Links
              * @default []
              */
             readonly links: readonly components["schemas"]["GraphPresentationLink"][];
-            /**
-             * Viewers
-             * @default []
-             */
-            readonly viewers: readonly components["schemas"]["GraphPresentationViewer"][];
             /**
              * Views
              * @default []
@@ -4362,8 +4387,8 @@ export interface components {
             readonly source_node_id: string;
             /** Source Port Name */
             readonly source_port_name: string;
-            /** Target Viewer Id */
-            readonly target_viewer_id: string;
+            /** Target Card Id */
+            readonly target_card_id: string;
         };
         /** GraphPresentationView */
         readonly GraphPresentationView: {
@@ -4385,31 +4410,6 @@ export interface components {
             readonly root: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
             /** Title */
             readonly title: string;
-        };
-        /** GraphPresentationViewer */
-        readonly GraphPresentationViewer: {
-            /** Artifact Ref */
-            readonly artifact_ref?: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"] | null;
-            /** Id */
-            readonly id: string;
-            readonly layout?: components["schemas"]["GraphPresentationViewerLayout"] | null;
-            /** Mode */
-            readonly mode?: string | null;
-            readonly position: components["schemas"]["GraphPoint"];
-            /** Title */
-            readonly title?: string | null;
-        };
-        /**
-         * GraphPresentationViewerLayout
-         * @description Canvas chrome sizes for a presentation viewer / artifact card.
-         */
-        readonly GraphPresentationViewerLayout: {
-            /** Appendix Height */
-            readonly appendix_height?: number | null;
-            /** Body Height */
-            readonly body_height?: number | null;
-            /** Width */
-            readonly width?: number | null;
         };
         /** GraphPresentationViewPane */
         readonly GraphPresentationViewPane: {
@@ -4643,7 +4643,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            readonly format_version: 2;
+            readonly format_version: 3;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -4664,7 +4664,7 @@ export interface components {
          */
         readonly InGraphCommand: {
             /** Command */
-            readonly command: components["schemas"]["AddAgentCommand"] | components["schemas"]["ConfigureAgentCommand"] | components["schemas"]["RemoveAgentCommand"] | components["schemas"]["AddNodeCommand"] | components["schemas"]["DuplicateNodeCommand"] | components["schemas"]["RemoveNodesCommand"] | components["schemas"]["MoveNodesCommand"] | components["schemas"]["UpdateNodeConfigurationCommand"] | components["schemas"]["UpdateNodeLayoutCommand"] | components["schemas"]["SetNodeInputPlugsCommand"] | components["schemas"]["UpdateNodeConfigurationAndInputPlugsCommand"] | components["schemas"]["SetNodeArtifactTypeBindingCommand"] | components["schemas"]["ClearNodeArtifactTypeBindingCommand"] | components["schemas"]["AddEdgeCommand"] | components["schemas"]["UpdateEdgeCommand"] | components["schemas"]["RemoveEdgesCommand"] | components["schemas"]["AddOriginCommand"] | components["schemas"]["UpdateOriginCommand"] | components["schemas"]["RemoveOriginsCommand"] | components["schemas"]["ReplaceDocumentCommand"] | components["schemas"]["ReplacePresentationCommand"] | components["schemas"]["MoveArtifactViewersCommand"] | components["schemas"]["MoveAnnotationsCommand"];
+            readonly command: components["schemas"]["AddAgentCommand"] | components["schemas"]["ConfigureAgentCommand"] | components["schemas"]["RemoveAgentCommand"] | components["schemas"]["AddNodeCommand"] | components["schemas"]["DuplicateNodeCommand"] | components["schemas"]["RemoveNodesCommand"] | components["schemas"]["MoveNodesCommand"] | components["schemas"]["UpdateNodeConfigurationCommand"] | components["schemas"]["UpdateNodeLayoutCommand"] | components["schemas"]["SetNodeInputPlugsCommand"] | components["schemas"]["UpdateNodeConfigurationAndInputPlugsCommand"] | components["schemas"]["SetNodeArtifactTypeBindingCommand"] | components["schemas"]["ClearNodeArtifactTypeBindingCommand"] | components["schemas"]["AddEdgeCommand"] | components["schemas"]["UpdateEdgeCommand"] | components["schemas"]["RemoveEdgesCommand"] | components["schemas"]["AddOriginCommand"] | components["schemas"]["UpdateOriginCommand"] | components["schemas"]["RemoveOriginsCommand"] | components["schemas"]["ReplaceDocumentCommand"] | components["schemas"]["ReplacePresentationCommand"] | components["schemas"]["MoveCardsCommand"] | components["schemas"]["MoveAnnotationsCommand"];
             /** Graph Id */
             readonly graph_id: string;
             /**
@@ -4965,24 +4965,24 @@ export interface components {
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveAnnotationPosition"][];
         };
-        /** MoveArtifactViewerPosition */
-        readonly MoveArtifactViewerPosition: {
-            /** Viewer Id */
-            readonly viewer_id: string;
+        /** MoveCardPosition */
+        readonly MoveCardPosition: {
+            /** Card Id */
+            readonly card_id: string;
             /** X */
             readonly x: number;
             /** Y */
             readonly y: number;
         };
-        /** MoveArtifactViewersCommand */
-        readonly MoveArtifactViewersCommand: {
+        /** MoveCardsCommand */
+        readonly MoveCardsCommand: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "move_artifact_viewers";
+            readonly kind: "move_cards";
             /** Positions */
-            readonly positions: readonly components["schemas"]["MoveArtifactViewerPosition"][];
+            readonly positions: readonly components["schemas"]["MoveCardPosition"][];
         };
         /**
          * MoveLibraryArtifactsRequest
@@ -5474,15 +5474,15 @@ export interface components {
              */
             readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
             /**
+             * Cards
+             * @default []
+             */
+            readonly cards: readonly components["schemas"]["GraphPresentationCard"][];
+            /**
              * Links
              * @default []
              */
             readonly links: readonly components["schemas"]["GraphPresentationLink"][];
-            /**
-             * Viewers
-             * @default []
-             */
-            readonly viewers: readonly components["schemas"]["GraphPresentationViewer"][];
             /** Views */
             readonly views: readonly components["schemas"]["GraphPresentationView"][];
         };
@@ -5678,10 +5678,10 @@ export interface components {
             readonly format: "grafy.project";
             /**
              * Format Version
-             * @default 2
+             * @default 3
              * @constant
              */
-            readonly format_version: 2;
+            readonly format_version: 3;
             /** Name */
             readonly name: string;
         };

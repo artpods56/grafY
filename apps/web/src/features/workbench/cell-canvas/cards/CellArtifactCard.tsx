@@ -112,7 +112,7 @@ import {
 } from "./tiff-text-card-preview";
 import { TiffWindowPreview } from "./TiffWindowPreview";
 import { TiffTextRegionOutlines } from "./TiffTextRegionOutlines";
-import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../../artifacts/artifact-interactions";
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
 import {
   useSelectionLinksContext,
@@ -2403,7 +2403,7 @@ export function ArtifactPlatePreview({
   inView?: boolean;
   /** Long side of the picture the plate needs at this zoom. */
   previewEdge?: ThumbnailEdge;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
   onRequestOpenInStage?: () => void;
@@ -2620,7 +2620,7 @@ function ArtifactPreview({
   previewMode?: CardPreviewMode;
   inView?: boolean;
   previewEdge?: ThumbnailEdge;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
   onRequestOpenInStage?: () => void;

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   GraphCommand,
@@ -86,7 +86,7 @@ const document: AuthoredGraphDocument = {
   agents: [],
 };
 
-const viewers: ArtifactViewerCanvasState = {
+const cards: ArtifactCardCanvasState = {
   nodes: [],
   edges: [],
   bindings: [],
@@ -150,7 +150,7 @@ function input(
     nodesRef: { current: [] },
     edgesRef: { current: [] },
     authoredDocumentRef: { current: document },
-    activeArtifactViewers: viewers,
+    activeCardLayer: cards,
     cards: [],
     libraryItemsByArtifactId: new Map(),
     canvasTargetRef: {
@@ -1017,7 +1017,7 @@ describe("useCanvasDiscovery", () => {
     };
     const markdownCard = {
       id: "card-md",
-      type: "artifactViewer",
+      type: "artifactCard",
       position: { x: 0, y: 0 },
       data: {
         title: "Notes",
@@ -1028,12 +1028,12 @@ describe("useCanvasDiscovery", () => {
           content_hash: null,
         },
       },
-    } as unknown as ArtifactViewerCanvasState["nodes"][number];
+    } as unknown as ArtifactCardCanvasState["nodes"][number];
     const openContextualDiscovery = vi.fn();
     const props = input({
       running: true,
       registry: markdownRegistry,
-      activeArtifactViewers: { ...viewers, nodes: [markdownCard] },
+      activeCardLayer: { ...cards, nodes: [markdownCard] },
       openContextualDiscovery,
     });
     const { result } = await renderHook(

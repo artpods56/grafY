@@ -6,7 +6,7 @@ import type { NodeRegistry } from "@/lib/api";
 
 import type { AreaEdit } from "../../authoring/tiff-window-context";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
@@ -48,7 +48,7 @@ export interface UseWorkbenchCommandHandlersInput {
   readonly nodes: readonly WorkflowNode[];
   readonly actionableCards: readonly CellCardModel[];
   readonly selectAll: () => void;
-  readonly artifactViewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
   readonly cellScene: CanvasScene["cellScene"];
@@ -127,7 +127,7 @@ export function useWorkbenchCommandHandlers(
     nodes,
     actionableCards,
     selectAll,
-    artifactViewers,
+    cardLayer,
     selectedNodeIds,
     selectedEdgeIdSet,
     cellScene,
@@ -219,7 +219,7 @@ export function useWorkbenchCommandHandlers(
     selectedNodeIds,
     isDecisionStep,
     reviewOutputs,
-    viewerEdges: artifactViewers.edges,
+    cardEdges: cardLayer.edges,
     isReviewable,
   });
 
@@ -252,7 +252,7 @@ export function useWorkbenchCommandHandlers(
       fileInputRef.current?.click();
     },
     "files.useInStep": () => {
-      const card = artifactViewers.nodes.find(
+      const card = cardLayer.nodes.find(
         (candidate) => candidate.id === onlySelectedCardId,
       );
       if (!card) return;

@@ -3,7 +3,7 @@
 - **Status:** Proposal (open for review)
 - **Date:** 2026-08-13
 - **Audience:** Engineers changing artifact persistence, the `/v1` artifacts API,
-  or the workbench artifact viewer
+  or workbench artifact cards
 - **Related:** [backend architecture](backend-architecture.md),
   [product vocabulary](../../CONTEXT.md)
 
@@ -12,7 +12,7 @@
 This design introduces a small, explicit **download contract**: every artifact
 declares the *export formats* it can be rendered into, a single endpoint turns
 an artifact into a chosen format, and the frontend offers a **Download** action
-on the **Artifact Viewer node** (under its "..." menu) with a format picker. It
+on the **artifact card** (under its "..." menu) with a format picker. It
 does **not** change how artifacts are stored, resolved, or previewed.
 
 ### What this proposal does and does not change
@@ -23,7 +23,7 @@ does **not** change how artifacts are stored, resolved, or previewed.
 - Add one new endpoint `GET /workspaces/{workspace_id}/artifacts/{artifact_id}/download?format=...`
   that renders the artifact into the requested format and returns it as a
   proper attachment.
-- Add a **Download** item + format picker to the Artifact Viewer node's
+- Add a **Download** item + format picker to the artifact card's
   "..." overflow menu (replacing the table-only "Download JSON" link).
 - Keep the existing `/content` endpoint as the *raw stored bytes* stream.
 
@@ -197,15 +197,15 @@ artifact id guarantees uniqueness and safety.
   declaration, not a switch-case scattered across routes.
 - **Text and tables get real downloads** — the two cases users actually reach
   for — instead of raw envelopes.
-- **The action is where the user already is**: download appears in the viewer's
-  "..." menu next to Delete, only when the viewer holds a renderable artifact.
+- **The action is where the user already is**: download appears in the card's
+  "..." menu next to Delete, only when the card holds a renderable artifact.
 
 ### Avoided
 - No new artifact types, no storage change, no resolver/conversion change.
 - `/content` stays a faithful raw read; preview endpoints untouched.
 - No per-instance format bookkeeping — formats live on the type, so an
   artifact never has to remember "I can be CSV."
-- No download affordance on workflow/producing nodes — the viewer is the only
+- No download affordance on workflow/producing nodes — the card is the only
   place a download makes sense.
 
 ---

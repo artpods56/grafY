@@ -14,7 +14,7 @@ import {
   emptyGraphPresentation,
   presentationFromGraphDocument,
   type GraphPresentation,
-} from "../artifacts/artifact-viewer";
+} from "../artifacts/card-presentation";
 import {
   applyGraphCommand,
   authoredGraphDocument,
@@ -70,7 +70,7 @@ export function toRoomReplaceDocumentCommand(
         annotations: [...presentation.annotations],
         bindings: [...presentation.bindings],
         links: [...presentation.links],
-        viewers: [...presentation.viewers],
+        cards: [...presentation.cards],
         views: [...presentation.views],
       },
     },
@@ -443,7 +443,7 @@ export function toLocalGraphCommand(
     case "duplicate_node":
       return { kind: "add_node", node: projectSavedGraphNode(body.node) };
     case "replace_presentation":
-    case "move_artifact_viewers":
+    case "move_cards":
     case "move_annotations":
       return null;
   }
@@ -669,14 +669,14 @@ export function applyRoomCommandToHead(
     );
   }
 
-  if (body.kind === "move_artifact_viewers") {
+  if (body.kind === "move_cards") {
     return mapGraphDocument(
       head,
       command.graph_id,
       (graph) => {
         const positions = new Map(
           body.positions.map((position) => [
-            position.viewer_id,
+            position.card_id,
             { x: position.x, y: position.y },
           ]),
         );
@@ -685,9 +685,9 @@ export function applyRoomCommandToHead(
           graph,
           presentationIntoDocument(graph.document, {
             ...presentation,
-            viewers: presentation.viewers.map((viewer) => {
-              const position = positions.get(viewer.id);
-              return position ? { ...viewer, position } : viewer;
+            cards: presentation.cards.map((card) => {
+              const position = positions.get(card.id);
+              return position ? { ...card, position } : card;
             }),
           }),
         );
@@ -802,7 +802,7 @@ function presentationIntoDocument(
   presentation: GraphPresentation,
 ): SavedGraphDocument {
   const body: GraphPresentationDocument = {
-    viewers: [...presentation.viewers],
+    cards: [...presentation.cards],
     links: [...presentation.links],
     bindings: [...presentation.bindings],
     annotations: [...presentation.annotations],

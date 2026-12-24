@@ -46,7 +46,7 @@ export interface AgentLinksPanelProps {
   /** This Graph's nodes and the cards drawn on its canvas. */
   document: LinkableDocument & {
     presentation?: {
-      viewers: readonly {
+      cards: readonly {
         id: string;
         artifact_ref?: { artifact_type: string; schema_version: number } | null;
       }[];
@@ -216,19 +216,19 @@ export function AgentLinksPanel({
         label: `${spec.title} · ${port.name}`,
       }));
   });
-  const cardChoices = (graph.presentation?.viewers ?? []).flatMap((viewer) => {
-    const artifactRef = viewer.artifact_ref;
+  const cardChoices = (graph.presentation?.cards ?? []).flatMap((card) => {
+    const artifactRef = card.artifact_ref;
     if (!artifactRef) return [];
     if (
       agent.context.some(
-        (link) => link.kind === "card" && link.card_id === viewer.id,
+        (link) => link.kind === "card" && link.card_id === card.id,
       )
     ) {
       return [];
     }
     return [
       {
-        viewer,
+        card,
         // A person reads the catalog's name for a type, never its identity.
         artifactType: artifactTypeTitle(
           {
@@ -503,7 +503,7 @@ export function AgentLinksPanel({
               ? [{ value: "group:cards", label: "Cards", disabled: true }]
               : []),
             ...cardChoices.map((choice) => ({
-              value: `card:${choice.viewer.id}`,
+              value: `card:${choice.card.id}`,
               label: `Card · ${choice.artifactType}`,
             })),
           ]}

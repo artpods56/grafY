@@ -7,7 +7,7 @@ import type { useSWRConfig } from "swr";
 import type { ArtifactRef, NodeRegistry } from "@/lib/api";
 import { listNodeFieldOptions } from "@/lib/api/node-fields";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { ArtifactEditorSession } from "../../artifacts/editors/types";
 import { isServicePortMeta } from "../../authoring/connection-routes";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
@@ -44,7 +44,7 @@ import type { CanvasMenuRequest } from "../canvas-menu/canvas-menu-target";
 import type { CanvasPlacementTarget } from "../initiatingGraphPlacement";
 import type { useServiceEnginePrompt } from "../use-service-engine-prompt";
 import type { useArtifactCardCommands } from "../workbench-artifact-cards";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import { discoveryAnchor } from "./canvas-controller-model";
 import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
@@ -73,7 +73,7 @@ type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
 type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 type RunState = ReturnType<typeof useWorkbenchRunReducer>;
-type ViewerCommands = ReturnType<typeof useArtifactViewerCommands>;
+type CardLayerCommands = ReturnType<typeof useCardLayerCommands>;
 type CardCommands = ReturnType<typeof useArtifactCardCommands>;
 type EnginePrompt = ReturnType<typeof useServiceEnginePrompt>;
 type NodeCommands = ReturnType<typeof useNodeCommands>;
@@ -114,12 +114,10 @@ export interface CanvasControllerInput {
   nodesRef: React.RefObject<WorkflowNode[]>;
   edgesRef: React.RefObject<WorkflowEdge[]>;
   /** The artifact-card layer, its live ref, and its setter. */
-  artifactViewers: ArtifactViewerCanvasState;
-  artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
-  setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
-  >;
-  viewerCommands: ViewerCommands;
+  cardLayer: ArtifactCardCanvasState;
+  cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
+  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
+  cardLayerCommands: CardLayerCommands;
   cardCommands: CardCommands;
   nodeCommands: NodeCommands;
   canvasSelection: CanvasSelection;
@@ -183,10 +181,10 @@ export function useCanvasController({
   edges,
   nodesRef,
   edgesRef,
-  artifactViewers,
-  artifactViewersRef,
-  setArtifactViewers,
-  viewerCommands,
+  cardLayer,
+  cardLayerRef,
+  setCardLayer,
+  cardLayerCommands,
   cardCommands,
   nodeCommands,
   canvasSelection,
@@ -247,17 +245,17 @@ export function useCanvasController({
     setPendingFolderDrop,
   } = shellUi;
   const {
-    commitArtifactViewers,
+    commitCardLayer,
     removeAnnotation,
-    removeArtifactViewer,
+    removeArtifactCard,
     updateAnnotationColor,
     updateAnnotationLayout,
     updateAnnotationText,
     updateAnnotationTitle,
-    updateArtifactViewerEdge,
-    updateArtifactViewerLayout,
-    updateArtifactViewerTitle,
-  } = viewerCommands;
+    updateArtifactCardEdge,
+    updateArtifactCardLayout,
+    updateArtifactCardTitle,
+  } = cardLayerCommands;
   const {
     addArtifactCard,
     addArtifactCards,
@@ -284,7 +282,7 @@ export function useCanvasController({
   const {
     artifactOriginCanvasEdges,
     canvasEdges,
-    artifactViewerCanvasEdges,
+    artifactCardCanvasEdges,
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,
@@ -304,9 +302,9 @@ export function useCanvasController({
       registry,
       authoredDocument,
       authoredDocumentRef,
-      artifactViewers,
+      cardLayer,
       applyAuthoringCommands,
-      commitArtifactViewers,
+      commitCardLayer,
       clearRunError,
       setPendingConnectionRoute,
     });
@@ -413,12 +411,12 @@ export function useCanvasController({
     screenToCanvasPoint,
     nodesRef,
     edgesRef,
-    artifactViewersRef,
+    cardLayerRef,
     authoredDocumentRef,
     newCatalogNodeData: createWorkflowNodeData,
     commitAuthoringCommands: authoring.commitAuthoringCommands,
     applyAuthoringCommands,
-    commitArtifactViewers,
+    commitCardLayer,
     canvasSelection,
     cellCanvasHandle,
     libraryInsertAt,
@@ -458,7 +456,7 @@ export function useCanvasController({
     nodesRef,
     edgesRef,
     authoredDocumentRef,
-    activeArtifactViewers: artifactViewers,
+    activeCardLayer: cardLayer,
     cards: discoveryObstacles,
     libraryItemsByArtifactId,
     canvasTargetRef,
@@ -488,13 +486,13 @@ export function useCanvasController({
     authoredDocumentRef,
     nodes,
     nodesRef,
-    artifactViewers,
-    artifactViewersRef,
+    cardLayer,
+    cardLayerRef,
     artifactOriginCanvasEdges,
     canvasSelection,
     applyAuthoringCommands,
-    commitArtifactViewers,
-    removeArtifactViewer,
+    commitCardLayer,
+    removeArtifactCard,
     removeAnnotation,
     pruneInspectedPipes,
     localAuthoringEnabled,
@@ -548,7 +546,7 @@ export function useCanvasController({
     canEditProject,
     localAuthoringEnabled,
     cellScene,
-    artifactViewers,
+    cardLayer,
     nodes,
     mutateCache,
     toastManager,
@@ -566,10 +564,10 @@ export function useCanvasController({
     running,
     localAuthoringEnabledRef,
     authoredDocumentRef,
-    artifactViewersRef,
+    cardLayerRef,
     nodesRef,
     applyAuthoringCommands,
-    commitArtifactViewers,
+    commitCardLayer,
     selectedNodeIdSet,
     selectedAgentIds,
     nodeInstanceStates,
@@ -595,14 +593,14 @@ export function useCanvasController({
       inspectedPipe,
       closeInspectedPipe,
       authoredDocument,
-      artifactViewers,
+      cardLayer,
       nodes,
       canvasEdges,
       artifactOriginCanvasEdges,
-      artifactViewerCanvasEdges,
+      artifactCardCanvasEdges,
       updateEdge,
       applyAuthoringCommands,
-      updateArtifactViewerEdge,
+      updateArtifactCardEdge,
       removeWithUndo,
     });
 
@@ -613,13 +611,13 @@ export function useCanvasController({
     ),
     document: authoredDocument,
     authoredDocumentRef,
-    artifactViewers,
-    artifactViewersRef,
+    cardLayer,
+    cardLayerRef,
     canvasTargetRef,
     localAuthoringEnabled,
     localAuthoringEnabledRef,
     applyAuthoringCommands,
-    commitArtifactViewers,
+    commitCardLayer,
     selectOnly: canvasSelection.selectOnly,
     onConverted: (cardId) => {
       setInlineEditingCardId((current) =>
@@ -631,7 +629,7 @@ export function useCanvasController({
 
   const sceneCards = cellScene?.graph.cards ?? null;
   const onPlaceOutputPort = usePlaceOutputPort({
-    artifactViewers,
+    cardLayer,
     cards: sceneCards,
     canvasSelection,
     cellCanvasHandle,
@@ -653,8 +651,8 @@ export function useCanvasController({
       canEditProject,
       authoredDocumentRef,
       nodes,
-      artifactViewers,
-      setArtifactViewers,
+      cardLayer,
+      setCardLayer,
       presentationRoomSyncRef,
       selectedNodeIds,
       selectedEdgeIdSet,
@@ -677,8 +675,8 @@ export function useCanvasController({
       updateAnnotationText,
       updateAnnotationTitle,
       updateAnnotationLayout,
-      updateArtifactViewerLayout,
-      updateArtifactViewerTitle,
+      updateArtifactCardLayout,
+      updateArtifactCardTitle,
       canMergeArtifactCards,
       mergeArtifactCards,
       reorderArtifactCardItem,

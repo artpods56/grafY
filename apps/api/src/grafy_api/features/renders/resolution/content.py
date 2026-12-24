@@ -117,15 +117,15 @@ class ContentResolution:
             source = pane.source
             if source.kind != "card":
                 continue
-            viewer = next(
+            card = next(
                 (
                     item
-                    for item in document.presentation.viewers
+                    for item in document.presentation.cards
                     if item.id == source.card_id
                 ),
                 None,
             )
-            ref = first_ref(viewer.artifact_ref) if viewer is not None else None
+            ref = first_ref(card.artifact_ref) if card is not None else None
             if ref is not None:
                 artifact_ids.append(ref.artifact_id)
         return await self.get_many(access.workspace_id, artifact_ids)
@@ -164,19 +164,19 @@ class ContentResolution:
     ) -> tuple[ArtifactObject | None, str]:
         source = pane.source
         if source.kind == "card":
-            viewer = next(
+            card = next(
                 (
                     item
-                    for item in document.presentation.viewers
+                    for item in document.presentation.cards
                     if item.id == source.card_id
                 ),
                 None,
             )
-            ref = first_ref(viewer.artifact_ref) if viewer is not None else None
+            ref = first_ref(card.artifact_ref) if card is not None else None
             artifact = card_artifacts.get(ref.artifact_id) if ref is not None else None
             title = (
-                viewer.title
-                if viewer is not None and viewer.title
+                card.title
+                if card is not None and card.title
                 else (
                     artifact.artifact_type if artifact is not None else source.card_id
                 )

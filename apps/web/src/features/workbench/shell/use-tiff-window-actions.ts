@@ -13,7 +13,7 @@ import type {
   TiffWindowActions,
 } from "../authoring/tiff-window-context";
 import { readTiffWindow } from "../artifacts/tiff-window";
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import { useCanvasCallback } from "../authoring/useCanvasCallback";
 import type { WorkflowNode } from "../authoring/types";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
@@ -37,7 +37,7 @@ export function useTiffWindowActions({
   graph,
   enabled,
   registry,
-  viewers,
+  cards,
   nodes,
   nodeInstanceStates,
   document,
@@ -49,7 +49,7 @@ export function useTiffWindowActions({
   graph: string | null;
   enabled: boolean;
   registry: Pick<NodeRegistry, "nodes"> | null | undefined;
-  viewers: ArtifactViewerCanvasState;
+  cards: ArtifactCardCanvasState;
   nodes: readonly WorkflowNode[];
   nodeInstanceStates: ProducerStates;
   document: AuthoredGraphDocument;
@@ -127,7 +127,7 @@ export function useTiffWindowActions({
           ),
       });
     }
-    for (const edge of viewers.edges) {
+    for (const edge of cards.edges) {
       const action = edit.get(edge.source);
       if (action && edge.data?.sourcePortName === "window")
         edit.set(edge.target, action);
@@ -137,9 +137,7 @@ export function useTiffWindowActions({
       cardId?: string,
       producer?: { nodeId: string; port: string },
     ): ScanSource | undefined {
-      const feed = cardId
-        ? viewers.edges.find((e) => e.target === cardId)
-        : null;
+      const feed = cardId ? cards.edges.find((e) => e.target === cardId) : null;
       const port = feed?.data?.sourcePortName;
       if (feed && !port) return;
       const output = feed && port ? { nodeId: feed.source, port } : producer;
@@ -227,7 +225,7 @@ export function useTiffWindowActions({
     graph,
     enabled,
     registry,
-    viewers,
+    cards,
     nodes,
     nodeInstanceStates,
     document,

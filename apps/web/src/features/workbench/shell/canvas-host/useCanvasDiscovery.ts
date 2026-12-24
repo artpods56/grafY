@@ -26,9 +26,9 @@ import {
   resolveArtifactDrop,
 } from "../../artifacts/artifact-drop";
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import { getDefaultPayloadForType } from "../../artifacts/editors/registry";
 import { findInputPort } from "../../authoring/config-input-ports";
 import { siblingAnswerFormatCommands } from "./siblingAnswerFormatCommands";
@@ -98,7 +98,7 @@ export interface UseCanvasDiscoveryInput {
   nodesRef: React.RefObject<WorkflowNode[]>;
   edgesRef: React.RefObject<WorkflowEdge[]>;
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
-  activeArtifactViewers: ArtifactViewerCanvasState;
+  activeCardLayer: ArtifactCardCanvasState;
   /** The cards a new one must not land on. */
   cards: readonly CellRect[] | undefined;
   libraryItemsByArtifactId: ReadonlyMap<string, PlacedLibraryItem>;
@@ -109,13 +109,13 @@ export interface UseCanvasDiscoveryInput {
   addArtifactCard: (
     value: ArtifactCardValue,
     position: XYPosition,
-    layout?: ArtifactViewerNode["data"]["layout"],
+    layout?: ArtifactCardNode["data"]["layout"],
   ) => string | null;
   setInlineEditingCardId: React.Dispatch<React.SetStateAction<string | null>>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   canvasSelection: {
     readonly selectOnly: (
-      selection: Pick<CanvasSelection, "nodeIds" | "viewerIds">,
+      selection: Pick<CanvasSelection, "nodeIds" | "artifactCardIds">,
     ) => void;
   };
   chooseProvider: (
@@ -235,7 +235,7 @@ export function useCanvasDiscovery({
   nodesRef,
   edgesRef,
   authoredDocumentRef,
-  activeArtifactViewers,
+  activeCardLayer,
   cards,
   libraryItemsByArtifactId,
   canvasTargetRef,
@@ -357,7 +357,7 @@ export function useCanvasDiscovery({
       closeContextualDiscovery();
       const place = (
         value: Parameters<typeof artifactDropPayload>[0],
-        layout: ArtifactViewerNode["data"]["layout"] = null,
+        layout: ArtifactCardNode["data"]["layout"] = null,
       ) => {
         const node = nodesRef.current.find(
           (candidate) => candidate.id === target.nodeId,
@@ -503,12 +503,9 @@ export function useCanvasDiscovery({
       enterFrom?: XYPosition;
     }): boolean => {
       if (!registry || !canAuthor) return false;
-      const card = activeArtifactViewers.nodes.find(
-        (node) => node.id === cardId,
-      );
+      const card = activeCardLayer.nodes.find((node) => node.id === cardId);
       const value =
-        card &&
-        artifactCardConnectionValue(card, activeArtifactViewers.edges, nodes);
+        card && artifactCardConnectionValue(card, activeCardLayer.edges, nodes);
       if (!card || !value || !cardArtifactRefs(value).length) return false;
       const port = artifactCardOutputPort(value);
       const candidates = downstreamCandidatesFromOutput({
@@ -568,8 +565,8 @@ export function useCanvasDiscovery({
       return true;
     },
     [
-      activeArtifactViewers.edges,
-      activeArtifactViewers.nodes,
+      activeCardLayer.edges,
+      activeCardLayer.nodes,
       canAuthor,
       nodes,
       openGraphId,
@@ -606,14 +603,14 @@ export function useCanvasDiscovery({
       const nodeCommand = addNodeCommand(id, data, placedPosition);
 
       if (contextualDiscovery.sourceEndpoint.kind === "artifact-card") {
-        const card = activeArtifactViewers.nodes.find(
+        const card = activeCardLayer.nodes.find(
           (node) => node.id === contextualDiscovery.sourceNodeId,
         );
         const value =
           card &&
           artifactCardConnectionValue(
             card,
-            activeArtifactViewers.edges,
+            activeCardLayer.edges,
             nodesRef.current,
           );
         if (!value) return;
@@ -735,8 +732,8 @@ export function useCanvasDiscovery({
       clearRunError();
     },
     [
-      activeArtifactViewers.nodes,
-      activeArtifactViewers.edges,
+      activeCardLayer.nodes,
+      activeCardLayer.edges,
       applyAuthoringCommands,
       canvasSelection,
       canAuthor,

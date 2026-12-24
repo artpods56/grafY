@@ -6,12 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
 
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import {
   createWorkflowNodeData,
@@ -87,11 +87,11 @@ function registryOf(nodes: NodeSpec[]): NodeRegistry {
   };
 }
 
-function emptyViewers(): ArtifactViewerCanvasState {
+function emptyCards(): ArtifactCardCanvasState {
   return { views: [], nodes: [], bindings: [], edges: [], annotations: [] };
 }
 
-function viewerCard(id: string): ArtifactViewerNode {
+function artifactCard(id: string): ArtifactCardNode {
   return {
     id,
     position: { x: 10, y: 10 },
@@ -119,18 +119,16 @@ function makeProps(overrides: Partial<UseCanvasConnectionsInput> = {}) {
     origins: [],
     agents: [],
   };
-  const initialViewers = overrides.artifactViewers ?? emptyViewers();
-  let viewers = initialViewers;
+  const initialCards = overrides.cardLayer ?? emptyCards();
+  let cards = initialCards;
   const applyAuthoringCommands = vi.fn();
   const clearRunError = vi.fn();
   const setPendingConnectionRoute = vi.fn();
-  const commitArtifactViewers = vi.fn(
+  const commitCardLayer = vi.fn(
     (
-      updater: (
-        current: ArtifactViewerCanvasState,
-      ) => ArtifactViewerCanvasState,
+      updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
     ) => {
-      viewers = updater(viewers);
+      cards = updater(cards);
       return true;
     },
   );
@@ -140,9 +138,9 @@ function makeProps(overrides: Partial<UseCanvasConnectionsInput> = {}) {
     registry: registryOf([sourceSpec, sinkSpec]),
     authoredDocument,
     authoredDocumentRef: { current: authoredDocument },
-    artifactViewers: initialViewers,
+    cardLayer: initialCards,
     applyAuthoringCommands,
-    commitArtifactViewers,
+    commitCardLayer,
     clearRunError,
     setPendingConnectionRoute,
     ...overrides,
@@ -152,8 +150,8 @@ function makeProps(overrides: Partial<UseCanvasConnectionsInput> = {}) {
     applyAuthoringCommands,
     clearRunError,
     setPendingConnectionRoute,
-    commitArtifactViewers,
-    getViewers: () => viewers,
+    commitCardLayer,
+    getCards: () => cards,
   };
 }
 
@@ -306,22 +304,22 @@ describe("useCanvasConnections", () => {
     expect(h.clearRunError).not.toHaveBeenCalled();
   });
 
-  it("isValidConnection checks the viewer card and the source port for artifact-viewer connections", async () => {
+  it("isValidConnection checks the target card and the source port for card connections", async () => {
     const h = makeProps({
-      artifactViewers: { ...emptyViewers(), nodes: [viewerCard("card-1")] },
+      cardLayer: { ...emptyCards(), nodes: [artifactCard("card-1")] },
     });
     const hook = await renderHook(useCanvasConnections, h.props);
     const valid: CellResolvedConnection = {
-      kind: "artifact-viewer",
+      kind: "card-feed",
       sourceNodeId: "a",
       sourcePort: "out",
-      targetViewerId: "card-1",
+      targetCardId: "card-1",
     };
     expect(hook.result.current.isValidConnection(valid)).toBe(true);
     expect(
       hook.result.current.isValidConnection({
         ...valid,
-        targetViewerId: "missing",
+        targetCardId: "missing",
       }),
     ).toBe(false);
     expect(
@@ -329,45 +327,45 @@ describe("useCanvasConnections", () => {
     ).toBe(false);
   });
 
-  it("onConnect for an artifact-viewer replaces the card's edge and clears the pending route", async () => {
-    const existingTarget: ArtifactViewerEdge = {
+  it("onConnect for a card replaces the card's edge and clears the pending route", async () => {
+    const existingTarget: ArtifactCardEdge = {
       id: "old-1",
       source: "x",
       target: "card-1",
       data: { sourcePortName: "old" },
     };
-    const otherTarget: ArtifactViewerEdge = {
+    const otherTarget: ArtifactCardEdge = {
       id: "keep",
       source: "y",
       target: "card-2",
       data: { sourcePortName: "other" },
     };
-    const viewers: ArtifactViewerCanvasState = {
-      ...emptyViewers(),
-      nodes: [viewerCard("card-1"), viewerCard("card-2")],
+    const cards: ArtifactCardCanvasState = {
+      ...emptyCards(),
+      nodes: [artifactCard("card-1"), artifactCard("card-2")],
       edges: [existingTarget, otherTarget],
     };
-    const h = makeProps({ artifactViewers: viewers });
+    const h = makeProps({ cardLayer: cards });
     const hook = await renderHook(useCanvasConnections, h.props);
     await React.act(async () => {
       hook.result.current.onConnect({
-        kind: "artifact-viewer",
+        kind: "card-feed",
         sourceNodeId: "a",
         sourcePort: "out",
-        targetViewerId: "card-1",
+        targetCardId: "card-1",
       });
     });
-    expect(h.commitArtifactViewers).toHaveBeenCalledTimes(1);
-    const committed = h.getViewers();
+    expect(h.commitCardLayer).toHaveBeenCalledTimes(1);
+    const committed = h.getCards();
     expect(committed.edges).toHaveLength(2);
     expect(committed.edges[0]).toEqual(otherTarget);
     const added = committed.edges[1];
-    expect(added?.id).toMatch(/^artifact-viewer-edge-/);
+    expect(added?.id).toMatch(/^card-link-/);
     expect(added).toMatchObject({
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: "a",
       target: "card-1",
-      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      targetHandle: CARD_INPUT_HANDLE_ID,
       data: { sourcePortName: "out" },
     });
     expect(h.setPendingConnectionRoute).toHaveBeenCalledWith(null);

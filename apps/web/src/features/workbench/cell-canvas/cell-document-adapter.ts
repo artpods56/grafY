@@ -27,9 +27,9 @@ import { withSectionFrames } from "./section-frames";
 import {
   buildAgentCardsAndSurfaces,
   buildAnnotationCardsAndSurfaces,
-  buildViewerCardsAndSurfaces,
-  type CellViewerImages,
-  type CellViewerMetadata,
+  buildArtifactCardsAndSurfaces,
+  type CellCardImages,
+  type CellCardMetadata,
 } from "./cell-artifact-adapter";
 import {
   buildOperatorCardsAndSurfaces,
@@ -57,7 +57,7 @@ export function cellGraphFromAuthoredDocument(
     /** Owners' link for an empty engine port. */
     engineSettingsHref?: string;
     originLinks?: readonly CellOriginLink[];
-    viewerOutputValues?: ReadonlyMap<
+    cardOutputValues?: ReadonlyMap<
       string,
       { artifactTypeId: string; schemaVersion?: number; shape: "one" | "many" }
     >;
@@ -66,17 +66,17 @@ export function cellGraphFromAuthoredDocument(
      * Pictures resolved for artifact cards, by card id. The caller owns the
      * URLs, so this adapter never names the API.
      */
-    viewerImages?: ReadonlyMap<string, CellViewerImages>;
+    cardImages?: ReadonlyMap<string, CellCardImages>;
     /**
      * File names and sizes for artifact cards, by card id. Like
-     * `viewerImages`, the caller resolves them, so this adapter never reads
+     * `cardImages`, the caller resolves them, so this adapter never reads
      * the Library.
      */
-    viewerMetadata?: ReadonlyMap<string, CellViewerMetadata>;
-    /** Workspace the live artifact renderers read, with `viewerArtifacts`. */
+    cardMetadata?: ReadonlyMap<string, CellCardMetadata>;
+    /** Workspace the live artifact renderers read, with `cardArtifacts`. */
     workspaceId?: string;
-    viewerArtifacts?: ReadonlyMap<string, ArtifactRef>;
-    viewerTiffTexts?: ReadonlyMap<
+    cardArtifacts?: ReadonlyMap<string, ArtifactRef>;
+    cardTiffTexts?: ReadonlyMap<
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
     >;
@@ -105,21 +105,21 @@ export function cellGraphFromAuthoredDocument(
   });
   const agents = buildAgentCardsAndSurfaces(document);
   const presentation = options?.presentation ?? null;
-  const viewers = presentation?.viewers ?? [];
+  const presentationCards = presentation?.cards ?? [];
   const presentationLinks = presentation?.links ?? [];
-  const artifacts = buildViewerCardsAndSurfaces(
+  const artifacts = buildArtifactCardsAndSurfaces(
     document,
     registry,
     operators.specsByNode,
     {
-      viewers,
+      cards: presentationCards,
       links: presentationLinks,
-      viewerOutputValues: options?.viewerOutputValues,
-      viewerImages: options?.viewerImages,
-      viewerMetadata: options?.viewerMetadata,
+      cardOutputValues: options?.cardOutputValues,
+      cardImages: options?.cardImages,
+      cardMetadata: options?.cardMetadata,
       workspaceId: options?.workspaceId,
-      viewerArtifacts: options?.viewerArtifacts,
-      viewerTiffTexts: options?.viewerTiffTexts,
+      cardArtifacts: options?.cardArtifacts,
+      cardTiffTexts: options?.cardTiffTexts,
       nodeRunState: options?.nodeRunState,
     },
   );
@@ -148,7 +148,7 @@ export function cellGraphFromAuthoredDocument(
       cards,
       pipes: buildCellPipes(
         document,
-        viewers,
+        presentationCards,
         presentationLinks,
         new Set(cards.map((card) => card.id)),
         {
@@ -178,10 +178,7 @@ export {
 } from "./cell-operator-adapter";
 export { graphCommandsFromCellConnect } from "./cell-pipe-adapter";
 
-export type {
-  CellViewerImages,
-  CellViewerMetadata,
-} from "./cell-artifact-adapter";
+export type { CellCardImages, CellCardMetadata } from "./cell-artifact-adapter";
 export type {
   CellNodeRunState,
   CellNodeSecretState,

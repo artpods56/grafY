@@ -4,7 +4,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { renderHook } from "../../test/renderHook";
 import {
   chooseCleanupLayout,
@@ -28,7 +28,7 @@ vi.mock("../workbench-cell-canvas-cleanup", async (importOriginal) => ({
 
 const mounted: HTMLElement[] = [];
 
-function emptyViewers(): ArtifactViewerCanvasState {
+function emptyCards(): ArtifactCardCanvasState {
   return { nodes: [], edges: [], bindings: [], annotations: [], views: [] };
 }
 
@@ -40,7 +40,7 @@ function makeInput(
   wrap.append(inside);
   document.body.append(wrap);
   mounted.push(wrap);
-  const viewers = emptyViewers();
+  const cards = emptyCards();
   return {
     workspaceId: "workspace-1",
     projectId: "project-1",
@@ -51,10 +51,10 @@ function makeInput(
     authoredDocumentRef: {
       current: { name: "graph", nodes: [], edges: [], origins: [], agents: [] },
     },
-    artifactViewersRef: { current: viewers },
+    cardLayerRef: { current: cards },
     nodesRef: { current: [] },
     applyAuthoringCommands: vi.fn(),
-    commitArtifactViewers: vi.fn(() => true),
+    commitCardLayer: vi.fn(() => true),
     selectedNodeIdSet: new Set<string>(),
     selectedAgentIds: new Set<string>(),
     nodeInstanceStates: {},
@@ -78,7 +78,7 @@ function changedPlan(input: UseCanvasCleanupInput) {
   return {
     changed: true,
     graphCommands: [],
-    nextArtifactViewers: input.artifactViewersRef.current,
+    nextCardLayer: input.cardLayerRef.current,
     affectedCardCount: 2,
     experimentCount: 0,
     bounds: null,
@@ -86,8 +86,8 @@ function changedPlan(input: UseCanvasCleanupInput) {
       nodeSnapshots: new Map(),
       agentSnapshots: new Map(),
       edgeRouteOffsets: new Map(),
-      viewerSnapshots: new Map(),
-      viewerEdgeRouteOffsets: new Map(),
+      cardSnapshots: new Map(),
+      cardEdgeRouteOffsets: new Map(),
       annotationSnapshots: new Map(),
     },
   };
@@ -217,20 +217,20 @@ describe("useCanvasCleanup history and toast", () => {
     "allows %s during a Run once authoring is restored",
     async (action) => {
       const input = makeInput();
-      const viewers = input.artifactViewersRef.current;
-      viewers.edges = [
+      const cards = input.cardLayerRef.current;
+      cards.edges = [
         {
           id: "wire",
           source: "node",
           target: "card",
-          targetHandle: "artifact-viewer-input",
+          targetHandle: "card-input",
           data: { sourcePortName: "result" },
         },
       ];
       const first = changedPlan(input);
       const second = changedPlan(input);
-      first.undoSnapshot.viewerEdgeRouteOffsets.set("wire", { x: 25, y: 0 });
-      second.undoSnapshot.viewerEdgeRouteOffsets.set("wire", { x: 50, y: 0 });
+      first.undoSnapshot.cardEdgeRouteOffsets.set("wire", { x: 25, y: 0 });
+      second.undoSnapshot.cardEdgeRouteOffsets.set("wire", { x: 50, y: 0 });
       planner.planWorkbenchCanvasCleanup
         .mockReturnValueOnce(first)
         .mockReturnValueOnce(second);
@@ -246,14 +246,14 @@ describe("useCanvasCleanup history and toast", () => {
       expect(result.current.undoCount).toBe(2);
       expect(result.current.toast).toBe(toast);
 
-      expect(input.commitArtifactViewers).not.toHaveBeenCalled();
+      expect(input.commitCardLayer).not.toHaveBeenCalled();
       input.localAuthoringEnabledRef.current = true;
       await React.act(() => result.current[action]());
 
       expect(result.current.undoCount).toBe(action === "undo" ? 1 : 0);
-      expect(input.commitArtifactViewers).toHaveBeenCalledTimes(1);
-      const [restore] = vi.mocked(input.commitArtifactViewers).mock.calls[0]!;
-      expect(restore(viewers).edges[0]?.data?.routeOffset).toEqual({
+      expect(input.commitCardLayer).toHaveBeenCalledTimes(1);
+      const [restore] = vi.mocked(input.commitCardLayer).mock.calls[0]!;
+      expect(restore(cards).edges[0]?.data?.routeOffset).toEqual({
         x: action === "undo" ? 50 : 25,
         y: 0,
       });

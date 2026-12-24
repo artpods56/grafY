@@ -9,10 +9,9 @@ Node configuration is rendered directly inside each node from the live
 number/integer (including bounds), boolean, or enum selection. Uploaded images and
 run artifacts are also managed from the node, so the canvas does not depend on
 a separate inspector sidebar. Drag Library artifacts or a materialized output
-port onto the canvas to render artifacts as cards. The standalone Artifact
-Viewer is deprecated; existing saved viewers continue to work, but the toolbar
-and canvas menu no longer create them. The node header keeps only two local
-controls: help from the registered description and removal from the canvas.
+port onto the canvas to render artifacts as cards. The Graph stores these cards
+in `presentation.cards`. The node header keeps only two local controls: help
+from the registered description and removal from the canvas.
 
 Selecting an operator previews its description, compatible upstream and
 downstream nodes, typed input and output ports, and editable configuration

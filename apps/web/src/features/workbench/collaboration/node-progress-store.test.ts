@@ -19,7 +19,7 @@ const instance: RoomInstanceState = {
 };
 const key = instanceKeyText(instance);
 const frame: NodeProgressMessage = {
-  protocol_version: 1,
+  protocol_version: 2,
   type: "node.progress",
   instance,
   fingerprint: instance.fingerprint,

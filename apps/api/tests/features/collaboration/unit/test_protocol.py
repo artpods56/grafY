@@ -12,11 +12,11 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 def test_the_ready_fixture_is_a_ready_the_protocol_accepts() -> None:
     payload = json.loads(
-        (FIXTURES / "project_room_ready.v1.json").read_text(encoding="utf-8")
+        (FIXTURES / "project_room_ready.v2.json").read_text(encoding="utf-8")
     )
     ready = RoomReadyMessage.model_validate(payload)
     assert ready.type == "room.ready"
-    assert ready.protocol_version == 1
+    assert ready.protocol_version == 2
     assert ready.registry_marker == "builtin"
     # Everything a participant cannot reconstruct from the head alone.
     assert [item.run_id.hex for item in ready.active_runs] == [
@@ -32,6 +32,8 @@ def test_the_ready_fixture_is_a_ready_the_protocol_accepts() -> None:
     assert ready.participants[1].graph_id == "flow"
     assert ready.participants[1].cursor is not None
     # A frame from a protocol this server does not speak is refused, not coerced.
+    with pytest.raises(ValidationError):
+        RoomReadyMessage.model_validate(payload | {"protocol_version": 1})
     with pytest.raises(ValidationError):
         RoomReadyMessage.model_validate(payload | {"active_execution": None})
     with pytest.raises(ValidationError):

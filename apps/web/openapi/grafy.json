@@ -4909,23 +4909,23 @@
             "title": "Mappings",
             "type": "array"
           },
-          "source_viewer_id": {
+          "source_card_id": {
             "maxLength": 255,
             "minLength": 1,
-            "title": "Source Viewer Id",
+            "title": "Source Card Id",
             "type": "string"
           },
-          "target_viewer_id": {
+          "target_card_id": {
             "maxLength": 255,
             "minLength": 1,
-            "title": "Target Viewer Id",
+            "title": "Target Card Id",
             "type": "string"
           }
         },
         "required": [
           "id",
-          "source_viewer_id",
-          "target_viewer_id",
+          "source_card_id",
+          "target_card_id",
           "mappings",
           "effects"
         ],
@@ -4955,6 +4955,121 @@
         "title": "GraphPresentationBindingMapping",
         "type": "object"
       },
+      "GraphPresentationCard": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactRef"
+              },
+              {
+                "$ref": "#/components/schemas/ArtifactRefSequence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Ref"
+          },
+          "id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphPresentationCardLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "position": {
+            "$ref": "#/components/schemas/GraphPoint"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "position"
+        ],
+        "title": "GraphPresentationCard",
+        "type": "object"
+      },
+      "GraphPresentationCardLayout": {
+        "additionalProperties": false,
+        "description": "Canvas chrome sizes for an artifact card.",
+        "properties": {
+          "appendix_height": {
+            "anyOf": [
+              {
+                "maximum": 16384.0,
+                "minimum": 120.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appendix Height"
+          },
+          "body_height": {
+            "anyOf": [
+              {
+                "maximum": 16384.0,
+                "minimum": 75.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Height"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 16384.0,
+                "minimum": 150.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "title": "GraphPresentationCardLayout",
+        "type": "object"
+      },
       "GraphPresentationDocument": {
         "additionalProperties": false,
         "properties": {
@@ -4974,20 +5089,20 @@
             "title": "Bindings",
             "type": "array"
           },
+          "cards": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "links": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/GraphPresentationLink"
             },
             "title": "Links",
-            "type": "array"
-          },
-          "viewers": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GraphPresentationViewer"
-            },
-            "title": "Viewers",
             "type": "array"
           },
           "views": {
@@ -5044,10 +5159,10 @@
             "title": "Source Port Name",
             "type": "string"
           },
-          "target_viewer_id": {
+          "target_card_id": {
             "maxLength": 255,
             "minLength": 1,
-            "title": "Target Viewer Id",
+            "title": "Target Card Id",
             "type": "string"
           }
         },
@@ -5055,7 +5170,7 @@
           "id",
           "source_node_id",
           "source_port_name",
-          "target_viewer_id"
+          "target_card_id"
         ],
         "title": "GraphPresentationLink",
         "type": "object"
@@ -5642,121 +5757,6 @@
         "title": "GraphPresentationViewSplitLeaf",
         "type": "object"
       },
-      "GraphPresentationViewer": {
-        "additionalProperties": false,
-        "properties": {
-          "artifact_ref": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ArtifactRef"
-              },
-              {
-                "$ref": "#/components/schemas/ArtifactRefSequence"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Artifact Ref"
-          },
-          "id": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Id",
-            "type": "string"
-          },
-          "layout": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GraphPresentationViewerLayout"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mode"
-          },
-          "position": {
-            "$ref": "#/components/schemas/GraphPoint"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 160,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "required": [
-          "id",
-          "position"
-        ],
-        "title": "GraphPresentationViewer",
-        "type": "object"
-      },
-      "GraphPresentationViewerLayout": {
-        "additionalProperties": false,
-        "description": "Canvas chrome sizes for a presentation viewer / artifact card.",
-        "properties": {
-          "appendix_height": {
-            "anyOf": [
-              {
-                "maximum": 16384.0,
-                "minimum": 120.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Appendix Height"
-          },
-          "body_height": {
-            "anyOf": [
-              {
-                "maximum": 16384.0,
-                "minimum": 75.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Body Height"
-          },
-          "width": {
-            "anyOf": [
-              {
-                "maximum": 16384.0,
-                "minimum": 150.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Width"
-          }
-        },
-        "title": "GraphPresentationViewerLayout",
-        "type": "object"
-      },
       "GraphProjection": {
         "additionalProperties": false,
         "properties": {
@@ -6009,7 +6009,7 @@
             "type": "string"
           },
           "format_version": {
-            "const": 2,
+            "const": 3,
             "title": "Format Version",
             "type": "integer"
           },
@@ -6077,7 +6077,7 @@
                 "configure_agent": "#/components/schemas/ConfigureAgentCommand",
                 "duplicate_node": "#/components/schemas/DuplicateNodeCommand",
                 "move_annotations": "#/components/schemas/MoveAnnotationsCommand",
-                "move_artifact_viewers": "#/components/schemas/MoveArtifactViewersCommand",
+                "move_cards": "#/components/schemas/MoveCardsCommand",
                 "move_nodes": "#/components/schemas/MoveNodesCommand",
                 "remove_agent": "#/components/schemas/RemoveAgentCommand",
                 "remove_edges": "#/components/schemas/RemoveEdgesCommand",
@@ -6160,7 +6160,7 @@
                 "$ref": "#/components/schemas/ReplacePresentationCommand"
               },
               {
-                "$ref": "#/components/schemas/MoveArtifactViewersCommand"
+                "$ref": "#/components/schemas/MoveCardsCommand"
               },
               {
                 "$ref": "#/components/schemas/MoveAnnotationsCommand"
@@ -7051,11 +7051,11 @@
         "title": "MoveAnnotationsCommand",
         "type": "object"
       },
-      "MoveArtifactViewerPosition": {
+      "MoveCardPosition": {
         "additionalProperties": false,
         "properties": {
-          "viewer_id": {
-            "title": "Viewer Id",
+          "card_id": {
+            "title": "Card Id",
             "type": "string"
           },
           "x": {
@@ -7068,25 +7068,25 @@
           }
         },
         "required": [
-          "viewer_id",
+          "card_id",
           "x",
           "y"
         ],
-        "title": "MoveArtifactViewerPosition",
+        "title": "MoveCardPosition",
         "type": "object"
       },
-      "MoveArtifactViewersCommand": {
+      "MoveCardsCommand": {
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "const": "move_artifact_viewers",
-            "default": "move_artifact_viewers",
+            "const": "move_cards",
+            "default": "move_cards",
             "title": "Kind",
             "type": "string"
           },
           "positions": {
             "items": {
-              "$ref": "#/components/schemas/MoveArtifactViewerPosition"
+              "$ref": "#/components/schemas/MoveCardPosition"
             },
             "minItems": 1,
             "title": "Positions",
@@ -7096,7 +7096,7 @@
         "required": [
           "positions"
         ],
-        "title": "MoveArtifactViewersCommand",
+        "title": "MoveCardsCommand",
         "type": "object"
       },
       "MoveLibraryArtifactsRequest": {
@@ -8310,20 +8310,20 @@
             "title": "Bindings",
             "type": "array"
           },
+          "cards": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "links": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/GraphPresentationLink"
             },
             "title": "Links",
-            "type": "array"
-          },
-          "viewers": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GraphPresentationViewer"
-            },
-            "title": "Viewers",
             "type": "array"
           },
           "views": {
@@ -8748,8 +8748,8 @@
             "type": "string"
           },
           "format_version": {
-            "const": 2,
-            "default": 2,
+            "const": 3,
+            "default": 3,
             "title": "Format Version",
             "type": "integer"
           },

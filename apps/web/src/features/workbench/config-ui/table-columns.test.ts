@@ -359,10 +359,10 @@ describe("resolvePortTableSources", () => {
               toPort: "input",
               value: tableRef("table-9"),
             }),
-            source_card_ids: ["viewer-7"],
+            source_card_ids: ["card-7"],
           },
         ],
-        cardTitlesById: { "viewer-7": "Volost register" },
+        cardTitlesById: { "card-7": "Volost register" },
       }).input,
     ).toEqual({
       kind: "origin",

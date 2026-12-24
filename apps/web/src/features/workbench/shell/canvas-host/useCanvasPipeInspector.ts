@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { NodeLivePreviewTarget } from "../../artifacts/NodeLivePreviewModal";
 import { findInputPort } from "../../authoring/config-input-ports";
 import type {
@@ -17,14 +17,14 @@ import type {
 import type { WorldPoint } from "../../cell-canvas/cell-model";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { InspectedPipeState } from "../session/shell-ui-reducer";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import {
-  classifyViewerEdgeRemoval,
-  viewerRemoveActionFor,
+  classifyCardEdgeRemoval,
+  cardRemoveActionFor,
 } from "../workbench-cell-canvas";
 import type { CanvasScene } from "./useCanvasScene";
 
-type ViewerCommands = ReturnType<typeof useArtifactViewerCommands>;
+type CardLayerCommands = ReturnType<typeof useCardLayerCommands>;
 
 export interface UseCanvasPipeInspectorInput {
   readonly projectId: string | null;
@@ -34,14 +34,14 @@ export interface UseCanvasPipeInspectorInput {
   readonly inspectedPipe: InspectedPipeState | null;
   readonly closeInspectedPipe: () => void;
   readonly authoredDocument: AuthoredGraphDocument;
-  readonly artifactViewers: ArtifactViewerCanvasState;
+  readonly cardLayer: ArtifactCardCanvasState;
   readonly nodes: readonly WorkflowNode[];
   readonly canvasEdges: CanvasScene["canvasEdges"];
   readonly artifactOriginCanvasEdges: CanvasScene["artifactOriginCanvasEdges"];
-  readonly artifactViewerCanvasEdges: CanvasScene["artifactViewerCanvasEdges"];
+  readonly artifactCardCanvasEdges: CanvasScene["artifactCardCanvasEdges"];
   readonly updateEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  readonly updateArtifactViewerEdge: ViewerCommands["updateArtifactViewerEdge"];
+  readonly updateArtifactCardEdge: CardLayerCommands["updateArtifactCardEdge"];
   readonly removeWithUndo: (
     cardIds: readonly string[],
     pipeIds: readonly string[],
@@ -58,7 +58,7 @@ export interface CanvasPipeInspectorController {
 }
 
 /**
- * Resolves the currently inspected workflow, origin, or viewer pipe and its
+ * Resolves the currently inspected workflow, origin, or card pipe and its
  * service live-preview entry, returning the props for `CellPipeInspector`.
  */
 export function useCanvasPipeInspector({
@@ -68,14 +68,14 @@ export function useCanvasPipeInspector({
   inspectedPipe,
   closeInspectedPipe,
   authoredDocument,
-  artifactViewers,
+  cardLayer,
   nodes,
   canvasEdges,
   artifactOriginCanvasEdges,
-  artifactViewerCanvasEdges,
+  artifactCardCanvasEdges,
   updateEdge,
   applyAuthoringCommands,
-  updateArtifactViewerEdge,
+  updateArtifactCardEdge,
   removeWithUndo,
 }: UseCanvasPipeInspectorInput): CanvasPipeInspectorController {
   const [livePreviewTarget, setLivePreviewTarget] =
@@ -106,19 +106,19 @@ export function useCanvasPipeInspector({
         anchor: inspectedPipe.anchor,
       };
     }
-    const viewerEdge = artifactViewerCanvasEdges.find(
+    const cardEdge = artifactCardCanvasEdges.find(
       (edge) => edge.id === inspectedPipe.pipeId,
     );
-    if (viewerEdge) {
+    if (cardEdge) {
       return {
-        pipe: { kind: "viewer", edge: viewerEdge },
+        pipe: { kind: "card", edge: cardEdge },
         anchor: inspectedPipe.anchor,
       };
     }
     return null;
   }, [
     artifactOriginCanvasEdges,
-    artifactViewerCanvasEdges,
+    artifactCardCanvasEdges,
     canvasEdges,
     inspectedPipe,
     openGraphId,
@@ -172,14 +172,14 @@ export function useCanvasPipeInspector({
               update: { collection_mode: collectionMode },
             },
           ]),
-        onUpdateViewerEdge: updateArtifactViewerEdge,
-        viewerRemoveAction:
-          activeInspectedPipe.pipe.kind === "viewer"
-            ? viewerRemoveActionFor(
-                classifyViewerEdgeRemoval(
+        onUpdateCardEdge: updateArtifactCardEdge,
+        cardRemoveAction:
+          activeInspectedPipe.pipe.kind === "card"
+            ? cardRemoveActionFor(
+                classifyCardEdgeRemoval(
                   activeInspectedPipe.pipe.edge,
                   authoredDocument,
-                  artifactViewers,
+                  cardLayer,
                   artifactOriginCanvasEdges,
                   nodes,
                 ),

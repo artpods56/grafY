@@ -9,7 +9,7 @@ import type {
 
 import type { WorkflowNodeSecretStatuses } from "../../authoring/node-secrets";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
-import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../artifact-interactions";
 import type { ResultOrigin } from "../recognition-history";
 import type { GeoMapEditOverlay } from "../geo-map/edit-overlay";
 import type { ArtifactPresentationMetadata } from "./metadata";
@@ -71,7 +71,7 @@ export interface ArtifactPaneRendererProps {
   readonly previewKind: ArtifactPreviewKind;
   readonly title: string;
   readonly mode?: string | null;
-  readonly interaction?: ArtifactViewerInteractionContext;
+  readonly interaction?: ArtifactCardInteractionContext;
   readonly canEdit: boolean;
   readonly editing: boolean;
   readonly onEditingChange?: (editing: boolean) => void;

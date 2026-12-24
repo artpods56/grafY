@@ -30,7 +30,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
-    GraphPresentationViewer,
+    GraphPresentationCard,
 )
 from grafy_core.raster.windows import TiffPixelWindow
 from PIL import Image
@@ -81,9 +81,7 @@ def make_wms_document(
     """One map pane whose card shows the seeded map artifact."""
     pane = GraphPresentationViewPane(
         id="wms-pane",
-        source=GraphPresentationViewPaneSourceCard(
-            kind="card", card_id="artifact-viewer-wms"
-        ),
+        source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-wms"),
     )
     view = GraphPresentationView(
         id="view-wms",
@@ -95,9 +93,9 @@ def make_wms_document(
         nodes=(),
         edges=(),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-wms",
+            cards=(
+                GraphPresentationCard(
+                    id="card-wms",
                     position=GraphPoint(x=0.0, y=0.0),
                     layout=CARD_LAYOUT,
                     title="WMS map",

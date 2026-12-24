@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardActivity } from "../../artifacts/artifact-interactions";
 import { useOutputHistory } from "../review/use-output-history";
 import type { ReviewableOutput } from "../review/reviewable";
 import { issueNotices, runOutcomeInView, type Notice } from "./notice-model";
@@ -39,7 +39,7 @@ export interface WorkbenchNoticesInput
   readonly runErrorNodeId?: string | null;
   readonly dismissPersistenceError: (message: string) => void;
   readonly dismissRunError: (message: string) => void;
-  readonly viewerActivity: ArtifactViewerActivity | null;
+  readonly cardActivity: ArtifactCardActivity | null;
 }
 
 export interface WorkbenchNoticesResult {
@@ -83,7 +83,7 @@ export function useWorkbenchNotices(
     runErrorNodeId,
     dismissPersistenceError,
     dismissRunError,
-    viewerActivity,
+    cardActivity,
     dismissLinkedView,
     engineConnectNotice,
     undoEngineConnect,
@@ -173,7 +173,7 @@ export function useWorkbenchNotices(
     showStep,
   });
   const notices = assembleWorkbenchNotices({
-    viewerActivity,
+    cardActivity,
     dismissLinkedView,
     standingIssues,
     runNotice,

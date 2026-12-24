@@ -12,8 +12,8 @@ from grafy_core.domain.graph_documents import (
     AgentContextLink,
     GraphAgent,
     GraphDocument,
+    GraphPresentationCard,
     GraphPresentationDocument,
-    GraphPresentationViewer,
 )
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
@@ -68,7 +68,7 @@ class ScriptedReader:
 
 async def test_a_turn_tells_the_model_its_context_and_reads_it_for_that_turn() -> None:
     reader = ScriptedReader([ContextBlock("A card on the canvas", "dear sir")])
-    link = AgentContextLink(id="c1", kind="card", card_id="artifact-viewer-card-1")
+    link = AgentContextLink(id="c1", kind="card", card_id="card-1")
     model = ScriptedModel(chunks=["Understood."])
     harness = TurnHarness(
         model,
@@ -163,10 +163,10 @@ async def test_the_reader_tells_each_kind_what_it_holds_now() -> None:
     document = GraphDocument(
         nodes=(make_node("reader"),),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer.model_validate(
+            cards=(
+                GraphPresentationCard.model_validate(
                     {
-                        "id": "artifact-viewer-card-1",
+                        "id": "card-1",
                         "position": {"x": 0, "y": 0},
                         "artifact_ref": card_text.ref().model_dump(mode="json"),
                     }
@@ -181,7 +181,7 @@ async def test_the_reader_tells_each_kind_what_it_holds_now() -> None:
             AgentContextLink(
                 id="c1", kind="node_output", node_id="reader", port="text"
             ),
-            AgentContextLink(id="c2", kind="card", card_id="artifact-viewer-card-1"),
+            AgentContextLink(id="c2", kind="card", card_id="card-1"),
             AgentContextLink(
                 id="c3", kind="library_item", library_item_id=library_text.id
             ),
@@ -361,10 +361,10 @@ async def test_a_card_sequence_is_flattened_onto_the_block() -> None:
     )
     document = GraphDocument(
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer.model_validate(
+            cards=(
+                GraphPresentationCard.model_validate(
                     {
-                        "id": "artifact-viewer-card-1",
+                        "id": "card-1",
                         "position": {"x": 0, "y": 0},
                         "artifact_ref": sequence.model_dump(mode="json"),
                     }
@@ -375,9 +375,7 @@ async def test_a_card_sequence_is_flattened_onto_the_block() -> None:
     agent = GraphAgent(
         id="a",
         name="A",
-        context=(
-            AgentContextLink(id="c1", kind="card", card_id="artifact-viewer-card-1"),
-        ),
+        context=(AgentContextLink(id="c1", kind="card", card_id="card-1"),),
     )
 
     blocks = await (await reader_over(store, FakeRuns())).read(

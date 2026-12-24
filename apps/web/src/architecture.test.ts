@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * These are the structural properties that make the app cheap to change. Each one has
  * already been broken once, so it is checked here instead of in a review comment:
  *
- * 1. The module graph is acyclic. `artifact-connections.ts` and `artifact-viewer.ts`
+ * 1. The module graph is acyclic. `artifact-connections.ts` and `card-presentation.ts`
  *    used to import each other through a shared edge type.
  * 2. A feature never imports a route or a sandbox spike. `/sandbox` is a development
  *    host that may borrow product code, never the other way round.
@@ -239,6 +239,21 @@ function importsUiFramework(file: string): string[] {
 }
 
 describe("module architecture", () => {
+  it("uses the card contract for presentation, commands and canvas IDs", () => {
+    // `viewers: [] as {` is the OpenSeadragon mock in TiffArtifactView.test.tsx.
+    const retired =
+      /artifact-viewer|artifact_viewer|ARTIFACT_VIEWER|ArtifactViewer|artifactViewer|GraphPresentationViewer|presentation[?!]?\.viewers|source_viewer_id|target_viewer_id|move_artifact_viewers|missing_viewer|sourceViewerId|targetViewerId|\bviewers\s*:\s*(?:\[(?!\] as \{)|\w+\.map)|\bviewer_ids?\b|\bviewerIds?\b|\bviewerEdges?\b/;
+    const violations: string[] = [];
+    for (const root of [SRC_ROOT, path.resolve(SRC_ROOT, "../tests")]) {
+      for (const file of allSourceFiles(root)) {
+        if (file === __filename) continue;
+        const match = retired.exec(readFileSync(file, "utf8"));
+        if (match) violations.push(`${relative(file)} contains ${match[0]}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
   const graph = buildGraph();
 
   it("reads every source module under src", () => {

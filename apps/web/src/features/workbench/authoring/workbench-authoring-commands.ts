@@ -1,8 +1,8 @@
 import * as React from "react";
 
 import type { NodeRegistry } from "@/lib/api";
-import { withoutViewerEdgesFromNodes } from "../artifacts/artifact-viewer-edits";
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import { withoutCardEdgesFromNodes } from "../artifacts/card-edits";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import {
   collectionModeRepairCommands,
   foldCollectionModeRepairs,
@@ -92,9 +92,7 @@ export type WorkbenchAuthoringCommandDeps = {
   localAuthoringEnabledRef: React.RefObject<boolean>;
   nodeRegistry: NodeRegistry | null;
   roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
-  >;
+  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
   setPendingConnectionRoute: React.Dispatch<
     React.SetStateAction<PendingConnectionRoute | null>
   >;
@@ -138,7 +136,7 @@ export function useWorkbenchAuthoringCommands(
     localAuthoringEnabledRef,
     nodeRegistry,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setPendingConnectionRoute,
     setPositionOverrides,
     setRunError,
@@ -198,8 +196,8 @@ export function useWorkbenchAuthoringCommands(
       );
       for (const command of commands) {
         if (command.kind !== "remove_nodes") continue;
-        setArtifactViewers((current) =>
-          withoutViewerEdgesFromNodes(current, command.node_ids),
+        setCardLayer((current) =>
+          withoutCardEdgesFromNodes(current, command.node_ids),
         );
       }
       setPendingConnectionRoute(null);
@@ -220,7 +218,7 @@ export function useWorkbenchAuthoringCommands(
       localAuthoringEnabledRef,
       nodeRegistry,
       roomCommandSyncRef,
-      setArtifactViewers,
+      setCardLayer,
       setPendingConnectionRoute,
       setPositionOverrides,
       setRunError,

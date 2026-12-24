@@ -26,9 +26,9 @@ import {
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import { topologicalOrder } from "../panels/steps/steps-model";
 import { previewKindOfType, type TypeIdentity } from "../review/reviewable";
 
@@ -81,7 +81,7 @@ export function duplicateStepSubtitles(input: {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins?: readonly StageStepOrigin[];
-  readonly viewers: readonly ArtifactViewerNode[];
+  readonly cards: readonly ArtifactCardNode[];
 }): ReadonlyMap<string, string> {
   const steps = input.nodes.filter(isStageStep);
   const titleCounts = new Map<string, number>();
@@ -101,7 +101,7 @@ export function duplicateStepSubtitles(input: {
     for (const origin of input.origins ?? []) {
       if (origin.to_node !== node.id) continue;
       for (const cardId of origin.source_card_ids ?? []) {
-        const card = input.viewers.find((viewer) => viewer.id === cardId);
+        const card = input.cards.find((card) => card.id === cardId);
         if (card) upstream.push(card.data.title?.trim() || "Card");
       }
     }
@@ -152,7 +152,7 @@ export function stageSourceOptions(input: {
   readonly registry?: NodeRegistry | null;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly viewers: readonly ArtifactViewerNode[];
+  readonly cards: readonly ArtifactCardNode[];
   readonly origins?: readonly StageStepOrigin[];
 }): PaneSourceOption[] {
   const subtitles = duplicateStepSubtitles(input);
@@ -165,7 +165,7 @@ export function stageSourceOptions(input: {
     })),
   );
   const options: PaneSourceOption[] = [];
-  if (steps.length > 0 || input.viewers.length > 0) {
+  if (steps.length > 0 || input.cards.length > 0) {
     options.push(FLOW_PANE_OPTION);
   }
   for (const node of steps) {
@@ -186,14 +186,14 @@ export function stageSourceOptions(input: {
       });
     }
   }
-  for (const viewer of input.viewers) {
-    const ref = cardArtifactRefs(viewer.data.artifactRef)[0];
+  for (const card of input.cards) {
+    const ref = cardArtifactRefs(card.data.artifactRef)[0];
     options.push({
-      id: `card:${viewer.id}`,
+      id: `card:${card.id}`,
       group: "cards",
       mark: { kind: "artifact", artifactTypeId: ref?.artifact_type ?? null },
-      label: viewer.data.title?.trim() || "Card",
-      source: { kind: "card", cardId: viewer.id },
+      label: card.data.title?.trim() || "Card",
+      source: { kind: "card", cardId: card.id },
     });
   }
   const conversions = input.registry?.artifact_conversions ?? [];
@@ -271,8 +271,8 @@ function edgeIsEnabled(edge: WorkflowEdge): boolean {
 interface CompanionGraph {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
   readonly artifactTypes: readonly ArtifactTypeSpec[];
 }
 
@@ -293,8 +293,8 @@ function nodeById(
 function cardProducerOf(
   graph: CompanionGraph,
   cardId: string,
-): ArtifactViewerEdge | null {
-  for (const edge of graph.viewerEdges) {
+): ArtifactCardEdge | null {
+  for (const edge of graph.cardEdges) {
     if (edge.target === cardId) return edge;
   }
   return null;
@@ -356,7 +356,7 @@ function mapCardOf(
 ): PaneSource | null {
   const producer = nodeById(graph, producerId);
   if (!producer) return null;
-  for (const card of graph.viewers) {
+  for (const card of graph.cards) {
     const feed = cardProducerOf(graph, card.id);
     if (!feed || feed.source !== producerId) continue;
     const portName = feed.data?.sourcePortName;
@@ -373,7 +373,7 @@ function standaloneMapCard(
   graph: CompanionGraph,
   match: MapMatch,
 ): PaneSource | null {
-  for (const card of graph.viewers) {
+  for (const card of graph.cards) {
     if (cardProducerOf(graph, card.id)) continue;
     const ref = cardArtifactRefs(card.data.artifactRef)[0];
     if (!ref) continue;
@@ -485,8 +485,8 @@ export function findCompanionMapSourceForDecisionNode(input: {
   readonly nodeId: string;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges?: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges?: readonly ArtifactCardEdge[];
   readonly registry: {
     readonly artifact_types: readonly ArtifactTypeSpec[];
   } | null;
@@ -494,13 +494,13 @@ export function findCompanionMapSourceForDecisionNode(input: {
   const graph: CompanionGraph = {
     nodes: input.nodes,
     edges: input.edges,
-    viewers: input.viewers,
-    viewerEdges: input.viewerEdges ?? [],
+    cards: input.cards,
+    cardEdges: input.cardEdges ?? [],
     artifactTypes: input.registry?.artifact_types ?? [],
   };
   const queueIsStep =
     nodeById(graph, input.nodeId) !== undefined ||
-    graph.viewers.some((card) => card.id === input.nodeId);
+    graph.cards.some((card) => card.id === input.nodeId);
   const ownScope = queueIsStep
     ? [input.nodeId, ...reachableDownstreamIds(graph, input.nodeId)]
     : [];
@@ -545,16 +545,16 @@ export function isMapPaneSource(
   source: PaneSource,
   input: {
     readonly nodes: readonly WorkflowNode[];
-    readonly viewers: readonly ArtifactViewerNode[];
-    readonly viewerEdges?: readonly ArtifactViewerEdge[];
+    readonly cards: readonly ArtifactCardNode[];
+    readonly cardEdges?: readonly ArtifactCardEdge[];
     readonly artifactTypes: readonly ArtifactTypeSpec[];
   },
 ): boolean {
   const graph: CompanionGraph = {
     nodes: input.nodes,
     edges: [],
-    viewers: input.viewers,
-    viewerEdges: input.viewerEdges ?? [],
+    cards: input.cards,
+    cardEdges: input.cardEdges ?? [],
     artifactTypes: input.artifactTypes,
   };
   if (source.kind === "artifact")
@@ -572,7 +572,7 @@ export function isMapPaneSource(
     return node !== undefined && portIsMap(node, source.port, graph, "any");
   }
   if (source.kind !== "card") return false;
-  const card = graph.viewers.find((item) => item.id === source.cardId);
+  const card = graph.cards.find((item) => item.id === source.cardId);
   if (!card) return false;
   const feed = cardProducerOf(graph, card.id);
   const portName = feed?.data?.sourcePortName;
@@ -629,7 +629,7 @@ export function findDecisionNodeForTableSource(
     readonly nodes: readonly WorkflowNode[];
     readonly edges: readonly WorkflowEdge[];
     readonly origins?: readonly TableSourceOrigin[];
-    readonly viewerEdges?: readonly ArtifactViewerEdge[];
+    readonly cardEdges?: readonly ArtifactCardEdge[];
   },
 ): string | null {
   if (source.kind === "output") {
@@ -648,7 +648,7 @@ export function findDecisionNodeForTableSource(
     const node = input.nodes.find((item) => item.id === origin.to_node);
     if (node && isDecisionStep(node)) return node.id;
   }
-  const feed = (input.viewerEdges ?? []).find(
+  const feed = (input.cardEdges ?? []).find(
     (edge) => edge.target === source.cardId,
   );
   const portName = feed?.data?.sourcePortName;
@@ -659,8 +659,8 @@ export function findDecisionNodeForTableSource(
 /** What a Stage pane's artifact is read from, without a request. */
 export interface StagePaneArtifactGraph {
   readonly nodes: readonly WorkflowNode[];
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
 }
 
 /**
@@ -676,9 +676,9 @@ function resolveStagePaneValue(
     case "artifact":
       return source.ref;
     case "card": {
-      const card = graph.viewers.find((item) => item.id === source.cardId);
+      const card = graph.cards.find((item) => item.id === source.cardId);
       if (!card) return null;
-      return artifactCardConnectionValue(card, graph.viewerEdges, graph.nodes);
+      return artifactCardConnectionValue(card, graph.cardEdges, graph.nodes);
     }
     case "output": {
       if (source.historyId) return null;
@@ -753,7 +753,7 @@ export function resolveStagePaneArtifactId(
  * and each card's value. A lineage resolve walks no further than these.
  */
 export function stageGraphArtifactIds(
-  graph: Pick<StagePaneArtifactGraph, "nodes" | "viewers">,
+  graph: Pick<StagePaneArtifactGraph, "nodes" | "cards">,
 ): string[] {
   const ids = new Set<string>();
   for (const node of graph.nodes) {
@@ -763,7 +763,7 @@ export function stageGraphArtifactIds(
       for (const artifact of output.artifacts) ids.add(artifact.artifact_id);
     }
   }
-  for (const card of graph.viewers) {
+  for (const card of graph.cards) {
     for (const ref of cardArtifactRefs(card.data.artifactRef)) {
       ids.add(ref.artifact_id);
     }

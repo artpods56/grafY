@@ -5,22 +5,17 @@ import type { StagePaneData } from "./stage-pane-context";
 /** What a pane's header calls it: a card's title, `Step · Port`, and so on. */
 export function stagePaneTitle(
   pane: StagePane,
-  data: Pick<
-    StagePaneData,
-    "nodes" | "viewers" | "viewerEdges" | "projectGraphs"
-  > &
+  data: Pick<StagePaneData, "nodes" | "cards" | "cardEdges" | "projectGraphs"> &
     Partial<Pick<StagePaneData, "registry">>,
   mode: "edit" | "use" = "edit",
 ): string {
   const source = pane.source;
   switch (source.kind) {
     case "card": {
-      const viewer = data.viewers.find((item) => item.id === source.cardId);
-      const titled = viewer?.data.title?.trim();
+      const card = data.cards.find((item) => item.id === source.cardId);
+      const titled = card?.data.title?.trim();
       if (titled) return titled;
-      const feed = data.viewerEdges.find(
-        (edge) => edge.target === source.cardId,
-      );
+      const feed = data.cardEdges.find((edge) => edge.target === source.cardId);
       const portName = feed?.data?.sourcePortName;
       const node = feed
         ? data.nodes.find((item) => item.id === feed.source)

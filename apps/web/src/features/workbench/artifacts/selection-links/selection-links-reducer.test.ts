@@ -4,7 +4,7 @@ import {
   EMPTY_ARTIFACT_KEY_SELECTION,
   type ArtifactInteractionField,
   type ArtifactKeySelection,
-  type ArtifactViewerBinding,
+  type ArtifactCardBinding,
 } from "../artifact-interactions";
 import {
   INITIAL_SELECTION_LINKS_STATE,
@@ -63,10 +63,10 @@ const MAP_FIELDS: readonly ArtifactInteractionField[] = [
   },
 ];
 
-const LINK_TABLE_TO_MAP: ArtifactViewerBinding = {
+const LINK_TABLE_TO_MAP: ArtifactCardBinding = {
   id: "link-1",
-  sourceViewerId: "table",
-  targetViewerId: "map",
+  sourceCardId: "table",
+  targetCardId: "map",
   mappings: [
     {
       sourceField: "column_3",
@@ -76,10 +76,10 @@ const LINK_TABLE_TO_MAP: ArtifactViewerBinding = {
   effects: ["focus", "highlight"],
   emptySelection: "show_all",
 };
-const LINK_TABLE_B_TO_MAP: ArtifactViewerBinding = {
+const LINK_TABLE_B_TO_MAP: ArtifactCardBinding = {
   id: "link-2",
-  sourceViewerId: "table-b",
-  targetViewerId: "map",
+  sourceCardId: "table-b",
+  targetCardId: "map",
   mappings: [
     {
       sourceField: "name",
@@ -89,10 +89,10 @@ const LINK_TABLE_B_TO_MAP: ArtifactViewerBinding = {
   effects: ["filter"],
   emptySelection: "show_all",
 };
-const LINK_MAP_TO_TABLE: ArtifactViewerBinding = {
+const LINK_MAP_TO_TABLE: ArtifactCardBinding = {
   id: "link-3",
-  sourceViewerId: "map",
-  targetViewerId: "table",
+  sourceCardId: "map",
+  targetCardId: "table",
   mappings: [{ sourceField: "name", targetField: "column_1" }],
   effects: ["highlight"],
   emptySelection: "show_all",
@@ -131,7 +131,7 @@ function errorOf(state: SelectionLinksState): string | null {
 
 function savedBinding(
   effects: readonly SelectionLinksEffect[],
-): ArtifactViewerBinding {
+): ArtifactCardBinding {
   const effect = effects[0];
   if (effect?.type !== "save_link") {
     throw new Error("expected a save_link effect");
@@ -174,7 +174,7 @@ function openWithoutEffects(): SelectionLinksState {
 }
 
 /** A stored link with nothing in it but its two cards. */
-const BARE_LINK: ArtifactViewerBinding = {
+const BARE_LINK: ArtifactCardBinding = {
   ...LINK_TABLE_TO_MAP,
   mappings: [],
   effects: [],
@@ -777,8 +777,8 @@ describe("saving", () => {
         type: "save_link",
         binding: {
           id: "link-new",
-          sourceViewerId: "table",
-          targetViewerId: "map",
+          sourceCardId: "table",
+          targetCardId: "map",
           mappings: [
             {
               sourceField: "column_3",
@@ -810,7 +810,7 @@ describe("saving", () => {
     expect(savedBinding(saved.effects).mappings).toEqual(
       LINK_TABLE_TO_MAP.mappings,
     );
-    expect(savedBinding(saved.effects).targetViewerId).toBe("map");
+    expect(savedBinding(saved.effects).targetCardId).toBe("map");
   });
 
   it("saves nothing while the editor is closed", () => {
@@ -971,10 +971,10 @@ describe("reading links out for a card", () => {
   });
 
   it("lists each source field once, in link order", () => {
-    const tableToSecondList: ArtifactViewerBinding = {
+    const tableToSecondList: ArtifactCardBinding = {
       ...LINK_TABLE_TO_MAP,
       id: "link-4",
-      targetViewerId: "table-b",
+      targetCardId: "table-b",
       mappings: [
         {
           sourceField: "column_3",

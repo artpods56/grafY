@@ -39,8 +39,7 @@ export const FIRST_PORT_ROW = 1;
  * (collection, agent): the strip sits above row 2.
  */
 export const STRIP_FIRST_PORT_ROW = 2;
-/** The artifact card's port ids: the feed it follows and what it hands on. */
-export const ARTIFACT_CARD_INPUT_PORT_ID = "artifact-viewer-input";
+/** The port where an artifact card hands on its value. */
 export const ARTIFACT_CARD_OUTPUT_PORT_ID = "artifact-card-output";
 /**
  * The artifact card's output row: on the bottom-right corner, one row clear

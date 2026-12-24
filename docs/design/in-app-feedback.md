@@ -81,6 +81,9 @@ The picker is a transparent layer over the whole app, so the page underneath nev
 sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
+The picked ID persists in `feedback_reports.element.canvas_item_id`. Migration
+`0014_presentation_cards` updates these references alongside the Project documents
+so a report still identifies the same card.
 
 Send feedback lives in Help (the Workspace rail and the Project's activity bar),
 in the project sheet on a phone, and in the header of a full-screen sheet such as

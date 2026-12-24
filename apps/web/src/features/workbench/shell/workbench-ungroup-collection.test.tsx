@@ -11,13 +11,13 @@ import type { NodeSpec, Port } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  presentationFromArtifactViewers,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  presentationFromCardLayer,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import { createWorkflowNodeData, type WorkflowEdge } from "../authoring/types";
 import {
   authoredGraphDocument,
@@ -33,10 +33,10 @@ import type { WorkflowNode } from "../execution/execution-plan";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
 import { useCanvasSelection } from "../authoring/workbench-canvas-selection";
 import {
-  useArtifactViewerCommands,
-  useArtifactViewerState,
-  type ArtifactViewerRoomSync,
-} from "./workbench-artifact-viewers";
+  useCardLayerCommands,
+  useCardLayerState,
+  type CardLayerRoomSync,
+} from "./workbench-card-layer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 
 const IMAGE = { id: "file.png", schema_version: 1 };
@@ -133,23 +133,23 @@ function memberEdge(plugId: string): WorkflowEdge {
   };
 }
 
-function card(id: string): ArtifactViewerNode {
+function card(id: string): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 600, y: 0 },
     data: { layout: null, mode: null, artifactRef: null },
   };
 }
 
 /** A card showing the collection's own output: its link is sourced from that node. */
-function viewers(): ArtifactViewerCanvasState {
-  const edge: ArtifactViewerEdge = {
+function cards(): ArtifactCardCanvasState {
+  const edge: ArtifactCardEdge = {
     id: "edge-collection-card",
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: "collection",
     target: "card-fed-by-collection",
-    targetHandle: "artifact-viewer-input",
+    targetHandle: "card-input",
     data: { sourcePortName: COLLECTION_PORT },
   };
   return {
@@ -207,7 +207,7 @@ type Harness = {
   /** The nodes the canvas still holds, so a selection hand-off is visible. */
   selectedNodeIds: string[];
   ungroupCollection: (nodeId: string) => void;
-  viewers: ArtifactViewerCanvasState;
+  cards: ArtifactCardCanvasState;
 };
 
 /**
@@ -223,8 +223,7 @@ async function mount() {
   let latest: Harness | null = null;
 
   function HarnessComponent() {
-    const [viewersState, setArtifactViewers, artifactViewersRef] =
-      useArtifactViewerState(viewers);
+    const [cardsState, setCardLayer, cardLayerRef] = useCardLayerState(cards);
 
     const roomNodeIds = React.useRef(
       new Set(baseDocument.nodes.map((node) => node.id)),
@@ -233,9 +232,9 @@ async function mount() {
     const localAuthoringBlockedMessageRef = React.useRef(
       "Wait for the running operation to finish.",
     );
-    const artifactViewerActivityRevisionRef = React.useRef(0);
+    const artifactCardActivityRevisionRef = React.useRef(0);
     const [, setRunErrorState] = React.useState<string | null>(null);
-    const [, setArtifactViewerActivities] = React.useState({});
+    const [, setArtifactCardActivities] = React.useState({});
 
     const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
       submitLocal: (commands: readonly GraphCommand[]) => {
@@ -248,10 +247,10 @@ async function mount() {
         }
       },
     });
-    const presentationRoomSyncRef = React.useRef<ArtifactViewerRoomSync>({
+    const presentationRoomSyncRef = React.useRef<CardLayerRoomSync>({
       submitReplace: (state) => {
         roomNodeIdsAtPublication.push([...roomNodeIds.current]);
-        const presentation = presentationFromArtifactViewers(state);
+        const presentation = presentationFromCardLayer(state);
         for (const link of presentation.links) {
           if (!roomNodeIds.current.has(link.source_node_id)) {
             refused.push(link.source_node_id);
@@ -272,7 +271,7 @@ async function mount() {
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
       roomCommandSyncRef,
-      setArtifactViewers,
+      setCardLayer,
       setRunError: setRunErrorState,
     });
     React.useLayoutEffect(() => {
@@ -280,29 +279,29 @@ async function mount() {
       setSelectedNodeIdSet(new Set(["collection"]));
     }, [replaceDocument, setSelectedNodeIdSet]);
 
-    const { commitArtifactViewers } = useArtifactViewerCommands({
-      artifactViewers: viewersState,
-      artifactViewersRef,
-      artifactViewerActivityRevisionRef,
+    const { commitCardLayer } = useCardLayerCommands({
+      cardLayer: cardsState,
+      cardLayerRef,
+      artifactCardActivityRevisionRef,
       applyAuthoringCommands,
       authoredDocumentRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
       presentationRoomSyncRef,
-      setArtifactViewerActivities,
-      setArtifactViewers,
+      setArtifactCardActivities,
+      setCardLayer,
       setRunError: setRunErrorState,
     });
 
     const { ungroupCollection } = useArtifactCardCommands({
       applyAuthoringCommands,
-      artifactViewers: viewersState,
+      cardLayer: cardsState,
       authoredDocumentRef,
-      commitArtifactViewers,
+      commitCardLayer,
       groupingDisabledReason: null,
       localAuthoringEnabled: true,
       selection: useCanvasSelection({
-        setArtifactViewers,
+        setCardLayer,
         setSelectedEdgeIdSet,
         setSelectedNodeIdSet,
       }),
@@ -322,7 +321,7 @@ async function mount() {
       roomNodeIdsAtPublication,
       selectedNodeIds: [...selectedNodeIdSet],
       ungroupCollection,
-      viewers: viewersState,
+      cards: cardsState,
     };
     return null;
   }
@@ -353,7 +352,7 @@ describe("ungrouping a collection that feeds a card", () => {
 
     const harness = view.read();
     expect(harness.document.nodes.map((node) => node.id)).toEqual(["resize"]);
-    expect(harness.viewers.edges.map((edge) => edge.source)).not.toContain(
+    expect(harness.cards.edges.map((edge) => edge.source)).not.toContain(
       "collection",
     );
     // Every presentation the room was handed named only nodes its head still held.
@@ -368,13 +367,13 @@ describe("ungrouping a collection that feeds a card", () => {
     await view.ungroup();
 
     const harness = view.read();
-    expect(harness.viewers.nodes).toHaveLength(3); // the card that was there, plus two members
-    expect(harness.viewers.edges.map((edge) => edge.source)).toEqual([
+    expect(harness.cards.nodes).toHaveLength(3); // the card that was there, plus two members
+    expect(harness.cards.edges.map((edge) => edge.source)).toEqual([
       "resize",
       "resize",
     ]);
-    expect(harness.viewers.edges.map((edge) => edge.target)).toEqual(
-      harness.viewers.nodes.slice(1).map((node) => node.id),
+    expect(harness.cards.edges.map((edge) => edge.target)).toEqual(
+      harness.cards.nodes.slice(1).map((node) => node.id),
     );
     view.unmount();
   });
@@ -382,7 +381,7 @@ describe("ungrouping a collection that feeds a card", () => {
   it("hands the selection to the cards and lets go of the collection it removed", async () => {
     const view = await mount();
     expect(view.read().selectedNodeIds).toEqual(["collection"]);
-    expect(view.read().viewers.nodes[0]?.selected).toBe(true);
+    expect(view.read().cards.nodes[0]?.selected).toBe(true);
 
     await view.ungroup();
 
@@ -390,7 +389,7 @@ describe("ungrouping a collection that feeds a card", () => {
     // Only the cards are held: the node that was collected is gone, and a person
     // who drags one card does not drag the old selection along with it.
     expect(harness.selectedNodeIds).toEqual([]);
-    expect(harness.viewers.nodes.map((node) => node.selected)).toEqual([
+    expect(harness.cards.nodes.map((node) => node.selected)).toEqual([
       false,
       true,
       true,

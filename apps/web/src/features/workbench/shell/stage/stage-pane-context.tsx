@@ -11,13 +11,13 @@ import type {
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type {
-  ArtifactViewerInteractionContext,
+  ArtifactCardInteractionContext,
   PaneSyncMode,
 } from "../../artifacts/artifact-interactions";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type {
   PaneLiveToolHost,
   ReplaceArtifactOptions,
@@ -44,8 +44,8 @@ export interface StagePaneData extends Pick<
   readonly artifactTypes: readonly ArtifactTypeSpec[];
   /** The catalog: artifact types for the config pane, conversions for live calls. */
   readonly registry: NodeRegistry | null;
-  readonly viewers: readonly ArtifactViewerNode[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cards: readonly ArtifactCardNode[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly SavedGraphOrigin[];
@@ -89,7 +89,7 @@ export interface StagePaneData extends Pick<
     source: PaneSource,
     paneId?: string,
     artifactId?: string | null,
-  ) => ArtifactViewerInteractionContext | undefined;
+  ) => ArtifactCardInteractionContext | undefined;
   /**
    * The pane's linked-selection mode and how to change it, or null for a pane
    * that draws no artifact. Session state only.

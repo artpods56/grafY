@@ -15,9 +15,9 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { ArtifactOriginEdge } from "../artifacts/artifact-origin-edge";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerEdgeUpdate,
-} from "../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardEdgeUpdate,
+} from "../artifacts/card-presentation";
 import type { WorkflowEdge, WorkflowEdgeUpdate } from "../authoring/types";
 import { useCellViewportApi } from "./CellCanvasContext";
 import type { WorldPoint } from "./cell-model";
@@ -138,7 +138,7 @@ const s = stylex.create({
 export type CellInspectedPipe =
   | { kind: "workflow"; edge: WorkflowEdge }
   | { kind: "origin"; edge: ArtifactOriginEdge }
-  | { kind: "viewer"; edge: ArtifactViewerEdge };
+  | { kind: "card"; edge: ArtifactCardEdge };
 
 export interface CellServicePipePreviewAction {
   readonly summary: string;
@@ -148,18 +148,18 @@ export interface CellServicePipePreviewAction {
 }
 
 /**
- * How a viewer feed's remove action reads. Cutting a live output feed keeps
+ * How a card feed's remove action reads. Cutting a live output feed keeps
  * the card's current output as a Project snapshot, so the default is calm; a
  * card with nothing to keep is removed outright and says so (`destructive`).
  */
-export interface CellViewerPipeRemoveAction {
+export interface CellCardPipeRemoveAction {
   readonly label: string;
   readonly hint?: string;
   readonly destructive?: boolean;
 }
 
-const DEFAULT_VIEWER_REMOVE_LABEL = "Unlink (keep snapshot)";
-const DEFAULT_VIEWER_REMOVE_HINT =
+const DEFAULT_CARD_REMOVE_LABEL = "Unlink (keep snapshot)";
+const DEFAULT_CARD_REMOVE_HINT =
   "Keeps the current output as a Project snapshot on the canvas (not saved to Library).";
 
 export interface CellPipeInspectorProps {
@@ -167,18 +167,15 @@ export interface CellPipeInspectorProps {
   anchor: WorldPoint;
   editable: boolean;
   servicePreview?: CellServicePipePreviewAction | null;
-  /** The viewer feed's remove action; defaults to unlinking and keeping a snapshot. */
-  viewerRemoveAction?: CellViewerPipeRemoveAction | null;
+  /** The card feed's remove action; defaults to unlinking and keeping a snapshot. */
+  cardRemoveAction?: CellCardPipeRemoveAction | null;
   onClose: () => void;
   onUpdateWorkflowEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   onUpdateOriginCollectionMode: (
     originId: string,
     collectionMode: EdgeCollectionMode,
   ) => void;
-  onUpdateViewerEdge: (
-    edgeId: string,
-    update: ArtifactViewerEdgeUpdate,
-  ) => void;
+  onUpdateCardEdge: (edgeId: string, update: ArtifactCardEdgeUpdate) => void;
   onRemovePipe: (pipeId: string) => void;
 }
 
@@ -188,8 +185,8 @@ function inspectorTitle(pipe: CellInspectedPipe): string {
       return "Connection";
     case "origin":
       return "Artifact connection";
-    case "viewer":
-      return "Viewer feed";
+    case "card":
+      return "Card feed";
   }
 }
 
@@ -197,7 +194,7 @@ function inspectorSubtitle(pipe: CellInspectedPipe): string | null {
   switch (pipe.kind) {
     case "workflow":
       return pipe.edge.sourcePort ? `From ${pipe.edge.sourcePort}` : null;
-    case "viewer":
+    case "card":
       return pipe.edge.data?.sourcePortName
         ? `From ${pipe.edge.data.sourcePortName}`
         : null;
@@ -211,11 +208,11 @@ export function CellPipeInspector({
   anchor,
   editable,
   servicePreview = null,
-  viewerRemoveAction = null,
+  cardRemoveAction = null,
   onClose,
   onUpdateWorkflowEdge,
   onUpdateOriginCollectionMode,
-  onUpdateViewerEdge,
+  onUpdateCardEdge,
   onRemovePipe,
 }: CellPipeInspectorProps) {
   const viewportApi = useCellViewportApi();
@@ -319,11 +316,11 @@ export function CellPipeInspector({
             }}
           />
         ) : (
-          <ViewerPipeInspectorBody
+          <CardPipeInspectorBody
             edge={pipe.edge}
             editable={editable}
-            removeAction={viewerRemoveAction}
-            onUpdate={onUpdateViewerEdge}
+            removeAction={cardRemoveAction}
+            onUpdate={onUpdateCardEdge}
             onRemove={(edgeId) => {
               onRemovePipe(edgeId);
               onClose();
@@ -550,17 +547,17 @@ function OriginPipeInspectorBody({
   );
 }
 
-function ViewerPipeInspectorBody({
+function CardPipeInspectorBody({
   edge,
   editable,
   removeAction,
   onUpdate,
   onRemove,
 }: {
-  edge: ArtifactViewerEdge;
+  edge: ArtifactCardEdge;
   editable: boolean;
-  removeAction: CellViewerPipeRemoveAction | null;
-  onUpdate: (edgeId: string, update: ArtifactViewerEdgeUpdate) => void;
+  removeAction: CellCardPipeRemoveAction | null;
+  onUpdate: (edgeId: string, update: ArtifactCardEdgeUpdate) => void;
   onRemove: (edgeId: string) => void;
 }) {
   const choices = feedChoicesFromRouteOptions(
@@ -568,12 +565,12 @@ function ViewerPipeInspectorBody({
     edge.data?.routeOptions ?? [],
   );
   const destructive = removeAction?.destructive === true;
-  const removeLabel = removeAction?.label ?? DEFAULT_VIEWER_REMOVE_LABEL;
+  const removeLabel = removeAction?.label ?? DEFAULT_CARD_REMOVE_LABEL;
   // A destructive action shows only the hint its caller wrote; the default
   // hint promises a snapshot, which a destructive removal does not keep.
   const removeHint = destructive
     ? removeAction?.hint
-    : (removeAction?.hint ?? DEFAULT_VIEWER_REMOVE_HINT);
+    : (removeAction?.hint ?? DEFAULT_CARD_REMOVE_HINT);
 
   return (
     <>
@@ -613,11 +610,11 @@ function ViewerPipeInspectorBody({
       ) : null}
 
       <div
-        data-viewer-remove-action={destructive ? "destructive" : "keep"}
+        data-card-remove-action={destructive ? "destructive" : "keep"}
         {...stylex.props(s.footer, removeHint ? s.footerWithHint : null)}
       >
         {removeHint ? (
-          <span data-viewer-remove-hint="" {...stylex.props(s.footerHint)}>
+          <span data-card-remove-hint="" {...stylex.props(s.footerHint)}>
             {removeHint}
           </span>
         ) : null}

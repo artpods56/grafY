@@ -1,11 +1,11 @@
 import type { SavedGraphOrigin } from "@/lib/api";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerNode,
-} from "./artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "./card-presentation";
 import {
   artifactCardMediaHeight,
   artifactCardValue,
@@ -25,12 +25,12 @@ import { createUuid } from "../authoring/uuid";
 /** Replacing these cards must not remove or reinterpret a saved connection. */
 /** A feed from a producer into the card. Collect snapshots that output and drops the feed. */
 function isProducerFeed(
-  edge: ArtifactViewerCanvasState["edges"][number],
+  edge: ArtifactCardCanvasState["edges"][number],
   cardIds: ReadonlySet<string>,
 ): boolean {
   return (
-    edge.type === ARTIFACT_VIEWER_EDGE_TYPE &&
-    edge.targetHandle === ARTIFACT_VIEWER_INPUT_HANDLE &&
+    edge.type === ARTIFACT_CARD_EDGE_TYPE &&
+    edge.targetHandle === CARD_INPUT_HANDLE_ID &&
     cardIds.has(edge.target)
   );
 }
@@ -42,8 +42,8 @@ export function artifactGroupingDisabledReason({
   values,
   allowProducerFeeds = false,
 }: {
-  cards: readonly ArtifactViewerNode[];
-  state: ArtifactViewerCanvasState;
+  cards: readonly ArtifactCardNode[];
+  state: ArtifactCardCanvasState;
   origins: readonly SavedGraphOrigin[];
   /** Live output of a card that follows a producer, when it has no stored ref. */
   values?: Readonly<Record<string, ArtifactCardValue>>;
@@ -67,7 +67,7 @@ export function artifactGroupingDisabledReason({
     linked ||
     state.bindings.some(
       (binding) =>
-        ids.has(binding.sourceViewerId) || ids.has(binding.targetViewerId),
+        ids.has(binding.sourceCardId) || ids.has(binding.targetCardId),
     ) ||
     origins.some((origin) =>
       origin.source_card_ids != null
@@ -87,11 +87,11 @@ export function collectArtifactCards({
   origins,
   values,
 }: {
-  state: ArtifactViewerCanvasState;
+  state: ArtifactCardCanvasState;
   origins: readonly SavedGraphOrigin[];
   /** Live output of a card that follows a producer, when it has no stored ref. */
   values?: Readonly<Record<string, ArtifactCardValue>>;
-}): ArtifactViewerCanvasState {
+}): ArtifactCardCanvasState {
   const selected = state.nodes.filter((node) => node.selected);
   if (
     artifactGroupingDisabledReason({
@@ -119,9 +119,9 @@ export function collectArtifactCards({
         width: leadLayout.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
       }
     : { width: DEFAULT_ARTIFACT_CARD_WIDTH };
-  const stack: ArtifactViewerNode = {
-    id: `artifact-viewer-${createUuid()}`,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+  const stack: ArtifactCardNode = {
+    id: `card-${createUuid()}`,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: {
       x: Math.min(...selected.map((node) => node.position.x)),
       y: Math.min(...selected.map((node) => node.position.y)),
@@ -149,10 +149,10 @@ export function ungroupArtifactCard({
   origins,
   nodeId,
 }: {
-  state: ArtifactViewerCanvasState;
+  state: ArtifactCardCanvasState;
   origins: readonly SavedGraphOrigin[];
   nodeId: string;
-}): ArtifactViewerCanvasState {
+}): ArtifactCardCanvasState {
   const stack = state.nodes.find((node) => node.id === nodeId);
   const value = stack?.data.artifactRef;
   if (
@@ -189,9 +189,9 @@ export function ungroupArtifactCard({
       ? { width, bodyHeight: savedBodyHeight }
       : { width };
   const columns = Math.ceil(Math.sqrt(value.item_refs.length));
-  const cards = value.item_refs.map((ref, index): ArtifactViewerNode => ({
-    id: `artifact-viewer-${createUuid()}`,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+  const cards = value.item_refs.map((ref, index): ArtifactCardNode => ({
+    id: `card-${createUuid()}`,
+    type: ARTIFACT_CARD_NODE_TYPE,
     selected: true,
     position: {
       x: stack.position.x + (index % columns) * (Math.max(width, 300) + 64),
@@ -212,8 +212,8 @@ export function ungroupArtifactCard({
 
 /** Arrange selected cards in reading order without changing artifact values. */
 export function tidyArtifactCards(
-  state: ArtifactViewerCanvasState,
-): ArtifactViewerCanvasState {
+  state: ArtifactCardCanvasState,
+): ArtifactCardCanvasState {
   const selected = state.nodes.filter((node) => node.selected);
   if (selected.length < 2) return state;
   const _ = selected.sort(

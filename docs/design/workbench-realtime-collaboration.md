@@ -122,7 +122,7 @@ Capability names are the ones in
 | Level            | Kinds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Project          | `rename_project`, `add_graph`, `rename_graph`, `remove_graph`, `refresh_node`, `add_call_node`                                                                                                                                                                                                                                                                                                                                                                                       |
-| Inside one Graph | `in_graph(graph_id, command)` wrapping `add_node`, `duplicate_node`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins`, `replace_document`, `replace_presentation`, `move_artifact_viewers`, `move_annotations` |
+| Inside one Graph | `in_graph(graph_id, command)` wrapping `add_node`, `duplicate_node`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins`, `replace_document`, `replace_presentation`, `move_cards`, `move_annotations` |
 
 `rename_graph` and `rename_project` are Project-level commands, not bodies of a Graph
 document: a Graph's name is not inside its document, so a save that carries a new name
@@ -217,7 +217,8 @@ head and command journal available.
 
 High-frequency gestures do not touch either counter until the gesture commits: cursor
 updates are presence, positions under a held pointer are drag previews, and pointer
-release submits one `move_nodes`. Configuration edits commit on blur or a bounded
+release submits a batch with `move_nodes`, `move_cards` for artifact cards in
+`presentation.cards`, or `move_annotations` as applicable. Configuration edits commit on blur or a bounded
 debounce, not per keystroke. Compound gestures (a generic binding plus the edge that
 needs it) are one batch.
 
@@ -238,7 +239,7 @@ bounded: a full queue closes the session with `4009 / slow_consumer` rather than
 buffering. Presence frames are dropped at a queue depth of 48 before that point.
 `room.ready` is the one frame written directly, before activation.
 
-**The message set** is versioned by `protocol_version: 1`, and both sides validate
+**The message set** is versioned by `protocol_version: 2`, and both sides validate
 strictly — server models are `extra="forbid"`, and the TypeScript parser in
 [`collaboration/protocol.ts`](../../apps/web/src/features/workbench/collaboration/protocol.ts) rejects a
 flat head or a Graph document without its Graphs rather than papering over them.
@@ -253,7 +254,10 @@ capability snapshot with its authorization version, the complete head, the curre
 participants, `active_runs`, `instances`, optional `node_progress`, and a `registry_marker` the client parses but
 does not yet act on. A message type the
 client does not know is ignored. A wrong protocol version stops the session terminally
-(`protocol_incompatible`) and the user must reload; a known type that fails to parse — a
+(`protocol_incompatible`) and the user must reload. Version 2 renamed
+`presentation.viewers` to `presentation.cards` and `move_artifact_viewers` to
+`move_cards`, so a tab still on version 1 shows that banner instead of failing on the
+new head (ADR 0038). By contrast, a known type that fails to parse — a
 flat head, a Graph document without its Graphs — is a retryable `protocol_error` that
 reconnects and rehydrates.
 
@@ -508,7 +512,7 @@ Presence explains collaborators without becoming a second document.
 - Remote selection is an annotation: it never changes the local canvas selection or
   keyboard target. Editing activity is a soft claim, not a lock; the command's own
   conflict policy decides who wins. Dragging publishes transient positions and submits
-  one durable `move_nodes` on release; a rejected move leaves the confirmed document
+  one durable batch on release. A rejected move leaves the confirmed document
   winner and the preview simply disappears.
 - Only the local session's own cursor is suppressed; another tab of the same actor stays
   a distinct remote session.
@@ -586,7 +590,7 @@ the build on a module cycle or a feature reaching into a route module.
 
 | State                                                                                                                                                                                                          | Owner                                                | Durable                                              | Shared                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| Project name; each Graph's name, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; Artifact Viewer structure and annotations | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
+| Project name; each Graph's name, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; artifact cards, links, bindings and annotations | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
 | Cursor, remote selection, editing activity, soft claim, drag preview                                                                                                                                           | room session                                         | No; expires                                          | Yes, to room participants                 |
 | Active Runs, who started each                                                                                                                                                                                  | `RunService` rows; room frames announce              | Run records are durable; in-flight scheduling is not | Yes                                       |
 | Node instance state (fresh, queued, running, failed, stale)                                                                                                                                                    | derived from document + result store + in-flight set | Never stored                                         | Yes                                       |
@@ -601,7 +605,7 @@ preferences, which is where such a preference belongs. Anything Project-scoped t
 is persisted must never be keyed by a workspace slug and a Graph id alone — slug-to-id
 resolution is not atomic, so a reused slug could load someone else's layout. Key it by
 `(user_id, workspace_id, project_id)`, clear it on sign-out, actor change or view
-revocation, and re-key only after an authorized bootstrap. Artifact Viewer structure is
+revocation, and re-key only after an authorized bootstrap. Card structure is
 not browser state at all: it lives on the shared head.
 
 ## Node secrets, the head, and four traps
@@ -763,7 +767,7 @@ keeps the route/execution/realtime seams honest):
 - [`collaboration/graph-room-session.test.ts`](../../apps/web/src/features/workbench/collaboration/graph-room-session.test.ts),
   [`command-outbox.ts`](../../apps/web/src/features/workbench/collaboration/command-outbox.ts)
   tests — reconnect, replay, queue caps, head replacement.
-- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json)
+- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json)
   keeps the Python and TypeScript protocol shapes compatible.
 
 ## Open questions

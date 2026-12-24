@@ -12,7 +12,7 @@ import type { ArtifactRef, CreateArtifactResponse, TablePage } from "@/lib/api";
 import { pickSelectOption } from "@/components/ui/select.test-helpers";
 import {
   EMPTY_ARTIFACT_KEY_SELECTION,
-  type ArtifactViewerInteractionContext,
+  type ArtifactCardInteractionContext,
 } from "../../artifacts/artifact-interactions";
 import { INLINE_TABLE_MAX_CELLS } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import { TableArtifactRenderer } from "../../artifacts/artifact-renderers/table-renderer";
@@ -216,7 +216,7 @@ describe("InlineTableArtifact", () => {
 
   it("opens a truncated preview at its source row on double-click and saves a derived table", async () => {
     vi.useFakeTimers();
-    const interaction: ArtifactViewerInteractionContext = {
+    const interaction: ArtifactCardInteractionContext = {
       outgoingFields: [],
       incoming: [],
       selection: EMPTY_ARTIFACT_KEY_SELECTION,

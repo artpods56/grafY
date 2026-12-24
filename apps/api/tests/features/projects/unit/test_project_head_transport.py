@@ -14,7 +14,7 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphPoint,
     GraphPresentationDocument,
-    GraphPresentationViewer,
+    GraphPresentationCard,
 )
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 
@@ -94,7 +94,7 @@ def test_head_serializes_metadata_and_the_document_only(
     # An Agent on the canvas travels with the Graph it was placed on, so a head carries them.
     assert graph["document"]["agents"] == []
     assert graph["document"]["presentation"] == {
-        "viewers": [],
+        "cards": [],
         "links": [],
         "bindings": [],
         "annotations": [],
@@ -141,9 +141,9 @@ def test_head_carries_a_nested_graph_unchanged(head: ProjectHead) -> None:
     )
     document = GraphDocument(nodes=(node,)).with_topology(
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card",
+            cards=(
+                GraphPresentationCard(
+                    id="card-result",
                     position=GraphPoint(x=1.0, y=2.0),
                     artifact_ref=reference,
                 ),
@@ -161,9 +161,9 @@ def test_head_carries_a_nested_graph_unchanged(head: ProjectHead) -> None:
         "items": [{"name": "Żółw", "enabled": True}],
         "empty": None,
     }
-    assert carried.presentation.viewers[0].artifact_ref == reference
+    assert carried.presentation.cards[0].artifact_ref == reference
     assert (
-        payload["document"]["graphs"][0]["document"]["presentation"]["viewers"][0][
+        payload["document"]["graphs"][0]["document"]["presentation"]["cards"][0][
             "artifact_ref"
         ]["artifact_type"]
         == "table.data"

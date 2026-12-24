@@ -352,7 +352,7 @@ def test_close_emits_presence_leave_and_later_reads_miss() -> None:
         )
         leave = await _frame(watcher)
         assert leave == {
-            "protocol_version": 1,
+            "protocol_version": 2,
             "type": "presence.leave",
             "project_room_session_id": session_id,
         }

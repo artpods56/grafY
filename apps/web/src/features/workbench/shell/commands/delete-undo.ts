@@ -1,18 +1,18 @@
 import type { ArtifactOriginEdge } from "../../artifacts/artifact-origin-edge";
 import { originBelongsToCard } from "../../artifacts/artifact-card";
-import type { ArtifactViewerBinding } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardBinding } from "../../artifacts/artifact-interactions";
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
+  ArtifactCardCanvasState,
+  ArtifactCardEdge,
+  ArtifactCardNode,
   CanvasWorkflowNode,
-} from "../../artifacts/artifact-viewer";
+} from "../../artifacts/card-presentation";
 import {
-  withViewerArtifactRefs,
+  withCardArtifactRefs,
   withoutAnnotation,
-  withoutViewer,
-  withoutViewerEdgesFromNodes,
-} from "../../artifacts/artifact-viewer-edits";
+  withoutCard,
+  withoutCardEdgesFromNodes,
+} from "../../artifacts/card-edits";
 import { changeOriginCardReferences } from "../../artifacts/origin-card-commands";
 import type { AnnotationNode } from "../../authoring/annotations";
 import {
@@ -42,7 +42,7 @@ import { partitionCellRemovals } from "../workbench-cell-canvas";
 /** The canvas as the room holds it: the authored document and its presentation. */
 export interface CanvasHead {
   readonly document: AuthoredGraphDocument;
-  readonly presentation: ArtifactViewerCanvasState;
+  readonly presentation: ArtifactCardCanvasState;
 }
 
 export interface DeleteSnapshot {
@@ -61,14 +61,14 @@ export interface DeleteSnapshot {
   }[];
   /** Surviving steps a removed pipe or origin touched, as the delete left them. */
   readonly neighbours: readonly AuthoredGraphNode[];
-  readonly viewers: readonly ArtifactViewerNode[];
+  readonly cards: readonly ArtifactCardNode[];
   /** Surviving artifact cards whose data the delete rewrote (e.g. frozen snapshot on unlink). */
-  readonly changedViewers: readonly {
-    readonly before: ArtifactViewerNode;
-    readonly after: ArtifactViewerNode;
+  readonly changedCards: readonly {
+    readonly before: ArtifactCardNode;
+    readonly after: ArtifactCardNode;
   }[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
-  readonly bindings: readonly ArtifactViewerBinding[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
+  readonly bindings: readonly ArtifactCardBinding[];
   readonly annotations: readonly AnnotationNode[];
   /** Membership lost when a card was deleted but its named graph survived. */
   readonly memberships: ReadonlyMap<string, readonly string[]>;
@@ -78,12 +78,12 @@ export interface DeleteSnapshot {
 export interface UndoBatch {
   readonly commands: readonly GraphCommand[];
   /** The presentation with the removed cards back, or null when none were removed. */
-  readonly presentation: ArtifactViewerCanvasState | null;
+  readonly presentation: ArtifactCardCanvasState | null;
   /** The restored cards, for the selection. */
   readonly restored: {
     readonly nodeIds: readonly string[];
     readonly agentIds: readonly string[];
-    readonly viewerIds: readonly string[];
+    readonly artifactCardIds: readonly string[];
     readonly annotationIds: readonly string[];
   };
 }
@@ -115,46 +115,43 @@ export function headAfterDelete(
   for (const command of removals.graphCommands) {
     document = applyGraphCommandNormalized(document, command);
   }
-  const removedViewers = head.presentation.nodes.filter((node) =>
-    removals.removedViewerIds.includes(node.id),
+  const removedCards = head.presentation.nodes.filter((node) =>
+    removals.removedCardIds.includes(node.id),
   );
-  const removedViewerIds = new Set(removedViewers.map((node) => node.id));
+  const removedCardIds = new Set(removedCards.map((node) => node.id));
   for (const origin of document.origins) {
     if (
-      !removedViewers.some((card) =>
+      !removedCards.some((card) =>
         originBelongsToCard(origin, card.id, card.data.artifactRef),
       )
     ) {
       continue;
     }
-    for (const command of changeOriginCardReferences(
-      origin,
-      removedViewerIds,
-    )) {
+    for (const command of changeOriginCardReferences(origin, removedCardIds)) {
       document = applyGraphCommandNormalized(document, command);
     }
   }
   let presentation = head.presentation;
-  for (const id of removals.removedViewerIds) {
-    presentation = withoutViewer(presentation, id);
+  for (const id of removals.removedCardIds) {
+    presentation = withoutCard(presentation, id);
   }
   for (const id of removals.removedAnnotationIds) {
     presentation = withoutAnnotation(presentation, id);
   }
-  const removedEdges = new Set(removals.removedViewerEdgeIds);
+  const removedEdges = new Set(removals.removedCardEdgeIds);
   if (removedEdges.size) {
     presentation = {
       ...presentation,
       edges: presentation.edges.filter((edge) => !removedEdges.has(edge.id)),
     };
   }
-  presentation = withoutViewerEdgesFromNodes(
+  presentation = withoutCardEdgesFromNodes(
     presentation,
     removals.removedWorkflowNodeIds,
   );
-  presentation = withViewerArtifactRefs(
+  presentation = withCardArtifactRefs(
     presentation,
-    removals.frozenViewers.map(({ id, artifactRef }) => ({
+    removals.frozenCards.map(({ id, artifactRef }) => ({
       nodeId: id,
       artifactRef,
     })),
@@ -222,11 +219,11 @@ export function snapshotDelete(
   const edges = missingFrom(before.document.edges, after.document.edges);
   const origins = missingFrom(before.document.origins, after.document.origins);
   const agents = missingFrom(before.document.agents, after.document.agents);
-  const viewers = missingFrom(
+  const cards = missingFrom(
     before.presentation.nodes,
     after.presentation.nodes,
   );
-  const viewerEdges = missingFrom(
+  const cardEdges = missingFrom(
     before.presentation.edges,
     after.presentation.edges,
   );
@@ -239,7 +236,7 @@ export function snapshotDelete(
     after.presentation.annotations,
   );
   const removed = new Set(
-    [...nodes, ...agents, ...viewers, ...annotations].map(({ id }) => id),
+    [...nodes, ...agents, ...cards, ...annotations].map(({ id }) => id),
   );
   const memberships = new Map<string, readonly string[]>();
   for (const { id, data } of before.presentation.annotations) {
@@ -259,9 +256,9 @@ export function snapshotDelete(
   // A surviving card the delete rewrote, which is an unlink freezing the output
   // it showed. Where a card sits is presentation of its own, so a move is not a
   // rewrite; its data is what Undo has to put back.
-  const afterViewers = byId(after.presentation.nodes);
-  const changedViewers = before.presentation.nodes.flatMap((node) => {
-    const next = afterViewers.get(node.id);
+  const afterCards = byId(after.presentation.nodes);
+  const changedCards = before.presentation.nodes.flatMap((node) => {
+    const next = afterCards.get(node.id);
     return next && !sameValue(node.data, next.data)
       ? [{ before: node, after: next }]
       : [];
@@ -282,14 +279,14 @@ export function snapshotDelete(
   });
 
   const cardCount =
-    nodes.length + agents.length + viewers.length + annotations.length;
-  const pipeCount = edges.length + viewerEdges.length;
+    nodes.length + agents.length + cards.length + annotations.length;
+  const pipeCount = edges.length + cardEdges.length;
   if (
     cardCount === 0 &&
     pipeCount === 0 &&
     origins.length === 0 &&
     changedOrigins.length === 0 &&
-    changedViewers.length === 0 &&
+    changedCards.length === 0 &&
     bindings.length === 0
   ) {
     return null;
@@ -303,9 +300,9 @@ export function snapshotDelete(
     agents,
     changedOrigins,
     neighbours,
-    viewers,
-    changedViewers,
-    viewerEdges,
+    cards,
+    changedCards,
+    cardEdges,
     bindings,
     annotations,
     memberships,
@@ -326,8 +323,8 @@ function idReused(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
     taken(snapshot.edges, head.document.edges) ||
     taken(snapshot.origins, head.document.origins) ||
     taken(snapshot.agents, head.document.agents) ||
-    taken(snapshot.viewers, head.presentation.nodes) ||
-    taken(snapshot.viewerEdges, head.presentation.edges) ||
+    taken(snapshot.cards, head.presentation.nodes) ||
+    taken(snapshot.cardEdges, head.presentation.edges) ||
     taken(snapshot.bindings, head.presentation.bindings) ||
     taken(snapshot.annotations, head.presentation.annotations)
   );
@@ -347,9 +344,9 @@ function neighbourChanged(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
     const now = origins.get(after.id);
     if (!now || !sameValue(now, after)) return true;
   }
-  const viewers = byId(head.presentation.nodes);
-  for (const { after } of snapshot.changedViewers) {
-    const now = viewers.get(after.id);
+  const cards = byId(head.presentation.nodes);
+  for (const { after } of snapshot.changedCards) {
+    const now = cards.get(after.id);
     // A card dragged somewhere else is still the card this delete left; one
     // whose contents someone changed is not, and its snapshot is no longer ours.
     if (!now || !sameValue(now.data, after.data)) return true;
@@ -437,9 +434,9 @@ export function undoBatch(
 
   const restoresPresentation =
     snapshot.memberships.size +
-      snapshot.viewers.length +
-      snapshot.viewerEdges.length +
-      snapshot.changedViewers.length +
+      snapshot.cards.length +
+      snapshot.cardEdges.length +
+      snapshot.changedCards.length +
       snapshot.bindings.length +
       snapshot.annotations.length >
     0;
@@ -447,7 +444,7 @@ export function undoBatch(
   // artifacts, or none — and the restored link above shows the live output
   // again. Where a person moved one since is left where they put it.
   const frozenBack = new Map(
-    snapshot.changedViewers.map(({ before, after }) => [after.id, before]),
+    snapshot.changedCards.map(({ before, after }) => [after.id, before]),
   );
   const presentation = restoresPresentation
     ? {
@@ -457,9 +454,9 @@ export function undoBatch(
             const before = frozenBack.get(node.id);
             return before ? { ...node, data: before.data } : node;
           }),
-          ...snapshot.viewers.map((node) => ({ ...node, selected: false })),
+          ...snapshot.cards.map((node) => ({ ...node, selected: false })),
         ],
-        edges: [...head.presentation.edges, ...snapshot.viewerEdges],
+        edges: [...head.presentation.edges, ...snapshot.cardEdges],
         bindings: [...head.presentation.bindings, ...snapshot.bindings],
         annotations: restoreMemberships(snapshot, head),
       }
@@ -471,7 +468,7 @@ export function undoBatch(
     restored: {
       nodeIds: snapshot.nodes.map((node) => node.id),
       agentIds: snapshot.agents.map((agent) => agent.id),
-      viewerIds: snapshot.viewers.map((node) => node.id),
+      artifactCardIds: snapshot.cards.map((node) => node.id),
       annotationIds: snapshot.annotations.map((node) => node.id),
     },
   };
@@ -490,7 +487,7 @@ function restoreMemberships(snapshot: DeleteSnapshot, head: CanvasHead) {
       ...head.presentation.annotations,
       ...snapshot.nodes,
       ...snapshot.agents,
-      ...snapshot.viewers,
+      ...snapshot.cards,
       ...snapshot.annotations,
     ].map(({ id }) => id),
   );
@@ -535,26 +532,26 @@ export function deleteNoticeFor(
 ): { readonly kind: DeleteNoticeKind; readonly count: number } {
   if (
     snapshot.cardCount === 0 &&
-    snapshot.changedViewers.length > 0 &&
+    snapshot.changedCards.length > 0 &&
     snapshot.edges.length === 0 &&
     snapshot.origins.length === 0 &&
     snapshot.changedOrigins.length === 0
   ) {
     return {
       kind: "notice.unlinkedSnapshot",
-      count: snapshot.changedViewers.length,
+      count: snapshot.changedCards.length,
     };
   }
   if (
     cardIds.length === 0 &&
-    snapshot.viewers.length > 0 &&
+    snapshot.cards.length > 0 &&
     snapshot.nodes.length === 0 &&
     snapshot.agents.length === 0 &&
     snapshot.annotations.length === 0
   ) {
     return {
       kind: "notice.removedEmptyPreview",
-      count: snapshot.viewers.length,
+      count: snapshot.cards.length,
     };
   }
   return snapshot.cardCount > 0

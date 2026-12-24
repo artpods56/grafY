@@ -183,8 +183,8 @@ describe("StageFlowPane", () => {
       },
     ],
     origins: [],
-    viewers: [],
-    viewerEdges: [],
+    cards: [],
+    cardEdges: [],
     instanceStates: {},
     artifactTypes: [],
   };

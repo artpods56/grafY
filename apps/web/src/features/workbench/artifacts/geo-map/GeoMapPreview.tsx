@@ -32,8 +32,8 @@ import { Surface } from "@/components/ui/surface";
 
 import type {
   ArtifactLineageFeatureMatch,
-  ArtifactViewerActivity,
-  ArtifactViewerInteractionContext,
+  ArtifactCardActivity,
+  ArtifactCardInteractionContext,
 } from "../artifact-interactions";
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
@@ -745,7 +745,7 @@ export interface GeoMapPreviewProps {
   descriptor: GeoRenderDescriptor;
   availableHeight?: number;
   onUnload?: () => void;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   /** Review pins. Omitted, the card stays the plain GIS preview. */
   editOverlay?: GeoMapEditOverlay;
   /**
@@ -1432,7 +1432,7 @@ export function GeoMapPreview({
     });
   }, []);
 
-  const viewerActivity = React.useMemo<ArtifactViewerActivity | null>(() => {
+  const cardActivity = React.useMemo<ArtifactCardActivity | null>(() => {
     if (mapError) {
       return {
         state: "error",
@@ -1521,9 +1521,9 @@ export function GeoMapPreview({
   ]);
 
   React.useEffect(() => {
-    interaction?.onActivityChange(viewerActivity);
+    interaction?.onActivityChange(cardActivity);
     return () => interaction?.onActivityChange(null);
-  }, [interaction, viewerActivity]);
+  }, [interaction, cardActivity]);
 
   const zoomOut = React.useCallback(() => {
     mapRef.current?.zoomOut({ duration: 200 });

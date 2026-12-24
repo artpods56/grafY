@@ -8,9 +8,9 @@
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { WorkflowNode } from "../../authoring/types";
 import {
   defaultReviewTarget,
@@ -45,8 +45,8 @@ export interface DefaultStageEntryInput {
   } | null;
   /** Whether a step has a stored result to review. */
   readonly hasStoredResult: (nodeId: string) => boolean;
-  /** The canvas' artifact viewer cards, in card order. */
-  readonly viewers: readonly ArtifactViewerNode[];
+  /** The canvas' artifact cards, in card order. */
+  readonly cards: readonly ArtifactCardNode[];
   /** The open Graph's nodes. */
   readonly nodes: readonly WorkflowNode[];
 }
@@ -72,12 +72,12 @@ export function resolveDefaultStageEntry(
       port: target.port,
     };
   }
-  const withArtifact = input.viewers.find(
-    (viewer) => cardArtifactRefs(viewer.data.artifactRef).length > 0,
+  const withArtifact = input.cards.find(
+    (card) => cardArtifactRefs(card.data.artifactRef).length > 0,
   );
-  const viewer = withArtifact ?? input.viewers[0];
-  if (viewer) {
-    return { kind: "single", source: { kind: "card", cardId: viewer.id } };
+  const card = withArtifact ?? input.cards[0];
+  if (card) {
+    return { kind: "single", source: { kind: "card", cardId: card.id } };
   }
   const step = input.nodes.find((node) => isStageStep(node));
   if (step) {
@@ -100,7 +100,7 @@ export interface SelectionReviewTargetInput {
   readonly selectedNodeIds: readonly string[];
   readonly isDecisionStep: (nodeId: string) => boolean;
   readonly reviewOutputs: readonly ReviewableOutput[];
-  readonly viewerEdges: readonly ArtifactViewerEdge[];
+  readonly cardEdges: readonly ArtifactCardEdge[];
   readonly isReviewable: (nodeId: string, port: string) => boolean;
 }
 
@@ -121,7 +121,7 @@ export function resolveSelectionReviewTarget(
     (output) => output.nodeId === onlySelectedCardId,
   );
   if (own) return { kind: "sequence", nodeId: own.nodeId, port: own.port };
-  const feed = input.viewerEdges.find(
+  const feed = input.cardEdges.find(
     (edge) => edge.target === onlySelectedCardId,
   );
   if (feed && input.isDecisionStep(feed.source)) {
@@ -168,7 +168,7 @@ export function openFlowPaneIdOf(stageView: StageView | null): string | null {
  */
 export function stageFreshnessPanes(
   stageView: StageView | null,
-  viewerEdges: readonly ArtifactViewerEdge[],
+  cardEdges: readonly ArtifactCardEdge[],
   stageOptions: readonly PaneSourceOption[],
 ): FreshnessPane[] {
   const freshnessPanes: FreshnessPane[] = [];
@@ -179,7 +179,7 @@ export function stageFreshnessPanes(
       source.kind === "output"
         ? source.nodeId
         : source.kind === "card"
-          ? viewerEdges.find((edge) => edge.target === source.cardId)?.source
+          ? cardEdges.find((edge) => edge.target === source.cardId)?.source
           : undefined;
     if (!nodeId) continue;
     const title = stageOptions.find((option) =>

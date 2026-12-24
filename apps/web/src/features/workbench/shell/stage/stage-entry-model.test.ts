@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { Port } from "@/lib/api";
 
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import {
   GRAPH_INPUT_OPERATOR_ID,
   GRAPH_OUTPUT_OPERATOR_ID,
@@ -76,8 +76,8 @@ function serviceProvider(id: string): WorkflowNode {
 
 function card(
   id: string,
-  artifactRef: ArtifactViewerNode["data"]["artifactRef"] = null,
-): ArtifactViewerNode {
+  artifactRef: ArtifactCardNode["data"]["artifactRef"] = null,
+): ArtifactCardNode {
   return {
     id,
     position: { x: 0, y: 0 },
@@ -96,7 +96,7 @@ function feed(
   source: string,
   target: string,
   port?: string,
-): ArtifactViewerEdge {
+): ArtifactCardEdge {
   return {
     id,
     source,
@@ -131,7 +131,7 @@ describe("resolveDefaultStageEntry", () => {
         reviewOutputs: [output("n1", "text"), output("n2", "table")],
         lastReviewed: null,
         hasStoredResult: noStored,
-        viewers: [card("c1", REF)],
+        cards: [card("c1", REF)],
         nodes: [step("n1", "text.join")],
       }),
     ).toEqual({ kind: "sequence-review", nodeId: "n1", port: "text" });
@@ -143,7 +143,7 @@ describe("resolveDefaultStageEntry", () => {
         reviewOutputs: [output("n1", "text"), output("n2", "table")],
         lastReviewed: { nodeId: "n2", port: "table" },
         hasStoredResult: noStored,
-        viewers: [],
+        cards: [],
         nodes: [],
       }),
     ).toEqual({ kind: "sequence-review", nodeId: "n2", port: "table" });
@@ -152,7 +152,7 @@ describe("resolveDefaultStageEntry", () => {
   it("falls back to the first output with a stored result, else the first output", () => {
     const base = {
       reviewOutputs: [output("n1", "text"), output("n2", "table")],
-      viewers: [],
+      cards: [],
       nodes: [],
     };
     expect(
@@ -172,12 +172,12 @@ describe("resolveDefaultStageEntry", () => {
   });
 
   it("opens the first card that holds artifacts, else the first card", () => {
-    const entry = (viewers: ArtifactViewerNode[]) =>
+    const entry = (cards: ArtifactCardNode[]) =>
       resolveDefaultStageEntry({
         reviewOutputs: [],
         lastReviewed: null,
         hasStoredResult: noStored,
-        viewers,
+        cards,
         nodes: [step("n1", "text.join")],
       });
     // The first card with artifacts wins, even when a later card also has one.
@@ -197,7 +197,7 @@ describe("resolveDefaultStageEntry", () => {
         reviewOutputs: [],
         lastReviewed: null,
         hasStoredResult: noStored,
-        viewers: [],
+        cards: [],
         nodes: [
           step("in", GRAPH_INPUT_OPERATOR_ID),
           step("out", GRAPH_OUTPUT_OPERATOR_ID),
@@ -215,7 +215,7 @@ describe("resolveDefaultStageEntry", () => {
         reviewOutputs: [],
         lastReviewed: null,
         hasStoredResult: noStored,
-        viewers: [],
+        cards: [],
         nodes: [step("in", GRAPH_INPUT_OPERATOR_ID), serviceProvider("svc")],
       }),
     ).toEqual({ kind: "empty-review" });
@@ -232,7 +232,7 @@ describe("resolveSelectionReviewTarget", () => {
     isDecisionStep,
     reviewOutputs,
     isReviewable,
-    viewerEdges: [] as ArtifactViewerEdge[],
+    cardEdges: [] as ArtifactCardEdge[],
   };
 
   it("returns null when nothing or more than one card is selected", () => {
@@ -261,7 +261,7 @@ describe("resolveSelectionReviewTarget", () => {
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["step1"],
-        viewerEdges: [feed("e1", "other", "step1", "text")],
+        cardEdges: [feed("e1", "other", "step1", "text")],
       }),
     ).toEqual({ kind: "sequence", nodeId: "step1", port: "text" });
   });
@@ -271,7 +271,7 @@ describe("resolveSelectionReviewTarget", () => {
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["card1"],
-        viewerEdges: [feed("e1", "decide", "card1", "resolved")],
+        cardEdges: [feed("e1", "decide", "card1", "resolved")],
       }),
     ).toEqual({ kind: "decision-queue", nodeId: "decide" });
   });
@@ -281,7 +281,7 @@ describe("resolveSelectionReviewTarget", () => {
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["card1"],
-        viewerEdges: [feed("e1", "step1", "card1", "text")],
+        cardEdges: [feed("e1", "step1", "card1", "text")],
       }),
     ).toEqual({ kind: "sequence", nodeId: "step1", port: "text" });
   });
@@ -291,21 +291,21 @@ describe("resolveSelectionReviewTarget", () => {
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["card1"],
-        viewerEdges: [feed("e1", "step1", "card1")],
+        cardEdges: [feed("e1", "step1", "card1")],
       }),
     ).toBeNull();
     expect(
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["card1"],
-        viewerEdges: [feed("e1", "step1", "card1", "other")],
+        cardEdges: [feed("e1", "step1", "card1", "other")],
       }),
     ).toBeNull();
     expect(
       resolveSelectionReviewTarget({
         ...base,
         selectedNodeIds: ["card1"],
-        viewerEdges: [],
+        cardEdges: [],
       }),
     ).toBeNull();
   });
@@ -330,7 +330,7 @@ describe("resolveSelectionReviewTarget", () => {
         ...base,
         isDecisionStep,
         selectedNodeIds: ["card1"],
-        viewerEdges: [feed("e1", "decide", "card1", "resolved")],
+        cardEdges: [feed("e1", "decide", "card1", "resolved")],
       }),
     ).toEqual({ kind: "decision-queue", nodeId: "decide" });
   });

@@ -37,7 +37,7 @@ import {
 import {
   emptyGraphPresentation,
   type GraphPresentation,
-} from "../artifacts/artifact-viewer";
+} from "../artifacts/card-presentation";
 import {
   createGraphDraft,
   type AuthoredGraphDocument,
@@ -113,7 +113,7 @@ function presentationOf(graph: SavedGraph): GraphPresentation {
   return presentation === undefined
     ? emptyGraphPresentation()
     : {
-        viewers: [...presentation.viewers],
+        cards: [...presentation.cards],
         links: [...presentation.links],
         bindings: [...presentation.bindings],
         annotations: [...presentation.annotations],
@@ -142,7 +142,7 @@ interface UseSavedGraphLifecycleOptions {
   initialGraphId: string | null;
   registry: NodeRegistry | undefined;
   document: AuthoredGraphDocument;
-  /** Shared Artifact Viewer presentation included in fingerprints and saves. */
+  /** Shared artifact card presentation included in fingerprints and saves. */
   presentation?: GraphPresentation;
   replaceDocument: (
     document: AuthoredGraphDocument,

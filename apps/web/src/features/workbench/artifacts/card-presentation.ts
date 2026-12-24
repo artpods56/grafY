@@ -21,18 +21,18 @@ import {
   ARTIFACT_CARD_LAYOUT_BOUNDS,
   type ArtifactCardValue,
 } from "./artifact-card";
-import type { ArtifactViewerBinding } from "./artifact-interactions";
+import type { ArtifactCardBinding } from "./artifact-interactions";
 import { pruneSavedViews, type SavedPresentationView } from "./saved-views";
 
 export { pruneSavedViews, type SavedPresentationView } from "./saved-views";
 
 export type GraphPresentation = NonNullable<SavedGraphDocument["presentation"]>;
 
-export const ARTIFACT_VIEWER_NODE_TYPE = "grafyArtifactViewerNode";
-export const ARTIFACT_VIEWER_EDGE_TYPE = "grafyArtifactViewerEdge";
-export const ARTIFACT_VIEWER_INPUT_HANDLE = "artifact-viewer-input";
+export const ARTIFACT_CARD_NODE_TYPE = "grafyArtifactCardNode";
+export const ARTIFACT_CARD_EDGE_TYPE = "grafyArtifactCardEdge";
+export const CARD_INPUT_HANDLE_ID = "card-input";
 
-export interface ArtifactViewerNodeData {
+export interface ArtifactCardNodeData {
   layout: WorkflowNodeLayout | null;
   mode: string | null;
   /** Optional user-friendly card title; falls back to the artifact type label. */
@@ -41,19 +41,19 @@ export interface ArtifactViewerNodeData {
   artifactRef?: ArtifactCardValue | null;
 }
 
-export interface ArtifactViewerNode {
+export interface ArtifactCardNode {
   id: string;
-  type?: typeof ARTIFACT_VIEWER_NODE_TYPE;
+  type?: typeof ARTIFACT_CARD_NODE_TYPE;
   position: XYPosition;
   selected?: boolean;
-  data: ArtifactViewerNodeData;
+  data: ArtifactCardNodeData;
 }
 
-export interface ArtifactViewerEdgeUpdate {
+export interface ArtifactCardEdgeUpdate {
   projection?: WorkflowEdgeProjection | null;
 }
 
-export interface ArtifactViewerEdgeData {
+export interface ArtifactCardEdgeData {
   sourcePortName: string;
   projection?: WorkflowEdgeProjection;
   projectionTitle?: string;
@@ -61,14 +61,14 @@ export interface ArtifactViewerEdgeData {
   routeOptions?: readonly WorkflowEdgeRouteOption[];
 }
 
-export interface ArtifactViewerEdge {
+export interface ArtifactCardEdge {
   id: string;
-  type?: typeof ARTIFACT_VIEWER_EDGE_TYPE;
+  type?: typeof ARTIFACT_CARD_EDGE_TYPE;
   source: string;
   target: string;
   targetHandle?: string | null;
   selected?: boolean;
-  data?: ArtifactViewerEdgeData;
+  data?: ArtifactCardEdgeData;
 }
 
 export type CanvasWorkflowNode = WorkflowNode;
@@ -78,10 +78,10 @@ export type CanvasWorkflowNode = WorkflowNode;
  * workbench replaces this state whole whenever the active graph changes, so a graph id
  * kept alongside the cards would be a second copy of a fact the transition already owns.
  */
-export interface ArtifactViewerCanvasState {
-  nodes: ArtifactViewerNode[];
-  edges: ArtifactViewerEdge[];
-  bindings: ArtifactViewerBinding[];
+export interface ArtifactCardCanvasState {
+  nodes: ArtifactCardNode[];
+  edges: ArtifactCardEdge[];
+  bindings: ArtifactCardBinding[];
   annotations: AnnotationNode[];
   /**
    * Saved Stage views. They ride along with the cards so every card edit, which
@@ -91,18 +91,18 @@ export interface ArtifactViewerCanvasState {
 }
 
 export function emptyGraphPresentation(): GraphPresentation {
-  return { viewers: [], links: [], bindings: [], annotations: [], views: [] };
+  return { cards: [], links: [], bindings: [], annotations: [], views: [] };
 }
 
-export function presentationFromArtifactViewers(
+export function presentationFromCardLayer(
   state: Pick<
-    ArtifactViewerCanvasState,
+    ArtifactCardCanvasState,
     "nodes" | "edges" | "bindings" | "annotations" | "views"
   >,
 ): GraphPresentation {
   const cardIds = new Set(state.nodes.map((node) => node.id));
   return {
-    viewers: state.nodes.map((node) => ({
+    cards: state.nodes.map((node) => ({
       id: node.id,
       position: { x: node.position.x, y: node.position.y },
       layout: serializeNodeLayout(
@@ -117,7 +117,7 @@ export function presentationFromArtifactViewers(
       id: edge.id,
       source_node_id: edge.source,
       source_port_name: edge.data?.sourcePortName ?? "",
-      target_viewer_id: edge.target,
+      target_card_id: edge.target,
       projection: edge.data?.projection
         ? { path: [...edge.data.projection.path] }
         : null,
@@ -127,8 +127,8 @@ export function presentationFromArtifactViewers(
     })),
     bindings: state.bindings.map((binding) => ({
       id: binding.id,
-      source_viewer_id: binding.sourceViewerId,
-      target_viewer_id: binding.targetViewerId,
+      source_card_id: binding.sourceCardId,
+      target_card_id: binding.targetCardId,
       mappings: binding.mappings.flatMap((mapping) => {
         const sourceField = mapping.sourceField.trim();
         const targetField = mapping.targetField.trim();
@@ -149,16 +149,16 @@ export function presentationFromArtifactViewers(
   };
 }
 
-export function artifactViewersFromPresentation(
+export function cardLayerFromPresentation(
   presentation: GraphPresentation | null | undefined,
-): ArtifactViewerCanvasState {
-  const viewers = presentation?.viewers ?? [];
-  const nodes: ArtifactViewerNode[] = [];
+): ArtifactCardCanvasState {
+  const cards = presentation?.cards ?? [];
+  const nodes: ArtifactCardNode[] = [];
   const nodeIds = new Set<string>();
-  for (const viewer of viewers) {
-    if (!viewer.id || nodeIds.has(viewer.id)) continue;
-    const x = viewer.position?.x;
-    const y = viewer.position?.y;
+  for (const card of cards) {
+    if (!card.id || nodeIds.has(card.id)) continue;
+    const x = card.position?.x;
+    const y = card.position?.y;
     if (
       typeof x !== "number" ||
       !Number.isFinite(x) ||
@@ -167,47 +167,47 @@ export function artifactViewersFromPresentation(
     ) {
       continue;
     }
-    nodeIds.add(viewer.id);
+    nodeIds.add(card.id);
     nodes.push({
-      id: viewer.id,
-      type: ARTIFACT_VIEWER_NODE_TYPE,
+      id: card.id,
+      type: ARTIFACT_CARD_NODE_TYPE,
       position: { x, y },
       data: {
         layout: hydrateNodeLayout(
-          viewer.layout ?? null,
+          card.layout ?? null,
           ARTIFACT_CARD_LAYOUT_BOUNDS,
         ),
-        mode: viewer.mode ?? null,
-        title: viewer.title ?? null,
-        artifactRef: viewer.artifact_ref,
+        mode: card.mode ?? null,
+        title: card.title ?? null,
+        artifactRef: card.artifact_ref,
       },
     });
   }
 
-  const edges: ArtifactViewerEdge[] = [];
+  const edges: ArtifactCardEdge[] = [];
   const edgeIds = new Set<string>();
-  const connectedViewerIds = new Set<string>();
+  const connectedCardIds = new Set<string>();
   for (const link of presentation?.links ?? []) {
     if (
       !link.id ||
       edgeIds.has(link.id) ||
       !link.source_node_id ||
       !link.source_port_name ||
-      !nodeIds.has(link.target_viewer_id) ||
-      connectedViewerIds.has(link.target_viewer_id)
+      !nodeIds.has(link.target_card_id) ||
+      connectedCardIds.has(link.target_card_id)
     ) {
       continue;
     }
     edgeIds.add(link.id);
-    connectedViewerIds.add(link.target_viewer_id);
+    connectedCardIds.add(link.target_card_id);
     const projectionPath = link.projection?.path;
     const routeOffset = link.route_offset;
     edges.push({
       id: link.id,
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: link.source_node_id,
-      target: link.target_viewer_id,
-      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      target: link.target_card_id,
+      targetHandle: CARD_INPUT_HANDLE_ID,
       data: {
         sourcePortName: link.source_port_name,
         ...(projectionPath?.length
@@ -222,15 +222,15 @@ export function artifactViewersFromPresentation(
     });
   }
 
-  const bindings: ArtifactViewerBinding[] = [];
+  const bindings: ArtifactCardBinding[] = [];
   const bindingIds = new Set<string>();
   for (const binding of presentation?.bindings ?? []) {
     if (
       !binding.id ||
       bindingIds.has(binding.id) ||
-      !nodeIds.has(binding.source_viewer_id) ||
-      !nodeIds.has(binding.target_viewer_id) ||
-      binding.source_viewer_id === binding.target_viewer_id
+      !nodeIds.has(binding.source_card_id) ||
+      !nodeIds.has(binding.target_card_id) ||
+      binding.source_card_id === binding.target_card_id
     ) {
       continue;
     }
@@ -245,15 +245,15 @@ export function artifactViewersFromPresentation(
         : [],
     );
     const effects = [...new Set(binding.effects ?? [])].filter(
-      (effect): effect is ArtifactViewerBinding["effects"][number] =>
+      (effect): effect is ArtifactCardBinding["effects"][number] =>
         effect === "filter" || effect === "highlight" || effect === "focus",
     );
     if (effects.length === 0) continue;
     bindingIds.add(binding.id);
     bindings.push({
       id: binding.id,
-      sourceViewerId: binding.source_viewer_id,
-      targetViewerId: binding.target_viewer_id,
+      sourceCardId: binding.source_card_id,
+      targetCardId: binding.target_card_id,
       mappings,
       effects,
       emptySelection: binding.empty_selection ?? "show_all",
@@ -282,7 +282,7 @@ export function presentationFromGraphDocument(
   const presentation = document.presentation;
   if (!presentation) return emptyGraphPresentation();
   return {
-    viewers: [...presentation.viewers],
+    cards: [...presentation.cards],
     links: [...presentation.links],
     bindings: [...presentation.bindings],
     annotations: [...presentation.annotations],

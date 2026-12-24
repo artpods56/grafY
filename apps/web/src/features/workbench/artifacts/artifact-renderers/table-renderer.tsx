@@ -36,7 +36,7 @@ import { SafeMarkdown } from "../safe-markdown";
 import {
   interactionScalarFromIntegerEncoding,
   interactionScalarFromTableCell,
-  type ArtifactViewerInteractionContext,
+  type ArtifactCardInteractionContext,
 } from "../artifact-interactions";
 
 import {
@@ -267,7 +267,7 @@ interface TableArtifactRendererProps {
   artifact: Pick<ArtifactSummary, "artifact_id" | "content_url">;
   mode: string;
   availableHeight?: number;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   presentation?: "inspector" | "canvas";
   onRequestEdit?: (target: TableEditTarget) => void;
   review?: TableReviewOverlay;

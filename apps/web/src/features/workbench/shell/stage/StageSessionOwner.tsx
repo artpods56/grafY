@@ -15,10 +15,10 @@ import {
 import { t } from "@/lib/i18n";
 
 import type {
-  ArtifactViewerInteractionContext,
+  ArtifactCardInteractionContext,
   PaneSyncMode,
 } from "../../artifacts/artifact-interactions";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type {
   PaneLiveToolGraph,
   ReplaceArtifactOptions,
@@ -176,9 +176,9 @@ export interface StageSessionOwnerProps {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly authoredDocument: AuthoredGraphDocument;
-  readonly artifactViewers: ArtifactViewerCanvasState;
-  readonly commitArtifactViewers: (
-    updater: (current: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
+  readonly cardLayer: ArtifactCardCanvasState;
+  readonly commitCardLayer: (
+    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   readonly commitAuthoringCommands: (
@@ -199,7 +199,7 @@ export interface StageSessionOwnerProps {
   readonly surfaces: Readonly<Record<string, CellCardSurfaceData>> | undefined;
   readonly selectionInteractionForCard: (
     cardId: string,
-  ) => ArtifactViewerInteractionContext | undefined;
+  ) => ArtifactCardInteractionContext | undefined;
   readonly camera: CellCanvasHandle | null;
   readonly canvasSectionRef: React.RefObject<HTMLElement | null>;
   readonly presenceCards: readonly CellCardModel[];
@@ -298,8 +298,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     nodes,
     edges,
     authoredDocument,
-    artifactViewers,
-    commitArtifactViewers,
+    cardLayer,
+    commitCardLayer,
     applyAuthoringCommands,
     commitAuthoringCommands,
     registry,
@@ -594,8 +594,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           nodeId,
           nodes,
           edges,
-          viewers: artifactViewers.nodes,
-          viewerEdges: artifactViewers.edges,
+          cards: cardLayer.nodes,
+          cardEdges: cardLayer.edges,
           registry: registry
             ? { artifact_types: registry.artifact_types }
             : null,
@@ -603,8 +603,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       );
     },
     [
-      artifactViewers.edges,
-      artifactViewers.nodes,
+      cardLayer.edges,
+      cardLayer.nodes,
       edges,
       nodes,
       openStageDecisionQueue,
@@ -654,7 +654,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     (ids: readonly string[]) => {
       const sources: PaneSource[] = ids.map((id) => {
         if (knownNodeIds.has(id)) return { kind: "node", nodeId: id };
-        const feed = artifactViewers.edges.find((edge) => edge.target === id);
+        const feed = cardLayer.edges.find((edge) => edge.target === id);
         if (
           feed?.data?.sourcePortName === "window" &&
           singleOutputs.has(`${feed.source}:window`)
@@ -664,7 +664,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       });
       decisionLeave.request({ kind: "openSources", sources });
     },
-    [decisionLeave, knownNodeIds, artifactViewers.edges, singleOutputs],
+    [decisionLeave, knownNodeIds, cardLayer.edges, singleOutputs],
   );
 
   // Document title reflects Review output when reviewing (§2.3).
@@ -734,7 +734,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         : null,
       hasStoredResult: (id) =>
         Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
-      viewers: artifactViewers.nodes,
+      cards: cardLayer.nodes,
       nodes,
     });
     if (entry.kind === "sequence-review") {
@@ -748,7 +748,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     }
     setEmptyReviewOpen(true);
   }, [
-    artifactViewers.nodes,
+    cardLayer.nodes,
     nodeInstanceStates,
     nodes,
     openGraphId,
@@ -858,7 +858,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         registry,
         nodes,
         edges,
-        viewers: artifactViewers.nodes,
+        cards: cardLayer.nodes,
         origins: authoredDocument.origins,
       }),
     [
@@ -867,7 +867,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       registry,
       nodes,
       edges,
-      artifactViewers.nodes,
+      cardLayer.nodes,
       authoredDocument.origins,
     ],
   );
@@ -887,10 +887,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const stagePaneGraph = React.useMemo(
     () => ({
       nodes,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
+      cards: cardLayer.nodes,
+      cardEdges: cardLayer.edges,
     }),
-    [artifactViewers.edges, artifactViewers.nodes, nodes],
+    [cardLayer.edges, cardLayer.nodes, nodes],
   );
   const stageLineagePanes = React.useMemo(() => {
     if (!stageView) return [];
@@ -937,16 +937,16 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const boundCardIds = React.useMemo(() => {
     const ids = new Set<string>();
-    for (const binding of artifactViewers.bindings) {
-      ids.add(binding.sourceViewerId);
-      ids.add(binding.targetViewerId);
+    for (const binding of cardLayer.bindings) {
+      ids.add(binding.sourceCardId);
+      ids.add(binding.targetCardId);
     }
     return ids;
-  }, [artifactViewers.bindings]);
+  }, [cardLayer.bindings]);
 
   const selectionInteractionFor = React.useCallback(
     (source: PaneSource, paneId?: string, artifactId?: string | null) => {
-      let manual: ArtifactViewerInteractionContext | undefined;
+      let manual: ArtifactCardInteractionContext | undefined;
       if (source.kind === "card") {
         // Only cards participating in a manual selection link bridge back into
         // WorkbenchBody's `useSelectionLinks`; unbound cards stay Stage-local
@@ -955,7 +955,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           manual = selectionInteractionForCard(source.cardId);
         }
       } else if (source.kind === "output") {
-        const feed = artifactViewers.edges.find(
+        const feed = cardLayer.edges.find(
           (edge) =>
             edge.source === source.nodeId &&
             edge.data?.sourcePortName === source.port,
@@ -972,7 +972,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       );
     },
     [
-      artifactViewers.edges,
+      cardLayer.edges,
       boundCardIds,
       selectionInteractionForCard,
       stageLineage,
@@ -1087,14 +1087,14 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     return Object.values(stageView.panes).filter((pane) =>
       isMapPaneSource(pane.source, {
         nodes,
-        viewers: artifactViewers.nodes,
-        viewerEdges: artifactViewers.edges,
+        cards: cardLayer.nodes,
+        cardEdges: cardLayer.edges,
         artifactTypes,
       }),
     );
   }, [
-    artifactViewers.edges,
-    artifactViewers.nodes,
+    cardLayer.edges,
+    cardLayer.nodes,
     nodes,
     registry?.artifact_types,
     stageView,
@@ -1152,7 +1152,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     localAuthoringEnabled,
     nodes,
     edges,
-    artifactViewers,
+    cardLayer,
     registry: registry ?? null,
     openMapPaneInStage,
     newStepBeside,
@@ -1273,8 +1273,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       refreshToken: projectRoom.instancesRevision,
       artifactTypes,
       registry: registry ?? null,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
+      cards: cardLayer.nodes,
+      cardEdges: cardLayer.edges,
       nodes,
       edges,
       origins: authoredDocument.origins,
@@ -1289,8 +1289,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     }),
     [
       artifactTypes,
-      artifactViewers.edges,
-      artifactViewers.nodes,
+      cardLayer.edges,
+      cardLayer.nodes,
       authoredDocument.origins,
       canEditStage,
       canStartRun,
@@ -1354,13 +1354,13 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       nodeId: decisionQueueNodeId,
       nodes,
       edges,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
+      cards: cardLayer.nodes,
+      cardEdges: cardLayer.edges,
       registry: registry ? { artifact_types: registry.artifact_types } : null,
     });
   }, [
-    artifactViewers.edges,
-    artifactViewers.nodes,
+    cardLayer.edges,
+    cardLayer.nodes,
     decisionQueueNodeId,
     edges,
     nodes,
@@ -1449,14 +1449,14 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     newBlankView,
   } = useSavedViews({
     stageView,
-    artifactViewers,
+    cardLayer,
     savedViews,
     paneModes,
     stageOptions,
     canEditProject,
     localAuthoringEnabled,
     decisionQueueNodeId,
-    commitArtifactViewers,
+    commitCardLayer,
     session: stageSession,
     clearEmptyReview,
     requestLeave: decisionLeave.request,
@@ -1580,7 +1580,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const freshnessPanes = stageFreshnessPanes(
     stageView,
-    artifactViewers.edges,
+    cardLayer.edges,
     stageOptions,
   );
   const freshness =
@@ -1815,7 +1815,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         hasNewerSources(
           stageView,
           edges,
-          artifactViewers.edges,
+          cardLayer.edges,
           runStates,
           savedStale,
         ) && <NewSourceDataNotice />}

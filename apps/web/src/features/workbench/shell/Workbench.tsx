@@ -237,22 +237,22 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     graphSemantics,
     sceneNodes,
     sceneEdges,
-    sceneArtifactViewers,
+    sceneCardLayer,
     nodes,
     edges,
     nodesRef,
     edgesRef,
-    artifactViewers,
-    setArtifactViewers,
-    artifactViewersRef,
+    cardLayer,
+    setCardLayer,
+    cardLayerRef,
     sharedPresentation,
     canvasSelection,
     selectedNodeIds,
     selectedNodeIdsRef,
     nodeTitles,
-    viewerActivity,
+    cardActivity,
     dismissLinkedView,
-    viewerCommands,
+    cardLayerCommands,
     nodeCommands,
     updateConfig,
     updateConfigPatch,
@@ -304,11 +304,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     verifyCredential,
   } = secrets;
   const {
-    removeArtifactViewerBinding,
-    saveArtifactViewerBinding,
-    updateArtifactViewerActivity,
-    commitArtifactViewers,
-  } = viewerCommands;
+    removeArtifactCardBinding,
+    saveArtifactCardBinding,
+    updateArtifactCardActivity,
+    commitCardLayer,
+  } = cardLayerCommands;
   const {
     activeGraph,
     graphName,
@@ -438,7 +438,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
     null,
   );
-  const savedViews = artifactViewers.views;
+  const savedViews = cardLayer.views;
   const canSwitchGraph = !isDirty;
   // Declared after the refit above so a shared camera lands after it, not under it.
   const {
@@ -476,7 +476,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const selection = useSelectionModel({
     registry,
     nodes,
-    artifactViewers,
+    cardLayer,
     selectedAgentIds,
     selectedNodeIds,
     authoredDocument,
@@ -499,11 +499,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
 
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
-    artifactViewers,
-    artifactViewersRef,
+    cardLayer,
+    cardLayerRef,
     canvasKey: `${workspaceId}\0${projectId ?? ""}\0${openGraphId ?? ""}`,
     authoredDocumentRef,
-    commitArtifactViewers,
+    commitCardLayer,
     collection: {
       spec: collectSpec,
       disabledReason: collectionDisabledReason,
@@ -517,7 +517,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     groupingDisabledReason,
     localAuthoringEnabled,
     resolveCardValue: (node) =>
-      artifactCardConnectionValue(node, artifactViewers.edges, nodes),
+      artifactCardConnectionValue(node, cardLayer.edges, nodes),
     selection: canvasSelection,
   });
   const { collectSelectedArtifacts } = cardCommands;
@@ -530,7 +530,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     running,
     documentRef: authoredDocumentRef,
     nodes,
-    artifactCards: artifactViewers.nodes,
+    artifactCards: cardLayer.nodes,
     savedNodes: activeGraph?.nodes ?? null,
     edges,
     origins: authoredDocument.origins,
@@ -582,7 +582,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     authoredDocument,
     graphSemantics,
     sharedPresentation,
-    artifactViewers: sceneArtifactViewers,
+    cardLayer: sceneCardLayer,
     nodes: sceneNodes,
     edges: sceneEdges,
     selectedEdgeIdSet,
@@ -669,8 +669,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [nodes],
   );
   const knownCardIds = React.useMemo(
-    () => new Set(artifactViewers.nodes.map((card) => card.id)),
-    [artifactViewers.nodes],
+    () => new Set(cardLayer.nodes.map((card) => card.id)),
+    [cardLayer.nodes],
   );
   // Copies can reuse every node, frame and definition id. Local folds and
   // pending approvals belong to just one Project and one of its definitions.
@@ -701,7 +701,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     definitionKey,
     document: authoredDocument,
     edges: sceneEdges,
-    presentation: sceneArtifactViewers,
+    presentation: sceneCardLayer,
     selection: canvasSelection,
     selectedIds: selectedNodeIds,
     selectedPipeIds: selectedEdgeIdSet,
@@ -712,7 +712,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     linkTarget: documentLoaded && canvasReady ? namedGraphTarget : null,
     onMissingGraph: () =>
       showToast({ title: t("steps.graph.missing"), type: "error" }),
-    commit: commitArtifactViewers,
+    commit: commitCardLayer,
     fit: fitCanvasView,
     canEdit: canEditProject && localAuthoringEnabled,
     canRun: canStartRun && canRunSavedGraph && Boolean(registry),
@@ -829,10 +829,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     edges,
     nodesRef,
     edgesRef,
-    artifactViewers: artifactViewers,
-    artifactViewersRef,
-    setArtifactViewers,
-    viewerCommands,
+    cardLayer: cardLayer,
+    cardLayerRef,
+    setCardLayer,
+    cardLayerCommands,
     cardCommands,
     nodeCommands,
     canvasSelection,
@@ -912,11 +912,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   }, [cellScene]);
   const selectionLinks = useSelectionLinks({
     cards: selectionLinkCards,
-    bindings: artifactViewers.bindings,
+    bindings: cardLayer.bindings,
     editable: localAuthoringEnabled,
-    saveBinding: saveArtifactViewerBinding,
-    removeBinding: removeArtifactViewerBinding,
-    onActivityChange: updateArtifactViewerActivity,
+    saveBinding: saveArtifactCardBinding,
+    removeBinding: removeArtifactCardBinding,
+    onActivityChange: updateArtifactCardActivity,
   });
 
   // --- The canvas right-click menu --------------------------------------------
@@ -936,7 +936,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             partitionCellSelection(
               { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
               authoredDocumentRef.current,
-              artifactViewers,
+              cardLayer,
             ),
           );
         }
@@ -955,7 +955,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             partitionCellSelection(
               { cardIds: new Set([nodeId]), pipeIds: new Set() },
               authoredDocumentRef.current,
-              artifactViewers,
+              cardLayer,
             ),
           );
         }
@@ -971,7 +971,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       });
     },
     [
-      artifactViewers,
+      cardLayer,
       authoredDocumentRef,
       canvasSelection,
       closeContextualDiscovery,
@@ -1140,7 +1140,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [canvasSelection, revealAndFit],
   );
   const showCard = (cardId: string) => {
-    canvasSelection.selectOnly({ viewerIds: [cardId] });
+    canvasSelection.selectOnly({ artifactCardIds: [cardId] });
     revealAndFit(cardId);
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
@@ -1191,7 +1191,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     nodes,
     edges,
     origins: authoredDocument.origins,
-    artifactCards: artifactViewers.nodes,
+    artifactCards: cardLayer.nodes,
     instanceStates: nodeInstanceStates,
     statesLoaded:
       projectRoom.status === "ready" ||
@@ -1263,8 +1263,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
     openNodes: nodes,
     openOrigins: authoredDocument.origins,
-    openCards: artifactViewers.nodes,
-    openLinks: artifactViewers.edges,
+    openCards: cardLayer.nodes,
+    openLinks: cardLayer.edges,
     onNameResult: cardProps?.onArtifactRename,
     instanceStates: nodeInstanceStates,
     statesLoaded:
@@ -1305,7 +1305,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     graph: openGraphId,
     enabled: !useMode && localAuthoringEnabled && canEditProject,
     registry,
-    viewers: sceneArtifactViewers,
+    cards: sceneCardLayer,
     nodes: sceneNodes,
     nodeInstanceStates,
     document: authoredDocument,
@@ -1323,7 +1323,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       nodes,
       actionableCards: selectionScope.cards,
       selectAll,
-      artifactViewers,
+      cardLayer,
       selectedNodeIds: actionableIds,
       selectedEdgeIdSet: actionablePipeIds,
       cellScene,
@@ -1681,7 +1681,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     runErrorNodeId,
     dismissPersistenceError,
     dismissRunError,
-    viewerActivity,
+    cardActivity,
     dismissLinkedView,
     engineConnectNotice,
     undoEngineConnect,
@@ -1793,8 +1793,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         nodes={nodes}
         edges={edges}
         authoredDocument={authoredDocument}
-        artifactViewers={artifactViewers}
-        commitArtifactViewers={commitArtifactViewers}
+        cardLayer={cardLayer}
+        commitCardLayer={commitCardLayer}
         applyAuthoringCommands={applyAuthoringCommands}
         commitAuthoringCommands={commitAuthoringCommands}
         registry={registry}

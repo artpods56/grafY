@@ -7,7 +7,7 @@ import type {
 } from "@/lib/api";
 import type {
   ArtifactInteractionScalar,
-  ArtifactViewerIncomingBinding,
+  ArtifactCardIncomingBinding,
 } from "../artifact-interactions";
 
 import { categoryLayerId, layerId } from "./layer-identity";
@@ -57,7 +57,7 @@ export function interactionRowsFilter(
 }
 
 export function interactionEffectFilter(
-  incoming: readonly ArtifactViewerIncomingBinding[],
+  incoming: readonly ArtifactCardIncomingBinding[],
   effect: "filter" | "highlight" | "focus",
 ): maplibregl.FilterSpecification | null {
   const groups = incoming.flatMap((binding) => {

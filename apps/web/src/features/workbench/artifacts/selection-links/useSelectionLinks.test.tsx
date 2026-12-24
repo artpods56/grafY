@@ -5,7 +5,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerBinding } from "../artifact-interactions";
+import type { ArtifactCardBinding } from "../artifact-interactions";
 import { selectionLinkCapability } from "./selection-links-reducer";
 import {
   useSelectionLinks,
@@ -28,10 +28,10 @@ const mapCard = {
 
 const bindingId = "link-table-map";
 
-const binding: ArtifactViewerBinding = {
+const binding: ArtifactCardBinding = {
   id: bindingId,
-  sourceViewerId: "table",
-  targetViewerId: "map",
+  sourceCardId: "table",
+  targetCardId: "map",
   mappings: [{ sourceField: "column_3", targetField: "centre" }],
   effects: ["focus"],
   emptySelection: "show_all",
@@ -149,7 +149,7 @@ describe("useSelectionLinks", () => {
 
     expect(saveBinding).toHaveBeenCalledTimes(1);
     expect(saveBinding.mock.calls[0]?.[0]).toMatchObject({
-      sourceViewerId: "table",
+      sourceCardId: "table",
     });
   });
 

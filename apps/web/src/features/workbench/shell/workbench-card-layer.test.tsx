@@ -8,15 +8,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
-import type { ArtifactViewerActivity } from "../artifacts/artifact-interactions";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
+import type { ArtifactCardActivity } from "../artifacts/artifact-interactions";
 import {
-  useArtifactViewerCommands,
-  useArtifactViewerState,
-  type ArtifactViewerRoomSync,
-} from "./workbench-artifact-viewers";
+  useCardLayerCommands,
+  useCardLayerState,
+  type CardLayerRoomSync,
+} from "./workbench-card-layer";
 
-const EMPTY_STATE: ArtifactViewerCanvasState = {
+const EMPTY_STATE: ArtifactCardCanvasState = {
   views: [],
   nodes: [],
   edges: [],
@@ -27,37 +27,37 @@ const EMPTY_STATE: ArtifactViewerCanvasState = {
 const BLOCKED_MESSAGE =
   "Editing is unavailable until this graph is synchronized.";
 
-type Commands = ReturnType<typeof useArtifactViewerCommands>;
+type Commands = ReturnType<typeof useCardLayerCommands>;
 
 type Harness = {
   commands: Commands;
   annotations: number;
   activities: Record<
     string,
-    { activity: ArtifactViewerActivity; revision: number }
+    { activity: ArtifactCardActivity; revision: number }
   >;
   runError: string | null;
 };
 
 async function mountHarness(options: {
   enabled?: boolean;
-  submits: ArtifactViewerCanvasState[];
+  submits: ArtifactCardCanvasState[];
 }) {
-  const submitted: ArtifactViewerCanvasState[] = options.submits;
+  const submitted: ArtifactCardCanvasState[] = options.submits;
   let harness: Harness | null = null;
 
   function HarnessComponent() {
-    const [artifactViewers, setArtifactViewers, artifactViewersRef] =
-      useArtifactViewerState(EMPTY_STATE);
-    const [activities, setArtifactViewerActivities] = React.useState<
-      Record<string, { activity: ArtifactViewerActivity; revision: number }>
+    const [cardLayer, setCardLayer, cardLayerRef] =
+      useCardLayerState(EMPTY_STATE);
+    const [activities, setArtifactCardActivities] = React.useState<
+      Record<string, { activity: ArtifactCardActivity; revision: number }>
     >({});
     const [runError, setRunError] = React.useState<string | null>(null);
 
     const localAuthoringEnabledRef = React.useRef(options.enabled ?? true);
     const localAuthoringBlockedMessageRef = React.useRef(BLOCKED_MESSAGE);
-    const artifactViewerActivityRevisionRef = React.useRef(0);
-    const presentationRoomSyncRef = React.useRef<ArtifactViewerRoomSync>({
+    const artifactCardActivityRevisionRef = React.useRef(0);
+    const presentationRoomSyncRef = React.useRef<CardLayerRoomSync>({
       submitReplace: (state) => {
         submitted.push(state);
       },
@@ -65,23 +65,23 @@ async function mountHarness(options: {
     const authoredDocumentRef = React.useRef<{ origins: [] }>({ origins: [] });
     const applyAuthoringCommands = vi.fn();
 
-    const commands = useArtifactViewerCommands({
-      artifactViewers,
-      artifactViewersRef,
-      artifactViewerActivityRevisionRef,
+    const commands = useCardLayerCommands({
+      cardLayer,
+      cardLayerRef,
+      artifactCardActivityRevisionRef,
       applyAuthoringCommands,
       authoredDocumentRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
       presentationRoomSyncRef,
-      setArtifactViewerActivities,
-      setArtifactViewers,
+      setArtifactCardActivities,
+      setCardLayer,
       setRunError,
     });
 
     harness = {
       commands,
-      annotations: artifactViewers.annotations.length,
+      annotations: cardLayer.annotations.length,
       activities,
       runError,
     };
@@ -109,13 +109,13 @@ async function mountHarness(options: {
   };
 }
 
-describe("useArtifactViewerCommands", () => {
+describe("useCardLayerCommands", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
   it("refuses an annotation edit and reports why while authoring is blocked", async () => {
-    const submitted: ArtifactViewerCanvasState[] = [];
+    const submitted: ArtifactCardCanvasState[] = [];
     const view = await mountHarness({ enabled: false, submits: submitted });
 
     await act(async () => {
@@ -131,7 +131,7 @@ describe("useArtifactViewerCommands", () => {
   });
 
   it("submits one presentation edit under Strict Mode", async () => {
-    const submitted: ArtifactViewerCanvasState[] = [];
+    const submitted: ArtifactCardCanvasState[] = [];
     const view = await mountHarness({ submits: submitted });
 
     await act(async () => {
@@ -149,7 +149,7 @@ describe("useArtifactViewerCommands", () => {
           },
         ],
       });
-      view.harness.commands.commitArtifactViewers((current) => ({
+      view.harness.commands.commitCardLayer((current) => ({
         ...current,
         annotations,
       }));
@@ -163,16 +163,16 @@ describe("useArtifactViewerCommands", () => {
   });
 
   it("numbers each activity so a stale result cannot overwrite a newer one", async () => {
-    const submitted: ArtifactViewerCanvasState[] = [];
+    const submitted: ArtifactCardCanvasState[] = [];
     const view = await mountHarness({ submits: submitted });
-    const activity = (title: string): ArtifactViewerActivity => ({
+    const activity = (title: string): ArtifactCardActivity => ({
       state: "working",
       title,
       message: "",
     });
 
     await act(async () => {
-      view.harness.commands.updateArtifactViewerActivity(
+      view.harness.commands.updateArtifactCardActivity(
         "node-1",
         activity("one"),
       );
@@ -180,7 +180,7 @@ describe("useArtifactViewerCommands", () => {
     const first = view.harness.activities["node-1"];
 
     await act(async () => {
-      view.harness.commands.updateArtifactViewerActivity(
+      view.harness.commands.updateArtifactCardActivity(
         "node-1",
         activity("two"),
       );
@@ -192,7 +192,7 @@ describe("useArtifactViewerCommands", () => {
     expect(second?.activity.title).toBe("two");
 
     await act(async () => {
-      view.harness.commands.updateArtifactViewerActivity("node-1", null);
+      view.harness.commands.updateArtifactCardActivity("node-1", null);
     });
     expect(view.harness.activities["node-1"]).toBeUndefined();
     view.unmount();

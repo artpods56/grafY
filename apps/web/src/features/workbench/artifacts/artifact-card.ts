@@ -315,7 +315,7 @@ export function declaredArtifactContentType(
     : null;
 }
 
-/** Whether a presentation viewer carries artifacts of its own, so it is a card. */
+/** Whether a card carries artifacts of its own. */
 export function presentsArtifacts(
   value: ArtifactCardValue | null | undefined,
 ): value is ArtifactCardValue {

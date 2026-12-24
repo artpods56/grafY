@@ -137,7 +137,7 @@ class ProjectExportResponse(ProjectApiModel):
     """Portable, versioned whole-Project JSON envelope."""
 
     format: Literal["grafy.project"] = PROJECT_EXPORT_FORMAT
-    format_version: Literal[2] = PROJECT_EXPORT_FORMAT_VERSION
+    format_version: Literal[3] = PROJECT_EXPORT_FORMAT_VERSION
     name: str
     document: ProjectDocument
 
@@ -146,7 +146,7 @@ class ImportProjectRequest(ProjectApiModel):
     """Portable whole-Project JSON envelope with optional replay identifiers."""
 
     format: Literal["grafy.project"]
-    format_version: Literal[2]
+    format_version: Literal[3]
     name: str = Field(min_length=1, max_length=160)
     document: ProjectDocument
     project_id: UUID | None = None

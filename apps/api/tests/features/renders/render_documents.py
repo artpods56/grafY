@@ -12,11 +12,11 @@ from grafy_core.domain.graph_documents import (
     GraphNodeLayout,
     GraphPoint,
     GraphPresentationAnnotation,
+    GraphPresentationCard,
+    GraphPresentationCardLayout,
     GraphPresentationDocument,
     GraphPresentationLink,
     GraphPresentationView,
-    GraphPresentationViewer,
-    GraphPresentationViewerLayout,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewPaneSourceFlow,
@@ -44,7 +44,7 @@ GEO_ID = UUID("00000000-0000-4000-8000-0000000000d2")
 IMAGE_ID = UUID("00000000-0000-4000-8000-0000000000d3")
 TEXT_ID = UUID("00000000-0000-4000-8000-0000000000d4")
 
-CARD_LAYOUT = GraphPresentationViewerLayout(
+CARD_LAYOUT = GraphPresentationCardLayout(
     width=300.0, body_height=200.0, appendix_height=120.0
 )
 TABLE_REF = ArtifactRef(
@@ -57,9 +57,7 @@ def _main_view() -> GraphPresentationView:
     panes = (
         GraphPresentationViewPane(
             id="table-pane",
-            source=GraphPresentationViewPaneSourceCard(
-                kind="card", card_id="artifact-viewer-card1"
-            ),
+            source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-1"),
         ),
         GraphPresentationViewPane(
             id="tool-pane",
@@ -69,9 +67,7 @@ def _main_view() -> GraphPresentationView:
         ),
         GraphPresentationViewPane(
             id="map-pane",
-            source=GraphPresentationViewPaneSourceCard(
-                kind="card", card_id="artifact-viewer-card2"
-            ),
+            source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-2"),
         ),
     )
     root = GraphPresentationViewSplitBranch(
@@ -95,9 +91,7 @@ def _main_view() -> GraphPresentationView:
 def image_view() -> GraphPresentationView:
     pane = GraphPresentationViewPane(
         id="img-pane",
-        source=GraphPresentationViewPaneSourceCard(
-            kind="card", card_id="artifact-viewer-card3"
-        ),
+        source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-3"),
     )
     return GraphPresentationView(
         id="view-img",
@@ -170,16 +164,16 @@ def make_document() -> GraphDocument:
             ),
         ),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-card1",
+            cards=(
+                GraphPresentationCard(
+                    id="card-1",
                     position=GraphPoint(x=900.0, y=0.0),
                     layout=CARD_LAYOUT,
                     title="Card",
                     artifact_ref=TABLE_REF,
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-card2",
+                GraphPresentationCard(
+                    id="card-2",
                     position=GraphPoint(x=900.0, y=500.0),
                     layout=CARD_LAYOUT,
                     title="Card",
@@ -189,8 +183,8 @@ def make_document() -> GraphDocument:
                         schema_version=1,
                     ),
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-card3",
+                GraphPresentationCard(
+                    id="card-3",
                     position=GraphPoint(x=1400.0, y=0.0),
                     layout=CARD_LAYOUT,
                     title="Card",
@@ -198,8 +192,8 @@ def make_document() -> GraphDocument:
                         artifact_id=IMAGE_ID, artifact_type="file.png", schema_version=1
                     ),
                 ),
-                GraphPresentationViewer(
-                    id="artifact-viewer-plain",
+                GraphPresentationCard(
+                    id="card-plain",
                     position=GraphPoint(x=1400.0, y=500.0),
                     layout=CARD_LAYOUT,
                     title="Card",
@@ -208,10 +202,10 @@ def make_document() -> GraphDocument:
             ),
             links=(
                 GraphPresentationLink(
-                    id="artifact-viewer-edge-1",
+                    id="card-link-1",
                     source_node_id="a",
                     source_port_name="out",
-                    target_viewer_id="artifact-viewer-plain",
+                    target_card_id="card-plain",
                 ),
             ),
             annotations=(

@@ -577,11 +577,7 @@ async def test_a_turn_writes_a_page_from_context_and_tool_results() -> None:
                     filled_ports=("query",),
                 ),
             ),
-            "context": (
-                AgentContextLink(
-                    id="c1", kind="card", card_id="artifact-viewer-card-1"
-                ),
-            ),
+            "context": (AgentContextLink(id="c1", kind="card", card_id="card-1"),),
         }
     )
     harness_ = TurnHarness(

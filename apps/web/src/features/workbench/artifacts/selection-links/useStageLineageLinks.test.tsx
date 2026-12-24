@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ResolveLineageResponse } from "@/lib/api";
 
-import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../artifact-interactions";
 import {
   useStageLineageLinks,
   type StageLineageLinks,
@@ -364,7 +364,7 @@ describe("useStageLineageLinks", () => {
       graphArtifactIds: [],
     });
     const onSelectionChange = vi.fn();
-    const manual: ArtifactViewerInteractionContext = {
+    const manual: ArtifactCardInteractionContext = {
       outgoingFields: ["name"],
       selection: { kind: "key-selection", items: [] },
       incoming: [],

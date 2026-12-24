@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n";
 
-import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardActivity } from "../../artifacts/artifact-interactions";
 import type {
   GraphReadinessState,
   ProjectRoomStatus,
@@ -338,7 +338,7 @@ export function undoNotice({
 
 /** Linked-view feedback from an artifact card. */
 export function linkedViewNotice(
-  activity: ArtifactViewerActivity,
+  activity: ArtifactCardActivity,
   handlers: { readonly onRetry?: () => void; readonly onDismiss?: () => void },
 ): Notice {
   const kind: NoticeKind =

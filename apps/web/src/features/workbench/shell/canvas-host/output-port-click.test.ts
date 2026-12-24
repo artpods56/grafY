@@ -5,12 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
@@ -25,10 +25,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const STEP = { id: "step", col: 4, row: 2, widthCells: 12, heightCells: 8 };
 
-function viewer(id: string): ArtifactViewerNode {
+function cardNode(id: string): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 0 },
     data: { layout: null, mode: "artifact", artifactRef: null },
   };
@@ -37,26 +37,26 @@ function viewer(id: string): ArtifactViewerNode {
 function link(
   target: string,
   sourcePortName: string,
-  extra: Partial<ArtifactViewerEdge["data"]> = {},
-): ArtifactViewerEdge {
+  extra: Partial<ArtifactCardEdge["data"]> = {},
+): ArtifactCardEdge {
   return {
     id: `edge-${target}`,
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: STEP.id,
     target,
     data: { sourcePortName, ...extra },
-  } as ArtifactViewerEdge;
+  } as ArtifactCardEdge;
 }
 
-function viewers(
-  nodes: ArtifactViewerNode[],
-  edges: ArtifactViewerEdge[],
-): ArtifactViewerCanvasState {
+function makeCardLayer(
+  nodes: ArtifactCardNode[],
+  edges: ArtifactCardEdge[],
+): ArtifactCardCanvasState {
   return {
     nodes,
     edges,
     annotations: [],
-  } as unknown as ArtifactViewerCanvasState;
+  } as unknown as ArtifactCardCanvasState;
 }
 
 describe("planOutputPlacement", () => {
@@ -65,8 +65,8 @@ describe("planOutputPlacement", () => {
       planOutputPlacement({
         stepId: STEP.id,
         port: "text",
-        viewers: viewers(
-          [viewer("other"), viewer("card")],
+        cardLayer: makeCardLayer(
+          [cardNode("other"), cardNode("card")],
           [link("other", "blocks"), link("card", "text")],
         ),
         cards: [STEP],
@@ -79,8 +79,8 @@ describe("planOutputPlacement", () => {
       planOutputPlacement({
         stepId: STEP.id,
         port: "text",
-        viewers: viewers(
-          [viewer("field"), viewer("whole")],
+        cardLayer: makeCardLayer(
+          [cardNode("field"), cardNode("whole")],
           [
             link("field", "text", { projection: { path: ["title"] } }),
             link("whole", "text"),
@@ -96,7 +96,7 @@ describe("planOutputPlacement", () => {
       planOutputPlacement({
         stepId: STEP.id,
         port: "text",
-        viewers: viewers([], [link("gone", "text")]),
+        cardLayer: makeCardLayer([], [link("gone", "text")]),
         cards: [STEP],
       }),
     ).toEqual({
@@ -128,7 +128,7 @@ describe("planOutputPlacement", () => {
         stepId: STEP.id,
         port: "output",
         previewKind,
-        viewers: viewers([], []),
+        cardLayer: makeCardLayer([], []),
         cards: [STEP, blocker],
       });
       expect(plan?.kind).toBe("place");
@@ -156,7 +156,7 @@ describe("planOutputPlacement", () => {
       stepId: STEP.id,
       port: "output",
       previewKind: "table",
-      viewers: viewers([], []),
+      cardLayer: makeCardLayer([], []),
       cards: [STEP, crowded],
     });
     expect(plan).toEqual({
@@ -173,7 +173,7 @@ describe("planOutputPlacement", () => {
       planOutputPlacement({
         stepId: "missing",
         port: "text",
-        viewers: viewers([], []),
+        cardLayer: makeCardLayer([], []),
         cards: [STEP],
       }),
     ).toBeNull();
@@ -220,7 +220,7 @@ describe("usePlaceOutputPort", () => {
 
   it("keeps the handler and reveals a card linked since the last render", () => {
     const deps: OutputPlacementDeps = {
-      artifactViewers: viewers([], []),
+      cardLayer: makeCardLayer([], []),
       cards: [STEP],
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: handle(),
@@ -232,7 +232,7 @@ describe("usePlaceOutputPort", () => {
 
     render({
       ...deps,
-      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+      cardLayer: makeCardLayer([cardNode("card")], [link("card", "text")]),
     });
     place(STEP.id, TEXT);
 
@@ -247,7 +247,7 @@ describe("usePlaceOutputPort", () => {
     const placeOutputCard = vi.fn(() => null);
     const reveal = vi.fn();
     const { click } = mount({
-      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+      cardLayer: makeCardLayer([cardNode("card")], [link("card", "text")]),
       cards: [STEP, { ...STEP, id: "card" }],
       canvasSelection: { selectOnly },
       cellCanvasHandle: canvas,
@@ -258,7 +258,7 @@ describe("usePlaceOutputPort", () => {
     click();
     expect(reveal).toHaveBeenCalledTimes(2);
     expect(reveal).toHaveBeenCalledWith("card");
-    expect(selectOnly).toHaveBeenCalledWith({ viewerIds: ["card"] });
+    expect(selectOnly).toHaveBeenCalledWith({ artifactCardIds: ["card"] });
     expect(canvas.fitCards).toHaveBeenCalledWith(["card"], 0.3, 0.8, "glide");
     expect(placeOutputCard).not.toHaveBeenCalled();
   });
@@ -267,7 +267,7 @@ describe("usePlaceOutputPort", () => {
     const canvas = handle();
     const placeOutputCard = vi.fn(() => "placed");
     const deps: OutputPlacementDeps = {
-      artifactViewers: viewers([], []),
+      cardLayer: makeCardLayer([], []),
       cards: [STEP],
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: canvas,
@@ -305,7 +305,7 @@ describe("usePlaceOutputPort", () => {
     const canvas = handle();
     const card = { ...STEP, id: "card" };
     const deps: OutputPlacementDeps = {
-      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+      cardLayer: makeCardLayer([cardNode("card")], [link("card", "text")]),
       cards: [STEP, card],
       visibleCards: [STEP],
       canvasSelection: { selectOnly: vi.fn() },

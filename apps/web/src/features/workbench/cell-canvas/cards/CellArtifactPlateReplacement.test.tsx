@@ -24,7 +24,7 @@ vi.mock("../../artifacts/artifact-renderers/card-text", async (original) => ({
 }));
 
 const CARD: CellCardModel = {
-  id: "viewer-1",
+  id: "card-1",
   kind: "artifact",
   title: "Text",
   subtitle: "From output",

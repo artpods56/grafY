@@ -61,7 +61,7 @@ import type {
   SavedGraphNode,
 } from "@/lib/api";
 
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import {
@@ -123,7 +123,7 @@ function graphDocument(
     agents: [],
     presentation: {
       views: [],
-      viewers: [],
+      cards: [],
       links: [],
       bindings: [],
       annotations: [],
@@ -164,7 +164,7 @@ function roomReady(
   ],
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: head.project_id,
@@ -201,7 +201,7 @@ function commandAccepted(
   commands: readonly RoomProjectCommand[],
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -225,7 +225,7 @@ function commandReceipt(
   } = {},
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: overrides.outcome ?? "accepted",
@@ -245,7 +245,7 @@ function commandRejected(
   currentSequence = 5,
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "project.command.rejected",
     command_id: commandId,
     error_code: errorCode,
@@ -351,7 +351,7 @@ function useTrackedCommitHarness(props: {
     submitMove: () => undefined,
     submitMoveAnnotations: () => undefined,
   });
-  const [, setArtifactViewers] = React.useState<ArtifactViewerCanvasState>({
+  const [, setCardLayer] = React.useState<ArtifactCardCanvasState>({
     nodes: [],
     edges: [],
     bindings: [],
@@ -365,7 +365,7 @@ function useTrackedCommitHarness(props: {
     localAuthoringBlockedMessageRef,
     nodeRegistry: null,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
   });
 
@@ -417,7 +417,7 @@ function useTrackedCommitHarness(props: {
     requestCanvasRefit: authoring.requestCanvasRefit,
     refreshNodeRegistry: noop,
     applyAuthoringCommands,
-    setArtifactViewers,
+    setCardLayer,
     authoredDocumentRef: authoring.authoredDocumentRef,
     setRunError,
     executionRunning: props.executionRunning,

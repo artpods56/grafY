@@ -9,9 +9,9 @@ import {
   type ArtifactOriginEdge,
 } from "../artifacts/artifact-origin-edge";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  type ArtifactViewerEdge,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  type ArtifactCardEdge,
+} from "../artifacts/card-presentation";
 import type { WorkflowEdge } from "../authoring/types";
 import { CellCanvasProvider } from "./CellCanvasContext";
 import type { CellViewportApi } from "./cell-contracts";
@@ -44,7 +44,7 @@ function renderInspector(
     onClose: vi.fn(),
     onUpdateWorkflowEdge: vi.fn(),
     onUpdateOriginCollectionMode: vi.fn(),
-    onUpdateViewerEdge: vi.fn(),
+    onUpdateCardEdge: vi.fn(),
     onRemovePipe: vi.fn(),
     ...overrides,
   };
@@ -217,10 +217,10 @@ describe("CellPipeInspector", () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("updates viewer feed projection and unlinks while keeping a snapshot", () => {
-    const viewerEdge: ArtifactViewerEdge = {
-      id: "viewer-edge-1",
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+  it("updates card feed projection and unlinks while keeping a snapshot", () => {
+    const cardEdge: ArtifactCardEdge = {
+      id: "card-link-1",
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: "n1",
       target: "v1",
       data: {
@@ -237,21 +237,21 @@ describe("CellPipeInspector", () => {
       },
     };
     const { container, props } = renderInspector({
-      kind: "viewer",
-      edge: viewerEdge,
+      kind: "card",
+      edge: cardEdge,
     });
 
     React.act(() => {
       buttonWithText(container, "Summary").click();
     });
-    expect(props.onUpdateViewerEdge).toHaveBeenCalledWith("viewer-edge-1", {
+    expect(props.onUpdateCardEdge).toHaveBeenCalledWith("card-link-1", {
       projection: { path: ["summary"] },
     });
 
-    const footer = container.querySelector("[data-viewer-remove-action]");
-    expect(footer?.getAttribute("data-viewer-remove-action")).toBe("keep");
+    const footer = container.querySelector("[data-card-remove-action]");
+    expect(footer?.getAttribute("data-card-remove-action")).toBe("keep");
     expect(
-      container.querySelector("[data-viewer-remove-hint]")?.textContent,
+      container.querySelector("[data-card-remove-hint]")?.textContent,
     ).toBe(
       "Keeps the current output as a Project snapshot on the canvas (not saved to Library).",
     );
@@ -260,23 +260,23 @@ describe("CellPipeInspector", () => {
     React.act(() => {
       buttonWithText(container, "Unlink (keep snapshot)").click();
     });
-    expect(props.onRemovePipe).toHaveBeenCalledWith("viewer-edge-1");
+    expect(props.onRemovePipe).toHaveBeenCalledWith("card-link-1");
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("words a viewer feed removal the way its caller describes it", () => {
-    const viewerEdge: ArtifactViewerEdge = {
-      id: "viewer-edge-2",
-      type: ARTIFACT_VIEWER_EDGE_TYPE,
+  it("words a card feed removal the way its caller describes it", () => {
+    const cardEdge: ArtifactCardEdge = {
+      id: "card-link-2",
+      type: ARTIFACT_CARD_EDGE_TYPE,
       source: "n1",
       target: "v2",
       data: { sourcePortName: "decisions", routeOptions: [] },
     };
 
     const empty = renderInspector(
-      { kind: "viewer", edge: viewerEdge },
+      { kind: "card", edge: cardEdge },
       {
-        viewerRemoveAction: {
+        cardRemoveAction: {
           label: "Remove empty preview",
           hint: "No output yet — removes this empty preview card.",
           destructive: true,
@@ -285,48 +285,48 @@ describe("CellPipeInspector", () => {
     );
     expect(
       empty.container
-        .querySelector("[data-viewer-remove-action]")
-        ?.getAttribute("data-viewer-remove-action"),
+        .querySelector("[data-card-remove-action]")
+        ?.getAttribute("data-card-remove-action"),
     ).toBe("destructive");
     expect(
-      empty.container.querySelector("[data-viewer-remove-hint]")?.textContent,
+      empty.container.querySelector("[data-card-remove-hint]")?.textContent,
     ).toBe("No output yet — removes this empty preview card.");
     expect(empty.container.textContent).not.toContain("Project snapshot");
     React.act(() => {
       buttonWithText(empty.container, "Remove empty preview").click();
     });
-    expect(empty.props.onRemovePipe).toHaveBeenCalledWith("viewer-edge-2");
+    expect(empty.props.onRemovePipe).toHaveBeenCalledWith("card-link-2");
     expect(empty.props.onClose).toHaveBeenCalledTimes(1);
 
     const silentDestructive = renderInspector(
-      { kind: "viewer", edge: viewerEdge },
+      { kind: "card", edge: cardEdge },
       {
-        viewerRemoveAction: {
+        cardRemoveAction: {
           label: "Remove empty preview",
           destructive: true,
         },
       },
     );
     expect(
-      silentDestructive.container.querySelector("[data-viewer-remove-hint]"),
+      silentDestructive.container.querySelector("[data-card-remove-hint]"),
     ).toBeNull();
 
     const unlink = renderInspector(
-      { kind: "viewer", edge: viewerEdge },
-      { viewerRemoveAction: { label: "Unlink preview" } },
+      { kind: "card", edge: cardEdge },
+      { cardRemoveAction: { label: "Unlink preview" } },
     );
     expect(
       unlink.container
-        .querySelector("[data-viewer-remove-action]")
-        ?.getAttribute("data-viewer-remove-action"),
+        .querySelector("[data-card-remove-action]")
+        ?.getAttribute("data-card-remove-action"),
     ).toBe("keep");
     expect(
-      unlink.container.querySelector("[data-viewer-remove-hint]")?.textContent,
+      unlink.container.querySelector("[data-card-remove-hint]")?.textContent,
     ).toContain("Project snapshot");
     React.act(() => {
       buttonWithText(unlink.container, "Unlink preview").click();
     });
-    expect(unlink.props.onRemovePipe).toHaveBeenCalledWith("viewer-edge-2");
+    expect(unlink.props.onRemovePipe).toHaveBeenCalledWith("card-link-2");
     expect(unlink.props.onClose).toHaveBeenCalledTimes(1);
   });
 

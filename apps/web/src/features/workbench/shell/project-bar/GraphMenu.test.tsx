@@ -33,7 +33,7 @@ function graph(
       agents: [],
       presentation: {
         views: [],
-        viewers: [],
+        cards: [],
         links: [],
         bindings: [],
         annotations: [],

@@ -92,8 +92,8 @@ function layoutOf(overrides: Partial<StageFlowInput> = {}) {
       edge("match", "decide"),
     ],
     origins: [],
-    viewers: [],
-    viewerEdges: [],
+    cards: [],
+    cardEdges: [],
     instanceStates: {},
     artifactTypes: [],
     openPanes: [

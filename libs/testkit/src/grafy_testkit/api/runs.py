@@ -513,7 +513,7 @@ def command_batch(
 
     observed = head["head"] if "head" in head else head
     return {
-        "protocol_version": 1,
+        "protocol_version": 2,
         "type": "project.command.submit",
         "command_id": str(command_id or uuid4()),
         "room_epoch": observed["room_epoch"],

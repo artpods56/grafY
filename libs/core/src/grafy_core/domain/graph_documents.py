@@ -92,8 +92,8 @@ class GraphNodeLayout(GraphValue):
         return self
 
 
-class GraphPresentationViewerLayout(GraphValue):
-    """Canvas chrome sizes for a presentation viewer / artifact card."""
+class GraphPresentationCardLayout(GraphValue):
+    """Canvas chrome sizes for an artifact card."""
 
     width: float | None = Field(default=None, ge=150, le=GRAPH_LAYOUT_DIMENSION_MAX)
     body_height: float | None = Field(
@@ -314,10 +314,10 @@ def graph_input_slot(
     return (to_node, to_plug if to_plug is not None else to_port)
 
 
-class GraphPresentationViewer(GraphValue):
+class GraphPresentationCard(GraphValue):
     id: GraphIdentifier
     position: GraphPoint
-    layout: GraphPresentationViewerLayout | None = None
+    layout: GraphPresentationCardLayout | None = None
     mode: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, max_length=160)
     # A node-less card: it presents persisted artifacts and executes nothing.
@@ -337,11 +337,9 @@ class GraphPresentationViewer(GraphValue):
 
     @field_validator("id")
     @classmethod
-    def validate_viewer_id(cls, value: str) -> str:
-        if not value.startswith("artifact-viewer-"):
-            raise ValueError(
-                "Presentation viewer id must start with 'artifact-viewer-'"
-            )
+    def validate_card_id(cls, value: str) -> str:
+        if not value.startswith("card-"):
+            raise ValueError("Presentation card id must start with 'card-'")
         return value
 
 
@@ -422,7 +420,7 @@ class GraphPresentationLink(GraphValue):
     id: GraphIdentifier
     source_node_id: GraphIdentifier
     source_port_name: GraphIdentifier
-    target_viewer_id: GraphIdentifier
+    target_card_id: GraphIdentifier
     # Optional field projection applied when previewing the linked output.
     projection: GraphProjection | None = None
     # Visual routing adjustment from the link's natural midpoint.
@@ -431,10 +429,8 @@ class GraphPresentationLink(GraphValue):
     @field_validator("id")
     @classmethod
     def validate_link_id(cls, value: str) -> str:
-        if not value.startswith("artifact-viewer-edge-"):
-            raise ValueError(
-                "Presentation link id must start with 'artifact-viewer-edge-'"
-            )
+        if not value.startswith("card-link-"):
+            raise ValueError("Presentation link id must start with 'card-link-'")
         return value
 
 
@@ -449,8 +445,8 @@ class GraphPresentationBindingMapping(GraphValue):
 
 class GraphPresentationBinding(GraphValue):
     id: GraphIdentifier
-    source_viewer_id: GraphIdentifier
-    target_viewer_id: GraphIdentifier
+    source_card_id: GraphIdentifier
+    target_card_id: GraphIdentifier
     mappings: tuple[GraphPresentationBindingMapping, ...] = Field(max_length=8)
     effects: tuple[Literal["filter", "highlight", "focus"], ...] = Field(
         min_length=1,
@@ -461,16 +457,14 @@ class GraphPresentationBinding(GraphValue):
     @field_validator("id")
     @classmethod
     def validate_binding_id(cls, value: str) -> str:
-        if not value.startswith("artifact-viewer-binding-"):
-            raise ValueError(
-                "Presentation binding id must start with 'artifact-viewer-binding-'"
-            )
+        if not value.startswith("card-binding-"):
+            raise ValueError("Presentation binding id must start with 'card-binding-'")
         return value
 
     @model_validator(mode="after")
     def validate_binding_endpoints(self) -> Self:
-        if self.source_viewer_id == self.target_viewer_id:
-            raise ValueError("Presentation binding cannot target its source viewer")
+        if self.source_card_id == self.target_card_id:
+            raise ValueError("Presentation binding cannot target its source card")
         if len(self.effects) != len(set(self.effects)):
             raise ValueError("Presentation binding effects must be unique")
         return self
@@ -792,33 +786,31 @@ def _prune_map_targets(
 
 
 def _named_result_cards(
-    viewers: tuple[GraphPresentationViewer, ...],
+    cards: tuple[GraphPresentationCard, ...],
     links: tuple[GraphPresentationLink, ...],
 ) -> dict[tuple[str, str], str | None]:
     """Only a uniquely named card showing the entire output can stand in for it."""
-    named = {
-        viewer.id for viewer in viewers if viewer.title and viewer.artifact_ref is None
-    }
-    cards: dict[tuple[str, str], str | None] = {}
+    named = {card.id for card in cards if card.title and card.artifact_ref is None}
+    card_by_output: dict[tuple[str, str], str | None] = {}
     for link in links:
-        if link.target_viewer_id not in named or link.projection is not None:
+        if link.target_card_id not in named or link.projection is not None:
             continue
         key = (link.source_node_id, link.source_port_name)
-        cards[key] = None if key in cards else link.target_viewer_id
-    return cards
+        card_by_output[key] = None if key in card_by_output else link.target_card_id
+    return card_by_output
 
 
 def _prune_views(
     views: tuple[GraphPresentationView, ...],
     *,
     removed_node_ids: set[str],
-    removed_viewer_ids: set[str],
+    removed_card_ids: set[str],
     removed_graph_id: str | None = None,
-    viewers: tuple[GraphPresentationViewer, ...] = (),
+    cards: tuple[GraphPresentationCard, ...] = (),
     links: tuple[GraphPresentationLink, ...] = (),
 ) -> tuple[GraphPresentationView, ...]:
     """Keep independent panes and bind legacy outputs before their links vanish."""
-    cards = _named_result_cards(viewers, links)
+    card_by_output = _named_result_cards(cards, links)
     pruned: list[GraphPresentationView] = []
     for view in views:
         lost_coordinator = (
@@ -841,8 +833,8 @@ def _prune_views(
                 dropped_pane_ids.add(pane.id)
                 continue
             if source.kind == "output" and source.node_id in removed_node_ids:
-                card_id = cards.get((source.node_id, source.port))
-                if card_id is not None and card_id not in removed_viewer_ids:
+                card_id = card_by_output.get((source.node_id, source.port))
+                if card_id is not None and card_id not in removed_card_ids:
                     rebound[pane.id] = pane.model_copy(
                         update={
                             "source": GraphPresentationViewPaneSourceCard(
@@ -852,7 +844,7 @@ def _prune_views(
                     )
                     continue
             if source.kind == "card":
-                if source.card_id in removed_viewer_ids:
+                if source.card_id in removed_card_ids:
                     dropped_pane_ids.add(pane.id)
                 continue
             if source.kind == "live-tool" and source.graph_id is not None:
@@ -880,7 +872,7 @@ def _prune_views(
 
 
 class GraphPresentationDocument(GraphValue):
-    viewers: tuple[GraphPresentationViewer, ...] = ()
+    cards: tuple[GraphPresentationCard, ...] = ()
     links: tuple[GraphPresentationLink, ...] = ()
     bindings: tuple[GraphPresentationBinding, ...] = ()
     annotations: tuple[GraphPresentationAnnotation, ...] = ()
@@ -891,49 +883,48 @@ class GraphPresentationDocument(GraphValue):
 
     @model_validator(mode="after")
     def validate_presentation(self) -> Self:
-        viewer_ids = [viewer.id for viewer in self.viewers]
-        if len(viewer_ids) != len(set(viewer_ids)):
-            raise ValueError("Presentation viewer ids must be unique")
-        known_viewers = set(viewer_ids)
-        artifact_viewers = {
-            viewer.id for viewer in self.viewers if viewer.artifact_ref is not None
+        card_ids = [card.id for card in self.cards]
+        if len(card_ids) != len(set(card_ids)):
+            raise ValueError("Presentation card ids must be unique")
+        known_cards = set(card_ids)
+        artifact_cards = {
+            card.id for card in self.cards if card.artifact_ref is not None
         }
 
         link_ids = [link.id for link in self.links]
         if len(link_ids) != len(set(link_ids)):
             raise ValueError("Presentation link ids must be unique")
-        linked_viewers: set[str] = set()
+        linked_cards: set[str] = set()
         for link in self.links:
-            if link.target_viewer_id not in known_viewers:
+            if link.target_card_id not in known_cards:
                 raise ValueError(
-                    f"Presentation link {link.id} references missing viewer "
-                    f"{link.target_viewer_id}"
+                    f"Presentation link {link.id} references missing card "
+                    f"{link.target_card_id}"
                 )
-            if link.target_viewer_id in artifact_viewers:
+            if link.target_card_id in artifact_cards:
                 raise ValueError(
                     f"Presentation link {link.id} cannot target artifact card "
-                    f"{link.target_viewer_id}"
+                    f"{link.target_card_id}"
                 )
-            if link.target_viewer_id in linked_viewers:
+            if link.target_card_id in linked_cards:
                 raise ValueError(
-                    f"Presentation viewer {link.target_viewer_id} accepts at most "
-                    "one link"
+                    f"Presentation card {link.target_card_id} accepts at most one link"
                 )
-            linked_viewers.add(link.target_viewer_id)
+            linked_cards.add(link.target_card_id)
 
         binding_ids = [binding.id for binding in self.bindings]
         if len(binding_ids) != len(set(binding_ids)):
             raise ValueError("Presentation binding ids must be unique")
         for binding in self.bindings:
-            if binding.source_viewer_id not in known_viewers:
+            if binding.source_card_id not in known_cards:
                 raise ValueError(
                     f"Presentation binding {binding.id} references missing source "
-                    f"viewer {binding.source_viewer_id}"
+                    f"card {binding.source_card_id}"
                 )
-            if binding.target_viewer_id not in known_viewers:
+            if binding.target_card_id not in known_cards:
                 raise ValueError(
                     f"Presentation binding {binding.id} references missing target "
-                    f"viewer {binding.target_viewer_id}"
+                    f"card {binding.target_card_id}"
                 )
 
         annotation_ids = [annotation.id for annotation in self.annotations]
@@ -956,7 +947,7 @@ class GraphPresentationDocument(GraphValue):
             for pane in view.panes:
                 if (
                     pane.source.kind == "card"
-                    and pane.source.card_id not in known_viewers
+                    and pane.source.card_id not in known_cards
                 ):
                     raise ValueError(
                         f"Presentation view {view.id} pane {pane.id} references "
@@ -968,7 +959,7 @@ class GraphPresentationDocument(GraphValue):
         views = _prune_views(
             self.views,
             removed_node_ids=set(),
-            removed_viewer_ids=set(),
+            removed_card_ids=set(),
             removed_graph_id=graph_id,
         )
         return self if views == self.views else self.model_copy(update={"views": views})
@@ -980,7 +971,7 @@ class GraphPresentationDocument(GraphValue):
         if not removed_node_ids:
             return self
         return GraphPresentationDocument(
-            viewers=self.viewers,
+            cards=self.cards,
             links=tuple(
                 link
                 for link in self.links
@@ -991,38 +982,36 @@ class GraphPresentationDocument(GraphValue):
             views=_prune_views(
                 self.views,
                 removed_node_ids=removed_node_ids,
-                removed_viewer_ids=set(),
-                viewers=self.viewers,
+                removed_card_ids=set(),
+                cards=self.cards,
                 links=self.links,
             ),
         )
 
-    def prune_for_removed_viewers(
+    def prune_for_removed_cards(
         self,
-        removed_viewer_ids: set[str],
+        removed_card_ids: set[str],
     ) -> "GraphPresentationDocument":
-        if not removed_viewer_ids:
+        if not removed_card_ids:
             return self
         return GraphPresentationDocument(
-            viewers=tuple(
-                viewer for viewer in self.viewers if viewer.id not in removed_viewer_ids
-            ),
+            cards=tuple(card for card in self.cards if card.id not in removed_card_ids),
             links=tuple(
                 link
                 for link in self.links
-                if link.target_viewer_id not in removed_viewer_ids
+                if link.target_card_id not in removed_card_ids
             ),
             bindings=tuple(
                 binding
                 for binding in self.bindings
-                if binding.source_viewer_id not in removed_viewer_ids
-                and binding.target_viewer_id not in removed_viewer_ids
+                if binding.source_card_id not in removed_card_ids
+                and binding.target_card_id not in removed_card_ids
             ),
-            annotations=_prune_graph_members(self.annotations, removed_viewer_ids),
+            annotations=_prune_graph_members(self.annotations, removed_card_ids),
             views=_prune_views(
                 self.views,
                 removed_node_ids=set(),
-                removed_viewer_ids=removed_viewer_ids,
+                removed_card_ids=removed_card_ids,
             ),
         )
 
@@ -1205,7 +1194,7 @@ class GraphDocument(GraphValue):
         agents = cast(tuple[GraphAgent, ...], info.data.get("agents", ()))
         missing.difference_update(node.id for node in nodes)
         missing.difference_update(agent.id for agent in agents)
-        missing.difference_update(viewer.id for viewer in presentation.viewers)
+        missing.difference_update(card.id for card in presentation.cards)
         missing.difference_update(a.id for a in presentation.annotations)
         if not missing:
             return presentation

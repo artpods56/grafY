@@ -18,8 +18,8 @@ from grafy_core.domain.collaboration import (
     AddNodeCommand,
     MoveAnnotationPosition,
     MoveAnnotationsCommand,
-    MoveArtifactViewerPosition,
-    MoveArtifactViewersCommand,
+    MoveCardPosition,
+    MoveCardsCommand,
     RemoveNodesCommand,
     PresentationReplacement,
     ReplacePresentationCommand,
@@ -52,7 +52,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
     GraphPresentationViewSplitNode,
-    GraphPresentationViewer,
+    GraphPresentationCard,
     GraphProjection,
     GraphNode,
 )
@@ -69,13 +69,13 @@ def _node(node_id: str) -> GraphNode:
     )
 
 
-def _viewer(
-    viewer_id: str,
+def _card(
+    card_id: str,
     *,
     artifact_ref: ArtifactRef | None = None,
-) -> GraphPresentationViewer:
-    return GraphPresentationViewer(
-        id=viewer_id,
+) -> GraphPresentationCard:
+    return GraphPresentationCard(
+        id=card_id,
         position=GraphPoint(x=0, y=0),
         artifact_ref=artifact_ref,
     )
@@ -201,13 +201,13 @@ def test_a_nested_split_view_round_trips_with_every_source_kind() -> None:
     )
     panes = (
         _output_pane("a", "reader", port="table"),
-        _card_pane("b", "artifact-viewer-card"),
+        _card_pane("b", "card-result"),
         _node_pane("c", "writer"),
         _queue_pane("d", "decider"),
     )
     view = _view("grid", "Four ways to look", root=root, panes=panes)
     document = GraphPresentationDocument(
-        viewers=(_viewer("artifact-viewer-card"),),
+        cards=(_card("card-result"),),
         views=(view,),
     )
 
@@ -233,12 +233,12 @@ def test_flow_pane_round_trips_and_survives_pruning() -> None:
         root=root,
         panes=(
             _output_pane("left", "node-a", "out"),
-            _card_pane("right", "artifact-viewer-card"),
+            _card_pane("right", "card-result"),
             _pane("flow", GraphPresentationViewPaneSourceFlow()),
         ),
     )
     document = GraphPresentationDocument(
-        viewers=(_viewer("artifact-viewer-card"),),
+        cards=(_card("card-result"),),
         views=(view,),
     )
     round_tripped = GraphPresentationDocument.model_validate_json(
@@ -247,9 +247,9 @@ def test_flow_pane_round_trips_and_survives_pruning() -> None:
     assert round_tripped == document
     assert round_tripped.views[0].panes[2].source.kind == "flow"
 
-    # Removing both referenced node and viewer still leaves the flow tile intact.
+    # Removing both referenced node and card still leaves the flow tile intact.
     after_node = round_tripped.prune_for_removed_nodes({"node-a"})
-    after_both = after_node.prune_for_removed_viewers({"artifact-viewer-card"})
+    after_both = after_node.prune_for_removed_cards({"card-result"})
     assert len(after_both.views) == 1
     assert after_both.views[0].root == _leaf("flow")
     assert [p.id for p in after_both.views[0].panes] == ["pane-flow"]
@@ -410,7 +410,7 @@ def test_a_card_pane_must_reference_a_known_card() -> None:
         "carded",
         "Cards",
         root=_leaf("a"),
-        panes=(_card_pane("a", "artifact-viewer-missing"),),
+        panes=(_card_pane("a", "card-missing"),),
     )
 
     with pytest.raises(ValidationError, match="references missing card"):
@@ -515,16 +515,16 @@ def test_removing_nodes_prunes_panes_and_collapses_parent_splits() -> None:
 
 
 def test_legacy_output_follows_a_named_card_across_producer_replacement() -> None:
-    card = GraphPresentationViewer(
-        id="artifact-viewer-places",
+    card = GraphPresentationCard(
+        id="card-places",
         title="Verified places",
         position=GraphPoint(x=8, y=12),
     )
     link = GraphPresentationLink(
-        id="artifact-viewer-edge-places",
+        id="card-link-places",
         source_node_id="matcher",
         source_port_name="places",
-        target_viewer_id=card.id,
+        target_card_id=card.id,
     )
     pane = GraphPresentationViewPane(
         id="pane-table",
@@ -542,7 +542,7 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
     original = GraphDocument(
         nodes=(_node("matcher"), _node("map")),
         presentation=GraphPresentationDocument(
-            viewers=(card,), links=(link,), views=(view,)
+            cards=(card,), links=(link,), views=(view,)
         ),
     )
     stored = original.model_dump_json()
@@ -573,14 +573,14 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
         document=rebuilt,
         command=ReplacePresentationCommand(
             presentation=PresentationReplacement(
-                viewers=(card,), links=(replacement,), views=rebuilt.presentation.views
+                cards=(card,), links=(replacement,), views=rebuilt.presentation.views
             )
         ),
     )
     assert reconnected.presentation.links == (replacement,)
     assert reconnected.presentation.views == (expected,)
     assert original.model_dump_json() == stored
-    assert reconnected.presentation.prune_for_removed_viewers({card.id}).views[
+    assert reconnected.presentation.prune_for_removed_cards({card.id}).views[
         0
     ].panes == (view.panes[1],)
 
@@ -588,8 +588,8 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
 @pytest.mark.parametrize("reason", ["ambiguous", "projected", "other-port", "unnamed"])
 def test_a_removed_output_is_never_rebound_by_guesswork(reason: str) -> None:
     cards = tuple(
-        GraphPresentationViewer(
-            id=f"artifact-viewer-{index}",
+        GraphPresentationCard(
+            id=f"card-{index}",
             position=GraphPoint(x=0, y=0),
             title=" " if reason == "unnamed" else f"Result {index}",
         )
@@ -597,10 +597,10 @@ def test_a_removed_output_is_never_rebound_by_guesswork(reason: str) -> None:
     )
     links = tuple(
         GraphPresentationLink(
-            id=f"artifact-viewer-edge-{index}",
+            id=f"card-link-{index}",
             source_node_id="producer",
             source_port_name="other" if reason == "other-port" else "out",
-            target_viewer_id=card.id,
+            target_card_id=card.id,
             projection=GraphProjection(path=("name",))
             if reason == "projected"
             else None,
@@ -608,7 +608,7 @@ def test_a_removed_output_is_never_rebound_by_guesswork(reason: str) -> None:
         for index, card in enumerate(cards)
     )
     presentation = GraphPresentationDocument(
-        viewers=cards,
+        cards=cards,
         links=links,
         views=(
             _view(
@@ -743,7 +743,7 @@ def test_moving_cards_and_annotations_keeps_views() -> None:
         "dragged",
         "Dragged",
         root=_leaf("a"),
-        panes=(_card_pane("a", "artifact-viewer-card"),),
+        panes=(_card_pane("a", "card-result"),),
     )
     annotation = GraphPresentationAnnotation(
         id="annotation-1",
@@ -754,7 +754,7 @@ def test_moving_cards_and_annotations_keeps_views() -> None:
     )
     document = GraphDocument(
         presentation=GraphPresentationDocument(
-            viewers=(_viewer("artifact-viewer-card"),),
+            cards=(_card("card-result"),),
             annotations=(annotation,),
             views=(view,),
         ),
@@ -762,12 +762,8 @@ def test_moving_cards_and_annotations_keeps_views() -> None:
 
     moved_cards = apply_graph_command(
         document=document,
-        command=MoveArtifactViewersCommand(
-            positions=(
-                MoveArtifactViewerPosition(
-                    viewer_id="artifact-viewer-card", x=10, y=20
-                ),
-            ),
+        command=MoveCardsCommand(
+            positions=(MoveCardPosition(card_id="card-result", x=10, y=20),),
         ),
     )
     moved_annotations = apply_graph_command(
@@ -783,14 +779,14 @@ def test_moving_cards_and_annotations_keeps_views() -> None:
 
 def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
     artifact_ref = _artifact_ref()
-    card = _viewer("artifact-viewer-card", artifact_ref=artifact_ref)
+    card = _card("card-result", artifact_ref=artifact_ref)
     mixed = _view(
         "mixed",
         "Mixed",
         root=_split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col")),
         panes=(
             _output_pane("a", "reader"),
-            _card_pane("b", "artifact-viewer-card"),
+            _card_pane("b", "card-result"),
             _queue_pane("c", "decider"),
         ),
     )
@@ -798,12 +794,12 @@ def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
         "only-card",
         "Only a card",
         root=_leaf("a"),
-        panes=(_card_pane("a", "artifact-viewer-card"),),
+        panes=(_card_pane("a", "card-result"),),
     )
     document = GraphDocument(
         nodes=(_node("reader"), _node("decider")),
         presentation=GraphPresentationDocument(
-            viewers=(card, _viewer("artifact-viewer-output")),
+            cards=(card, _card("card-output")),
             views=(mixed, only_card),
         ),
     )
@@ -819,7 +815,7 @@ def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
     assert root.id == "split-1"
     assert root.first.kind == "leaf"
     assert root.second.kind == "leaf"
-    assert all(viewer.artifact_ref is None for viewer in sanitized.presentation.viewers)
+    assert all(card.artifact_ref is None for card in sanitized.presentation.cards)
 
 
 def test_cross_workspace_copy_keeps_views() -> None:
@@ -827,12 +823,12 @@ def test_cross_workspace_copy_keeps_views() -> None:
         "copied",
         "Copied",
         root=_split("1", _leaf("a"), _leaf("b")),
-        panes=(_output_pane("a", "reader"), _card_pane("b", "artifact-viewer-card")),
+        panes=(_output_pane("a", "reader"), _card_pane("b", "card-result")),
     )
     document = GraphDocument(
         nodes=(_node("reader"),),
         presentation=GraphPresentationDocument(
-            viewers=(_viewer("artifact-viewer-card", artifact_ref=_artifact_ref()),),
+            cards=(_card("card-result", artifact_ref=_artifact_ref()),),
             views=(view,),
         ),
     )
@@ -962,14 +958,14 @@ def test_a_lone_live_tool_pane_drops_its_view_when_the_node_goes() -> None:
 
 
 def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None:
-    card = _viewer("artifact-viewer-card", artifact_ref=_artifact_ref())
+    card = _card("card-result", artifact_ref=_artifact_ref())
     mixed = _view(
         "mixed-tool",
         "Mixed with a live tool",
         root=_split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col")),
         panes=(
             _output_pane("a", "reader"),
-            _card_pane("b", "artifact-viewer-card"),
+            _card_pane("b", "card-result"),
             _live_tool_pane("c", "tool"),
         ),
     )
@@ -977,12 +973,12 @@ def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None
         "only-card",
         "Only a card",
         root=_leaf("a"),
-        panes=(_card_pane("a", "artifact-viewer-card"),),
+        panes=(_card_pane("a", "card-result"),),
     )
     document = GraphDocument(
         nodes=(_node("reader"), _node("tool")),
         presentation=GraphPresentationDocument(
-            viewers=(card, _viewer("artifact-viewer-output")),
+            cards=(card, _card("card-output")),
             views=(mixed, only_card),
         ),
     )
@@ -1110,20 +1106,20 @@ def test_visible_columns_enforce_the_count_ceiling() -> None:
 
 
 def test_portable_transfer_and_cross_workspace_copy_keep_visible_columns() -> None:
-    card = _viewer("artifact-viewer-card", artifact_ref=_artifact_ref())
+    card = _card("card-result", artifact_ref=_artifact_ref())
     view = _view(
         "cols-mixed",
         "Columns everywhere",
         root=_split("1", _leaf("a"), _leaf("b")),
         panes=(
             _columns_pane("a", ("ocr_text", "score", "match_id")),
-            _card_pane("b", "artifact-viewer-card"),
+            _card_pane("b", "card-result"),
         ),
     )
     document = GraphDocument(
         nodes=(_node("reader"),),
         presentation=GraphPresentationDocument(
-            viewers=(card,),
+            cards=(card,),
             views=(view,),
         ),
     )
@@ -1226,18 +1222,18 @@ def test_dropping_maps_keeps_explicit_targets_distinct_from_automatic_targeting(
         root=_split("a", _leaf("first"), _split("b", _leaf("second"), _leaf("tool"))),
         panes=(
             _output_pane("first", "render"),
-            _card_pane("second", "artifact-viewer-card"),
+            _card_pane("second", "card-result"),
             _pane("tool", source),
         ),
     )
     presentation = GraphPresentationDocument(
-        viewers=(_viewer("artifact-viewer-card"),), views=(view,)
+        cards=(_card("card-result"),), views=(view,)
     )
     first = presentation.prune_for_removed_nodes({"render"})
     remaining = first.views[0].panes[-1].source
     assert remaining.kind == "live-tool"
     assert remaining.target_map_pane_ids == ("pane-second",)
-    second = first.prune_for_removed_viewers({"artifact-viewer-card"})
+    second = first.prune_for_removed_cards({"card-result"})
     last = second.views[0].panes[0].source
     assert last.kind == "live-tool"
     assert last.target_map_pane_ids == ()

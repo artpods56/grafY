@@ -96,7 +96,7 @@ class OriginSpec(ToolModel):
 class CardSpec(ToolModel):
     """An artifact card: shows a stored artifact, or follows one node output."""
 
-    id: str = Field(description="Card id; must start with 'artifact-viewer-'")
+    id: str = Field(description="Card id; must start with 'card-'")
     artifacts: list[ArtifactSpec] = Field(
         default_factory=list[ArtifactSpec], description="Standalone card content"
     )

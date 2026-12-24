@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { emptyGraphPresentation } from "../artifacts/artifact-viewer";
+import { emptyGraphPresentation } from "../artifacts/card-presentation";
 import { NEW_GRAPH_NAME, savedGraphDirtiness } from "./saved-graph-dirtiness";
 
 type Input = Parameters<typeof savedGraphDirtiness>[0];

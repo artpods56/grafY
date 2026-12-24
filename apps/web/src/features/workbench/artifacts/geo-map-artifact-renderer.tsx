@@ -12,7 +12,7 @@ import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 
-import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
+import type { ArtifactCardInteractionContext } from "./artifact-interactions";
 
 import type { GeoMapEditOverlay } from "./geo-map/edit-overlay";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
@@ -43,7 +43,7 @@ type GeoMapRendererProps = {
   artifact: Pick<ArtifactSummary, "artifact_id">;
   mode: string;
   availableHeight?: number;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   autoLoad?: boolean;
   presentation?: "inspector" | "canvas";
   editOverlay?: GeoMapEditOverlay;

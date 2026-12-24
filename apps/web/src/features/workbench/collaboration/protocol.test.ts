@@ -4,7 +4,7 @@ import { parseServerRoomMessage } from "./protocol";
 
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "room.ready",
     workspace_id: "workspace",
     project_id: "project",
@@ -45,7 +45,7 @@ function progressFrame(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    protocol_version: 1,
+    protocol_version: 2,
     type: "node.progress",
     instance: {
       project_id: "project",
@@ -178,7 +178,7 @@ describe("parseServerRoomMessage failure codes", () => {
 
   it("keeps an unknown code as written so the reader can call it internal", () => {
     const parsed = parseServerRoomMessage({
-      protocol_version: 1,
+      protocol_version: 2,
       type: "run.finished",
       run_id: "run",
       status: "failed",

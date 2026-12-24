@@ -19,9 +19,9 @@ import {
   type ArtifactCardValue,
 } from "../../../artifacts/artifact-card";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../../artifacts/card-presentation";
 import {
   libraryFileDisplayName,
   libraryTypeTitles,
@@ -54,8 +54,8 @@ export interface FilesPanelInput {
   /** The open Graph as the canvas holds it now (ahead of the head). */
   readonly openNodes: readonly WorkflowNode[];
   readonly openOrigins: readonly SavedGraphOrigin[];
-  readonly openCards: readonly ArtifactViewerNode[];
-  readonly openLinks: readonly ArtifactViewerEdge[];
+  readonly openCards: readonly ArtifactCardNode[];
+  readonly openLinks: readonly ArtifactCardEdge[];
   readonly onNameResult?: FilesPanelContext["onNameResult"];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;
@@ -319,14 +319,14 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
         ),
         origins: originsOf(document.origins),
         ...cardsOf(
-          (document.presentation?.viewers ?? []).map((viewer) => ({
-            id: viewer.id,
-            value: viewer.artifact_ref,
-            title: viewer.title,
+          (document.presentation?.cards ?? []).map((card) => ({
+            id: card.id,
+            value: card.artifact_ref,
+            title: card.title,
           })),
           (document.presentation?.links ?? []).map((link) => ({
             source: link.source_node_id,
-            target: link.target_viewer_id,
+            target: link.target_card_id,
             port: link.source_port_name,
           })),
           new Map(
@@ -423,8 +423,8 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     const targetGraph = graphs.find((graph) => graph.id === use.graphId);
     const targetExistsInHead = targetGraph
       ? use.cardId
-        ? (targetGraph.document.presentation?.viewers?.some(
-            (viewer) => viewer.id === use.cardId,
+        ? (targetGraph.document.presentation?.cards?.some(
+            (card) => card.id === use.cardId,
           ) ?? false)
         : targetGraph.document.nodes.some((node) => node.id === use.nodeId)
       : false;

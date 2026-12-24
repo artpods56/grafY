@@ -85,8 +85,8 @@ def test_canvas_world_bounds_empty_graph_and_focus() -> None:
     )
     focused = layout.canvas_world_bounds(make_document(), focus_node_ids=["a"])
     # Node a is 0,0 320x280; no cards are linked from it in the focus set... the
-    # plain viewer is linked from "a", so it counts too.
+    # plain card is linked from "a", so it counts too.
     assert focused.min_x == 0.0 - layout.WORLD_BOUNDS_PADDING
     assert focused.max_x == 1700.0 + layout.WORLD_BOUNDS_PADDING
-    # The plain viewer linked from "a" sits at (1400, 500) and is 300x320.
+    # The plain card linked from "a" sits at (1400, 500) and is 300x320.
     assert focused.max_y == 820.0 + layout.WORLD_BOUNDS_PADDING

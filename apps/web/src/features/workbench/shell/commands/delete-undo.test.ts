@@ -17,16 +17,16 @@ import {
   type ArtifactOriginEdge,
 } from "../../artifacts/artifact-origin-edge";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  artifactViewersFromPresentation,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  cardLayerFromPresentation,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
   type GraphPresentation,
-} from "../../artifacts/artifact-viewer";
-import { withViewerArtifactRef } from "../../artifacts/artifact-viewer-edits";
+} from "../../artifacts/card-presentation";
+import { withCardArtifactRef } from "../../artifacts/card-edits";
 import { hydrateAuthoredGraphDocument } from "../../authoring/saved-graph";
 import { createAnnotationNode } from "../../authoring/annotations";
 import {
@@ -88,7 +88,7 @@ const document: AuthoredGraphDocument = {
 
 const presentation: GraphPresentation = {
   views: [],
-  viewers: [
+  cards: [
     {
       id: "card",
       position: { x: 0, y: 300 },
@@ -101,7 +101,7 @@ const presentation: GraphPresentation = {
       id: "link",
       source_node_id: "b",
       source_port_name: "result",
-      target_viewer_id: "card",
+      target_card_id: "card",
     },
   ],
   annotations: [
@@ -121,7 +121,7 @@ const presentation: GraphPresentation = {
 
 const head: CanvasHead = {
   document,
-  presentation: artifactViewersFromPresentation(presentation),
+  presentation: cardLayerFromPresentation(presentation),
 };
 
 function applyAll(
@@ -186,7 +186,7 @@ describe("delete undo", () => {
       "b-c",
     ]);
     // The output card followed b, so its link went with it.
-    expect(snapshot?.viewerEdges.map((edge) => edge.id)).toEqual(["link"]);
+    expect(snapshot?.cardEdges.map((edge) => edge.id)).toEqual(["link"]);
 
     const batch = undoBatch(snapshot!, after);
     expect(batch).not.toBeNull();
@@ -365,17 +365,17 @@ describe("undoing an unlink", () => {
       .nodes;
   };
 
-  const feed: ArtifactViewerEdge = {
+  const feed: ArtifactCardEdge = {
     id: "link",
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: "b",
     target: "card",
-    targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+    targetHandle: CARD_INPUT_HANDLE_ID,
     data: { sourcePortName: "result" },
   };
 
   const previewHead = (
-    data: Partial<ArtifactViewerNode["data"]> = {},
+    data: Partial<ArtifactCardNode["data"]> = {},
   ): CanvasHead => ({
     document: authored,
     presentation: {
@@ -383,7 +383,7 @@ describe("undoing an unlink", () => {
       nodes: [
         {
           id: "card",
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: { x: 0, y: 300 },
           data: { layout: null, mode: "artifact", title: "Scan", ...data },
         },
@@ -391,7 +391,7 @@ describe("undoing an unlink", () => {
       edges: [feed],
       bindings: [],
       annotations: [],
-    } satisfies ArtifactViewerCanvasState,
+    } satisfies ArtifactCardCanvasState,
   });
 
   const originEdge: ArtifactOriginEdge = {
@@ -422,8 +422,8 @@ describe("undoing an unlink", () => {
     const snapshot = snapshotDelete(head, after);
     expect(snapshot).not.toBeNull();
     expect(snapshot?.cardCount).toBe(0);
-    expect(snapshot?.viewers).toEqual([]);
-    expect(snapshot?.changedViewers.map(({ after }) => after.id)).toEqual([
+    expect(snapshot?.cards).toEqual([]);
+    expect(snapshot?.changedCards.map(({ after }) => after.id)).toEqual([
       "card",
     ]);
 
@@ -452,12 +452,12 @@ describe("undoing an unlink", () => {
     expect(after.presentation.edges).toEqual([]);
 
     const snapshot = snapshotDelete(head, after)!;
-    expect(snapshot.viewers.map((node) => node.id)).toEqual(["card"]);
-    expect(snapshot.viewerEdges.map((edge) => edge.id)).toEqual(["link"]);
-    expect(snapshot.changedViewers).toEqual([]);
+    expect(snapshot.cards.map((node) => node.id)).toEqual(["card"]);
+    expect(snapshot.cardEdges.map((edge) => edge.id)).toEqual(["link"]);
+    expect(snapshot.changedCards).toEqual([]);
 
     const batch = undoBatch(snapshot, after)!;
-    expect(batch.restored.viewerIds).toEqual(["card"]);
+    expect(batch.restored.artifactCardIds).toEqual(["card"]);
     expect(batch.presentation?.nodes.map((node) => node.id)).toEqual(["card"]);
     expect(batch.presentation?.nodes[0]?.data.artifactRef).toBeUndefined();
     expect(batch.presentation?.edges.map((edge) => edge.id)).toEqual(["link"]);
@@ -470,9 +470,9 @@ describe("undoing an unlink", () => {
     expect(after.presentation.edges).toEqual([]);
 
     const snapshot = snapshotDelete(head, after)!;
-    expect(snapshot.viewers).toEqual([]);
-    expect(snapshot.changedViewers).toEqual([]);
-    expect(snapshot.viewerEdges.map((edge) => edge.id)).toEqual(["link"]);
+    expect(snapshot.cards).toEqual([]);
+    expect(snapshot.changedCards).toEqual([]);
+    expect(snapshot.cardEdges.map((edge) => edge.id)).toEqual(["link"]);
 
     const batch = undoBatch(snapshot, after)!;
     expect(batch.presentation?.nodes.map((node) => node.id)).toEqual(["card"]);
@@ -502,7 +502,7 @@ describe("undoing an unlink", () => {
     expect(after.presentation.nodes.map((node) => node.id)).toEqual(["card"]);
     expect(after.document.origins).toHaveLength(1);
     const snapshot = snapshotDelete(head, after)!;
-    expect(snapshot.viewers).toEqual([]);
+    expect(snapshot.cards).toEqual([]);
     expect(undoBatch(snapshot, after)).not.toBeNull();
   });
 
@@ -512,7 +512,7 @@ describe("undoing an unlink", () => {
     const snapshot = snapshotDelete(head, after)!;
     const edited: CanvasHead = {
       ...after,
-      presentation: withViewerArtifactRef(after.presentation, "card", sequence),
+      presentation: withCardArtifactRef(after.presentation, "card", sequence),
     };
     expect(undoBatch(snapshot, edited)).toBeNull();
 
@@ -588,7 +588,7 @@ describe("undoing an unlink", () => {
     const head = previewHead();
     const after = headAfterDelete(head, ["b"], []);
     const snapshot = snapshotDelete(head, after)!;
-    expect(snapshot.changedViewers).toEqual([]);
+    expect(snapshot.changedCards).toEqual([]);
     expect(after.presentation.edges).toEqual([]);
   });
 
@@ -619,7 +619,7 @@ describe("undoing an unlink", () => {
         nodes: [
           {
             id: "card-a",
-            type: ARTIFACT_VIEWER_NODE_TYPE,
+            type: ARTIFACT_CARD_NODE_TYPE,
             position: { x: 0, y: 0 },
             data: {
               title: "Format A",

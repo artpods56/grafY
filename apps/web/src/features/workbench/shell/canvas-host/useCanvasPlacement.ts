@@ -22,13 +22,13 @@ import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../../artifacts/artifact-card";
 import { artifactDropPayload } from "../../artifacts/artifact-drop";
 import { canvasAtPoint } from "../../artifacts/artifact-drop-hit-test";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  CARD_INPUT_HANDLE_ID,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 import { artifactDropGroups } from "../../artifacts/side-panel/library-drag";
 import {
   createAnnotationNode,
@@ -65,7 +65,7 @@ import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import { CELL_SIZE, type WorldPoint } from "../../cell-canvas/cell-model";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
-import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { useCardLayerCommands } from "../workbench-card-layer";
 import { placeAnnotation } from "./canvas-graph-members";
 import { fitObstacles } from "./fit-obstacles";
 import {
@@ -83,9 +83,9 @@ import type { PlacedArea } from "../area-commit-reducer";
 type ApplyAuthoringCommands = ReturnType<
   typeof useWorkbenchAuthoringReducer
 >["applyAuthoringCommands"];
-type CommitArtifactViewers = ReturnType<
-  typeof useArtifactViewerCommands
->["commitArtifactViewers"];
+type CommitCardLayer = ReturnType<
+  typeof useCardLayerCommands
+>["commitCardLayer"];
 type CanvasSelection = ReturnType<typeof useCanvasSelection>;
 
 /** Canvas units between the corners of two nodes an assembly places side by side. */
@@ -105,7 +105,7 @@ export type UseCanvasPlacementInput = {
   screenToCanvasPoint: (point: XYPosition) => WorldPoint | undefined;
   nodesRef: React.RefObject<WorkflowNode[]>;
   edgesRef: React.RefObject<WorkflowEdge[]>;
-  artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
+  cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   /** The data a freshly placed catalog node starts with. */
   newCatalogNodeData: (spec: NodeSpec) => WorkflowNodeData;
@@ -113,7 +113,7 @@ export type UseCanvasPlacementInput = {
   commitAuthoringCommands: ReturnType<
     typeof useWorkbenchAuthoringReducer
   >["commitAuthoringCommands"];
-  commitArtifactViewers: CommitArtifactViewers;
+  commitCardLayer: CommitCardLayer;
   canvasSelection: CanvasSelection;
   cellCanvasHandle: CellCanvasHandle | null;
   /** Where the Library's Place button inserts, when it carries a point. */
@@ -148,12 +148,12 @@ export function useCanvasPlacement({
   screenToCanvasPoint,
   nodesRef,
   edgesRef,
-  artifactViewersRef,
+  cardLayerRef,
   authoredDocumentRef,
   newCatalogNodeData,
   applyAuthoringCommands,
   commitAuthoringCommands,
-  commitArtifactViewers,
+  commitCardLayer,
   canvasSelection,
   cellCanvasHandle,
   libraryInsertAt,
@@ -277,7 +277,7 @@ export function useCanvasPlacement({
     (choice: UseInStepChoice): string | null => {
       if (!localAuthoringEnabledRef.current) return null;
       const { target } = choice;
-      const cards = artifactViewersRef.current.nodes;
+      const cards = cardLayerRef.current.nodes;
       const gap = 2 * CELL_SIZE;
       let nodeId: string;
       let port: Port | undefined;
@@ -307,7 +307,7 @@ export function useCanvasPlacement({
         return null;
       }
       if (!port) return null;
-      const newCardId = `artifact-viewer-${createUuid()}`;
+      const newCardId = `card-${createUuid()}`;
       // Where the step lands, when new: two cells right of the list card.
       const sourceCard = choice.sourceCardId
         ? cards.find((card) => card.id === choice.sourceCardId)
@@ -355,7 +355,7 @@ export function useCanvasPlacement({
         };
         addNode = addNodeCommand(nodeId, newStepData, stepPosition);
       }
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         if (plan.card.kind === "update") {
           return {
@@ -371,9 +371,9 @@ export function useCanvasPlacement({
             ),
           };
         }
-        const added: ArtifactViewerNode = {
+        const added: ArtifactCardNode = {
           id: plan.card.id,
-          type: ARTIFACT_VIEWER_NODE_TYPE,
+          type: ARTIFACT_CARD_NODE_TYPE,
           position: cardPosition,
           selected: true,
           data: { layout: null, mode: null, artifactRef: plan.card.value },
@@ -384,7 +384,7 @@ export function useCanvasPlacement({
       applyAuthoringCommands([...(addNode ? [addNode] : []), ...plan.commands]);
       canvasSelection.selectOnly({
         nodeIds: [nodeId],
-        viewerIds: [plan.card.id],
+        artifactCardIds: [plan.card.id],
       });
       if (cellCanvasHandle && stepPosition) {
         const footprintWidth = NEW_STEP_FOOTPRINT_CELLS.widthCells * CELL_SIZE;
@@ -410,11 +410,11 @@ export function useCanvasPlacement({
     },
     [
       applyAuthoringCommands,
-      artifactViewersRef,
+      cardLayerRef,
       authoredDocumentRef,
       canvasSelection,
       cellCanvasHandle,
-      commitArtifactViewers,
+      commitCardLayer,
       edgesRef,
       localAuthoringEnabledRef,
       newCatalogNodeData,
@@ -572,18 +572,18 @@ export function useCanvasPlacement({
       avoidDuplicate = false,
       avoidWorkflowEdges = false,
     ): string | null => {
-      const viewerId = `artifact-viewer-${createUuid()}`;
-      const link: ArtifactViewerEdge = {
-        id: `artifact-viewer-edge-${createUuid()}`,
-        type: ARTIFACT_VIEWER_EDGE_TYPE,
+      const cardId = `card-${createUuid()}`;
+      const link: ArtifactCardEdge = {
+        id: `card-link-${createUuid()}`,
+        type: ARTIFACT_CARD_EDGE_TYPE,
         source: sourceNodeId,
-        target: viewerId,
-        targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+        target: cardId,
+        targetHandle: CARD_INPUT_HANDLE_ID,
         data: { sourcePortName: portName },
       };
-      const placedCard: ArtifactViewerNode = {
-        id: viewerId,
-        type: ARTIFACT_VIEWER_NODE_TYPE,
+      const placedCard: ArtifactCardNode = {
+        id: cardId,
+        type: ARTIFACT_CARD_NODE_TYPE,
         position: flowPosition,
         selected: true,
         data: {
@@ -592,7 +592,7 @@ export function useCanvasPlacement({
           artifactRef: null,
         },
       };
-      const committed = commitArtifactViewers((current) => {
+      const committed = commitCardLayer((current) => {
         if (
           avoidDuplicate &&
           (current.edges.some((edge) => edge.source === sourceNodeId) ||
@@ -615,12 +615,12 @@ export function useCanvasPlacement({
       if (committed) canvasSelection.clearWorkflowSelection();
       setLibraryOpen(false);
       closeContextualDiscovery();
-      return committed ? viewerId : null;
+      return committed ? cardId : null;
     },
     [
       canvasSelection,
       closeContextualDiscovery,
-      commitArtifactViewers,
+      commitCardLayer,
       edgesRef,
       setLibraryOpen,
     ],
@@ -634,7 +634,7 @@ export function useCanvasPlacement({
         kind,
         at ?? { x: center.x - 80, y: center.y - 60 },
       );
-      const committed = commitArtifactViewers((current) =>
+      const committed = commitCardLayer((current) =>
         placeAnnotation(current, annotation, selectedNodeIds),
       );
       if (committed) {
@@ -648,7 +648,7 @@ export function useCanvasPlacement({
     [
       canvasCenter,
       canvasSelection,
-      commitArtifactViewers,
+      commitCardLayer,
       selectedNodeIds,
       setInlineEditingCardId,
       setLibraryOpen,

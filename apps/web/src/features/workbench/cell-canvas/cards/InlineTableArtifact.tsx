@@ -21,7 +21,7 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { parseLosslessJson } from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
+import type { ArtifactCardInteractionContext } from "../../artifacts/artifact-interactions";
 import {
   hasTableDateWarning,
   INITIAL_INLINE_TABLE_EDIT_SESSION,
@@ -216,7 +216,7 @@ type Props = {
   selected: boolean;
   focused?: boolean;
   interactive?: boolean;
-  interaction?: ArtifactViewerInteractionContext;
+  interaction?: ArtifactCardInteractionContext;
   canEditInline: boolean;
   editing?: boolean;
   onEditingChange: (editing: boolean) => void;

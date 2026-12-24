@@ -27,10 +27,10 @@ from grafy_core.domain.graph_documents import (
     GraphOrigin,
     GraphPoint,
     GraphPresentationAnnotation,
+    GraphPresentationCard,
     GraphPresentationDocument,
     GraphPresentationLink,
     GraphPresentationView,
-    GraphPresentationViewer,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceFlow,
     GraphPresentationViewSplitLeaf,
@@ -440,13 +440,13 @@ def test_changing_only_input_plugs_is_one_set_command() -> None:
     assert kinds == ["set_node_input_plugs"]
 
 
-def test_moving_only_a_card_is_a_viewer_move_not_a_presentation_swap() -> None:
+def test_moving_only_a_card_is_a_card_move_not_a_presentation_swap() -> None:
     before = GraphDocument(
         nodes=(NODE_A,),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-0001",
+            cards=(
+                GraphPresentationCard(
+                    id="card-0001",
                     position=GraphPoint(x=0.0, y=0.0),
                     mode="artifact",
                 ),
@@ -456,9 +456,9 @@ def test_moving_only_a_card_is_a_viewer_move_not_a_presentation_swap() -> None:
     after = GraphDocument(
         nodes=(NODE_A,),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-0001",
+            cards=(
+                GraphPresentationCard(
+                    id="card-0001",
                     position=GraphPoint(x=640, y=120),
                     mode="artifact",
                 ),
@@ -468,7 +468,7 @@ def test_moving_only_a_card_is_a_viewer_move_not_a_presentation_swap() -> None:
 
     kinds = _replay(before, after)
 
-    assert kinds == ["move_artifact_viewers"]
+    assert kinds == ["move_cards"]
 
 
 def test_moving_only_an_annotation_is_an_annotation_move() -> None:
@@ -569,19 +569,19 @@ def test_removing_a_card_followed_node_prunes_the_link_on_the_server() -> None:
     before = GraphDocument(
         nodes=(NODE_A, NODE_B),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-0001",
+            cards=(
+                GraphPresentationCard(
+                    id="card-0001",
                     position=GraphPoint(x=0.0, y=0.0),
                     mode="artifact",
                 ),
             ),
             links=(
                 GraphPresentationLink(
-                    id="artifact-viewer-edge-0001",
+                    id="card-link-0001",
                     source_node_id="node-b",
                     source_port_name="out",
-                    target_viewer_id="artifact-viewer-0001",
+                    target_card_id="card-0001",
                 ),
             ),
         ),
@@ -589,9 +589,9 @@ def test_removing_a_card_followed_node_prunes_the_link_on_the_server() -> None:
     after = GraphDocument(
         nodes=(NODE_A,),
         presentation=GraphPresentationDocument(
-            viewers=(
-                GraphPresentationViewer(
-                    id="artifact-viewer-0001",
+            cards=(
+                GraphPresentationCard(
+                    id="card-0001",
                     position=GraphPoint(x=0.0, y=0.0),
                     mode="artifact",
                 ),

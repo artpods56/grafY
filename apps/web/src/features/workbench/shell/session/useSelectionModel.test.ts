@@ -41,7 +41,7 @@ it.each([
         artifact_conversions: [],
       },
       nodes: [node],
-      artifactViewers: {
+      cardLayer: {
         nodes: [],
         edges: [],
         bindings: [],

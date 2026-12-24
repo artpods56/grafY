@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 
 /**
  * What is held on the canvas, in the ids of the things a person can select.
@@ -15,16 +15,14 @@ export type CanvasSelection = {
   readonly annotationIds?: readonly string[];
   readonly edgeIds?: readonly string[];
   readonly nodeIds?: readonly string[];
-  readonly viewerIds?: readonly string[];
+  readonly artifactCardIds?: readonly string[];
 };
 
 export type CanvasSelectionDeps = {
   setSelectedAgentIds?: React.Dispatch<
     React.SetStateAction<ReadonlySet<string>>
   >;
-  setArtifactViewers: React.Dispatch<
-    React.SetStateAction<ArtifactViewerCanvasState>
-  >;
+  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
   setSelectedEdgeIdSet: React.Dispatch<
     React.SetStateAction<ReadonlySet<string>>
   >;
@@ -58,8 +56,8 @@ function deselect<T extends { id: string; selected?: boolean }>(
  * placed rather than as a second write behind it.
  */
 export function withoutPresentationSelection(
-  state: ArtifactViewerCanvasState,
-): ArtifactViewerCanvasState {
+  state: ArtifactCardCanvasState,
+): ArtifactCardCanvasState {
   const nodes = deselect(state.nodes, EMPTY_SELECTION);
   const annotations = deselect(state.annotations, EMPTY_SELECTION);
   if (nodes === state.nodes && annotations === state.annotations) return state;
@@ -75,7 +73,7 @@ export function withoutPresentationSelection(
 export function useCanvasSelection(deps: CanvasSelectionDeps) {
   const {
     setSelectedAgentIds,
-    setArtifactViewers,
+    setCardLayer,
     setSelectedEdgeIdSet,
     setSelectedNodeIdSet,
   } = deps;
@@ -97,7 +95,7 @@ export function useCanvasSelection(deps: CanvasSelectionDeps) {
   const selectOnly = React.useCallback(
     (selection: CanvasSelection) => {
       setSelectedAgentIds?.(new Set(selection.agentIds ?? []));
-      const viewerIds = new Set(selection.viewerIds ?? []);
+      const artifactCardIds = new Set(selection.artifactCardIds ?? []);
       const annotationIds = new Set(selection.annotationIds ?? []);
       setSelectedNodeIdSet(
         selection.nodeIds ? new Set(selection.nodeIds) : EMPTY_SELECTION,
@@ -105,8 +103,8 @@ export function useCanvasSelection(deps: CanvasSelectionDeps) {
       setSelectedEdgeIdSet(
         selection.edgeIds ? new Set(selection.edgeIds) : EMPTY_SELECTION,
       );
-      setArtifactViewers((current) => {
-        const nodes = deselect(current.nodes, viewerIds);
+      setCardLayer((current) => {
+        const nodes = deselect(current.nodes, artifactCardIds);
         const annotations = deselect(current.annotations, annotationIds);
         if (nodes === current.nodes && annotations === current.annotations) {
           return current;
@@ -116,7 +114,7 @@ export function useCanvasSelection(deps: CanvasSelectionDeps) {
     },
     [
       setSelectedAgentIds,
-      setArtifactViewers,
+      setCardLayer,
       setSelectedEdgeIdSet,
       setSelectedNodeIdSet,
     ],

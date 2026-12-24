@@ -100,7 +100,7 @@ def replace_node(document: GraphDocument, updated: GraphNode) -> GraphDocument:
 def free_point(document: GraphDocument) -> GraphPoint:
     """Right of everything on the canvas, level with its top."""
     xs = [node.position.x for node in document.nodes] + [
-        viewer.position.x for viewer in document.presentation.viewers
+        card.position.x for card in document.presentation.cards
     ]
     ys = [node.position.y for node in document.nodes]
     if not xs:
@@ -155,7 +155,7 @@ async def remove_items(
             {node.id for node in document.nodes}
             | {edge.id for edge in document.edges}
             | {origin.id for origin in document.origins}
-            | {viewer.id for viewer in presentation.viewers}
+            | {card.id for card in presentation.cards}
             | {binding.id for binding in presentation.bindings}
             | {annotation.id for annotation in presentation.annotations}
             | {agent.id for agent in document.agents}
@@ -164,12 +164,12 @@ async def remove_items(
         if unknown:
             raise ToolError(f"Nothing to remove with id {', '.join(unknown)}")
         nodes = {node.id for node in document.nodes} & wanted
-        cards = {viewer.id for viewer in presentation.viewers} & wanted
+        removed_cards = {card.id for card in presentation.cards} & wanted
         # A saved view loses the panes pointing at what was deleted, and goes
         # once no pane survives it.
         surviving_views = (
             presentation.prune_for_removed_nodes(nodes)
-            .prune_for_removed_viewers(cards)
+            .prune_for_removed_cards(removed_cards)
             .views
         )
         return document.with_topology(
@@ -192,21 +192,21 @@ async def remove_items(
                 if agent.id not in wanted
             ),
             presentation=GraphPresentationDocument(
-                viewers=tuple(
-                    viewer for viewer in presentation.viewers if viewer.id not in cards
+                cards=tuple(
+                    card for card in presentation.cards if card.id not in removed_cards
                 ),
                 links=tuple(
                     link
                     for link in presentation.links
                     if link.source_node_id not in nodes
-                    and link.target_viewer_id not in cards
+                    and link.target_card_id not in removed_cards
                 ),
                 bindings=tuple(
                     binding
                     for binding in presentation.bindings
                     if binding.id not in wanted
-                    and binding.source_viewer_id not in cards
-                    and binding.target_viewer_id not in cards
+                    and binding.source_card_id not in removed_cards
+                    and binding.target_card_id not in removed_cards
                 ),
                 annotations=tuple(
                     annotation

@@ -3,9 +3,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import type {
-  ArtifactViewerCanvasState,
-  ArtifactViewerEdge,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardCanvasState,
+  ArtifactCardEdge,
+} from "../../artifacts/card-presentation";
 import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
@@ -18,7 +18,7 @@ import {
   type UseCanvasPlacementInput,
 } from "./useCanvasPlacement";
 
-const emptyViewers = (): ArtifactViewerCanvasState => ({
+const emptyCards = (): ArtifactCardCanvasState => ({
   views: [],
   nodes: [],
   bindings: [],
@@ -55,11 +55,11 @@ function commandsApplied(apply: ReturnType<typeof vi.fn>): AddNode[] {
 
 function harness(overrides: Partial<UseCanvasPlacementInput> = {}): {
   input: UseCanvasPlacementInput;
-  state: { viewers: ArtifactViewerCanvasState; commitEnabled: boolean };
+  state: { cards: ArtifactCardCanvasState; commitEnabled: boolean };
   applyAuthoringCommands: ReturnType<typeof vi.fn>;
 } {
   const state = {
-    viewers: emptyViewers(),
+    cards: emptyCards(),
     commitEnabled: true,
   };
   const applyAuthoringCommands = vi.fn();
@@ -77,14 +77,14 @@ function harness(overrides: Partial<UseCanvasPlacementInput> = {}): {
     screenToCanvasPoint: (point) => point,
     nodesRef: { current: [] },
     edgesRef: { current: [] },
-    artifactViewersRef: { current: state.viewers },
+    cardLayerRef: { current: state.cards },
     authoredDocumentRef: {
       current: { name: "Graph", nodes: [], edges: [], origins: [], agents: [] },
     },
     newCatalogNodeData: (spec) => createWorkflowNodeData(spec),
-    commitArtifactViewers: (update) => {
+    commitCardLayer: (update) => {
       if (!state.commitEnabled) return false;
-      state.viewers = update(state.viewers);
+      state.cards = update(state.cards);
       return true;
     },
     canvasSelection: {
@@ -249,7 +249,7 @@ describe("useCanvasPlacement.addCatalogNode and addTaskAssembly", () => {
 });
 
 describe("useCanvasPlacement.placeOutputCard", () => {
-  const viewerEdgeFrom = (source: string): ArtifactViewerEdge => ({
+  const cardEdgeFrom = (source: string): ArtifactCardEdge => ({
     id: "card-link",
     source,
     target: "card",
@@ -260,18 +260,18 @@ describe("useCanvasPlacement.placeOutputCard", () => {
     const { input, state } = harness();
     const rendered = await renderHook(useCanvasPlacement, input);
 
-    const viewerId = rendered.result.current.placeOutputCard("n1", "out", {
+    const cardId = rendered.result.current.placeOutputCard("n1", "out", {
       x: 5,
       y: 6,
     });
 
-    expect(viewerId).toBeTruthy();
-    expect(state.viewers.nodes.map((node) => node.position)).toEqual([
+    expect(cardId).toBeTruthy();
+    expect(state.cards.nodes.map((node) => node.position)).toEqual([
       { x: 5, y: 6 },
     ]);
-    expect(state.viewers.edges[0]).toMatchObject({
+    expect(state.cards.edges[0]).toMatchObject({
       source: "n1",
-      target: viewerId,
+      target: cardId,
       data: { sourcePortName: "out" },
     });
     expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledTimes(
@@ -283,15 +283,15 @@ describe("useCanvasPlacement.placeOutputCard", () => {
 
   it("writes nothing when the node already feeds a card", async () => {
     const { input, state } = harness();
-    state.viewers = { ...emptyViewers(), edges: [viewerEdgeFrom("n1")] };
-    const before = state.viewers;
+    state.cards = { ...emptyCards(), edges: [cardEdgeFrom("n1")] };
+    const before = state.cards;
     const rendered = await renderHook(useCanvasPlacement, input);
 
     rendered.result.current.placeOutputCard("n1", "out", { x: 5, y: 6 }, true);
 
-    expect(state.viewers).toBe(before);
-    expect(state.viewers.nodes).toHaveLength(0);
-    expect(state.viewers.edges).toHaveLength(1);
+    expect(state.cards).toBe(before);
+    expect(state.cards.nodes).toHaveLength(0);
+    expect(state.cards.edges).toHaveLength(1);
   });
 
   it("counts an enabled workflow edge against the port but not a disabled one", async () => {
@@ -317,7 +317,7 @@ describe("useCanvasPlacement.placeOutputCard", () => {
       true,
       true,
     );
-    expect(wired.state.viewers.nodes).toHaveLength(0);
+    expect(wired.state.cards.nodes).toHaveLength(0);
 
     const quiet = harness({
       edgesRef: {
@@ -341,7 +341,7 @@ describe("useCanvasPlacement.placeOutputCard", () => {
       true,
       true,
     );
-    expect(quiet.state.viewers.nodes).toHaveLength(1);
+    expect(quiet.state.cards.nodes).toHaveLength(1);
   });
 
   it("leaves the workflow selection alone when the commit refuses", async () => {
@@ -349,12 +349,12 @@ describe("useCanvasPlacement.placeOutputCard", () => {
     state.commitEnabled = false;
     const rendered = await renderHook(useCanvasPlacement, input);
 
-    const viewerId = rendered.result.current.placeOutputCard("n1", "out", {
+    const cardId = rendered.result.current.placeOutputCard("n1", "out", {
       x: 5,
       y: 6,
     });
 
-    expect(viewerId).toBeNull();
+    expect(cardId).toBeNull();
     expect(input.canvasSelection.clearWorkflowSelection).not.toHaveBeenCalled();
     expect(input.setLibraryOpen).toHaveBeenCalledWith(false);
   });
@@ -367,7 +367,7 @@ describe("useCanvasPlacement.addAnnotation", () => {
     });
     const rendered = await renderHook(useCanvasPlacement, input);
     rendered.result.current.addAnnotation("section");
-    const [frame] = state.viewers.annotations;
+    const [frame] = state.cards.annotations;
     expect(frame?.data.memberIds).toEqual(["ocr", "match"]);
     expect(frame?.selected).toBe(true);
     expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
@@ -381,7 +381,7 @@ describe("useCanvasPlacement.addAnnotation", () => {
     rendered.result.current.addAnnotation("text", { x: 1, y: 2 });
     rendered.result.current.addAnnotation("section", { x: 3, y: 4 });
 
-    const added = state.viewers.annotations;
+    const added = state.cards.annotations;
     expect(added.map((annotation) => annotation.position)).toEqual([
       { x: 1, y: 2 },
       { x: 3, y: 4 },
@@ -409,7 +409,7 @@ describe("useCanvasPlacement.addAnnotation", () => {
 
     rendered.result.current.addAnnotation("text", { x: 1, y: 2 });
 
-    expect(state.viewers.annotations).toHaveLength(0);
+    expect(state.cards.annotations).toHaveLength(0);
     expect(input.canvasSelection.clearWorkflowSelection).not.toHaveBeenCalled();
     expect(input.setInlineEditingCardId).not.toHaveBeenCalled();
     expect(input.setShapesMenuOpen).toHaveBeenCalledWith(false);
@@ -420,7 +420,7 @@ it("places Select area and its edge in one batch and selects only its output car
   const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
   const { input, state } = harness();
   const commit = vi.mocked(input.commitAuthoringCommands);
-  state.viewers.nodes.push({
+  state.cards.nodes.push({
     id: "old",
     position: { x: 0, y: 0 },
     data: { mode: "artifact", layout: null },
@@ -457,13 +457,13 @@ it("places Select area and its edge in one batch and selects only its output car
       },
     },
   ]);
-  const [link] = state.viewers.edges;
+  const [link] = state.cards.edges;
   expect(link).toMatchObject({
     source: step!.node.id,
     data: { sourcePortName: "window" },
   });
   expect(
-    state.viewers.nodes.filter((node) => node.selected).map((node) => node.id),
+    state.cards.nodes.filter((node) => node.selected).map((node) => node.id),
   ).toEqual([link!.target]);
   expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
 });

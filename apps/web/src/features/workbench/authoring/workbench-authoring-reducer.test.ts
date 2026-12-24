@@ -11,12 +11,12 @@ import {
   runEffectSequence,
 } from "@/lib/state/effect-reducer";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerCanvasState,
-  type ArtifactViewerEdge,
-  type ArtifactViewerNode,
-} from "../artifacts/artifact-viewer";
+  ARTIFACT_CARD_EDGE_TYPE,
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdge,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
 import {
   authoredGraphDocument,
   createGraphDraft,
@@ -347,7 +347,7 @@ describe("workbenchAuthoringReducer", () => {
       expect(result.effects).toEqual([]);
     });
 
-    it("prunes selections and viewer links when nodes and edges leave", () => {
+    it("prunes selections and card links when nodes and edges leave", () => {
       const document = documentWith({
         nodes: [savedNode("alpha"), savedNode("beta"), savedNode("gamma")],
         edges: [savedConnection("link", "alpha", "out", "beta", "in")],
@@ -379,7 +379,7 @@ describe("workbenchAuthoringReducer", () => {
       expect([...result.state.selectedAgentIds]).toEqual(["keeper"]);
       expect(result.state.nodeOverlays).toEqual({ alpha: idleOverlay });
       expect(result.effects).toEqual([
-        { kind: "pruneArtifactViewerEdges", nodeIds: ["beta"] },
+        { kind: "pruneArtifactCardEdges", nodeIds: ["beta"] },
         { kind: "clearRunError" },
         {
           kind: "syncRoomCommands",
@@ -405,7 +405,7 @@ describe("workbenchAuthoringReducer", () => {
       expect(result.state.document.nodes).toEqual([]);
       expect(result.effects).toEqual([
         {
-          kind: "pruneArtifactViewerEdges",
+          kind: "pruneArtifactCardEdges",
           nodeIds: ["alpha", "beta", "beta"],
         },
         { kind: "clearRunError" },
@@ -784,10 +784,10 @@ describe("workbenchAuthoringReducer", () => {
   });
 });
 
-function card(id: string): ArtifactViewerNode {
+function card(id: string): ArtifactCardNode {
   return {
     id,
-    type: ARTIFACT_VIEWER_NODE_TYPE,
+    type: ARTIFACT_CARD_NODE_TYPE,
     position: { x: 0, y: 0 },
     data: { layout: null, mode: "table" },
   };
@@ -796,14 +796,14 @@ function card(id: string): ArtifactViewerNode {
 function cardLink(
   id: string,
   sourceNodeId: string,
-  targetViewerId: string,
-): ArtifactViewerEdge {
+  targetCardId: string,
+): ArtifactCardEdge {
   return {
     id,
-    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    type: ARTIFACT_CARD_EDGE_TYPE,
     source: sourceNodeId,
-    target: targetViewerId,
-    targetHandle: "artifact-viewer-input",
+    target: targetCardId,
+    targetHandle: "card-input",
     data: { sourcePortName: "result" },
   };
 }
@@ -854,12 +854,12 @@ describe("useWorkbenchAuthoringReducer", () => {
       },
     };
     let latest: ReturnType<typeof useWorkbenchAuthoringReducer> | null = null;
-    let viewers: ArtifactViewerCanvasState = {
+    let cards: ArtifactCardCanvasState = {
       views: [],
-      nodes: [card("viewer-1"), card("viewer-2")],
+      nodes: [card("card-1"), card("card-2")],
       edges: [
-        cardLink("viewer-edge-1", "alpha", "viewer-1"),
-        cardLink("viewer-edge-2", "beta", "viewer-2"),
+        cardLink("card-link-1", "alpha", "card-1"),
+        cardLink("card-link-2", "beta", "card-2"),
       ],
       bindings: [],
       annotations: [],
@@ -872,9 +872,9 @@ describe("useWorkbenchAuthoringReducer", () => {
         localAuthoringBlockedMessageRef: blockedRef,
         nodeRegistryRef: registryRef,
         roomCommandSyncRef: roomSyncRef,
-        setArtifactViewers: (update) => {
-          events.push("pruneViewers");
-          viewers = typeof update === "function" ? update(viewers) : update;
+        setCardLayer: (update) => {
+          events.push("pruneCards");
+          cards = typeof update === "function" ? update(cards) : update;
         },
         setRunError: (update) => {
           events.push("setRunError");
@@ -915,7 +915,7 @@ describe("useWorkbenchAuthoringReducer", () => {
       trackedSubmitted: () => trackedSubmitted,
       events: () => events,
       closes: () => closes,
-      viewers: () => viewers,
+      cards: () => cards,
       runError: () => runError,
       rerender: () => {
         act(() => {
@@ -975,7 +975,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     expect(view.runError()).toBe("Wait for the run.");
   });
 
-  it("updates selection like a state setter and prunes viewer links", () => {
+  it("updates selection like a state setter and prunes card links", () => {
     const view = mount();
     const api = view.api();
     act(() => {
@@ -1020,9 +1020,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     expect([...view.api().selectedEdgeIdSet]).toEqual(["kept"]);
     expect([...view.api().selectedAgentIds]).toEqual(["keeper"]);
     expect(view.api().positionOverrides).toEqual({});
-    expect(view.viewers().edges.map((edge) => edge.id)).toEqual([
-      "viewer-edge-2",
-    ]);
+    expect(view.cards().edges.map((edge) => edge.id)).toEqual(["card-link-2"]);
     expect(view.api().authoringError).toBeNull();
   });
 
@@ -1105,7 +1103,7 @@ describe("useWorkbenchAuthoringReducer", () => {
       { kind: "remove_nodes", node_ids: ["alpha"] },
     ]);
     expect(view.events()).toEqual([
-      "pruneViewers",
+      "pruneCards",
       "setRunError",
       "clearRunError",
       "submitLocalTracked",

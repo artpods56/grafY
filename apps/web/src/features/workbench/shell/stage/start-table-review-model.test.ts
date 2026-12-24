@@ -9,7 +9,7 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
-import type { ArtifactViewerEdge } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardEdge } from "../../artifacts/card-presentation";
 
 import {
   suggestDecisionColumnPatch,
@@ -82,7 +82,7 @@ function cardFeed(
   nodeId: string,
   cardId: string,
   portName: string,
-): ArtifactViewerEdge {
+): ArtifactCardEdge {
   return {
     id,
     source: nodeId,
@@ -172,9 +172,9 @@ describe("resolveTableReviewAnchor", () => {
   });
 
   it("anchors a card on the step feeding it and reads that port", () => {
-    const viewerEdges = [cardFeed("v1", "n1", "c1", "table")];
+    const cardEdges = [cardFeed("v1", "n1", "c1", "table")];
     expect(
-      resolveTableReviewAnchor({ kind: "card", cardId: "c1" }, viewerEdges),
+      resolveTableReviewAnchor({ kind: "card", cardId: "c1" }, cardEdges),
     ).toEqual({
       anchorId: "n1",
       itemsSourceNodeId: "n1",
@@ -195,11 +195,11 @@ describe("resolveTableReviewAnchor", () => {
   });
 
   it("reads no items port from a feed without a source port name", () => {
-    const viewerEdges: ArtifactViewerEdge[] = [
+    const cardEdges: ArtifactCardEdge[] = [
       { id: "v2", source: "n1", target: "c1" },
     ];
     expect(
-      resolveTableReviewAnchor({ kind: "card", cardId: "c1" }, viewerEdges),
+      resolveTableReviewAnchor({ kind: "card", cardId: "c1" }, cardEdges),
     ).toEqual({
       anchorId: "n1",
       itemsSourceNodeId: null,
@@ -402,8 +402,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [TABLE, SINK],
       edges: [edge("e1", "table", "table", "sink", "items")],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
     });
@@ -444,8 +444,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [MATCH],
       edges: [],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
     });
@@ -474,8 +474,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [MATCH],
       edges: [],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
     });
@@ -497,8 +497,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [],
       edges: [],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
     });
@@ -525,8 +525,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [TABLE, MAP],
       edges: [edge("e2", "table", "table", "mapper", "items")],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: openMap,
     });
@@ -540,8 +540,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [TABLE, MAP],
       edges: [edge("e2", "table", "table", "mapper", "items")],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
     });
@@ -566,8 +566,8 @@ describe("buildTableReviewInsertPlan", () => {
       artifact: ARTIFACT,
       nodes: [],
       edges: [],
-      viewers: [],
-      viewerEdges: [],
+      cards: [],
+      cardEdges: [],
       registry: null,
       openMapPaneInStage: null,
       createId,

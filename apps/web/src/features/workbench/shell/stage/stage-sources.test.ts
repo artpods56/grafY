@@ -7,9 +7,9 @@ import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { nodeSpecFixture, artifactPortFixture } from "../../test-fixtures";
 import type {
-  ArtifactViewerEdge,
-  ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+  ArtifactCardEdge,
+  ArtifactCardNode,
+} from "../../artifacts/card-presentation";
 
 import {
   findCompanionMapSourceForDecisionNode,
@@ -105,7 +105,7 @@ function edge(
   };
 }
 
-function card(id: string, title: string): ArtifactViewerNode {
+function card(id: string, title: string): ArtifactCardNode {
   return {
     id,
     position: { x: 0, y: 0 },
@@ -118,7 +118,7 @@ function cardFeed(
   nodeId: string,
   cardId: string,
   portName: string,
-): ArtifactViewerEdge {
+): ArtifactCardEdge {
   return {
     id,
     source: nodeId,
@@ -175,7 +175,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: [DECISION, shared("left"), shared("right"), TABLE],
       edges: [edge("e1", "decide", "resolved", "left", "table")],
-      viewers: [card("ocr", "Odczyty OCR")],
+      cards: [card("ocr", "Odczyty OCR")],
       origins: [
         { to_node: "right", to_port: "table", source_card_ids: ["ocr"] },
       ],
@@ -193,7 +193,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: [DECISION, TABLE],
       edges: [],
-      viewers: [],
+      cards: [],
     });
     const queues = options.filter(
       (option) => option.source.kind === "decision-queue",
@@ -220,7 +220,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: [TABLE, lookup],
       edges: [],
-      viewers: [],
+      cards: [],
     });
     expect(
       options.filter((option) => option.source.kind === "live-tool"),
@@ -257,7 +257,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: tableSteps,
       edges: [],
-      viewers: [],
+      cards: [],
     });
     expect(options.filter((option) => option.group === "tools")).toEqual([]);
     for (const node of tableSteps) {
@@ -271,7 +271,7 @@ describe("stageSourceOptions", () => {
       projectGraphs: [lookupGraph("atlas", ["name"], false, "table.data")],
       nodes: [],
       edges: [],
-      viewers: [],
+      cards: [],
     });
     expect(
       options
@@ -284,7 +284,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: [TABLE],
       edges: [],
-      viewers: [],
+      cards: [],
     });
     expect(options).toEqual([
       FLOW_PANE_OPTION,
@@ -310,7 +310,7 @@ describe("stageSourceOptions", () => {
     const options = stageSourceOptions({
       nodes: [MAP, DECISION, TABLE],
       edges: [edge("e1", "table", "table", "decide", "items")],
-      viewers: [],
+      cards: [],
     });
     expect(
       options
@@ -326,7 +326,7 @@ describe("stageSourceOptions", () => {
 });
 
 describe("findCompanionMapSourceForDecisionNode", () => {
-  const none = { nodes: [], edges: [], viewers: [], registry: REGISTRY };
+  const none = { nodes: [], edges: [], cards: [], registry: REGISTRY };
 
   it("returns null when the Graph makes no map", () => {
     expect(
@@ -345,8 +345,8 @@ describe("findCompanionMapSourceForDecisionNode", () => {
       nodeId: "decide",
       nodes: [DECISION, MAP],
       edges: [edge("e1", "decide", "resolved", "mapper", "items")],
-      viewers: [card("card-map", "Map")],
-      viewerEdges: [cardFeed("v1", "mapper", "card-map", "map")],
+      cards: [card("card-map", "Map")],
+      cardEdges: [cardFeed("v1", "mapper", "card-map", "map")],
     });
     expect(companion).toEqual({ kind: "card", cardId: "card-map" });
   });
@@ -396,8 +396,8 @@ describe("findCompanionMapSourceForDecisionNode", () => {
           edge("e2", "table", "table", "wide", "items"),
         ],
         // The unrelated map is the one already drawn as a card.
-        viewers: [card("card-other", "Other map")],
-        viewerEdges: [cardFeed("v1", "other", "card-other", "map")],
+        cards: [card("card-other", "Other map")],
+        cardEdges: [cardFeed("v1", "other", "card-other", "map")],
       }),
     ).toEqual({ kind: "output", nodeId: "wide", port: "map" });
   });
@@ -417,7 +417,7 @@ describe("findCompanionMapSourceForDecisionNode", () => {
   });
 
   it("reads a card that holds a map with no edge behind it", () => {
-    const held: ArtifactViewerNode = {
+    const held: ArtifactCardNode = {
       ...card("card-held", "Held map"),
       data: {
         layout: null,
@@ -435,13 +435,13 @@ describe("findCompanionMapSourceForDecisionNode", () => {
         ...none,
         nodeId: "decide",
         nodes: [DECISION],
-        viewers: [held],
+        cards: [held],
       }),
     ).toEqual({ kind: "card", cardId: "card-held" });
   });
 
   it("prefers a downstream map over an unrelated standalone map card", () => {
-    const held: ArtifactViewerNode = {
+    const held: ArtifactCardNode = {
       ...card("card-held", "Held map"),
       data: {
         layout: null,
@@ -460,14 +460,14 @@ describe("findCompanionMapSourceForDecisionNode", () => {
         nodeId: "decide",
         nodes: [DECISION, MAP],
         edges: [edge("e1", "decide", "resolved", "mapper", "items")],
-        viewers: [held],
+        cards: [held],
       }),
     ).toEqual({ kind: "output", nodeId: "mapper", port: "map" });
   });
 });
 
 describe("findCompanionMapSourceForDecisionNode and map documents", () => {
-  const none = { nodes: [], edges: [], viewers: [], registry: REGISTRY };
+  const none = { nodes: [], edges: [], cards: [], registry: REGISTRY };
 
   it("reads a composed map downstream through the layers that lead to it", () => {
     const companion = findCompanionMapSourceForDecisionNode({
@@ -531,8 +531,8 @@ describe("findCompanionMapSourceForDecisionNode and map documents", () => {
         edge("e2", "vector_layer", "layer", "compose_map", "items"),
       ],
       // The layer's card was drawn first, yet the composed map's card wins.
-      viewers: [card("card-layer", "Vector layer")],
-      viewerEdges: [cardFeed("v1", "vector_layer", "card-layer", "layer")],
+      cards: [card("card-layer", "Vector layer")],
+      cardEdges: [cardFeed("v1", "vector_layer", "card-layer", "layer")],
     });
     expect(companion).toEqual<PaneSource>({
       kind: "output",
@@ -564,8 +564,8 @@ describe("findCompanionMapSourceForDecisionNode and map documents", () => {
 describe("isMapPaneSource", () => {
   const input = {
     nodes: [MAP, TABLE, COMPOSE],
-    viewers: [card("card-map", "Mapper"), card("card-held", "Held map")],
-    viewerEdges: [cardFeed("v1", "mapper", "card-map", "map")],
+    cards: [card("card-map", "Mapper"), card("card-held", "Held map")],
+    cardEdges: [cardFeed("v1", "mapper", "card-map", "map")],
     artifactTypes: TYPES,
   };
 
@@ -591,7 +591,7 @@ describe("isMapPaneSource", () => {
     expect(isMapPaneSource({ kind: "card", cardId: "card-map" }, input)).toBe(
       true,
     );
-    const held: ArtifactViewerNode = {
+    const held: ArtifactCardNode = {
       ...card("card-held", "Held map"),
       data: {
         layout: null,
@@ -607,7 +607,7 @@ describe("isMapPaneSource", () => {
     expect(
       isMapPaneSource(
         { kind: "card", cardId: "card-held" },
-        { ...input, viewers: [held] },
+        { ...input, cards: [held] },
       ),
     ).toBe(true);
     expect(isMapPaneSource({ kind: "card", cardId: "card-held" }, input)).toBe(
@@ -692,7 +692,7 @@ describe("findDecisionNodeForTableSource", () => {
         {
           nodes: [DECISION, TABLE],
           edges: [into],
-          viewerEdges: [cardFeed("v1", "table", "card-table", "table")],
+          cardEdges: [cardFeed("v1", "table", "card-table", "table")],
         },
       ),
     ).toBe("decide");
@@ -758,7 +758,7 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
       },
     },
   };
-  const card: ArtifactViewerNode = {
+  const card: ArtifactCardNode = {
     id: "card-1",
     position: { x: 0, y: 0 },
     data: {
@@ -768,7 +768,7 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
       artifactRef: tableRef,
     },
   };
-  const graph = { nodes: [producer], viewers: [card], viewerEdges: [] };
+  const graph = { nodes: [producer], cards: [card], cardEdges: [] };
 
   it.each([
     { kind: "card", cardId: "card-1" },
@@ -811,8 +811,8 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
           },
         },
       ],
-      viewers: [{ ...card, data: { ...card.data, artifactRef: value } }],
-      viewerEdges: [],
+      cards: [{ ...card, data: { ...card.data, artifactRef: value } }],
+      cardEdges: [],
     };
 
     const artifactTypes = [
@@ -846,8 +846,8 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
       };
       const localGraph = {
         nodes: [],
-        viewers: [{ ...card, data: { ...card.data, artifactRef: value } }],
-        viewerEdges: [],
+        cards: [{ ...card, data: { ...card.data, artifactRef: value } }],
+        cardEdges: [],
       };
       const artifactTypes = [
         {
@@ -925,7 +925,7 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
     graphId: "open",
     nodes: [],
     edges: [],
-    viewers: [],
+    cards: [],
     projectGraphs: [
       lookupGraph("open"),
       lookupGraph("one", ["name"]),

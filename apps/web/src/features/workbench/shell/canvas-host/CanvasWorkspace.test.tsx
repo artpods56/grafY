@@ -3,7 +3,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { SelectionLinksContextValue } from "../../artifacts/selection-links/SelectionLinksContext";
 import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
@@ -25,7 +25,7 @@ import {
   WorkbenchDialogHost,
   WorkbenchPanelHost,
 } from "../WorkbenchChrome";
-import { useArtifactViewerState } from "../workbench-artifact-viewers";
+import { useCardLayerState } from "../workbench-card-layer";
 import { CanvasWorkspace } from "./CanvasWorkspace";
 import type { useCanvasController } from "./useCanvasController";
 
@@ -303,12 +303,12 @@ describe("CanvasWorkspace & production chrome render isolation", () => {
       const roomCommandSyncRef = React.useRef({
         submitLocal: () => undefined,
       });
-      const [, setArtifactViewers] = useArtifactViewerState({
+      const [, setCardLayer] = useCardLayerState({
         nodes: [
           {
-            id: "viewer-1",
+            id: "card-1",
             position: { x: 0, y: 0 },
-            data: {} as ArtifactViewerCanvasState["nodes"][number]["data"],
+            data: {} as ArtifactCardCanvasState["nodes"][number]["data"],
           },
         ],
         edges: [],
@@ -321,13 +321,13 @@ describe("CanvasWorkspace & production chrome render isolation", () => {
         localAuthoringBlockedMessageRef,
         nodeRegistry: null,
         roomCommandSyncRef,
-        setArtifactViewers,
+        setCardLayer,
         setRunError: noop,
         onBatchApplied: store.actions.onAuthoringBatchApplied,
       });
       const canvasSelection = useCanvasSelection({
         setSelectedAgentIds: authoring.setSelectedAgentIds,
-        setArtifactViewers,
+        setCardLayer,
         setSelectedEdgeIdSet: authoring.setSelectedEdgeIdSet,
         setSelectedNodeIdSet: authoring.setSelectedNodeIdSet,
       });

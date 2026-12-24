@@ -105,14 +105,14 @@ describe("frontend layout bounds match OpenAPI schema contracts", () => {
     expectWithin(DEFAULT_APPENDIX_HEIGHT, appendixHeightBounds);
   });
 
-  it("keeps artifact card sizing constants within GraphPresentationViewerLayout bounds", () => {
-    const widthBounds = numericBounds("GraphPresentationViewerLayout", "width");
+  it("keeps artifact card sizing constants within GraphPresentationCardLayout bounds", () => {
+    const widthBounds = numericBounds("GraphPresentationCardLayout", "width");
     const bodyHeightBounds = numericBounds(
-      "GraphPresentationViewerLayout",
+      "GraphPresentationCardLayout",
       "body_height",
     );
     const appendixHeightBounds = numericBounds(
-      "GraphPresentationViewerLayout",
+      "GraphPresentationCardLayout",
       "appendix_height",
     );
 
@@ -177,11 +177,11 @@ describe("frontend layout bounds match OpenAPI schema contracts", () => {
       "appendix_height",
     );
     const cardWidthBounds = numericBounds(
-      "GraphPresentationViewerLayout",
+      "GraphPresentationCardLayout",
       "width",
     );
     const cardBodyBounds = numericBounds(
-      "GraphPresentationViewerLayout",
+      "GraphPresentationCardLayout",
       "body_height",
     );
 

@@ -262,7 +262,7 @@ class ProjectExport(ClientModel):
     """Versioned portable JSON envelope for a whole Project."""
 
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[2] = 2
+    format_version: Literal[3] = 3
     name: str
     document: ProjectDocument
 

@@ -23,9 +23,10 @@ to test. We migrate the stored data once and delete the readers.
   nothing else. A schema field accepts null only when `nullable` is true. An LLM
   node's endpoint comes from its credential, never from a saved `base_url`. A
   presentation replacement must send `views`.
-- **Old Project exports.** An export now carries `format_version` 2, and import
-  refuses version 1. Those files hold documents from before this ADR and no
-  migration reaches them. Export the Project again after the upgrade.
+- **Old Project exports.** An export now carries `format_version` 3, and import
+  refuses versions 1 and 2. Version 1 files hold documents from before this ADR
+  and version 2 files hold `presentation.viewers`. No migration reaches either.
+  Export the Project again after the upgrade.
 - **Errors.** The web client and the SDK read the flat Problem Details body of
   ADR 0037. A failed Run without a code reads as `internal`; its raw message is
   shown only under Technical details.
@@ -43,26 +44,42 @@ to test. We migrate the stored data once and delete the readers.
 
 ## Checkpoints are rewritten once
 
-Checkpoints are append-only. Migration `0013_explicit_document_fields` is a
-one-time exception: it rewrites `project_heads.document` and
-`project_checkpoints.document` in place. The follow-up `0014_presentation_cards`,
-which renames `presentation.viewers` to `presentation.cards`, is the only other
-use of it.
+Checkpoints are append-only. Two migrations make a one-time exception and
+rewrite `project_heads.document` and `project_checkpoints.document` in place.
 
 Dropping the restore points would lose people's history, and keeping them as they
-were would keep the old readers. The rewrite adds no revision and changes no
-values a person set. It writes the nullability that an unset field stood for and
+were would keep the old readers. Neither rewrite adds a revision.
+`0013_explicit_document_fields` writes the nullability that an unset field stood for and
 removes the ignored `base_url`. A section without a member list becomes an empty
 named graph (`member_ids: []`) in its old place, because the migration does not
 guess members from positions. People add the cards back in the Graphs panel.
 
-Downgrading rewrites the same two columns once more. The previous models refuse a
+Downgrading 0013 rewrites the same two columns once more. The previous models refuse a
 member list on anything but a section, even an empty one, so the downgrade removes
 `member_ids` from every other annotation. Sections keep theirs, and the explicit
 `nullable` values and the missing `base_url` stay, because the previous models
 accept them. The downgrade makes the documents readable to the previous release.
-It does not bring back the original checkpoints; only the backup does. This is not
-a precedent for editing checkpoints in place.
+Only the backup restores the original checkpoints. These exceptions set no
+precedent for editing checkpoints in place.
+
+`0014_presentation_cards` stores canvas cards in `presentation.cards`. Links
+address a `target_card_id` and bindings also carry a `source_card_id`. The
+migration assigns ID prefixes by record type (`card-`, `card-link-` and
+`card-binding-`) because the suffix of a card ID can look like a link ID.
+It updates references in origins, Agent context, named graph membership and
+saved View panes. The only card ID outside a Project document lives in
+`feedback_reports.element.canvas_item_id`, which changes with the picked card.
+If a renamed ID is already taken in the same Graph, the migration stops with an
+error that names the Project, the Graph and the ID.
+
+Downgrading 0014 reverses these renames in Project documents. A feedback report
+does not record what kind of item it points at, so the downgrade also renames a
+picked node whose own ID starts with `card-`.
+
+The matching client sends `move_cards` with a `card_id` for each position. The
+Project room protocol is version 2, so a tab from the previous release stops and
+asks for a reload. A bookmarked Stage address (`?pane=card:<id>`) with a card ID
+from before 0014 no longer resolves, because no migration reaches a URL.
 
 ## What stays
 
@@ -117,7 +134,7 @@ ones, so the release is not rolling:
    checkpoints.
 5. Run `just db-upgrade`.
 6. Start the API and the web client of the same release.
-7. Ask people to reload open tabs. A tab from the previous release sends commands
-   the API now rejects.
+7. Ask people to reload open tabs. A tab from the previous release stops
+   synchronizing and shows the banner that asks for a reload.
 
 `deploy-production.sh` does steps 3 to 6 in this order.

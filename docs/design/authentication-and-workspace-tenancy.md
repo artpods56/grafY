@@ -53,7 +53,6 @@ The design makes these decisions:
   synchronization.
 - Per-graph guests, public links, or exceptions to workspace membership.
 - Moving a graph and its dependent state between workspaces.
-- Sharing the browser-local Artifact Viewer document.
 - Multiple API owners, replicas, or a distributed graph-room broker.
 - Giving an unrelated Streamlit application access to Grafy sessions,
   cookies, tokens, or workspace data.

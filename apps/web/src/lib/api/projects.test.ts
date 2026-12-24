@@ -87,7 +87,7 @@ const head = (overrides: Partial<CollaborativeHead> = {}): CollaborativeHead =>
             edges: [],
             origins: [],
             presentation: {
-              viewers: [],
+              cards: [],
               links: [],
               bindings: [],
               annotations: [],

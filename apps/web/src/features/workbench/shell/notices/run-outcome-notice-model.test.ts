@@ -589,7 +589,7 @@ describe("assembleWorkbenchNotices", () => {
     patch: Partial<AssembleWorkbenchNoticesInput> = {},
   ): Notice[] {
     const base: AssembleWorkbenchNoticesInput = {
-      viewerActivity: null,
+      cardActivity: null,
       dismissLinkedView: vi.fn(),
       standingIssues: [],
       runNotice: null,
@@ -626,7 +626,7 @@ describe("assembleWorkbenchNotices", () => {
     const undoDelete = vi.fn();
     const dismissDelete = vi.fn();
     const notices = assembled({
-      viewerActivity: {
+      cardActivity: {
         state: "warning",
         title: "Lookup slowed",
         message: "The map query is slow.",
@@ -678,14 +678,14 @@ describe("assembleWorkbenchNotices", () => {
     const dismissLinkedView = vi.fn();
     for (const state of ["warning", "error"] as const) {
       const [notice] = assembled({
-        viewerActivity: { state, title: "Lookup", message: "Failed." },
+        cardActivity: { state, title: "Lookup", message: "Failed." },
         dismissLinkedView,
       });
       expect(notice?.onDismiss).toBe(dismissLinkedView);
     }
     for (const state of ["success", "working"] as const) {
       const [notice] = assembled({
-        viewerActivity: { state, title: "Lookup", message: "Done." },
+        cardActivity: { state, title: "Lookup", message: "Done." },
         dismissLinkedView,
       });
       expect(notice?.onDismiss).toBeUndefined();

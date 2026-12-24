@@ -5,15 +5,15 @@ import * as React from "react";
 import { useNodeRegistry } from "@/hooks/use-api";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import {
-  artifactViewersFromPresentation,
-  presentationFromArtifactViewers,
+  cardLayerFromPresentation,
+  presentationFromCardLayer,
   type GraphPresentation,
-} from "../../artifacts/artifact-viewer";
+} from "../../artifacts/card-presentation";
 import {
-  useArtifactViewerActivity,
-  type ActiveArtifactViewerActivity,
-} from "./useArtifactViewerActivity";
-export type { ActiveArtifactViewerActivity };
+  useCardActivity,
+  type ActiveArtifactCardActivity,
+} from "./useCardActivity";
+export type { ActiveArtifactCardActivity };
 import { configPatchCommands } from "../../authoring/config-commands";
 import { nodeOverlaysFromNodes } from "../../authoring/graph-document-adapter";
 import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
@@ -58,9 +58,9 @@ import {
   type CanvasPlacementTarget,
 } from "../initiatingGraphPlacement";
 import {
-  useArtifactViewerCommands,
-  useArtifactViewerState,
-} from "../workbench-artifact-viewers";
+  useCardLayerCommands,
+  useCardLayerState,
+} from "../workbench-card-layer";
 import { selectedCardIds } from "./selection-model";
 import {
   canRunSavedGraph as savedGraphCanRun,
@@ -177,18 +177,14 @@ export function useWorkbenchSession({
     [],
   );
 
-  const [
-    artifactViewers,
-    setArtifactViewers,
-    artifactViewersRef,
-    sceneArtifactViewers,
-  ] = useArtifactViewerState({
-    nodes: [],
-    edges: [],
-    bindings: [],
-    annotations: [],
-    views: [],
-  });
+  const [cardLayer, setCardLayer, cardLayerRef, sceneCardLayer] =
+    useCardLayerState({
+      nodes: [],
+      edges: [],
+      bindings: [],
+      annotations: [],
+      views: [],
+    });
   const shellUiStore = useShellUiStore<
     ContextualDiscoverySession,
     CanvasMenuRequest
@@ -209,7 +205,7 @@ export function useWorkbenchSession({
     localAuthoringBlockedMessageRef,
     nodeRegistry: registry ?? null,
     roomCommandSyncRef,
-    setArtifactViewers,
+    setCardLayer,
     setRunError,
     onBatchApplied: onAuthoringBatchApplied,
   });
@@ -322,17 +318,18 @@ export function useWorkbenchSession({
   // through here so no layer is left holding what the person already let go.
   const canvasSelection = useCanvasSelection({
     setSelectedAgentIds,
-    setArtifactViewers,
+    setCardLayer,
     setSelectedEdgeIdSet,
     setSelectedNodeIdSet,
   });
-  const [artifactViewerActivities, setArtifactViewerActivities] =
-    React.useState<Record<string, ActiveArtifactViewerActivity>>({});
-  const { viewerActivity, dismissLinkedView } = useArtifactViewerActivity(
-    artifactViewerActivities,
-    setArtifactViewerActivities,
+  const [artifactCardActivities, setArtifactCardActivities] = React.useState<
+    Record<string, ActiveArtifactCardActivity>
+  >({});
+  const { cardActivity, dismissLinkedView } = useCardActivity(
+    artifactCardActivities,
+    setArtifactCardActivities,
   );
-  const artifactViewerActivityRevisionRef = React.useRef(0);
+  const artifactCardActivityRevisionRef = React.useRef(0);
   const secrets = useNodeSecrets(workspaceId, sceneNodes);
   const {
     nodeSecretStatuses,
@@ -378,17 +375,17 @@ export function useWorkbenchSession({
     [updateConfigPatch],
   );
 
-  const viewerCommands = useArtifactViewerCommands({
-    artifactViewers,
-    artifactViewersRef,
-    artifactViewerActivityRevisionRef,
+  const cardLayerCommands = useCardLayerCommands({
+    cardLayer,
+    cardLayerRef,
+    artifactCardActivityRevisionRef,
     applyAuthoringCommands,
     authoredDocumentRef,
     localAuthoringBlockedMessageRef,
     localAuthoringEnabledRef,
     presentationRoomSyncRef,
-    setArtifactViewerActivities,
-    setArtifactViewers,
+    setArtifactCardActivities,
+    setCardLayer,
     setRunError,
   });
 
@@ -424,9 +421,9 @@ export function useWorkbenchSession({
   );
   const replacePresentation = React.useCallback(
     (presentation: GraphPresentation) => {
-      setArtifactViewers(artifactViewersFromPresentation(presentation));
+      setCardLayer(cardLayerFromPresentation(presentation));
     },
-    [setArtifactViewers],
+    [setCardLayer],
   );
   /**
    * The artifact-card layer is replaced whole whenever the active graph changes, and both
@@ -436,8 +433,8 @@ export function useWorkbenchSession({
    * dropped is filtered in `createGraphDraft`.
    */
   const storedPresentation = React.useMemo(
-    () => presentationFromArtifactViewers(sceneArtifactViewers),
-    [sceneArtifactViewers],
+    () => presentationFromCardLayer(sceneCardLayer),
+    [sceneCardLayer],
   );
   const sharedPresentation = React.useMemo(() => {
     const annotations = pruneGraphMembership(
@@ -452,8 +449,8 @@ export function useWorkbenchSession({
   // normal presentation commit persists it when the person edits the canvas.
   React.useLayoutEffect(() => {
     if (sharedPresentation === storedPresentation) return;
-    setArtifactViewers((current) => {
-      if (current !== artifactViewers) return current;
+    setCardLayer((current) => {
+      if (current !== cardLayer) return current;
       return {
         ...current,
         annotations: current.annotations.map((annotation, index) => {
@@ -467,12 +464,7 @@ export function useWorkbenchSession({
         }),
       };
     });
-  }, [
-    artifactViewers,
-    setArtifactViewers,
-    sharedPresentation,
-    storedPresentation,
-  ]);
+  }, [cardLayer, setCardLayer, sharedPresentation, storedPresentation]);
   const currentExecutionFingerprint = React.useMemo(
     () =>
       savedGraphExecutionFingerprint(
@@ -486,15 +478,14 @@ export function useWorkbenchSession({
     },
     [applyAuthoringCommands],
   );
-  const { annotations: selectedAnnotationLayer, nodes: viewerNodes } =
-    artifactViewers;
+  const { annotations: selectedAnnotationLayer, nodes: cardNodes } = cardLayer;
   const selectedNodeIds = React.useMemo(
     () =>
       selectedCardIds(nodes, selectedAgentIds, {
-        nodes: viewerNodes,
+        nodes: cardNodes,
         annotations: selectedAnnotationLayer,
       }),
-    [nodes, selectedAgentIds, selectedAnnotationLayer, viewerNodes],
+    [nodes, selectedAgentIds, selectedAnnotationLayer, cardNodes],
   );
   const selectedNodeIdsRef = React.useRef(selectedNodeIds);
   React.useLayoutEffect(() => {
@@ -534,7 +525,7 @@ export function useWorkbenchSession({
     requestCanvasRefit,
     refreshNodeRegistry,
     applyAuthoringCommands,
-    setArtifactViewers,
+    setCardLayer,
     authoredDocumentRef,
     setRunError,
     canEditProject,
@@ -669,14 +660,14 @@ export function useWorkbenchSession({
     graphSemantics,
     sceneNodes,
     sceneEdges,
-    sceneArtifactViewers,
+    sceneCardLayer,
     nodes,
     edges,
     nodesRef,
     edgesRef,
-    artifactViewers,
-    setArtifactViewers,
-    artifactViewersRef,
+    cardLayer,
+    setCardLayer,
+    cardLayerRef,
     storedPresentation,
     sharedPresentation,
     currentExecutionFingerprint,
@@ -684,11 +675,11 @@ export function useWorkbenchSession({
     selectedNodeIds,
     selectedNodeIdsRef,
     nodeTitles,
-    artifactViewerActivities,
-    setArtifactViewerActivities,
-    viewerActivity,
+    artifactCardActivities,
+    setArtifactCardActivities,
+    cardActivity,
     dismissLinkedView,
-    viewerCommands,
+    cardLayerCommands,
     nodeCommands,
     updateConfig,
     updateConfigPatch,
