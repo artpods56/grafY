@@ -19,6 +19,8 @@
  * today.
  */
 
+import type { TiffWindow } from "../../tiff-window";
+
 export type PixelPoint = readonly [number, number];
 
 /** A region's transcription, whichever wire key carried it. */
@@ -43,15 +45,6 @@ export type EditableTextRegion = {
   readonly readingExtra: Readonly<Record<string, unknown>>;
 };
 
-/** `TiffPixelWindow` in the plugin: the area of the page a detector was pointed at. */
-export type TiffPixelWindow = {
-  readonly page: number;
-  readonly col: number;
-  readonly row: number;
-  readonly width: number;
-  readonly height: number;
-};
-
 /** `Ref[TiffFile]` or `Ref[VirtualRaster]`: a scan reference. Only its identity is modelled. */
 export type TiffSourceReference = {
   readonly artifact_id: string;
@@ -71,7 +64,7 @@ export type TiffTextRegionsPayload = {
   readonly raster: TiffSourceReference | null | undefined;
   /** Region keys of `raster` outside the editor's reach, verbatim. */
   readonly rasterExtra: Readonly<Record<string, unknown>>;
-  readonly window: TiffPixelWindow;
+  readonly window: TiffWindow;
   readonly windowExtra: Readonly<Record<string, unknown>>;
   readonly regions: readonly EditableTextRegion[];
   /** Payload keys this schema version does not declare, verbatim. */

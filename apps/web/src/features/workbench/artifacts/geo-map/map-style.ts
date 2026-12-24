@@ -31,14 +31,6 @@ export function appendFeatureIndicesParam(url: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}include_indices=1`;
 }
 
-const GEOJSON_FEATURES_PATH = /\/artifacts\/([^/?#]+)\/geo\/features\.geojson/;
-
-/** The `geo.feature_collection` a layer's GeoJSON URL reads, or null. */
-export function sourceArtifactIdFromGeoJsonUrl(dataUrl: string): string | null {
-  const match = GEOJSON_FEATURES_PATH.exec(dataUrl);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
-}
-
 /**
  * A MapLibre raster source knows `attribution` as a string or not at all, and a
  * TileJSON without one reaches us as `null`. Writing the key with `undefined`

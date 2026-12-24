@@ -55,9 +55,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   openai_compatible: "OpenAI-compatible",
   mistral: "Mistral",
   reducto: "Reducto",
-  label_studio: "Label Studio",
   litellm: "LiteLLM",
-  s3: "S3",
   generic: "Generic",
 };
 
@@ -77,7 +75,6 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   api_base: "API base URL",
   endpoint: "Endpoint",
   region: "Region",
-  label_studio_url: "Label Studio URL",
 };
 
 /** A verification field's label: `base_url` → `Base URL`. */

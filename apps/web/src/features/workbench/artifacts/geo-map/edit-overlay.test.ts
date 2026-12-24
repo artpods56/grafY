@@ -327,14 +327,14 @@ describe("computeEditOverlayCameraTarget", () => {
 });
 
 describe("formatEditPinStatus", () => {
-  it("prints the move and the active coordinates, latitude first", () => {
+  it("prints the move and the active coordinates, longitude first", () => {
     const active = { lon: 30.6262, lat: 53.9507 };
     const degrees = (1.4 / EARTH_RADIUS_KM) * (180 / Math.PI);
     const original = { lon: 30.6262, lat: 53.9507 - degrees };
     expect(formatEditPinStatus(active, original)).toBe(
-      "Moved 1.4 km · 53.95070, 30.62620",
+      "Moved 1.4 km · 30.62620, 53.95070",
     );
-    expect(formatEditPinStatus(active, active)).toBe("53.95070, 30.62620");
+    expect(formatEditPinStatus(active, active)).toBe("30.62620, 53.95070");
     expect(formatEditPinStatus(null, original)).toBe("");
   });
 });

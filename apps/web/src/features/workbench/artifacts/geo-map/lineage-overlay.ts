@@ -11,7 +11,6 @@ import type maplibregl from "maplibre-gl";
 import type { GeoRenderLayer } from "@/lib/api";
 
 import type { ArtifactLineageFeatureMatch } from "../artifact-interactions";
-import { sourceArtifactIdFromGeoJsonUrl } from "./map-style";
 import { LINKED_SELECTION_HEX } from "./style-constants";
 
 /** The property the feature route stamps on each feature with `include_indices`. */
@@ -111,9 +110,7 @@ export function matchBelongsToLayer(
 ): boolean {
   if (match.layerId !== null && match.layerId === layer.id) return true;
   if (layer.source.kind !== "geojson") return false;
-  return (
-    sourceArtifactIdFromGeoJsonUrl(layer.source.data_url) === match.artifactId
-  );
+  return layer.source.artifact_id === match.artifactId;
 }
 
 /** Each feature layer's matched indices, in the order the answer gave them. */

@@ -587,7 +587,7 @@ describe("GeoMapPreview", () => {
     ).toContain("Moved");
     expect(
       container.querySelector("[data-pane-slot='viewport-bar']")?.textContent,
-    ).toContain("53.95070, 30.62620");
+    ).toContain("30.62620, 53.95070");
 
     expect(map.addSource).toHaveBeenCalledWith(
       EDIT_OVERLAY_SOURCE_ID,

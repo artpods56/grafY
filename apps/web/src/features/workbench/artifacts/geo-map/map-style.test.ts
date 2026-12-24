@@ -33,11 +33,7 @@ import {
   FEATURE_INDEX_PROPERTY,
   lineageIndicesByLayer,
 } from "./lineage-overlay";
-import {
-  appendFeatureIndicesParam,
-  createGeoMapStyle,
-  sourceArtifactIdFromGeoJsonUrl,
-} from "./map-style";
+import { appendFeatureIndicesParam, createGeoMapStyle } from "./map-style";
 import { OSM_LAYER_ID, OSM_SOURCE_ID } from "./style-constants";
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
@@ -521,7 +517,8 @@ describe("createGeoMapStyle", () => {
         source: {
           ...layer.source,
           artifact_id: "88888888-8888-4888-8888-888888888888",
-          data_url: FEATURES_URL.replace("7777", "8888"),
+          // Lineage matching uses artifact_id, even when this URL disagrees.
+          data_url: FEATURES_URL,
         },
       }));
       const layers = [points, towns];
@@ -712,15 +709,5 @@ describe("feature index helpers", () => {
     expect(appendFeatureIndicesParam("/a/geo/features.geojson?v=2")).toBe(
       "/a/geo/features.geojson?v=2&include_indices=1",
     );
-  });
-
-  it("reads the feature collection a GeoJSON URL names", () => {
-    expect(sourceArtifactIdFromGeoJsonUrl(FEATURES_URL)).toBe(
-      "77777777-7777-4777-8777-777777777777",
-    );
-    expect(
-      sourceArtifactIdFromGeoJsonUrl(`${FEATURES_URL}?include_indices=1`),
-    ).toBe("77777777-7777-4777-8777-777777777777");
-    expect(sourceArtifactIdFromGeoJsonUrl("/v1/tiles/x.json")).toBeNull();
   });
 });
