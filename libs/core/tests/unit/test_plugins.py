@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+from types import ModuleType
 from typing import cast, override
 from uuid import UUID
 
@@ -1358,19 +1359,6 @@ def test_node_registration_rejects_inherited_docstring() -> None:
         )
 
 
-def test_callable_registration_rejects_missing_docstring() -> None:
-    def undocumented() -> int:
-        return 1
-
-    plugin = Plugin(slug="test.docs", title="Docs")
-    with pytest.raises(
-        PluginRegistrationError, match="test.docs.*test.missing.*undocumented"
-    ):
-        plugin.callable_node(operator_id="test.missing", version=1, title="Missing")(
-            undocumented
-        )
-
-
 def test_function_node_registration_rejects_missing_docstring() -> None:
     async def undocumented(_config: NoConfig, _inputs: EmptyInput) -> EmptyOutput:
         return EmptyOutput()
@@ -1399,21 +1387,72 @@ def test_undocumented_override_does_not_inherit_docstring() -> None:
         plugin.function_node(operator_id="test.override", version=1, title="Override")(
             Child().run
         )
-    with pytest.raises(PluginRegistrationError, match="test.docs.*test.override.*run"):
-        plugin.callable_node(operator_id="test.override", version=1, title="Override")(
-            Child().run
-        )
 
 
-def test_undocumented_callable_instance_names_its_type() -> None:
-    class Undocumented:
-        def __call__(self) -> int:
-            return 1
+def _import_operator_module(plugin: Plugin, name: str) -> ModuleType:
+    """Do what importing an operator module does: register its node."""
 
-    plugin = Plugin(slug="test.docs", title="Docs")
+    class OperatorNode(DefaultNode):
+        """Returns an empty output."""
+
+    OperatorNode.__module__ = name
+    plugin.node(operator_id=name, version=1, title="Operator")(OperatorNode)
+    return ModuleType(name)
+
+
+def test_with_operators_accepts_exactly_the_registering_modules() -> None:
+    plugin = Plugin(slug="test.manifest", title="Manifest")
+    first = _import_operator_module(plugin, "family.first")
+    second = _import_operator_module(plugin, "family.second")
+
+    manifest = plugin.with_operators(second, first)
+
+    assert manifest is plugin
+    assert [node.key for node in manifest.nodes] == [
+        ("family.first", 1),
+        ("family.second", 1),
+    ]
+
+
+def test_with_operators_matches_a_function_node_by_its_own_module() -> None:
+    plugin = Plugin(slug="test.manifest", title="Manifest")
+    plugin.function_node(operator_id="test.function", version=1, title="Function")(
+        empty_function_node
+    )
+
+    manifest = plugin.with_operators(ModuleType(empty_function_node.__module__))
+
+    assert manifest is plugin
+
+
+def test_with_operators_rejects_a_module_listed_twice() -> None:
+    plugin = Plugin(slug="test.manifest", title="Manifest")
+    first = _import_operator_module(plugin, "family.first")
+
     with pytest.raises(
-        PluginRegistrationError, match="test.docs.*test.callable.*Undocumented"
+        PluginRegistrationError, match="test.manifest.*'family.first' twice"
     ):
-        plugin.callable_node(operator_id="test.callable", version=1, title="Callable")(
-            Undocumented()
-        )
+        plugin.with_operators(first, first)
+
+
+def test_with_operators_rejects_a_module_that_registered_no_node() -> None:
+    plugin = Plugin(slug="test.manifest", title="Manifest")
+    first = _import_operator_module(plugin, "family.first")
+
+    with pytest.raises(
+        PluginRegistrationError,
+        match="test.manifest.*'family.helpers' registered no node",
+    ):
+        plugin.with_operators(first, ModuleType("family.helpers"))
+
+
+def test_with_operators_rejects_nodes_from_an_unlisted_module() -> None:
+    plugin = Plugin(slug="test.manifest", title="Manifest")
+    first = _import_operator_module(plugin, "family.first")
+    _import_operator_module(plugin, "family.second")
+
+    with pytest.raises(
+        PluginRegistrationError,
+        match="test.manifest.*unlisted operator modules: family.second",
+    ):
+        plugin.with_operators(first)

@@ -13,7 +13,7 @@ Measured on this tree:
 - `Resolver.target` is `type[object]`. `ArtifactOutputWriter.write` takes `object`. A node that returns the wrong model fails when the writer runs.
 - Every storage-backed resolver repeats the same opening. Load the row, check the workspace, check the ref, then decode. `InlineModelResolver`, `load_file_artifact`, `TableArtifactResolver.resolve` and `FeatureCollectionResolver.resolve` each have their own copy. The table and feature-collection copies do no further unit-of-work work after that load.
 - Writer registration is first-one-wins. Mistral registers writers for `text.markdown@1` and `image.regions@1`, types the text family and the image plugin own. Reducto registers a writer for markdown. The builtin image family owns `image.raster@1` (`libs/workbench/src/grafy_workbench/image/plugin.py` calls `register_artifact_type` and nothing else). The external image plugin registers the only raster writer.
-- `str` is the runtime value of both `scalar.text@1` and `json.schema@1`. The port's `InPort` is the only thing that tells them apart. `callable_nodes.py` hard-codes `str` to text and `int` to integer.
+- `str` is the runtime value of both `scalar.text@1` and `json.schema@1`. The port's `InPort` is the only thing that tells them apart.
 - `shape_field` is accepted by `InPort` and `OutPort`, copied onto port specs, and returned by `PortResponse`. No production node sets it.
 - Provenance metadata is built in `InlineModelOutputWriter.write` and again in `TableArtifactWriter.write`. The shapes match. The merge order does not. Inline applies `context.metadata` last. The table writer applies its own keys last.
 
@@ -215,7 +215,7 @@ Union order is catalog order. The first member's key is `InputPortSpec.accepts`.
 
 `_concrete_type` today rejects a union. It grows one branch: a union of declared classes returns the tuple, and `InputPortSpec.target_type` becomes `value_types: tuple[type, ...]`. Materialization of a union does not try members. It resolves by the ref's key, and the declaration's class must be one of `value_types`.
 
-`callable_nodes.py` lines 64-76 map `str` and `int` by hand, and lines 214 and 256 wrap `InPort` and `OutPort`. Delete the wraps. A signature parameter becomes a port through the same derivation. `str` still means text, because that is the declaration. `JsonSchemaText` means JSON Schema. An annotation that resolves to nothing raises `NodeContractError` naming the parameter.
+`str` still means text, because that is the declaration. `JsonSchemaText` means JSON Schema. A plain function becomes a node only through `Plugin.function_node`, whose input and output models use the same derivation.
 
 `shape_field` is removed from the markers. `InputPortSpec.shape_field` and `OutputPortSpec.shape_field` remain and are always `None`, so `PortResponse` stays valid. Delete the derivation branch that required `ArtifactRef | ArtifactRefSequence` for a config-chosen shape. No node uses it. Tests that set `shape_field` are deleted.
 
@@ -367,7 +367,7 @@ Each commit is green on the commands at the bottom before the next one starts.
 
 2. `feat(core): declare file, raster, table and gis values`. Add `documents.py`, the file subclasses, `RasterImage`, and move the table and GIS bodies. Delete `FileBytesResolver` and the external raster writer registration. Image, table and GIS tests that built a writer by hand build a declaration instead.
 
-3. `feat(core): infer node ports from value classes`. Derivation change, inventory migration, `callable_nodes.py`, startup check, delete `InPort` and `OutPort`. Update `tests/unit/core/test_node_contracts.py` and `tests/unit/core/test_invocation.py` in this commit. Node bodies listed above change here, because the field types change here.
+3. `feat(core): infer node ports from value classes`. Derivation change, inventory migration, startup check, delete `InPort` and `OutPort`. Update `tests/unit/core/test_node_contracts.py` and `tests/unit/core/test_invocation.py` in this commit. Node bodies listed above change here, because the field types change here.
 
 4. `feat(core): type canonical conversions by declaration`. `Conversion`, catalog adapter, docstring, delete the dead plugin conversion API and the old registries' remaining branch. After this commit the fallback is gone.
 

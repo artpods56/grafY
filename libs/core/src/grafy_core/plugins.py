@@ -2,14 +2,22 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from inspect import Parameter, cleandoc, iscoroutinefunction, signature
+from inspect import (
+    Parameter,
+    cleandoc,
+    iscoroutinefunction,
+    isfunction,
+    ismethod,
+    signature,
+)
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 from typing import (
     Any,
     Final,
     Literal,
     Protocol,
+    Self,
     TypeAlias,
     cast,
     get_type_hints,
@@ -51,7 +59,6 @@ from grafy_core.nodes import (
     derive_output_contract,
     validate_service_node,
 )
-from grafy_core.nodes.callable import callable_node_class, own_callable_doc
 from grafy_core.nodes.config_ports import ConfigInputPort, config_input_ports
 from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.nodes.field_options import NodeFieldOptionsProvider
@@ -287,6 +294,20 @@ def _require_service_contract(slug: str, protocol: type[object]) -> ServiceContr
             "contract; decorate the class with service_contract"
         )
     return spec
+
+
+def own_callable_doc(function: Callable[..., object]) -> str | None:
+    """Return a callable's own docstring without inheriting method documentation."""
+    target = function.__func__ if ismethod(function) else function
+    if isfunction(target):
+        doc = target.__doc__
+    else:
+        doc = getattr(target, "__dict__", {}).get("__doc__")
+        if doc is None:
+            doc = type(target).__dict__.get("__doc__")
+    if not isinstance(doc, str):
+        return None
+    return cleandoc(doc).strip() or None
 
 
 class UnknownOperatorError(LookupError):
@@ -609,59 +630,35 @@ class Plugin:
 
         return decorate
 
-    def callable_node[FunctionT: Callable[..., object]](
-        self,
-        *,
-        operator_id: str,
-        version: int,
-        title: str,
-        output_name: str = "result",
-        http_egress: NodeHttpEgressContract | None = None,
-        required_capabilities: tuple[PluginRuntimeCapability, ...] = (),
-        cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER,
-    ) -> Callable[[FunctionT], FunctionT]:
-        """Register a typed callable without separate configuration or port models.
+    def with_operators(self, *modules: ModuleType) -> Self:
+        """Check that exactly these modules registered this family's nodes.
 
-        Positional parameters are graph inputs, keyword-only parameters are
-        configuration, and the return value is one artifact output. An exact
-        first NodeExecutionContext parameter is injected by the runtime.
-        A positional annotation is a port when its class is a declared value.
-        ``str`` is text and ``int`` is an integer once those declarations are
-        noted. The classes must still be owned types or explicit dependencies.
-        Sync functions run
-        in a worker thread; async functions run on the executor's event loop.
-        The decorator returns the original callable for ordinary Python use.
+        Importing an operator module registers its nodes. The manifest lists the
+        modules it imported, so a forgotten or stale import fails at load.
         """
 
-        def decorate(function: FunctionT) -> FunctionT:
-            doc = own_callable_doc(function)
-            if not doc:
-                name = getattr(function, "__name__", type(function).__name__)
+        registered = {
+            registration.node_class.__module__ for registration in self._nodes.values()
+        }
+        listed: set[str] = set()
+        for module in modules:
+            name = module.__name__
+            if name in listed:
                 raise PluginRegistrationError(
-                    f"Plugin {self.slug!r} node {operator_id!r} function {name!r} requires a docstring"
+                    f"Plugin {self.slug!r} lists operator module {name!r} twice"
                 )
-            try:
-                node_class = callable_node_class(
-                    function,
-                    operator_id=operator_id,
-                    version=version,
-                    output_name=output_name,
-                )
-            except Exception as exc:
+            if name not in registered:
                 raise PluginRegistrationError(
-                    f"Plugin {self.slug!r} callable node {operator_id!r}: {exc}"
-                ) from exc
-            self.node(
-                operator_id=operator_id,
-                version=version,
-                title=title,
-                http_egress=http_egress,
-                required_capabilities=required_capabilities,
-                cache_policy=cache_policy,
-            )(node_class)
-            return function
-
-        return decorate
+                    f"Plugin {self.slug!r} operator module {name!r} registered no node"
+                )
+            listed.add(name)
+        unlisted = sorted(registered - listed)
+        if unlisted:
+            raise PluginRegistrationError(
+                f"Plugin {self.slug!r} has nodes from unlisted operator modules: "
+                f"{', '.join(unlisted)}"
+            )
+        return self
 
     def register_artifact_type(self, artifact_type: ArtifactTypeSpec) -> None:
         key = (
