@@ -20,13 +20,12 @@ from grafy_core.spatial.contracts import GeoMapDocument, GeoMapLayer
 from grafy_plugin_gis.artifacts import (
     GEO_MAP_DOCUMENT,
     GEO_MAP_LAYER,
-    GEO_PLACE_CANDIDATES,
     GEO_POINT,
 )
-from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
+from grafy_plugin_gis.place_contracts import GeoPoint
 
 GIS = Plugin(
-    slug="external.gis",
+    slug="gis",
     title="Maps",
     capabilities=(
         PluginRuntimeCapability.NETWORK_EGRESS,
@@ -46,4 +45,3 @@ GIS.register(feature_collection_artifact())
 GIS.register(inline_model_artifact(GEO_MAP_LAYER, GeoMapLayer))
 GIS.register(inline_model_artifact(GEO_MAP_DOCUMENT, GeoMapDocument))
 GIS.register(inline_model_artifact(GEO_POINT, GeoPoint))
-GIS.register(inline_model_artifact(GEO_PLACE_CANDIDATES, GeoPlaceCandidates))

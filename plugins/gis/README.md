@@ -1,7 +1,7 @@
 # Grafy GIS family
 
 Installed application family for GIS imports, layers, and map documents. Its
-stable identifier is `external.gis`.
+stable identifier is `gis`.
 
 Install the Python workspace with `uv sync`. The GIS family uses stored TIFFs
 directly in map layers. The tiler renders their map tiles on demand.
@@ -48,9 +48,6 @@ accepts a map layer, a feature collection, a georeferenced TIFF, a virtual raste
 ordered list of one of these. Anything but a map layer is drawn with the default style, so
 add a layer node only to change the style. Connecting one artifact twice fails the run, and
 a raster without georeferencing fails the whole map.
-
-Version 1 takes a single ordered list of map layers. It is unlisted and stays registered
-for saved Graphs.
 
 `gis.map.raster_mosaic@1` stacks up to 64 georeferenced TIFFs or virtual rasters into one
 layer. Masked-out areas are transparent and show the sheets below; the mask's fill color is
@@ -110,8 +107,6 @@ Inputs are `name` (`scalar.text@1`) and an optional `near` point
 | `country_code`, `admin1` | text | Country and first-order region |
 | `feature_class`, `feature_code` | text | GeoNames feature classification |
 | `population` | integer | As GeoNames reports it |
-
-Stored `geo.place_candidates@1` artifacts from earlier lookups stay readable.
 
 It calls `https://secure.geonames.org` only:
 

@@ -14,7 +14,7 @@ from grafy_core.spatial.contracts import (
     GeoMapLayer,
 )
 
-from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
+from grafy_plugin_gis.place_contracts import GeoPoint
 
 GEO_MAP_LAYER = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.map_layer", 1),
@@ -34,12 +34,5 @@ GEO_POINT = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.point", 1),
     title="Map point",
     payload_schema=cast(JsonObject, GeoPoint.model_json_schema()),
-    preview_kind=ArtifactPreviewKind.TEXT,
-)
-
-GEO_PLACE_CANDIDATES = ArtifactTypeSpec(
-    key=ArtifactTypeKey("geo.place_candidates", 1),
-    title="Place candidates",
-    payload_schema=cast(JsonObject, GeoPlaceCandidates.model_json_schema()),
     preview_kind=ArtifactPreviewKind.TEXT,
 )
