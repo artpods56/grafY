@@ -27,12 +27,7 @@ import type {
 } from "./cell-contracts";
 import { detectCellDockedJoins, seamPipePoints } from "./cell-docking";
 import type { StagePipe, StageWell } from "./cell-glass-stage";
-import {
-  isAnnotationCard,
-  isLegacySection,
-  straddlesSectionEdge,
-  withSectionMembers,
-} from "./section-containment";
+import { isAnnotationCard, withSectionMembers } from "./section-containment";
 import {
   computeCellResize,
   createGroupDragSession,
@@ -1269,21 +1264,12 @@ function resolveLanding(
   delta: CellCoord,
 ): CellCoord {
   if (phase.annotationsOnly) return delta;
-  // Only legacy sections constrain a landing. Crossing a named graph's
-  // outline has no effect on the drop position or on membership.
-  const sections = phase.graphAtPickup.cards.filter(
-    (card) =>
-      isLegacySection(card.id, phase.surfacesAtPickup) &&
-      !phase.session.movingCardIds.has(card.id),
-  );
+  // Crossing a named graph's outline has no effect on the drop position or on
+  // membership, so only foreground cards are obstacles.
   return resolveNonOverlappingDelta(
     obstacleForeground(phase.foregroundAtPickup, phase.openSpread),
     phase.session.movingCardIds,
     delta,
-    undefined,
-    sections.length
-      ? (shifted) => !straddlesSectionEdge(shifted, sections)
-      : undefined,
   );
 }
 

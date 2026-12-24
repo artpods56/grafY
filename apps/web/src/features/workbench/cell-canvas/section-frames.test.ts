@@ -38,6 +38,7 @@ const surfaces = {
     variant: "section",
     color: "slate",
     title: "",
+    memberIds: [],
     bodyText: "",
     layer: "under-cards",
   },
@@ -45,7 +46,7 @@ const surfaces = {
 } satisfies Record<string, CellCardSurfaceData>;
 
 describe("section frames", () => {
-  it("follows a member across both edges of an old frame and ignores cards inside", () => {
+  it("follows a member across both edges of its authored frame and ignores cards inside", () => {
     const frame = card("section", 0, 0, 40, 30, {
       resizable: true,
       resizeBounds: bounds,
@@ -91,32 +92,15 @@ describe("section frames", () => {
       resizable: true,
       resizeBounds: bounds,
     });
-    const named = {
-      ...surfaces,
-      section: { ...surfaces.section, memberIds: [] },
-    };
     expect(
-      withSectionFrames([frame, card("node", 2, 2, 15, 7)], named)[0],
+      withSectionFrames([frame, card("node", 2, 2, 15, 7)], surfaces)[0],
     ).toBe(frame);
   });
 
-  it("stops a section at the cards it holds, so a resize cannot cut one", () => {
+  it("keeps the usual resize floor whatever cards sit inside an empty section", () => {
     const cards = [
       card("section", 0, 0, 40, 30, { resizeBounds: bounds }),
-      card("node", 4, 4, 10, 6),
-    ];
-    const [section] = withSectionFrames(cards, surfaces);
-    expect(section?.resizeBounds).toEqual({
-      ...bounds,
-      minWidthCells: 15,
-      minHeightCells: 11,
-    });
-  });
-
-  it("keeps the usual floor for an empty section and leaves other cards alone", () => {
-    const cards = [
-      card("section", 0, 0, 40, 30, { resizeBounds: bounds }),
-      card("node", 60, 4, 10, 6, { resizeBounds: bounds }),
+      card("node", 4, 4, 10, 6, { resizeBounds: bounds }),
     ];
     const [section, node] = withSectionFrames(cards, surfaces);
     expect(section?.resizeBounds).toEqual(bounds);

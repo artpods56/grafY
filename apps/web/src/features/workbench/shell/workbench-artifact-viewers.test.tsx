@@ -145,6 +145,7 @@ describe("useArtifactViewerCommands", () => {
             title: "",
             color: "#ffaa33",
             layout: { width: 240, height: 160 },
+            member_ids: [],
           },
         ],
       });

@@ -1,6 +1,6 @@
 import type { CellCardSurfaceData } from "./cell-contracts";
 import type { CellCardModel, CellRect } from "./cell-model";
-import { isSectionCard, sectionMinimumSize } from "./section-containment";
+import { isSectionCard } from "./section-containment";
 
 /** Leave room for the name and the ports on either side of the cards. */
 export const FRAME_PADDING_CELLS = 2;
@@ -47,7 +47,7 @@ export function frameAroundMembers(
   };
 }
 
-/** Keep authored geometry for empty graphs and for legacy section migration. */
+/** Draw each frame around its members. An empty graph keeps its authored frame. */
 export function withSectionFrames(
   cards: readonly CellCardModel[],
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
@@ -62,20 +62,6 @@ export function withSectionFrames(
     const surface = surfaces[card.id];
     if (surface?.kind !== "annotation" || surface.variant !== "section")
       return card;
-    if (surface.memberIds !== undefined) {
-      return frameAroundMembers(card, surface.memberIds, memberRect);
-    }
-    if (!card.resizeBounds) return card;
-    const floor = sectionMinimumSize(card, cards, surfaces);
-    if (!floor) return card;
-    const bounds = card.resizeBounds;
-    return {
-      ...card,
-      resizeBounds: {
-        ...bounds,
-        minWidthCells: Math.max(bounds.minWidthCells, floor.widthCells),
-        minHeightCells: Math.max(bounds.minHeightCells, floor.heightCells),
-      },
-    };
+    return frameAroundMembers(card, surface.memberIds ?? [], memberRect);
   });
 }

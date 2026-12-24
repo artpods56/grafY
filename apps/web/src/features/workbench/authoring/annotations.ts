@@ -44,8 +44,8 @@ export interface SerializedAnnotation {
   /** A section's name. */
   title: string;
   color: AnnotationColor;
-  /** Omitted on legacy sections. An empty list is an explicitly empty graph. */
-  member_ids?: readonly string[] | null;
+  /** The cards a named graph holds. Always empty on a note. */
+  member_ids: readonly string[];
 }
 
 export interface AnnotationNodeData {
@@ -54,6 +54,7 @@ export interface AnnotationNodeData {
   text: string;
   title: string;
   color: AnnotationColor;
+  /** The cards a section holds. A note has none. */
   memberIds?: readonly string[];
 }
 
@@ -142,7 +143,7 @@ export function annotationsFromPresentation(
         text: annotation.kind === "text" ? (annotation.text ?? "") : "",
         title: annotation.kind === "section" ? (annotation.title ?? "") : "",
         color: normalizeAnnotationColor(annotation.color),
-        ...(annotation.kind === "section" && annotation.member_ids != null
+        ...(annotation.kind === "section"
           ? { memberIds: [...annotation.member_ids] }
           : {}),
       },
@@ -168,9 +169,8 @@ export function serializeAnnotations(
       text,
       title,
       color: normalizeAnnotationColor(node.data.color),
-      ...(node.data.kind === "section" && node.data.memberIds !== undefined
-        ? { member_ids: [...node.data.memberIds] }
-        : {}),
+      member_ids:
+        node.data.kind === "section" ? [...(node.data.memberIds ?? [])] : [],
     };
   });
 }

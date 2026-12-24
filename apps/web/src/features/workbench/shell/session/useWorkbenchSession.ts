@@ -20,6 +20,7 @@ import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
 import { resolveGraphSemantics } from "../../authoring/graph-semantics";
 import {
   createGraphDraft,
+  pruneGraphMembership,
   type AuthoredGraphDocument,
 } from "../../authoring/graph-document";
 import {
@@ -34,13 +35,17 @@ import type {
 } from "../../authoring/types";
 import { useCollectionSparePlug } from "../../authoring/useCollectionSparePlug";
 import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
+import type { WorkbenchRoomCommandSync } from "../../authoring/workbench-authoring-commands";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import { useNodeCommands } from "../../authoring/workbench-node-commands";
 import { useCanvasLab } from "../../cell-canvas/CanvasLabProvider";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
-import { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
+import {
+  useWorkbenchSyncReducer,
+  type PresentationRoomSync,
+} from "../../collaboration/useWorkbenchSyncReducer";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import { useNodeSecrets } from "../../execution/useNodeSecrets";
 import { savedGraphRunBlockedReason } from "../../execution/useRunExecution";
@@ -56,10 +61,6 @@ import {
   useArtifactViewerCommands,
   useArtifactViewerState,
 } from "../workbench-artifact-viewers";
-import {
-  editableGraphPresentation,
-  createGraphMembershipEdits,
-} from "./graph-membership";
 import { selectedCardIds } from "./selection-model";
 import {
   canRunSavedGraph as savedGraphCanRun,
@@ -151,9 +152,14 @@ export function useWorkbenchSession({
   const localAuthoringBlockedMessageRef = React.useRef(
     "Editing is unavailable until this Project is synchronized.",
   );
-  const [membership] = React.useState(createGraphMembershipEdits);
-  const roomCommandSyncRef = membership.graphEdits;
-  const presentationRoomSyncRef = membership.presentationEdits;
+  const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
+    submitLocal: () => undefined,
+  });
+  const presentationRoomSyncRef = React.useRef<PresentationRoomSync>({
+    submitReplace: () => undefined,
+    submitMove: () => undefined,
+    submitMoveAnnotations: () => undefined,
+  });
   const [cleanupPanelOpen, setCleanupPanelOpen] = React.useState(false);
   const closeGridPanel = React.useCallback(() => {
     setLabPanelOpen(false);
@@ -418,10 +424,9 @@ export function useWorkbenchSession({
   );
   const replacePresentation = React.useCallback(
     (presentation: GraphPresentation) => {
-      membership.setPending(null);
       setArtifactViewers(artifactViewersFromPresentation(presentation));
     },
-    [membership, setArtifactViewers],
+    [setArtifactViewers],
   );
   /**
    * The artifact-card layer is replaced whole whenever the active graph changes, and both
@@ -434,30 +439,27 @@ export function useWorkbenchSession({
     () => presentationFromArtifactViewers(sceneArtifactViewers),
     [sceneArtifactViewers],
   );
-  const sharedPresentation = React.useMemo(
-    () =>
-      editableGraphPresentation(authoredDocument, storedPresentation, registry),
-    [authoredDocument, storedPresentation, registry],
-  );
-  // Freeze legacy membership locally before the next gesture. The normal
-  // presentation commit persists it when the person edits the canvas.
+  const sharedPresentation = React.useMemo(() => {
+    const annotations = pruneGraphMembership(
+      authoredDocument,
+      storedPresentation,
+    );
+    return annotations === storedPresentation.annotations
+      ? storedPresentation
+      : { ...storedPresentation, annotations };
+  }, [authoredDocument, storedPresentation]);
+  // Drop members the document no longer holds before the next gesture. The
+  // normal presentation commit persists it when the person edits the canvas.
   React.useLayoutEffect(() => {
     if (sharedPresentation === storedPresentation) return;
     setArtifactViewers((current) => {
       if (current !== artifactViewers) return current;
-      if (
-        storedPresentation.annotations.some(
-          (a) => a.kind === "section" && a.member_ids == null,
-        )
-      ) {
-        membership.setPending(() => artifactViewersRef.current);
-      }
       return {
         ...current,
         annotations: current.annotations.map((annotation, index) => {
           const memberIds = sharedPresentation.annotations[index]?.member_ids;
           if (
-            memberIds == null ||
+            !memberIds ||
             memberIds === storedPresentation.annotations[index]?.member_ids
           )
             return annotation;
@@ -467,8 +469,6 @@ export function useWorkbenchSession({
     });
   }, [
     artifactViewers,
-    artifactViewersRef,
-    membership,
     setArtifactViewers,
     sharedPresentation,
     storedPresentation,
@@ -543,8 +543,8 @@ export function useWorkbenchSession({
     selectedNodeIds,
     screenToCanvasPoint,
     cellToWorldOrigin,
-    roomCommandSyncRef: membership.authoring,
-    presentationRoomSyncRef: membership.presentation,
+    roomCommandSyncRef,
+    presentationRoomSyncRef,
   });
   const {
     activeGraph,

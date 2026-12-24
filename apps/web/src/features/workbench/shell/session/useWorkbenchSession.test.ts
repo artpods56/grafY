@@ -224,14 +224,14 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
   expect(savedGraphExecutionFingerprint).not.toHaveBeenCalled();
 });
 
-it("freezes legacy section membership without losing selection and redraws edits", async () => {
+const section = createAnnotationNode("section", { x: 0, y: 0 }, "section");
+
+it("leaves an explicitly empty section empty around a card and redraws membership edits", async () => {
   const { result } = await renderHook(useSessionScene, undefined);
-  const section = createAnnotationNode("section", { x: 0, y: 0 }, "section");
-  delete section.data.memberIds;
 
   await act(() =>
     result.current.setArtifactViewers({
-      nodes: [card],
+      nodes: [{ ...card, position: { x: 25, y: 25 } }],
       annotations: [section],
       views: [],
       edges: [],
@@ -251,7 +251,6 @@ it("freezes legacy section membership without losing selection and redraws edits
         ...a,
         data: { ...a.data, memberIds: [card.id] },
       })),
-      nodes: [{ ...card, position: { x: 25, y: 25 } }],
     })),
   );
 
@@ -259,10 +258,49 @@ it("freezes legacy section membership without losing selection and redraws edits
   expect(result.current.storedPresentation.annotations[0]?.member_ids).toEqual([
     card.id,
   ]);
-  expect(result.current.storedPresentation.viewers[0]?.position).toEqual({
-    x: 25,
-    y: 25,
+});
+
+it("drops a member the document no longer holds without losing selection", async () => {
+  const { result } = await renderHook(useSessionScene, undefined);
+  const grouped = {
+    ...section,
+    data: { ...section.data, memberIds: ["a", card.id] },
+  };
+  const document = {
+    name: "Graph",
+    nodes: [
+      addNodeCommand("a", createWorkflowNodeData(spec), { x: 0, y: 0 }).node,
+    ],
+    edges: [],
+    origins: [],
+    agents: [],
+  };
+  await act(() => {
+    result.current.authoring.replaceDocument(document);
+    result.current.setArtifactViewers({
+      nodes: [card],
+      annotations: [grouped],
+      views: [],
+      edges: [],
+      bindings: [],
+    });
   });
+  const before = result.current.sharedPresentation.annotations[0]?.member_ids;
+
+  await act(() =>
+    result.current.authoring.replaceDocument({ ...document, nodes: [] }),
+  );
+
+  const current = result.current;
+  expect(before).toEqual(["a", card.id]);
+  expect(current.artifactViewers.annotations[0]).toMatchObject({
+    selected: true,
+    data: { memberIds: [card.id] },
+  });
+  expect(current.storedPresentation.annotations[0]?.member_ids).toEqual([
+    card.id,
+  ]);
+  expect(current.sharedPresentation).toBe(current.storedPresentation);
 });
 
 it("tracks card insertion, order and removal even when only their ids differ", async () => {
