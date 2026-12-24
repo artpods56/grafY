@@ -963,7 +963,7 @@ def test_family_implementation_identity_is_isolated(
     assert identity in workspace_modules
     assert "grafy_core.kernel.implementation_identity" not in workspace_modules
     # Every intermediate helper in a family is itself checked, including the
-    # package initializers. This also covers plugin imports of Workbench helpers.
+    # package initializers.
     assert not [
         (source, target)
         for source, target in workspace_edges
@@ -1021,6 +1021,72 @@ def test_operators_do_not_reach_a_family_manifest() -> None:
 
     assert modules
     assert offenders == {}
+
+
+def test_operators_do_not_reach_each_other() -> None:
+    """A node's digest covers its whole import closure (ADR 0020).
+
+    One operator module importing another, even through a helper, makes an edit to
+    either invalidate the results of both. Code they share belongs in a module that
+    registers no node.
+    """
+    modules = {
+        node.node_class.__module__ for node in build_application_registry().nodes
+    }
+
+    offenders = {
+        module: reached
+        for module in modules
+        if (reached := sorted((import_closure(module) & modules) - {module}))
+    }
+
+    assert modules
+    assert offenders == {}
+
+
+def test_plugins_do_not_import_the_workbench(workspace_edges: Edges) -> None:
+    """A digest stops at the top-level package, so a Workbench helper goes untracked.
+
+    Editing it would change a plugin node's output and leave its cached results in
+    place. Arithmetic that both sides need lives in `grafy_core.contracts`.
+    """
+    plugin_edges = [
+        (source, target)
+        for source, target in workspace_edges
+        if source.startswith("grafy_plugin_")
+    ]
+
+    offenders = [
+        (source, target)
+        for source, target in plugin_edges
+        if _under(target, "grafy_workbench")
+    ]
+
+    assert plugin_edges
+    assert offenders == []
+
+
+@pytest.mark.parametrize("family", ["gis", "map_toponyms"])
+def test_plugin_subpackages_do_not_import_each_other(
+    family: str, workspace_modules: dict[str, Path], workspace_edges: Edges
+) -> None:
+    """Each subpackage is one use case. What two of them share lives at the package root."""
+    root = f"grafy_plugin_{family}"
+    subpackages = {
+        module
+        for module, path in workspace_modules.items()
+        if path.name == "__init__.py" and module.rpartition(".")[0] == root
+    }
+
+    offenders = [
+        (source, target)
+        for source, target in workspace_edges
+        for subpackage in subpackages
+        if _under(source, subpackage) and _under(target, *(subpackages - {subpackage}))
+    ]
+
+    assert subpackages
+    assert offenders == []
 
 
 def test_no_legacy_api_paths(

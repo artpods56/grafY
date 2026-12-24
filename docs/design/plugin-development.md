@@ -66,7 +66,11 @@ identity hashes every module it can reach by import inside its top-level package
   the manifest would reach all its siblings, and editing one would invalidate all.
 - `__init__.py` stays empty, because importing a submodule imports its parents.
 - Code two operators share goes in a module that registers no node. Importing a
-  helper from a sibling operator ties the two identities together.
+  helper from a sibling operator ties the two identities together. In `gis` and
+  `map_toponyms`, a module that two subpackages share sits at the package root.
+- A plugin never imports `grafy_workbench`. The hash stops at the top-level package,
+  so a change there would leave the plugin's cached results in place. Arithmetic
+  both sides need goes in `grafy_core.contracts`, under the epoch rule for Core.
 - Load a family from `<family>.plugin`. The object in `declaration.py` has no
   operators until something imports them.
 - Third-party versions count too. In a distribution that holds several families,
@@ -75,7 +79,9 @@ identity hashes every module it can reach by import inside its top-level package
   dependencies and the extras of the subpackages it reaches, and nothing else.
 
 `tests/architecture/test_import_boundaries.py` checks that initializers are empty, that no
-operator reaches its manifest, and that each AI provider's imports are covered by its extra.
+operator reaches its manifest or another operator, that plugins do not import the
+Workbench or cross their own subpackages, and that each AI provider's imports are
+covered by its extra.
 
 ## Dependency and registration boundaries
 
