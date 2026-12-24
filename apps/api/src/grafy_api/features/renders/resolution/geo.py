@@ -26,6 +26,7 @@ from grafy_api.features.renders.contracts import (
 from grafy_api.features.renders.draw import geo as draw
 from grafy_api.features.renders.draw.panes import FallbackPaneSpec, PaneBody
 from grafy_api.features.renders.models import MAX_GEO_FEATURES_DRAWN
+from grafy_api.features.renders.resolution import wms
 from grafy_api.features.renders.resolution.common import get_session_pane
 from grafy_api.features.renders.resolution.geojson import parse_geojson_features
 
@@ -72,6 +73,16 @@ class GeoResolution:
         raster: list[draw.RasterSpec] = []
         total_features = 0
         truncated = False
+        viewport: draw.MapViewportSpec | None = None
+        if session_pane is not None and isinstance(
+            session_pane.viewport, ViewSessionMapViewport
+        ):
+            viewport = draw.MapViewportSpec(
+                center_lon=session_pane.viewport.center[0],
+                center_lat=session_pane.viewport.center[1],
+                zoom=session_pane.viewport.zoom,
+                bearing=session_pane.viewport.bearing,
+            )
         for layer in descriptor.layers:
             if not layer.visible:
                 continue
@@ -107,7 +118,37 @@ class GeoResolution:
                     )
                 except Exception:
                     continue
-                raster.append(draw.RasterSpec(png=overview.png, bounds=source.bounds))
+                raster.append(
+                    draw.RasterSpec(
+                        png=overview.png,
+                        bounds=source.bounds,
+                        opacity=layer.opacity,
+                    )
+                )
+            else:
+                # A WMS layer stores no raster artifact: the tilejson URL names
+                # the map layer artifact whose tiles the geo tile service
+                # fetches through the egress-checked WMS port.
+                artifact_id = wms.layer_artifact_id(source)
+                if artifact_id is None:
+                    continue
+                layer_artifact = await self._geo_tiles.get(
+                    access.workspace_id, artifact_id
+                )
+                if layer_artifact is None:
+                    continue
+                raster.extend(
+                    await wms.fetch_underlay(
+                        self._geo_tiles,
+                        layer_artifact,
+                        workspace_id=access.workspace_id,
+                        source=source,
+                        min_zoom=layer.min_zoom,
+                        max_zoom=layer.max_zoom,
+                        opacity=layer.opacity,
+                        viewport_zoom=viewport.zoom if viewport is not None else None,
+                    )
+                )
         selected = frozenset(
             {
                 item.index
@@ -145,16 +186,6 @@ class GeoResolution:
                     )
                     for row in other_session.candidates.rows
                 )
-        viewport: draw.MapViewportSpec | None = None
-        if session_pane is not None and isinstance(
-            session_pane.viewport, ViewSessionMapViewport
-        ):
-            viewport = draw.MapViewportSpec(
-                center_lon=session_pane.viewport.center[0],
-                center_lat=session_pane.viewport.center[1],
-                zoom=session_pane.viewport.zoom,
-                bearing=session_pane.viewport.bearing,
-            )
         bounds = descriptor.initial_bounds
         if bounds is None:
             layer_bounds = [

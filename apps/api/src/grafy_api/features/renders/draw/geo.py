@@ -41,6 +41,7 @@ class GeoLayerSpec:
 class RasterSpec:
     png: bytes
     bounds: tuple[float, float, float, float]
+    opacity: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +162,11 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
         resized = picture.resize(
             (x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box
         ).convert("RGB")
-        image.paste(resized, (x0, y0))
+        if raster.opacity >= 1.0:
+            image.paste(resized, (x0, y0))
+        else:
+            alpha = max(0, min(255, round(255 * raster.opacity)))
+            image.paste(resized, (x0, y0), Image.new("L", resized.size, alpha))
 
     # Vector features.
     for layer in spec.layers:

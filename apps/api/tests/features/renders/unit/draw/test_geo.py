@@ -105,3 +105,30 @@ def test_raster_sheet_edge_at_negative_fractional_pixel_aligns_without_shift() -
     assert image.getpixel((15, 117)) == _SOLID_RED
     assert image.getpixel((16, 117)) == _SOLID_RED
     assert image.getpixel((17, 117)) == _MAP_BG
+
+
+def test_half_opacity_raster_blends_with_the_map_background() -> None:
+    raster = geo_draw.RasterSpec(
+        png=_solid_png(64, 64, _SOLID_RED),
+        bounds=(-127.0, -20.0, -102.0, 20.0),
+        opacity=0.5,
+    )
+    spec = geo_draw.GeoPaneSpec(
+        layers=(),
+        raster=(raster,),
+        viewport=geo_draw.MapViewportSpec(100.0, 0.0, 0.0, 0.0),
+        selected_indices=frozenset(),
+        candidates=(),
+        feature_count=0,
+        truncated=False,
+        bounds_text="",
+    )
+
+    image = geo_draw.draw_geo_pane(spec, 320, 256, draw_primitives.load_fonts())
+
+    pixel = image.getpixel((8, 117))
+    assert isinstance(pixel, tuple)
+    assert pixel != _SOLID_RED
+    assert pixel != _MAP_BG
+    for channel, low, high in zip(pixel, _SOLID_RED, _MAP_BG, strict=True):
+        assert low < channel < high
