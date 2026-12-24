@@ -411,6 +411,67 @@ def test_system_plugins_do_not_import_other_plugin_implementations() -> None:
     assert offenders == []
 
 
+AI_ROOT = REPO_ROOT / "plugins/ai/src/grafy_plugin_ai"
+AI_PROVIDERS = tuple(
+    sorted(path.parent.name for path in AI_ROOT.glob("*/declaration.py"))
+)
+# Import names whose distribution is called something else.
+DISTRIBUTIONS = {"PIL": "pillow", "reducto": "reductoai"}
+
+
+def test_ai_package_holds_the_four_provider_families() -> None:
+    assert AI_PROVIDERS == ("litellm_ocr", "llm", "mistral", "reducto")
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+def test_ai_providers_do_not_import_each_other(provider: str) -> None:
+    """Sharing one distribution does not make the provider families one family.
+
+    An import between them would also pull the other provider's extra into this
+    one's implementation identity (ADR 0020).
+    """
+
+    own_package = f"grafy_plugin_ai.{provider}"
+    offenders: list[str] = []
+    for path in (AI_ROOT / provider).rglob("*.py"):
+        package = ".".join(path.parent.relative_to(AI_ROOT.parent).parts)
+        for module in _imported_modules(path.read_text(), package):
+            if _under(module, "grafy_plugin_ai") and not _under(module, own_package):
+                offenders.append(f"{path.relative_to(REPO_ROOT)}: {module}")
+
+    assert offenders == []
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+def test_ai_provider_imports_are_covered_by_its_own_extra(provider: str) -> None:
+    """The extra is the provider's identity scope, so it has to be complete.
+
+    The workspace installs every extra, so a missing one fails nowhere else.
+    """
+
+    project = tomllib.loads((REPO_ROOT / "plugins/ai/pyproject.toml").read_text())[
+        "project"
+    ]
+    extras = cast(dict[str, list[str]], project["optional-dependencies"])
+    declared = {
+        _package_name(requirement)
+        for requirement in (
+            *cast(list[str], project["dependencies"]),
+            *extras[provider.replace("_", "-")],
+        )
+    }
+
+    imported: set[str] = set()
+    for path in (AI_ROOT / provider).rglob("*.py"):
+        package = ".".join(path.parent.relative_to(AI_ROOT.parent).parts)
+        for module in _imported_modules(path.read_text(), package):
+            top_level = module.partition(".")[0]
+            if top_level not in sys.stdlib_module_names:
+                imported.add(DISTRIBUTIONS.get(top_level, top_level))
+
+    assert imported - {"grafy_plugin_ai"} <= declared
+
+
 FORBIDDEN_PLUGIN_OUTER_LAYER_IMPORTS = (
     "grafy_api",
     "grafy_mcp",

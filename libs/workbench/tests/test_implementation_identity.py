@@ -749,6 +749,33 @@ def test_real_locked_versions_are_scoped_to_the_family() -> None:
     assert probe.split("==")[0] not in {entry.split("==")[0] for entry in gis}
 
 
+def test_an_openai_upgrade_moves_only_the_llm_provider(tmp_path: Path) -> None:
+    modules = {
+        ("llm.ocr.provider", 1): "grafy_plugin_ai.llm.ocr",
+        ("mistral.ocr.provider", 1): "grafy_plugin_ai.mistral.ocr",
+        ("reducto.ocr.provider", 1): "grafy_plugin_ai.reducto.ocr",
+        ("ocr.craft_provider", 1): "grafy_plugin_ai.litellm_ocr.craft",
+    }
+    upgraded_text, replaced = re.subn(
+        r'(\[\[package\]\]\nname = "openai"\nversion = ")[^"]+',
+        r"\g<1>99.0.0",
+        UV_LOCK.read_text(encoding="utf-8"),
+    )
+    assert replaced == 1
+    upgraded_lock = _lock(tmp_path, upgraded_text)
+
+    before = RegistryImplementationDigests(modules, uv_lock=UV_LOCK)
+    after = RegistryImplementationDigests(modules, uv_lock=upgraded_lock)
+
+    moved = {
+        operator_id
+        for operator_id, _ in modules
+        if before.implementation_digest(_node("n", operator_id=operator_id))
+        != after.implementation_digest(_node("n", operator_id=operator_id))
+    }
+    assert moved == {"llm.ocr.provider"}
+
+
 def test_real_registry_digests_across_families() -> None:
     from grafy_api.bootstrap.families import build_application_registry
 
