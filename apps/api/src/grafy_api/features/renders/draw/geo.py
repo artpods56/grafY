@@ -141,11 +141,13 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
         max_x = max(c[0] for c in corners)
         min_y = min(c[1] for c in corners)
         max_y = max(c[1] for c in corners)
-        w = max(1, int(max_x - min_x))
-        h = max(1, int(max_y - min_y))
+        # Floor/ceil (not int truncation) so negative fractional edges align
+        # without a one-pixel shift.
+        left, top = math.floor(min_x), math.floor(min_y)
+        w = max(1, math.ceil(max_x) - left)
+        h = max(1, math.ceil(max_y) - top)
         # Sample only the visible part. At high zoom a whole sheet can
         # project to billions of pixels even in a small review pane.
-        left, top = int(min_x), int(min_y)
         x0, y0 = max(0, left), max(0, top)
         x1, y1 = min(width, left + w), min(body_h, top + h)
         if x1 <= x0 or y1 <= y0:

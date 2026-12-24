@@ -1,5 +1,9 @@
 """Geo pane drawing with raster and vector layers."""
 
+from io import BytesIO
+
+from PIL import Image
+
 from grafy_api.features.renders.draw import geo as geo_draw
 from grafy_api.features.renders.draw import primitives as draw_primitives
 
@@ -7,6 +11,16 @@ from apps.api.tests.features.renders.integration.render_support import (
     non_uniform,
     png_bytes,
 )
+
+_MAP_BG = (234, 240, 246)
+_SOLID_RED = (200, 30, 30)
+
+
+def _solid_png(width: int, height: int, color: tuple[int, int, int]) -> bytes:
+    image = Image.new("RGB", (width, height), color)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
@@ -62,3 +76,32 @@ def test_zoomed_raster_covers_only_the_visible_side_of_the_sheet_edge() -> None:
 
     assert image.getpixel((80, 100)) == (234, 240, 246)
     assert image.getpixel((240, 100)) == (200, 30, 30)
+
+
+def test_raster_sheet_edge_at_negative_fractional_pixel_aligns_without_shift() -> None:
+    # Viewport centered at lon=100, zoom=0 projects the raster west edge
+    # (lon=-127) to x=-1.42 and the east edge (lon=-102) to x=16.36.
+    # floor(-1.42)=-2 and ceil(16.36)=17, so the sheet must paint pane
+    # columns [0, 17). int() truncation would paint only [0, 16), shifting
+    # the right edge one pixel short.
+    raster = geo_draw.RasterSpec(
+        png=_solid_png(64, 64, _SOLID_RED),
+        bounds=(-127.0, -20.0, -102.0, 20.0),
+    )
+    spec = geo_draw.GeoPaneSpec(
+        layers=(),
+        raster=(raster,),
+        viewport=geo_draw.MapViewportSpec(100.0, 0.0, 0.0, 0.0),
+        selected_indices=frozenset(),
+        candidates=(),
+        feature_count=0,
+        truncated=False,
+        bounds_text="",
+    )
+
+    image = geo_draw.draw_geo_pane(spec, 320, 256, draw_primitives.load_fonts())
+
+    assert image.getpixel((0, 117)) == _SOLID_RED
+    assert image.getpixel((15, 117)) == _SOLID_RED
+    assert image.getpixel((16, 117)) == _SOLID_RED
+    assert image.getpixel((17, 117)) == _MAP_BG

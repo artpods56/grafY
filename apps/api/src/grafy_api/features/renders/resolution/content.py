@@ -258,7 +258,15 @@ class ContentResolution:
         visible = columns
         if visible_columns:
             by_id = {column.id: column for column in columns}
-            visible = [by_id[key] for key in visible_columns if key in by_id]
+            seen: set[str] = set()
+            filtered = [
+                by_id[key]
+                for key in visible_columns
+                if key in by_id and key not in seen and not seen.add(key)
+            ]
+            # Every saved id stale: fall back to all columns, matching the
+            # frontend column-placement default.
+            visible = filtered or list(columns)
         spec = draw.TablePaneSpec(
             column_titles=tuple(column.title or column.id for column in visible),
             cells=tuple(
