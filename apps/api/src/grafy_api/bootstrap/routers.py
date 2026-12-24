@@ -6,6 +6,7 @@ from grafy_api.features.admin.router import router as admin_router
 from grafy_api.features.agents.router import router as agents_router
 from grafy_api.features.artifacts.images.router import router as images_router
 from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
+from grafy_api.features.artifacts.regions.router import router as regions_router
 from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.features.artifacts.source.router import router as source_router
 from grafy_api.features.artifacts.thumbnails.router import router as thumbnails_router
@@ -76,6 +77,7 @@ def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:
     application.include_router(images_router, prefix="/v1")
     application.include_router(pdfs_router, prefix="/v1")
     application.include_router(source_router, prefix="/v1")
+    application.include_router(regions_router, prefix="/v1")
     application.include_router(thumbnails_router, prefix="/v1")
     application.include_router(library_router, prefix="/v1")
     application.include_router(library_folders_router, prefix="/v1")

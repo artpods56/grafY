@@ -3,8 +3,10 @@
 from dataclasses import dataclass
 from io import BytesIO
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
+
+from grafy_api.shared.fonts import Font, unicode_font
 
 BG = "#F8FAFC"
 
@@ -38,8 +40,6 @@ FONT_SMALL = 10
 
 FONT_HEADER = 12
 
-type Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
-
 
 @dataclass(frozen=True, slots=True)
 class Fonts:
@@ -49,30 +49,12 @@ class Fonts:
     small: Font
 
 
-_UNICODE_FONT_PATHS: tuple[str, ...] = (
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-)
-
-
-def _font(size: int) -> Font:
-    for path in _UNICODE_FONT_PATHS:
-        try:
-            return ImageFont.truetype(path, size=size)
-        except OSError:
-            continue
-    return ImageFont.load_default(size=size)
-
-
 def load_fonts() -> Fonts:
     return Fonts(
-        title=_font(FONT_TITLE),
-        header=_font(FONT_HEADER),
-        body=_font(FONT_BODY),
-        small=_font(FONT_SMALL),
+        title=unicode_font(FONT_TITLE),
+        header=unicode_font(FONT_HEADER),
+        body=unicode_font(FONT_BODY),
+        small=unicode_font(FONT_SMALL),
     )
 
 

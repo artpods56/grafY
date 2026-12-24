@@ -38,6 +38,7 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.pdfs.service import ArtifactPdfService
+from grafy_api.features.artifacts.regions.service import ArtifactRegionService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
@@ -64,6 +65,7 @@ class WorkbenchComponents:
     artifact_pdfs: ArtifactPdfService
     artifact_thumbnails: ArtifactThumbnailService
     artifact_source_views: ArtifactSourceViewService
+    artifact_regions: ArtifactRegionService
     artifact_tables: ArtifactTableService
     artifact_geo: ArtifactGeoService
     artifact_geo_tiles: ArtifactGeoTileService
@@ -262,6 +264,9 @@ def build_workbench_components(
         bucket=bucket,
         storage_backend=storage_backend,
     )
+    artifact_regions = ArtifactRegionService(
+        uow, source_views=artifact_source_views, authoring=artifact_authoring
+    )
     return WorkbenchComponents(
         plugin_registry=plugin_registry,
         upload_config=resolved_upload_config,
@@ -273,6 +278,7 @@ def build_workbench_components(
         artifact_pdfs=ArtifactPdfService(uow, resolved_storage),
         artifact_thumbnails=artifact_thumbnails,
         artifact_source_views=artifact_source_views,
+        artifact_regions=artifact_regions,
         artifact_tables=artifact_tables,
         artifact_geo=artifact_geo,
         artifact_geo_tiles=artifact_geo_tiles,

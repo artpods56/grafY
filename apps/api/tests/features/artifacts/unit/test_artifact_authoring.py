@@ -270,3 +270,42 @@ async def test_virtual_raster_cannot_borrow_a_mask_from_another_workspace(
                 author_id=UUID(int=3),
                 authored_by="user",
             )
+
+
+async def test_extra_metadata_never_supplies_reserved_keys(tmp_path: Path) -> None:
+    uow = InMemoryUnitOfWork()
+    storage = LocalFileObjectStore(tmp_path)
+    service = ArtifactAuthoringService(
+        uow,
+        storage,
+        {(TEXT_VALUE.key.id, TEXT_VALUE.key.schema_version): TEXT_VALUE},
+        ArtifactValues(
+            (), uow=uow, storage=storage, bucket="artifacts", storage_backend="local"
+        ),
+        bucket="artifacts",
+        storage_backend="local",
+    )
+
+    artifact, created_at = await service.create(
+        UUID(int=1),
+        artifact_type=TEXT_VALUE.key.id,
+        schema_version=TEXT_VALUE.key.schema_version,
+        payload={"value": "Draft"},
+        author_id=UUID(int=2),
+        authored_by="agent",
+        extra_metadata={
+            "region_patch": {"note": "kept"},
+            "authored_by": "user",
+            "authored_by_user_id": "forged",
+            "created_at": "forged",
+            "title": "forged",
+            "derived_from_artifact_id": "forged",
+        },
+    )
+
+    assert artifact.metadata == {
+        "region_patch": {"note": "kept"},
+        "authored_by": "agent",
+        "authored_by_user_id": str(UUID(int=2)),
+        "created_at": created_at.isoformat(),
+    }

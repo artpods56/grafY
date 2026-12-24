@@ -9,6 +9,7 @@ from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
 from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.pdfs.service import ArtifactPdfService
+from grafy_api.features.artifacts.regions.service import ArtifactRegionService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
@@ -27,6 +28,7 @@ class _Services(Protocol):
     artifact_pdfs: ArtifactPdfService
     artifact_thumbnails: ArtifactThumbnailService
     artifact_source_views: ArtifactSourceViewService
+    artifact_regions: ArtifactRegionService
 
 
 def artifact_content_service(request: Request) -> ArtifactContentService:
@@ -69,6 +71,10 @@ def artifact_source_view_service(request: Request) -> ArtifactSourceViewService:
     return require_workbench(request.app, _Services).artifact_source_views
 
 
+def artifact_region_service(request: Request) -> ArtifactRegionService:
+    return require_workbench(request.app, _Services).artifact_regions
+
+
 ArtifactImageDependency = Annotated[
     ArtifactImageService, Depends(artifact_image_service)
 ]
@@ -77,6 +83,10 @@ ArtifactPdfDependency = Annotated[ArtifactPdfService, Depends(artifact_pdf_servi
 
 ArtifactSourceViewDependency = Annotated[
     ArtifactSourceViewService, Depends(artifact_source_view_service)
+]
+
+ArtifactRegionDependency = Annotated[
+    ArtifactRegionService, Depends(artifact_region_service)
 ]
 
 ArtifactThumbnailDependency = Annotated[
@@ -113,11 +123,13 @@ __all__ = [
     "ArtifactImageDependency",
     "ArtifactLineageDependency",
     "ArtifactPdfDependency",
+    "ArtifactRegionDependency",
     "ArtifactSourceViewDependency",
     "ArtifactThumbnailDependency",
     "artifact_image_service",
     "artifact_thumbnail_service",
     "artifact_pdf_service",
+    "artifact_region_service",
     "artifact_source_view_service",
     "ArtifactGeoDependency",
     "ArtifactGeoTileDependency",

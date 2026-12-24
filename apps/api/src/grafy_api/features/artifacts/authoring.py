@@ -40,6 +40,17 @@ from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 
 MAX_INLINE_TOOL_ARGUMENT_BYTES = 1_024 * 1_024
 
+# Metadata only this service writes. A caller's extra metadata never supplies them,
+# even when the matching argument is absent.
+_RESERVED_METADATA = frozenset(
+    {
+        "authored_by",
+        "authored_by_user_id",
+        "created_at",
+        "title",
+        "derived_from_artifact_id",
+    }
+)
 
 _REFERENCE_LIST = TypeAdapter(list[ArtifactRef])
 
@@ -214,6 +225,7 @@ class ArtifactAuthoringService:
         authored_by: Literal["user", "agent"],
         derived_from_artifact_id: UUID | None = None,
         title: str | None = None,
+        extra_metadata: JsonObject | None = None,
     ) -> tuple[ArtifactObject, datetime]:
         prepared = await self.prepare(
             workspace_id,
@@ -224,6 +236,7 @@ class ArtifactAuthoringService:
             authored_by=authored_by,
             derived_from_artifact_id=derived_from_artifact_id,
             title=title,
+            extra_metadata=extra_metadata,
         )
         # A failed commit leaves any files `prepare` stored. They are addressed
         # by digest and another artifact may already point at the same object,
@@ -244,6 +257,7 @@ class ArtifactAuthoringService:
         authored_by: Literal["user", "agent"],
         derived_from_artifact_id: UUID | None = None,
         title: str | None = None,
+        extra_metadata: JsonObject | None = None,
     ) -> PreparedArtifact:
         """Validate and encode an authored artifact, writing its files if it has any.
 
@@ -260,10 +274,13 @@ class ArtifactAuthoringService:
 
         created_at = datetime.now(UTC)
         metadata: JsonObject = {
-            "authored_by": authored_by,
-            "authored_by_user_id": str(author_id),
-            "created_at": created_at.isoformat(),
+            key: deepcopy(value)
+            for key, value in (extra_metadata or {}).items()
+            if key not in _RESERVED_METADATA
         }
+        metadata["authored_by"] = authored_by
+        metadata["authored_by_user_id"] = str(author_id)
+        metadata["created_at"] = created_at.isoformat()
         if title is not None:
             metadata["title"] = title
         if derived_from_artifact_id is not None:

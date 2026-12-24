@@ -1,0 +1,389 @@
+"""The region routes with real sessions and personal access tokens.
+
+The tiler is ``PixelTiler``, which serves real pixels in the tiler's shapes. Calls use
+``.raw`` because the SDK has no region methods yet.
+"""
+
+import base64
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+import pytest
+from grafy_api.bootstrap.resources import get_resources
+from grafy_api.features.artifacts.regions.contracts import (
+    AddRegionOp,
+    AdjustRegionBoxOp,
+    DeleteRegionOp,
+    InspectTiffRegionsRequest,
+    InspectTiffRegionsResponse,
+    PatchTiffRegionsRequest,
+    PatchTiffRegionsResponse,
+    SetRegionTextOp,
+)
+from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import wire
+from grafy_client.errors import error_body
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.domain.identity import WorkspaceCapability
+from grafy_testkit.api.mcp import Stage, stage_for
+from grafy_testkit.api.pixel_tiler import PixelTiler
+from grafy_testkit.api.sdk import TestSDK
+from PIL import Image
+from pydantic import BaseModel
+
+PAPER = (230, 220, 200)
+
+
+@dataclass(frozen=True)
+class RegionStage:
+    stage: Stage
+    api: TestSDK
+    source_id: UUID
+    base_id: UUID
+    base_hash: str
+
+    def post(
+        self,
+        action: str,
+        body: BaseModel | Mapping[str, object],
+        *,
+        token: str | None = None,
+        artifact_id: UUID | None = None,
+        workspace_id: UUID | None = None,
+    ) -> httpx.Response:
+        """Post as a token, or as the signed-in owner when there is none."""
+        headers = {"Authorization": f"Bearer {token}"}
+        if token is None:
+            headers = {
+                "Origin": "http://testserver",
+                "X-CSRF-Token": self.stage.csrf_value,
+            }
+            self.api.raw.cookies.set(SESSION_COOKIE, self.stage.session_cookie)
+            self.api.raw.cookies.set(CSRF_COOKIE, self.stage.csrf_value)
+        payload = (
+            body.model_dump(mode="json") if isinstance(body, BaseModel) else dict(body)
+        )
+        try:
+            return self.api.raw.post(
+                f"/v1/workspaces/{workspace_id or self.stage.workspace.id}"
+                f"/artifacts/{artifact_id or self.base_id}/regions/{action}",
+                json=payload,
+                headers=headers,
+            )
+        finally:
+            self.api.raw.cookies.clear()
+
+    def stored(self, artifact_id: UUID) -> ArtifactObject:
+        """The artifact row, whose metadata no route returns."""
+        portal = self.stage.client.portal
+        assert portal is not None
+        content = get_resources(self.stage.client.app).workbench.artifact_content  # pyright: ignore[reportArgumentType]
+        artifact = portal.call(content.get, self.stage.workspace.id, artifact_id)
+        assert artifact is not None
+        return artifact
+
+
+@pytest.fixture
+def regions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RegionStage]:
+    page = Image.new("RGB", (1200, 1100), PAPER)
+    with stage_for(tmp_path, "regions.sqlite3") as stage:
+        with BytesIO() as tiff:
+            page.save(tiff, "TIFF", compression="tiff_lzw")
+            uploaded = stage.ok(
+                "upload_file",
+                {
+                    "filename": "scan.tif",
+                    "content_base64": base64.b64encode(tiff.getvalue()).decode(),
+                },
+                token=stage.editor_token,
+            )
+        api = TestSDK(stage.client)
+        base = api.artifacts.create_artifact(
+            workspace_id=stage.workspace.id,
+            headers={"Authorization": f"Bearer {stage.editor_token}"},
+            body=wire.CreateArtifactRequest(
+                artifact_type="ocr.tiff_recognized_text",
+                payload={
+                    "source": {
+                        "artifact_id": uploaded["artifact_id"],
+                        "artifact_type": "file.tiff",
+                        "schema_version": 1,
+                        "content_hash": uploaded["content_hash"],
+                    },
+                    "window": {
+                        "page": 0,
+                        "col": 0,
+                        "row": 0,
+                        "width": 600,
+                        "height": 400,
+                    },
+                    "regions": [
+                        {
+                            "polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+                            "text": "N0wa",
+                            "score": 0.5,
+                            "reading": None,
+                        },
+                        {
+                            "polygon": [[200, 50], [300, 50], [300, 80], [200, 80]],
+                            "reading": None,
+                        },
+                    ],
+                },
+            ),
+        ).data
+        views = get_resources(stage.client.app).workbench.artifact_source_views  # pyright: ignore[reportArgumentType]
+        monkeypatch.setattr(views, "_images", PixelTiler(page))
+        assert base.content_hash is not None
+        yield RegionStage(
+            stage=stage,
+            api=api,
+            source_id=UUID(uploaded["artifact_id"]),
+            base_id=base.artifact_id,
+            base_hash=base.content_hash,
+        )
+
+
+def test_inspect_returns_a_picture_and_what_it_shows(regions: RegionStage) -> None:
+    request = InspectTiffRegionsRequest(x=100, y=20, width=80, height=40)
+
+    response = regions.post("inspect", request, token=regions.stage.reader_token)
+
+    assert response.status_code == 200, response.text
+    result = InspectTiffRegionsResponse.model_validate_json(response.content)
+    with Image.open(BytesIO(base64.b64decode(result.png_base64))) as picture:
+        assert picture.size == (80, 40)
+    assert result.inspection.artifact_id == regions.base_id
+    assert [region.index for region in result.inspection.visible_regions] == [0]
+    assert response.json()["inspection"]["visible_regions"][0]["reading_text"] is None
+
+
+def test_an_agent_patch_is_signed_and_keeps_its_provenance(
+    regions: RegionStage,
+) -> None:
+    request = PatchTiffRegionsRequest(
+        expected_content_hash=regions.base_hash,
+        ops=[
+            SetRegionTextOp(op="set_text", index=0, text="Nowa"),
+            AddRegionOp(op="add", box=(320, 50, 400, 80)),
+        ],
+        note="Checked against the scan",
+        preview_crop=InspectTiffRegionsRequest(),
+    )
+
+    response = regions.post("patch", request, token=regions.stage.editor_token)
+
+    assert response.status_code == 201, response.text
+    result = PatchTiffRegionsResponse.model_validate_json(response.content)
+    assert result.preview_error is None
+    assert result.preview is not None
+    assert result.preview.inspection.total_regions == 3
+    assert result.receipt.index_map == [0, 1]
+    assert result.receipt.added_indices == [2]
+    assert response.json()["receipt"]["created_at"].endswith("Z")
+    created = regions.stored(result.receipt.artifact_id)
+    assert created.metadata["authored_by"] == "agent"
+    assert created.metadata["derived_from_artifact_id"] == str(regions.base_id)
+    assert created.metadata["created_at"] != ""
+    assert "title" not in created.metadata
+    assert created.metadata["region_patch"] == {
+        "base_artifact_id": str(regions.base_id),
+        "op_counts": {"set_text": 1, "add": 1},
+        "added_indices": [2],
+        "modified_indices": [0],
+        "deleted_base_indices": [],
+        "note": "Checked against the scan",
+    }
+    assert created.inline_payload is not None
+    saved = created.inline_payload["regions"]
+    assert isinstance(saved, list)
+    assert saved[0]["reading"] == {
+        "text": "Nowa",
+        "confidence": None,
+        "model": "agent-patch",
+    }
+    assert (saved[0]["text"], saved[0]["score"]) == ("N0wa", 0.5)
+    assert saved[1]["reading"] is None
+
+
+def test_a_browser_patch_is_the_users_own(regions: RegionStage) -> None:
+    request = PatchTiffRegionsRequest(
+        ops=[SetRegionTextOp(op="set_text", index=0, text="Nowa")]
+    )
+
+    response = regions.post("patch", request)
+
+    assert response.status_code == 201, response.text
+    result = PatchTiffRegionsResponse.model_validate_json(response.content)
+    created = regions.stored(result.receipt.artifact_id)
+    assert created.metadata["authored_by"] == "user"
+    assert created.inline_payload is not None
+    saved = created.inline_payload["regions"]
+    assert isinstance(saved, list)
+    assert saved[0]["reading"]["model"] == "manual"
+
+
+def test_inspect_needs_view_artifacts(regions: RegionStage) -> None:
+    response = regions.post(
+        "inspect", InspectTiffRegionsRequest(), token=regions.stage.blind_token
+    )
+
+    assert response.status_code == 403
+    assert "png_base64" not in response.text
+
+
+def test_patch_needs_edit_project(regions: RegionStage) -> None:
+    request = PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)])
+
+    response = regions.post("patch", request, token=regions.stage.reader_token)
+
+    assert response.status_code == 403
+
+
+def test_patch_needs_view_artifacts(regions: RegionStage) -> None:
+    stage = regions.stage
+    regions.api.raw.cookies.set(SESSION_COOKIE, stage.session_cookie)
+    regions.api.raw.cookies.set(CSRF_COOKIE, stage.csrf_value)
+    issued = regions.api.workspaces.create_personal_access_token(
+        workspace_id=stage.workspace.id,
+        headers={"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value},
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="edit only",
+            scopes=[WorkspaceCapability.EDIT_PROJECT.value],  # pyright: ignore[reportArgumentType]
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    ).data
+    regions.api.raw.cookies.clear()
+    request = PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)])
+
+    response = regions.post("patch", request, token=issued.token)
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("action", "body"),
+    [
+        ("inspect", InspectTiffRegionsRequest()),
+        (
+            "patch",
+            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)]),
+        ),
+    ],
+)
+def test_another_workspace_does_not_see_the_artifact(
+    regions: RegionStage, action: str, body: BaseModel
+) -> None:
+    # The signed-in owner may view and edit both Workspaces.
+    response = regions.post(action, body, workspace_id=regions.stage.other_workspace.id)
+
+    assert response.status_code == 404
+    assert error_body(response).code == "resource.not_found"
+
+
+def test_a_stale_content_hash_is_a_conflict(regions: RegionStage) -> None:
+    request = PatchTiffRegionsRequest(
+        expected_content_hash="0" * 64, ops=[DeleteRegionOp(op="delete", index=0)]
+    )
+
+    response = regions.post("patch", request, token=regions.stage.editor_token)
+
+    assert response.status_code == 409
+    assert error_body(response).code == "artifact.region_content_conflict"
+
+
+def test_an_explicit_crop_over_one_megapixel_is_too_large(
+    regions: RegionStage,
+) -> None:
+    request = InspectTiffRegionsRequest(x=0, y=0, width=1001, height=1000)
+
+    response = regions.post("inspect", request, token=regions.stage.reader_token)
+
+    assert response.status_code == 413
+    assert error_body(response).code == "artifact.region_limit_exceeded"
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        (
+            PatchTiffRegionsRequest(
+                ops=[
+                    DeleteRegionOp(op="delete", index=0),
+                    SetRegionTextOp(op="set_text", index=0, text="Nowa"),
+                ]
+            ),
+            "conflicts with ops[0]",
+        ),
+        (
+            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=2)]),
+            "there is no region 2",
+        ),
+        (
+            PatchTiffRegionsRequest(
+                ops=[AdjustRegionBoxOp(op="adjust", index=0, dx=-500)]
+            ),
+            "no area on the page",
+        ),
+        (
+            PatchTiffRegionsRequest(
+                ops=[DeleteRegionOp(op="delete", index=0)],
+                preview_crop=InspectTiffRegionsRequest(highlight_indices=[1]),
+            ),
+            "there is no region 1",
+        ),
+    ],
+)
+def test_a_patch_that_does_not_fit_explains_why(
+    regions: RegionStage, body: PatchTiffRegionsRequest, detail: str
+) -> None:
+    response = regions.post("patch", body, token=regions.stage.editor_token)
+
+    assert response.status_code == 422
+    error = error_body(response)
+    assert error.code == "artifact.invalid_region_request"
+    assert detail in error.detail
+
+
+def test_inspect_refuses_an_index_past_the_last_region(regions: RegionStage) -> None:
+    request = InspectTiffRegionsRequest(focus_region_indices=[2])
+
+    response = regions.post("inspect", request, token=regions.stage.reader_token)
+
+    assert response.status_code == 422
+    assert "there is no region 2" in error_body(response).detail
+
+
+@pytest.mark.parametrize(
+    ("action", "body"),
+    [
+        ("inspect", InspectTiffRegionsRequest()),
+        (
+            "patch",
+            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)]),
+        ),
+    ],
+)
+def test_an_artifact_without_text_regions_is_refused(
+    regions: RegionStage, action: str, body: BaseModel
+) -> None:
+    response = regions.post(
+        action, body, token=regions.stage.editor_token, artifact_id=regions.source_id
+    )
+
+    assert response.status_code == 422
+    assert error_body(response).code == "artifact.invalid_region_request"
+
+
+def test_a_malformed_operation_is_refused_by_the_schema(regions: RegionStage) -> None:
+    response = regions.post(
+        "patch", {"ops": [{"index": 0}]}, token=regions.stage.editor_token
+    )
+
+    assert response.status_code == 422
+    assert error_body(response).code == "request.validation_failed"
