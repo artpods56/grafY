@@ -7,7 +7,7 @@ from typing import Annotated, cast, final, override
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui, when_port_artifact_type
 from grafy_core.artifacts.documents import CsvFile, XlsxFile
-from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.contracts.table import (
     Table,
@@ -28,7 +28,7 @@ from pydantic import (
 from grafy_workbench.table.declaration import TABLES
 
 
-class TableFileImportError(RuntimeError):
+class TableFileImportError(UserFacingNodeError):
     pass
 
 
@@ -83,9 +83,7 @@ def _table_from_matrix(
 ) -> Table:
     header_index = header_row - 1
     if header_index >= len(matrix):
-        raise TableFileImportError(
-            f"Header row {header_row} is outside the imported file"
-        )
+        raise TableFileImportError("The header row is outside the imported file")
     data_rows = matrix[header_index + 1 :]
     column_count = max(
         [len(matrix[header_index]), *(len(row) for row in data_rows)],
@@ -166,7 +164,7 @@ def _xlsx_matrix(
         if sheet_name is not None:
             if sheet_name not in workbook.sheetnames:
                 raise TableFileImportError(
-                    f"Workbook has no worksheet named {sheet_name!r}"
+                    "The workbook has no worksheet with the requested name"
                 )
             worksheet = workbook[sheet_name]
         else:

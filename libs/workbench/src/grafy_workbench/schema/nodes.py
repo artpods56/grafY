@@ -28,16 +28,7 @@ from grafy_core.plugins import NodeCachePolicy
 from grafy_core.contracts.schema import parse_json_schema
 
 from grafy_workbench.schema.declaration import SCHEMAS
-from grafy_workbench.schema.values import (
-    JsonSchemaText,
-    canonical_schema_text,
-    json_data_artifact,
-    json_schema_artifact,
-)
-
-
-SCHEMAS.register(json_schema_artifact())
-SCHEMAS.register(json_data_artifact())
+from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
 
 
 class SchemaFieldKind(StrEnum):

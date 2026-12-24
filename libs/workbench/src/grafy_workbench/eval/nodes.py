@@ -28,12 +28,10 @@ from grafy_core.nodes import (
 )
 from grafy_core.contracts.table import Table
 
-import grafy_workbench.table.declaration as _table_declaration
-import grafy_workbench.text.nodes as _text_nodes
+import grafy_workbench.table.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.eval.declaration import EVAL
 from grafy_workbench.eval.metrics import aggregate_eval_results, compare_eval_summaries
-
-_ = (_table_declaration.__name__, _text_nodes.__name__)
 
 
 class EvalItemConfig(NodeConfig):

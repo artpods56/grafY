@@ -1,8 +1,7 @@
-from grafy_workbench.text import (
-    nodes,  # registers the text.* operators on TEXT
-)
-from grafy_workbench.text.declaration import TEXT
+from grafy_workbench.text import nodes
+from grafy_workbench.text.declaration import TEXT as DECLARED
 
-_ = nodes
+
+TEXT = DECLARED.with_operators(nodes)
 
 __all__ = ["TEXT"]

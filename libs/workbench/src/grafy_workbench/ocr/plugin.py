@@ -1,7 +1,7 @@
 from grafy_workbench.ocr import nodes
-from grafy_workbench.ocr.declaration import OCR
+from grafy_workbench.ocr.declaration import OCR as DECLARED
 
-# Importing the node modules registers their operators.
-_ = nodes
+
+OCR = DECLARED.with_operators(nodes)
 
 __all__ = ["OCR"]

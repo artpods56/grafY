@@ -16,15 +16,13 @@ from grafy_core.contracts.schema import (
 )
 from grafy_core.contracts.table import MAX_TABLE_COLUMNS, Table, TableColumn
 
-import grafy_workbench.schema.nodes as _schema_nodes
+import grafy_workbench.schema.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.table.declaration import TABLES
 from grafy_workbench.table.structured_projection import (
     compile_projection,
     project_rows,
 )
-
-_ = _schema_nodes.__name__
 
 
 class MakeTableConfig(NodeConfig):

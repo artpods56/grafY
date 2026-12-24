@@ -725,6 +725,19 @@ def test_real_workbench_closure_stays_inside_its_package() -> None:
     )
 
 
+def test_image_select_tiff_window_excludes_sibling_image_modules() -> None:
+    module = "grafy_workbench.image.select_tiff_window"
+
+    closure = import_closure(module)
+
+    assert closure == {
+        "grafy_workbench",
+        "grafy_workbench.image",
+        "grafy_workbench.image.declaration",
+        module,
+    }
+
+
 def test_real_locked_versions_are_scoped_to_the_family() -> None:
     gis = locked_dependency_versions(UV_LOCK, "grafy-plugin-gis")
     assert any(entry.startswith("shapely==") for entry in gis)

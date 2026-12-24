@@ -27,16 +27,18 @@ from grafy_core.runtime.invocation import (
     validate_invocation,
 )
 
-from grafy_workbench.image.nodes import (
+from grafy_workbench.image.crop_regions import (
     CropRegionsConfig,
     CropRegionsInput,
     CropRegionsNode,
+)
+from grafy_workbench.image.draw_regions import (
     DrawRegionsConfig,
-    DrawRegionsError,
     DrawRegionsInput,
     DrawRegionsNode,
     render_regions,
 )
+from grafy_workbench.image.open_image import DrawRegionsError
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
 

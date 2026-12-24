@@ -1,7 +1,7 @@
 from grafy_workbench.extract import nodes, sequence
-from grafy_workbench.extract.declaration import EXTRACT
+from grafy_workbench.extract.declaration import EXTRACT as DECLARED
 
-# Importing the node modules registers their operators.
-_ = (nodes, sequence)
+
+EXTRACT = DECLARED.with_operators(nodes, sequence)
 
 __all__ = ["EXTRACT"]

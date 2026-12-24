@@ -6,7 +6,7 @@ from PIL import Image
 
 from grafy_core.contracts.artifacts import ImagePage, ImageRegion, ImageRegionSet
 from grafy_core.artifacts.documents import RasterImage
-from grafy_workbench.image.nodes import (
+from grafy_workbench.image.crop_regions import (
     CropRegionsConfig,
     CropRegionsInput,
     CropRegionsNode,

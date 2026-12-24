@@ -53,9 +53,9 @@ from grafy_core.contracts.table import (
     resolve_table_column,
 )
 
-import grafy_workbench.schema.nodes as _schema_nodes
-import grafy_workbench.table.declaration as _table_declaration
-import grafy_workbench.text.nodes as _text_nodes
+import grafy_workbench.schema.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import grafy_workbench.table.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.extract.declaration import EXTRACT
 from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
 from grafy_workbench.table.structured_projection import (
@@ -65,8 +65,6 @@ from grafy_workbench.table.structured_projection import (
     fresh_id as _fresh_id,
     project_rows,
 )
-
-_ = (_schema_nodes.__name__, _table_declaration.__name__, _text_nodes.__name__)
 
 _DEFAULT_SCHEMA_NAME: Final = "structured_extraction"
 _SCHEMA_NAME_PATTERN: Final = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")

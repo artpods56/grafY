@@ -1,9 +1,8 @@
 from typing import Annotated, final, override
 
-from grafy_core.contracts.artifacts import IMAGE_REGIONS, ImageRegionSet, MarkdownValue
+from grafy_core.contracts.artifacts import ImageRegionSet, MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature
-from grafy_core.artifacts.declared_values import note_declaration
 from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.nodes import (
     Node,
@@ -14,14 +13,9 @@ from grafy_core.nodes import (
 from grafy_core.contracts.table import Table
 from pydantic import Field
 
-import grafy_workbench.table.declaration as _table_declaration
-import grafy_workbench.text.nodes as _text_nodes
+import grafy_workbench.table.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import grafy_workbench.text.declaration  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.ocr.declaration import OCR
-
-_ = (_table_declaration.__name__, _text_nodes.__name__)
-# Image regions are owned by the image family; note the type so this output
-# derives without importing that plugin from a builtin family.
-note_declaration(ImageRegionSet, IMAGE_REGIONS.key)
 
 
 class OcrConfig(NodeConfig):
