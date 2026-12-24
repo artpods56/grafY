@@ -43,3 +43,22 @@ def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
     image = geo_draw.draw_geo_pane(spec, 320, 256, draw_primitives.load_fonts())
     assert image.size == (320, 256)
     assert non_uniform(image.convert("RGB"))
+
+
+def test_zoomed_raster_covers_only_the_visible_side_of_the_sheet_edge() -> None:
+    raster = geo_draw.RasterSpec(png=png_bytes(), bounds=(20, 45, 40, 60))
+    spec = geo_draw.GeoPaneSpec(
+        layers=(),
+        raster=(raster,),
+        viewport=geo_draw.MapViewportSpec(20, 54, 12, 0),
+        selected_indices=frozenset(),
+        candidates=(),
+        feature_count=0,
+        truncated=False,
+        bounds_text="",
+    )
+
+    image = geo_draw.draw_geo_pane(spec, 320, 256, draw_primitives.load_fonts())
+
+    assert image.getpixel((80, 100)) == (234, 240, 246)
+    assert image.getpixel((240, 100)) == (200, 30, 30)

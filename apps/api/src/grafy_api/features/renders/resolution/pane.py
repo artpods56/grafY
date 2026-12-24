@@ -111,7 +111,10 @@ class PaneResolution:
 
         if content_kind == "table" and artifact is not None:
             body, truncated, summary = await self._content.table_body(
-                artifact, selection=selection, filters=filters
+                artifact,
+                selection=selection,
+                filters=filters,
+                visible_columns=pane.visible_columns,
             )
         elif content_kind == "map" and artifact is not None:
             body, truncated, summary = await self._geo.resolve_body(

@@ -11,6 +11,32 @@ root to check the raster and vector contracts.
 See [the GIS smoke procedure](../../docs/how-to-run-gis.md) for the application
 and artifact-viewing checks.
 
+## Spatial join
+
+`gis.spatial_join@1` takes reference points and a candidate table in WGS84
+decimal degrees. The default `radius` mode joins two point tables.
+Select longitude and latitude for each input. For GeoNames results use
+`lon` and `lat`, and for georeferenced OCR use `longitude` and `latitude`.
+Each reference row produces all candidate pairs within the inclusive radius
+(default 5 km), sorted by geodesic distance and then candidate input order.
+The join retains reference columns, adds `join_distance_km` and prefixes
+candidate columns with `candidate_`. Change the prefix or distance column ID
+to resolve name collisions. Row lineage links each pair to both input rows.
+
+In `point_in_polygon` mode, connect the output of `gis.features.to_table`
+to candidates and select the WGS84 WKT column (default `geometry_wkt`).
+Split polygons crossing the antimeridian before joining. The planar test
+includes polygon boundaries and excludes hole interiors. Shared borders
+and overlaps return every covering row in input order. Null geometries
+are skipped. Invalid, empty or non-polygon geometries fail the run.
+This mode omits the distance column and retains prefixed candidate fields.
+
+A missing coordinate cannot match. By default an unmatched reference produces
+one row with null distance and candidate fields. Disable **Keep unmatched
+reference rows** for an inner join. Malformed coordinates fail the run.
+A nearby text label can refer to another settlement. Check the original map
+before treating distance as evidence of identity.
+
 ## Look up place in GeoNames
 
 `gis.geonames.lookup@1` asks GeoNames which places match a name.

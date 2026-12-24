@@ -150,7 +150,8 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
 
     before = _nodes(catalog_response)
-    assert len(before) == 76
+    assert len(before) == 77
+    assert before["gis.spatial_join"].pack_slugs == ["maps"]
     assert before["image.preprocess"].pack_slugs == [
         "essentials",
         "map_toponyms",

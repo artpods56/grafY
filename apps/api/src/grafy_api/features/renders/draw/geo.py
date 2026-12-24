@@ -143,10 +143,23 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
         max_y = max(c[1] for c in corners)
         w = max(1, int(max_x - min_x))
         h = max(1, int(max_y - min_y))
-        if w * h > 4_000_000:
+        # Sample only the visible part. At high zoom a whole sheet can
+        # project to billions of pixels even in a small review pane.
+        left, top = int(min_x), int(min_y)
+        x0, y0 = max(0, left), max(0, top)
+        x1, y1 = min(width, left + w), min(body_h, top + h)
+        if x1 <= x0 or y1 <= y0:
             continue
-        resized = picture.resize((w, h), Image.Resampling.BILINEAR).convert("RGB")
-        image.paste(resized, (int(min_x), int(min_y)))
+        box = (
+            (x0 - left) * picture.width / w,
+            (y0 - top) * picture.height / h,
+            (x1 - left) * picture.width / w,
+            (y1 - top) * picture.height / h,
+        )
+        resized = picture.resize(
+            (x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box
+        ).convert("RGB")
+        image.paste(resized, (x0, y0))
 
     # Vector features.
     for layer in spec.layers:

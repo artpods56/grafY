@@ -107,6 +107,7 @@ TASKS = (
             "gis.features.to_table",
             "gis.geonames.lookup",
             "gis.sgkp.lookup",
+            "gis.spatial_join",
         ),
         assembly=("gis.geojson.parse", "gis.features.to_table"),
         links=(

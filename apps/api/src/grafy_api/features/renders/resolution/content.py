@@ -222,6 +222,7 @@ class ContentResolution:
         *,
         selection: ViewSessionSelection | None,
         filters: Sequence[ArtifactValueFilter],
+        visible_columns: Sequence[str] | None,
     ) -> tuple[draw.PaneBody, bool, str]:
         row_indices = sorted(
             {
@@ -254,7 +255,10 @@ class ContentResolution:
                 "unavailable",
             )
         columns = page.page.columns
-        visible = list(columns)
+        visible = columns
+        if visible_columns:
+            by_id = {column.id: column for column in columns}
+            visible = [by_id[key] for key in visible_columns if key in by_id]
         spec = draw.TablePaneSpec(
             column_titles=tuple(column.title or column.id for column in visible),
             cells=tuple(

@@ -12,7 +12,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 78
+    assert len(registry.nodes) == 79
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr", "ai")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -20,7 +20,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("essentials", 15, 0),
         ("document_ocr", 3, 3),
         ("ai", 7, 1),
-        ("maps", 12, 0),
+        ("maps", 13, 0),
         ("map_toponyms", 15, 4),
         ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
