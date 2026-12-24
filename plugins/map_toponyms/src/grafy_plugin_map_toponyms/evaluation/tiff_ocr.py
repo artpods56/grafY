@@ -12,12 +12,17 @@ from grafy_core.contracts.metrics import (
     PrCountsAggregable,
     RatioAggregable,
 )
+from grafy_core.contracts.ocr import TextRegion
 from grafy_core.contracts.table import Table, TableValue, TableValueType
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.config_ui import field_ui
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedRegion, TiffRecognizedText
+from grafy_plugin_map_toponyms.contracts import (
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.evaluation.region_overlap import (
     _optimal_assignment,  # pyright: ignore[reportPrivateUsage]
@@ -25,7 +30,7 @@ from grafy_plugin_map_toponyms.evaluation.region_overlap import (
     _overlap_matrix,  # pyright: ignore[reportPrivateUsage]
     _polygon,  # pyright: ignore[reportPrivateUsage]
 )
-from grafy_plugin_map_toponyms.evaluation.tiff_regions import (
+from grafy_plugin_map_toponyms.evaluation.shared import (
     EvalTiffRegionsConfig,
     item_identity,
     result_columns,
@@ -45,7 +50,7 @@ class EvalTiffOcrConfig(EvalTiffRegionsConfig):
 
 class EvalTiffOcrInput(NodeInput):
     predicted: TiffRecognizedText
-    reference: TiffRecognizedText
+    reference: TiffRecognizedText | TiffTextRegions
     scorer: TextScorer
 
 
@@ -54,10 +59,12 @@ class EvalTiffOcrOutput(NodeOutput):
     details: Table
 
 
-def _region_text(region: TiffRecognizedRegion) -> str:
-    return (
-        region.reading.text if region.reading is not None else region.text or ""
-    ).strip()
+def _region_text(region: TextRegion) -> str:
+    if isinstance(region, TiffRecognizedRegion):
+        return (
+            region.reading.text if region.reading is not None else region.text or ""
+        ).strip()
+    return (region.text or "").strip()
 
 
 def _ocr_pairs(
@@ -132,6 +139,15 @@ class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutpu
         inputs: EvalTiffOcrInput,
         /,
     ) -> EvalTiffOcrOutput:
+        if (
+            isinstance(inputs.reference, TiffTextRegions)
+            and inputs.reference.regions
+            and all(region.text is None for region in inputs.reference.regions)
+        ):
+            raise UserFacingNodeError(
+                "Reference regions have no text. "
+                "Enter reference text in the region editor before evaluating OCR."
+            )
         key, label = item_identity(
             config, _context.invocation_index, inputs.predicted, inputs.reference
         )
