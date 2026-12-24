@@ -30,13 +30,9 @@ from grafy_core.artifacts.lineage import (
 )
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.spatial.contracts import GeoLayerSource, GeoMapDocument, GeoMapLayer
 from pydantic import ValidationError
 
-from grafy_api.features.artifacts.geo.contracts import (
-    GeoLayerSourcePayload,
-    GeoMapDocumentPayload,
-    GeoMapLayerPayload,
-)
 from grafy_api.features.artifacts.geo.sources import (
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
@@ -59,7 +55,7 @@ class _ClosedArtifact:
     container_layer_ids: tuple[UUID, ...] = ()
 
 
-def _layer_source_ids(source: GeoLayerSourcePayload) -> list[UUID]:
+def _layer_source_ids(source: GeoLayerSource) -> list[UUID]:
     if source.kind == "feature_collection":
         return [source.artifact.artifact_id]
     if source.kind == "raster_scan":
@@ -71,7 +67,7 @@ def _layer_source_ids(source: GeoLayerSourcePayload) -> list[UUID]:
 
 def _layer_sources(
     layer_artifact_id: UUID,
-    source: GeoLayerSourcePayload,
+    source: GeoLayerSource,
 ) -> tuple[tuple[str, UUID], ...]:
     """``(layer_id, source_artifact_id)`` pairs for one map layer's source.
 
@@ -292,9 +288,9 @@ class ArtifactLineageService:
             ) from exc
         return descriptor
 
-    def _map_layer_payload(self, artifact: ArtifactObject) -> GeoMapLayerPayload:
+    def _map_layer_payload(self, artifact: ArtifactObject) -> GeoMapLayer:
         try:
-            return GeoMapLayerPayload.model_validate(artifact.inline_payload)
+            return GeoMapLayer.model_validate(artifact.inline_payload)
         except ValidationError as exc:
             raise ArtifactContentUnavailableError(
                 f"Could not read map layer artifact {artifact.id}"
@@ -303,9 +299,9 @@ class ArtifactLineageService:
     def _map_document_payload(
         self,
         artifact: ArtifactObject,
-    ) -> GeoMapDocumentPayload:
+    ) -> GeoMapDocument:
         try:
-            return GeoMapDocumentPayload.model_validate(artifact.inline_payload)
+            return GeoMapDocument.model_validate(artifact.inline_payload)
         except ValidationError as exc:
             raise ArtifactContentUnavailableError(
                 f"Could not read map document artifact {artifact.id}"

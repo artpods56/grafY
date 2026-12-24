@@ -9,7 +9,7 @@ from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial.contracts import BasemapKind, GeoBounds
+from grafy_core.spatial.contracts import BasemapKind, GeoBounds, GeoMapDocument
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import (
@@ -21,7 +21,6 @@ from grafy_api.features.artifacts.contracts import (
 from grafy_api.features.artifacts.errors import GeoRenderArtifactNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
     GeoFeatureQueryResponse,
-    GeoMapDocumentPayload,
     GeoRasterRenderSourceResponse,
     GeoRasterStyle,
     GeoRenderLayerResponse,
@@ -223,7 +222,7 @@ class ArtifactGeoService:
                     layers=layers,
                 )
             if artifact.artifact_type == GEO_MAP_DOCUMENT_ARTIFACT_TYPE:
-                document = GeoMapDocumentPayload.model_validate(artifact.inline_payload)
+                document = GeoMapDocument.model_validate(artifact.inline_payload)
                 layer_artifacts = await resolve_exact_artifacts(
                     self._availability,
                     document.layers,

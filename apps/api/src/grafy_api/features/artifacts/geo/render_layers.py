@@ -5,18 +5,21 @@ from typing import cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.providers.egress import validated_public_destination
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.spatial.contracts import GeoBounds
+from grafy_core.spatial.contracts import (
+    RASTER_SOURCE_ARTIFACT_TYPES,
+    GeoBounds,
+    GeoMapLayer,
+)
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.geo.contracts import (
     GeoCategorizedPointStyle,
     GeoJsonRenderSourceResponse,
-    GeoMapLayerPayload,
     GeoPropertyFieldResponse,
     GeoRasterRenderSourceResponse,
+    GeoRasterStyle,
     GeoRenderLayerResponse,
     GeoVectorStyle,
 )
@@ -24,7 +27,6 @@ from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
-    RASTER_SOURCE_TYPES,
     bounds_union,
     collection_bounds,
     feature_count,
@@ -130,7 +132,7 @@ class RenderLayerResolver:
             raise ArtifactContentUnavailableError(
                 f"Artifact {layer_artifact.id} is not a geo.map_layer@1 artifact"
             )
-        layer = GeoMapLayerPayload.model_validate(layer_artifact.inline_payload)
+        layer = GeoMapLayer.model_validate(layer_artifact.inline_payload)
         if layer.source.kind == "feature_collection":
             source_artifact = (
                 await resolve_exact_artifacts(
@@ -141,8 +143,11 @@ class RenderLayerResolver:
                     workspace_id=workspace_id,
                 )
             )[0]
-            if layer.style.kind == "raster":
-                raise ValueError("Feature collection layer has non-vector style")
+            style = (
+                GeoVectorStyle.model_validate(layer.style)
+                if layer.style.kind == "vector"
+                else GeoCategorizedPointStyle.model_validate(layer.style)
+            )
             rendered = feature_render_layer(
                 source_artifact,
                 layer_id=str(layer_artifact.id),
@@ -151,21 +156,20 @@ class RenderLayerResolver:
                 opacity=layer.opacity,
                 min_zoom=layer.min_zoom,
                 max_zoom=layer.max_zoom,
-                style=layer.style,
+                style=style,
             )
             return ResolvedRenderLayer(rendered, rendered.source.bounds)
+        raster_style = GeoRasterStyle.model_validate(layer.style)
         if layer.source.kind == "raster_scan":
             source_artifact = (
                 await resolve_exact_artifacts(
                     self._availability,
                     [layer.source.artifact],
-                    expected_type=RASTER_SOURCE_TYPES,
+                    expected_type=RASTER_SOURCE_ARTIFACT_TYPES,
                     context=f"Map layer artifact {layer_artifact.id}",
                     workspace_id=workspace_id,
                 )
             )[0]
-            if layer.style.kind != "raster":
-                raise ValueError("Raster layer has non-raster style")
             tiler = require_raster_tiler(self._tiler, self._tiler_config)
             resolved = await load_geo_raster_info(
                 source_artifact,
@@ -191,13 +195,11 @@ class RenderLayerResolver:
                         ),
                         bounds=bounds,
                     ),
-                    style=layer.style,
+                    style=raster_style,
                 ),
                 bounds,
             )
         if layer.source.kind == "raster_mosaic":
-            if layer.style.kind != "raster":
-                raise ValueError("Raster mosaic layer has non-raster style")
             tiler = require_raster_tiler(self._tiler, self._tiler_config)
             infos = await load_mosaic_infos(
                 self._availability,
@@ -224,13 +226,10 @@ class RenderLayerResolver:
                         ),
                         bounds=bounds,
                     ),
-                    style=layer.style,
+                    style=raster_style,
                 ),
                 bounds,
             )
-        if layer.style.kind != "raster":
-            raise ValueError("WMS layer has non-raster style")
-        _ = validated_public_destination(layer.source.url, service_name="WMS")
         return ResolvedRenderLayer(
             GeoRenderLayerResponse(
                 id=str(layer_artifact.id),
@@ -248,7 +247,7 @@ class RenderLayerResolver:
                     bounds=layer.source.bounds,
                     attribution=layer.source.attribution,
                 ),
-                style=layer.style,
+                style=raster_style,
             ),
             layer.source.bounds,
         )

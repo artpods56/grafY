@@ -10,21 +10,20 @@ from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.raster.transforms import (
-    VIRTUAL_RASTER,
     RasterMask,
     RasterTransformStep,
     VirtualRaster,
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial.contracts import GeoBounds
+from grafy_core.spatial.contracts import (
+    MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES,
+    GeoBounds,
+)
 from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import (
     ArtifactAvailability,
     ArtifactReferenceError,
-)
-from grafy_api.features.artifacts.geo.contracts import (
-    GeoArtifactRefPayload,
 )
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.tiff import (
@@ -41,8 +40,6 @@ from grafy_api.shared.failures import (
 GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
 GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
 GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
-RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE, VIRTUAL_RASTER.key.id)
-MOSAIC_RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +95,7 @@ def collection_bounds(artifact: ArtifactObject) -> GeoBounds | None:
 
 async def resolve_exact_artifacts(
     availability: ArtifactAvailability,
-    refs: list[GeoArtifactRefPayload],
+    refs: list[ArtifactRef],
     *,
     expected_type: str | Collection[str],
     context: str,
@@ -114,18 +111,9 @@ async def resolve_exact_artifacts(
                 f"{context} references {ref.artifact_type}@{ref.schema_version}, "
                 f"expected {expected}"
             )
-    exact_refs = [
-        ArtifactRef(
-            artifact_id=ref.artifact_id,
-            artifact_type=ref.artifact_type,
-            schema_version=ref.schema_version,
-            content_hash=ref.content_hash,
-        )
-        for ref in refs
-    ]
-    batch = await availability.load(workspace_id, exact_refs)
+    batch = await availability.load(workspace_id, refs)
     try:
-        return list(batch.resolve_refs(exact_refs, context=context))
+        return list(batch.resolve_refs(refs, context=context))
     except ArtifactReferenceError as exc:
         if exc.reason == "missing":
             raise ArtifactContentUnavailableError(str(exc)) from exc
@@ -137,7 +125,7 @@ async def resolve_exact_artifacts(
 
 async def load_mosaic_infos(
     availability: ArtifactAvailability,
-    refs: list[GeoArtifactRefPayload],
+    refs: list[ArtifactRef],
     tiler: TilerPort,
     *,
     context: str,
@@ -147,7 +135,7 @@ async def load_mosaic_infos(
     artifacts = await resolve_exact_artifacts(
         availability,
         refs,
-        expected_type=MOSAIC_RASTER_SOURCE_TYPES,
+        expected_type=MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES,
         context=context,
         workspace_id=workspace_id,
     )

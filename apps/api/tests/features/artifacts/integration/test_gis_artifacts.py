@@ -1138,6 +1138,49 @@ def test_combined_render_preserves_layer_order_and_workspace_scope(
     assert oversized.status_code == 422
 
 
+@pytest.mark.parametrize("kind", ["feature_collection", "raster_scan"])
+def test_invalid_stored_source_ref_reports_unavailable_content(
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
+    kind: str,
+) -> None:
+    api, uow, _ = geo_artifact_client
+    layer = asyncio.run(
+        _inline_artifact(
+            uow,
+            LAYER_KEY,
+            {
+                "title": "Invalid reference",
+                "visible": True,
+                "opacity": 1.0,
+                "min_zoom": 0,
+                "max_zoom": 22,
+                "source": {
+                    "kind": kind,
+                    "artifact": {
+                        "artifact_id": str(UUID(int=1)),
+                        "artifact_type": "geo.map_document",
+                        "schema_version": 1,
+                    },
+                },
+                "style": _vector_style()
+                if kind == "feature_collection"
+                else _raster_style(),
+            },
+        )
+    )
+    url = f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{layer.id}/geo"
+
+    if kind == "feature_collection":
+        result = api.raw.post(
+            f"{url}/query", json={"rows": [{"values": {"name": "place"}}]}
+        )
+    else:
+        result = api.raw.get(f"{url}/raster/tilejson.json")
+
+    assert result.status_code == 500
+    assert error_body(result).code == "artifact.content_unavailable"
+
+
 def test_render_rejects_stale_refs_and_private_wms_hosts(
     geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:

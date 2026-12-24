@@ -7,7 +7,6 @@ from typing import Any
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.providers.egress import validated_public_destination
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
@@ -21,13 +20,14 @@ from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
+from grafy_core.spatial.contracts import RASTER_SOURCE_ARTIFACT_TYPES, GeoMapLayer
 from grafy_shared.config.tiler import TilerConfig
+from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.errors import GeoRasterTileNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
     GeoExactFeatureResponse,
-    GeoMapLayerPayload,
     GeoRasterTileJsonResponse,
 )
 from grafy_api.features.artifacts.geo.raster_masks import (
@@ -35,7 +35,6 @@ from grafy_api.features.artifacts.geo.raster_masks import (
 )
 from grafy_api.features.artifacts.geo.sources import (
     GEO_MAP_LAYER_ARTIFACT_TYPE,
-    RASTER_SOURCE_TYPES,
     bounds_union,
     load_geo_raster_info,
     load_mosaic_infos,
@@ -157,7 +156,12 @@ class ArtifactGeoTileService:
             raise WorkbenchOperationError(
                 f"Artifact {artifact.id} is not a supported raster source"
             )
-        layer = GeoMapLayerPayload.model_validate(artifact.inline_payload)
+        try:
+            layer = GeoMapLayer.model_validate(artifact.inline_payload)
+        except ValidationError as exc:
+            raise ArtifactContentUnavailableError(
+                f"Could not read map layer artifact {artifact.id}"
+            ) from exc
         if layer.source.kind == "feature_collection":
             raise WorkbenchOperationError(
                 f"Map layer artifact {artifact.id} is not a raster layer"
@@ -189,7 +193,7 @@ class ArtifactGeoTileService:
                 await resolve_exact_artifacts(
                     self._availability,
                     [layer.source.artifact],
-                    expected_type=RASTER_SOURCE_TYPES,
+                    expected_type=RASTER_SOURCE_ARTIFACT_TYPES,
                     context=f"Map layer artifact {artifact.id}",
                     workspace_id=workspace_id,
                 )
@@ -210,7 +214,6 @@ class ArtifactGeoTileService:
                 minzoom=minzoom,
                 maxzoom=max(minzoom, min(layer.max_zoom, resolved.info.max_zoom)),
             )
-        _ = validated_public_destination(layer.source.url, service_name="WMS")
         return GeoRasterTileJsonResponse(
             name=layer.title,
             tiles=[tile_url],
@@ -325,7 +328,7 @@ class ArtifactGeoTileService:
                 raise WorkbenchOperationError(
                     f"Artifact {artifact.id} is not a supported raster source"
                 )
-            layer = GeoMapLayerPayload.model_validate(artifact.inline_payload)
+            layer = GeoMapLayer.model_validate(artifact.inline_payload)
             if z < layer.min_zoom or z > layer.max_zoom:
                 raise GeoRasterTileNotFoundError("Raster tile not found")
             if layer.source.kind == "feature_collection":
@@ -358,7 +361,7 @@ class ArtifactGeoTileService:
                     await resolve_exact_artifacts(
                         self._availability,
                         [layer.source.artifact],
-                        expected_type=RASTER_SOURCE_TYPES,
+                        expected_type=RASTER_SOURCE_ARTIFACT_TYPES,
                         context=f"Map layer artifact {artifact.id}",
                         workspace_id=workspace_id,
                     )

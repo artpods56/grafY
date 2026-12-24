@@ -84,10 +84,7 @@ async def test_stored_wms_layer_rejects_unsafe_endpoint_before_dns(
         stored = await geo.get(artifact.workspace_id, artifact.id)
         assert stored is not None
 
-        expected_error = (
-            ValueError if view == "tilejson" else ArtifactContentUnavailableError
-        )
-        with pytest.raises(expected_error) as error:
+        with pytest.raises(ArtifactContentUnavailableError) as error:
             if view == "render":
                 _ = await geo.load_geo_render(stored, workspace_id=stored.workspace_id)
             elif view == "tilejson":
@@ -100,11 +97,10 @@ async def test_stored_wms_layer_rejects_unsafe_endpoint_before_dns(
                 )
 
         dns.assert_not_awaited()
-        cause = error.value if view == "tilejson" else error.value.__cause__
+        cause = error.value.__cause__
         assert isinstance(cause, ValueError)
         assert message in str(cause)
-        if view != "tilejson":
-            assert str(stored.id) in str(error.value)
+        assert str(stored.id) in str(error.value)
     finally:
         await wms.close()
 
