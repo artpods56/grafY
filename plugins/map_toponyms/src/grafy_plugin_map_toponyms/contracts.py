@@ -14,16 +14,9 @@ from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.contracts.ocr import TextReading, TextRegion
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.runtime.artifact_values import inline_model_artifact
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class TiffPixelWindow(BaseModel):
-    page: int = Field(default=0, ge=0, title="TIFF page (zero-based)")
-    col: int = Field(default=0, ge=0, title="Left pixel")
-    row: int = Field(default=0, ge=0, title="Top pixel")
-    width: int = Field(default=512, gt=0, title="Width in pixels")
-    height: int = Field(default=512, gt=0, title="Height in pixels")
+from pydantic import BaseModel, ConfigDict
 
 
 class TiffTextRegions(BaseModel):

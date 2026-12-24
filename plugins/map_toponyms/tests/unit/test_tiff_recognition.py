@@ -24,11 +24,8 @@ from grafy_plugin_ai.litellm_ocr.paddle_recognizer import (
     PADDLE_URL,
     PaddleCyrillicRecognizer,
 )
-from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
-    TiffRecognizedText,
-    TiffTextRegions,
-)
+from grafy_core.raster.windows import TiffPixelWindow
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.recognition.label_crop import NATIVE_CROP_PIXEL_LIMIT
 from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
@@ -703,21 +700,3 @@ async def test_recognizer_preferred_batch_size_drives_wave_size_with_bounded_cro
     assert peak_reads <= 8
     assert len(result.text.regions) == 20
     assert all(item.reading is not None for item in result.text.regions)
-
-
-def test_saved_recognition_retains_legacy_window_defaults() -> None:
-    payload: dict[str, object] = {
-        "source": {
-            "artifact_id": str(uuid4()),
-            "artifact_type": "file.tiff",
-            "schema_version": 1,
-        },
-        "window": {"page": 2},
-        "regions": [],
-    }
-
-    restored = TiffRecognizedText.model_validate(payload)
-
-    assert restored.window == TiffPixelWindow(
-        page=2, col=0, row=0, width=512, height=512
-    )

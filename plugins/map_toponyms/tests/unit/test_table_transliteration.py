@@ -14,8 +14,8 @@ from grafy_core.nodes.ports import (
     Ref,
     RequiresInput,
 )
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
 )

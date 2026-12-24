@@ -16,7 +16,7 @@ Paths are relative to `src/grafy_plugin_map_toponyms/`.
 
 | Module | Operators |
 | --- | --- |
-| `detection/` | `ocr.split_tiff_windows`, `ocr.detect_tiff_text`; `legacy_windows.py` holds the unlisted older versions |
+| `detection/` | `ocr.split_tiff_windows`, `ocr.detect_tiff_text` |
 | `regions/` | `ocr.prepare_tiff_labels`, `ocr.filter_tiff_jev` |
 | `region_postprocess/` | `ocr.postprocess_tiff_regions` |
 | `recognition/` | `ocr.recognize_tiff_text`, `ocr.filter_tiff_readings` |

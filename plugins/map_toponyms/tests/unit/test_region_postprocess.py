@@ -8,7 +8,8 @@ from grafy_core.contracts.ocr import PixelPoint, TextRegion, TiffPage
 from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
-from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
+from grafy_core.raster.windows import TiffPixelWindow
+from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.region_postprocess.geometry import (
     axis_vector,
     measure_region,

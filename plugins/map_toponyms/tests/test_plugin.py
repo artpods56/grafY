@@ -7,20 +7,17 @@ from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
 
 def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
     registry = build_application_registry()
-    assert MAP_TOPONYMS.slug == "external.map_toponyms"
+    assert MAP_TOPONYMS.slug == "map_toponyms"
     assert {
         contract.protocol for contract in MAP_TOPONYMS.service_contract_dependencies
     } == {TextBoxDetector, CropTextReader, RegionDetectionScorer, TextScorer}
     assert {node.key for node in MAP_TOPONYMS.nodes} == {
-        ("ocr.split_tiff_windows", 1),
         ("ocr.split_tiff_windows", 2),
         ("ocr.detect_tiff_text", 2),
-        ("ocr.detect_tiff_text_in_windows", 1),
         ("eval.tiff_regions", 1),
         ("eval.tiff_ocr", 1),
         ("eval.scorer.obb_iou", 1),
         ("eval.scorer.cyrillic_place", 1),
-        ("ocr.detect_tiff_text", 1),
         ("ocr.recognize_tiff_text", 1),
         ("ocr.prepare_tiff_labels", 1),
         ("ocr.postprocess_tiff_regions", 1),
@@ -65,17 +62,3 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
         text.node_class.output_contract.ports["recognized"].requires_input
         == "recognized"
     )
-
-
-def test_legacy_window_nodes_remain_runnable_but_are_not_offered() -> None:
-    registry = build_application_registry()
-
-    hidden = {node.key for node in MAP_TOPONYMS.nodes if not node.listed}
-
-    assert hidden == {
-        ("ocr.split_tiff_windows", 1),
-        ("ocr.detect_tiff_text", 1),
-        ("ocr.detect_tiff_text_in_windows", 1),
-    }
-    for key in hidden:
-        assert registry.node_registration(*key).factory is not None

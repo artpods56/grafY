@@ -7,8 +7,8 @@ from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
 from grafy_core.contracts.table import TableValueType
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
@@ -380,7 +380,7 @@ async def test_collect_map_places_distinguishes_equal_pixels_on_different_sheets
         Ref[TiffFile](artifact_id=uuid4(), artifact_type="file.tiff", schema_version=1)
         for _ in range(2)
     ]
-    window = TiffPixelWindow(page=0, width=600, height=400)
+    window = TiffPixelWindow(page=0, col=0, row=0, width=600, height=400)
     readings = [
         TiffRecognizedText(
             source=source,

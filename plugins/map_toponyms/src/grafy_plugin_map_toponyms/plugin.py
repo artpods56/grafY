@@ -10,7 +10,6 @@ from grafy_plugin_map_toponyms.regions import jev_filter, prepare_labels
 from grafy_plugin_map_toponyms.recognition import filter_readings
 from grafy_plugin_map_toponyms.places import places_table, collect_places, match_places
 from grafy_plugin_map_toponyms.region_postprocess import node
-from grafy_plugin_map_toponyms.detection import legacy_windows
 from grafy_plugin_map_toponyms.recognition import recognize
 from grafy_plugin_map_toponyms import transliteration
 from grafy_plugin_map_toponyms.detection import detect_window, split_window
@@ -28,7 +27,6 @@ MAP_TOPONYMS = DECLARED.with_operators(
     collect_places,
     match_places,
     node,
-    legacy_windows,
     recognize,
     transliteration,
     detect_window,

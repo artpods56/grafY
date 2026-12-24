@@ -17,20 +17,16 @@ from grafy_core.contracts.ocr import (
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
 )
-from grafy_plugin_map_toponyms.detection.detect_io import DetectInWindowsConfig
 from grafy_plugin_map_toponyms.detection.detect_window import (
+    DetectInWindowsConfig,
     DetectWindowInput,
     DetectWindowNode,
-)
-from grafy_plugin_map_toponyms.detection.legacy_windows import (
-    DetectInWindowsInput,
-    DetectTiffTextInWindowsNode,
 )
 from grafy_plugin_map_toponyms.evaluation.cyrillic_place_scorer import (
     CyrillicPlaceConfig,
@@ -67,8 +63,7 @@ def regions(*items: TextRegion) -> TiffTextRegions:
     return TiffTextRegions(source=SOURCE, window=WINDOW, regions=list(items))
 
 
-@pytest.mark.parametrize("explicit", [True, False])
-async def test_detect_reference_window(explicit: bool) -> None:
+async def test_detect_reference_window() -> None:
     async def read(*, col: int, row: int, width: int, height: int) -> bytes:
         assert (col, row, width, height) == (10, 20, 64, 32)
         return b"crop"
@@ -78,7 +73,7 @@ async def test_detect_reference_window(explicit: bool) -> None:
     ) -> TiffPage:
         assert (workspace_id, artifact_id, page) == (
             CTX.workspace_id,
-            UUID(int=7) if explicit else SOURCE.artifact_id,
+            UUID(int=7),
             2,
         )
         return TiffPage(
@@ -96,26 +91,19 @@ async def test_detect_reference_window(explicit: bool) -> None:
             return [box(0, 5)]
 
     config = DetectInWindowsConfig(strategy="Single crop")
-    if explicit:
-        window = VirtualRaster.model_validate(
-            {"source": SOURCE, "window": WINDOW.model_dump()}
-        )
-        result = await DetectWindowNode(open_page, AsyncMock(return_value=window)).run(
-            CTX,
-            config,
-            DetectWindowInput(
-                window=Ref[VirtualRaster].from_key(
-                    artifact_id=UUID(int=7), key=VIRTUAL_RASTER.key
-                ),
-                detector=Detector(),
+    window = VirtualRaster.model_validate(
+        {"source": SOURCE, "window": WINDOW.model_dump()}
+    )
+    result = await DetectWindowNode(open_page, AsyncMock(return_value=window)).run(
+        CTX,
+        config,
+        DetectWindowInput(
+            window=Ref[VirtualRaster].from_key(
+                artifact_id=UUID(int=7), key=VIRTUAL_RASTER.key
             ),
-        )
-    else:
-        result = await DetectTiffTextInWindowsNode(open_page).run(
-            CTX,
-            config,
-            DetectInWindowsInput(reference=regions(box(50, 52)), detector=Detector()),
-        )
+            detector=Detector(),
+        ),
+    )
 
     assert result.regions.raster is None
     assert result.regions.source == SOURCE and result.regions.window == WINDOW
@@ -166,7 +154,13 @@ async def test_rotated_box_and_window_guard() -> None:
             CTX,
             EvalTiffRegionsConfig(),
             EvalTiffRegionsInput(
-                predicted=regions().model_copy(update={"window": TiffPixelWindow()}),
+                predicted=regions().model_copy(
+                    update={
+                        "window": TiffPixelWindow(
+                            page=0, col=0, row=0, width=1, height=1
+                        )
+                    }
+                ),
                 reference=regions(),
                 scorer=scorer,
             ),
