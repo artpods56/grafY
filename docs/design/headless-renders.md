@@ -33,6 +33,28 @@ the same durable state a browser reads:
   caller renders the same pixels its owner would see, and the `session_revision`
   is a hint, never a lock.
 
+## Maps
+
+A map pane draws from the same descriptor as the browser map. Feature collections
+are drawn from their stored features, and a plain TIFF from its overview. WMS
+layers, raster mosaics and virtual rasters have no single stored picture that is
+right for them: masks, transform steps and the page belong to the tile service.
+They are drawn from its XYZ tiles, which also keeps remote fetches behind the
+same egress check the browser's tiles pass.
+
+- **Only what is visible is fetched.** The pane's camera is known before any tile
+  is planned. It comes from the session viewport, or else from the bounds the map
+  is framed on. Each layer is cropped to it before its zoom is chosen, so a
+  national or world WMS is as sharp as the pane needs.
+- **Framing ignores WMS extents.** Without a viewport the map frames the map
+  document's `initial_bounds`, or else its visible features and stored rasters. A
+  WMS extent counts only when there is nothing else, because a world service
+  would shrink the content to a dot. This differs from the browser, which fits
+  the union of all layers and lets a person zoom in.
+- **A layer is one picture.** Its tiles are assembled first and its opacity is
+  applied once, so tile edges do not show. Transparent pixels keep whatever is
+  drawn underneath.
+
 ## The X-Grafy-Render header
 
 The media type is `image/png`; the description is JSON in `X-Grafy-Render`, as in
@@ -56,10 +78,18 @@ A render is a synchronous request an agent can spam, so every axis is capped:
 - A geo pane draws at most 5,000 features and a table pane at most 40 rows;
   beyond that it draws a sample and sets `truncated`. The description reports
   counts, so unseen rows and features are named, not hidden.
-- A WMS layer is drawn from at most 64 map tiles, fetched through the same
-  egress-checked route the browser uses. The zoom drops until the layer's bounds
-  fit that budget; a layer that cannot fit at its lowest zoom is left out. A tile
-  that fails is skipped, so a broken remote server never fails the render.
+- Tiled map layers share one allowance per pane: 64 map tiles, 8 at a time, and
+  32 MiB of responses. When the layers together need more tiles, the hungriest
+  one drops a zoom level first; a layer that cannot fit at its lowest zoom is
+  left out. Each layer gets its own share of the 8 slots, so a slow server cannot
+  hold back the others.
+- Tiled map layers also share one 4.5-second deadline per pane, and 9 seconds
+  across the panes of a View. The deadline is much shorter than the render
+  timeout, so a hanging WMS costs its own tiles and not the picture: finished
+  tiles are kept, the rest are cancelled and the features still draw.
+- Every tile, layer or sheet that is missing for one of these reasons, or because
+  its server failed or sent something that is not a usable picture, sets
+  `truncated`. A tile where the source simply holds no pixels does not.
 - Draws run behind a two-slot concurrency semaphore: at capacity a caller gets a
   busy answer with `Retry-After: 2`, never a queue behind unbounded work, and
   each draw has a 15-second wall-clock timeout rather than pinning a worker.

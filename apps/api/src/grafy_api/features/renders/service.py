@@ -32,6 +32,7 @@ from grafy_api.features.renders.render_pane import RenderPane
 from grafy_api.features.renders.render_view import RenderView
 from grafy_api.features.renders.resolution.common import InstanceResultReader
 from grafy_api.features.renders.resolution.service import RenderResolution
+from grafy_api.features.renders.resolution.wms import UnderlayLimits
 
 
 class HeadlessRenderService:
@@ -50,7 +51,10 @@ class HeadlessRenderService:
         acquire_timeout: float = ACQUIRE_TIMEOUT_SECONDS,
         timeout: float = RENDER_TIMEOUT_SECONDS,
         slots: asyncio.Semaphore | None = None,
+        underlay_limits: UnderlayLimits | None = None,
     ) -> None:
+        if underlay_limits is None:
+            underlay_limits = UnderlayLimits()
         self._budget = RenderBudget(
             concurrent_renders=concurrent_renders,
             acquire_timeout=acquire_timeout,
@@ -64,6 +68,7 @@ class HeadlessRenderService:
             geo_tiles=geo_tiles,
             source_views=source_views,
             thumbnails=thumbnails,
+            underlay_limits=underlay_limits,
         )
         self._canvas = RenderCanvas(
             resolution=self._resolution,
@@ -72,6 +77,7 @@ class HeadlessRenderService:
         self._view = RenderView(
             resolution=self._resolution,
             budget=self._budget,
+            underlay_timeout=underlay_limits.view_timeout_seconds,
         )
         self._pane = RenderPane(
             resolution=self._resolution,

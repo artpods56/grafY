@@ -1,5 +1,6 @@
 """Saved View composite render workflow."""
 
+import asyncio
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import GraphDocument, GraphPresentationView
@@ -36,9 +37,11 @@ class RenderView:
         *,
         resolution: RenderResolution,
         budget: RenderBudget,
+        underlay_timeout: float,
     ) -> None:
         self._resolution = resolution
         self._budget = budget
+        self._underlay_timeout = underlay_timeout
 
     async def render(
         self,
@@ -56,6 +59,11 @@ class RenderView:
         self._budget.check_pixels(width, height)
 
         async def work(slot: RenderSlot) -> HeadlessRender:
+            # Panes resolve one after another, so several maps over a hanging
+            # server must share one deadline to leave time for the drawing.
+            underlay_deadline = (
+                asyncio.get_running_loop().time() + self._underlay_timeout
+            )
             area = RenderRect(
                 x=0,
                 y=VIEW_BAR_HEIGHT,
@@ -78,9 +86,11 @@ class RenderView:
                     document=document,
                     view=view,
                     pane=pane,
+                    rect=rect,
                     inspection=inspection,
                     instance_results=instance_results,
                     card_artifacts=card_artifacts,
+                    underlay_deadline=underlay_deadline,
                 )
                 active = (
                     inspection is not None
