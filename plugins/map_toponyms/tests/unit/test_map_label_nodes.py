@@ -10,11 +10,11 @@ from grafy_core.contracts.ocr import (
     TextReading,
     TextRegion,
     TiffPage,
+    TiffTextRegions,
 )
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.places.places_table import (
     PlacesTableInput,
     PlacesTableNode,

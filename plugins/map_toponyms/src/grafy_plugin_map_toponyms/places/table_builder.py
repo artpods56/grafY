@@ -4,10 +4,10 @@ import re
 from dataclasses import dataclass
 from math import isfinite
 
+from grafy_core.contracts.ocr import TiffRecognizedRegion, TiffRecognizedText
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from shapely import Polygon
 
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedRegion, TiffRecognizedText
 from grafy_plugin_map_toponyms.span_geometry import (
     polygon_shape,
     rotated_corners,

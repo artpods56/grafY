@@ -13,6 +13,9 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
     TiffPageOpener,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
 )
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.config_ui import field_ui, validate_config_ui_schema
@@ -20,11 +23,6 @@ from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.providers.cache import CacheSpec, ProviderCache
 from pydantic import Field, JsonValue, TypeAdapter
 
-from grafy_plugin_map_toponyms.contracts import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-    TiffTextRegions,
-)
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.progress import cached_progress
 from grafy_plugin_map_toponyms.recognition.label_crop import read_label_crop

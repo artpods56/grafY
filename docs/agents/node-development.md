@@ -73,7 +73,9 @@ Hard rules enforced by `tests/architecture/test_import_boundaries.py`:
 5. **Zero cross-subpackage imports** inside `plugins/gis`,
    `plugins/map_toponyms`, and `plugins/ai`. Helpers shared across subpackages
    in `gis` or `map_toponyms` go at the package root (`coordinates.py`,
-   `contracts.py`, `table_types.py`, `place_names.py`). Providers in
+   `table_types.py`, `place_names.py`). Stored models that the API or another
+   family also reads go in `grafy_core.contracts.*`, such as `TiffTextRegions`
+   and `TiffRecognizedText` in `grafy_core.contracts.ocr`. Providers in
    `plugins/ai` never import each other.
 6. **Zero `plugins/*/src` imports of `grafy_workbench`:** `implementation_identity`
    stops at the top-level package, so a plugin importing workbench creates an

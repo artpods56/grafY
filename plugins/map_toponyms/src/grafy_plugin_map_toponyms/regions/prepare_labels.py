@@ -1,10 +1,10 @@
 from typing import final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.contracts.ocr import TiffTextRegions
 from grafy_core.nodes import Node, NodeExecutionContext
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.regions.label_spans import prepare_labels
 

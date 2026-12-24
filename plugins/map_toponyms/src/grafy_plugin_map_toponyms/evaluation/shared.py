@@ -6,12 +6,11 @@ here so that editing one operator module never invalidates the other's digest.
 
 from grafy_core.artifacts import NodeConfig
 from grafy_core.contracts.metrics import evaluation_item_key
+from grafy_core.contracts.ocr import TiffRecognizedText, TiffTextRegions
 from grafy_core.contracts.table import TableColumn, TableValueType
 from grafy_core.nodes import UserFacingNodeError
 from grafy_core.nodes.config_ui import field_ui
 from pydantic import Field, StrictStr
-
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedText, TiffTextRegions
 
 
 class EvalTiffRegionsConfig(NodeConfig):

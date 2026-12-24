@@ -2,13 +2,16 @@ from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE
 from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
-from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
+from grafy_core.contracts.ocr import (
+    TIFF_RECOGNIZED_TEXT,
+    TIFF_TEXT_REGIONS,
+    CropTextReader,
+    TextBoxDetector,
+)
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.plugins import Plugin
 from grafy_core.raster.transforms import VIRTUAL_RASTER
-
-from grafy_plugin_map_toponyms.contracts import TIFF_RECOGNIZED_TEXT, TIFF_TEXT_REGIONS
 
 MAP_TOPONYMS = Plugin(
     slug="map_toponyms",

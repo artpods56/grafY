@@ -17,17 +17,15 @@ from grafy_core.contracts.ocr import (
     TextReading,
     TextRegion,
     TiffPage,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
 )
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-    TiffTextRegions,
-)
 from grafy_plugin_map_toponyms.detection.detect_window import (
     DetectInWindowsConfig,
     DetectWindowInput,

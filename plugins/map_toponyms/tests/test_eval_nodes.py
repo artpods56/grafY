@@ -13,16 +13,14 @@ from grafy_core.contracts.ocr import (
     TextReading,
     TextRegion,
     TiffPage,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
 )
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-    TiffTextRegions,
-)
 from grafy_plugin_map_toponyms.detection.detect_window import (
     DetectInWindowsConfig,
     DetectWindowInput,

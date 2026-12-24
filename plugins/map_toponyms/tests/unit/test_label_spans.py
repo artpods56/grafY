@@ -3,16 +3,18 @@ from uuid import uuid4
 
 from grafy_core.artifacts import NoConfig
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
-from grafy_core.contracts.table import TableValueType
-from grafy_core.nodes.context import NodeExecutionContext
-from grafy_core.nodes.ports import Ref
-from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import (
+from grafy_core.contracts.ocr import (
+    PixelPoint,
+    TextReading,
+    TextRegion,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
 )
+from grafy_core.contracts.table import TableValueType
+from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.places.collect_places import (
     CollectMapPlacesInput,
     CollectMapPlacesNode,

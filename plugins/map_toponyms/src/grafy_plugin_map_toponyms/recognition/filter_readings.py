@@ -3,10 +3,10 @@ from typing import final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortExplicitLineage
+from grafy_core.contracts.ocr import TiffRecognizedRegion, TiffRecognizedText
 from grafy_core.nodes import Node, NodeExecutionContext
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedRegion, TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 
 _NAME_LETTER_SHARE = 0.6

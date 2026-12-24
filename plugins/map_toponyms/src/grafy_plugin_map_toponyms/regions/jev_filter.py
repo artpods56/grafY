@@ -11,7 +11,13 @@ from uuid import uuid4
 
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.contracts.ocr import PixelPolygon, TextRegion, TiffPage, TiffPageOpener
+from grafy_core.contracts.ocr import (
+    PixelPolygon,
+    TextRegion,
+    TiffPage,
+    TiffPageOpener,
+    TiffTextRegions,
+)
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
@@ -34,7 +40,6 @@ from pydantic import (
     model_validator,
 )
 
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.progress import cached_progress
 
