@@ -6,7 +6,11 @@ from uuid import UUID, uuid4
 
 from fastmcp.exceptions import ToolError
 from grafy_client import GrafyClientError, NodeCatalog, ProjectHead
-from grafy_core.domain.collaboration import InGraphCommand, ReplacePresentationCommand
+from grafy_core.domain.collaboration import (
+    InGraphCommand,
+    PresentationReplacement,
+    ReplacePresentationCommand,
+)
 from grafy_core.domain.graph_documents import (
     GraphPresentationDocument,
     GraphPresentationView,
@@ -88,7 +92,11 @@ async def write_views(
                     commands=[
                         InGraphCommand(
                             graph_id=graph_id,
-                            command=ReplacePresentationCommand(presentation=replaced),
+                            command=ReplacePresentationCommand(
+                                presentation=PresentationReplacement.from_document(
+                                    replaced
+                                )
+                            ),
                         )
                     ],
                 )

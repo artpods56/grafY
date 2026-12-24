@@ -4643,7 +4643,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            readonly format_version: 1;
+            readonly format_version: 2;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -5456,6 +5456,37 @@ export interface components {
          */
         readonly PortShape: "one" | "many";
         /**
+         * PresentationReplacement
+         * @description A whole presentation that must name its views.
+         *
+         *     A stored presentation defaults to no views. Here an omission would delete every
+         *     saved view, so the sender has to say which ones stay.
+         */
+        readonly PresentationReplacement: {
+            /**
+             * Annotations
+             * @default []
+             */
+            readonly annotations: readonly components["schemas"]["GraphPresentationAnnotation"][];
+            /**
+             * Bindings
+             * @default []
+             */
+            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
+            /**
+             * Links
+             * @default []
+             */
+            readonly links: readonly components["schemas"]["GraphPresentationLink"][];
+            /**
+             * Viewers
+             * @default []
+             */
+            readonly viewers: readonly components["schemas"]["GraphPresentationViewer"][];
+            /** Views */
+            readonly views: readonly components["schemas"]["GraphPresentationView"][];
+        };
+        /**
          * ProblemDetails
          * @description RFC 9457 Problem Details envelope emitted by every HTTP error response.
          */
@@ -5647,10 +5678,10 @@ export interface components {
             readonly format: "grafy.project";
             /**
              * Format Version
-             * @default 1
+             * @default 2
              * @constant
              */
-            readonly format_version: 1;
+            readonly format_version: 2;
             /** Name */
             readonly name: string;
         };
@@ -6047,7 +6078,7 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "replace_presentation";
-            readonly presentation: components["schemas"]["GraphPresentationDocument"];
+            readonly presentation: components["schemas"]["PresentationReplacement"];
         };
         /** RequiresServiceFeatureResponse */
         readonly RequiresServiceFeatureResponse: {

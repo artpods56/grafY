@@ -23,6 +23,9 @@ to test. We migrate the stored data once and delete the readers.
   nothing else. A schema field accepts null only when `nullable` is true. An LLM
   node's endpoint comes from its credential, never from a saved `base_url`. A
   presentation replacement must send `views`.
+- **Old Project exports.** An export now carries `format_version` 2, and import
+  refuses version 1. Those files hold documents from before this ADR and no
+  migration reaches them. Export the Project again after the upgrade.
 - **Errors.** The web client and the SDK read the flat Problem Details body of
   ADR 0037. A failed Run without a code reads as `internal`; its raw message is
   shown only under Technical details.
@@ -53,8 +56,13 @@ removes the ignored `base_url`. A section without a member list becomes an empty
 named graph (`member_ids: []`) in its old place, because the migration does not
 guess members from positions. People add the cards back in the Graphs panel.
 
-Downgrading is a no-op: the previous models accept the explicit values. This is
-not a precedent for editing checkpoints in place.
+Downgrading rewrites the same two columns once more. The previous models refuse a
+member list on anything but a section, even an empty one, so the downgrade removes
+`member_ids` from every other annotation. Sections keep theirs, and the explicit
+`nullable` values and the missing `base_url` stay, because the previous models
+accept them. The downgrade makes the documents readable to the previous release.
+It does not bring back the original checkpoints; only the backup does. This is not
+a precedent for editing checkpoints in place.
 
 ## What stays
 
@@ -90,12 +98,26 @@ Old code cannot read the new documents safely and new code cannot read the old
 ones, so the release is not rolling:
 
 1. Remove retired entries such as `label_studio` from `GRAFY_CATALOG_CONFIG`.
-2. Stop the API.
-3. Back up PostgreSQL. The backup is the only way back to the original
+2. While the previous release still runs, look for tables only it can read: rows
+   stored inline and `notarius.*` manifests.
+
+   ```sql
+   SELECT workspace_id, id
+   FROM artifact_objects
+   WHERE artifact_type = 'table.data' AND schema_version = 1
+     AND (object_key IS NULL
+          OR metadata ->> 'storage_format'
+             IS DISTINCT FROM 'grafy.table.chunked-json.v1');
+   ```
+
+   No rows means nothing is lost. Otherwise download the tables worth keeping
+   as CSV first, because no migration converts them.
+3. Stop the API.
+4. Back up PostgreSQL. The backup is the only way back to the original
    checkpoints.
-4. Run `just db-upgrade`.
-5. Start the API and the web client of the same release.
-6. Ask people to reload open tabs. A tab from the previous release sends commands
+5. Run `just db-upgrade`.
+6. Start the API and the web client of the same release.
+7. Ask people to reload open tabs. A tab from the previous release sends commands
    the API now rejects.
 
-`deploy-production.sh` does steps 2 to 5 in this order.
+`deploy-production.sh` does steps 3 to 6 in this order.

@@ -26,6 +26,7 @@ from grafy_core.domain.collaboration import (
     MoveArtifactViewersCommand,
     MoveNodePosition,
     MoveNodesCommand,
+    PresentationReplacement,
     RemoveAgentCommand,
     RemoveEdgesCommand,
     RemoveNodesCommand,
@@ -161,9 +162,11 @@ def _presentation_commands(
         or before.bindings != after.bindings
         or before.views != after.views
     ):
-        # A replacement must name its views, even when ``after`` left them unset.
-        replacement = after.model_copy(update={"views": after.views})
-        return [ReplacePresentationCommand(presentation=replacement)]
+        return [
+            ReplacePresentationCommand(
+                presentation=PresentationReplacement.from_document(after)
+            )
+        ]
     commands: list[GraphCommand] = []
     moved_viewers = tuple(
         MoveArtifactViewerPosition(
@@ -195,6 +198,9 @@ def graph_commands(before: GraphDocument, after: GraphDocument) -> list[GraphCom
     edits to surviving nodes, then wiring, then the canvas presentation and Agents,
     so every command finds what it refers to. A node whose operator changed under
     the same id is removed and added again. Equal documents give no commands.
+
+    Raises ``ValueError`` when the presentation has to be replaced and ``after``
+    leaves its ``views`` unset, because the replacement would delete the saved ones.
     """
 
     old_nodes = _by_id(before.nodes)

@@ -21,6 +21,7 @@ from grafy_core.domain.collaboration import (
     MoveArtifactViewerPosition,
     MoveArtifactViewersCommand,
     RemoveNodesCommand,
+    PresentationReplacement,
     ReplacePresentationCommand,
     apply_graph_command,
     sanitize_document_for_cross_workspace_copy,
@@ -571,7 +572,7 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
     reconnected = apply_graph_command(
         document=rebuilt,
         command=ReplacePresentationCommand(
-            presentation=GraphPresentationDocument(
+            presentation=PresentationReplacement(
                 viewers=(card,), links=(replacement,), views=rebuilt.presentation.views
             )
         ),
@@ -703,7 +704,7 @@ def test_replace_presentation_with_explicit_empty_views_clears_views() -> None:
     replaced = apply_graph_command(
         document=document,
         command=ReplacePresentationCommand(
-            presentation=GraphPresentationDocument(views=()),
+            presentation=PresentationReplacement(views=()),
         ),
     )
 
@@ -713,8 +714,28 @@ def test_replace_presentation_with_explicit_empty_views_clears_views() -> None:
 def test_replace_presentation_rejects_omitted_views() -> None:
     payload: dict[str, object] = {"kind": "replace_presentation", "presentation": {}}
 
-    with pytest.raises(ValidationError, match="must include views"):
+    with pytest.raises(ValidationError) as rejected:
         ReplacePresentationCommand.model_validate(payload)
+
+    (error,) = rejected.value.errors()
+    assert error["type"] == "missing"
+    assert error["loc"] == ("presentation", "views")
+
+
+def test_replaced_presentation_is_stored_as_a_plain_presentation() -> None:
+    presentation = GraphPresentationDocument(
+        views=(_view("kept", "Kept", root=_leaf("a"), panes=(_review_pane("a"),)),),
+    )
+
+    replaced = apply_graph_command(
+        document=GraphDocument(),
+        command=ReplacePresentationCommand(
+            presentation=PresentationReplacement.from_document(presentation)
+        ),
+    )
+
+    # Values compare by class, so a leaked subclass would never equal a stored head.
+    assert replaced == GraphDocument(presentation=presentation)
 
 
 def test_moving_cards_and_annotations_keeps_views() -> None:

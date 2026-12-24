@@ -1285,7 +1285,7 @@ class ImportProjectRequest(BaseModel):
     command_id: UUID | None = None
     document: ProjectDocument_Input
     format: Literal["grafy.project"]
-    format_version: Literal[1]
+    format_version: Literal[2]
     name: Annotated[str, Field(min_length=1, max_length=160)]
     project_id: UUID | None = None
 
@@ -1726,6 +1726,15 @@ class PortResponse(BaseModel):
 type PortShape = Literal["one", "many"]
 
 
+class PresentationReplacement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    annotations: list[GraphPresentationAnnotation] = []
+    bindings: list[GraphPresentationBinding] = []
+    links: list[GraphPresentationLink] = []
+    viewers: list[GraphPresentationViewer] = []
+    views: Annotated[list[GraphPresentationView], Field(max_length=20)]
+
+
 class ProblemDetails(BaseModel):
     code: str
     detail: str
@@ -1823,7 +1832,7 @@ class ProjectExportResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document: ProjectDocument_Output
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[1] = 1
+    format_version: Literal[2] = 2
     name: str
 
 
@@ -2043,7 +2052,7 @@ class ReplaceDocumentCommand(BaseModel):
 class ReplacePresentationCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["replace_presentation"] = "replace_presentation"
-    presentation: GraphPresentationDocument
+    presentation: PresentationReplacement
 
 
 class RequiresServiceFeatureResponse(BaseModel):

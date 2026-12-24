@@ -6009,7 +6009,7 @@
             "type": "string"
           },
           "format_version": {
-            "const": 1,
+            "const": 2,
             "title": "Format Version",
             "type": "integer"
           },
@@ -8290,6 +8290,57 @@
         "title": "PortShape",
         "type": "string"
       },
+      "PresentationReplacement": {
+        "additionalProperties": false,
+        "description": "A whole presentation that must name its views.\n\nA stored presentation defaults to no views. Here an omission would delete every\nsaved view, so the sender has to say which ones stay.",
+        "properties": {
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationAnnotation"
+            },
+            "title": "Annotations",
+            "type": "array"
+          },
+          "bindings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationBinding"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
+          "links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "viewers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationViewer"
+            },
+            "title": "Viewers",
+            "type": "array"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationView"
+            },
+            "maxItems": 20,
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "title": "PresentationReplacement",
+        "type": "object"
+      },
       "ProblemDetails": {
         "additionalProperties": true,
         "description": "RFC 9457 Problem Details envelope emitted by every HTTP error response.",
@@ -8697,8 +8748,8 @@
             "type": "string"
           },
           "format_version": {
-            "const": 1,
-            "default": 1,
+            "const": 2,
+            "default": 2,
             "title": "Format Version",
             "type": "integer"
           },
@@ -9627,10 +9678,7 @@
             "type": "string"
           },
           "presentation": {
-            "$ref": "#/components/schemas/GraphPresentationDocument",
-            "required": [
-              "views"
-            ]
+            "$ref": "#/components/schemas/PresentationReplacement"
           }
         },
         "required": [

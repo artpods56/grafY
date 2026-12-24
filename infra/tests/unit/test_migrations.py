@@ -1,10 +1,13 @@
 import asyncio
 import json
 import os
+from collections.abc import Iterator
 from copy import deepcopy
+from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -12,9 +15,10 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from grafy_api.shared.settings import get_settings
 from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.kernel.project import ProjectDocument
 from grafy_persistence import schema
 from grafy_workbench.schema.nodes import JsonSchemaBuilderConfig
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import JSON, DateTime, Uuid, bindparam, create_engine, inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -153,9 +157,6 @@ def test_revisions_form_one_chain() -> None:
 def test_existing_viewers_receive_no_review_grant_on_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from datetime import UTC, datetime
-    from uuid import uuid4
-
     database_path = tmp_path / "review-grant.sqlite3"
     monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
     get_settings.cache_clear()
@@ -210,9 +211,9 @@ def test_existing_viewers_receive_no_review_grant_on_upgrade(
         get_settings.cache_clear()
 
 
-def test_fresh_postgresql_database_upgrades_to_head(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def empty_postgres_url() -> Iterator[str]:
+    """An empty PostgreSQL database, emptied again so the next test can use it."""
     database_url = os.environ.get("GRAFY_TEST_POSTGRES_URL")
     if database_url is None:
         pytest.skip("GRAFY_TEST_POSTGRES_URL is not configured")
@@ -220,21 +221,37 @@ def test_fresh_postgresql_database_upgrades_to_head(
         raise ValueError(
             "GRAFY_TEST_POSTGRES_URL must use the postgresql+asyncpg driver"
         )
+    existing_tables, _, _ = asyncio.run(_postgresql_migration_state(database_url))
+    if existing_tables:
+        raise RuntimeError(
+            "GRAFY_TEST_POSTGRES_URL must reference an empty disposable database"
+        )
+    yield database_url
+    asyncio.run(_drop_postgresql_tables(database_url))
 
-    monkeypatch.setenv("GRAFY_DATABASE_URL", database_url)
+
+async def _drop_postgresql_tables(database_url: str) -> None:
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP SCHEMA public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+    finally:
+        await engine.dispose()
+
+
+def test_fresh_postgresql_database_upgrades_to_head(
+    empty_postgres_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRAFY_DATABASE_URL", empty_postgres_url)
     get_settings.cache_clear()
     config = _alembic_config()
     try:
-        existing_tables, _, _ = asyncio.run(_postgresql_migration_state(database_url))
-        if existing_tables:
-            raise RuntimeError(
-                "GRAFY_TEST_POSTGRES_URL must reference an empty disposable database"
-            )
-
         command.upgrade(config, "head")
 
         tables, revision, workspace_count = asyncio.run(
-            _postgresql_migration_state(database_url)
+            _postgresql_migration_state(empty_postgres_url)
         )
         heads = ScriptDirectory.from_config(config).get_heads()
         assert len(heads) == 1
@@ -245,14 +262,14 @@ def test_fresh_postgresql_database_upgrades_to_head(
 
         command.downgrade(config, "base")
         tables, revision, workspace_count = asyncio.run(
-            _postgresql_migration_state(database_url)
+            _postgresql_migration_state(empty_postgres_url)
         )
         assert tables == ["alembic_version"]
         assert revision is None
         assert workspace_count is None
 
         command.upgrade(config, "head")
-        tables, _, _ = asyncio.run(_postgresql_migration_state(database_url))
+        tables, _, _ = asyncio.run(_postgresql_migration_state(empty_postgres_url))
         assert set(tables) == HEAD_TABLES | {"alembic_version"}
         command.check(config)
     finally:
@@ -622,10 +639,12 @@ def test_output_checks_and_history_are_created_and_dropped(
         get_settings.cache_clear()
 
 
+def _document_migration() -> Any:
+    return import_module("infra.db.migrations.versions.0013_explicit_document_fields")
+
+
 def _migrate_graph(document: dict[str, Any]) -> dict[str, Any]:
-    migration = import_module(
-        "infra.db.migrations.versions.0013_explicit_document_fields"
-    )
+    migration = _document_migration()
     project: dict[str, Any] = {
         "graphs": [{"id": "main", "name": "Main", "document": deepcopy(document)}]
     }
@@ -789,8 +808,6 @@ def test_stored_null_becomes_false_where_it_never_allowed_null() -> None:
 def test_document_backfill_updates_only_changed_heads_and_checkpoint_revisions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from uuid import uuid4
-
     database_path = tmp_path / "documents.sqlite3"
     monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
     get_settings.cache_clear()
@@ -887,4 +904,192 @@ def test_document_backfill_updates_only_changed_heads_and_checkpoint_revisions(
             assert count == 2
     finally:
         engine.dispose()
+        get_settings.cache_clear()
+
+
+MALFORMED_PROJECTS: list[object] = [
+    None,
+    [],
+    "text",
+    {},
+    {"graphs": None},
+    {"graphs": {}},
+    {"graphs": [None, "text", {}, {"document": None}, {"document": []}]},
+    {"graphs": [{"document": {"presentation": None, "nodes": None}}]},
+    {"graphs": [{"document": {"presentation": [], "nodes": {}}}]},
+    {"graphs": [{"document": {"presentation": {"annotations": None}}}]},
+    {"graphs": [{"document": {"presentation": {"annotations": {}}}}]},
+    {"graphs": [{"document": {"presentation": {"annotations": [None, "x"]}}}]},
+    {"graphs": [{"document": {"nodes": [None, "text", {}]}}]},
+    {"graphs": [{"document": {"nodes": [{"operator_id": "llm.ocr.provider"}]}}]},
+    {
+        "graphs": [
+            {
+                "document": {
+                    "nodes": [
+                        {"operator_id": "llm.ocr.provider", "config": None},
+                        {"operator_id": "schema.builder", "config": []},
+                        {"operator_id": "schema.builder", "config": {"fields": 1}},
+                        {"operator_id": ["list"], "config": {"base_url": "x"}},
+                        {"operator_id": None, "config": {"base_url": "x"}},
+                        {"config": {"base_url": "x"}},
+                    ]
+                }
+            }
+        ]
+    },
+]
+
+
+@pytest.mark.parametrize("project", MALFORMED_PROJECTS)
+def test_document_migration_leaves_malformed_shapes_alone(project: object) -> None:
+    migration = _document_migration()
+    upgraded = deepcopy(project)
+    downgraded = deepcopy(project)
+
+    upgrade_changed = migration._update_document(upgraded)
+    downgrade_changed = migration._restore_document(downgraded)
+
+    assert not upgrade_changed
+    assert not downgrade_changed
+    assert upgraded == downgraded == project
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def round_trip_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+    if request.param == "postgresql":
+        return request.getfixturevalue("empty_postgres_url")
+    return f"sqlite+aiosqlite:///{tmp_path / 'round-trip.sqlite3'}"
+
+
+async def _seed_project_document(database_url: str, document: dict[str, Any]) -> None:
+    """One Project whose head and enough checkpoints to need a second page hold it."""
+    now = datetime.now(UTC)
+    workspace_id, project_id = uuid4(), uuid4()
+    key = {"workspace_id": workspace_id, "project_id": project_id}
+    stored = {"name": "Project", "document": document, "now": now}
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                schema.workspaces.insert().values(
+                    id=workspace_id,
+                    slug="existing",
+                    name="Existing",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await connection.execute(
+                schema.projects.insert().values(
+                    id=project_id,
+                    workspace_id=workspace_id,
+                    name="Project",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            # The current column type would refuse a document from before the upgrade.
+            stored_types = (
+                bindparam("workspace_id", type_=Uuid()),
+                bindparam("project_id", type_=Uuid()),
+                bindparam("document", type_=JSON()),
+                bindparam("now", type_=DateTime(timezone=True)),
+            )
+            await connection.execute(
+                text("""
+                INSERT INTO project_heads
+                (workspace_id, project_id, room_epoch, collaboration_sequence,
+                 checkpoint_sequence, checkpoint_revision, name, document, updated_at)
+                VALUES (:workspace_id, :project_id, :epoch, 0, 0, 101, :name, :document, :now)
+                """).bindparams(*stored_types, bindparam("epoch", type_=Uuid())),
+                {**key, **stored, "epoch": uuid4()},
+            )
+            await connection.execute(
+                text("""
+                INSERT INTO project_checkpoints
+                (workspace_id, project_id, revision, name, document, created_at)
+                VALUES (:workspace_id, :project_id, :revision, :name, :document, :now)
+                """).bindparams(*stored_types),
+                [{**key, **stored, "revision": n} for n in range(1, 102)],
+            )
+    finally:
+        await engine.dispose()
+
+
+async def _stored_project_documents(database_url: str) -> list[dict[str, Any]]:
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            rows = await connection.execute(
+                text("""
+                SELECT document FROM project_heads UNION ALL
+                SELECT document FROM project_checkpoints
+                """).columns(document=JSON())
+            )
+            return list(rows.scalars())
+    finally:
+        await engine.dispose()
+
+
+def test_document_migration_round_trips_heads_and_checkpoints(
+    round_trip_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAFY_DATABASE_URL", round_trip_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    frame = {"position": {"x": 0, "y": 0}, "layout": {"width": 100, "height": 80}}
+    note = {"id": "annotation-note", "kind": "text", "text": "Keep me", **frame}
+    section = {"id": "annotation-old", "kind": "section", **frame}
+    named = {
+        "id": "annotation-named",
+        "kind": "section",
+        "member_ids": ["annotation-note"],
+        **frame,
+    }
+    field = {"id": "name", "name": "name", "kind": "string"}
+    llm = _node("llm.ocr.provider", {"model": "ocr", "base_url": "https://old.example"})
+    builder = {**_node("schema.builder", {"fields": [field]}), "id": "builder"}
+
+    def project(
+        annotations: list[dict[str, Any]], nodes: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        document = {"nodes": nodes, "presentation": {"annotations": annotations}}
+        return {"graphs": [{"id": "main", "name": "Main", "document": document}]}
+
+    explicit_nodes = [
+        {**llm, "config": {"model": "ocr"}},
+        {**builder, "config": {"fields": [{**field, "nullable": True}]}},
+    ]
+    upgraded = project(
+        [{**note, "member_ids": []}, {**section, "member_ids": []}, named],
+        explicit_nodes,
+    )
+    downgraded = project([note, {**section, "member_ids": []}, named], explicit_nodes)
+
+    try:
+        command.upgrade(config, "0012_project_trash")
+        asyncio.run(
+            _seed_project_document(
+                round_trip_url, project([note, section, named], [llm, builder])
+            )
+        )
+
+        command.upgrade(config, "0013_explicit_document_fields")
+        after_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
+
+        assert after_upgrade == [upgraded] * 102
+        ProjectDocument.model_validate(after_upgrade[0])
+
+        command.downgrade(config, "0012_project_trash")
+        after_downgrade = asyncio.run(_stored_project_documents(round_trip_url))
+
+        assert after_downgrade == [downgraded] * 102
+
+        command.upgrade(config, "0013_explicit_document_fields")
+        after_second_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
+
+        assert after_second_upgrade == [upgraded] * 102
+    finally:
         get_settings.cache_clear()

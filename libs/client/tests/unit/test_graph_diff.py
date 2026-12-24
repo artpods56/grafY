@@ -9,6 +9,7 @@ wholesale document swap.
 
 from uuid import UUID
 
+import pytest
 from grafy_client import graph_commands
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
@@ -28,7 +29,11 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationAnnotation,
     GraphPresentationDocument,
     GraphPresentationLink,
+    GraphPresentationView,
     GraphPresentationViewer,
+    GraphPresentationViewPane,
+    GraphPresentationViewPaneSourceFlow,
+    GraphPresentationViewSplitLeaf,
 )
 
 ARTIFACT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -519,6 +524,7 @@ def test_editing_annotation_text_has_to_replace_the_presentation() -> None:
     after = GraphDocument(
         nodes=(NODE_A,),
         presentation=GraphPresentationDocument(
+            views=(),
             annotations=(
                 GraphPresentationAnnotation(
                     id="annotation-1",
@@ -527,13 +533,36 @@ def test_editing_annotation_text_has_to_replace_the_presentation() -> None:
                     layout=GraphAnnotationLayout(width=200, height=80),
                     text="done",
                 ),
-            )
+            ),
         ),
     )
 
     kinds = _replay(before, after)
 
     assert kinds == ["replace_presentation"]
+
+
+def test_a_replacement_that_leaves_views_unset_is_refused() -> None:
+    before = GraphDocument(
+        presentation=GraphPresentationDocument(
+            views=(
+                GraphPresentationView(
+                    id="view-1",
+                    title="Places",
+                    root=GraphPresentationViewSplitLeaf(pane_id="p"),
+                    panes=(
+                        GraphPresentationViewPane(
+                            id="p", source=GraphPresentationViewPaneSourceFlow()
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    after = GraphDocument(presentation=GraphPresentationDocument())
+
+    with pytest.raises(ValueError, match="must include views"):
+        graph_commands(before, after)
 
 
 def test_removing_a_card_followed_node_prunes_the_link_on_the_server() -> None:

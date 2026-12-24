@@ -42,6 +42,7 @@ from grafy_core.domain.collaboration import (
     RenameGraphCommand,
     RenameProjectCommand,
     ReplaceDocumentCommand,
+    PresentationReplacement,
     ReplacePresentationCommand,
     SetNodeArtifactTypeBindingCommand,
     SetNodeInputPlugsCommand,
@@ -645,7 +646,7 @@ def test_schema_builder_compound_rejects_partial_field_conflict() -> None:
 
 def test_replace_and_move_artifact_viewers() -> None:
     document = GraphDocument(nodes=(_node("n1"),))
-    presentation = GraphPresentationDocument(
+    presentation = PresentationReplacement(
         views=(),
         viewers=(
             GraphPresentationViewer(
@@ -704,7 +705,7 @@ def test_replace_and_move_artifact_viewers() -> None:
 
 def test_replace_and_move_annotations() -> None:
     document = GraphDocument()
-    presentation = GraphPresentationDocument(
+    presentation = PresentationReplacement(
         views=(),
         annotations=(
             GraphPresentationAnnotation(
@@ -1805,14 +1806,14 @@ def test_project_export_document_validates_envelope() -> None:
     doc = empty_project_document("main", "Main")
     envelope = ProjectExportDocument(name="  Demo  ", document=doc)
     assert envelope.format == "grafy.project"
-    assert envelope.format_version == 1
+    assert envelope.format_version == 2
     assert envelope.name == "Demo"
 
     with pytest.raises(ValueError):
         ProjectExportDocument.model_validate(
             {
                 "format": "other.project",
-                "format_version": 1,
+                "format_version": 2,
                 "name": "Demo",
                 "document": doc.model_dump(mode="json"),
             }
