@@ -31,6 +31,7 @@ import {
 } from "../artifacts/artifact-viewer";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
 import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
+import { withInstanceStates } from "../execution/run-execution/state";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphNode,
@@ -902,7 +903,12 @@ describe("buildWorkbenchCellScene", () => {
         ...sourceNode.data,
         execution: {
           status: "failed",
-          error: "Text needs “Items” connected before it can run.",
+          failure: {
+            code: "step_reported",
+            detail: {
+              message: "Text needs “Items” connected before it can run.",
+            },
+          },
         },
       },
     };
@@ -923,7 +929,7 @@ describe("buildWorkbenchCellScene", () => {
       ...sourceNode,
       data: {
         ...sourceNode.data,
-        execution: { status: "failed", error },
+        execution: { status: "failed", failure: { code: "internal" } },
         run: { ...run, status: "failed", outputs: [], error },
       },
     };
@@ -934,6 +940,38 @@ describe("buildWorkbenchCellScene", () => {
       instance: inRoom ? failed : undefined,
     });
 
+    expect(appendix?.kind).toBe("error");
+    expect(appendix?.errorText).not.toMatch(/boom|ValueError|'source'/);
+  });
+
+  it("keeps a server failure without a code off a card with no room and no run", () => {
+    const [node] = withInstanceStates(
+      [{ ...sourceNode, data: { ...sourceNode.data, run: null } }],
+      new Map([
+        [
+          sourceNode.id,
+          {
+            key: {
+              project_id: "project",
+              graph_id: "graph",
+              node_id: sourceNode.id,
+              call_path: [],
+              map_index: null,
+            },
+            state: "failed",
+            fingerprint: "document",
+            last_result_fingerprint: null,
+            error: "Node 'source' operator test.text failed (ValueError): boom",
+            error_code: null,
+            error_detail: null,
+          },
+        ],
+      ]),
+    );
+
+    const appendix = buildAppendixSpec({ node: node! });
+
+    expect(node!.data.execution.failure?.code).toBe("internal");
     expect(appendix?.kind).toBe("error");
     expect(appendix?.errorText).not.toMatch(/boom|ValueError|'source'/);
   });

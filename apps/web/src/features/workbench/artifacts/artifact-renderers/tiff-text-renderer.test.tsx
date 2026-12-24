@@ -332,7 +332,6 @@ describe("TiffTextArtifact live tools", () => {
           },
         },
       ],
-      config_overrides: {},
     });
 
     await settle(() => Boolean(bar(container)));
@@ -464,7 +463,6 @@ describe("TiffTextArtifact preprocessed raster", () => {
           },
         },
       ],
-      config_overrides: {},
     });
   });
 
@@ -669,7 +667,6 @@ describe("Stage scan details", () => {
           },
         },
       ],
-      config_overrides: {},
     });
   });
 

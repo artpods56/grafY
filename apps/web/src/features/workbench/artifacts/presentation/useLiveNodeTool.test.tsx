@@ -721,7 +721,6 @@ describe("useLiveNodeTool", () => {
           },
         ],
         call_path: [],
-        config_overrides: {},
       },
     ]);
 
@@ -773,7 +772,6 @@ describe("useLiveNodeTool", () => {
         },
       ],
       call_path: [],
-      config_overrides: {},
     });
   });
 
@@ -804,7 +802,6 @@ describe("useLiveNodeTool", () => {
         },
       ],
       call_path: [],
-      config_overrides: {},
     });
     expect(view.current.result?.primaryRef).toEqual(
       ref("recognized-1", "ocr.tiff_recognized_text"),
@@ -1095,7 +1092,6 @@ describe("live tools on an image.virtual_raster pane", () => {
         },
       ],
       call_path: [],
-      config_overrides: {},
     });
     expect(view.current.result?.primaryRef).toEqual(
       ref("regions-1", "ocr.tiff_text_regions"),
@@ -1181,7 +1177,6 @@ describe("window tool scope", () => {
             },
           },
         ],
-        config_overrides: {},
       });
       const signal = signalOf(api.callNodeTool.mock.calls[0]);
 

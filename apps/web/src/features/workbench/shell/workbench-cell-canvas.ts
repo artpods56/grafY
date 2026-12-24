@@ -534,9 +534,8 @@ function estimateErrorAppendixCells(errorText: string): number {
 }
 
 /**
- * A failed step's code and detail. The check before a run fails a step in the
- * browser with a sentence written for people. A failure the server stored with
- * no code is `internal`, because its raw text can name ids.
+ * A failed step's code and detail, from the room when it knows the step. A
+ * failure stored with no code is `internal`, because its raw text can name ids.
  */
 function cardFailure(
   node: WorkflowNode,
@@ -547,11 +546,7 @@ function cardFailure(
       code: instance.error_code ?? "internal",
       detail: instance.error_detail,
     };
-  const { execution, run } = node.data;
-  // A stored result repeats the server's message on both overlays.
-  if (execution.error && execution.error !== run?.error)
-    return { code: "step_reported", detail: { message: execution.error } };
-  return { code: "internal" };
+  return node.data.execution.failure ?? { code: "internal" };
 }
 
 export function buildAppendixSpec({

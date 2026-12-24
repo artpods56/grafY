@@ -46,7 +46,6 @@ function tool(
     binding: {
       artifactArgs: [],
       ephemeralArtifacts: [],
-      configOverrides: {},
       primaryOutputPort: "out",
       primaryOutputTypeKey: null,
     },

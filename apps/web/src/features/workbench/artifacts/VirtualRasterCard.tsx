@@ -101,7 +101,7 @@ function WorkspaceRasterCard({
           artifactId={artifact.artifact_id}
           name={title}
           preview={{ virtual: true, area: area ?? undefined }}
-          selection={area ? { window: area, readOnly: true } : undefined}
+          area={area ?? undefined}
           onRequestOpenInStage={onRequestOpenInStage}
         />
       </div>

@@ -406,7 +406,7 @@ export function TiffArtifactView({
   preview,
   overlay,
   outdatedNotice,
-  selection,
+  area,
   pagination,
   onSize,
   onRequestOpenInStage,
@@ -432,7 +432,7 @@ export function TiffArtifactView({
    */
   outdatedNotice?: string;
   /** The fixed area this raster was cut to: drawn, framed and never edited. */
-  selection?: { window: TiffWindow; readOnly: true };
+  area?: TiffWindow;
   /** A pane owns the browsed page even while its crop dimensions are pending. */
   pagination?: { page: number; onChange: (page: number) => void };
   /** The page's pixel size, once its tile pyramid describes it. */
@@ -449,7 +449,6 @@ export function TiffArtifactView({
    */
   previewRegions?: readonly EditableTextRegion[];
 }) {
-  const area = selection?.window;
   const locked = !!(area || (areaSession?.fieldsSlot && preview?.area));
   const initialPage = area?.page ?? overlay?.page ?? 0;
   const scope = JSON.stringify([

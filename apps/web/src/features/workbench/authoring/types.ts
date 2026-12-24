@@ -1,6 +1,7 @@
 import type {
   ArtifactTypeKey,
   EdgeCollectionMode,
+  FailureCode,
   GraphConversion,
   GraphInputPlug,
   GraphProjectionShape,
@@ -178,9 +179,18 @@ export type NodeExecutionStatus =
   | "failed"
   | "skipped";
 
+/**
+ * Why a step failed, as a code and its detail. The raw server message is left
+ * out on purpose: it can hold node ids and exception class names.
+ */
+export interface NodeFailure {
+  readonly code: FailureCode;
+  readonly detail?: Readonly<Record<string, unknown>> | null;
+}
+
 export interface NodeExecution {
   status: NodeExecutionStatus;
-  error?: string;
+  failure?: NodeFailure;
 }
 
 export interface WorkflowNodeProgressEntry {

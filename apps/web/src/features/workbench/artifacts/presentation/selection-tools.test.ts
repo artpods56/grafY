@@ -201,7 +201,6 @@ describe("tiff-window", () => {
             payload: { source: TIFF_REF, steps: [], masks: [], window: WINDOW },
           },
         ],
-        configOverrides: {},
         primaryOutputPort: "regions",
         primaryOutputTypeKey: "ocr.tiff_text_regions@1",
       },
@@ -424,7 +423,6 @@ describe("tiff-regions-subset", () => {
     expect(match?.binding.primaryOutputTypeKey).toBe(
       "ocr.tiff_recognized_text@1",
     );
-    expect(match?.binding.configOverrides).toEqual({});
   });
 
   it("omits the TIFF when that port is absent or optional", () => {
@@ -525,7 +523,6 @@ describe("geo-query", () => {
         payload: { lon: 31.0, lat: 53.4 },
       },
     ]);
-    expect(match?.binding.configOverrides).toEqual({});
     expect(match?.binding.primaryOutputTypeKey).toBe("table.data@1");
   });
 
@@ -816,7 +813,6 @@ describe("artifact-value", () => {
     expect(match?.binding).toEqual({
       artifactArgs: [{ toPort: "value", ref: textRef }],
       ephemeralArtifacts: [],
-      configOverrides: {},
       primaryOutputPort: "value",
       primaryOutputTypeKey: "scalar.text@1",
     });
@@ -966,7 +962,6 @@ describe("typed TIFF windows", () => {
 
       expect(inline?.binding).toMatchObject({
         artifactArgs: [],
-        configOverrides: {},
         ephemeralArtifacts: [
           {
             artifactType: "image.virtual_raster",
@@ -978,7 +973,6 @@ describe("typed TIFF windows", () => {
       });
       expect(stored?.binding).toMatchObject({
         artifactArgs: [{ toPort: "window", ref: windowRef }],
-        configOverrides: {},
         ephemeralArtifacts: [],
       });
     },

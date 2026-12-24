@@ -285,7 +285,7 @@ function PlainTiffPane({
                 },
               }
         }
-        selection={area ? { window: area, readOnly: true } : undefined}
+        area={area ?? undefined}
         areaSession={
           canTry && trying
             ? {

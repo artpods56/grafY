@@ -253,7 +253,7 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
 async function openedTiffView(
   georeferenced?: boolean,
   extra?: {
-    selection?: React.ComponentProps<typeof TiffArtifactView>["selection"];
+    area?: React.ComponentProps<typeof TiffArtifactView>["area"];
     frame?: { col: number; row: number; width: number; height: number };
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
@@ -294,7 +294,7 @@ async function openedTiffView(
       <TiffArtifactView
         workspaceId="test-space"
         artifactId="resized-tiff"
-        selection={extra?.selection}
+        area={extra?.area}
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
@@ -1578,7 +1578,7 @@ it("fits the raster frame in Original and keeps Fit page separate", async () => 
           workspaceId="ws"
           artifactId="masked"
           preview={{ virtual: true, area }}
-          selection={{ window: area, readOnly: true }}
+          area={area}
           name="Window"
         />,
       ),
@@ -1972,7 +1972,7 @@ it("retains the thumbnail until retry resolves the saved page and rectangle", as
 it("keeps a tiny read-only window visible and fits the stored page coordinates", async () => {
   const window = { page: 0, col: 200, row: 300, width: 1, height: 1 };
   const { root } = await openedTiffView(false, {
-    selection: { window, readOnly: true },
+    area: window,
   });
   try {
     const locator = document.querySelector(

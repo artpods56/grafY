@@ -1938,7 +1938,6 @@ describe("DecisionQueueBridge lookup", () => {
     const [, , , , body] = api.callNodeTool.mock.calls[0] ?? [];
     expect(body).toMatchObject({
       arguments: [{ to_port: "query" }, { to_port: "near" }],
-      config_overrides: {},
     });
   });
 
@@ -3213,7 +3212,6 @@ describe("pinned live tool helpers", () => {
       binding: {
         artifactArgs: [],
         ephemeralArtifacts: [],
-        configOverrides: {},
         primaryOutputPort: "out",
         primaryOutputTypeKey,
       },

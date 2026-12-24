@@ -363,7 +363,6 @@ export async function callMatchedTool({
   const body: CallNodeToolRequest = {
     arguments: args,
     call_path: [],
-    config_overrides: { ...tool.binding.configOverrides },
   };
   const response =
     tool.nodeId == null

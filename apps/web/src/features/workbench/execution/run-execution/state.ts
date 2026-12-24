@@ -187,9 +187,12 @@ export function withInstanceStates(
         ...node.data,
         execution: {
           status,
-          error:
+          failure:
             instance.state === "failed"
-              ? (instance.error ?? "This node failed without error details.")
+              ? {
+                  code: instance.error_code ?? "internal",
+                  detail: instance.error_detail,
+                }
               : undefined,
         },
       },

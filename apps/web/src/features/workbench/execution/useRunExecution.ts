@@ -577,7 +577,11 @@ export function useRunExecution({
                       ...node.data,
                       execution: {
                         status: "failed",
-                        error: validationIssue.message,
+                        // This check writes its message for the person.
+                        failure: {
+                          code: "step_reported",
+                          detail: { message: validationIssue.message },
+                        },
                       },
                     },
                   }

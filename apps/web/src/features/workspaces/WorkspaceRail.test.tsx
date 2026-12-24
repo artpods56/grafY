@@ -2,24 +2,35 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import type { Workspace } from "@/lib/api";
 import { WorkspaceRail } from "./WorkspaceRail";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const { push, operator, help } = vi.hoisted(() => ({
+  push: vi.fn(),
+  operator: { is_operator: false },
+  help: { onOpenReports: undefined as (() => void) | undefined },
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/workspaces",
-  useRouter: () => ({}),
+  useRouter: () => ({ push }),
 }));
 vi.mock("@/hooks/use-api", () => ({
   useMyWorkspaceInvitations: () => ({}),
-  useOperatorStatus: () => ({}),
+  useOperatorStatus: () => ({ data: operator }),
 }));
 vi.mock("./WorkspaceSwitcher", () => ({ WorkspaceSwitcher: () => null }));
-vi.mock("./HelpMenu", () => ({ HelpMenu: () => null }));
+vi.mock("./HelpMenu", () => ({
+  HelpMenu: (props: typeof help) => {
+    help.onOpenReports = props.onOpenReports;
+    return null;
+  },
+}));
 vi.mock("./AccountMenu", () => ({ AccountMenu: () => null }));
 
 const key = "grafy-workspace-rail-collapsed";
 let root: ReturnType<typeof createRoot>;
-function mountRail() {
+function mountRail(workspaces: readonly Workspace[] = []) {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   const container = document.createElement("div");
   document.body.append(container);
@@ -27,7 +38,7 @@ function mountRail() {
   React.act(() =>
     root.render(
       <WorkspaceRail
-        workspaces={[]}
+        workspaces={workspaces}
         session={{
           id: "session",
           user_id: "user",
@@ -57,6 +68,55 @@ afterEach(() => {
   delete document.documentElement.dataset.railCollapsed;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  push.mockClear();
+  operator.is_operator = false;
+});
+
+function workspace(slug: string, kind: Workspace["kind"]): Workspace {
+  return {
+    id: slug,
+    slug,
+    name: slug,
+    kind,
+    role: "owner",
+    capabilities: [],
+  };
+}
+
+it.each([
+  {
+    name: "the personal Workspace",
+    workspaces: [workspace("team", "shared"), workspace("mine", "personal")],
+    slug: "mine",
+  },
+  {
+    name: "a shared Workspace when there is no personal one",
+    workspaces: [workspace("team", "shared"), workspace("other", "shared")],
+    slug: "team",
+  },
+])("opens feedback reports in $name", ({ workspaces, slug }) => {
+  operator.is_operator = true;
+  mountRail(workspaces);
+
+  React.act(() => help.onOpenReports?.());
+
+  expect(push).toHaveBeenCalledExactlyOnceWith(
+    `/workspaces/${slug}/admin/feedback`,
+  );
+});
+
+it("offers no feedback reports without a Workspace to open them in", () => {
+  operator.is_operator = true;
+
+  mountRail([]);
+
+  expect(help.onOpenReports).toBeUndefined();
+});
+
+it("offers no feedback reports to a person who is not an operator", () => {
+  mountRail([workspace("mine", "personal")]);
+
+  expect(help.onOpenReports).toBeUndefined();
 });
 
 it.each(["pointercancel", "lostpointercapture", "Escape"])(

@@ -91,7 +91,6 @@ export interface ToolInvocationPlan {
     readonly payload: Record<string, unknown>;
     readonly conversionPath?: readonly ArtifactConversionStep[];
   }[];
-  readonly configOverrides: Readonly<Record<string, unknown>>;
   readonly primaryOutputPort: string;
   readonly primaryOutputTypeKey: string | null;
 }
@@ -342,7 +341,6 @@ function planForTiffWindow(
     ephemeralArtifacts: windowRef
       ? []
       : [ephemeralArgument(match.port.name, key, { ...raster, window }, [])],
-    configOverrides: {},
     ...primaryOutput(node),
   };
 }
@@ -376,7 +374,6 @@ function planForRegions(
         match.acceptance.steps,
       ),
     ],
-    configOverrides: {},
     ...primaryOutput(node),
   };
 }
@@ -434,7 +431,6 @@ function planForGeoQuery(
   return {
     artifactArgs: [],
     ephemeralArtifacts,
-    configOverrides: {},
     primaryOutputPort: output.name,
     primaryOutputTypeKey: artifactTypeKey(outputType),
   };
@@ -484,7 +480,6 @@ function planForArtifactValue(
       artifactArgument(port.name, selection.ref, acceptance.steps),
     ],
     ephemeralArtifacts: [],
-    configOverrides: {},
     ...primaryOutput(node),
   };
 }
