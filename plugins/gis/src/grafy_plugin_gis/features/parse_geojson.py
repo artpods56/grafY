@@ -57,6 +57,14 @@ class ParseGeoJsonNode(Node[NodeConfig, GeoJsonParseInput, GeoJsonParseOutput]):
                 source_name,
             )
         except ValueError as exc:
+            # Core reports range violations as plain ValueErrors with a feature index.
+            if str(exc).endswith(
+                "coordinates are outside WGS84 longitude/latitude ranges"
+            ):
+                raise GeoJsonParseError(
+                    "GeoJSON coordinates are outside WGS84. Use longitude between "
+                    "-180 and 180 and latitude between -90 and 90 degrees."
+                ) from exc
             raise GeoJsonParseError(
                 "The file does not contain a valid GeoJSON FeatureCollection"
             ) from exc

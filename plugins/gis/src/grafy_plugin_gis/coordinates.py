@@ -6,7 +6,7 @@ The Haversine sphere distance here deduplicates the identical formula that
 model and is intentionally not replaced by this sphere helper.
 """
 
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, isfinite, radians, sin, sqrt
 from typing import Final
 
 from grafy_core.nodes import UserFacingNodeError
@@ -23,6 +23,20 @@ def haversine_distance_km(lon1: float, lat1: float, lon2: float, lat2: float) ->
         + cos(lat_start) * cos(lat_end) * sin(radians(lon2 - lon1) / 2) ** 2
     )
     return 2 * EARTH_RADIUS_KM * asin(min(1.0, sqrt(haversine)))
+
+
+def finite_coordinate(value: object) -> float:
+    """Parse a numeric cell without imposing a range in the source CRS."""
+
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        raise ValueError("Expected a numeric coordinate.")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("Coordinate is too large.") from exc
+    if not isfinite(number):
+        raise ValueError("Expected a finite coordinate.")
+    return number
 
 
 def require_wgs84(lon: float, lat: float, *, where: str) -> None:

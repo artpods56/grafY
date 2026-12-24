@@ -1,8 +1,8 @@
 """Join WGS84 points to nearby points or covering polygons."""
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable
-from math import isfinite
+from collections.abc import Callable, Iterator
+from math import cos, radians
 from typing import Literal, cast, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
@@ -17,18 +17,33 @@ from grafy_core.contracts.table import (
     resolve_table_column,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.nodes.config_ui import field_ui, when_field_eq
+from grafy_core.nodes.config_ui import (
+    field_ui,
+    when_all,
+    when_field_eq,
+    when_port_artifact_type,
+)
+from grafy_core.plugins import NodeCachePolicy
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from pydantic import Field
 from pyproj import Geod
 from shapely import STRtree, from_wkt  # pyright: ignore[reportUnknownVariableType]
+from shapely.affinity import scale
 from shapely.errors import GEOSException
-from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon, box, shape
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import nearest_points
 
+from grafy_plugin_gis.coordinates import finite_coordinate
 from grafy_plugin_gis.declaration import GIS
 
 _GEOD = Geod(ellps="WGS84")
 _NUMERIC = ("number", "integer", "decimal")
+
+
+_TABLE_CANDIDATES = when_port_artifact_type(
+    "candidates", not_in=("geo.feature_collection@1",), when_unconnected="show"
+)
 
 
 class SpatialJoinConfig(NodeConfig):
@@ -40,12 +55,27 @@ class SpatialJoinConfig(NodeConfig):
         title="Candidate polygons (WGS84 WKT)",
         json_schema_extra=field_ui(
             column_from_port="candidates",
-            visible_when=when_field_eq("mode", "point_in_polygon"),
+            visible_when=when_all(
+                when_field_eq("mode", "point_in_polygon"), _TABLE_CANDIDATES
+            ),
         ),
+    )
+    boundary_tolerance_m: float = Field(
+        default=0,
+        ge=0,
+        le=100,
+        title="Boundary tolerance (m)",
+        json_schema_extra=field_ui(
+            visible_when=when_field_eq("mode", "point_in_polygon")
+        ),
+    )
+    max_rows: int = Field(
+        default=100_000, ge=1, le=1_000_000, title="Maximum output rows"
     )
     radius_km: float = Field(
         default=5,
         gt=0,
+        le=1_000,
         allow_inf_nan=False,
         title="Radius (km)",
         json_schema_extra=field_ui(visible_when=when_field_eq("mode", "radius")),
@@ -66,7 +96,7 @@ class SpatialJoinConfig(NodeConfig):
         json_schema_extra=field_ui(
             column_from_port="candidates",
             column_types=_NUMERIC,
-            visible_when=when_field_eq("mode", "radius"),
+            visible_when=when_all(when_field_eq("mode", "radius"), _TABLE_CANDIDATES),
         ),
     )
     candidate_lat: str = Field(
@@ -75,7 +105,7 @@ class SpatialJoinConfig(NodeConfig):
         json_schema_extra=field_ui(
             column_from_port="candidates",
             column_types=_NUMERIC,
-            visible_when=when_field_eq("mode", "radius"),
+            visible_when=when_all(when_field_eq("mode", "radius"), _TABLE_CANDIDATES),
         ),
     )
     include_unmatched: bool = Field(default=True, title="Keep unmatched reference rows")
@@ -93,7 +123,9 @@ class SpatialJoinConfig(NodeConfig):
 
 class SpatialJoinInput(NodeInput):
     reference: Table
-    candidates: Table
+    candidates: Table | GeoFeatureCollection = Field(
+        description="Use Point features for radius joins and Polygon or MultiPolygon features for polygon joins. Null geometries are skipped."
+    )
 
 
 class SpatialJoinOutput(NodeOutput):
@@ -103,17 +135,14 @@ class SpatialJoinOutput(NodeOutput):
 def _coordinate(value: TableValue, bound: int, location: str) -> float | None:
     if value is None:
         return None
-    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
-        try:
-            number = float(value)
-        except (ValueError, OverflowError):
-            pass
-        else:
-            if isfinite(number) and abs(number) <= bound:
-                return number
-    raise UserFacingNodeError(
-        f"{location}: expected a coordinate between {-bound} and {bound}"
-    )
+    error = f"{location}: expected a coordinate between {-bound} and {bound}"
+    try:
+        number = finite_coordinate(value)
+    except ValueError as exc:
+        raise UserFacingNodeError(error) from exc
+    if abs(number) > bound:
+        raise UserFacingNodeError(error)
+    return number
 
 
 def _points(
@@ -123,7 +152,7 @@ def _points(
         x = resolve_table_column(table.columns, lon)
         y = resolve_table_column(table.columns, lat)
     except TableColumnLookupError as exc:
-        raise UserFacingNodeError(f"{port}: {exc}") from exc
+        raise UserFacingNodeError(f"{port}: {str(exc):.900}") from exc
     if x == y:
         raise UserFacingNodeError(
             f"{port}: select distinct longitude and latitude columns"
@@ -138,11 +167,43 @@ def _points(
     return points
 
 
+def _feature_properties(
+    collection: GeoFeatureCollection,
+) -> tuple[list[TableColumn], list[dict[str, TableValue]]]:
+    columns: dict[str, TableColumn] = {}
+    rows: list[dict[str, TableValue]] = []
+    for i, feature in enumerate(collection.features):
+        raw = feature.get("properties")
+        if raw is None:
+            rows.append({})
+            continue
+        if not isinstance(raw, dict):
+            raise UserFacingNodeError(
+                f"candidates feature {i + 1}: expected an object or null for properties"
+            )
+        properties = cast(dict[str, TableValue], raw)
+        for key in properties:
+            if key in columns:
+                continue
+            if len(columns) >= MAX_TABLE_COLUMNS:
+                raise UserFacingNodeError(
+                    f"Joined tables can contain at most {MAX_TABLE_COLUMNS} columns"
+                )
+            try:
+                columns[key] = TableColumn(id=key, title=key)
+            except ValueError as exc:
+                raise UserFacingNodeError(
+                    f"candidates feature {i + 1}: invalid property name for a table column"
+                ) from exc
+        rows.append(properties)
+    return list(columns.values()), rows
+
+
 def _joined_columns(
-    reference: Table, candidates: Table, config: SpatialJoinConfig
+    reference: Table, candidate_columns: list[TableColumn], config: SpatialJoinConfig
 ) -> tuple[list[TableColumn], dict[str, str]]:
     if (
-        len(reference.columns) + len(candidates.columns) + int(config.mode == "radius")
+        len(reference.columns) + len(candidate_columns) + int(config.mode == "radius")
         > MAX_TABLE_COLUMNS
     ):
         raise UserFacingNodeError(
@@ -155,7 +216,7 @@ def _joined_columns(
         distance = config.distance_column
         if distance in used or distance != distance.strip():
             raise UserFacingNodeError(
-                f"Invalid or duplicate distance column {distance!r}. Choose a different ID."
+                f"Invalid or duplicate distance column {distance!r:.300}. Choose a different ID."
             )
         columns.append(
             TableColumn(
@@ -166,11 +227,11 @@ def _joined_columns(
         )
         used.add(distance)
     fields: dict[str, str] = {}
-    for col in candidates.columns:
+    for col in candidate_columns:
         key = config.candidate_prefix + col.id
         if key in used or len(key) > 255 or key != key.strip():
             raise UserFacingNodeError(
-                f"Invalid or duplicate column {key!r}. Change the candidate prefix."
+                f"Invalid or duplicate column {key!r:.300}. Change the candidate prefix."
             )
         fields[col.id] = key
         columns.append(
@@ -186,12 +247,42 @@ def _joined_columns(
 _Lookup = Callable[[float, float], list[tuple[float, int]]]
 
 
-def _radius_lookup(candidates: Table, config: SpatialJoinConfig) -> _Lookup:
-    points = _points(
-        candidates, config.candidate_lon, config.candidate_lat, "candidates"
-    )
+def _feature_geometries(
+    collection: GeoFeatureCollection, expected: str
+) -> Iterator[tuple[int, BaseGeometry]]:
+    for i, feature in enumerate(collection.features):
+        raw = feature.get("geometry")
+        if raw is None:
+            continue
+        error = f"candidates feature {i + 1}: expected a valid non-empty {expected} geometry"
+        try:
+            geometry = shape(cast(dict[str, object], raw))
+        except (GEOSException, ValueError, TypeError, IndexError) as exc:
+            raise UserFacingNodeError(error) from exc
+        if geometry.is_empty or not geometry.is_valid:
+            raise UserFacingNodeError(error)
+        yield i, geometry
+
+
+def _radius_lookup(
+    candidates: Table | GeoFeatureCollection, config: SpatialJoinConfig
+) -> _Lookup:
+    index: list[tuple[float, int, float]]
+    if isinstance(candidates, Table):
+        points = _points(
+            candidates, config.candidate_lon, config.candidate_lat, "candidates"
+        )
+        index = [(p[1], i, p[0]) for i, p in enumerate(points) if p is not None]
+    else:
+        index = []
+        for i, geometry in _feature_geometries(candidates, "Point"):
+            if not isinstance(geometry, Point):
+                raise UserFacingNodeError(
+                    f"candidates feature {i + 1}: radius joins require Point geometry"
+                )
+            index.append((geometry.y, i, geometry.x))
+    index.sort()
     # One degree of latitude spans at least 110 km on WGS84, even near the poles.
-    index = sorted((p[1], i, p[0]) for i, p in enumerate(points) if p is not None)
     latitudes = [item[0] for item in index]
     band = config.radius_km / 110
 
@@ -210,14 +301,23 @@ def _radius_lookup(candidates: Table, config: SpatialJoinConfig) -> _Lookup:
     return nearby
 
 
-def _polygon_lookup(candidates: Table, column: str) -> _Lookup:
+def _polygons(
+    candidates: Table | GeoFeatureCollection, column: str
+) -> Iterator[tuple[int, Polygon | MultiPolygon]]:
+    if isinstance(candidates, GeoFeatureCollection):
+        for i, geometry in _feature_geometries(candidates, "Polygon or MultiPolygon"):
+            if not isinstance(geometry, Polygon | MultiPolygon):
+                raise UserFacingNodeError(
+                    f"candidates feature {i + 1}: polygon joins require Polygon or MultiPolygon geometry"
+                )
+            yield i, geometry
+        return
+
     try:
         key = resolve_table_column(candidates.columns, column)
     except TableColumnLookupError as exc:
-        raise UserFacingNodeError(f"candidates: {exc}") from exc
+        raise UserFacingNodeError(f"candidates: {str(exc):.900}") from exc
     parse = cast(Callable[[str], BaseGeometry], from_wkt)
-    polygons: list[Polygon | MultiPolygon] = []
-    indices: list[int] = []
     for i, row in enumerate(candidates.rows):
         value = row[key]
         if value is None:
@@ -238,18 +338,55 @@ def _polygon_lookup(candidates: Table, column: str) -> _Lookup:
         west, south, east, north = geometry.bounds
         if west < -180 or east > 180 or south < -90 or north > 90:
             raise UserFacingNodeError(error)
-        polygons.append(geometry)
+        yield i, geometry
+
+
+def _polygon_lookup(
+    candidates: Table | GeoFeatureCollection, config: SpatialJoinConfig
+) -> _Lookup:
+    polygons: list[Polygon | MultiPolygon] = []
+    indices: list[int] = []
+    for i, polygon in _polygons(candidates, config.polygon_column):
+        polygons.append(polygon)
         indices.append(i)
     tree = STRtree(polygons)
+    tolerance = config.boundary_tolerance_m
 
     def covering(lon: float, lat: float) -> list[tuple[float, int]]:
-        matches = tree.query(Point(lon, lat), predicate="covered_by")
-        return [(0.0, indices[int(k)]) for k in matches]
+        point = Point(lon, lat)
+        if not tolerance:
+            matches = tree.query(point, predicate="covered_by")
+            return [(0.0, indices[int(k)]) for k in matches]
+
+        # A conservative search window, then a local nearest point on any ring.
+        factor = max(cos(radians(lat)), 1e-12)
+        dy = tolerance / 110_000
+        dx = dy / factor
+        window = box(lon - dx, lat - dy, lon + dx, lat + dy)
+        hits: list[tuple[float, int]] = []
+        for k in tree.query(window):
+            j = int(k)
+            polygon = polygons[j]
+            if polygon.covers(point):
+                hits.append((0.0, indices[j]))
+                continue
+            boundary = scale(polygon.boundary, xfact=factor, origin=point)
+            _, nearest = nearest_points(point, boundary)
+            x = lon + (nearest.x - lon) / factor
+            _, _, meters = _GEOD.inv(lon, lat, x, nearest.y)
+            if meters <= tolerance:
+                hits.append((float(meters) / 1000, indices[j]))
+        return hits
 
     return covering
 
 
-@GIS.node(operator_id="gis.spatial_join", version=1, title="Spatial join")
+@GIS.node(
+    operator_id="gis.spatial_join",
+    version=1,
+    title="Spatial join",
+    cache_policy=NodeCachePolicy.EXACT,
+)
 @final
 class SpatialJoinNode(Node[SpatialJoinConfig, SpatialJoinInput, SpatialJoinOutput]):
     """Join WGS84 points to nearby points or all polygons covering them, including boundaries."""
@@ -266,40 +403,48 @@ class SpatialJoinNode(Node[SpatialJoinConfig, SpatialJoinInput, SpatialJoinOutpu
         refs = _points(
             reference, config.reference_lon, config.reference_lat, "reference"
         )
-        columns, fields = _joined_columns(reference, candidates, config)
+        if isinstance(candidates, Table):
+            candidate_columns, candidate_rows = candidates.columns, candidates.rows
+        else:
+            candidate_columns, candidate_rows = _feature_properties(candidates)
+        columns, fields = _joined_columns(reference, candidate_columns, config)
         by_radius = config.mode == "radius"
         lookup = (
             _radius_lookup(candidates, config)
             if by_radius
-            else _polygon_lookup(candidates, config.polygon_column)
+            else _polygon_lookup(candidates, config)
         )
         rows: list[dict[str, TableValue]] = []
         left: list[tuple[int, int]] = []
         right: list[tuple[int, int]] = []
         for i, point in enumerate(refs):
             hits = lookup(*point) if point is not None else []
-            if not hits and config.include_unmatched:
+            if not hits and not config.include_unmatched:
+                continue
+            for km, j in sorted(hits) or [(None, None)]:
+                if len(rows) >= config.max_rows:
+                    raise UserFacingNodeError(
+                        f"Spatial join exceeds the configured limit of {config.max_rows} rows."
+                    )
                 left.append((len(rows), i))
-                rows.append(
-                    {
-                        **reference.rows[i],
-                        **({config.distance_column: None} if by_radius else {}),
-                        **dict.fromkeys(fields.values()),
-                    }
-                )
-            for km, j in sorted(hits):
-                left.append((len(rows), i))
-                right.append((len(rows), j))
+                if j is not None:
+                    right.append((len(rows), j))
+                candidate = candidate_rows[j] if j is not None else {}
                 rows.append(
                     {
                         **reference.rows[i],
                         **({config.distance_column: km} if by_radius else {}),
-                        **{dst: candidates.rows[j][src] for src, dst in fields.items()},
+                        **{dst: candidate.get(src) for src, dst in fields.items()},
                     }
                 )
         mappings = [
             PortExplicitLineage(
-                input_port=port, item_kind="row", role=role, pairs=tuple(pairs)
+                input_port=port,
+                item_kind="feature"
+                if port == "candidates" and isinstance(candidates, GeoFeatureCollection)
+                else "row",
+                role=role,
+                pairs=tuple(pairs),
             )
             for port, role, pairs in (
                 ("reference", "reference", left),
