@@ -23,6 +23,26 @@
 
 Ctrl-C or SIGTERM stops the supervised processes.
 
+## See traces
+
+`just traces` starts Jaeger in Docker, listening on loopback only. In `.env`, set:
+
+```sh
+GRAFY_OTEL_ENABLED=true
+TILER_OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+Restart `just dev`, use the app, then open http://localhost:16686 and pick the
+`grafy-api` service. A tile request continues into `grafy-tiler`. Log lines carry
+the same `trace_id`, and each request span has the `X-Request-ID` of its response as
+`grafy.request_id`. `just traces-stop` stops Jaeger and drops its traces.
+
+To use Pydantic Logfire instead, set `LOGFIRE_TOKEN` and leave the endpoint unset.
+Spans never hold URLs, names, file contents or credentials. To export a new
+attribute, allow it in `libs/telemetry/src/grafy_telemetry/redaction.py`. See
+[ADR 0039](adr/0039-observability-opentelemetry-tracing.md).
+
 ## Dev login
 
 With `GRAFY_AUTH_DEV_LOGIN=true`, signing in opens a session for the local user

@@ -92,6 +92,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration/review.py` |
 | Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
 | Room state, backpressure or post-commit delivery | `realtime/` and `features/collaboration/` |
+| What a trace exports, or where it goes | `libs/telemetry/src/grafy_telemetry/{redaction,export}.py`, `bootstrap/tracing.py` and [ADR 0039](docs/adr/0039-observability-opentelemetry-tracing.md) |
 | Adapters, router registration or startup | `ports/`, `adapters/`, `bootstrap/` |
 | MCP tool registration and tool behavior | `adapters/mcp/server.py`, then `adapters/mcp/tools/{canvas,views}/__init__.py` and the named tool module |
 | Image windows, masks, map rendering or source previews | `features/artifacts/{images,geo,source}/` and its service composition |
