@@ -1,5 +1,6 @@
 """Build map render descriptors for a single artifact or a set of layers."""
 
+import asyncio
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
@@ -35,8 +36,10 @@ from grafy_api.features.artifacts.geo.contracts import (
     GeoRasterRenderSourceResponse,
     GeoRenderLayerResponse,
     GeoRenderResponse,
+    GpkgLayersResponse,
 )
 from grafy_api.features.artifacts.geo.feature_data import load_geojson_file_collection
+from grafy_api.features.artifacts.geo.geopackage import load_gpkg_layers
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.tiff import (
     TIFF_ARTIFACT_TYPE,
@@ -63,6 +66,10 @@ from grafy_api.features.artifacts.geo.sources import (
 )
 
 
+MAX_CONCURRENT_GPKG_INSPECTIONS = 2
+"""Each inspection holds a temporary copy of up to the GeoPackage size limit."""
+
+
 class ArtifactGeoService:
     """Builds map render descriptors and linked feature queries."""
 
@@ -83,6 +90,7 @@ class ArtifactGeoService:
         self._availability = availability
         self._tiler = tiler
         self._tiler_config = tiler_config
+        self._gpkg_inspections = asyncio.Semaphore(MAX_CONCURRENT_GPKG_INSPECTIONS)
         self._mask_cache = (
             mask_cache
             if mask_cache is not None
@@ -103,6 +111,17 @@ class ArtifactGeoService:
     ) -> ArtifactObject | None:
         async with self._uow as uow:
             return await uow.artifacts.get(workspace_id, artifact_id)
+
+    async def load_gpkg_layers(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+    ) -> GpkgLayersResponse:
+        artifact = await self.get(workspace_id, artifact_id)
+        if artifact is None:
+            raise GeoRenderArtifactNotFoundError(f"Artifact {artifact_id} not found")
+        async with self._gpkg_inspections:
+            return await load_gpkg_layers(artifact, self._storage)
 
     async def query_geo_features(
         self,

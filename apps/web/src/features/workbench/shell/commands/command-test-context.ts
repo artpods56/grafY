@@ -49,6 +49,7 @@ export function testContext(
     settings: null,
     canEditProject: true,
     selectedIsCall: false,
+    canAddGisLayer: true,
     callerName: null,
     canSwitchGraph: true,
     devTools: false,

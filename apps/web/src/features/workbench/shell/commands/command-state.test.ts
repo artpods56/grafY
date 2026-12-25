@@ -237,6 +237,45 @@ describe("commandStates", () => {
     );
   });
 
+  it("Add map layer waits for the catalog and for edit rights", () => {
+    const loading = testContext([], { registryReady: false });
+    const reading = testContext([], { authoring: false });
+
+    const whileLoading = commandStates(loading)["canvas.addGisLayer"];
+    const whileReading = commandStates(reading)["canvas.addGisLayer"];
+
+    expect(commandReason(whileLoading)).toBe(
+      "Wait until the steps have loaded.",
+    );
+    expect(whileReading).toMatchObject({ visible: true, enabled: false });
+  });
+
+  it("hides Add map layer without the map layer steps", () => {
+    const context = testContext([cardFacts()], {
+      canAddGisLayer: false,
+      selectedIsComposeMap: true,
+    });
+
+    const states = commandStates(context);
+    const layout = selectionLayout(context, states);
+
+    expect(states["canvas.addGisLayer"].visible).toBe(false);
+    expect(layout.more).not.toContain("canvas.addGisLayer");
+  });
+
+  it.each([true, false])(
+    "offers Add map layer on a held step only when it is a Compose map (%s)",
+    (selectedIsComposeMap) => {
+      const context = testContext([cardFacts()], { selectedIsComposeMap });
+
+      const layout = layoutOf(context);
+
+      expect(layout.more.includes("canvas.addGisLayer")).toBe(
+        selectedIsComposeMap,
+      );
+    },
+  );
+
   const startCommands = [
     "run.selected",
     "run.outOfDate",

@@ -54,6 +54,7 @@ import { useCanvasGraphs } from "./canvas-host/useCanvasGraphs";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { canPickFolders } from "./dialogs/dropped-files";
 import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
+import { useGisLayerDialog } from "./dialogs/gis-layer/use-gis-layer-dialog";
 import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
 import { RenameDialog } from "./dialogs/RenameDialog";
 import { createUuid } from "../authoring/uuid";
@@ -643,6 +644,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const libraryTree = useSWR(["library-tree", workspaceId], () =>
     libraryFoldersApi.listTree(workspaceId),
   );
+  const gisLayerDialog = useGisLayerDialog({
+    workspaceId,
+    nodes,
+    libraryItems: libraryTree.data?.items,
+    mutateCache,
+  });
   // --- Stage: the view over the canvas, including sequence review ----------
   const reviewOutputs = React.useMemo(
     () => graphReviewableOutputs(nodes, edges, registry?.artifact_types ?? []),
@@ -1375,6 +1382,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       fitViewOptions: WORKBENCH_FIT_VIEW,
       fitCanvasView,
       fileDialogs,
+      openGisLayerDialog: gisLayerDialog.open,
       fileInputRef,
       fileDropAtRef,
       collectSelectedArtifacts,
@@ -2099,6 +2107,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         fileDropAtRef={fileDropAtRef}
         folderInputRef={folderInputRef}
         fileDialogs={fileDialogs}
+        gisLayerDialog={gisLayerDialog}
+        addGisLayer={canvas.addGisLayer}
         libraryFolders={libraryTree.data?.folders}
         addFilesFrom={addFilesFrom}
         uploadFilesOntoCanvas={uploadFilesOntoCanvas}

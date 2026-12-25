@@ -139,7 +139,12 @@ export type GisLayerAction =
       readonly value: string;
     }
   | { readonly type: "map-target"; readonly target: MapTarget }
-  | { readonly type: "submit-error"; readonly message: string | null };
+  | { readonly type: "submit-error"; readonly message: string | null }
+  | {
+      readonly type: "reset";
+      readonly tab: GisLayerTab;
+      readonly mapTarget: MapTarget;
+    };
 
 const EMPTY_FILE: FileState = { phase: "empty" };
 
@@ -192,6 +197,12 @@ export function gisLayerReducer(
   action: GisLayerAction,
 ): GisLayerState {
   switch (action.type) {
+    case "reset":
+      return {
+        ...initialGisLayerState(),
+        tab: action.tab,
+        mapTarget: action.mapTarget,
+      };
     case "tab":
       return { ...state, tab: action.tab, submitError: null };
     case "file-upload-start":
@@ -523,6 +534,14 @@ export function defaultMapTarget(
     return { kind: "existing", nodeId: composeNodeIds[0] };
   }
   return { kind: "new" };
+}
+
+/** Whether a file tab can use this artifact. */
+export function isAcceptedForTab(ref: ArtifactRef, tab: GisFileTab): boolean {
+  return acceptedArtifactTypesForTab(tab).some(
+    (key) =>
+      key.id === ref.artifact_type && key.schema_version === ref.schema_version,
+  );
 }
 
 /** The artifact types the Library picker accepts for a file tab. */

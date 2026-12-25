@@ -211,6 +211,21 @@ class ArtifactsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def get_gpkg_layers(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.GpkgLayersResponse]:
+        return await self._request(
+            "get_gpkg_layers",
+            "GET",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/gpkg/layers",
+            wire.GpkgLayersResponse,
+            headers=headers,
+        )
+
     async def get_related_artifact_lineage(
         self,
         *,

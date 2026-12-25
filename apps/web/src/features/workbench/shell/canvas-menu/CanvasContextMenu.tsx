@@ -238,6 +238,11 @@ export function CanvasContextMenu({
                 </MenuContent>
               </MenuSubmenu>
             ) : null}
+            <CommandItem
+              id="canvas.addGisLayer"
+              commands={commands}
+              onRun={() => runHere("canvas.addGisLayer")}
+            />
             <MenuSubmenu
               disabled={!NOTE_ITEMS.some((id) => commands.states[id].enabled)}
             >

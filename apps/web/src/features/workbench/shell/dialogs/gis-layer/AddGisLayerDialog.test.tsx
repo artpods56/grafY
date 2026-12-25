@@ -493,7 +493,11 @@ describe("file upload flow", () => {
 
     await flush();
 
-    expect(uploadFile).toHaveBeenCalledWith(file, expect.any(AbortSignal));
+    expect(uploadFile).toHaveBeenCalledWith(
+      file,
+      expect.any(AbortSignal),
+      "geojson",
+    );
     expect(dialog().textContent).toContain("roads.geojson");
     // The ready row has a Remove button.
     expect(iconButtonByLabel("Remove")).toBeTruthy();
@@ -570,6 +574,35 @@ describe("file upload flow", () => {
     await act(async () => tabByText("Vector (GeoJSON)").click());
     await flush();
     expect(dialog().textContent).toContain("roads.geojson");
+  });
+
+  it("leaves one tab's upload running while another tab uploads", async () => {
+    mockMatchMedia(false);
+    const uploadFile = vi.fn().mockReturnValue(new Promise(() => {}));
+    mountDialog({ uploadFile });
+    pickFileViaInput(new File(["{}"], "roads.geojson"));
+    await act(async () => tabByText("Raster (GeoTIFF)").click());
+
+    pickFileViaInput(new File(["x"], "ortho.tiff"));
+
+    const geojsonSignal = uploadFile.mock.calls[0]?.[1] as AbortSignal;
+    expect(geojsonSignal.aborted).toBe(false);
+  });
+
+  it("aborts the upload on close and reopens empty", async () => {
+    mockMatchMedia(false);
+    const uploadFile = vi.fn().mockReturnValue(new Promise(() => {}));
+    const mounted = mountDialog({ uploadFile });
+    pickFileViaInput(new File(["{}"], "roads.geojson"));
+    await act(async () => buttonByText("Cancel").click());
+
+    mounted.setOpen(true);
+    await flush();
+
+    const signal = uploadFile.mock.calls[0]?.[1] as AbortSignal;
+    expect(signal.aborted).toBe(true);
+    expect(dialog().textContent).not.toContain("Uploading");
+    expect(dialog().textContent).toContain("Upload a file");
   });
 });
 

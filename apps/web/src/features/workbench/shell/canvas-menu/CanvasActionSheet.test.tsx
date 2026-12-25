@@ -31,8 +31,9 @@ describe("CanvasActionSheet", () => {
         onClose={() => undefined}
       />,
     );
-    expect(rows().slice(0, 4)).toEqual([
+    expect(rows().slice(0, 5)).toEqual([
       "Add step",
+      "Add map layer",
       "Note",
       "Named graph",
       "Write text or a table…",
@@ -41,6 +42,10 @@ describe("CanvasActionSheet", () => {
 
     click(button("Note"));
     expect(handlers["canvas.addNote"]).toHaveBeenCalledWith({
+      at: { x: 300, y: 400 },
+    });
+    click(button("Add map layer"));
+    expect(handlers["canvas.addGisLayer"]).toHaveBeenCalledWith({
       at: { x: 300, y: 400 },
     });
   });

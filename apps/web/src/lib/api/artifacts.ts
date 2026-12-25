@@ -7,6 +7,7 @@ import type {
   CreateArtifactResponse,
   GeoExactFeature,
   GeoFeatureQuery,
+  GpkgLayersResponse,
   RelatedLineageRequest,
   RelatedLineageResponse,
   ResolveLineageRequest,
@@ -209,6 +210,19 @@ export function getArtifactGeoExactFeature(
     "GET",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(sourceArtifactId)}/geo/features/${featureIndex}`,
     { signal },
+  );
+}
+
+/** The vector layers of a stored GeoPackage, for choosing one to read. */
+export function getArtifactGpkgLayers(
+  workspaceId: string,
+  artifactId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<GpkgLayersResponse> {
+  return request<GpkgLayersResponse>(
+    "GET",
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/gpkg/layers`,
+    { signal: options.signal },
   );
 }
 

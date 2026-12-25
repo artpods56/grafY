@@ -19,6 +19,7 @@ import { NOTE_ITEMS, PANE_ITEMS, selectionMenuIds } from "./CanvasContextMenu";
 /** The pane's rows: the adds (no submenu on touch), then the pane menu. */
 const PANE_ROWS: readonly (CommandId | null)[] = [
   "canvas.addStep",
+  "canvas.addGisLayer",
   null,
   ...NOTE_ITEMS,
   ...PANE_ITEMS,
@@ -49,7 +50,10 @@ export function CanvasActionSheet({
   const here = at ?? undefined;
   const run = (id: CommandId) => {
     onClose();
-    const placesHere = id === "canvas.addStep" || NOTE_ITEMS.includes(id);
+    const placesHere =
+      id === "canvas.addStep" ||
+      id === "canvas.addGisLayer" ||
+      NOTE_ITEMS.includes(id);
     commands.run(id, placesHere ? { at: here } : {});
   };
   const ids: readonly (CommandId | null)[] =

@@ -12,11 +12,11 @@ import { t } from "@/lib/i18n";
 import { WorkbenchModal } from "@/features/workbench/authoring/WorkbenchModal";
 
 import {
-  acceptedArtifactTypesForTab,
   canSubmitGisLayer,
   defaultMapTarget,
   gisLayerReducer,
   initialGisLayerState,
+  isAcceptedForTab,
   isGisLayerDirty,
   resolvedGisLayerTitle,
   type GisFileTab as GisFileTabKind,
@@ -49,10 +49,14 @@ export interface AddGisLayerDialogProps {
   readonly initialMapTarget?: MapTarget;
   readonly composeMaps: readonly ComposeMapOption[];
   readonly libraryItems: readonly LibraryArtifactOption[];
-  /** Upload a file and resolve with its ref; rejects on failure or abort. */
+  /**
+   * Upload a file picked on `tab` and resolve with its ref; rejects on failure
+   * or abort. A ref the tab cannot use is shown as the wrong kind of file.
+   */
   readonly uploadFile: (
     file: File,
     signal: AbortSignal,
+    tab: GisFileTabKind,
   ) => Promise<ArtifactRef>;
   /** Read the layer list of a GeoPackage; rejects on failure or abort. */
   readonly loadGpkgLayers: (
@@ -67,14 +71,6 @@ export interface AddGisLayerDialogProps {
 }
 
 const ID_PREFIX = "gis-layer-dialog";
-
-/** The artifact types a file tab accepts, as `id@version` strings. */
-function matchesTabType(ref: ArtifactRef, tab: GisFileTabKind): boolean {
-  return acceptedArtifactTypesForTab(tab).some(
-    (key) =>
-      key.id === ref.artifact_type && key.schema_version === ref.schema_version,
-  );
-}
 
 /**
  * The unified "Add map layer" dialog (§3.2). A `WorkbenchModal` at
@@ -119,10 +115,10 @@ export function AddGisLayerDialog({
   if (wasOpen !== open) {
     setWasOpen(open);
     if (open) {
-      dispatch({ type: "tab", tab: initialTab });
       dispatch({
-        type: "map-target",
-        target:
+        type: "reset",
+        tab: initialTab,
+        mapTarget:
           initialMapTarget ??
           defaultMapTarget(
             composeMaps.map((map) => map.id),
@@ -132,17 +128,22 @@ export function AddGisLayerDialog({
     }
   }
 
-  const uploadAbortRef = React.useRef<AbortController | null>(null);
+  // One upload per file tab: picking on one tab leaves another's running.
+  const uploadAbortsRef = React.useRef(
+    new Map<GisFileTabKind, AbortController>(),
+  );
   const layersAbortRef = React.useRef<AbortController | null>(null);
 
-  // Abort in-flight work when the dialog closes.
+  // Abort in-flight work when the dialog closes or unmounts.
   React.useEffect(() => {
-    if (!open) {
-      uploadAbortRef.current?.abort();
-      uploadAbortRef.current = null;
+    if (!open) return;
+    const uploads = uploadAbortsRef.current;
+    return () => {
+      for (const controller of uploads.values()) controller.abort();
+      uploads.clear();
       layersAbortRef.current?.abort();
       layersAbortRef.current = null;
-    }
+    };
   }, [open]);
 
   // Load the GeoPackage layer list when a new gpkg file becomes ready.
@@ -180,14 +181,14 @@ export function AddGisLayerDialog({
 
   const handleFilePicked = React.useCallback(
     (tab: GisFileTabKind, file: File) => {
-      uploadAbortRef.current?.abort();
+      uploadAbortsRef.current.get(tab)?.abort();
       const controller = new AbortController();
-      uploadAbortRef.current = controller;
+      uploadAbortsRef.current.set(tab, controller);
       dispatch({ type: "file-upload-start", tab, name: file.name });
-      uploadFile(file, controller.signal).then(
+      uploadFile(file, controller.signal, tab).then(
         (ref) => {
           if (controller.signal.aborted) return;
-          if (!matchesTabType(ref, tab)) {
+          if (!isAcceptedForTab(ref, tab)) {
             dispatch({
               type: "file-upload-failed",
               tab,
@@ -217,7 +218,7 @@ export function AddGisLayerDialog({
 
   const handleLibraryPick = React.useCallback(
     (tab: GisFileTabKind, item: LibraryArtifactOption) => {
-      if (!matchesTabType(item.ref, tab)) {
+      if (!isAcceptedForTab(item.ref, tab)) {
         dispatch({
           type: "file-upload-failed",
           tab,
@@ -236,11 +237,11 @@ export function AddGisLayerDialog({
   );
 
   const handleCancelUpload = React.useCallback(() => {
-    uploadAbortRef.current?.abort();
-    uploadAbortRef.current = null;
-    // Return the tab's file state to empty so the picker shows again.
     const tab = state.tab;
     if (tab === "geojson" || tab === "gpkg" || tab === "raster") {
+      uploadAbortsRef.current.get(tab)?.abort();
+      uploadAbortsRef.current.delete(tab);
+      // Return the tab's file state to empty so the picker shows again.
       dispatch({ type: "file-cleared", tab });
     }
   }, [state.tab]);
@@ -291,14 +292,7 @@ export function AddGisLayerDialog({
   const libraryForTab = React.useMemo(() => {
     const tab = state.tab;
     if (tab !== "geojson" && tab !== "gpkg" && tab !== "raster") return [];
-    const accepted = acceptedArtifactTypesForTab(tab);
-    return libraryItems.filter((item) =>
-      accepted.some(
-        (key) =>
-          key.id === item.ref.artifact_type &&
-          key.schema_version === item.ref.schema_version,
-      ),
-    );
+    return libraryItems.filter((item) => isAcceptedForTab(item.ref, tab));
   }, [state.tab, libraryItems]);
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -400,7 +394,8 @@ export function AddGisLayerDialog({
                 id={gisLayerPanelId(ID_PREFIX, tab)}
                 aria-labelledby={gisLayerTabId(ID_PREFIX, tab)}
                 hidden={tab !== state.tab}
-                {...stylex.props(s.fieldGroup)}
+                // A StyleX `display` would undo `hidden` on the other panels.
+                {...stylex.props(tab === state.tab && s.fieldGroup)}
               >
                 {tab === state.tab ? renderTabContent(tab) : null}
               </div>

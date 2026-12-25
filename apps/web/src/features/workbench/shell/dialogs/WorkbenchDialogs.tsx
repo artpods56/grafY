@@ -43,6 +43,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyLinkDialog } from "./CopyLinkDialog";
 import { DialogBoundary } from "./DialogBoundary";
 import { entriesFromFileList, type FileSource } from "./dropped-files";
+import { AddGisLayerDialog } from "./gis-layer/AddGisLayerDialog";
+import type { GisLayerDialog } from "./gis-layer/use-gis-layer-dialog";
 import { UseInStepDialog } from "./UseInStepDialog";
 import type { useFilesDialogs } from "./use-files-dialogs";
 
@@ -123,6 +125,8 @@ export interface WorkbenchDialogsProps extends ProjectViewNavigation {
   readonly fileDropAtRef: React.RefObject<{ x: number; y: number } | null>;
   readonly folderInputRef: React.RefObject<HTMLInputElement | null>;
   readonly fileDialogs: ReturnType<typeof useFilesDialogs>;
+  readonly gisLayerDialog: GisLayerDialog;
+  readonly addGisLayer: CanvasController["addGisLayer"];
   readonly libraryFolders: readonly LibraryFolder[] | undefined;
   readonly addFilesFrom: (
     source: FileSource,
@@ -221,6 +225,8 @@ export function WorkbenchDialogs({
   fileDropAtRef,
   folderInputRef,
   fileDialogs,
+  gisLayerDialog,
+  addGisLayer,
   libraryFolders,
   addFilesFrom,
   uploadFilesOntoCanvas,
@@ -443,6 +449,25 @@ export function WorkbenchDialogs({
               { layout: choice.layout, folder: choice.folder },
             );
           }}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="add map layer dialog"
+        open={gisLayerDialog.isOpen}
+        onClose={gisLayerDialog.close}
+      >
+        <AddGisLayerDialog
+          open={gisLayerDialog.isOpen}
+          onOpenChange={(open) => {
+            if (!open) gisLayerDialog.close();
+          }}
+          initialTab={gisLayerDialog.initialTab}
+          initialMapTarget={gisLayerDialog.initialMapTarget}
+          composeMaps={gisLayerDialog.composeMaps}
+          libraryItems={gisLayerDialog.libraryItems}
+          uploadFile={gisLayerDialog.uploadFile}
+          loadGpkgLayers={gisLayerDialog.loadGpkgLayers}
+          onSubmit={(state) => addGisLayer(state, gisLayerDialog.at)}
         />
       </DialogBoundary>
       <DialogBoundary

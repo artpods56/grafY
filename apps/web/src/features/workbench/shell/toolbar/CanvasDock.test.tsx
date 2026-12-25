@@ -87,12 +87,31 @@ describe("CanvasDock", () => {
       "Hand tool",
       "Add step",
       "Add files",
+      "Add map layer",
       "Note and shapes",
       "Tidy up",
       "Choose a layout",
     ]);
     React.act(() => button(dock, "Add step").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Add map layer out when the catalog has no map layer steps", () => {
+    const context = testContext([], { canAddGisLayer: false });
+
+    const { dock } = renderDock(context);
+
+    expect(buttonNames(dock)).not.toContain("Add map layer");
+  });
+
+  it("offers another layer under More for a held Compose map", () => {
+    const context = testContext([cardFacts()], { selectedIsComposeMap: true });
+    const { dock, handlers } = renderDock(context);
+
+    React.act(() => button(dock, "More").click());
+    React.act(() => item("Add map layer").click());
+
+    expect(handlers["canvas.addGisLayer"]).toHaveBeenCalledTimes(1);
   });
 
   it.each(["Compact", "Vertical", "Lanes", "Flow"])(

@@ -120,6 +120,12 @@ export function CanvasDock({
               mac={mac}
               labelled
             />
+            <DockCommand
+              id="canvas.addGisLayer"
+              commands={commands}
+              mac={mac}
+              labelled
+            />
             <NoteMenu commands={commands} />
             <span aria-hidden="true" {...stylex.props(s.railDivider)} />
             <DockCommand

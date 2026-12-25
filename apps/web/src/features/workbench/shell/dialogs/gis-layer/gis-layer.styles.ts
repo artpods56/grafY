@@ -73,6 +73,8 @@ export const gisLayerStyles = stylex.create({
   },
   /** One tab: icon plus text, never a pill. */
   tab: {
+    // The compact strip scrolls; a tab keeps its whole label.
+    flexShrink: 0,
     display: "flex",
     alignItems: "center",
     gap: tokens.space2,

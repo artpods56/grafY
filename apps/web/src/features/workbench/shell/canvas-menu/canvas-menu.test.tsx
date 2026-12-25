@@ -536,6 +536,7 @@ describe("CanvasContextMenu", () => {
     const { onAddNode, labels } = renderMenu(pane, testContext());
     expect(labels).toEqual([
       "Add step",
+      "Add map layer",
       "Note",
       "Select all",
       "Tidy up",

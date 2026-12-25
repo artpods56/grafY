@@ -8,6 +8,7 @@ import type { AreaEdit } from "../../authoring/tiff-window-context";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import {
+  GIS_COMPOSE_MAP_OPERATOR_ID,
   isServiceProviderNode,
   type CanvasFitViewOptions,
   type WorkflowNode,
@@ -17,9 +18,11 @@ import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import type { CallTrailEntry } from "../../collaboration/workbench-sync-reducer";
+import { GIS_VECTOR_LAYER_OPERATOR_ID } from "../canvas-host/gis-layer-plan";
 import { planCommentPlacement } from "../canvas-host/placement";
 import type { useCanvasController } from "../canvas-host/useCanvasController";
 import type { CanvasScene } from "../canvas-host/useCanvasScene";
+import type { GisLayerDialog } from "../dialogs/gis-layer/use-gis-layer-dialog";
 import type { useFilesDialogs } from "../dialogs/use-files-dialogs";
 import type { PanelView } from "../panels/panel-views";
 import type { ReviewableOutput } from "../review/reviewable";
@@ -77,6 +80,7 @@ export interface UseWorkbenchCommandHandlersInput {
   readonly fitViewOptions: CanvasFitViewOptions;
   readonly fitCanvasView: (options: CanvasFitViewOptions) => void;
   readonly fileDialogs: ReturnType<typeof useFilesDialogs>;
+  readonly openGisLayerDialog: GisLayerDialog["open"];
   readonly fileInputRef: React.RefObject<HTMLInputElement | null>;
   readonly fileDropAtRef: React.MutableRefObject<{
     x: number;
@@ -157,6 +161,7 @@ export function useWorkbenchCommandHandlers(
     fitViewOptions,
     fitCanvasView,
     fileDialogs,
+    openGisLayerDialog,
     fileInputRef,
     fileDropAtRef,
     collectSelectedArtifacts,
@@ -207,6 +212,23 @@ export function useWorkbenchCommandHandlers(
   const editArea = area
     ? { label: area.label, run: () => area.open() }
     : undefined;
+  const heldComposeMapId =
+    heldOnly &&
+    !selectedEdgeIdSet.size &&
+    nodes.some(
+      (node) =>
+        node.id === heldOnly &&
+        node.data.spec.operator_id === GIS_COMPOSE_MAP_OPERATOR_ID,
+    )
+      ? heldOnly
+      : null;
+  const canAddGisLayer = Boolean(
+    registry?.nodes.some(
+      (spec) =>
+        spec.operator_id === GIS_VECTOR_LAYER_OPERATOR_ID &&
+        spec.operator_version === 1,
+    ),
+  );
   const heldEngineMissingKey = (() => {
     if (!heldOnly) return null;
     const own = runFlow.keys[heldOnly];
@@ -254,6 +276,10 @@ export function useWorkbenchCommandHandlers(
       closeFloating();
       fileDropAtRef.current = at ?? null;
       fileInputRef.current?.click();
+    },
+    "canvas.addGisLayer": ({ at }) => {
+      closeFloating();
+      openGisLayerDialog({ at: at ?? null, composeNodeId: heldComposeMapId });
     },
     "files.useInStep": () => {
       const card = cardLayer.nodes.find(
@@ -424,6 +450,8 @@ export function useWorkbenchCommandHandlers(
       settings: selection.settingsMenu,
       canEditProject,
       selectedIsCall: selectedCall !== null,
+      selectedIsComposeMap: heldComposeMapId !== null,
+      canAddGisLayer,
       callerName: callTrail.at(-1)?.name ?? null,
       canSwitchGraph,
       devTools,

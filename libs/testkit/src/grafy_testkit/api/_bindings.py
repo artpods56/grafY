@@ -64,6 +64,7 @@ class ArtifactsCalls:
         self.get_geo_render_descriptor = portal.bind(
             resources.artifacts.get_geo_render_descriptor
         )
+        self.get_gpkg_layers = portal.bind(resources.artifacts.get_gpkg_layers)
         self.get_related_artifact_lineage = portal.bind(
             resources.artifacts.get_related_artifact_lineage
         )
