@@ -37,18 +37,10 @@ _ASPECTS: Final[dict[str, _Aspect]] = {
     "set_properties": "properties",
 }
 
-# How deep the coordinate arrays of each geometry type nest. A Point carries one
-# position directly; a MultiPolygon carries polygons of rings of positions.
-_GEOMETRY_DEPTHS: Final[dict[str, int]] = {
-    "Point": 1,
-    "MultiPoint": 2,
-    "LineString": 2,
-    "MultiLineString": 3,
-    "Polygon": 3,
-    "MultiPolygon": 4,
-}
-
 _MAX_GEOMETRY_COLLECTION_DEPTH: Final = 8
+# The fewest positions a line and a closed polygon ring hold (RFC 7946).
+_MIN_LINE_POSITIONS: Final = 2
+_MIN_RING_POSITIONS: Final = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,14 +179,16 @@ def _moved_point(feature: JsonObject, op: MovePointOp, position: int) -> JsonObj
 
 
 def _with_geometry(feature: JsonObject, op: SetGeometryOp, position: int) -> JsonObject:
-    if op.geometry is not None:
-        _validate_geometry_structure(op.geometry, op.index, position, op.op)
+    geometry = (
+        None
+        if op.geometry is None
+        else _rebuilt_geometry(
+            op.geometry, f"ops[{position}] ({op.op}) on feature {op.index}"
+        )
+    )
     updated = deepcopy(feature)
-    updated["geometry"] = deepcopy(op.geometry)
+    updated["geometry"] = geometry
     updated.pop("bbox", None)
-    geometry = updated.get("geometry")
-    if isinstance(geometry, dict):
-        cast(JsonObject, geometry).pop("bbox", None)
     return updated
 
 
@@ -212,11 +206,14 @@ def _with_properties(feature: JsonObject, op: SetPropertiesOp) -> JsonObject:
 
 
 def _new_feature(op: AddFeatureOp, position: int) -> JsonObject:
-    if op.geometry is not None:
-        _validate_geometry_structure(op.geometry, -1, position, op.op)
+    geometry = (
+        None
+        if op.geometry is None
+        else _rebuilt_geometry(op.geometry, f"ops[{position}] ({op.op})")
+    )
     feature: JsonObject = {
         "type": "Feature",
-        "geometry": deepcopy(op.geometry),
+        "geometry": geometry,
         "properties": dict(op.properties),
     }
     if op.id is not None:
@@ -224,23 +221,13 @@ def _new_feature(op: AddFeatureOp, position: int) -> JsonObject:
     return feature
 
 
-def _validate_geometry_structure(
-    geometry: JsonObject,
-    feature_index: int,
-    position: int,
-    op_name: str,
-    depth: int = 0,
-) -> None:
-    """Check that a geometry's coordinate nesting matches its declared type.
+def _rebuilt_geometry(geometry: JsonObject, label: str, depth: int = 0) -> JsonObject:
+    """A fresh geometry holding only what GeoJSON defines for its type.
 
-    WGS84 bounds and finiteness of each position are verified later by
-    ``GeoFeatureCollection.from_features``; here we only check the shape.
+    Other members a caller sent, ``bbox`` included, are dropped, so nothing
+    unchecked is stored. WGS84 bounds are verified later by
+    ``GeoFeatureCollection.from_features``.
     """
-    label = (
-        f"ops[{position}] ({op_name})"
-        if feature_index < 0
-        else f"ops[{position}] ({op_name}) on feature {feature_index}"
-    )
     if depth > _MAX_GEOMETRY_COLLECTION_DEPTH:
         raise InvalidGeoPatchError(f"{label}: geometry nesting is too deep")
     geometry_type = geometry.get("type")
@@ -250,40 +237,72 @@ def _validate_geometry_structure(
             raise InvalidGeoPatchError(
                 f"{label}: GeometryCollection requires a geometries array"
             )
+        children: list[JsonObject] = []
         for child in cast(list[object], geometries):
             if not isinstance(child, dict):
                 raise InvalidGeoPatchError(
                     f"{label}: GeometryCollection contains a non-object geometry"
                 )
-            _validate_geometry_structure(
-                cast(JsonObject, child), feature_index, position, op_name, depth + 1
+            children.append(
+                _rebuilt_geometry(cast(JsonObject, child), label, depth + 1)
             )
-        return
-    expected_depth = _GEOMETRY_DEPTHS.get(cast(str, geometry_type))
-    if expected_depth is None:
-        raise InvalidGeoPatchError(
-            f"{label}: unsupported geometry type {geometry_type!r}"
-        )
+        return cast(JsonObject, {"type": "GeometryCollection", "geometries": children})
+
     coordinates = geometry.get("coordinates")
-    if not isinstance(coordinates, list):
-        raise InvalidGeoPatchError(f"{label}: geometry requires a coordinates array")
-    _check_coordinate_depth(cast(list[object], coordinates), expected_depth - 1, label)
+    rebuilt: list[object]
+    match geometry_type:
+        case "Point":
+            rebuilt = _position(coordinates, label)
+        case "MultiPoint":
+            rebuilt = [_position(item, label) for item in _array(coordinates, label)]
+        case "LineString":
+            rebuilt = _line(coordinates, label)
+        case "MultiLineString":
+            rebuilt = [_line(item, label) for item in _array(coordinates, label)]
+        case "Polygon":
+            rebuilt = _polygon(coordinates, label)
+        case "MultiPolygon":
+            rebuilt = [_polygon(item, label) for item in _array(coordinates, label)]
+        case _:
+            raise InvalidGeoPatchError(
+                f"{label}: unsupported geometry type {geometry_type!r}"
+            )
+    return cast(JsonObject, {"type": geometry_type, "coordinates": rebuilt})
 
 
-def _check_coordinate_depth(value: object, remaining: int, label: str) -> None:
-    if remaining == 0:
-        _check_position(value, label)
-        return
+def _array(value: object, label: str) -> list[object]:
     if not isinstance(value, list):
-        raise InvalidGeoPatchError(f"{label}: malformed coordinate nesting")
+        raise InvalidGeoPatchError(f"{label}: geometry requires a coordinates array")
     items = cast(list[object], value)
     if not items:
         raise InvalidGeoPatchError(f"{label}: empty coordinate array")
-    for child in items:
-        _check_coordinate_depth(child, remaining - 1, label)
+    return items
 
 
-def _check_position(value: object, label: str) -> None:
+def _line(value: object, label: str) -> list[object]:
+    line: list[object] = [_position(item, label) for item in _array(value, label)]
+    if len(line) < _MIN_LINE_POSITIONS:
+        raise InvalidGeoPatchError(
+            f"{label}: a line needs at least {_MIN_LINE_POSITIONS} positions"
+        )
+    return line
+
+
+def _polygon(value: object, label: str) -> list[object]:
+    return [_ring(item, label) for item in _array(value, label)]
+
+
+def _ring(value: object, label: str) -> list[object]:
+    ring: list[object] = [_position(item, label) for item in _array(value, label)]
+    if len(ring) < _MIN_RING_POSITIONS or ring[0] != ring[-1]:
+        raise InvalidGeoPatchError(
+            f"{label}: a polygon ring needs at least {_MIN_RING_POSITIONS} positions "
+            "and must end where it starts"
+        )
+    return ring
+
+
+def _position(value: object, label: str) -> list[object]:
     if not isinstance(value, list):
         raise InvalidGeoPatchError(f"{label}: a position needs at least two numbers")
     coordinates = cast(list[object], value)
@@ -296,6 +315,7 @@ def _check_position(value: object, label: str) -> None:
             )
         if not math.isfinite(float(coordinate)):
             raise InvalidGeoPatchError(f"{label}: position values must be finite")
+    return list(coordinates)
 
 
 __all__ = ["GeoPatchOutcome", "apply_geo_patch"]

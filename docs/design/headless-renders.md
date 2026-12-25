@@ -58,9 +58,11 @@ same egress check the browser's tiles pass.
   default) draws no labels, `"index"` draws `#0, #1, ...` on each feature — the
   exact indices `patch_geo_features` addresses — and `"id"` draws the feature's
   own id. On a multi-layer map each label carries an `L{n}` prefix for its layer
-  (for example `L0#3`). Labels avoid collisions by hiding the lower-priority one
-  when two would overlap. At most `MAX_GEO_LABELS = 200` labels are drawn; a
-  footer note says when more were omitted.
+  (for example `L1#3`), where `n` counts the rendered vector layers from 1:
+  hidden, raster and unreadable layers are not counted. Labels avoid collisions
+  by hiding the lower-priority one when two would overlap. At most
+  `MAX_GEO_LABELS = 200` labels are drawn; a footer note says when more were
+  omitted.
 
 ## TIFF text regions
 

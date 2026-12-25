@@ -12,6 +12,7 @@ from uuid import UUID
 from grafy_core.artifacts import JsonObject
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StrictBool,
@@ -20,7 +21,18 @@ from pydantic import (
     model_validator,
 )
 
-Index = Annotated[int, Field(ge=0)]
+
+def _refuse_coercion(value: object) -> object:
+    """Keep ``false`` from meaning 0 and ``"10"`` from meaning 10."""
+    if isinstance(value, bool | str):
+        raise ValueError("Send a JSON number, not a boolean or a string")
+    return value
+
+
+# A before validator leaves the published schema as it is, unlike a strict type.
+_NUMBER_ONLY = BeforeValidator(_refuse_coercion)
+
+Index = Annotated[int, Field(ge=0), _NUMBER_ONLY]
 PropKey = Annotated[str, Field(min_length=1, max_length=255)]
 
 type GeoPropertyValue = (
@@ -48,8 +60,10 @@ class MovePointOp(BaseModel):
 
     op: Literal["move_point"]
     index: Index
-    lon: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
-    lat: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    lon: Annotated[float, _NUMBER_ONLY] = Field(
+        ge=-180.0, le=180.0, allow_inf_nan=False
+    )
+    lat: Annotated[float, _NUMBER_ONLY] = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
 
 
 class SetPropertiesOp(BaseModel):

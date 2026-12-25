@@ -19,6 +19,7 @@ from grafy_api.features.renders.draw.geo_labels import (
     _anchor_for_point,
     _anchor_for_polygon,
     _format_label_text,
+    _point_in_ring,
     draw_feature_labels,
 )
 
@@ -110,23 +111,15 @@ def test_line_anchor_is_midpoint_of_longest_clipped_run() -> None:
     assert anchor == pytest.approx((100.0, 100.0))
 
 
-def test_line_anchor_picks_longest_of_multiple_segments() -> None:
+def test_line_anchor_picks_the_longest_of_separate_lines() -> None:
     specs = [
-        _spec(
-            0,
-            "line",
-            points=(
-                (10.0, 10.0),
-                (30.0, 10.0),  # short segment: length 20
-                (30.0, 10.0),
-                (30.0, 150.0),  # long segment: length 140
-            ),
-        )
+        _spec(0, "line", points=((10.0, 10.0), (30.0, 10.0))),  # length 20
+        _spec(0, "line", points=((30.0, 10.0 + 1.0), (30.0, 151.0))),  # length 140
     ]
+
     anchor = _anchor_for_line(specs, _identity, _BODY)
-    assert anchor is not None
-    # Midpoint of the long vertical segment from (30,10) to (30,150).
-    assert anchor == pytest.approx((30.0, 80.0))
+
+    assert anchor == pytest.approx((30.0, 81.0))
 
 
 def test_line_anchor_returns_none_when_fully_outside() -> None:
@@ -170,6 +163,54 @@ def test_concave_polygon_anchor_falls_back_to_scanline_midpoint() -> None:
     ax, ay = anchor
     assert 40.0 < ax < 100.0  # inside the left bar, not in the notch
     assert 40.0 < ay < 160.0
+
+
+def test_u_shaped_polygon_anchor_lands_inside_an_arm() -> None:
+    # Two narrow arms and a bottom bar. The centroid falls in the notch, which
+    # is wider than either arm and must not be taken for a span of the ring.
+    ring = (
+        (20.0, 20.0),
+        (40.0, 20.0),
+        (40.0, 160.0),
+        (160.0, 160.0),
+        (160.0, 20.0),
+        (180.0, 20.0),
+        (180.0, 180.0),
+        (20.0, 180.0),
+    )
+    specs = [_spec(0, "polygon", rings=(ring,))]
+
+    anchor = _anchor_for_polygon(specs, _identity, _BODY)
+
+    assert anchor is not None
+    assert _point_in_ring(anchor, list(ring))
+    assert 20.0 < anchor[0] < 40.0 or 160.0 < anchor[0] < 180.0
+
+
+def test_line_anchor_is_the_arc_midpoint_of_a_clipped_run() -> None:
+    # The first visible run has four segments, 100 + 40 + 60 + 40 = 240 px, and
+    # leaves at the right. The second is 50 + 150 = 200 px and holds the longest
+    # single segment. Half way along the first run is 20 px down its second leg.
+    specs = [
+        _spec(
+            0,
+            "line",
+            points=(
+                (-50.0, 10.0),
+                (100.0, 10.0),
+                (100.0, 50.0),
+                (160.0, 50.0),
+                (250.0, 50.0),
+                (250.0, 190.0),
+                (150.0, 190.0),
+                (0.0, 190.0),
+            ),
+        )
+    ]
+
+    anchor = _anchor_for_line(specs, _identity, _BODY)
+
+    assert anchor == pytest.approx((100.0, 30.0))
 
 
 def test_polygon_anchor_clips_to_body_and_uses_largest_visible_part() -> None:

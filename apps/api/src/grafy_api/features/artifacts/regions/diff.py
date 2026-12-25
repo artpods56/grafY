@@ -6,10 +6,14 @@ else — an older artifact without ``index_map``, malformed metadata, or two
 artifacts with no patch relationship — falls back to a deterministic matcher
 that pairs regions by exact polygon and text, then by convex-hull IoU.
 
+A lineage of several patches composes the maps of its hops into one, so a diff
+against a distant ancestor stays exact and keeps the delete reasons.
+
 Both paths produce the same correspondence shape and run the same classifier,
 so the response does not depend on how the pairing was found.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, cast
 from uuid import UUID
@@ -32,6 +36,7 @@ from grafy_api.features.artifacts.regions.contracts import (
     TiffRegionDiffSummary,
 )
 from grafy_api.features.artifacts.regions.geometry import (
+    BBox,
     Point,
     convex_hull,
     polygon_area,
@@ -40,9 +45,12 @@ from grafy_api.features.artifacts.regions.geometry import (
 
 type RegionPayload = TiffTextRegions | TiffRecognizedText
 
-# Above this many overlapping candidate pairs the matcher refuses, rather than
-# spend unbounded time on IoU computations.
+# The matcher refuses past any of these, rather than spend unbounded time:
+# overlapping candidate pairs, hull vertex products to clip across those pairs,
+# and box comparisons made to find them.
 MAX_CANDIDATE_PAIRS: Final = 100_000
+MAX_CLIP_WORK: Final = 5_000_000
+MAX_SWEEP_COMPARISONS: Final = 2_000_000
 # The IoU at or above which two regions are considered the same region.
 MIN_MATCH_IOU: Final = 0.3
 # Coordinates closer than this are the same vertex.
@@ -59,6 +67,25 @@ class _Correspondence:
     """`(base_index, reason, merged_into)` for base regions with no target."""
     added: list[int]
     """Target indices no base region maps to."""
+
+
+@dataclass(frozen=True, slots=True)
+class PatchHop:
+    """One patched artifact on a lineage, reduced to what composing needs."""
+
+    artifact_id: UUID
+    region_total: int
+    metadata: JsonObject
+
+
+@dataclass(frozen=True, slots=True)
+class _Shape:
+    """A region's matching geometry, computed once however often it is compared."""
+
+    index: int
+    bbox: BBox
+    hull: list[Point]
+    area: float
 
 
 def _displayed_text(region: TextRegion) -> str | None:
@@ -194,7 +221,10 @@ def compute_region_diff(
     target_regions = list(target_payload.regions)
 
     correspondence = _patch_metadata_correspondence(
-        base_regions, target_regions, target_metadata, base_artifact_id=base_artifact_id
+        target_metadata,
+        base_artifact_id=base_artifact_id,
+        base_total=len(base_regions),
+        target_total=len(target_regions),
     )
     if correspondence is not None:
         return _classify(
@@ -221,12 +251,61 @@ def compute_region_diff(
     )
 
 
+def compose_patch_metadata(
+    hops: Sequence[PatchHop], *, base_artifact_id: UUID, base_total: int
+) -> JsonObject | None:
+    """One ``region_patch`` from the base to the last hop, or None to fall back.
+
+    ``hops`` run oldest first. Each must carry a usable map from the artifact
+    before it. A base region keeps the reason of the hop that deleted it.
+    """
+    index_map: list[int | None] = list(range(base_total))
+    delete_reasons: dict[str, str] = {}
+    previous_id = base_artifact_id
+    previous_total = base_total
+    for hop in hops:
+        correspondence = _patch_metadata_correspondence(
+            hop.metadata,
+            base_artifact_id=previous_id,
+            base_total=previous_total,
+            target_total=hop.region_total,
+        )
+        if correspondence is None:
+            return None
+        step: list[int | None] = [None] * previous_total
+        for before, after in correspondence.pairs:
+            step[before] = after
+        reasons: dict[int, str] = {}
+        for before, reason, merged_into in correspondence.deleted:
+            step[before] = merged_into
+            if merged_into is None and reason is not None:
+                reasons[before] = reason
+        for base_index, current in enumerate(index_map):
+            if current is None:
+                continue
+            index_map[base_index] = step[current]
+            if current in reasons:
+                delete_reasons[str(base_index)] = reasons[current]
+        previous_id = hop.artifact_id
+        previous_total = hop.region_total
+    return cast(
+        JsonObject,
+        {
+            "region_patch": {
+                "base_artifact_id": str(base_artifact_id),
+                "index_map": index_map,
+                "delete_reasons": delete_reasons,
+            }
+        },
+    )
+
+
 def _patch_metadata_correspondence(
-    base_regions: list[TextRegion],
-    target_regions: list[TextRegion],
     target_metadata: JsonObject,
     *,
     base_artifact_id: UUID,
+    base_total: int,
+    target_total: int,
 ) -> _Correspondence | None:
     """The correspondence stored in ``region_patch`` metadata, or None to fall back.
 
@@ -240,8 +319,6 @@ def _patch_metadata_correspondence(
     if patch.get("base_artifact_id") != str(base_artifact_id):
         return None
 
-    base_total = len(base_regions)
-    target_total = len(target_regions)
     delete_reasons = _string_dict(patch.get("delete_reasons"))
 
     index_map = patch.get("index_map")
@@ -396,7 +473,7 @@ def _correspondence_from_index_lists(
 def _matched_correspondence(
     base_regions: list[TextRegion], target_regions: list[TextRegion]
 ) -> _Correspondence:
-    """Pair regions by exact polygon+text, then exact polygon, then bbox IoU."""
+    """Pair regions by exact polygon+text, then exact polygon, then hull IoU."""
     base_total = len(base_regions)
     target_total = len(target_regions)
     paired_base: set[int] = set()
@@ -437,24 +514,29 @@ def _matched_correspondence(
         pairs.append((base_index, target_index))
 
     # Step 2: sweep-line over bboxes for the remaining unpaired regions.
-    unpaired_base = [i for i in range(base_total) if i not in paired_base]
-    unpaired_target = [j for j in range(target_total) if j not in paired_target]
     candidates = _overlapping_candidates(
-        base_regions, target_regions, unpaired_base, unpaired_target
+        [
+            _shape(i, region)
+            for i, region in enumerate(base_regions)
+            if i not in paired_base
+        ],
+        [
+            _shape(j, region)
+            for j, region in enumerate(target_regions)
+            if j not in paired_target
+        ],
     )
 
     # Step 3+4: IoU per candidate pair, then greedy one-to-one matching.
     scored: list[tuple[float, bool, int, int]] = []
-    for base_index, target_index in candidates:
-        iou = _polygon_iou(
-            base_regions[base_index].polygon, target_regions[target_index].polygon
-        )
+    for base_shape, target_shape in candidates:
+        iou = _hull_iou(base_shape, target_shape)
         if iou < MIN_MATCH_IOU:
             continue
-        text_differs = _displayed_text(base_regions[base_index]) != _displayed_text(
-            target_regions[target_index]
-        )
-        scored.append((iou, text_differs, base_index, target_index))
+        text_differs = _displayed_text(
+            base_regions[base_shape.index]
+        ) != _displayed_text(target_regions[target_shape.index])
+        scored.append((iou, text_differs, base_shape.index, target_shape.index))
     scored.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
 
     for _, _, base_index, target_index in scored:
@@ -477,51 +559,71 @@ def _polygon_key(polygon: PixelPolygon) -> tuple[Point, ...]:
     return tuple((float(x), float(y)) for x, y in polygon)
 
 
+def _shape(index: int, region: TextRegion) -> _Shape:
+    hull = convex_hull([(float(x), float(y)) for x, y in region.polygon])
+    return _Shape(
+        index=index,
+        bbox=polygon_bbox(region.polygon),
+        hull=hull,
+        area=polygon_area(hull),
+    )
+
+
 def _overlapping_candidates(
-    base_regions: list[TextRegion],
-    target_regions: list[TextRegion],
-    unpaired_base: list[int],
-    unpaired_target: list[int],
-) -> list[tuple[int, int]]:
-    """All (base, target) index pairs whose bboxes overlap, via a sweep line."""
-    base_boxes = sorted(
-        (polygon_bbox(base_regions[i].polygon), i) for i in unpaired_base
+    base: list[_Shape], target: list[_Shape]
+) -> list[tuple[_Shape, _Shape]]:
+    """All (base, target) pairs whose bboxes overlap, via a sweep along x.
+
+    Each side keeps the boxes the sweep has not passed yet, so boxes apart along
+    x are never compared.
+    """
+    events = sorted(
+        (shape.bbox[0], side, shape.index, shape)
+        for side, shapes in enumerate((base, target))
+        for shape in shapes
     )
-    target_boxes = sorted(
-        (polygon_bbox(target_regions[j].polygon), j) for j in unpaired_target
-    )
-    candidates: list[tuple[int, int]] = []
-    for (b_min_x, b_min_y, b_max_x, b_max_y), base_index in base_boxes:
-        for (t_min_x, t_min_y, t_max_x, t_max_y), target_index in target_boxes:
-            if t_min_x > b_max_x:
-                break
-            if t_max_x < b_min_x:
+    active: tuple[list[_Shape], list[_Shape]] = ([], [])
+    candidates: list[tuple[_Shape, _Shape]] = []
+    comparisons = 0
+    clip_work = 0
+    for min_x, side, _, shape in events:
+        others = active[1 - side]
+        comparisons += len(others)
+        if comparisons > MAX_SWEEP_COMPARISONS:
+            raise _matching_too_large(f"{MAX_SWEEP_COMPARISONS} box comparisons")
+        others[:] = [other for other in others if other.bbox[2] >= min_x]
+        for other in others:
+            if other.bbox[1] > shape.bbox[3] or other.bbox[3] < shape.bbox[1]:
                 continue
-            if t_min_y > b_max_y or t_max_y < b_min_y:
-                continue
-            candidates.append((base_index, target_index))
+            pair = (shape, other) if side == 0 else (other, shape)
+            candidates.append(pair)
+            clip_work += len(shape.hull) * len(other.hull)
             if len(candidates) > MAX_CANDIDATE_PAIRS:
-                raise RegionLimitExceededError(
-                    f"Region matching needs more than {MAX_CANDIDATE_PAIRS} "
-                    "overlap checks; diff smaller region sets or patch from the "
-                    "base so the stored index map can be used"
-                )
+                raise _matching_too_large(f"{MAX_CANDIDATE_PAIRS} overlap checks")
+            if clip_work > MAX_CLIP_WORK:
+                raise _matching_too_large(f"{MAX_CLIP_WORK} vertex comparisons")
+        active[side].append(shape)
     return candidates
 
 
-def _polygon_iou(base: PixelPolygon, target: PixelPolygon) -> float:
-    """Intersection over union of the convex hulls of two polygons."""
-    hull_a = convex_hull([(float(x), float(y)) for x, y in base])
-    hull_b = convex_hull([(float(x), float(y)) for x, y in target])
-    if len(hull_a) < 3 or len(hull_b) < 3:
+def _matching_too_large(limit: str) -> RegionLimitExceededError:
+    return RegionLimitExceededError(
+        f"Region matching needs more than {limit}; diff smaller region sets or "
+        "patch from the base so the stored index map can be used"
+    )
+
+
+def _hull_iou(base: _Shape, target: _Shape) -> float:
+    """Intersection over union of the convex hulls of two regions."""
+    if len(base.hull) < 3 or len(target.hull) < 3:
         return 0.0
-    intersection = _convex_clip(hull_a, hull_b)
+    intersection = _convex_clip(base.hull, target.hull)
     if len(intersection) < 3:
         return 0.0
     inter_area = polygon_area(intersection)
     if inter_area <= 0.0:
         return 0.0
-    union = polygon_area(hull_a) + polygon_area(hull_b) - inter_area
+    union = base.area + target.area - inter_area
     if union <= 0.0:
         return 0.0
     return inter_area / union
@@ -578,4 +680,11 @@ def _line_intersection(p1: Point, p2: Point, p3: Point, p4: Point) -> Point:
     )
 
 
-__all__ = ["MAX_CANDIDATE_PAIRS", "compute_region_diff"]
+__all__ = [
+    "MAX_CANDIDATE_PAIRS",
+    "MAX_CLIP_WORK",
+    "MAX_SWEEP_COMPARISONS",
+    "PatchHop",
+    "compose_patch_metadata",
+    "compute_region_diff",
+]

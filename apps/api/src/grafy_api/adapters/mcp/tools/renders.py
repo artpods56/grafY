@@ -125,8 +125,10 @@ async def render_pane(
     `#0, #1, ...` — the exact feature indices `patch_geo_features` addresses —
     so you can see a feature on the map and patch it by index. On multi-layer
     maps each label carries an `L{n}` prefix for its layer (for example
-    `L0#3`). `"id"` draws the feature's own id instead. At most 200 labels are
-    drawn; a footer note says when more were omitted.
+    `L1#3`), where `n` counts the rendered vector layers from 1: hidden, raster
+    and unreadable layers are not counted. `"id"` draws the feature's own id
+    instead. At most 200 labels are drawn; a footer note says when more were
+    omitted.
     """
     async with grafy() as (client, workspace_id):
         rendered: PaneRender = await client.renders.pane(

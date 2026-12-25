@@ -4,6 +4,7 @@ Happy paths call the typed ``GrafyClient`` endpoints; ``.raw`` stays for invalid
 payloads and expected HTTP errors.
 """
 
+import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ from uuid import UUID
 import httpx
 import pytest
 from grafy_api.bootstrap.resources import get_resources
+from grafy_api.features.artifacts.geo import patch_service
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
@@ -73,6 +75,18 @@ class GeoPatchStage:
             )
         finally:
             self.api.raw.cookies.clear()
+
+    def post_escaped(self, body: Mapping[str, object]) -> httpx.Response:
+        """Post as the editor with non-ASCII escaped, lone surrogates included."""
+        return self.api.raw.post(
+            f"/v1/workspaces/{self.stage.workspace.id}"
+            f"/artifacts/{self.base_id}/geo/patch",
+            content=json.dumps(dict(body)).encode("ascii"),
+            headers={
+                "Authorization": f"Bearer {self.stage.editor_token}",
+                "Content-Type": "application/json",
+            },
+        )
 
     def patch(
         self,
@@ -371,8 +385,6 @@ def test_a_malformed_operation_is_refused_by_the_schema(
 def test_an_oversized_base_is_refused_before_loading(
     geo_patch: GeoPatchStage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from grafy_api.features.artifacts.geo import patch_service
-
     monkeypatch.setattr(patch_service, "GEO_FEATURE_DRAW_MAX_BYTES", 10)
 
     response = geo_patch.post(
@@ -382,3 +394,110 @@ def test_an_oversized_base_is_refused_before_loading(
 
     assert response.status_code == 413
     assert error_body(response).code == "artifact.geo_patch_limit_exceeded"
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        pytest.param({"op": "delete", "index": False}, id="boolean-index"),
+        pytest.param({"op": "delete", "index": "0"}, id="string-index"),
+        pytest.param(
+            {"op": "move_point", "index": 0, "lon": True, "lat": 1},
+            id="boolean-lon",
+        ),
+        pytest.param(
+            {"op": "move_point", "index": 0, "lon": "10", "lat": 1}, id="string-lon"
+        ),
+        pytest.param(
+            {"op": "move_point", "index": 0, "lon": 1, "lat": "10"}, id="string-lat"
+        ),
+    ],
+)
+def test_a_number_is_not_coerced_from_another_json_type(
+    geo_patch: GeoPatchStage, op: dict[str, object]
+) -> None:
+    response = geo_patch.post({"ops": [op]}, token=geo_patch.stage.editor_token)
+
+    assert response.status_code == 422
+    assert error_body(response).code == "request.validation_failed"
+
+
+def test_whole_number_coordinates_are_accepted(geo_patch: GeoPatchStage) -> None:
+    response = geo_patch.post(
+        {"ops": [{"op": "move_point", "index": 0, "lon": 10, "lat": 50}]},
+        token=geo_patch.stage.editor_token,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["bounds"] == [2.0, 2.0, 10.0, 50.0]
+
+
+def test_extra_geometry_members_do_not_reach_the_stored_features(
+    geo_patch: GeoPatchStage,
+) -> None:
+    deep: object = "bottom"
+    for _ in range(100):
+        deep = {"foo": deep}
+    geometry = {
+        "type": "Point",
+        "coordinates": [5.0, 5.0],
+        "bbox": [0.0, 0.0, 9.0, 9.0],
+        "foo": deep,
+        "bar": "\ud800",
+    }
+
+    response = geo_patch.post_escaped({"ops": [{"op": "add", "geometry": geometry}]})
+
+    assert response.status_code == 201
+    content = geo_patch.api.raw.get(
+        f"/v1/workspaces/{geo_patch.stage.workspace.id}"
+        f"/artifacts/{response.json()['artifact_id']}/geo/features.geojson",
+        headers={"Authorization": f"Bearer {geo_patch.stage.editor_token}"},
+    )
+    assert content.json()["features"][-1]["geometry"] == {
+        "type": "Point",
+        "coordinates": [5.0, 5.0],
+    }
+
+
+def test_a_property_that_is_not_valid_unicode_is_refused(
+    geo_patch: GeoPatchStage,
+) -> None:
+    response = geo_patch.post_escaped(
+        {"ops": [{"op": "set_properties", "index": 0, "properties": {"a": "\ud800"}}]}
+    )
+
+    assert response.status_code == 422
+    assert error_body(response).code == "request.validation_failed"
+
+
+def test_a_patched_collection_over_the_output_limit_is_refused(
+    geo_patch: GeoPatchStage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(patch_service, "MAX_PATCHED_GEO_PAYLOAD_BYTES", 10)
+
+    response = geo_patch.post(
+        {"ops": [{"op": "delete", "index": 0}]},
+        token=geo_patch.stage.editor_token,
+    )
+
+    assert response.status_code == 413
+    assert error_body(response).code == "artifact.geo_patch_limit_exceeded"
+
+
+def test_unreadable_base_content_is_reported_as_unavailable(
+    geo_patch: GeoPatchStage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(patch_service, "load_feature_collection", fail)
+
+    response = geo_patch.post(
+        {"ops": [{"op": "delete", "index": 0}]},
+        token=geo_patch.stage.editor_token,
+    )
+
+    assert response.status_code == 500
+    assert error_body(response).code == "artifact.content_unavailable"
+    assert "disk gone" not in response.text

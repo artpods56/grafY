@@ -66,12 +66,17 @@ layer sees it.
 `/v1/workspaces/{ws}/artifacts/{id}/regions/diff`. The baseline is chosen by the
 `baseline` query parameter: `"parent"` (the default) is the artifact this one was
 patched from via `patch_tiff_regions`; `"origin"` walks the lineage to its root.
-An explicit `against` artifact overrides both; the two artifacts must share
-source and page.
+An explicit `against` artifact overrides `baseline="parent"` and is mutually
+exclusive with `baseline="origin"` (422). The two artifacts must share source and
+page. An `origin` walk goes back at most 256 patches and refuses a longer lineage
+(422) rather than stop part way.
 
-**Method.** `method: "patch_metadata"` means the target's patch receipt recorded
-an `index_map`, so base-to-target region pairing is exact. `method: "matched"`
-means regions were paired by geometry overlap when no `index_map` was stored.
+**Method.** `method: "patch_metadata"` means every patch from the baseline to the
+target recorded its index map, so base-to-target region pairing is exact. The
+maps of a chain are composed, keeping the reason of the patch that deleted each
+region. `method: "matched"` means regions were paired by geometry overlap, as for
+an unrelated `against` artifact or a chain with a manual save in it. The matcher
+is bounded and answers 413 past its work limits.
 
 **Summary invariants.** `summary` counts are always complete:
 `base_total == unchanged + modified + deleted` and
@@ -81,14 +86,17 @@ means regions were paired by geometry overlap when no `index_map` was stored.
 
 **index_map persistence.** A `patch_tiff_regions` receipt carries `index_map`,
 and the same map is stored in the patched artifact's `region_patch` metadata.
-The diff route reads it back for the `patch_metadata` fast path, so a chain of
-patches diffs exactly without re-matching geometries.
+The diff route reads it back for the `patch_metadata` fast path.
 
 ## Geo feature collections: patch
 
 `patch_geo_features` (EDIT) applies a batch of edits to a `geo.feature_collection`
 artifact over `/v1/workspaces/{ws}/artifacts/{id}/geo/patch` and stores the result
 as a new immutable artifact. It is the geo counterpart of `patch_tiff_regions`.
+A base over 16 MiB is refused before it is loaded, and a patched collection over
+4 MiB of canonical JSON is not stored (both 413). Geometries sent in `ops` keep
+only their GeoJSON members; a line needs two positions and a polygon ring four,
+ending where it starts.
 
 **Base-index semantics.** Indices in `ops` are immutable `0..N-1` against the
 artifact that was patched; operations never see each other's results. Survivors

@@ -504,3 +504,80 @@ def test_out_of_range_wgs84_coordinates_fail_collection_validation() -> None:
 
     with pytest.raises(ValueError, match="outside WGS84"):
         GeoFeatureCollection.from_features(outcome.features, "test-source")
+
+
+@pytest.mark.parametrize("op_name", ["add", "set_geometry"])
+def test_only_geojson_members_of_a_geometry_are_stored(op_name: str) -> None:
+    deep: object = "bottom"
+    for _ in range(100):
+        deep = {"foo": deep}
+    geometry = cast(
+        JsonObject,
+        {
+            "type": "GeometryCollection",
+            "bbox": [0.0, 0.0, 9.0, 9.0],
+            "foo": float("nan"),
+            "geometries": [
+                {
+                    "type": "Point",
+                    "coordinates": [1.0, 2.0, 3.0],
+                    "bbox": [0.0, 0.0, 9.0, 9.0],
+                    "foo": deep,
+                    "bar": "\ud800",
+                }
+            ],
+        },
+    )
+    op: GeoPatchOp = (
+        AddFeatureOp(op="add", geometry=geometry)
+        if op_name == "add"
+        else SetGeometryOp(op="set_geometry", index=0, geometry=geometry)
+    )
+
+    outcome = apply_geo_patch([_point(0.0, 0.0)], [op])
+
+    assert outcome.features[-1]["geometry"] == {
+        "type": "GeometryCollection",
+        "geometries": [{"type": "Point", "coordinates": [1.0, 2.0, 3.0]}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("geometry_type", "coordinates", "detail"),
+    [
+        pytest.param("LineString", [[0, 0]], "a line needs", id="one-point-line"),
+        pytest.param(
+            "MultiLineString",
+            [[[0, 0], [1, 1]], [[2, 2]]],
+            "a line needs",
+            id="one-point-part",
+        ),
+        pytest.param(
+            "Polygon",
+            [[[0, 0], [1, 0], [0, 0]]],
+            "polygon ring",
+            id="three-position-ring",
+        ),
+        pytest.param(
+            "Polygon",
+            [[[0, 0], [1, 0], [1, 1], [0, 1]]],
+            "polygon ring",
+            id="unclosed-ring",
+        ),
+        pytest.param(
+            "MultiPolygon",
+            [[[[0, 0], [1, 0], [1, 1], [0, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]]],
+            "polygon ring",
+            id="unclosed-hole",
+        ),
+        pytest.param("Point", [True, 1], "not booleans", id="boolean"),
+        pytest.param("Point", [float("inf"), 1], "finite", id="infinite"),
+    ],
+)
+def test_a_geometry_geojson_does_not_allow_is_refused(
+    geometry_type: str, coordinates: list[object], detail: str
+) -> None:
+    geometry = cast(JsonObject, {"type": geometry_type, "coordinates": coordinates})
+
+    with pytest.raises(InvalidGeoPatchError, match=detail):
+        apply_geo_patch([], [AddFeatureOp(op="add", geometry=geometry)])

@@ -1,8 +1,17 @@
+from math import cos, pi, sin
+from typing import cast
 from uuid import UUID
 
 import pytest
 from grafy_api.features.artifacts.errors import RegionLimitExceededError
-from grafy_api.features.artifacts.regions.diff import compute_region_diff
+from grafy_api.features.artifacts.regions import diff as diff_module
+from grafy_api.features.artifacts.regions.contracts import TiffRegionDiffResponse
+from grafy_api.features.artifacts.regions.diff import (
+    PatchHop,
+    compose_patch_metadata,
+    compute_region_diff,
+)
+from grafy_core.artifacts import JsonObject
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import (
     PixelPolygon,
@@ -50,8 +59,8 @@ def diff(
     base: TiffTextRegions | TiffRecognizedText,
     target: TiffTextRegions | TiffRecognizedText,
     *,
-    target_metadata: dict[str, object] | None = None,
-) -> object:
+    target_metadata: JsonObject | None = None,
+) -> TiffRegionDiffResponse:
     return compute_region_diff(
         base,
         target,
@@ -63,25 +72,25 @@ def diff(
     )
 
 
-def assert_invariants(result: object) -> None:
+def assert_invariants(result: TiffRegionDiffResponse) -> None:
     """The summary counts must add up on every scenario."""
-    summary = result.summary  # pyright: ignore[reportAttributeAccessIssue]
+    summary = result.summary
     assert summary.base_total == summary.unchanged + summary.modified + summary.deleted
     assert summary.target_total == summary.unchanged + summary.modified + summary.added
-    assert summary.added == len(result.added)  # pyright: ignore[reportAttributeAccessIssue]
-    assert summary.deleted == len(result.deleted)  # pyright: ignore[reportAttributeAccessIssue]
-    assert summary.modified == len(result.modified)  # pyright: ignore[reportAttributeAccessIssue]
+    assert summary.added == len(result.added)
+    assert summary.deleted == len(result.deleted)
+    assert summary.modified == len(result.modified)
 
 
 def patch_metadata(
     base_id: UUID,
     *,
-    index_map: list[int | None] | None = None,
+    index_map: list[int | None] | str | None = None,
     op_counts: dict[str, int] | None = None,
     added_indices: list[int] | None = None,
     deleted_base_indices: list[int] | None = None,
     delete_reasons: dict[str, str] | None = None,
-) -> dict[str, object]:
+) -> JsonObject:
     meta: dict[str, object] = {"base_artifact_id": str(base_id)}
     if index_map is not None:
         meta["index_map"] = index_map
@@ -93,7 +102,7 @@ def patch_metadata(
         meta["deleted_base_indices"] = deleted_base_indices
     if delete_reasons is not None:
         meta["delete_reasons"] = delete_reasons
-    return {"region_patch": meta}
+    return cast(JsonObject, {"region_patch": meta})
 
 
 # --- Fast path with index_map ---
@@ -377,7 +386,7 @@ def test_fast_path_without_index_map_with_merge_falls_back_to_matcher() -> None:
     ],
 )
 def test_malformed_metadata_falls_back_to_matcher(
-    metadata: dict[str, object],
+    metadata: JsonObject,
 ) -> None:
     base = detected(
         TextRegion(polygon=row(0), text="a"),
@@ -653,3 +662,170 @@ def test_summary_invariants_all_deleted() -> None:
     assert result.summary.target_total == 0
     assert result.summary.deleted == 2
     assert_invariants(result)
+
+
+# --- Matcher work limits ---
+
+
+def circle(x: float, y: float, radius: float, vertices: int) -> PixelPolygon:
+    step = 2.0 * pi / vertices
+    return [
+        (x + radius * cos(k * step), y + radius * sin(k * step))
+        for k in range(vertices)
+    ]
+
+
+def test_matcher_refuses_too_much_clipping_over_many_vertices() -> None:
+    """Few pairs of 512-vertex hulls already cost more than the clip budget."""
+    base = detected(
+        *(
+            TextRegion(polygon=circle(500.0 + i, 500.0, 100.0, 512), text=f"b{i}")
+            for i in range(12)
+        )
+    )
+    target = detected(
+        *(
+            TextRegion(polygon=circle(500.0, 500.0 + j + 0.5, 100.0, 512), text="t")
+            for j in range(12)
+        )
+    )
+
+    with pytest.raises(RegionLimitExceededError, match="vertex comparisons"):
+        diff(base, target)
+
+
+def test_matcher_never_compares_regions_apart_along_x() -> None:
+    """3000 x 3000 comparisons would pass the sweep budget, so none of this is."""
+    base = detected(
+        *(
+            TextRegion(polygon=box(i * 100.0, 0, i * 100.0 + 40, 20), text="b")
+            for i in range(3000)
+        )
+    )
+    target = detected(
+        *(
+            TextRegion(polygon=box(j * 100.0 + 50, 0, j * 100.0 + 90, 20), text="t")
+            for j in range(3000)
+        )
+    )
+
+    result = diff(base, target)
+
+    assert result.summary.deleted == 3000
+    assert result.summary.added == 3000
+
+
+def test_matcher_refuses_too_many_box_comparisons_without_overlaps() -> None:
+    """A column shares its x range, so every pair is compared though none overlap."""
+    base = detected(
+        *(
+            TextRegion(polygon=box(0, i * 40.0, 100, i * 40.0 + 10), text="b")
+            for i in range(1500)
+        )
+    )
+    target = detected(
+        *(
+            TextRegion(polygon=box(0, j * 40.0 + 20, 100, j * 40.0 + 30), text="t")
+            for j in range(1500)
+        )
+    )
+
+    with pytest.raises(RegionLimitExceededError, match="box comparisons"):
+        diff(base, target)
+
+
+def test_matcher_scores_a_concave_region_by_its_hull() -> None:
+    l_shape: PixelPolygon = [
+        (0, 0),
+        (100, 0),
+        (100, 100),
+        (90, 100),
+        (90, 10),
+        (0, 100),
+    ]
+    base = detected(TextRegion(polygon=l_shape, text="a"))
+    target = detected(
+        TextRegion(polygon=box(0, 0, 100, 60), text="a"),
+        TextRegion(polygon=box(0, 0, 100, 100), text="a"),
+    )
+
+    result = diff(base, target)
+
+    assert [region.target_index for region in result.modified] == [1]
+    assert [region.index for region in result.added] == [0]
+
+
+def test_matcher_builds_each_unpaired_hull_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[int] = []
+    convex_hull = diff_module.convex_hull
+
+    def counting_hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        built.append(len(points))
+        return convex_hull(points)
+
+    monkeypatch.setattr(diff_module, "convex_hull", counting_hull)
+    base = detected(
+        *(TextRegion(polygon=box(i, 0, i + 100, 20), text="b") for i in range(5))
+    )
+    target = detected(
+        *(TextRegion(polygon=box(j, 1, j + 100, 21), text="t") for j in range(4))
+    )
+
+    diff(base, target)
+
+    assert len(built) == 9
+
+
+# --- Composing a lineage ---
+
+MIDDLE_ID = UUID("00000000-0000-0000-0000-00000000000c")
+
+
+def test_composed_hops_keep_each_reason_and_merge() -> None:
+    hops = [
+        PatchHop(
+            MIDDLE_ID,
+            3,
+            patch_metadata(
+                BASE_ID, index_map=[0, None, 1, 2], delete_reasons={"1": "smudge"}
+            ),
+        ),
+        PatchHop(
+            TARGET_ID,
+            1,
+            patch_metadata(
+                MIDDLE_ID, index_map=[0, 0, None], delete_reasons={"2": "noise"}
+            ),
+        ),
+    ]
+
+    composed = compose_patch_metadata(hops, base_artifact_id=BASE_ID, base_total=4)
+
+    assert composed == patch_metadata(
+        BASE_ID,
+        index_map=[0, None, 0, None],
+        delete_reasons={"1": "smudge", "3": "noise"},
+    )
+
+
+@pytest.mark.parametrize(
+    "second_hop",
+    [
+        pytest.param({}, id="manual-save"),
+        pytest.param(patch_metadata(BASE_ID, index_map=[0]), id="other-base"),
+        pytest.param(
+            patch_metadata(MIDDLE_ID, op_counts={"merge": 1}), id="merge-without-map"
+        ),
+    ],
+)
+def test_a_hop_without_a_usable_map_composes_nothing(second_hop: JsonObject) -> None:
+    hops = [
+        PatchHop(MIDDLE_ID, 1, patch_metadata(BASE_ID, index_map=[0])),
+        PatchHop(TARGET_ID, 1, second_hop),
+    ]
+
+    composed = compose_patch_metadata(hops, base_artifact_id=BASE_ID, base_total=1)
+
+    assert composed is None

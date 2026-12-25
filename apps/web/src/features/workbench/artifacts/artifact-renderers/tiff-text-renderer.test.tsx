@@ -921,6 +921,67 @@ describe("TiffTextArtifact changes", () => {
     expect(legend(container)?.textContent).toBe("Comparing…");
   });
 
+  it("starts with changes hidden when returning to an artifact already compared", async () => {
+    stubDerived(async () => Response.json(changedDiff));
+    const paneA = derivedPane("derived-a");
+    const paneB = derivedPane("derived-b");
+    const { container, root, liveTools, onEditingChange } = mount(paneA);
+    await settle(() => Boolean(toggle(container, "Show changes")));
+
+    // Turn the diff on for artifact A.
+    await click(container, "Show changes");
+    await settle(() => Boolean(legend(container)));
+    expect(toggle(container, "Hide changes")).not.toBeNull();
+
+    // Switch to artifact B: the diff starts hidden there.
+    React.act(() => {
+      root.render(
+        <PaneShell
+          ariaLabel="Text regions"
+          headerLeading={<span>Regions</span>}
+        >
+          <TiffTextArtifact
+            {...paneB}
+            workspaceId={WORKSPACE}
+            canEdit
+            editing={false}
+            onEditingChange={onEditingChange}
+            onSaveArtifact={vi.fn()}
+            liveTools={liveTools}
+          />
+        </PaneShell>,
+      );
+    });
+    await settle(() => Boolean(toggle(container, "Show changes")));
+    expect(toggle(container, "Hide changes")).toBeNull();
+    expect(legend(container)).toBeNull();
+
+    // Switch back to artifact A: the diff must start hidden again, not pick up
+    // where it left off.
+    React.act(() => {
+      root.render(
+        <PaneShell
+          ariaLabel="Text regions"
+          headerLeading={<span>Regions</span>}
+        >
+          <TiffTextArtifact
+            {...paneA}
+            workspaceId={WORKSPACE}
+            canEdit
+            editing={false}
+            onEditingChange={onEditingChange}
+            onSaveArtifact={vi.fn()}
+            liveTools={liveTools}
+          />
+        </PaneShell>,
+      );
+    });
+    await settle(() => Boolean(toggle(container, "Show changes")));
+
+    expect(toggle(container, "Hide changes")).toBeNull();
+    expect(legend(container)).toBeNull();
+  });
+
   it.each([
     ["the request fails", async () => new Response("no", { status: 500 })],
     [

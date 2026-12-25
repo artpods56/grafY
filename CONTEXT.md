@@ -522,7 +522,10 @@ request; nothing precomputes a pyramid or a Cloud Optimized copy.
 
 A `file.geojson@1` upload converts canonically to `geo.feature_collection@1`
 through `builtin.file.geojson_to_feature_collection`, so imported GeoJSON and
-features written by GIS nodes share the same stored representation.
+features written by GIS nodes share the same stored representation. An agent or
+person edits one by patching its features by index, which stores a new artifact:
+`/v1/workspaces/{ws}/artifacts/{id}/geo/patch`, the MCP tool
+`patch_geo_features` (EDIT).
 
 A `geo.map_layer@1` is an inline, lightweight drawing recipe. It references one
 feature collection, one georeferenced raster (`file.tiff@1` or
@@ -870,9 +873,12 @@ pixel coordinates.
 
 The contracts (`TiffTextRegions`, `TiffRecognizedText`, `TextRegion`,
 `TiffRecognizedRegion`, `TextReading`) live in `grafy_core.contracts.ocr` and are
-promoted Core types. Agents inspect and patch regions through the MCP tools
-`inspect_tiff_regions` (READ) and `patch_tiff_regions` (EDIT), thin wrappers over
-the REST routes `/v1/workspaces/{ws}/artifacts/{id}/regions/{inspect,patch}`.
+promoted Core types. Agents inspect, patch and compare regions through the MCP
+tools `inspect_tiff_regions` (READ), `patch_tiff_regions` (EDIT) and
+`diff_tiff_regions` (READ), thin wrappers over the REST routes
+`/v1/workspaces/{ws}/artifacts/{id}/regions/{inspect,patch,diff}`. A diff lists
+the regions added, deleted and modified since the artifact's parent, its lineage
+origin or another artifact of the same page.
 Inspection returns a PNG of a native-pixel rectangle with regions drawn on a
 grid, plus `visible_regions` (base indices `0..N-1`) and `suggested_tiles`, which
 cover the artifact's window with at most 64 tiles that hold regions

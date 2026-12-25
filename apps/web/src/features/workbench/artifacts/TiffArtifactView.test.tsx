@@ -2350,12 +2350,14 @@ describe("TIFF region changes", () => {
       "added",
       "deleted",
     ]);
-    expect(drawn(layer).map((p) => p.getAttribute("class"))).toEqual([
-      "unchangedRegion",
-      "modifiedRegion",
-      "addedRegion",
-      "deletedRegion",
-    ]);
+    // The diff look comes from a StyleX class; selectable regions carry a
+    // second class for pointer and keyboard interaction, applied by StyleX
+    // rather than as inline styles.
+    const classOf = (p: SVGPolygonElement) => p.getAttribute("class") ?? "";
+    expect(classOf(drawn(layer)[0]!)).toContain("unchangedRegion");
+    expect(classOf(drawn(layer)[1]!)).toContain("modifiedRegion");
+    expect(classOf(drawn(layer)[2]!)).toContain("addedRegion");
+    expect(classOf(drawn(layer)[3]!)).toContain("deletedRegion");
     expect(drawn(layer).some((p) => p.hasAttribute("fill"))).toBe(false);
     expect(drawn(layer).map((p) => p.getAttribute("vector-effect"))).toEqual(
       Array(4).fill("non-scaling-stroke"),
@@ -2372,7 +2374,9 @@ describe("TIFF region changes", () => {
     expect(ghost?.getAttribute("stroke-dasharray")).toBe("6 4");
     expect(ghost?.getAttribute("tabindex")).toBe("0");
     expect(ghost?.getAttribute("aria-label")).toBe("Removed: Orsha (noise)");
-    expect(ghost?.style.pointerEvents).toBe("visiblePainted");
+    // Interaction styling is a StyleX class now, not an inline style.
+    expect(ghost?.style.pointerEvents).toBe("");
+    expect(classOf(ghost!)).toContain("selectableRegion");
   });
 
   it("keeps the reading click on a region that did not change", () => {
@@ -2441,6 +2445,73 @@ describe("TIFF region changes", () => {
       expect(button?.getAttribute("aria-pressed")).toBe("false");
       expect(onToggle).toHaveBeenCalledOnce();
       expect(host.querySelector("[data-tiff-diff-legend]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("clears the open detail panel when the diff is turned off", async () => {
+    // The same object reused across renders, so a stale selectedReading would
+    // match it again by reference if the state were not cleared.
+    const overlayWithDiff = {
+      page: 0,
+      polygons,
+      bounds: { col: 0, row: 0, width: 800, height: 600 },
+      diff: changes,
+    };
+    const overlayWithoutDiff = {
+      page: 0,
+      polygons,
+      bounds: { col: 0, row: 0, width: 800, height: 600 },
+    };
+    const { root } = await openedTiffView(false, {
+      overlay: overlayWithDiff,
+      diffControl: {
+        pressed: true,
+        onToggle: vi.fn(),
+        status: "ready",
+        summary: changes.summary,
+      },
+    });
+    const render = (
+      overlay: typeof overlayWithDiff | typeof overlayWithoutDiff,
+      pressed: boolean,
+    ) =>
+      root.render(
+        <TiffArtifactView
+          workspaceId="test-space"
+          artifactId="resized-tiff"
+          name="Scan"
+          overlay={overlay}
+          diffControl={{
+            pressed,
+            onToggle: vi.fn(),
+            status: "ready",
+            summary: changes.summary,
+          }}
+        />,
+      );
+    const panelText = () =>
+      host.querySelector('[role="status"]')?.textContent ?? null;
+    try {
+      // Open the detail panel for the modified region.
+      await act(async () => {
+        document
+          .querySelector('polygon[data-diff="modified"]')
+          ?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+      });
+      expect(panelText()).toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
+
+      // Turn the diff off: the overlay changes and the panel closes.
+      await act(async () => render(overlayWithoutDiff, false));
+      expect(panelText()).not.toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
+
+      // Turn the diff back on with the same overlay object: the panel must
+      // stay closed, because turning the diff off cleared the selection.
+      await act(async () => render(overlayWithDiff, true));
+      expect(panelText()).not.toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
     } finally {
       await act(async () => root.unmount());
     }

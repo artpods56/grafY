@@ -256,6 +256,15 @@ const s = stylex.create({
     strokeOpacity: 0.5,
     strokeWidth: 1,
   },
+  // A region that opens a reading or a change detail, for pointer and keyboard.
+  selectableRegion: {
+    pointerEvents: "visiblePainted",
+    cursor: "pointer",
+  },
+  // A detected-only region: hover shows a tooltip, but there is nothing to open.
+  hoverRegion: {
+    pointerEvents: "visiblePainted",
+  },
 });
 
 export { imageFailure } from "./image-failure";
@@ -412,6 +421,17 @@ function addTooltip(polygon: SVGPolygonElement, text: string) {
   polygon.append(tooltip);
 }
 
+/** Adds a StyleX class to an SVG element, keeping any class already set. */
+function addStylexClass(element: SVGElement, style: stylex.StyleXStyles) {
+  const { className } = stylex.props(style);
+  if (!className) return;
+  const existing = element.getAttribute("class");
+  element.setAttribute(
+    "class",
+    existing ? `${existing} ${className}` : className,
+  );
+}
+
 /** Makes a region a button, for the pointer and the keyboard alike. */
 function makeSelectable(
   polygon: SVGPolygonElement,
@@ -421,8 +441,7 @@ function makeSelectable(
   polygon.setAttribute("role", "button");
   polygon.setAttribute("tabindex", "0");
   polygon.setAttribute("aria-label", label);
-  polygon.style.pointerEvents = "visiblePainted";
-  polygon.style.cursor = "pointer";
+  addStylexClass(polygon, s.selectableRegion);
   polygon.addEventListener("click", onSelect);
   polygon.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -488,7 +507,7 @@ export function createTiffOverlay(
         makeSelectable(polygon, label, () => inspection.onSelect(reading));
       } else if (added) {
         // Hover only: a detected-only region has nothing more to open.
-        polygon.style.pointerEvents = "visiblePainted";
+        addStylexClass(polygon, s.hoverRegion);
       }
     }
     svg.append(polygon);
@@ -839,6 +858,14 @@ function TiffPage({
     overlay: TiffOverlay;
     text: string;
   } | null>(null);
+  // A reading belongs to the overlay it was opened from: a new overlay (the
+  // diff toggled, another result, another page) closes the detail panel, so a
+  // deleted ghost or modified entry never leaves a stale reading behind.
+  const [prevOverlay, setPrevOverlay] = useState(overlay);
+  if (prevOverlay !== overlay) {
+    setPrevOverlay(overlay);
+    setSelectedReading(null);
+  }
   const regionState = regionEditor?.active ? regionEditor.state : null;
   const previewPolygons = useMemo(
     () =>
@@ -1593,6 +1620,7 @@ function TiffPage({
               pressed={diffControl.pressed}
               className="nodrag nopan"
               onClick={diffControl.onToggle}
+              onKeyDown={(event) => event.stopPropagation()}
             >
               <Diff size={14} />
             </IconButton>

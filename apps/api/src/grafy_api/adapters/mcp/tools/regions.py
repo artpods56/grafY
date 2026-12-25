@@ -299,12 +299,14 @@ async def diff_tiff_regions(
     ``ocr.tiff_recognized_text`` result. The comparison target is chosen by
     ``baseline``: ``"parent"`` (the default) is the artifact this one was
     patched from via ``patch_tiff_regions``; ``"origin"`` is the root of its
-    lineage. An explicit ``against`` artifact overrides both; the two artifacts
-    must share source and page.
+    lineage, at most 256 patches back. An explicit ``against`` artifact
+    overrides ``"parent"`` and cannot be combined with ``"origin"`` (422). The
+    two artifacts must share source and page.
 
-    ``method`` says how regions were paired: ``"patch_metadata"`` when the
-    target's patch receipt recorded an ``index_map`` (exact base-to-target
-    indices), ``"matched"`` when regions were paired by geometry overlap.
+    ``method`` says how regions were paired: ``"patch_metadata"`` when every
+    patch from the baseline to this artifact recorded its index map (exact
+    base-to-target indices, with delete reasons), ``"matched"`` when regions
+    were paired by geometry overlap.
 
     Returns ``summary`` counts (``added``, ``deleted``, ``modified``,
     ``unchanged``, ``base_total``, ``target_total``) that are always complete,

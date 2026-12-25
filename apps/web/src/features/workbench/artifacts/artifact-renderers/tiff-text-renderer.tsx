@@ -298,6 +298,13 @@ export function TiffTextArtifact({
   // Held per artifact, so showing another result starts with changes hidden.
   const [diffFor, setDiffFor] = useState<string | null>(null);
   const diffArtifactId = artifactRef?.artifact_id;
+  // Reset the toggle when the artifact changes, so returning to a result
+  // already compared starts with changes hidden again, not silently on.
+  const [prevDiffArtifactId, setPrevDiffArtifactId] = useState(diffArtifactId);
+  if (prevDiffArtifactId !== diffArtifactId) {
+    setPrevDiffArtifactId(diffArtifactId);
+    setDiffFor(null);
+  }
   const diffOffered =
     diffArtifactId !== undefined &&
     data?.url === url &&

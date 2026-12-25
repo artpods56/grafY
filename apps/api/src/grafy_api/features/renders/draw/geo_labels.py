@@ -25,6 +25,8 @@ _LABEL_PADDING_X = 5.0
 _LABEL_PADDING_Y = 2.0
 _LABEL_GAP = 5.0
 _PIN_RADIUS = 9.0
+# Clipped segment ends closer than this, in pixels, continue one visible run.
+_JOIN_TOLERANCE = 1e-6
 
 #: Offset directions around an anchor, tried in order: NE, SE, NW, SW.
 _OFFSETS: tuple[tuple[float, float], ...] = (
@@ -194,7 +196,7 @@ def _point_in_ring(point: _Point, ring: list[_Point]) -> bool:
 
 
 def _widest_scanline_midpoint(ring: list[_Point], y: float) -> _Point | None:
-    """Midpoint of the widest horizontal span inside the ring at height ``y``."""
+    """Midpoint of the widest span inside the ring at height ``y``, if there is one."""
     xs: list[float] = []
     n = len(ring)
     j = n - 1
@@ -208,11 +210,14 @@ def _widest_scanline_midpoint(ring: list[_Point], y: float) -> _Point | None:
     if len(xs) < 2:
         return None
     xs.sort()
+    # Even-odd rule: the ring's inside lies between crossings 0-1, 2-3 and so on.
+    # The gaps between those spans are outside it.
     best_start, best_end = xs[0], xs[1]
-    for k in range(len(xs) - 1):
+    for k in range(2, len(xs) - 1, 2):
         if xs[k + 1] - xs[k] > best_end - best_start:
             best_start, best_end = xs[k], xs[k + 1]
-    return ((best_start + best_end) / 2.0, y)
+    midpoint = ((best_start + best_end) / 2.0, y)
+    return midpoint if _point_in_ring(midpoint, ring) else None
 
 
 def _boxes_overlap(a: _Box, b: _Box) -> bool:
@@ -236,26 +241,53 @@ def _anchor_for_point(
     return None
 
 
+def _visible_runs(points: list[_Point], body: _Box) -> list[list[_Point]]:
+    """The contiguous parts of a polyline inside the body."""
+    runs: list[list[_Point]] = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
+        clipped = _clip_segment_to_rect(x0, y0, x1, y1, body)
+        if clipped is None:
+            continue
+        start = (clipped[0], clipped[1])
+        end = (clipped[2], clipped[3])
+        if runs and math.dist(runs[-1][-1], start) <= _JOIN_TOLERANCE:
+            runs[-1].append(end)
+        else:
+            runs.append([start, end])
+    return runs
+
+
+def _run_length(run: list[_Point]) -> float:
+    return sum(math.dist(a, b) for a, b in zip(run, run[1:], strict=False))
+
+
+def _point_along(run: list[_Point], distance: float) -> _Point:
+    """The point ``distance`` along a polyline from its start."""
+    for a, b in zip(run, run[1:], strict=False):
+        length = math.dist(a, b)
+        if distance <= length and length > 0.0:
+            share = distance / length
+            return (a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1]))
+        distance -= length
+    return run[-1]
+
+
 def _anchor_for_line(
     specs: list[GeoFeatureSpec], project: Callable[[float, float], _Point], body: _Box
 ) -> _Point | None:
     """Midpoint along the arc length of the longest visible clipped run."""
     best_length = 0.0
-    best_midpoint: _Point | None = None
+    best_run: list[_Point] | None = None
     for spec in specs:
         points = [project(lon, lat) for lon, lat in spec.points]
-        for i in range(len(points) - 1):
-            clipped = _clip_segment_to_rect(
-                points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], body
-            )
-            if clipped is None:
-                continue
-            x0, y0, x1, y1 = clipped
-            length = math.hypot(x1 - x0, y1 - y0)
+        for run in _visible_runs(points, body):
+            length = _run_length(run)
             if length > best_length:
                 best_length = length
-                best_midpoint = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
-    return best_midpoint
+                best_run = run
+    if best_run is None:
+        return None
+    return _point_along(best_run, best_length / 2.0)
 
 
 def _anchor_for_polygon(
@@ -282,16 +314,13 @@ def _anchor_for_polygon(
     centroid = _ring_centroid(best_ring)
     if _point_in_ring(centroid, best_ring):
         return centroid
-    # Concave polygon: the centroid falls outside. Use the widest scanline.
-    fallback = _widest_scanline_midpoint(best_ring, centroid[1])
-    if fallback is not None:
-        return fallback
-    # Last resort: bounding-box midpoint if it lies inside the ring.
-    xs = [p[0] for p in best_ring]
+    # Concave polygon: the centroid falls outside. Take the widest inside span
+    # at its height, else at the middle of the ring's bounding box.
     ys = [p[1] for p in best_ring]
-    bbox_mid = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
-    if _point_in_ring(bbox_mid, best_ring):
-        return bbox_mid
+    for y in (centroid[1], (min(ys) + max(ys)) / 2.0):
+        fallback = _widest_scanline_midpoint(best_ring, y)
+        if fallback is not None:
+            return fallback
     return centroid
 
 

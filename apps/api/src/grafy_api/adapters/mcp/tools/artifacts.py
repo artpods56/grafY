@@ -184,7 +184,8 @@ async def patch_geo_features(
     ``geo.feature_collection``. Indices in ``ops`` are immutable base indices
     ``0..N-1`` against ``artifact_id``; operations never see each other's
     results, so their order only matters for ``add``. All of them are checked
-    before any is applied.
+    before any is applied. A base artifact over 16 MiB is refused, and so is a
+    patch whose result takes more than 4 MiB of JSON.
 
     Each op is an object with an ``op`` discriminator:
 
@@ -198,6 +199,8 @@ async def patch_geo_features(
       removed.
     - ``{"op": "set_geometry", "index": int, "geometry": object | null}``
       replaces the feature's GeoJSON geometry; ``geometry: null`` clears it.
+      Only the members GeoJSON defines are kept. A line needs two positions; a
+      polygon ring needs four and ends where it starts.
     - ``{"op": "add", "id": str | int | null, "geometry": object | null,
       "properties": {key: value}}`` appends a new feature at the end.
 

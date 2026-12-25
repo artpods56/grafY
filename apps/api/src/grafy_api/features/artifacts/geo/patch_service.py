@@ -6,7 +6,6 @@ result behind.
 """
 
 import asyncio
-import json
 from typing import Literal, cast
 from uuid import UUID
 
@@ -43,6 +42,7 @@ from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     feature_count,
 )
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 
 MAX_PATCHED_GEO_PAYLOAD_BYTES = 4 * 1024 * 1024
 
@@ -83,31 +83,26 @@ class ArtifactGeoPatchService:
                 f"the patch limit is {GEO_FEATURE_DRAW_MAX_BYTES}"
             )
 
-        loaded = await load_feature_collection(
-            base,
-            self._storage,
-            feature_count=feature_count(base),
-            metadata_type=GeoFeatureManifestMetadata,
-            payload_type=GeoFeatureCollectionPayload,
-        )
-        source_name = loaded.payload.source_name
-        outcome, collection = await asyncio.to_thread(
+        try:
+            loaded = await load_feature_collection(
+                base,
+                self._storage,
+                feature_count=feature_count(base),
+                metadata_type=GeoFeatureManifestMetadata,
+                payload_type=GeoFeatureCollectionPayload,
+            )
+        except ArtifactContentUnavailableError:
+            raise
+        except Exception as exc:
+            raise ArtifactContentUnavailableError(
+                f"Could not load the features of artifact {base.id}"
+            ) from exc
+        outcome, collection, payload = await asyncio.to_thread(
             _patched_collection,
             loaded.payload.features,
             request,
-            source_name,
+            loaded.payload.source_name,
         )
-        payload = cast(JsonObject, collection.model_dump(mode="json"))
-        byte_size = len(
-            json.dumps(
-                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-            ).encode("utf-8")
-        )
-        if byte_size > MAX_PATCHED_GEO_PAYLOAD_BYTES:
-            raise GeoPatchLimitExceededError(
-                f"The patched features take {byte_size} bytes; "
-                f"the limit is {MAX_PATCHED_GEO_PAYLOAD_BYTES}"
-            )
 
         created, created_at = await self._authoring.create(
             access.workspace_id,
@@ -169,14 +164,22 @@ def _patched_collection(
     features: list[JsonObject],
     request: PatchGeoFeaturesRequest,
     source_name: str,
-) -> tuple[GeoPatchOutcome, GeoFeatureCollection]:
-    """Apply the patch and validate the result, off the event loop."""
+) -> tuple[GeoPatchOutcome, GeoFeatureCollection, JsonObject]:
+    """Apply, validate and serialize the patch, all off the event loop."""
     outcome = apply_geo_patch(features, request.ops)
     try:
         collection = GeoFeatureCollection.from_features(outcome.features, source_name)
+        payload = cast(JsonObject, collection.model_dump(mode="json"))
+        # Encoding refuses text that is not valid Unicode, such as a lone surrogate.
+        byte_size = len(collection.canonical_json_bytes())
     except (ValueError, ValidationError) as exc:
         raise InvalidGeoPatchError(f"The patched features are invalid: {exc}") from exc
-    return outcome, collection
+    if byte_size > MAX_PATCHED_GEO_PAYLOAD_BYTES:
+        raise GeoPatchLimitExceededError(
+            f"The patched features take {byte_size} bytes; "
+            f"the limit is {MAX_PATCHED_GEO_PAYLOAD_BYTES}"
+        )
+    return outcome, collection, payload
 
 
 __all__ = ["MAX_PATCHED_GEO_PAYLOAD_BYTES", "ArtifactGeoPatchService"]

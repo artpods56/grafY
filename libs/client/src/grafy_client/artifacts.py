@@ -382,8 +382,9 @@ class ArtifactClient:
 
         ``baseline`` picks the comparison target: ``"parent"`` is the artifact
         this one was patched from, ``"origin"`` the root of its lineage. An
-        explicit ``against`` artifact overrides both; it is omitted from the
-        query when ``None``.
+        explicit ``against`` artifact overrides ``"parent"``; together with
+        ``"origin"`` it is refused (422). It is omitted from the query when
+        ``None``.
         """
         params: dict[str, str] = {"baseline": baseline}
         if against is not None:

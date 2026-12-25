@@ -83,7 +83,11 @@ class RegionStage:
         )
 
     def patch(
-        self, request: wire.PatchTiffRegionsRequest, *, token: str | None = None
+        self,
+        request: wire.PatchTiffRegionsRequest,
+        *,
+        token: str | None = None,
+        artifact_id: UUID | None = None,
     ) -> ApiResponse[wire.PatchTiffRegionsResponse]:
         """Patch as a token actor, or as the signed-in owner when there is none."""
         headers = {"Authorization": f"Bearer {token}"}
@@ -97,7 +101,7 @@ class RegionStage:
         try:
             return self.api.artifacts.patch_tiff_regions(
                 workspace_id=self.stage.workspace.id,
-                artifact_id=self.base_id,
+                artifact_id=artifact_id or self.base_id,
                 body=request,
                 headers=headers,
             )
@@ -493,10 +497,18 @@ def _get(
         regions.api.raw.cookies.clear()
 
 
-def _patch_chain(regions: RegionStage, ops: list[wire.RegionPatchOp]) -> UUID:
-    """Patch the base artifact and return the new artifact's id."""
-    request = wire.PatchTiffRegionsRequest(ops=ops)
-    result = regions.patch(request, token=regions.stage.editor_token)
+def _patch_chain(
+    regions: RegionStage,
+    ops: list[wire.RegionPatchOp],
+    *,
+    artifact_id: UUID | None = None,
+) -> UUID:
+    """Patch the base, or ``artifact_id``, and return the new artifact's id."""
+    result = regions.patch(
+        wire.PatchTiffRegionsRequest(ops=ops),
+        token=regions.stage.editor_token,
+        artifact_id=artifact_id,
+    )
     assert result.status_code == 201
     return result.data.receipt.artifact_id
 
@@ -508,29 +520,9 @@ def test_diff_chain_parent_uses_patch_metadata(regions: RegionStage) -> None:
     )
     v2_id = _patch_chain(
         regions,
-        [wire.SetRegionTextOp(op="set_text", index=0, text="Nowa!")],
+        [wire.AddRegionOp(op="add", box=(320, 50, 400, 80), text="extra")],
+        artifact_id=v1_id,
     )
-    # Re-patch v1 to get v2 derived from v1, not from v0.
-    request = wire.PatchTiffRegionsRequest(
-        ops=[wire.AddRegionOp(op="add", box=(320, 50, 400, 80), text="extra")]
-    )
-    # Patch v1 (not the base) to create v2.
-    regions.api.raw.cookies.set(SESSION_COOKIE, regions.stage.session_cookie)
-    regions.api.raw.cookies.set(CSRF_COOKIE, regions.stage.csrf_value)
-    try:
-        v2_result = regions.api.artifacts.patch_tiff_regions(
-            workspace_id=regions.stage.workspace.id,
-            artifact_id=v1_id,
-            body=request,
-            headers={
-                "Origin": "http://testserver",
-                "X-CSRF-Token": regions.stage.csrf_value,
-            },
-        )
-    finally:
-        regions.api.raw.cookies.clear()
-    assert v2_result.status_code == 201
-    v2_id = v2_result.data.receipt.artifact_id
 
     response = _get(
         regions,
@@ -543,44 +535,28 @@ def test_diff_chain_parent_uses_patch_metadata(regions: RegionStage) -> None:
     assert body["method"] == "patch_metadata"
     assert body["base_artifact_id"] == str(v1_id)
     assert body["target_artifact_id"] == str(v2_id)
-    assert (
-        body["summary"]["base_total"]
-        == body["summary"]["unchanged"]
-        + body["summary"]["modified"]
-        + body["summary"]["deleted"]
-    )
-    assert (
-        body["summary"]["target_total"]
-        == body["summary"]["unchanged"]
-        + body["summary"]["modified"]
-        + body["summary"]["added"]
-    )
+    assert body["summary"] == {
+        "added": 1,
+        "deleted": 0,
+        "modified": 0,
+        "unchanged": 2,
+        "base_total": 2,
+        "target_total": 3,
+    }
 
 
-def test_diff_chain_origin_walks_to_root(regions: RegionStage) -> None:
-    """v0 -> v1 -> v2: baseline=origin on v2 walks past v1 to v0."""
+def test_diff_origin_composes_the_chain_and_keeps_delete_reasons(
+    regions: RegionStage,
+) -> None:
+    """v0 -> v1 deletes with a reason -> v2 edits text: both show against v0."""
     v1_id = _patch_chain(
-        regions, [wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")]
+        regions, [wire.DeleteRegionOp(op="delete", index=0, reason="smudge")]
     )
-    request = wire.PatchTiffRegionsRequest(
-        ops=[wire.AddRegionOp(op="add", box=(320, 50, 400, 80), text="extra")]
+    v2_id = _patch_chain(
+        regions,
+        [wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")],
+        artifact_id=v1_id,
     )
-    regions.api.raw.cookies.set(SESSION_COOKIE, regions.stage.session_cookie)
-    regions.api.raw.cookies.set(CSRF_COOKIE, regions.stage.csrf_value)
-    try:
-        v2_result = regions.api.artifacts.patch_tiff_regions(
-            workspace_id=regions.stage.workspace.id,
-            artifact_id=v1_id,
-            body=request,
-            headers={
-                "Origin": "http://testserver",
-                "X-CSRF-Token": regions.stage.csrf_value,
-            },
-        )
-    finally:
-        regions.api.raw.cookies.clear()
-    assert v2_result.status_code == 201
-    v2_id = v2_result.data.receipt.artifact_id
 
     response = _get(
         regions,
@@ -590,14 +566,10 @@ def test_diff_chain_origin_walks_to_root(regions: RegionStage) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    # origin walks v2 -> v1 -> v0; v1 is a region artifact with same source+page,
-    # so origin resolves to v0 (the root with no derived_from parent that is a
-    # region artifact). Actually v0 IS the base created in the fixture, which has
-    # no derived_from_artifact_id. So the walk stops at v1 (v0 has no parent).
-    # Wait: v1's parent is v0 (the fixture base). v0 has no derived_from. So the
-    # walk goes v2 -> v1 -> v0, and v0 has no parent, so the walk stops at v0.
-    # But v0 IS a region artifact. So origin = v0.
+    assert body["method"] == "patch_metadata"
     assert body["base_artifact_id"] == str(regions.base_id)
+    assert [(r["index"], r["reason"]) for r in body["deleted"]] == [(0, "smudge")]
+    assert [(r["base_index"], r["target_index"]) for r in body["modified"]] == [(1, 0)]
 
 
 def test_diff_explicit_against(regions: RegionStage) -> None:
@@ -661,24 +633,34 @@ def test_diff_cross_workspace_target_is_404(regions: RegionStage) -> None:
 
 
 def test_diff_cross_workspace_against_is_404(regions: RegionStage) -> None:
+    """The target is in the caller's Workspace; only ``against`` is elsewhere."""
     v1_id = _patch_chain(
         regions, [wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")]
     )
     regions.api.raw.cookies.set(SESSION_COOKIE, regions.stage.session_cookie)
     regions.api.raw.cookies.set(CSRF_COOKIE, regions.stage.csrf_value)
     try:
-        response = regions.api.raw.get(
-            f"/v1/workspaces/{regions.stage.other_workspace.id}"
-            f"/artifacts/{v1_id}/regions/diff?against={regions.base_id}",
+        foreign = regions.api.artifacts.create_artifact(
+            workspace_id=regions.stage.other_workspace.id,
             headers={
                 "Origin": "http://testserver",
                 "X-CSRF-Token": regions.stage.csrf_value,
             },
-        )
+            body=wire.CreateArtifactRequest(
+                artifact_type="scalar.text", payload={"value": "elsewhere"}
+            ),
+        ).data
     finally:
         regions.api.raw.cookies.clear()
 
+    response = _get(
+        regions,
+        f"/artifacts/{v1_id}/regions/diff?against={foreign.artifact_id}",
+        token=regions.stage.reader_token,
+    )
+
     assert response.status_code == 404
+    assert error_body(response).code == "resource.not_found"
 
 
 def test_diff_needs_view_artifacts(regions: RegionStage) -> None:
@@ -749,10 +731,13 @@ def test_content_derived_from_header_on_200(regions: RegionStage) -> None:
         regions,
         f"/artifacts/{v1_id}/content",
         token=regions.stage.reader_token,
+        headers={"Origin": "http://web.example.test"},
     )
 
     assert response.status_code == 200
     assert response.headers["X-Grafy-Derived-From"] == str(regions.base_id)
+    exposed = response.headers["Access-Control-Expose-Headers"].split(", ")
+    assert "X-Grafy-Derived-From" in exposed
 
 
 def test_content_no_derived_from_header_when_not_derived(
