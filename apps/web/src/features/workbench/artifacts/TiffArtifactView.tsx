@@ -21,6 +21,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   ChevronLeft,
   ChevronRight,
+  Diff,
   Image as ImageIcon,
   Map as MapIcon,
   Maximize,
@@ -45,7 +46,7 @@ import {
   imageThumbnailUrl,
   imageTileUrl,
 } from "@/lib/api/images";
-import type { ImageInfo } from "@/lib/api/contract";
+import type { ImageInfo, TiffRegionDiff } from "@/lib/api/contract";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { TiffAreaOverlay, type AreaSession } from "./TiffAreaOverlay";
 import { TiffRegionsEditOverlay } from "./editors/tiff-text-regions/TiffRegionsEditOverlay";
@@ -59,6 +60,11 @@ import {
   svgNamespace,
   type PixelPolygon,
 } from "./tiff-reading-label";
+import {
+  deletedRegionText,
+  modifiedRegionText,
+  type TiffRegionChanges,
+} from "./tiff-region-diff";
 import { mountRegionOverview } from "./tiff-region-overview";
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
@@ -200,6 +206,56 @@ const s = stylex.create({
     stroke: tokens.colorAccent,
     strokeWidth: 2,
   },
+  multiline: { whiteSpace: "pre-line" },
+  diffLegend: {
+    position: "absolute",
+    top: 4,
+    left: 4,
+    zIndex: 2,
+    display: "flex",
+    gap: 10,
+    width: "fit-content",
+    maxWidth: "calc(100% - 8px)",
+    backgroundColor: tokens.colorSurface,
+    color: tokens.colorMuted,
+    borderRadius: tokens.radiusSm,
+    boxShadow: tokens.shadowNodeRaised,
+    padding: "4px 9px",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+  },
+  // Under the loading or notice line, the layer controls, or both.
+  diffLegendBelowStatus: { top: 34 },
+  diffLegendBelowLayers: { top: 38 },
+  diffLegendBelowBoth: { top: 68 },
+  addedText: { color: tokens.colorSuccess },
+  changedText: { color: tokens.colorWarning },
+  removedText: { color: tokens.colorDanger },
+  addedRegion: {
+    fill: tokens.colorSuccess,
+    fillOpacity: 0.18,
+    stroke: tokens.colorSuccess,
+    strokeWidth: 2,
+  },
+  modifiedRegion: {
+    fill: tokens.colorWarning,
+    fillOpacity: 0.18,
+    stroke: tokens.colorWarning,
+    strokeWidth: 3,
+  },
+  deletedRegion: {
+    fill: tokens.colorDanger,
+    fillOpacity: 0.04,
+    stroke: tokens.colorDanger,
+    strokeWidth: 2,
+  },
+  unchangedRegion: {
+    fill: tokens.colorMuted,
+    fillOpacity: 0.05,
+    stroke: tokens.colorMuted,
+    strokeOpacity: 0.5,
+    strokeWidth: 1,
+  },
 });
 
 export { imageFailure } from "./image-failure";
@@ -278,7 +334,17 @@ type TiffOverlay = {
   polygons: readonly PixelPolygon[];
   readings?: readonly (string | null)[];
   bounds: { col: number; row: number; width: number; height: number };
+  /** Set while the person is comparing these regions with their origin. */
+  diff?: TiffRegionChanges;
 };
+
+/** The show-changes toggle and what its legend says. */
+export interface TiffDiffControl {
+  readonly pressed: boolean;
+  readonly onToggle: () => void;
+  readonly summary?: TiffRegionDiff["summary"];
+  readonly status: "idle" | "loading" | "ready" | "error";
+}
 
 // The frame may grow to four times the size at which the whole page fits
 // before the page starts magnifying again. OpenSeadragon reads its minimum zoom
@@ -324,12 +390,58 @@ export function keepScaleOnSurfaceResize({
   viewport.applyConstraints(true);
 }
 
+function svgPolygon(points: PixelPolygon): SVGPolygonElement {
+  const polygon = document.createElementNS(svgNamespace, "polygon");
+  polygon.setAttribute("points", points.map(([x, y]) => `${x},${y}`).join(" "));
+  polygon.setAttribute("vector-effect", "non-scaling-stroke");
+  return polygon;
+}
+
+function markDiffRegion(
+  polygon: SVGPolygonElement,
+  kind: "added" | "modified" | "deleted" | "unchanged",
+  style: stylex.StyleXStyles,
+) {
+  polygon.setAttribute("data-diff", kind);
+  polygon.setAttribute("class", stylex.props(style).className ?? "");
+}
+
+function addTooltip(polygon: SVGPolygonElement, text: string) {
+  const tooltip = document.createElementNS(svgNamespace, "title");
+  tooltip.textContent = text;
+  polygon.append(tooltip);
+}
+
+/** Makes a region a button, for the pointer and the keyboard alike. */
+function makeSelectable(
+  polygon: SVGPolygonElement,
+  label: string,
+  onSelect: () => void,
+) {
+  polygon.setAttribute("role", "button");
+  polygon.setAttribute("tabindex", "0");
+  polygon.setAttribute("aria-label", label);
+  polygon.style.pointerEvents = "visiblePainted";
+  polygon.style.cursor = "pointer";
+  polygon.addEventListener("click", onSelect);
+  polygon.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSelect();
+  });
+}
+
 export function createTiffOverlay(
   width: number,
   height: number,
   polygons: readonly PixelPolygon[],
   inspection?: {
     readings: readonly (string | null)[];
+    onSelect: (text: string) => void;
+  },
+  diff?: {
+    changes: TiffRegionChanges;
     onSelect: (text: string) => void;
   },
 ): HTMLDivElement {
@@ -343,40 +455,56 @@ export function createTiffOverlay(
     "aria-label",
     `${polygons.length} ${inspection ? "recognized" : "detected"} text regions`,
   );
-  svg.setAttribute("role", inspection ? "group" : "img");
+  svg.setAttribute("role", inspection || diff ? "group" : "img");
   for (const [index, points] of polygons.entries()) {
-    const polygon = document.createElementNS(svgNamespace, "polygon");
-    polygon.setAttribute(
-      "points",
-      points.map(([x, y]) => `${x},${y}`).join(" "),
-    );
-    polygon.setAttribute("fill", "gold");
-    polygon.setAttribute("fill-opacity", "0.2");
-    polygon.setAttribute("stroke", "darkorange");
-    polygon.setAttribute("stroke-width", "2");
-    polygon.setAttribute("vector-effect", "non-scaling-stroke");
-    if (inspection) {
-      const reading = inspection.readings[index] ?? "No text recognized";
-      polygon.setAttribute("role", "button");
-      polygon.setAttribute("tabindex", "0");
-      polygon.setAttribute("aria-label", reading);
-      polygon.style.pointerEvents = "visiblePainted";
-      polygon.style.cursor = "pointer";
-      const tooltip = document.createElementNS(svgNamespace, "title");
-      tooltip.textContent = reading;
-      polygon.append(tooltip);
-      polygon.addEventListener("click", () => inspection.onSelect(reading));
-      polygon.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        event.stopPropagation();
-        inspection.onSelect(reading);
-      });
-      const label = readingLabel(points, inspection.readings[index]);
-      svg.append(polygon);
-      if (label) svg.append(label);
-      continue;
+    const polygon = svgPolygon(points);
+    const reading = inspection
+      ? (inspection.readings[index] ?? "No text recognized")
+      : null;
+    const change = diff?.changes.modified.get(index);
+    const added = diff?.changes.added.has(index) ?? false;
+    if (!diff) {
+      polygon.setAttribute("fill", "gold");
+      polygon.setAttribute("fill-opacity", "0.2");
+      polygon.setAttribute("stroke", "darkorange");
+      polygon.setAttribute("stroke-width", "2");
+    } else if (change) {
+      markDiffRegion(polygon, "modified", s.modifiedRegion);
+    } else if (added) {
+      markDiffRegion(polygon, "added", s.addedRegion);
+    } else {
+      markDiffRegion(polygon, "unchanged", s.unchangedRegion);
     }
+
+    if (diff && change) {
+      const text = modifiedRegionText(change);
+      addTooltip(polygon, text);
+      makeSelectable(polygon, text, () => diff.onSelect(text));
+    } else {
+      if (added) addTooltip(polygon, "Added");
+      else if (reading !== null) addTooltip(polygon, reading);
+      if (inspection && reading !== null) {
+        const label = added ? `Added: ${reading}` : reading;
+        makeSelectable(polygon, label, () => inspection.onSelect(reading));
+      } else if (added) {
+        // Hover only: a detected-only region has nothing more to open.
+        polygon.style.pointerEvents = "visiblePainted";
+      }
+    }
+    svg.append(polygon);
+    if (inspection) {
+      const label = readingLabel(points, inspection.readings[index]);
+      if (label) svg.append(label);
+    }
+  }
+  // Removed regions go last, over what replaced them.
+  for (const region of diff?.changes.deleted ?? []) {
+    const polygon = svgPolygon(region.polygon);
+    const text = deletedRegionText(region);
+    markDiffRegion(polygon, "deleted", s.deletedRegion);
+    polygon.setAttribute("stroke-dasharray", "6 4");
+    addTooltip(polygon, text);
+    makeSelectable(polygon, text, () => diff?.onSelect(text));
     svg.append(polygon);
   }
   layer.append(svg);
@@ -412,6 +540,7 @@ export function TiffArtifactView({
   onRequestOpenInStage,
   regionEditor,
   previewRegions,
+  diffControl,
 }: {
   workspaceId: string;
   artifactId: string;
@@ -448,6 +577,8 @@ export function TiffArtifactView({
    * or dismisses them. Page pixels, like `overlay`.
    */
   previewRegions?: readonly EditableTextRegion[];
+  /** Offered when these regions have an origin to be compared with. */
+  diffControl?: TiffDiffControl;
 }) {
   const locked = !!(area || (areaSession?.fieldsSlot && preview?.area));
   const initialPage = area?.page ?? overlay?.page ?? 0;
@@ -546,6 +677,7 @@ export function TiffArtifactView({
       area={area}
       regionEditor={regionEditor}
       previewRegions={previewRegions}
+      diffControl={diffControl}
       shortcutsActive
       allowPageChange={!locked && !overlay}
       onSize={onSize}
@@ -623,6 +755,7 @@ function TiffPage({
   onRequestOpenInStage,
   regionEditor,
   previewRegions,
+  diffControl,
   shortcutsActive,
   sessionRegion,
   sessionRegionKey,
@@ -647,6 +780,7 @@ function TiffPage({
   onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
   previewRegions?: readonly EditableTextRegion[];
+  diffControl?: TiffDiffControl;
   shortcutsActive: boolean;
   /** A View Session's region of this page, as image fractions. */
   sessionRegion: NormalizedImageRegion | null;
@@ -942,16 +1076,15 @@ function TiffPage({
       );
       if (dispose) return dispose;
     }
+    const select = (text: string) => setSelectedReading({ overlay, text });
     const layer = createTiffOverlay(
       info.width,
       info.height,
       overlay.polygons,
       overlay.readings
-        ? {
-            readings: overlay.readings,
-            onSelect: (text) => setSelectedReading({ overlay, text }),
-          }
+        ? { readings: overlay.readings, onSelect: select }
         : undefined,
+      overlay.diff ? { changes: overlay.diff, onSelect: select } : undefined,
     );
     viewer.addOverlay(
       layer,
@@ -1066,6 +1199,7 @@ function TiffPage({
       !!area ||
       (canShowMap && !editing) ||
       (showImageTools && canStartRegions) ||
+      (showImageTools && diffControl !== undefined) ||
       (showImageTools && error !== null);
     if (!hasTools && !hasViewportBar) return null;
     const pagination = hasPagination
@@ -1100,6 +1234,17 @@ function TiffPage({
               onClick={toggleMap}
             >
               {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
+            </IconButton>
+          ) : null}
+          {showImageTools && diffControl ? (
+            <IconButton
+              size="xs"
+              label={diffControl.pressed ? "Hide changes" : "Show changes"}
+              pressed={diffControl.pressed}
+              onClick={diffControl.onToggle}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <Diff size={14} />
             </IconButton>
           ) : null}
           {showImageTools && canStartRegions ? (
@@ -1157,6 +1302,7 @@ function TiffPage({
     allowPageChange,
     canShowMap,
     canStartRegions,
+    diffControl,
     editing,
     editingRegions,
     error,
@@ -1213,6 +1359,16 @@ function TiffPage({
 
   const message =
     error ?? (loaded ? (outdatedNotice ?? overlay?.notice) : "Loading image…");
+
+  const readingShown =
+    !showMap &&
+    loaded &&
+    !error &&
+    !editingRegions &&
+    !outdated &&
+    selectedReading !== null &&
+    selectedReading.overlay === overlay;
+  const belowLayers = !!layerControls && !inPane;
 
   const root = stylex.props(s.root);
   const viewport = stylex.props(s.viewport);
@@ -1338,23 +1494,48 @@ function TiffPage({
           )}
         </>
       )}
-      {!showMap &&
-        loaded &&
-        !error &&
-        !editingRegions &&
-        !outdated &&
-        selectedReading &&
-        selectedReading.overlay === overlay && (
-          <div
-            role="status"
-            {...stylex.props(
-              s.reading,
-              !!layerControls && !inPane && s.belowLayers,
-            )}
-          >
-            {selectedReading.text}
-          </div>
-        )}
+      {readingShown && (
+        <div
+          role="status"
+          {...stylex.props(
+            s.reading,
+            belowLayers && s.belowLayers,
+            !!diffControl?.pressed && s.multiline,
+          )}
+        >
+          {selectedReading?.text}
+        </div>
+      )}
+      {!showMap && diffControl?.pressed && !readingShown ? (
+        <div
+          role="status"
+          data-tiff-diff-legend
+          {...stylex.props(
+            s.diffLegend,
+            !!message && s.diffLegendBelowStatus,
+            belowLayers && s.diffLegendBelowLayers,
+            !!message && belowLayers && s.diffLegendBelowBoth,
+          )}
+        >
+          {diffControl.status === "ready" && diffControl.summary ? (
+            <>
+              <span {...stylex.props(s.addedText)}>
+                +{diffControl.summary.added} added
+              </span>
+              <span {...stylex.props(s.changedText)}>
+                ~{diffControl.summary.modified} changed
+              </span>
+              <span {...stylex.props(s.removedText)}>
+                −{diffControl.summary.deleted} removed
+              </span>
+            </>
+          ) : diffControl.status === "error" ? (
+            "Changes unavailable"
+          ) : (
+            "Comparing…"
+          )}
+        </div>
+      ) : null}
       {area && info && !withinPage(area, info) ? (
         <div role="alert" {...stylex.props(s.status)}>
           This area extends beyond the TIFF page.
@@ -1403,6 +1584,17 @@ function TiffPage({
               onClick={onRequestOpenInStage}
             >
               <Maximize2 size={14} />
+            </IconButton>
+          ) : null}
+          {!showMap && diffControl ? (
+            <IconButton
+              size="2xs"
+              label={diffControl.pressed ? "Hide changes" : "Show changes"}
+              pressed={diffControl.pressed}
+              className="nodrag nopan"
+              onClick={diffControl.onToggle}
+            >
+              <Diff size={14} />
             </IconButton>
           ) : null}
           {!showMap && (

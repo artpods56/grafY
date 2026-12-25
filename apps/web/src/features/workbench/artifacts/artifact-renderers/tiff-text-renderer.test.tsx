@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { type ArtifactRef } from "@/lib/api";
+import type { TiffRegionDiff } from "@/lib/api/contract";
 
 import { createWorkflowNodeData } from "../../authoring/types";
 import {
@@ -784,4 +785,160 @@ describe("Stage scan details", () => {
       expect(api.getInstanceHistory).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
+});
+
+describe("TiffTextArtifact changes", () => {
+  const changedDiff = {
+    base_artifact_id: "base-1",
+    base_artifact_type: "ocr.tiff_text_regions",
+    target_artifact_id: "derived-1",
+    target_artifact_type: "ocr.tiff_text_regions",
+    method: "patch_metadata",
+    summary: {
+      added: 0,
+      modified: 1,
+      deleted: 2,
+      unchanged: 0,
+      base_total: 3,
+      target_total: 1,
+    },
+    added: [],
+    modified: [],
+    deleted: [],
+  } satisfies TiffRegionDiff;
+
+  /** Each test reads its own artifact, so SWR's shared cache stays out of it. */
+  function derivedPane(id: string) {
+    const artifactRef: ArtifactRef = { ...regionsRef, artifact_id: id };
+    return {
+      artifactRef,
+      url: artifactInlineContentUrl(WORKSPACE, id),
+    };
+  }
+
+  /** The content response, with its lineage header, and the diff beside it. */
+  function stubDerived(diffResponse: () => Promise<Response>): string[] {
+    const diffUrls: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/regions/diff")) {
+        diffUrls.push(url);
+        return diffResponse();
+      }
+      if (url.includes("/image/info")) {
+        return Response.json({
+          width: WINDOW.width,
+          height: WINDOW.height,
+          page_count: 1,
+          tile_size: 256,
+          min_level: 0,
+          max_level: 2,
+          tile_format: "png",
+        });
+      }
+      return Response.json(heldPayload, {
+        headers: { "X-Grafy-Derived-From": "base-1" },
+      });
+    });
+    return diffUrls;
+  }
+
+  const toggle = (container: ParentNode, name: string) =>
+    container.querySelector(`button[aria-label="${name}"]`);
+  const legend = (container: ParentNode) =>
+    container.querySelector("[data-tiff-diff-legend]");
+
+  it("offers no toggle for a result that was not derived", async () => {
+    stubFetch();
+    const pane = derivedPane("original-1");
+
+    const { container } = mount(pane);
+    await settle(() => Boolean(toggle(container, "Edit regions")));
+
+    expect(toggle(container, "Show changes")).toBeNull();
+  });
+
+  it("shows the counts against the origin and hides them again", async () => {
+    const diffUrls = stubDerived(async () => Response.json(changedDiff));
+    const { container } = mount(derivedPane("derived-1"));
+    await settle(() => Boolean(toggle(container, "Show changes")));
+    expect(diffUrls).toEqual([]);
+
+    await click(container, "Show changes");
+    await settle(() => Boolean(legend(container)?.textContent?.includes("+")));
+
+    expect(diffUrls).toEqual([
+      `/api/v1/workspaces/${WORKSPACE}/artifacts/derived-1/regions/diff?baseline=origin`,
+    ]);
+    expect([...legend(container)!.children].map((c) => c.textContent)).toEqual([
+      "+0 added",
+      "~1 changed",
+      "−2 removed",
+    ]);
+
+    await click(container, "Hide changes");
+
+    expect(legend(container)).toBeNull();
+    expect(toggle(container, "Show changes")).not.toBeNull();
+  });
+
+  it("hides the toggle while the regions are being edited", async () => {
+    stubDerived(async () => Response.json(changedDiff));
+    const pane = derivedPane("derived-editing");
+    const { container, liveTools, root } = mount(pane);
+    await settle(() => Boolean(toggle(container, "Show changes")));
+
+    React.act(() => {
+      root.render(
+        <PaneShell
+          ariaLabel="Text regions"
+          headerLeading={<span>Regions</span>}
+        >
+          <TiffTextArtifact
+            {...pane}
+            workspaceId={WORKSPACE}
+            canEdit
+            editing
+            onEditingChange={vi.fn()}
+            onSaveArtifact={vi.fn()}
+            liveTools={liveTools}
+          />
+        </PaneShell>,
+      );
+    });
+    await settle(() => !toggle(container, "Edit regions"));
+
+    expect(toggle(container, "Show changes")).toBeNull();
+  });
+
+  it("says it is comparing until the diff arrives", async () => {
+    stubDerived(() => new Promise<Response>(() => {}));
+    const { container } = mount(derivedPane("derived-loading"));
+    await settle(() => Boolean(toggle(container, "Show changes")));
+
+    await click(container, "Show changes");
+
+    expect(legend(container)?.textContent).toBe("Comparing…");
+  });
+
+  it.each([
+    ["the request fails", async () => new Response("no", { status: 500 })],
+    [
+      "the diff counts other regions than the page draws",
+      async () =>
+        Response.json({
+          ...changedDiff,
+          summary: { ...changedDiff.summary, target_total: 7 },
+        }),
+    ],
+  ])("says changes are unavailable when %s", async (name, respond) => {
+    stubDerived(respond);
+    const { container } = mount(derivedPane(`derived-${name}`));
+    await settle(() => Boolean(toggle(container, "Show changes")));
+
+    await click(container, "Show changes");
+    await settle(() => legend(container)?.textContent !== "Comparing…");
+
+    expect(legend(container)?.textContent).toBe("Changes unavailable");
+  });
 });

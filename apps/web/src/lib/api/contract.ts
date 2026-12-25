@@ -72,6 +72,7 @@ export type TableCell = Schemas["TableCellResponse"];
 export type TableSchema = Schemas["TableSchemaResponse"];
 export type TableIdentityHint = TableSchema["columns"][number]["identity_hint"];
 export type TableTextArtifacts = Schemas["TableTextArtifactsResponse"];
+export type TiffRegionDiff = Schemas["TiffRegionDiffResponse"];
 export type GeoBounds = Schemas["GeoBounds"];
 export type GeoRenderFillStyle = Schemas["GeoFillStyle"];
 export type GeoRenderLineStyle = Schemas["GeoLineStyle"];

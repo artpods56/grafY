@@ -109,6 +109,7 @@ it("requires both the overlay and the scan's picture to draw a cached TIFF text"
       bounds: { page: 0, row: 0, col: 0, width: 400, height: 300 },
       readings: undefined,
     },
+    derivedFrom: null,
   };
   const { imageUrl } = tiffTextPicture(surface, read, 256);
 

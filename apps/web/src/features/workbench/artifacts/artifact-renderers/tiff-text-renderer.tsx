@@ -1,18 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { type ArtifactRef } from "@/lib/api";
-import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import {
+  createArtifact,
+  createdArtifactToRef,
+  getTiffRegionDiff,
+} from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/client";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import {
   TiffArtifactView,
   type PixelPolygon,
+  type TiffDiffControl,
   type TiffRegionEditorSession,
 } from "../TiffArtifactView";
+import { tiffRegionChanges } from "../tiff-region-diff";
 import { readTiffWindow } from "../tiff-window";
 import { useVirtualRaster } from "../virtual-raster";
 import {
@@ -132,7 +138,9 @@ export async function fetchTiffTextOverlay(
   const rawPayload = record(await response.json());
   const overlay = overlayPayload(rawPayload);
   if (!rawPayload || !overlay) throw new Error("Invalid text regions.");
-  return { url, rawPayload, overlay };
+  // Set on a result that was derived from another: there is something to compare.
+  const derivedFrom = response.headers?.get("X-Grafy-Derived-From") ?? null;
+  return { url, rawPayload, overlay, derivedFrom };
 }
 
 /**
@@ -286,12 +294,58 @@ export function TiffTextArtifact({
     () => (editPayload ? editingOverlay(editPayload) : current),
     [editPayload, current],
   );
+  // --- changes since the origin ----------------------------------------------
+  // Held per artifact, so showing another result starts with changes hidden.
+  const [diffFor, setDiffFor] = useState<string | null>(null);
+  const diffArtifactId = artifactRef?.artifact_id;
+  const diffOffered =
+    diffArtifactId !== undefined &&
+    data?.url === url &&
+    Boolean(data?.derivedFrom) &&
+    inputNotice === undefined &&
+    state === null;
+  const diffOn = diffOffered && diffFor === diffArtifactId;
+  const { data: diff, error: diffError } = useSWR(
+    diffOn ? ["tiff-region-diff", workspaceId, diffArtifactId] : null,
+    ([, workspace, artifact]) => getTiffRegionDiff(workspace, artifact),
+    { revalidateIfStale: false },
+  );
+  // A diff that counts other regions than the ones drawn cannot be placed.
+  const changes = useMemo(
+    () =>
+      diff && current && diff.summary.target_total === current.polygons.length
+        ? tiffRegionChanges(diff)
+        : undefined,
+    [diff, current],
+  );
+  let diffStatus: TiffDiffControl["status"] = "idle";
+  if (diffOn) {
+    if (changes) diffStatus = "ready";
+    else diffStatus = diff || diffError ? "error" : "loading";
+  }
+  // Memoized, like the overlay, so a render does not republish the pane chrome.
+  const diffControl = useMemo<TiffDiffControl | undefined>(
+    () =>
+      diffOffered
+        ? {
+            pressed: diffOn,
+            onToggle: () =>
+              setDiffFor(diffOn ? null : (diffArtifactId ?? null)),
+            summary: changes?.summary,
+            status: diffStatus,
+          }
+        : undefined,
+    [diffOffered, diffOn, diffArtifactId, changes, diffStatus],
+  );
+
   const displayOverlay = useMemo(() => {
     if (!liveOverlay) return undefined;
+    // Each region and ghost has to be told apart, so no overview drawing.
+    if (changes) return { ...liveOverlay, overview: false, diff: changes };
     return overview || inputNotice !== undefined
       ? { ...liveOverlay, overview, notice: inputNotice }
       : liveOverlay;
-  }, [liveOverlay, overview, inputNotice]);
+  }, [liveOverlay, overview, inputNotice, changes]);
   // Tool inputs always follow detection. A held picture while loading is
   // never a source of regions, tool arguments or recognition provenance.
   const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef;
@@ -583,6 +637,7 @@ export function TiffTextArtifact({
         regionEditor={regionEditor}
         onRequestOpenInStage={onRequestOpenInStage}
         previewRegions={previewRegions}
+        diffControl={diffControl}
       />
       {liveTools ? (
         <PaneLiveToolDock

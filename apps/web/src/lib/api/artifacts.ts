@@ -16,6 +16,7 @@ import type {
   TableSchema,
   TableTextArtifacts,
   ThumbnailEdge,
+  TiffRegionDiff,
 } from "./contract";
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -155,6 +156,19 @@ export function getArtifactTableSchema(
   return request<TableSchema>(
     "GET",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/table/schema`,
+    { signal },
+  );
+}
+
+/** What changed in these TIFF text regions since the artifact they began as. */
+export function getTiffRegionDiff(
+  workspaceId: string,
+  artifactId: string,
+  signal?: AbortSignal,
+) {
+  return request<TiffRegionDiff>(
+    "GET",
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/regions/diff?baseline=origin`,
     { signal },
   );
 }
