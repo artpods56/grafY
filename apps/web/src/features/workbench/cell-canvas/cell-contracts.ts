@@ -645,25 +645,8 @@ export interface AnnotationCardSurfaceData {
   layer: "under-cards";
 }
 
-export interface AgentToolRowSpec {
-  id: string;
-  toolName: string;
-  status: "pending" | "running" | "done" | "error";
-  summary: string;
-}
-
-export interface AgentCardSurfaceData {
-  kind: "agent";
-  modelLabel: string;
-  agentStatus: "idle" | "thinking" | "streaming" | "error";
-  linkedToolCount: number;
-  recentToolRows?: readonly AgentToolRowSpec[];
-  lastMessageSnippet?: string;
-}
-
 export type CellCardSurfaceData =
   | OperatorCardSurfaceData
   | ArtifactCardSurfaceData
   | CollectionCardSurfaceData
-  | AnnotationCardSurfaceData
-  | AgentCardSurfaceData;
+  | AnnotationCardSurfaceData;

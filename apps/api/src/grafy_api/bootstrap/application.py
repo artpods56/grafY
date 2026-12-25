@@ -34,7 +34,6 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AuthConfig, EgressConfig, ProviderCacheConfig
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 
-from grafy_api.adapters.agent_model import resolved_agent_model_turn_model
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.bootstrap.families import build_application_registry
@@ -42,13 +41,6 @@ from grafy_api.bootstrap.resources import AppResources
 from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
-from grafy_api.features.agents.conversations import AgentConversationService
-from grafy_api.features.agents.keys import AgentKeyService
-from grafy_api.features.agents.model_resolution import AgentModelResolver
-from grafy_api.features.agents.project_context import ProjectContextReader
-from grafy_api.features.agents.project_tools import build_toolbox_factory
-from grafy_api.features.agents.service import AgentService
-from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.feedback.service import FeedbackService
@@ -62,7 +54,6 @@ from grafy_api.features.runs.persistence import (
 from grafy_api.features.runs.service import RunService
 from grafy_api.features.uploads.contracts import UploadServiceConfig
 from grafy_api.ports.oidc import OidcFactory
-from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
@@ -262,24 +253,6 @@ async def build_app_resources(
         bucket=settings.storage.storage_bucket,
         issue_tracker=issue_tracker,
     )
-    # An Agent's own key is sealed with the same deployment key as a node secret, and
-    # its endpoint is dialed against the same egress grants the workbench was built with.
-    agent_keys = AgentKeyService(
-        unit_of_work_factory=new_unit_of_work,
-        encryption_key=settings.keys.credential_encryption_key,
-    )
-    agent_conversations = AgentConversationService(
-        unit_of_work_factory=new_unit_of_work
-    )
-    agent_models = AgentModelResolver(
-        settings=settings.agents,
-        keys=agent_keys,
-        egress_policy=workbench_egress_policy(settings.egress),
-    )
-    # A turn's frames travel on the same hub the Project room reads, so the tab that sent is
-    # served by the same delivery as every other tab watching the Project. The runtime keeps
-    # its own bounded, lossy queue in front of this, so a reader that stops draining loses
-    # frames and never slows a turn or leaves a receipt unwritten.
     workbench = build_workbench_components(
         plugin_registry=registry,
         workspace=app.workspace,
@@ -317,27 +290,6 @@ async def build_app_resources(
         service_operators=registry.service_operators,
         registry=registry,
     )
-    # An Agent calls a node as a tool through the Run service, so the turn runtime is built
-    # once Runs exist: it shares the Project's scheduler and its concurrency budget.
-    agent_turns = AgentService(
-        turn_model_factory=resolved_agent_model_turn_model,
-        unit_of_work_factory=new_unit_of_work,
-        models=agent_models,
-        publisher=ProjectAgentEvents(hub=project_room_hub),
-        toolbox_factory=build_toolbox_factory(
-            store_argument=store_tool_argument,
-            registry=registry,
-            runs=runs,
-            unit_of_work_factory=new_unit_of_work,
-            storage=storage,
-        ),
-        context_reader=ProjectContextReader(
-            runs=runs,
-            registry=registry,
-            unit_of_work_factory=new_unit_of_work,
-            storage=storage,
-        ),
-    )
     resources = AppResources(
         database=database,
         workbench=workbench,
@@ -349,10 +301,6 @@ async def build_app_resources(
         node_field_options=node_field_options,
         credentials=credentials,
         feedback=feedback,
-        agent_keys=agent_keys,
-        agent_conversations=agent_conversations,
-        agent_models=agent_models,
-        agent_turns=agent_turns,
         project_room_hub=project_room_hub,
         node_preview_hub=node_preview_hub,
         auto_checkpointer=auto_checkpointer,
@@ -377,11 +325,6 @@ async def _recover(
         return
     interrupted = await resources.runs.recover_after_restart()
     logger.info("unfinished_runs_interrupted count=%s", len(interrupted))
-    # A turn's task died with the process that ran it, so its receipt is what says it was
-    # running. Marking it interrupted is what releases the conversation for a new send;
-    # leaving it running would hold the thread busy with nothing left to stop.
-    interrupted_turns = await resources.agent_turns.recover_after_restart()
-    logger.info("unfinished_agent_turns_interrupted count=%s", len(interrupted_turns))
 
 
 async def run_periodic_cleanup(

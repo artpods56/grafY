@@ -49,7 +49,7 @@ into a new definition of the same name; edges that cross the frame are not
 copied, so a port they fed is open in the copy. Two cannot be: a list that
 steps inside the frame still partly feed stays internal, and a cut `config.*`
 setting cannot be an input, so the copy keeps its typed value. Both are shown
-in a notice, and Agents, saved Views and provider keys stay behind. Provider key
+in a notice, and saved Views and provider keys stay behind. Provider key
 selections are keyed by definition id, so the copy asks for a key on first use.
 Definition names are unique in the Project ignoring case.
 

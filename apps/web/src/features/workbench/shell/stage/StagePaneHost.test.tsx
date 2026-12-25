@@ -2638,7 +2638,6 @@ describe("Stage TIFF area actions", () => {
         name: "Graph",
         nodes: [],
         edges: [],
-        agents: [],
         origins: paneData.origins,
       },
       cards: {

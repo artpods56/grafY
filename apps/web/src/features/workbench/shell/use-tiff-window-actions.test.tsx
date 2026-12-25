@@ -66,7 +66,6 @@ const props: Props = {
     name: "graph",
     nodes: [],
     edges: [],
-    agents: [],
     origins: [
       {
         id: "origin",

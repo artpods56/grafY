@@ -3,12 +3,6 @@ from pathlib import Path
 from typing import cast
 
 from grafy_client import (
-    ActiveAgentTurn,
-    AgentConversation,
-    AgentConversationEvent,
-    AgentConversationEvents,
-    AgentModel,
-    AgentTurn,
     CanvasRenderMeta,
     CatalogConversion,
     CatalogConversionKey,
@@ -173,7 +167,6 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         base + "/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}"
     )
     library_base = "/v1/workspaces/{workspace_id}/library"
-    agent_base = base + "/{project_id}/graphs/{graph_id}/agents/{agent_id}"
     operations: tuple[
         tuple[str, str, tuple[str, object] | None, str, object | None], ...
     ] = (
@@ -513,62 +506,6 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "200",
             "InstanceHistoryResponse",
         ),
-        (
-            agent_base + "/conversations",
-            "post",
-            ("application/json", "StartAgentConversationRequest"),
-            "201",
-            "AgentConversationResponse",
-        ),
-        (
-            agent_base + "/conversations",
-            "get",
-            None,
-            "200",
-            "AgentConversationListResponse",
-        ),
-        (
-            agent_base + "/conversations/{conversation_id}",
-            "get",
-            None,
-            "200",
-            "AgentConversationResponse",
-        ),
-        (
-            agent_base + "/conversations/{conversation_id}/turns",
-            "post",
-            ("application/json", "SendAgentTurnRequest"),
-            "201",
-            "AgentTurnResponse",
-        ),
-        (
-            agent_base + "/conversations/{conversation_id}/active-turn",
-            "get",
-            None,
-            "200",
-            ("nullable", "ActiveAgentTurnResponse"),
-        ),
-        (
-            agent_base + "/conversations/{conversation_id}/events",
-            "get",
-            None,
-            "200",
-            "AgentConversationEventListResponse",
-        ),
-        (
-            agent_base + "/conversations/{conversation_id}/cancel",
-            "post",
-            ("application/json", ("nullable", "CancelAgentTurnRequest")),
-            "200",
-            "AgentTurnResponse",
-        ),
-        (
-            agent_base + "/model",
-            "get",
-            None,
-            "200",
-            "AgentModelResponse",
-        ),
     )
     for path, method, request_contract, status, response_model in operations:
         operation = cast(dict[str, object], paths[path][method])
@@ -699,12 +636,6 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         ),
         (ReviewHandbackResponse, "ReviewHandbackResponse", frozenset()),
         (SourceInfo, "SourceInfoResponse", frozenset({"bounds_wgs84"})),
-        (AgentConversation, "AgentConversationResponse", frozenset()),
-        (AgentConversationEvent, "AgentConversationEventResponse", frozenset()),
-        (AgentConversationEvents, "AgentConversationEventListResponse", frozenset()),
-        (AgentTurn, "AgentTurnResponse", frozenset()),
-        (ActiveAgentTurn, "ActiveAgentTurnResponse", frozenset()),
-        (AgentModel, "AgentModelResponse", frozenset()),
     )
     for client_model, openapi_name, opaque_fields in wire_models:
         client_schema = cast(

@@ -24,7 +24,6 @@ import {
   BODY_HEIGHT_MIN,
   DEFAULT_NODE_PLACEMENT_HEIGHT,
   DEFAULT_NODE_WIDTH,
-  LAYOUT_DIMENSION_MAX,
   NODE_WIDTH_MIN,
   type SavedNodeLayout,
   serializeNodeLayout,
@@ -1042,7 +1041,6 @@ function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
       nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
       edges: [],
       origins: [],
-      agents: [],
     },
     { ...registry, nodes },
   );
@@ -1374,42 +1372,10 @@ export function graphCommandsFromCellMovesForDocument(
   document: AuthoredGraphDocument,
   moves: readonly { cardId: string; col: number; row: number }[],
 ): GraphCommand[] {
-  if (moves.length === 0) return [];
   const nodeIds = new Set(document.nodes.map((node) => node.id));
-  const agentsById = new Map(document.agents.map((agent) => [agent.id, agent]));
-  const nodeMoves: { cardId: string; col: number; row: number }[] = [];
-  const agentCommands: GraphCommand[] = [];
-  for (const move of moves) {
-    if (nodeIds.has(move.cardId)) {
-      nodeMoves.push(move);
-      continue;
-    }
-    const agent = agentsById.get(move.cardId);
-    if (agent) {
-      agentCommands.push({
-        kind: "configure_agent",
-        agent: {
-          ...agent,
-          position: cellToWorldOrigin(move.col, move.row),
-        },
-      });
-    }
-  }
-  return [...graphCommandsFromCellMoves(nodeMoves), ...agentCommands];
-}
-
-/** An agent's box is bounded by `GraphAgent`, which has no appendix to carry. */
-function clampAgentDimension(
-  value: number,
-  fallback: number,
-  min: number,
-): number {
-  const candidate = Number.isFinite(value)
-    ? value
-    : Number.isFinite(fallback)
-      ? fallback
-      : min;
-  return Math.min(LAYOUT_DIMENSION_MAX, Math.max(min, candidate));
+  return graphCommandsFromCellMoves(
+    moves.filter((move) => nodeIds.has(move.cardId)),
+  );
 }
 
 export function graphCommandsFromCellResizeForDocument(
@@ -1419,33 +1385,7 @@ export function graphCommandsFromCellResizeForDocument(
   const node = document.nodes.find(
     (candidate) => candidate.id === commit.cardId,
   );
-  if (node) {
-    return graphCommandsFromCellResize(commit, node.layout);
-  }
-  const agent = document.agents.find(
-    (candidate) => candidate.id === commit.cardId,
-  );
-  if (agent) {
-    return [
-      {
-        kind: "configure_agent",
-        agent: {
-          ...agent,
-          width: clampAgentDimension(
-            commit.widthCells * CELL_SIZE,
-            agent.width,
-            NODE_WIDTH_MIN,
-          ),
-          height: clampAgentDimension(
-            commit.heightCells * CELL_SIZE,
-            agent.height,
-            BODY_HEIGHT_MIN,
-          ),
-        },
-      },
-    ];
-  }
-  return [];
+  return node ? graphCommandsFromCellResize(commit, node.layout) : [];
 }
 
 export function graphCommandsFromCellDeleteForDocument(
@@ -1455,15 +1395,9 @@ export function graphCommandsFromCellDeleteForDocument(
 ): GraphCommand[] {
   const edgeIds = new Set(document.edges.map((edge) => edge.id));
   const nodeIds = new Set(document.nodes.map((node) => node.id));
-  const agentIds = new Set(document.agents.map((agent) => agent.id));
 
   const docEdgeIds = pipeIds.filter((id) => edgeIds.has(id));
   const docNodeIds = cardIds.filter((id) => nodeIds.has(id));
-  const docAgentIds = cardIds.filter((id) => agentIds.has(id));
 
-  const commands = graphCommandsFromCellDelete(docNodeIds, docEdgeIds);
-  for (const agentId of docAgentIds) {
-    commands.push({ kind: "remove_agent", agent_id: agentId });
-  }
-  return commands;
+  return graphCommandsFromCellDelete(docNodeIds, docEdgeIds);
 }

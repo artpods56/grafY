@@ -9,8 +9,6 @@ from grafy_client.wire import (
 )
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.table import TableIdentityHint
-from grafy_core.domain.agent_conversations import AgentConversationEventPayload
-from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
@@ -275,12 +273,9 @@ ProjectImportWarningCode = Literal[
     "unknown_operator",
     "stripped_origins",
     "stripped_artifact_cards",
-    "stripped_library_context_links",
-    "stripped_card_context_links",
     "stripped_legacy_config_keys",
     "stripped_corrections",
     "credentials_required",
-    "custom_agent_model",
 ]
 
 
@@ -291,7 +286,6 @@ class ProjectImportWarning(ClientModel):
     node_id: str | None = None
     operator_id: str | None = None
     operator_version: int | None = None
-    agent_id: str | None = None
 
 
 class ImportedProject(ClientModel):
@@ -673,73 +667,7 @@ class TiffRegionPatchResult(ClientModel):
     preview_error: str | None = None
 
 
-class AgentConversation(ClientModel):
-    id: UUID
-    workspace_id: UUID
-    project_id: UUID
-    graph_id: str
-    agent_id: str
-    author_user_id: UUID
-    title: str
-    source_conversation_id: UUID | None
-    source_sequence: int | None
-    last_sequence: int
-    created_at: datetime
-    updated_at: datetime
-
-
-class AgentConversationEvent(ClientModel):
-    sequence: int
-    turn_id: UUID
-    payload: AgentConversationEventPayload
-    created_at: datetime
-
-
-class AgentConversationEvents(ClientModel):
-    events: tuple[AgentConversationEvent, ...]
-    next_sequence: int
-    last_sequence: int
-
-
-class AgentTurn(ClientModel):
-    id: UUID
-    conversation_id: UUID
-    client_turn_id: str
-    status: AgentTurnStatus
-    model_source: str
-    model_name: str
-    requested_by_user_id: UUID
-    user_message_sequence: int
-    outcome_detail: str | None
-    created_at: datetime
-    finished_at: datetime | None
-
-    @property
-    def terminal(self) -> bool:
-        return self.status != AgentTurnStatus.RUNNING
-
-
-class ActiveAgentTurn(ClientModel):
-    turn: AgentTurn
-    message_id: UUID | None
-    partial_offset: int
-    partial_text: str
-
-
-class AgentModel(ClientModel):
-    source: str
-    model_name: str
-    base_url: str
-    key_configured: bool
-
-
 __all__ = [
-    "ActiveAgentTurn",
-    "AgentConversation",
-    "AgentConversationEvent",
-    "AgentConversationEvents",
-    "AgentModel",
-    "AgentTurn",
     "CreatedArtifact",
     "CatalogConversion",
     "CatalogConversionKey",

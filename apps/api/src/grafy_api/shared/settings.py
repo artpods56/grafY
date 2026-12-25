@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from grafy_shared.config import (
     STAGED_UPLOAD_DEFAULT_MAX_BYTES,
     STAGED_UPLOAD_HARD_MAX_BYTES,
-    AgentsConfig,
     AppConfig,
     AuthConfig,
     CatalogConfig,
@@ -60,7 +59,6 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     app: AppConfig = Field(default_factory=AppConfig)
-    agents: AgentsConfig = Field(default_factory=AgentsConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     keys: KeysConfig = Field(default_factory=KeysConfig)

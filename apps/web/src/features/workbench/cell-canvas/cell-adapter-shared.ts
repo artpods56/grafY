@@ -37,8 +37,6 @@ export const MIN_CARD_WIDTH_CELLS = Math.ceil(NODE_WIDTH_MIN / CELL_SIZE);
 export const MAX_CARD_WIDTH_CELLS = 48;
 /** An operator never shrinks below its header and one port row. */
 export const MIN_OPERATOR_HEIGHT_CELLS = Math.ceil(BODY_HEIGHT_MIN / CELL_SIZE);
-/** Agent cards always render at least 8 cells tall (200px). */
-export const MIN_AGENT_HEIGHT_CELLS = 8;
 /** Default drag ceiling (2000px) matching the free-resize canvas cap. */
 export const DEFAULT_FREE_MAX_CELLS = 80;
 /** Schema ceiling in whole cells (`Math.floor(16384 / 25) = 655`). */

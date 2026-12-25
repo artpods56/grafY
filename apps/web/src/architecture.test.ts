@@ -165,7 +165,6 @@ const WORKBENCH = "features/workbench";
 
 /** The vertical slices the workbench is allowed to be made of. */
 const WORKBENCH_SLICES = [
-  "agents",
   "artifacts",
   "authoring",
   "cell-canvas",
@@ -185,18 +184,11 @@ const WORKBENCH_SLICES = [
 const SLICE_IMPORTS: Record<string, string[]> = {
   shell: WORKBENCH_SLICES.filter((slice) => slice !== "test"),
   "cell-canvas": ["cell-canvas", "artifacts", "authoring", "config-ui"],
-  artifacts: ["artifacts", "authoring", "config-ui", "agents"],
+  artifacts: ["artifacts", "authoring", "config-ui"],
   authoring: ["authoring", "artifacts", "config-ui"],
   "config-ui": ["config-ui", "artifacts", "authoring"],
   execution: ["execution", "authoring", "collaboration", "config-ui"],
-  collaboration: [
-    "collaboration",
-    "agents",
-    "artifacts",
-    "authoring",
-    "execution",
-  ],
-  agents: ["agents", "artifacts", "authoring"],
+  collaboration: ["collaboration", "artifacts", "authoring", "execution"],
   test: [],
 };
 
@@ -208,7 +200,7 @@ const SLICE_IMPORTS: Record<string, string[]> = {
 const WORKBENCH_ROUTE_TABLE = `${WORKBENCH}/routes.ts`;
 const WORKBENCH_ROUTE_READERS = ["collaboration", "shell"];
 
-/** `agents`, for `features/workbench/agents/stream.ts`; `null` outside the feature. */
+/** The slice a module is in, such as `authoring`; `null` outside the feature. */
 function workbenchSlice(module: string): string | null {
   if (!module.startsWith(`${WORKBENCH}/`)) return null;
   const rest = module.slice(WORKBENCH.length + 1);

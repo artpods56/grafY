@@ -79,7 +79,7 @@ function harness(overrides: Partial<UseCanvasPlacementInput> = {}): {
     edgesRef: { current: [] },
     cardLayerRef: { current: state.cards },
     authoredDocumentRef: {
-      current: { name: "Graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: { name: "Graph", nodes: [], edges: [], origins: [] },
     },
     newCatalogNodeData: (spec) => createWorkflowNodeData(spec),
     commitCardLayer: (update) => {

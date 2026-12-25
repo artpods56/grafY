@@ -24,7 +24,6 @@ from grafy_api.adapters.mcp.context import (
 )
 
 from grafy_api.adapters.mcp.tools.canvas import (
-    agents,
     cards,
     connections,
     editing,
@@ -51,6 +50,4 @@ TOOLS: Final = (
     tool(cards.edit_annotation, IDEMPOTENT_EDIT, tags={"canvas"}),
     tool(editing.remove_items, DESTRUCTIVE, tags={"canvas"}),
     tool(layout.arrange_graph, IDEMPOTENT_EDIT, tags={"canvas"}),
-    tool(agents.add_agent, EDIT, tags={"canvas", "agents"}),
-    tool(agents.configure_agent, IDEMPOTENT_EDIT, tags={"canvas", "agents"}),
 )

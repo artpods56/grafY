@@ -95,7 +95,6 @@ Workbench never authorizes MCP.
 | TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions`, `diff_tiff_regions` |
 | review | `inspect_review_items`, `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
-| agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
 `author_graph`, `add_nodes`, `add_call_node`, `add_card` and `add_annotation` place
 whatever has no `x` and `y`. `author_graph` lays the whole Graph out around the items

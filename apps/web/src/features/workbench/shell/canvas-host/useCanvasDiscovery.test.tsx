@@ -83,7 +83,6 @@ const document: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 const cards: ArtifactCardCanvasState = {

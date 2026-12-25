@@ -167,23 +167,6 @@ const graph: AuthoredGraphDocument = {
       conversion_path: [],
     },
   ],
-  agents: [
-    {
-      id: "agent",
-      name: "Agent",
-      instructions: "",
-      model: {
-        kind: "custom",
-        model: "test",
-        endpoint: "https://example.test",
-      },
-      width: 400,
-      height: 100,
-      position: { x: 0, y: 100 },
-      context: [],
-      tools: [],
-    },
-  ],
   origins: [],
 };
 const presentation: GraphPresentation = {
@@ -1503,7 +1486,7 @@ it("partitions mixed selection across authoring and presentation", () => {
   expect(
     partitionCellSelection(
       {
-        cardIds: new Set(["source", "agent", "card", "note", "unknown"]),
+        cardIds: new Set(["source", "card", "note", "unknown"]),
         pipeIds: new Set(["edge", "link"]),
       },
       graph,
@@ -1511,7 +1494,6 @@ it("partitions mixed selection across authoring and presentation", () => {
     ),
   ).toEqual({
     nodeIds: ["source"],
-    agentIds: ["agent"],
     artifactCardIds: ["card"],
     annotationIds: ["note"],
     edgeIds: ["edge", "link"],
@@ -1521,7 +1503,7 @@ it("partitions mixed selection across authoring and presentation", () => {
 it("partitions mixed moves and converts cells to world coordinates", () => {
   expect(
     partitionCellMoves(
-      ["source", "agent", "card", "note", "unknown"].map((cardId) => ({
+      ["source", "card", "note", "unknown"].map((cardId) => ({
         cardId,
         col: 3,
         row: -2,
@@ -1532,10 +1514,6 @@ it("partitions mixed moves and converts cells to world coordinates", () => {
   ).toEqual({
     graphCommands: [
       { kind: "move_nodes", positions: [{ node_id: "source", x: 75, y: -50 }] },
-      {
-        kind: "configure_agent",
-        agent: { ...graph.agents[0], position: { x: 75, y: -50 } },
-      },
     ],
     cardPositions: [{ card_id: "card", x: 75, y: -50 }],
     annotationPositions: [{ annotation_id: "note", x: 75, y: -50 }],
@@ -1545,7 +1523,7 @@ it("partitions mixed moves and converts cells to world coordinates", () => {
 it("partitions removals and includes links incident to removed cards", () => {
   expect(
     partitionCellRemovals(
-      ["source", "agent", "card", "note", "unknown"],
+      ["source", "card", "note", "unknown"],
       ["edge"],
       graph,
       cards,
@@ -1554,7 +1532,6 @@ it("partitions removals and includes links incident to removed cards", () => {
     graphCommands: [
       { kind: "remove_edges", edge_ids: ["edge"] },
       { kind: "remove_nodes", node_ids: ["source"] },
-      { kind: "remove_agent", agent_id: "agent" },
     ],
     removedWorkflowNodeIds: ["source"],
     removedCardIds: ["card"],
@@ -2981,7 +2958,6 @@ describe("planWorkbenchCanvasCleanup", () => {
   it("plans left-to-right cleanup with live node state and restores via buildCleanupUndoPlan", () => {
     const scrambled: AuthoredGraphDocument = {
       ...graph,
-      agents: [],
       nodes: [
         { ...source, id: "source", position: { x: 920, y: 640 } },
         {

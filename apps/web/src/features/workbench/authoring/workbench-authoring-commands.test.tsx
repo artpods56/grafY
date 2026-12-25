@@ -85,7 +85,6 @@ function initialDocument(): AuthoredGraphDocument {
       nodes: [savedNode("card-source"), savedNode("other")],
       edges: [],
       origins: [],
-      agents: [],
     }),
   );
 }
@@ -200,7 +199,6 @@ function mappedStepDocument(): AuthoredGraphDocument {
         savedConnection("reading", "ocr", "regions", "boxes", "regions"),
       ],
       origins: [],
-      agents: [],
     }),
   );
 }

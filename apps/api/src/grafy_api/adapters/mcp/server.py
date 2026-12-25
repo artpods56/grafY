@@ -10,8 +10,8 @@ expose, and a missing capability is the route's 403, relayed.
 
 The tool set follows what a person can do in the Workbench: find and file
 Projects, edit a canvas gesture by gesture, run, read results, keep them in the
-Library, manage node secrets, and talk to canvas Agents. Tools take the Workspace
-from the token, never from an argument: a PAT is bound to one Workspace (ADR 0003).
+Library, and manage node secrets. Tools take the Workspace from the token, never
+from an argument: a PAT is bound to one Workspace (ADR 0003).
 """
 
 import json
@@ -24,7 +24,6 @@ from fastmcp.prompts import Message
 from grafy_api.adapters.mcp.context import grafy
 from grafy_api.adapters.mcp.tools.canvas.read import canvas_view
 from grafy_api.adapters.mcp.tools import (
-    agents,
     artifacts,
     authoring,
     canvas,
@@ -42,8 +41,8 @@ from grafy_api.adapters.mcp.tools import (
 
 INSTRUCTIONS: Final = """\
 Grafy is a typed artifact-graph workbench. A Workspace holds Projects; a Project holds
-named Graphs of nodes wired output -> input, plus cards, annotations and Agents on
-the canvas, and the results its nodes produced. Your token is bound to one Workspace;
+named Graphs of nodes wired output -> input, plus cards and annotations on the
+canvas, and the results its nodes produced. Your token is bound to one Workspace;
 every tool acts there, with that token's permissions.
 
 Find things: get_workspace, list_projects, list_nodes, describe_node.
@@ -96,7 +95,6 @@ TOOL_MODULES: Final = (
     library,
     artifacts,
     secrets,
-    agents,
     views,
     view_sessions,
     renders,

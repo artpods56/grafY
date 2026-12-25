@@ -318,7 +318,6 @@ function sceneInput({
         },
       ],
       origins: [],
-      agents: [],
     },
     graphSemantics: null,
     sharedPresentation,

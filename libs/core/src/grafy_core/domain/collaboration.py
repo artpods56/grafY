@@ -41,8 +41,6 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationCard,
     GraphArtifactTypeBinding,
     GraphDocument,
-    AgentContextLink,
-    GraphAgent,
     GraphEdge,
     GraphIdentifier,
     GraphInputPlug,
@@ -81,9 +79,6 @@ class CommandReceiptOutcome(StrEnum):
 
 
 class GraphCommandKind(StrEnum):
-    ADD_AGENT = "add_agent"
-    CONFIGURE_AGENT = "configure_agent"
-    REMOVE_AGENT = "remove_agent"
     ADD_NODE = "add_node"
     DUPLICATE_NODE = "duplicate_node"
     REMOVE_NODES = "remove_nodes"
@@ -127,21 +122,6 @@ class CollaborationValue(BaseModel):
         frozen=True,
         allow_inf_nan=False,
     )
-
-
-class AddAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.ADD_AGENT] = GraphCommandKind.ADD_AGENT
-    agent: GraphAgent
-
-
-class ConfigureAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.CONFIGURE_AGENT] = GraphCommandKind.CONFIGURE_AGENT
-    agent: GraphAgent
-
-
-class RemoveAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REMOVE_AGENT] = GraphCommandKind.REMOVE_AGENT
-    agent_id: GraphIdentifier
 
 
 class AddNodeCommand(CollaborationValue):
@@ -322,10 +302,7 @@ class MoveAnnotationsCommand(CollaborationValue):
 
 
 GraphCommand = Annotated[
-    AddAgentCommand
-    | ConfigureAgentCommand
-    | RemoveAgentCommand
-    | AddNodeCommand
+    AddNodeCommand
     | DuplicateNodeCommand
     | RemoveNodesCommand
     | MoveNodesCommand
@@ -631,8 +608,6 @@ class PortableSanitizationSummary:
 
     stripped_origins: int = 0
     stripped_artifact_cards: int = 0
-    stripped_library_context_links: int = 0
-    stripped_card_context_links: int = 0
     stripped_legacy_config_keys: int = 0
     reset_refresh_generations: int = 0
     stripped_corrections: int = 0
@@ -666,25 +641,7 @@ def sanitize_document_for_portable_transfer(
     # presentation, links to removed cards included.
     presentation = document.presentation.prune_for_removed_cards(removed_card_ids)
 
-    stripped_library_context_links = 0
-    stripped_card_context_links = 0
-    sanitized_agents: list[GraphAgent] = []
-    for agent in document.agents:
-        kept_context: list[AgentContextLink] = []
-        for link in agent.context:
-            if link.kind == "library_item":
-                stripped_library_context_links += 1
-                continue
-            if link.kind == "card" and link.card_id in removed_card_ids:
-                stripped_card_context_links += 1
-                continue
-            kept_context.append(link)
-        sanitized_agents.append(
-            agent.model_copy(update={"context": tuple(kept_context)})
-        )
-
     sanitized = GraphDocument(
-        agents=tuple(sanitized_agents),
         nodes=tuple(sanitized_nodes),
         edges=document.edges,
         presentation=presentation,
@@ -692,8 +649,6 @@ def sanitize_document_for_portable_transfer(
     summary = PortableSanitizationSummary(
         stripped_origins=len(document.origins),
         stripped_artifact_cards=len(removed_card_ids),
-        stripped_library_context_links=stripped_library_context_links,
-        stripped_card_context_links=stripped_card_context_links,
         stripped_legacy_config_keys=stripped_legacy_config_keys,
         stripped_corrections=stripped_corrections,
     )
@@ -708,8 +663,6 @@ def sanitize_project_for_portable_transfer(
     sanitized_graphs: list[GraphDefinition] = []
     stripped_origins = 0
     stripped_artifact_cards = 0
-    stripped_library_context_links = 0
-    stripped_card_context_links = 0
     stripped_legacy_config_keys = 0
     reset_refresh_generations = 0
     stripped_corrections = 0
@@ -720,8 +673,6 @@ def sanitize_project_for_portable_transfer(
         )
         stripped_origins += graph_summary.stripped_origins
         stripped_artifact_cards += graph_summary.stripped_artifact_cards
-        stripped_library_context_links += graph_summary.stripped_library_context_links
-        stripped_card_context_links += graph_summary.stripped_card_context_links
         stripped_legacy_config_keys += graph_summary.stripped_legacy_config_keys
         stripped_corrections += graph_summary.stripped_corrections
         reset_refresh_generations += len(graph.refresh_generations)
@@ -739,8 +690,6 @@ def sanitize_project_for_portable_transfer(
         PortableSanitizationSummary(
             stripped_origins=stripped_origins,
             stripped_artifact_cards=stripped_artifact_cards,
-            stripped_library_context_links=stripped_library_context_links,
-            stripped_card_context_links=stripped_card_context_links,
             stripped_legacy_config_keys=stripped_legacy_config_keys,
             reset_refresh_generations=reset_refresh_generations,
             stripped_corrections=stripped_corrections,
@@ -791,18 +740,6 @@ def sanitize_document_for_cross_workspace_copy(
         views=document.presentation.views,
     )
     return GraphDocument(
-        # A Library item belongs to the Workspace it was filed in, so an Agent's
-        # context link to one cannot follow a copy into another Workspace.
-        agents=tuple(
-            agent.model_copy(
-                update={
-                    "context": tuple(
-                        link for link in agent.context if link.kind != "library_item"
-                    )
-                }
-            )
-            for agent in document.agents
-        ),
         nodes=sanitized_nodes,
         edges=document.edges,
         presentation=presentation,
@@ -819,6 +756,21 @@ def sanitize_project_for_cross_workspace_copy(
                 id=graph.id,
                 name=graph.name,
                 document=sanitize_document_for_cross_workspace_copy(graph.document),
+                refresh_generations=graph.refresh_generations,
+            )
+            for graph in document.graphs
+        )
+    )
+
+
+def without_retired_agents(document: ProjectDocument) -> ProjectDocument:
+    """A Project document without canvas Agents, for a copy inside one Workspace."""
+    return ProjectDocument(
+        graphs=tuple(
+            GraphDefinition(
+                id=graph.id,
+                name=graph.name,
+                document=graph.document.without_agents(),
                 refresh_generations=graph.refresh_generations,
             )
             for graph in document.graphs
@@ -918,28 +870,6 @@ def _apply_graph_command(
     document: GraphDocument,
     command: GraphCommand,
 ) -> GraphDocument:
-    if isinstance(
-        command, (AddAgentCommand, ConfigureAgentCommand, RemoveAgentCommand)
-    ):
-        agent_id = (
-            command.agent_id
-            if isinstance(command, RemoveAgentCommand)
-            else command.agent.id
-        )
-        exists = any(agent.id == agent_id for agent in document.agents)
-        if isinstance(command, AddAgentCommand) and exists:
-            raise _rejected(
-                code="duplicate_agent", message=f"Agent {agent_id} already exists"
-            )
-        if not isinstance(command, AddAgentCommand) and not exists:
-            raise _rejected(
-                code="unknown_agent", message=f"Agent {agent_id} does not exist"
-            )
-        agents = tuple(agent for agent in document.agents if agent.id != agent_id)
-        if not isinstance(command, RemoveAgentCommand):
-            agents = (*agents, command.agent)
-        return GraphDocument.model_validate({**document.model_dump(), "agents": agents})
-
     if isinstance(command, AddNodeCommand):
         if any(node.id == command.node.id for node in document.nodes):
             raise _rejected(
@@ -1206,7 +1136,7 @@ def _apply_graph_command(
         )
 
     if isinstance(command, ReplaceDocumentCommand):
-        return command.document
+        return command.document.without_agents()
 
     if isinstance(command, ReplacePresentationCommand):
         return document.with_topology(presentation=command.presentation.to_document())
@@ -1368,7 +1298,7 @@ def _apply_project_command(
             GraphDefinition(
                 id=command.graph_id,
                 name=command.name,
-                document=command.document,
+                document=command.document.without_agents(),
             )
         )
 
@@ -1659,4 +1589,5 @@ __all__ = [
     "sanitize_project_for_cross_workspace_copy",
     "sanitize_project_for_portable_export",
     "sanitize_project_for_portable_transfer",
+    "without_retired_agents",
 ]

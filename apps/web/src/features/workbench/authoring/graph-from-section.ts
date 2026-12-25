@@ -92,7 +92,7 @@ function sectionWarnings(
 
 /**
  * The name and document of the new Graph, or `null` when the section is gone or
- * holds no step. Agents, saved Views, notes and provider keys stay behind.
+ * holds no step. Saved Views, notes and provider keys stay behind.
  */
 export function graphFromSection(
   graphs: readonly Pick<GraphDefinition, "id" | "name" | "document">[],

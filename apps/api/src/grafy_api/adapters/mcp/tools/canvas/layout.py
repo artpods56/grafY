@@ -6,7 +6,6 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 from grafy_client import arrange_document
 from grafy_core.domain.graph_documents import (
-    GraphAgent,
     GraphAnnotationLayout,
     GraphDocument,
     GraphNodeLayout,
@@ -28,7 +27,7 @@ from grafy_api.adapters.mcp.tools.canvas.editing import (
 class Move(ToolModel):
     """Where one canvas item goes: an absolute point, or a nudge from where it is."""
 
-    id: str = Field(description="A node, card, annotation or Agent id")
+    id: str = Field(description="A node, card or annotation id")
     x: float | None = Field(default=None, description="New left edge")
     y: float | None = Field(default=None, description="New top edge")
     dx: float = Field(default=0, description="Shift right (negative: left)")
@@ -50,13 +49,13 @@ async def move_items(
         Field(
             min_length=1,
             description=(
-                "Each entry moves one node, card, annotation or Agent: give x/y "
+                "Each entry moves one node, card or annotation: give x/y "
                 "for a point, dx/dy to nudge, or both"
             ),
         ),
     ],
 ) -> dict[str, Any]:
-    """Drag nodes, cards, annotations and Agents to new canvas positions.
+    """Drag nodes, cards and annotations to new canvas positions.
 
     Coordinates are canvas units with y growing downward; a node is about 300
     wide and 200 tall. Several entries move together, like a multi-selection.
@@ -78,10 +77,6 @@ async def move_items(
             nodes=tuple(
                 node.model_copy(update=update(node.id, node.position))
                 for node in document.nodes
-            ),
-            agents=tuple(
-                agent.model_copy(update=update(agent.id, agent.position))
-                for agent in document.agents
             ),
             presentation=GraphPresentationDocument(
                 cards=tuple(
@@ -110,16 +105,16 @@ async def move_items(
 async def resize_item(
     project_id: UUID,
     graph_id: str,
-    id: Annotated[str, Field(description="A node, card, annotation or Agent id")],
+    id: Annotated[str, Field(description="A node, card or annotation id")],
     width: Annotated[float | None, Field(gt=0)] = None,
     height: Annotated[
         float | None,
         Field(gt=0, description="Body height for a node or card"),
     ] = None,
 ) -> dict[str, Any]:
-    """Resize one canvas item. A node is at least 260 wide, a card 150, an Agent
-    260 by 96, an annotation 24 by 24. Leave both unset on a node or card to
-    return it to its natural size."""
+    """Resize one canvas item. A node is at least 260 wide, a card 150, an
+    annotation 24 by 24. Leave both unset on a node or card to return it to its
+    natural size."""
 
     def transform(document: GraphDocument) -> GraphDocument:
         presentation = document.presentation
@@ -186,21 +181,6 @@ async def resize_item(
                                 for item in presentation.annotations
                             )
                         }
-                    )
-                )
-        for agent in document.agents:
-            if agent.id == id:
-                resized_agent = GraphAgent.model_validate(
-                    {
-                        **agent.model_dump(),
-                        "width": width or agent.width,
-                        "height": height or agent.height,
-                    }
-                )
-                return document.with_topology(
-                    agents=tuple(
-                        resized_agent if item.id == id else item
-                        for item in document.agents
                     )
                 )
         raise ToolError(f"Nothing to resize with id {id!r}")

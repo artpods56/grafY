@@ -49,14 +49,13 @@ function makeInput(
     running: false,
     localAuthoringEnabledRef: { current: true },
     authoredDocumentRef: {
-      current: { name: "graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: { name: "graph", nodes: [], edges: [], origins: [] },
     },
     cardLayerRef: { current: cards },
     nodesRef: { current: [] },
     applyAuthoringCommands: vi.fn(),
     commitCardLayer: vi.fn(() => true),
     selectedNodeIdSet: new Set<string>(),
-    selectedAgentIds: new Set<string>(),
     nodeInstanceStates: {},
     collapsedAppendices: new Set<string>(),
     configSections: {},
@@ -84,7 +83,6 @@ function changedPlan(input: UseCanvasCleanupInput) {
     bounds: null,
     undoSnapshot: {
       nodeSnapshots: new Map(),
-      agentSnapshots: new Map(),
       edgeRouteOffsets: new Map(),
       cardSnapshots: new Map(),
       cardEdgeRouteOffsets: new Map(),

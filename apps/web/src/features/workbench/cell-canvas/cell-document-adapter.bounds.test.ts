@@ -105,7 +105,6 @@ const KIND_SCHEMA: Record<
     width: "width",
     height: "body_height",
   },
-  agent: { schema: "GraphAgent", width: "width", height: "height" },
   artifact: {
     schema: "GraphPresentationCardLayout",
     width: "width",
@@ -263,18 +262,6 @@ function scene(): AuthoredGraphDocument {
         ],
         edges: [],
         origins: [],
-        agents: [
-          {
-            id: "agent",
-            name: "Review",
-            instructions: "",
-            width: 360,
-            height: 200,
-            position: { x: 0, y: 800 },
-            context: [],
-            tools: [],
-          },
-        ],
       },
       SCENE_PRESENTATION,
     ),
@@ -336,7 +323,7 @@ function expectBoxWithinSchema(kind: CellCardKind, card: CellCardModel): void {
 describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
   it("bounds every card kind inside the schema that validates its layout", () => {
     const document = scene();
-    expect(CARD_KINDS).toHaveLength(5);
+    expect(CARD_KINDS).toHaveLength(4);
     for (const kind of CARD_KINDS) {
       const bounds = cardOfKind(document, kind).resizeBounds;
       assert(bounds, `the ${kind} card offers no resize bounds`);
@@ -409,26 +396,6 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     },
   );
 
-  it("clamps an extreme agent resize into GraphAgent and back", () => {
-    const document = scene();
-    const bounds = cardOfKind(document, "agent").resizeBounds;
-    assert(bounds);
-
-    for (const cells of commitsWithin(bounds)) {
-      const commands = graphCommandsFromCellResizeForDocument(document, {
-        cardId: "agent",
-        ...cells,
-      });
-      const [command]: GraphCommand[] = commands;
-      assert(command?.kind === "configure_agent");
-      expectWithin(command.agent.width, numericBounds("GraphAgent", "width"));
-      expectWithin(command.agent.height, numericBounds("GraphAgent", "height"));
-
-      const updated = commands.reduce(applyGraphCommandNormalized, document);
-      expectBoxWithinSchema("agent", cardOfKind(updated, "agent"));
-    }
-  });
-
   it.each(["artifact", "annotation"] as const)(
     "sends no node layout for an %s resize and keeps its own range legal",
     (kind) => {
@@ -470,16 +437,8 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     },
   );
 
-  it("preserves large saved agent and annotation sizes on zero-movement grip release", () => {
-    const base = scene();
-    const document: AuthoredGraphDocument = {
-      ...base,
-      agents: base.agents.map((agent) => ({
-        ...agent,
-        width: 1500,
-        height: 1600,
-      })),
-    };
+  it("preserves large saved annotation sizes on zero-movement grip release", () => {
+    const document = scene();
     const presentation: Presentation = {
       ...SCENE_PRESENTATION,
       annotations: SCENE_PRESENTATION.annotations.map((annotation) => ({
@@ -488,16 +447,8 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
       })),
     };
     const graph = readScene(document, presentation);
-    const agent = cardById(graph.cards, "agent");
     const annotation = cardById(graph.cards, "note");
 
-    expect(
-      computeCellResize(agent, "se", { x: 0, y: 0 }, { x: 0, y: 0 }),
-    ).toEqual({
-      cardId: "agent",
-      widthCells: 60,
-      heightCells: 64,
-    });
     expect(
       computeCellResize(annotation, "se", { x: 0, y: 0 }, { x: 0, y: 0 }),
     ).toEqual({
@@ -507,42 +458,7 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     });
   });
 
-  it("round-trips agent resize at its offered minimum height without jumping", () => {
-    const document = scene();
-    const bounds = cardOfKind(document, "agent").resizeBounds;
-    assert(bounds);
-    expect(bounds.minHeightCells).toBe(8);
-
-    const commands = graphCommandsFromCellResizeForDocument(document, {
-      cardId: "agent",
-      widthCells: bounds.minWidthCells,
-      heightCells: bounds.minHeightCells,
-    });
-    const updated = commands.reduce(applyGraphCommandNormalized, document);
-    const roundTripped = cardOfKind(updated, "agent");
-    expect(roundTripped.widthCells).toBe(bounds.minWidthCells);
-    expect(roundTripped.heightCells).toBe(bounds.minHeightCells);
-  });
-
   it("preserves valid saved dimensions on non-finite resize commits and keeps non-positive appendix_height null", () => {
-    const base = scene();
-    const document: AuthoredGraphDocument = {
-      ...base,
-      nodes: base.nodes.map((candidate) =>
-        candidate.id === "node"
-          ? {
-              ...candidate,
-              layout: { width: 650, body_height: 325, appendix_height: 0 },
-            }
-          : candidate,
-      ),
-      agents: base.agents.map((agent) => ({
-        ...agent,
-        width: 650,
-        height: 400,
-      })),
-    };
-
     for (const nonFinite of [
       Number.NaN,
       Number.POSITIVE_INFINITY,
@@ -565,15 +481,6 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
       );
       assert(negativeAppendixCommand?.kind === "update_node_layout");
       expect(negativeAppendixCommand.layout?.appendix_height).toBeNull();
-
-      const [agentCommand] = graphCommandsFromCellResizeForDocument(document, {
-        cardId: "agent",
-        widthCells: nonFinite,
-        heightCells: 14,
-      });
-      assert(agentCommand?.kind === "configure_agent");
-      expect(agentCommand.agent.width).toBe(650);
-      expect(agentCommand.agent.height).toBe(350);
     }
   });
 

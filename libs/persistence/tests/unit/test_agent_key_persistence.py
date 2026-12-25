@@ -5,8 +5,8 @@ database, against PostgreSQL in a per-test schema.
 
 What is being proved here is narrow on purpose: the row holds seal material and its
 coordinates, a replacement keeps the row's origin, clearing needs no plaintext, and the
-Project owns the row's life. Whether the seal *opens* is the application owner's business
-and is covered in ``apps/api/tests/features/agents/unit/test_agent_keys.py``.
+Project owns the row's life. Nothing opens a seal any more: canvas Agents are retired, and
+the table stays until the migration that drops it.
 """
 
 from collections.abc import AsyncIterator

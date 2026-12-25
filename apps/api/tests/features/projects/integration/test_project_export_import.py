@@ -10,8 +10,6 @@ from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    AgentContextLink,
-    CustomAgentModel,
     GraphAgent,
     GraphDocument,
     GraphNode,
@@ -201,7 +199,7 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     assert call_nodes[0].operator_id == "helper"
 
 
-def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sanitization(
+def test_import_emits_warnings_for_unknown_operators_credentials_and_sanitization(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
@@ -250,28 +248,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
                             ),
                         )
                     ),
-                    agents=(
-                        GraphAgent(
-                            id="agent-custom",
-                            name="Researcher",
-                            model=CustomAgentModel(
-                                endpoint="https://api.example.com/v1",
-                                model="gpt-4o",
-                            ),
-                            context=(
-                                AgentContextLink(
-                                    id="ctx-lib",
-                                    kind="library_item",
-                                    library_item_id=uuid4(),
-                                ),
-                                AgentContextLink(
-                                    id="ctx-card",
-                                    kind="card",
-                                    card_id="card-result",
-                                ),
-                            ),
-                        ),
-                    ),
+                    agents=(GraphAgent(id="agent-retired", name="Researcher"),),
                 ),
             ),
         )
@@ -294,11 +271,8 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
     assert codes == {
         "unknown_operator",
         "credentials_required",
-        "custom_agent_model",
         "stripped_origins",
         "stripped_artifact_cards",
-        "stripped_library_context_links",
-        "stripped_card_context_links",
         "stripped_legacy_config_keys",
     }
 
@@ -319,7 +293,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
     main_doc = next(graph["document"] for graph in graphs if graph["id"] == "main")
     assert main_doc["origins"] == []
     assert main_doc["presentation"]["cards"] == []
-    assert main_doc["agents"][0]["context"] == []
+    assert main_doc["agents"] == []
     assert "upload_key" not in main_doc["nodes"][0]["config"]
 
 

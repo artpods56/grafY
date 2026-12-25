@@ -12,7 +12,6 @@ function decisions(overrides: Partial<Input> = {}) {
       nodes: [],
       edges: [],
       origins: [],
-      agents: [],
     },
     presentation: emptyGraphPresentation(),
     hasActiveGraph: false,

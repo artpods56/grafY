@@ -1346,6 +1346,14 @@ class GraphDocument(GraphValue):
                     )
         return self
 
+    def without_agents(self) -> "GraphDocument":
+        """The Graph without canvas Agents, a retired feature.
+
+        ``agents`` stays readable so stored documents still load, and nothing new
+        carries it. Rebuilding the document drops their ids from every section.
+        """
+        return self.with_topology(agents=())
+
     def with_topology(
         self,
         *,

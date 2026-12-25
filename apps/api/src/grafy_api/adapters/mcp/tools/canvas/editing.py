@@ -17,7 +17,6 @@ from grafy_core.domain.collaboration import InGraphCommand, ProjectCommand
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphNode,
-    GraphPoint,
     GraphPresentationDocument,
 )
 from grafy_core.contracts.schema import validate_json_schema_value
@@ -111,21 +110,6 @@ def replace_node(document: GraphDocument, updated: GraphNode) -> GraphDocument:
     )
 
 
-def free_point(document: GraphDocument) -> GraphPoint:
-    """Right of everything on the canvas, level with its top.
-
-    Only Agents still use it, and it goes with them (ADR 0041). Anything else
-    is placed by ``place_new_items``, which knows the sizes.
-    """
-    xs = [node.position.x for node in document.nodes] + [
-        card.position.x for card in document.presentation.cards
-    ]
-    ys = [node.position.y for node in document.nodes]
-    if not xs:
-        return GraphPoint(x=0, y=0)
-    return GraphPoint(x=max(xs) + 380.0, y=min(ys) if ys else 0.0)
-
-
 def validate_config(
     catalog: NodeCatalog, node: GraphNode, config: dict[str, Any]
 ) -> None:
@@ -157,7 +141,7 @@ async def remove_items(
             min_length=1,
             description=(
                 "Ids from get_canvas: nodes, connections, placed artifacts, cards, "
-                "card bindings, annotations, Agents"
+                "card bindings, annotations"
             ),
         ),
     ],
@@ -176,7 +160,6 @@ async def remove_items(
             | {card.id for card in presentation.cards}
             | {binding.id for binding in presentation.bindings}
             | {annotation.id for annotation in presentation.annotations}
-            | {agent.id for agent in document.agents}
         )
         unknown = sorted(wanted - known)
         if unknown:
@@ -204,11 +187,7 @@ async def remove_items(
                 for origin in document.origins
                 if origin.id not in wanted and origin.to_node not in nodes
             ),
-            agents=tuple(
-                agent.without_nodes(nodes)
-                for agent in document.agents
-                if agent.id not in wanted
-            ),
+            agents=tuple(agent.without_nodes(nodes) for agent in document.agents),
             presentation=GraphPresentationDocument(
                 cards=tuple(
                     card for card in presentation.cards if card.id not in removed_cards

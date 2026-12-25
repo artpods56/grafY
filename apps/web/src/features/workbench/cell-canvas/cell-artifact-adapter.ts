@@ -1,11 +1,10 @@
 /**
- * The cards that follow a graph rather than author it: agent boxes, artifact
- * cards, and annotations.
+ * The cards that follow a graph rather than author it: artifact cards and
+ * annotations.
  *
  * None of these sizes comes from a node layout. An artifact card is sized by
- * the picture it paints, an annotation by the frame the author drew, and an
- * agent by its own box, so each keeps its own bounds and its own way back to
- * the saved document.
+ * the picture it paints and an annotation by the frame the author drew, so each
+ * keeps its own bounds and its own way back to the saved document.
  */
 import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { annotationColor } from "./annotation-palette";
@@ -47,12 +46,10 @@ import {
   MAX_ARTIFACT_WIDTH_CELLS,
   MAX_AUTO_ARTIFACT_HEIGHT_CELLS,
   MAX_SCHEMA_LAYOUT_CELLS,
-  MIN_AGENT_HEIGHT_CELLS,
   MIN_ARTIFACT_HEIGHT_CELLS,
   MIN_ARTIFACT_WIDTH_CELLS,
   MIN_ANNOTATION_HEIGHT_CELLS,
   MIN_ANNOTATION_WIDTH_CELLS,
-  MIN_CARD_WIDTH_CELLS,
   cellOriginFromWorld,
   collectionTypeLabel,
   portArtifactType,
@@ -231,58 +228,6 @@ function previewKindFor(
       artifactTypes,
     )?.preview_kind ?? "file"
   );
-}
-
-/** Agent cards: the graph's own boxes, sized in the document, never derived. */
-export function buildAgentCardsAndSurfaces(document: AuthoredGraphDocument): {
-  cards: CellCardModel[];
-  surfaces: Map<string, CellCardSurfaceData>;
-} {
-  const cards: CellCardModel[] = [];
-  const surfaces = new Map<string, CellCardSurfaceData>();
-  for (const agent of document.agents) {
-    const modelLabel =
-      agent.model?.kind === "custom" ? agent.model.model : "Deployment model";
-    const widthCells = Math.max(
-      MIN_CARD_WIDTH_CELLS,
-      snapPixelsToCell(agent.width || 360),
-    );
-    const heightCells = Math.max(
-      MIN_AGENT_HEIGHT_CELLS,
-      snapPixelsToCell(agent.height || 200),
-    );
-    cards.push({
-      id: agent.id,
-      kind: "agent",
-      title: agent.name || "Agent",
-      subtitle: modelLabel,
-      ...cellOriginFromWorld(agent.position ?? { x: 0, y: 0 }),
-      widthCells,
-      heightCells,
-      ports: [],
-      resizable: true,
-      resizeBounds: {
-        minWidthCells: MIN_CARD_WIDTH_CELLS,
-        maxWidthCells: Math.min(
-          MAX_SCHEMA_LAYOUT_CELLS,
-          Math.max(DEFAULT_FREE_MAX_CELLS, widthCells),
-        ),
-        minHeightCells: MIN_AGENT_HEIGHT_CELLS,
-        maxHeightCells: Math.min(
-          MAX_SCHEMA_LAYOUT_CELLS,
-          Math.max(DEFAULT_FREE_MAX_CELLS, heightCells),
-        ),
-      },
-    });
-    surfaces.set(agent.id, {
-      kind: "agent",
-      modelLabel,
-      linkedToolCount: agent.tools.length,
-      agentStatus: "idle",
-      lastMessageSnippet: agent.instructions || undefined,
-    });
-  }
-  return { cards, surfaces };
 }
 
 function inferNumericRange(

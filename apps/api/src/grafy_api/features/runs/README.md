@@ -32,8 +32,8 @@ waits for admission and reads the durable outcome even on a cache hit.
 
 ## Tool calls
 
-`call_tool` is how an Agent runs a node (ADR 0021). It is `start` with three
-differences: the node's instance is copied with the model's arguments as origins on
+`call_tool` is how a live tool call runs a node (ADR 0032). It is `start` with three
+differences: the node's instance is copied with the caller's arguments as origins on
 the argument ports (`kernel/tool_calls.py`), no Run row is written or announced, and
 the planned computation for the copy records no instance, so no pointer moves and the
 node keeps showing its own result. Everything else is the same path: the copy is

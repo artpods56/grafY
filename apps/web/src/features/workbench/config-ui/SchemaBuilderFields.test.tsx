@@ -257,7 +257,6 @@ describe("SchemaBuilderFields", () => {
           },
         ],
         origins: [],
-        agents: [],
       }),
     );
     const commands = configPatchCommands(latestDoc, "builder", {

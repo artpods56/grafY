@@ -31,7 +31,6 @@ import {
   graphCommandsFromCellMovesForDocument,
   graphCommandsFromCellRemovePlug,
   graphCommandsFromCellResize,
-  graphCommandsFromCellResizeForDocument,
   snapPixelsToCell,
 } from "./cell-document-adapter";
 
@@ -273,41 +272,6 @@ function savedDocument() {
           to_plug: "more-a",
         },
       ],
-      agents: [
-        {
-          id: "agent",
-          name: "Review",
-          instructions: "Check the result",
-          model: {
-            kind: "custom",
-            model: "example-model",
-            endpoint: "https://example.test",
-          },
-          width: 401,
-          height: 101,
-          position: { x: -151, y: 99 },
-          context: [],
-          tools: [
-            {
-              id: "tool",
-              name: "inspect",
-              node_id: "source",
-              description: "",
-              filled_ports: [],
-              returned_ports: ["result"],
-            },
-          ],
-        },
-        {
-          id: "default-agent",
-          name: "",
-          instructions: "",
-          width: 0,
-          height: 0,
-          context: [],
-          tools: [],
-        },
-      ],
     },
     presentation,
   );
@@ -365,11 +329,11 @@ describe("discovery node placement", () => {
 });
 
 describe("cell document adapter", () => {
-  it("builds a named graph around the real dimensions of an agent and a note", () => {
+  it("builds a named graph around the real dimensions of a step and a note", () => {
     const saved = savedDocument();
     const annotations = presentation.annotations.map((entry) =>
       entry.kind === "section"
-        ? { ...entry, title: "OCR review", member_ids: ["agent", "note"] }
+        ? { ...entry, title: "OCR review", member_ids: ["source", "note"] }
         : entry,
     );
     const { graph, surfaceById } = cellGraphFromAuthoredDocument(
@@ -379,13 +343,13 @@ describe("cell document adapter", () => {
     );
     expect(surfaceById.frame).toMatchObject({
       title: "OCR review",
-      memberIds: ["agent", "note"],
+      memberIds: ["source", "note"],
     });
     expect(graph.cards.find((card) => card.id === "frame")).toMatchObject({
-      col: -8,
+      col: -2,
       row: -4,
-      widthCells: 22,
-      heightCells: 18,
+      widthCells: 17,
+      heightCells: 36,
       resizable: false,
     });
     expect(annotations[1]?.position).toEqual({ x: 201, y: 147 });
@@ -413,7 +377,7 @@ describe("cell document adapter", () => {
         presentation: saved.document.presentation,
       },
     );
-    const [operator, collect, agent, defaultAgent, note, frame] = graph.cards;
+    const [operator, collect, note, frame] = graph.cards;
 
     expect(operator).toEqual({
       id: "source",
@@ -578,33 +542,6 @@ describe("cell document adapter", () => {
       showSparePlug: true,
       sparePlugId: "spare",
     });
-    expect(agent).toMatchObject({
-      id: "agent",
-      kind: "agent",
-      title: "Review",
-      subtitle: "example-model",
-      col: -6,
-      row: 4,
-      widthCells: 16,
-      heightCells: 8,
-      ports: [],
-    });
-    expect(surfaceById.agent).toEqual({
-      kind: "agent",
-      modelLabel: "example-model",
-      linkedToolCount: 1,
-      agentStatus: "idle",
-      lastMessageSnippet: "Check the result",
-    });
-    expect(defaultAgent).toMatchObject({
-      title: "Agent",
-      subtitle: "Deployment model",
-      col: 0,
-      row: 0,
-      widthCells: 14,
-      heightCells: 8,
-    });
-
     expect(note).toMatchObject({
       id: "note",
       kind: "annotation",
@@ -670,7 +607,7 @@ describe("cell document adapter", () => {
       cellGraphFromAuthoredDocument(document, registry).graph.cards.map(
         ({ id }) => id,
       ),
-    ).toEqual(["source", "collection", "agent", "default-agent"]);
+    ).toEqual(["source", "collection"]);
   });
 
   it("moves secret inputs off the config band and costs the card no rows", () => {
@@ -1179,7 +1116,6 @@ describe("cell document adapter", () => {
         },
       ],
       origins: [origin],
-      agents: [],
     };
     const docPresentation: SavedGraphDocument["presentation"] = {
       views: [],
@@ -1308,7 +1244,7 @@ describe("cell document adapter", () => {
     });
   });
 
-  it("builds normalized commands for config, plugs, agents, and color hexes", () => {
+  it("builds normalized commands for config, plugs, and color hexes", () => {
     const document = authoredGraphDocument(savedDocument());
 
     expect(annotationHexFromToken("blue")).toBe("#0369a1");
@@ -1363,41 +1299,21 @@ describe("cell document adapter", () => {
 
     const docMoves = graphCommandsFromCellMovesForDocument(document, [
       { cardId: "source", col: 2, row: 1 },
-      { cardId: "agent", col: -4, row: 5 },
     ]);
-    expect(docMoves).toHaveLength(2);
+    expect(docMoves).toHaveLength(1);
     const afterMove = docMoves.reduce(applyGraphCommandNormalized, document);
     expect(afterMove.nodes.find((n) => n.id === "source")?.position).toEqual({
       x: 50,
       y: 25,
     });
-    expect(afterMove.agents.find((a) => a.id === "agent")?.position).toEqual({
-      x: -100,
-      y: 125,
-    });
-
-    const agentResize = graphCommandsFromCellResizeForDocument(document, {
-      cardId: "agent",
-      widthCells: 18,
-      heightCells: 10,
-    });
-    const afterResize = agentResize.reduce(
-      applyGraphCommandNormalized,
-      document,
-    );
-    expect(afterResize.agents.find((a) => a.id === "agent")).toMatchObject({
-      width: 450,
-      height: 250,
-    });
 
     const delCmds = graphCommandsFromCellDeleteForDocument(
       document,
-      ["collection", "agent"],
+      ["collection"],
       ["edge"],
     );
     const afterDel = delCmds.reduce(applyGraphCommandNormalized, document);
     expect(afterDel.nodes.map((n) => n.id)).toEqual(["source"]);
-    expect(afterDel.agents.map((a) => a.id)).toEqual(["default-agent"]);
     expect(afterDel.edges).toEqual([]);
   });
 });

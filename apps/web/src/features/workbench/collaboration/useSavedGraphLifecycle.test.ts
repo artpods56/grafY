@@ -235,7 +235,6 @@ function lifecycleOptions(
     nodes: [],
     edges: [],
     origins: [],
-    agents: [],
   },
 ): { options: LifecycleOptions; callbacks: LifecycleCallbacks } {
   const document = {
@@ -243,7 +242,6 @@ function lifecycleOptions(
     nodes: initialDocument.nodes,
     edges: initialDocument.edges,
     origins: initialDocument.origins,
-    agents: initialDocument.agents,
   };
   const callbacks = {
     replaceDocument: vi.fn((nextDocument: LifecycleOptions["document"]) => {
@@ -251,7 +249,6 @@ function lifecycleOptions(
       document.nodes = nextDocument.nodes;
       document.edges = nextDocument.edges;
       document.origins = nextDocument.origins;
-      document.agents = nextDocument.agents;
     }),
     replacePresentation: vi.fn(),
     refreshNodeSecretStatuses,
@@ -333,7 +330,6 @@ describe("useSavedGraphLifecycle document ownership", () => {
         nodes: [],
         edges: [],
         origins: [],
-        agents: [],
       });
       const hook = await renderHook((props: LifecycleOptions) => {
         const lifecycle = useSavedGraphLifecycle(props);
@@ -956,7 +952,6 @@ describe("useSavedGraphLifecycle document ownership", () => {
         nodes: [],
         edges: [],
         origins: [],
-        agents: [],
       });
       await renderHook(useSavedGraphLifecycle, options);
 

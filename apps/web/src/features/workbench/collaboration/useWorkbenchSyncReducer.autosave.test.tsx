@@ -77,7 +77,6 @@ const draft: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 const noop = () => undefined;

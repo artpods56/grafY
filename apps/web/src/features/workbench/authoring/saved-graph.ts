@@ -144,9 +144,6 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
     origins: [...(graph.document.origins ?? [])].sort((left, right) =>
       left.id.localeCompare(right.id),
     ),
-    agents: [...(graph.document.agents ?? [])].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
     presentation: {
       cards: [...presentation.cards].sort((left, right) =>
         left.id.localeCompare(right.id),

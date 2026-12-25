@@ -56,7 +56,7 @@ class CallTool:
         """Compute one node with ``arguments`` on its inputs, and record no instance.
 
         A tool call is a temporary copy of the node's instance reading the
-        arguments (ADR 0021). It is fingerprinted, planned and scheduled like any
+        arguments (ADR 0032). It is fingerprinted, planned and scheduled like any
         computation, so an identical call finds its result in the store and a call
         that is already in flight is joined rather than repeated. It shares the
         Project's concurrency budget with Runs. No Run is recorded and no instance

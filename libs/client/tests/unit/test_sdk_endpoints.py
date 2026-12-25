@@ -117,7 +117,7 @@ async def test_segments_and_repeated_query_arguments_are_encoded_once(
     assert len(transport.calls) == 1
 
 
-async def test_nullable_success_and_json_lists(
+async def test_json_lists_are_parsed(
     client: GrafyClient, transport: FakeTransport
 ) -> None:
     transport.replies.extend(
@@ -135,24 +135,12 @@ async def test_nullable_success_and_json_lists(
                     }
                 ],
             ),
-            httpx.Response(200, content=b"null"),
         ]
     )
 
     listed = await client.endpoints.workspaces.list_workspaces()
 
     assert listed.data[0].id == WORKSPACE
-
-    active = await client.endpoints.agents.get_active_agent_turn(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT,
-        graph_id="main",
-        agent_id="a",
-        conversation_id=UUID(int=42),
-    )
-
-    assert transport.calls[1].url.path.endswith("/active-turn")
-    assert active.data is None
 
 
 def test_server_defaults_are_optional_but_cannot_be_sent_as_null() -> None:

@@ -32,5 +32,4 @@ export const askAModelDocument: AuthoredGraphDocument = {
   ],
   edges: [],
   origins: [],
-  agents: [],
 };

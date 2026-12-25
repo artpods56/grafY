@@ -400,49 +400,12 @@ scheduler transitions, accepted command batches and secret changes. Frames are
 best-effort observation and never block or cancel a computation; the REST list of
 Runs and instance states is the source of truth. The room assumes one API owner.
 
-### Agent
+### Agent (retired)
 
-A canvas object on a Graph that holds conversations with a model. It is not a node:
-it is never an instance, never scheduled, and links to it never enter a fingerprint.
-Its setup (name, instructions, model, connected context and tools) is Graph document
-content. A Graph may hold several Agents. It uses the deployment default model unless
-whoever configures it gives it an endpoint and key of their own.
-The rebuilt Workbench frame offers no way to add an Agent (ADR 0026); the MCP
-adapter keeps `add_agent`, and a Graph that holds Agents still opens and runs.
-_Avoid_: assistant, chatbot, bot
-
-### Agent conversation
-
-The append-only event history of one thread with one Agent, owned by the Project:
-messages, tool calls, tool results and turn outcomes. Events are never edited;
-continuing from an earlier point forks a new conversation. Readable by anyone with
-`view_project`.
-
-### Turn
-
-One user message and everything the Agent does until it answers, stops or is
-cancelled. Sent over HTTP with a client-chosen turn id, run by the API owner, streamed
-to the Project room. One turn runs at a time per conversation. Interrupted by an API
-restart like a Run.
-_Avoid_: request, job, request/response pair
-
-### Turn receipt
-
-The durable record that a send was accepted, written in the same transaction as its user
-message: who asked, which Agent and canvas state it will run on, which sequence its
-message took, and how it ended. A repeated send is answered from it instead of run again.
-Its terminal state is claimed once, by the cancel, the model failure or the restart
-recovery that gets there first. Streamed text is never the receipt: the message stored
-when the turn ends replaces it, and is what the next turn reads as history.
-_Avoid_: job record, run, outbox
-
-### Agent tool link
-
-The connection from a node's tool handle to an Agent. The node's open
-inputs become parameters the model fills, or are hidden; inputs wired from upstream
-stay fixed; chosen outputs are returned to the model. A tool call runs as a
-computation with no instance, so it is cached but never changes what the node shows.
-A call node is not yet an Agent tool.
+The canvas object that held conversations with a model, with its Agent
+conversations, Turns, Turn receipts and Agent tool links (ADR 0021), is removed.
+Stored Graph documents may still carry `agents`, which nothing runs or
+shows. An "agent" in Project presence is unrelated: a PAT or MCP client.
 
 ### Live tool call
 
@@ -850,8 +813,8 @@ in v1; its scalar settings may still be fed through derived `config.<field>`
 ports. The planner never plans a service node itself, though it walks through
 one to schedule any stale upstream node feeding its `config.<field>` settings;
 the consumer's runner builds the connected provider in-process and validates
-any `RequiresServiceFeature` optional outputs generically. An Agent tool never
-offers a service input to the model; it leaves that input to the Graph.
+any `RequiresServiceFeature` optional outputs generically. A live tool call
+never takes a service input as an argument; it leaves that input to the Graph.
 _Avoid_: OutPort/InPort for services
 
 ### Provider node
@@ -876,7 +839,7 @@ hidden/complex fields. It works identically on operator nodes and provider
 nodes, accepts either an upstream edge or a Library `Origin` (never `MAP`),
 and overlays the materialized scalar onto the saved config before Pydantic
 validation. Config input ports stay separate from declared `input_ports` and
-are never exposed as Agent tool arguments. The same published list is the allowlist
+are never live tool call arguments. The same published list is the allowlist
 a live tool call's `config_overrides` is checked against.
 
 ### TIFF text regions

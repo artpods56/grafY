@@ -115,7 +115,6 @@ function makeInput(overrides: Record<string, unknown> = {}) {
       authoredDocumentRef,
       selectedNodeIdSet: new Set<string>(),
       selectedEdgeIdSet: new Set<string>(),
-      selectedAgentIds: [] as string[],
       applyAuthoringCommands: vi.fn(),
     },
     shellUi: {

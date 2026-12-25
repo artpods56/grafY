@@ -83,7 +83,6 @@ const document: AuthoredGraphDocument = {
     },
   ],
   origins: [],
-  agents: [],
 };
 
 const presentation: GraphPresentation = {
@@ -322,7 +321,6 @@ describe("undoing an unlink", () => {
     nodes: [step("b", 0)],
     edges: [],
     origins: [],
-    agents: [],
   };
   const picture: ArtifactRef = {
     artifact_id: "pic",

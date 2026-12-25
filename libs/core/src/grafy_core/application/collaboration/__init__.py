@@ -266,11 +266,11 @@ class CollaborationService:
         The caller needs ``view_project`` where the copy comes from and
         ``create_project`` where it goes. A copy into another Workspace has every
         Graph sanitized: workspace-scoped references cannot travel, so the files
-        wired into it, the uploads in node settings and Agent links to Library
-        items are left behind. A duplicate inside one Workspace crosses no tenancy
-        line, so it keeps all of them, and its first Run reuses the results the
-        Workspace already stored. The source head must still be where the caller
-        read it, so a copy never takes a draft the source has moved on from.
+        wired into it and the uploads in node settings are left behind. A duplicate
+        inside one Workspace crosses no tenancy line, so it keeps all of them, and its
+        first Run reuses the results the Workspace already stored. The source head
+        must still be where the caller read it, so a copy never takes a draft the
+        source has moved on from.
         """
 
         return await self._rooms.copy(

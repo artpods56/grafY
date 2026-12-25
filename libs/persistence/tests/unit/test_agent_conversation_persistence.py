@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_api.features.agents.conversations import AgentConversationService
 from grafy_core.domain.agent_conversations import (
     AgentConversation,
     AgentConversationTurnOutcome,
@@ -20,7 +19,6 @@ from grafy_core.domain.agent_conversations import (
     TurnOutcomePayload,
     UserMessagePayload,
 )
-from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.projects import Project
 from grafy_core.ports.agent_conversations import AgentConversationAppendError
 from grafy_persistence import schema
@@ -268,52 +266,6 @@ async def test_deleting_the_project_takes_threads_and_events_with_it(
 
 
 @pytest.mark.asyncio
-async def test_forking_copies_the_range_in_order_through_sql(
-    database: Database,
-) -> None:
-    """The service's fork against the SQL adapter: one transaction, copied history."""
-
-    row = await add_project(database, project())
-    source = await add_conversation(database, thread(row))
-    service = AgentConversationService(
-        unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
-    )
-    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        current = source
-        for text in ("one", "two", "three"):
-            await uow.agent_conversations.append(
-                current.event(turn_id=TURN, payload=UserMessagePayload(text=text))
-            )
-            current = current.appended(at=T1)
-        await uow.commit()
-
-    fork = await service.fork(
-        workspace_id=WORKSPACE_ONE,
-        conversation_id=source.id,
-        at_sequence=2,
-        author_user_id=AUTHOR,
-    )
-
-    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        copied = await uow.agent_conversations.list_events(WORKSPACE_ONE, fork.id)
-        untouched = await uow.agent_conversations.list_events(WORKSPACE_ONE, source.id)
-        listed = await uow.agent_conversations.list_for_agent(
-            WORKSPACE_ONE, row.id, GRAPH_ID, AGENT_ID
-        )
-
-    assert [event.payload.text for event in copied] == ["one", "two"]  # type: ignore[attr-defined]
-    assert [event.sequence for event in copied] == [1, 2]
-    assert [event.payload.text for event in untouched] == [  # type: ignore[attr-defined]
-        "one",
-        "two",
-        "three",
-    ]
-    assert fork.source_conversation_id == source.id
-    assert fork.source_sequence == 2
-    assert {item.id for item in listed} == {source.id, fork.id}
-
-
-@pytest.mark.asyncio
 async def test_a_thread_still_has_the_agent_it_began_with_until_its_project_goes(
     database: Database,
 ) -> None:
@@ -325,19 +277,16 @@ async def test_a_thread_still_has_the_agent_it_began_with_until_its_project_goes
 
     row = await add_project(database, project())
     source = await add_conversation(database, thread(row))
-    service = AgentConversationService(
-        unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
-    )
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         await uow.agent_conversations.append(
             source.event(turn_id=TURN, payload=UserMessagePayload(text="one"))
         )
         await uow.commit()
-    fork = await service.fork(
-        workspace_id=WORKSPACE_ONE,
-        conversation_id=source.id,
-        at_sequence=1,
-        author_user_id=AUTHOR,
+    fork = await add_conversation(
+        database,
+        thread(row).model_copy(
+            update={"source_conversation_id": source.id, "source_sequence": 1}
+        ),
     )
 
     async with database.sessions() as session:
@@ -351,15 +300,3 @@ async def test_a_thread_still_has_the_agent_it_began_with_until_its_project_goes
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         assert await uow.agent_conversations.get(WORKSPACE_ONE, fork.id) is None
         assert await uow.agent_conversations.list_events(WORKSPACE_ONE, fork.id) == []
-
-
-@pytest.mark.asyncio
-async def test_the_service_names_a_conversation_that_was_never_there(
-    database: Database,
-) -> None:
-    service = AgentConversationService(
-        unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
-    )
-
-    with pytest.raises(NotFoundError, match="Agent conversation not found"):
-        await service.get(workspace_id=WORKSPACE_ONE, conversation_id=uuid4())
