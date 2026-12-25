@@ -9,6 +9,7 @@ from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
 )
+from grafy_core.spatial.artifacts import infer_feature_property_fields
 from grafy_core.spatial.contracts import (
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
@@ -29,10 +30,13 @@ from grafy_api.features.artifacts.contracts import (
 from grafy_api.features.artifacts.errors import GeoRenderArtifactNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
     GeoFeatureQueryResponse,
+    GeoJsonRenderSourceResponse,
+    GeoPropertyFieldResponse,
     GeoRasterRenderSourceResponse,
     GeoRenderLayerResponse,
     GeoRenderResponse,
 )
+from grafy_api.features.artifacts.geo.feature_data import load_geojson_file_collection
 from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.geo.tiff import (
     TIFF_ARTIFACT_TYPE,
@@ -51,6 +55,7 @@ from grafy_api.features.artifacts.geo.render_layers import (
     feature_render_layer,
 )
 from grafy_api.features.artifacts.geo.sources import (
+    GEOJSON_FILE_ARTIFACT_TYPE,
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     bounds_union,
     load_geo_raster_info,
@@ -73,6 +78,7 @@ class ArtifactGeoService:
         mask_cache: RasterMaskCache | None = None,
     ) -> None:
         self._uow = uow
+        self._storage = storage
         self._queries = FeatureQueries(uow, storage, availability)
         self._availability = availability
         self._tiler = tiler
@@ -157,6 +163,40 @@ class ArtifactGeoService:
                 f"Artifact {artifact.id} is not a supported geo artifact"
             )
         try:
+            if artifact.artifact_type == GEOJSON_FILE_ARTIFACT_TYPE:
+                collection = await load_geojson_file_collection(artifact, self._storage)
+                fields = [
+                    GeoPropertyFieldResponse(
+                        id=field.id, title=field.title, value_type=field.value_type
+                    )
+                    for field in infer_feature_property_fields(collection.features)
+                ]
+                feature_layer = GeoRenderLayerResponse(
+                    id=str(artifact.id),
+                    title=collection.source_name,
+                    visible=True,
+                    opacity=1.0,
+                    min_zoom=0,
+                    max_zoom=22,
+                    source=GeoJsonRenderSourceResponse(
+                        artifact_id=artifact.id,
+                        data_url=(
+                            f"/v1/workspaces/{artifact.workspace_id}/artifacts/"
+                            f"{artifact.id}/geo/features.geojson"
+                        ),
+                        bounds=collection.bounds,
+                        feature_count=len(collection.features),
+                        fields=fields,
+                    ),
+                    style=GeoVectorStyle(),
+                )
+                return GeoRenderResponse(
+                    artifact_id=artifact.id,
+                    kind="feature_collection",
+                    basemap="openstreetmap",
+                    initial_bounds=collection.bounds,
+                    layers=[feature_layer],
+                )
             if artifact.artifact_type == GEO_FEATURE_COLLECTION_ARTIFACT_TYPE:
                 name = artifact.metadata.get("source_name")
                 feature_layer = feature_render_layer(

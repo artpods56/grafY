@@ -16,8 +16,9 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     LibraryProvenance,
 )
+from grafy_core.artifacts.documents import GpkgFile
 from grafy_core.domain.identity import Workspace
-from grafy_core.contracts.files import TIFF_FILE
+from grafy_core.contracts.files import GPKG_FILE, TIFF_FILE
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.identity import IdentityRepositoryPort
 from grafy_core.ports.storage import FileStoragePort
@@ -93,6 +94,8 @@ def _resolved_content_type(
         return explicit.strip()
     if artifact_type == TIFF_FILE.key:
         return "image/tiff"
+    if artifact_type == GPKG_FILE.key:
+        return GpkgFile.media_type
     guessed = guess_type(filename)[0]
     return guessed or "application/octet-stream"
 

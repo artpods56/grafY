@@ -13,6 +13,7 @@ from grafy_core.contracts.files import (
     BLOB_FILE,
     CSV_FILE,
     GEOJSON_FILE,
+    GPKG_FILE,
     JPEG_FILE,
     JSON_FILE,
     PDF_FILE,
@@ -184,6 +185,11 @@ class XlsxFile(File):
     suffix = ".xlsx"
 
 
+class GpkgFile(File):
+    media_type = "application/geopackage+sqlite3"
+    suffix = ".gpkg"
+
+
 class GeoJsonFile(File):
     media_type = "application/geo+json"
     suffix = ".geojson"
@@ -310,6 +316,7 @@ FILE_ARTIFACTS: tuple[Artifact[File], ...] = (
     file_artifact(BMP_FILE, BmpFile),
     file_artifact(PDF_FILE, PdfFile),
     file_artifact(XLSX_FILE, XlsxFile),
+    file_artifact(GPKG_FILE, GpkgFile),
     file_artifact(GEOJSON_FILE, GeoJsonFile),
     file_artifact(JSON_FILE, JsonFile),
     file_artifact(CSV_FILE, CsvFile),
@@ -356,6 +363,7 @@ __all__ = [
     "CsvFile",
     "File",
     "GeoJsonFile",
+    "GpkgFile",
     "JpegFile",
     "JsonFile",
     "PdfFile",

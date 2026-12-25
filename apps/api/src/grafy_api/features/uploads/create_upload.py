@@ -6,13 +6,24 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from mimetypes import guess_type
+from pathlib import Path
 from uuid import UUID, uuid4
 
+from grafy_core.artifacts.documents import GpkgFile
 from grafy_core.domain.uploads import Upload
 from grafy_core.ports.storage import PresigningStorage
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 
 from grafy_api.features.uploads.contracts import UploadTarget
+
+
+def _content_type_for_filename(filename: str) -> str:
+    guessed = guess_type(filename)[0]
+    if guessed is not None:
+        return guessed
+    if Path(filename).suffix.casefold() == GpkgFile.suffix:
+        return GpkgFile.media_type
+    return "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,8 +51,7 @@ class CreateUpload:
             bucket=self.bucket,
             object_key=self._object_key(upload_id),
             expected_size=byte_size,
-            content_type=(content_type or guess_type(filename)[0])
-            or "application/octet-stream",
+            content_type=content_type or _content_type_for_filename(filename),
             created_by_user_id=created_by_user_id,
         )
         async with self.uow_factory() as uow:

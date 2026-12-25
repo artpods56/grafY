@@ -108,6 +108,24 @@ XLSX_FILE = ArtifactTypeSpec(
     preview_kind=ArtifactPreviewKind.FILE,
 )
 
+# A GeoPackage is a SQLite database that names itself in the application id at
+# offset 68. Other applications' ids, such as MBTiles, are refused.
+_SQLITE_HEADER = (0, b"SQLite format 3\x00")
+
+GPKG_FILE = ArtifactTypeSpec(
+    bundle=ArtifactBundleContract(format="binary-file", version=1),
+    key=ArtifactTypeKey("file.gpkg", 1),
+    title="GeoPackage",
+    extensions=("gpkg",),
+    confirmation_rule=_magic(
+        (_SQLITE_HEADER, (68, b"GPKG")),  # 1.2 and later
+        (_SQLITE_HEADER, (68, b"GP10")),
+        (_SQLITE_HEADER, (68, b"GP11")),
+        (_SQLITE_HEADER, (68, b"\x00\x00\x00\x00")),  # writers that leave it unset
+    ),
+    preview_kind=ArtifactPreviewKind.FILE,
+)
+
 GEOJSON_FILE = ArtifactTypeSpec(
     bundle=ArtifactBundleContract(format="binary-file", version=1),
     key=ArtifactTypeKey("file.geojson", 1),
@@ -158,6 +176,7 @@ BUILTIN_FILE_FORMATS: tuple[ArtifactTypeSpec, ...] = (
     BMP_FILE,
     PDF_FILE,
     XLSX_FILE,
+    GPKG_FILE,
     GEOJSON_FILE,
     JSON_FILE,
     CSV_FILE,
@@ -192,6 +211,7 @@ __all__ = [
     "CSV_FILE",
     "ExtensionClaimCollisionError",
     "GEOJSON_FILE",
+    "GPKG_FILE",
     "JPEG_FILE",
     "JSON_FILE",
     "PDF_FILE",

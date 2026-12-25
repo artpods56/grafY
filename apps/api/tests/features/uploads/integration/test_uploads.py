@@ -48,6 +48,7 @@ from grafy_testkit.api.app import sdk_with_overrides
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.system_plugins import build_explicit_plugin_registry
 from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.geopackage import write_geopackage
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
 from pydantic import SecretStr, ValidationError
 
@@ -338,6 +339,38 @@ async def test_upload_rejects_a_known_extension_whose_bytes_disagree(
     row = await _upload_row(uow, target.upload_id)
     assert row is not None
     assert row.status is UploadStatus.FAILED
+
+
+@pytest.mark.parametrize("filename", ["parcels.gpkg", "PARCELS.GPKG"])
+async def test_upload_stores_a_geopackage_with_its_media_type(
+    tmp_path: Path,
+    filename: str,
+) -> None:
+    service, uow, _ = _upload_service(tmp_path)
+    content = write_geopackage(tmp_path / "source.gpkg").read_bytes()
+
+    upload = await _complete_upload(service, filename, content)
+
+    assert upload.artifact_type == "file.gpkg"
+    artifacts = await _artifacts(uow, ArtifactTypeKey("file.gpkg", 1))
+    assert [artifact.content_type for artifact in artifacts] == [
+        "application/geopackage+sqlite3"
+    ]
+
+
+async def test_upload_rejects_another_applications_database_named_gpkg(
+    tmp_path: Path,
+) -> None:
+    service, uow, _ = _upload_service(tmp_path)
+    content = write_geopackage(
+        tmp_path / "tiles.gpkg", application_id=b"MPBX"
+    ).read_bytes()
+
+    with pytest.raises(FileFormatMismatchError, match="does not look like a GPKG"):
+        await _complete_upload(service, "tiles.gpkg", content)
+
+    stored_artifacts = await _artifacts(uow, ArtifactTypeKey("file.gpkg", 1))
+    assert stored_artifacts == []
 
 
 @pytest.mark.parametrize("filename", ["notes.xyz", "README", ".gitignore"])

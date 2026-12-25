@@ -12,14 +12,17 @@ from grafy_core.spatial.contracts import (
     GeoRasterArtifactSource,
     GeoRasterStyle,
 )
-from pydantic import Field
+from pydantic import Field, StrictStr
 
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.maps.layer_config import MapLayerOutput, CommonLayerConfig
 
 
 class RasterLayerConfig(CommonLayerConfig):
-    style: GeoRasterStyle = Field(default_factory=GeoRasterStyle)
+    title: StrictStr = Field(
+        default="Raster layer", min_length=1, max_length=1_024, title="Title"
+    )
+    style: GeoRasterStyle = Field(default_factory=GeoRasterStyle, title="Style")
 
 
 class RasterLayerInput(NodeInput):

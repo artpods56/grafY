@@ -3,6 +3,8 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/client";
+import type { CardPreviewMode } from "../cell-card-geometry";
 import type { ArtifactCardSurfaceData } from "../cell-contracts";
 import { ArtifactPlatePreview } from "./CellArtifactCard";
 import { QueuedPlatePreview } from "./QueuedPlatePreview";
@@ -12,6 +14,12 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const renderMapFrame = vi.fn<() => Promise<Blob | null>>();
 vi.mock("../../artifacts/geo-map/map-snapshot-render", () => ({
   renderMapFrame,
+}));
+
+vi.mock("../../artifacts/geo-map-artifact-renderer", () => ({
+  GeoMapArtifactRenderer: ({ keepFrameAs }: { keepFrameAs: string }) => (
+    <div data-live-map={keepFrameAs} />
+  ),
 }));
 
 /** Pictures the test settles by hand. */
@@ -33,6 +41,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  renderMapFrame.mockReset();
   TestImage.requested = [];
   vi.stubGlobal("Image", TestImage);
   host = document.createElement("div");
@@ -231,4 +240,129 @@ it("clears a failed map to its tile skeleton as soon as the person retries", asy
     host.querySelector('[data-preview-skeleton-kind="map"]'),
   ).not.toBeNull();
   expect(skeleton()).toBe("loading");
+
+  await React.act(async () => retry.resolve(null));
+});
+
+describe("GeoJSON file cards", () => {
+  const toggle = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Pan and zoom"]');
+  const plate = () => host.querySelector('[data-artifact-preview="text"]')!;
+
+  async function renderFile(id: string, mode: CardPreviewMode) {
+    await React.act(async () =>
+      root.render(
+        <ArtifactPlatePreview
+          card={{
+            id: "card",
+            kind: "artifact",
+            title: "Parcels",
+            subtitle: "GeoJSON",
+            col: 0,
+            row: 0,
+            widthCells: 10,
+            heightCells: 8,
+            ports: [],
+          }}
+          surface={{
+            kind: "artifact",
+            previewKind: "text",
+            workspaceId: "ws",
+            artifactTypeId: "file.geojson",
+            artifact: {
+              artifact_id: id,
+              artifact_type: "file.geojson",
+              schema_version: 1,
+            },
+            typeLabel: "GeoJSON",
+          }}
+          selected={mode === "selected"}
+          previewMode={mode}
+          inView={mode !== "offscreen"}
+        />,
+      ),
+    );
+  }
+
+  it("requests neither a frame nor the file offscreen", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    await renderFile("offscreen-file", "offscreen");
+
+    expect(renderMapFrame).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(skeleton()).toBe("waiting");
+  });
+
+  it("uses the settled frame until activated, then restores it on deactivation", async () => {
+    const frame = Promise.withResolvers<Blob | null>();
+    renderMapFrame.mockReturnValue(frame.promise);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL() {
+          return "blob:parcels";
+        }
+      },
+    );
+
+    await renderFile("valid-file", "settled");
+
+    expect(
+      host.querySelector('[data-preview-skeleton-kind="map"]'),
+    ).not.toBeNull();
+    expect(plate().classList.contains("map")).toBe(true);
+    expect(toggle()).toBeNull();
+
+    await React.act(async () => frame.resolve(new Blob(["frame"])));
+    await renderFile("valid-file", "selected");
+
+    expect(host.querySelector("[data-map-frame]")?.getAttribute("src")).toBe(
+      "blob:parcels",
+    );
+    expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    await React.act(async () => toggle()!.click());
+
+    expect(
+      host.querySelector(
+        '[data-cell-interactive-viewport] [data-live-map="valid-file"]',
+      ),
+    ).not.toBeNull();
+
+    await React.act(async () => toggle()!.click());
+
+    expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
+    expect(host.querySelector("[data-map-frame]")).not.toBeNull();
+    expect(renderMapFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([400, 413])(
+    "shows the file text and removes map controls after HTTP %i",
+    async (status) => {
+      const frame = Promise.withResolvers<Blob | null>();
+      renderMapFrame.mockReturnValue(frame.promise);
+      const fetch = vi.fn(
+        async () => new Response('{"name":"unmapped parcels"}'),
+      );
+      vi.stubGlobal("fetch", fetch);
+      await renderFile(`rejected-${status}`, "selected");
+      expect(fetch).not.toHaveBeenCalled();
+
+      await React.act(async () => toggle()!.click());
+      await React.act(async () =>
+        frame.reject(new ApiError(status, "Cannot render")),
+      );
+
+      expect(host.textContent).toContain("unmapped parcels");
+      expect(host.querySelector("[data-preview-failure]")).toBeNull();
+      expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
+      expect(plate().classList.contains("map")).toBe(false);
+      expect(toggle()).toBeNull();
+    },
+  );
 });

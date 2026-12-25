@@ -5,6 +5,7 @@ from typing import Annotated, final, override
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,
@@ -24,36 +25,55 @@ from grafy_plugin_gis.features.wfs_client import (
 
 
 class WfsImportConfig(NodeConfig):
-    service_url: AnyHttpUrl
-    type_name: StrictStr = Field(min_length=1, max_length=1_024)
-    source_name: StrictStr = Field(min_length=1, max_length=1_024)
-    bbox: Bounds | None = None
+    service_url: AnyHttpUrl = Field(title="Service address")
+    type_name: StrictStr = Field(min_length=1, max_length=1_024, title="Feature type")
+    source_name: StrictStr = Field(min_length=1, max_length=1_024, title="Name")
+    bbox: Bounds | None = Field(
+        default=None,
+        title="Area",
+        description="Optional west, south, east, north box to limit the import.",
+    )
     sort_by: StrictStr | None = Field(
         default=None,
         min_length=1,
         max_length=1_024,
+        title="Sort by",
         description="Optional WFS SortBy expression for deterministic paging.",
+        json_schema_extra=field_ui(advanced=True),
     )
-    page_size: StrictInt = Field(default=1_000, ge=1, le=10_000)
+    page_size: StrictInt = Field(
+        default=1_000,
+        ge=1,
+        le=10_000,
+        title="Page size",
+        json_schema_extra=field_ui(advanced=True),
+    )
     max_features: StrictInt = Field(
         default=10_000,
         ge=1,
         le=WFS_IMPORT_MAX_FEATURES,
-        description=(
-            "Required total feature limit for one import; first-release WFS imports "
-            f"accept at most {WFS_IMPORT_MAX_FEATURES:,} features."
-        ),
+        title="Feature limit",
+        description=f"Total features to import, at most {WFS_IMPORT_MAX_FEATURES:,}.",
+        json_schema_extra=field_ui(advanced=True),
     )
     max_page_bytes: StrictInt = Field(
         default=16 * 1024 * 1024,
         ge=1_024,
         le=WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES,
+        title="Page byte limit",
         description=(
             "Maximum response bytes for one WFS page; the complete import also "
             f"has a fixed {WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES}-byte wire limit."
         ),
+        json_schema_extra=field_ui(advanced=True),
     )
-    timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+    timeout_seconds: float = Field(
+        default=30.0,
+        gt=0.0,
+        le=300.0,
+        title="Timeout (seconds)",
+        json_schema_extra=field_ui(advanced=True),
+    )
 
     @field_validator("service_url")
     @classmethod
@@ -77,10 +97,7 @@ class WfsImportConfig(NodeConfig):
             and not isinstance(value, bool)
             and value > WFS_IMPORT_MAX_FEATURES
         ):
-            raise ValueError(
-                "max_features must not exceed the first-release limit of "
-                f"{WFS_IMPORT_MAX_FEATURES}"
-            )
+            raise ValueError(f"max_features must not exceed {WFS_IMPORT_MAX_FEATURES}")
         return value
 
     @field_validator("type_name", "source_name", "sort_by")

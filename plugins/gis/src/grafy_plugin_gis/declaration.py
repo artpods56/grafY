@@ -7,7 +7,7 @@ here and register their nodes against it; ``plugin.py`` lists those modules in
 
 from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.contracts.eval import GeoPointScorer
-from grafy_core.contracts.files import GEOJSON_FILE, JSON_FILE, TIFF_FILE
+from grafy_core.contracts.files import GEOJSON_FILE, GPKG_FILE, JSON_FILE, TIFF_FILE
 from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
@@ -35,6 +35,7 @@ GIS = Plugin(
 GIS.register_artifact_type_dependency(TABLE_DATA)
 GIS.register_artifact_type_dependency(TEXT_VALUE)
 GIS.register_artifact_type_dependency(GEOJSON_FILE)
+GIS.register_artifact_type_dependency(GPKG_FILE)
 GIS.register_artifact_type_dependency(JSON_FILE)
 GIS.register_artifact_type_dependency(TIFF_FILE)
 GIS.register_artifact_type_dependency(VIRTUAL_RASTER)

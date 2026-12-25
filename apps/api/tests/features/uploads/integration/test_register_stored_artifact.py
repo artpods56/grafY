@@ -27,6 +27,7 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, StorageConfig
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.geopackage import write_geopackage
 from grafy_testkit.identity import WORKSPACE_ID, create_schema
 from pydantic import SecretStr
 
@@ -161,6 +162,40 @@ async def test_register_bigtiff_by_slug_appears_in_library_and_deletes_cleanly(
         assert again.artifact_id != registered.artifact_id
         items = await library.list_items(WORKSPACE_ID)
         assert [item.artifact.artifact_id for item in items] == [again.artifact_id]
+    finally:
+        await database.dispose()
+
+
+async def test_register_geopackage_records_its_type_and_media_type(
+    tmp_path: Path,
+) -> None:
+    database_url = await _prepare_db(tmp_path)
+    storage = LocalFileObjectStore(tmp_path / "objects")
+    object_key = "objects/team/parcels.gpkg"
+    payload = write_geopackage(tmp_path / "parcels.gpkg").read_bytes()
+    await _seed_object(storage, object_key, payload)
+
+    database = create_database(database_url)
+    try:
+
+        def uow_factory() -> SqlAlchemyUnitOfWork:
+            return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
+
+        registered = await register_stored(
+            mutations=ArtifactMutations(),
+            uow_factory=uow_factory,
+            storage=storage,
+            storage_backend="local",
+            bucket=BUCKET,
+            artifact_types=ARTIFACT_TYPES,
+            extension_claims=EXTENSION_CLAIMS,
+            workspace="team",
+            object_key=object_key,
+            filename="parcels.gpkg",
+        )
+
+        assert registered.artifact_type == "file.gpkg"
+        assert registered.content_type == "application/geopackage+sqlite3"
     finally:
         await database.dispose()
 

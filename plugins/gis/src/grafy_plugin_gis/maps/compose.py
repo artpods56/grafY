@@ -27,8 +27,12 @@ from grafy_plugin_gis.declaration import GIS
 
 
 class ComposeMapConfig(NodeConfig):
-    basemap: BasemapKind = "openstreetmap"
-    initial_bounds: Bounds | None = None
+    basemap: BasemapKind = Field(default="openstreetmap", title="Basemap")
+    initial_bounds: Bounds | None = Field(
+        default=None,
+        title="Initial bounds",
+        description="Map view when the map opens, as west, south, east, north.",
+    )
 
     @field_validator("initial_bounds")
     @classmethod

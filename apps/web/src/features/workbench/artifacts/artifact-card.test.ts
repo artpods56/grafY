@@ -9,6 +9,7 @@ import {
   canMergeIntoCard,
   cardArtifactRefs,
   collectArtifactCardRefs,
+  isGeoJsonFileArtifact,
   isGeoMapArtifact,
   isImageArtifact,
   mergedArtifactCardValue,
@@ -213,6 +214,23 @@ describe("artifact card value", () => {
         "image/tiff; application=geotiff",
       ),
     ).toBe(false);
+  });
+
+  it("recognizes a GeoJSON file without changing its file identity", () => {
+    const file = ref("upload", "file.geojson");
+
+    expect(isGeoJsonFileArtifact(file)).toBe(true);
+    expect(isGeoMapArtifact(file)).toBe(false);
+  });
+
+  it.each([
+    ["file.geojson", 2],
+    ["file.json", 1],
+    ["geo.feature_collection", 1],
+  ] as const)("excludes %s@%i from GeoJSON file previews", (type, version) => {
+    const artifact = ref("other", type, version);
+
+    expect(isGeoJsonFileArtifact(artifact)).toBe(false);
   });
 
   it("recognizes version 1 GIS artifacts as map cards", () => {

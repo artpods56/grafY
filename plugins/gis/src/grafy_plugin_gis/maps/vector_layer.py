@@ -13,15 +13,19 @@ from grafy_core.spatial.contracts import (
     GeoMapLayer,
     GeoVectorStyle,
 )
-from pydantic import Field
+from pydantic import Field, StrictStr
 
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.maps.layer_config import MapLayerOutput, CommonLayerConfig
 
 
 class VectorLayerConfig(CommonLayerConfig):
+    title: StrictStr = Field(
+        default="Vector layer", min_length=1, max_length=1_024, title="Title"
+    )
     style: GeoFeatureStyle = Field(
         default_factory=GeoVectorStyle,
+        title="Style",
         json_schema_extra=field_ui(
             widget="segmented",
             enum_labels={"vector": "Uniform", "categorized_points": "Categories"},
@@ -55,7 +59,7 @@ async def build_vector_layer(
             opacity=config.opacity,
             min_zoom=config.min_zoom,
             max_zoom=config.max_zoom,
-            source=GeoFeatureArtifactSource(artifact=inputs.features),
+            source=GeoFeatureArtifactSource(artifact=inputs.features.plain()),
             style=config.style,
         )
     )
