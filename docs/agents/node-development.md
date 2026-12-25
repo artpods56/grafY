@@ -168,4 +168,7 @@ Also check when relevant:
   test-tiler`, `just lint-tiler`, `just typecheck-tiler`).
 - Structural moves or shared helper changes: note affected operators in the PR
   description because their `implementation_identity` digests will invalidate
-  cached results once after deploy (ADR 0020).
+  cached results once after deploy (ADR 0020). Any operator, import closure or
+  locked dependency change moves digests in the committed snapshot; record them
+  with `GRAFY_UPDATE_REGISTRY_DIGESTS=1 uv run pytest -c pytest.ini
+  apps/api/tests/unit/test_registry_digests_golden.py`. Its diff is the list.

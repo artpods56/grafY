@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import CardHandle, GraphBuilder
+from grafy_client import CardHandle, GraphBuilder, place_new_items
 from grafy_core.domain.graph_documents import (
     GraphAnnotationLayout,
     GraphDocument,
@@ -23,11 +23,8 @@ from grafy_api.adapters.mcp.tools.authoring import (
 )
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
-    CARD_OFFSET,
     commit,
     edit,
-    free_point,
-    node_or_raise,
 )
 
 
@@ -52,7 +49,8 @@ async def add_card(
 ) -> dict[str, Any]:
     """Put an artifact card on the canvas: a preview of a node output (table,
     map, image, text...) or of stored artifacts. Give exactly one of `follows`
-    or `artifacts`. Without x/y an output card sits right of its node."""
+    or `artifacts`. Without x/y an output card takes the free canvas nearest to the
+    right of its node, and nothing else moves."""
     if (follows is None) == (not artifacts):
         raise ToolError("Give exactly one of follows or artifacts")
     async with grafy() as (client, workspace_id):
@@ -63,11 +61,6 @@ async def add_card(
         position = point(x, y)
         handle: CardHandle
         if follows is not None:
-            if position is None:
-                source = node_or_raise(before, follows.node)
-                position = GraphPoint(
-                    x=source.position.x + CARD_OFFSET, y=source.position.y
-                )
             handle = builder.add_output_card(
                 builder.node(follows.node).output(follows.port),
                 position=position,
@@ -82,8 +75,13 @@ async def add_card(
                     hashes[item.artifact.artifact_id] = item.artifact.sha256
             handle = builder.add_artifact_card(
                 artifact_value(specs, hashes, as_sequence=False),
-                position=position or free_point(before),
+                position=position,
                 card_id=card_id,
+            )
+        after = builder.build(require_complete=False)
+        if position is None:
+            after = place_new_items(
+                after, [handle.card_id], catalog, project=head.document
             )
         result = await commit(
             client,
@@ -91,7 +89,7 @@ async def add_card(
             project_id,
             graph_id,
             head,
-            builder.build(require_complete=False),
+            after,
         )
     return {**result, "card_id": handle.card_id}
 
@@ -150,8 +148,10 @@ async def add_annotation(
     """Draw a note or a named section on the canvas to document the
     Graph. A `text` note carries `text`; a `section` carries a `title` and is
     drawn behind nodes to name a region, so size it to fit every node it should
-    hold: a node is wholly inside a section or wholly outside it."""
+    show. Drawing it around nodes does not make them its members: only a section
+    with members is arranged around them."""
     created: list[str] = []
+    position = point(x, y)
 
     def transform(document: GraphDocument) -> GraphDocument:
         presentation = document.presentation
@@ -162,7 +162,7 @@ async def add_annotation(
         annotation = GraphPresentationAnnotation(
             id=f"annotation-{number:04d}",
             kind=kind,
-            position=point(x, y) or free_point(document),
+            position=position or GraphPoint(x=0, y=0),
             layout=GraphAnnotationLayout(width=width, height=height),
             text=text,
             title=title,
@@ -175,7 +175,9 @@ async def add_annotation(
             )
         )
 
-    result = await edit(project_id, graph_id, transform)
+    result = await edit(
+        project_id, graph_id, transform, place=created if position is None else ()
+    )
     return {**result, "annotation_id": created[0]}
 
 

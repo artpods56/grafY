@@ -97,6 +97,12 @@ Workbench never authorizes MCP.
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
+`author_graph`, `add_nodes`, `add_call_node`, `add_card` and `add_annotation` place
+whatever has no `x` and `y`. `author_graph` lays the whole Graph out around the items
+that do have a position. The others take free canvas and move nothing that is already
+there. `arrange_graph` lays out the whole canvas again. It wraps each section around its
+members, so a section without members is moved aside as an empty frame.
+
 The server also offers a `build-graph` prompt that plans a Graph for a goal, and two
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and
 `grafy://projects/{project_id}/graphs/{graph_id}/canvas`. Artifacts are referenced as

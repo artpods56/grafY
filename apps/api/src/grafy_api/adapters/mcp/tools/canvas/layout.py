@@ -1,29 +1,25 @@
 """Move, resize, and arrange items on the canvas."""
 
-from collections import defaultdict
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
+from grafy_client import arrange_document
 from grafy_core.domain.graph_documents import (
     GraphAgent,
     GraphAnnotationLayout,
     GraphDocument,
-    GraphNode,
     GraphNodeLayout,
     GraphPoint,
     GraphPresentationDocument,
-    GraphPresentationCard,
     GraphPresentationCardLayout,
 )
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import ToolModel
+from grafy_api.adapters.mcp.context import ToolModel, grafy, graph_of
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
-    CARD_OFFSET,
-    COLUMN_WIDTH,
-    ROW_HEIGHT,
+    commit,
     edit,
     replace_node,
 )
@@ -212,79 +208,17 @@ async def resize_item(
     return await edit(project_id, graph_id, transform)
 
 
-def _layered_positions(document: GraphDocument) -> dict[str, GraphPoint]:
-    """Columns by longest path from the sources, rows by current height."""
-    incoming: dict[str, list[str]] = defaultdict(list)
-    for edge in document.edges:
-        incoming[edge.to_node].append(edge.from_node)
-    depth: dict[str, int] = {}
-
-    def depth_of(node_id: str, seen: frozenset[str]) -> int:
-        if node_id in depth:
-            return depth[node_id]
-        parents = [parent for parent in incoming[node_id] if parent not in seen]
-        value = 0
-        if parents:
-            value = 1 + max(depth_of(parent, seen | {node_id}) for parent in parents)
-        depth[node_id] = value
-        return value
-
-    for node in document.nodes:
-        _ = depth_of(node.id, frozenset())
-    columns: dict[int, list[GraphNode]] = defaultdict(list)
-    for node in document.nodes:
-        columns[depth[node.id]].append(node)
-    left = min((node.position.x for node in document.nodes), default=0.0)
-    top = min((node.position.y for node in document.nodes), default=0.0)
-    positions: dict[str, GraphPoint] = {}
-    for column, members in columns.items():
-        members.sort(key=lambda node: (node.position.y, node.position.x))
-        for row, node in enumerate(members):
-            positions[node.id] = GraphPoint(
-                x=left + column * (COLUMN_WIDTH + CARD_OFFSET * 0.5),
-                y=top + row * ROW_HEIGHT,
-            )
-    return positions
-
-
 async def arrange_graph(project_id: UUID, graph_id: str) -> dict[str, Any]:
-    """Tidy the canvas: nodes in left-to-right columns by data flow, each output
-    card beside the node it follows. Annotations stay where they are."""
+    """Tidy the canvas: nodes in left-to-right columns by data flow, with source
+    cards before the node they feed and output cards after the node they follow.
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        positions = _layered_positions(document)
-        followed = {
-            link.target_card_id: link.source_node_id
-            for link in document.presentation.links
-        }
-        stacked: dict[str, int] = defaultdict(int)
-        cards: list[GraphPresentationCard] = []
-        for card in document.presentation.cards:
-            node_id = followed.get(card.id)
-            if node_id is None or node_id not in positions:
-                cards.append(card)
-                continue
-            anchor = positions[node_id]
-            offset = stacked[node_id]
-            stacked[node_id] += 1
-            cards.append(
-                card.model_copy(
-                    update={
-                        "position": GraphPoint(
-                            x=anchor.x + CARD_OFFSET * 0.9,
-                            y=anchor.y + offset * (ROW_HEIGHT * 0.5),
-                        )
-                    }
-                )
-            )
-        return document.with_topology(
-            nodes=tuple(
-                node.model_copy(update={"position": positions[node.id]})
-                for node in document.nodes
-            ),
-            presentation=document.presentation.model_copy(
-                update={"cards": tuple(cards)}
-            ),
+    Each section wraps its members and moves as one block. Nothing overlaps, and a
+    note goes along with the box it stands next to. Every card that has no size
+    yet gets one."""
+    async with grafy() as (client, workspace_id):
+        head = await client.projects.head(workspace_id, project_id)
+        catalog = await client.catalog.get(workspace_id)
+        after = arrange_document(
+            graph_of(head, graph_id).document, catalog, project=head.document
         )
-
-    return await edit(project_id, graph_id, transform)
+        return await commit(client, workspace_id, project_id, graph_id, head, after)

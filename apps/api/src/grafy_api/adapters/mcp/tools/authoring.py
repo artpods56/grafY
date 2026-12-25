@@ -11,7 +11,8 @@ from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import CardHandle, GraphBuilder, NodeHandle
+from grafy_client import CardHandle, GraphBuilder, NodeHandle, arrange_document
+from grafy_client.canvas_layout import CANVAS_ORIGIN
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.collaboration import PROJECT_COMMAND_ADAPTER, ProjectCommand
 from grafy_core.domain.graph_documents import GraphConversion, GraphPoint
@@ -256,6 +257,9 @@ async def author_graph(
     standalone card or `follows` for a card that shows a node output. To change part
     of an existing Graph, use the canvas tools instead (add_node, connect, ...).
 
+    Leave out `x` and `y` and the Graph is laid out by its data flow. A node or
+    card that gives both stays exactly there, and the rest goes around it.
+
     For a reusable Graph, set `open_inputs`: whatever it leaves unconnected becomes
     its ports when another Graph calls it (`add_call_node`).
     """
@@ -269,7 +273,8 @@ async def author_graph(
         if needs_library_hashes(all_artifacts):
             for item in await client.library.list(workspace_id):
                 hashes[item.artifact.artifact_id] = item.artifact.sha256
-        builder = GraphBuilder(await client.catalog.get(workspace_id))
+        catalog = await client.catalog.get(workspace_id)
+        builder = GraphBuilder(catalog)
         handles = _add_nodes(builder, nodes)
         card_handles: dict[str, CardHandle] = {}
         for card in cards or []:
@@ -322,11 +327,22 @@ async def author_graph(
                 binding.fields,
                 effects=binding.effects,
             )
+        pinned = {
+            spec.id
+            for spec in [*nodes, *(cards or [])]
+            if point(spec.x, spec.y) is not None
+        }
+        document = arrange_document(
+            builder.build(open_inputs=open_inputs),
+            catalog,
+            pinned_ids=pinned,
+            origin=None if pinned else CANVAS_ORIGIN,
+        )
         head = await client.projects.upsert_graph(
             workspace_id,
             project_id,
             graph_id=graph_id,
-            document=builder.build(open_inputs=open_inputs),
+            document=document,
             name=graph_name,
             checkpoint=checkpoint,
         )

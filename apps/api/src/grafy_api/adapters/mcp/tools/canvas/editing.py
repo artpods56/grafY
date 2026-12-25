@@ -2,11 +2,17 @@
 
 import json
 from collections.abc import Callable, Sequence
-from typing import Annotated, Any, Final
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import GrafyClient, NodeCatalog, ProjectHead, graph_commands
+from grafy_client import (
+    GrafyClient,
+    NodeCatalog,
+    ProjectHead,
+    graph_commands,
+    place_new_items,
+)
 from grafy_core.domain.collaboration import InGraphCommand, ProjectCommand
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -18,12 +24,6 @@ from grafy_core.contracts.schema import validate_json_schema_value
 from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.context import grafy, graph_of
-
-COLUMN_WIDTH: Final = 380.0
-
-ROW_HEIGHT: Final = 240.0
-
-CARD_OFFSET: Final = 340.0
 
 type Transform = Callable[[GraphDocument], GraphDocument]
 
@@ -64,15 +64,29 @@ async def commit(
     }
 
 
-async def edit(project_id: UUID, graph_id: str, transform: Transform) -> dict[str, Any]:
-    """Read the head, transform one Graph, and submit the difference."""
+async def edit(
+    project_id: UUID,
+    graph_id: str,
+    transform: Transform,
+    *,
+    place: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Read the head, transform one Graph, and submit the difference.
+
+    ``place`` names what ``transform`` adds without a position of its own. It is
+    read after the transform, so it may be a list the transform fills.
+    """
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
-        after = _validated(transform, graph_of(head, graph_id).document)
+        after = validated(transform, graph_of(head, graph_id).document)
+        if place:
+            catalog = await client.catalog.get(workspace_id)
+            after = place_new_items(after, place, catalog, project=head.document)
         return await commit(client, workspace_id, project_id, graph_id, head, after)
 
 
-def _validated(transform: Transform, document: GraphDocument) -> GraphDocument:
+def validated(transform: Transform, document: GraphDocument) -> GraphDocument:
+    """The transformed Graph, or the broken rules as an error the caller reads."""
     try:
         return transform(document)
     except ValidationError as exc:
@@ -98,14 +112,18 @@ def replace_node(document: GraphDocument, updated: GraphNode) -> GraphDocument:
 
 
 def free_point(document: GraphDocument) -> GraphPoint:
-    """Right of everything on the canvas, level with its top."""
+    """Right of everything on the canvas, level with its top.
+
+    Only Agents still use it, and it goes with them (ADR 0041). Anything else
+    is placed by ``place_new_items``, which knows the sizes.
+    """
     xs = [node.position.x for node in document.nodes] + [
         card.position.x for card in document.presentation.cards
     ]
     ys = [node.position.y for node in document.nodes]
     if not xs:
         return GraphPoint(x=0, y=0)
-    return GraphPoint(x=max(xs) + COLUMN_WIDTH, y=min(ys) if ys else 0.0)
+    return GraphPoint(x=max(xs) + 380.0, y=min(ys) if ys else 0.0)
 
 
 def validate_config(

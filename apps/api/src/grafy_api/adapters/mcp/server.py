@@ -51,7 +51,8 @@ Build a whole Graph at once: author_graph. Edit an existing canvas the way a per
 does: get_canvas (ids and positions), then add_nodes, connect, configure_node,
 place_artifacts, add_card, move_items, resize_item, remove_items, arrange_graph,
 add_annotation. Every edit is validated and applied as the Workbench's own
-commands, live for anyone watching the canvas.
+commands, live for anyone watching the canvas. Leave out x and y unless the place
+matters: new items then land on free canvas, clear of everything else.
 Run and read: start_run -> wait_for_run -> get_instance_result -> read_table_page /
 get_geo_render / read_artifact_text. Files: upload_file, list_library.
 Saved split layouts (Named views): list_views, describe_view, then save_view or

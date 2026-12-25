@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from grafy_client import GraphBuilder, graph_interface
+from grafy_client import GraphBuilder, graph_interface, place_new_items
 from grafy_core.domain.collaboration import AddCallNodeCommand
 from grafy_core.domain.graph_documents import (
     GraphArtifactTypeBinding,
@@ -12,19 +12,19 @@ from grafy_core.domain.graph_documents import (
     GraphPoint,
 )
 from grafy_core.kernel.interface import InterfacePort
+from grafy_core.kernel.project import CALL_NODE_KIND, CALL_NODE_OPERATOR_VERSION
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import grafy, graph_of, type_key, type_label
 from grafy_api.adapters.mcp.tools.authoring import NodeSpec, point
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
-    COLUMN_WIDTH,
     commit,
     edit,
-    free_point,
     node_or_raise,
     replace_node,
     validate_config,
+    validated,
 )
 
 
@@ -36,8 +36,8 @@ async def add_nodes(
         Field(
             min_length=1,
             description=(
-                "Nodes to drop on the canvas. Omit x/y to place them in a row "
-                "right of the existing Graph"
+                "Nodes to drop on the canvas. Omit x/y to place them on free "
+                "canvas beside the existing Graph, which does not move"
             ),
         ),
     ],
@@ -50,12 +50,10 @@ async def add_nodes(
         catalog = await client.catalog.get(workspace_id)
         before = graph_of(head, graph_id).document
         builder = GraphBuilder.from_document(catalog, before)
-        anchor = free_point(before)
         added: list[str] = []
-        for index, spec in enumerate(nodes):
-            position = point(spec.x, spec.y) or GraphPoint(
-                x=anchor.x + index * COLUMN_WIDTH, y=anchor.y
-            )
+        unplaced: list[str] = []
+        for spec in nodes:
+            position = point(spec.x, spec.y)
             handle = builder.add_catalog_node(
                 spec.operator_id,
                 spec.config,
@@ -67,13 +65,21 @@ async def add_nodes(
                 node_id=spec.id,
             )
             added.append(handle.node_id)
+            if position is None:
+                unplaced.append(handle.node_id)
+        after = place_new_items(
+            builder.build(require_complete=False),
+            unplaced,
+            catalog,
+            project=head.document,
+        )
         result = await commit(
             client,
             workspace_id,
             project_id,
             graph_id,
             head,
-            builder.build(require_complete=False),
+            after,
         )
     return {**result, "node_ids": added}
 
@@ -139,7 +145,25 @@ async def add_call_node(
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)
         document = graph_of(head, graph_id).document
-        position = point(x, y) or free_point(document)
+        position = point(x, y)
+        if position is None:
+            call = GraphNode(
+                kind=CALL_NODE_KIND,
+                id=node_id,
+                operator_id=callee_graph_id,
+                operator_version=CALL_NODE_OPERATOR_VERSION,
+                position=GraphPoint(x=0, y=0),
+            )
+            placed = place_new_items(
+                validated(
+                    lambda graph: graph.with_topology(nodes=(*graph.nodes, call)),
+                    document,
+                ),
+                [node_id],
+                catalog,
+                project=head.document,
+            )
+            position = node_or_raise(placed, node_id).position
         result = await commit(
             client,
             workspace_id,

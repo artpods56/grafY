@@ -1,6 +1,11 @@
 from grafy_client._endpoints.base import ApiResponse
 from grafy_client.agents import AgentClient
 from grafy_client.artifacts import ArtifactClient
+from grafy_client.canvas_layout import (
+    arrange_document,
+    estimate_canvas_sizes,
+    place_new_items,
+)
 from grafy_client.client import GrafyClient
 from grafy_client.discovery import CatalogClient, WorkspaceClient
 from grafy_client.errors import ExecutionTimeoutError, GrafyClientError
@@ -175,9 +180,12 @@ __all__ = [
     "SourcePlacement",
     "SourceRegion",
     "SourceViewMeta",
+    "arrange_document",
+    "estimate_canvas_sizes",
     "graph_commands",
     "CatalogPortResolver",
     "graph_interface",
+    "place_new_items",
     "ActiveAgentTurn",
     "AgentClient",
     "AgentConversation",
