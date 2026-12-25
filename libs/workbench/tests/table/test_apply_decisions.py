@@ -1530,6 +1530,14 @@ async def test_related_pick_never_borrows_the_item_coordinate(
         (TableValueType.DECIMAL, 30.5, "30.5"),
         (TableValueType.DECIMAL, "30.50", "30.50"),
         (TableValueType.TEXT, 30, "30"),
+        (TableValueType.NUMBER, "5.1", 5.1),
+        (TableValueType.NUMBER, " 5 ", 5.0),
+        (TableValueType.INTEGER, "5", 5),
+        (TableValueType.INTEGER, "5.0", 5),
+        (TableValueType.INTEGER, "9007199254740993", 9007199254740993),
+        pytest.param(TableValueType.INTEGER, 10**400, 10**400, id="huge-integer"),
+        pytest.param(TableValueType.NUMBER, 10**400, 10**400, id="huge-number"),
+        pytest.param(TableValueType.DECIMAL, 10**400, str(10**400), id="huge-decimal"),
     ],
 )
 async def test_related_coordinate_is_written_as_the_item_column_type(
@@ -1584,7 +1592,17 @@ async def test_fractional_point_cannot_enter_an_integer_column(column: str) -> N
     ("value_type", "cell"),
     [
         (TableValueType.INTEGER, 30.5),
-        (TableValueType.INTEGER, "30"),
+        (TableValueType.INTEGER, "30.5"),
+        (TableValueType.INTEGER, "not-a-number"),
+        (TableValueType.INTEGER, "NaN"),
+        (TableValueType.INTEGER, "1e500"),
+        (TableValueType.INTEGER, True),
+        (TableValueType.NUMBER, "abc"),
+        (TableValueType.NUMBER, ""),
+        (TableValueType.NUMBER, "Infinity"),
+        (TableValueType.NUMBER, "1e500"),
+        (TableValueType.NUMBER, True),
+        (TableValueType.DECIMAL, "abc"),
         (TableValueType.DECIMAL, True),
     ],
 )

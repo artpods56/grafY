@@ -383,3 +383,79 @@ def test_partial_related_candidate_leaves_the_missing_coordinate_empty(
     [row] = output.decisions.rows
     assert row["longitude"] == 30.25
     assert row["latitude"] is None
+
+
+def test_approved_related_pick_applies_text_coordinates_as_numbers(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    items_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="items",
+        column_types={"seat_id": "text", "longitude": "number", "latitude": "integer"},
+        row={"seat_id": "a", "longitude": 1.0, "latitude": 2},
+    )
+    candidates_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="candidates",
+        column_types={
+            "seat_id": "text",
+            "longitude": "decimal",
+            "latitude": "text",
+            "candidate_id": "text",
+        },
+        row={"seat_id": "a", "longitude": "5.1", "latitude": "5", "candidate_id": "c1"},
+    )
+    proposal = builtin_sdk.reviews.propose_review_decisions(
+        **target,
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "picked_candidate": "c1",
+                        "picked_candidate_source": "related",
+                    }
+                ]
+            }
+        ),
+    )
+    assert proposal.status_code == 200, proposal.text
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+    approved = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=proposal.data.decisions_artifact_id,
+            changes=[
+                wire.ReviewDecisionChange(
+                    record_key="a",
+                    decision_status="approved",
+                    based_on_hash=queue.evidence_hashes["a"].related["c1"],
+                    picked_candidate="c1",
+                    picked_candidate_source="related",
+                )
+            ],
+            reset_keys=[],
+        ),
+    )
+    assert approved.status_code == 200, approved.text
+
+    output = _run_with_candidates(
+        builtin_sdk,
+        load_table(builtin_sdk, items_id),
+        load_table(builtin_sdk, candidates_id),
+        load_table(builtin_sdk, approved.data.decisions_artifact_id),
+    )
+
+    [row] = output.decisions.rows
+    assert (row["longitude"], row["latitude"]) == (5.1, 5)
+    assert type(row["longitude"]) is float
+    assert type(row["latitude"]) is int

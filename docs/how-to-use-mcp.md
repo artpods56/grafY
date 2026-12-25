@@ -255,6 +255,10 @@ titles. After a `rename_column`, later operations in the same batch still use th
 id; only a cell may name a column added by that batch. Continue from the returned
 `artifact_id`, because later patches address the new table's indices.
 
+A batch holds at most 100 ops. The base may be at most 16 MiB and 50,000 rows; the
+result may be at most 4 MiB and 1,000 columns. A base over 4 MiB (up to 16 MiB) is
+therefore accepted only when the result fits within 4 MiB.
+
 ```json
 {
   "artifact_id": "<base table UUID>",
@@ -278,9 +282,10 @@ modified and deleted rows, column renames, and per-op counts.
 `diff_table` needs only `view_artifacts`. Its default `baseline: "parent"` compares a
 patched table with the artifact it was derived from; `"origin"` walks to the lineage
 root. Pass `against: "<table UUID>"` to compare with an explicit table instead of
-`parent` (it cannot be combined with `origin`). `limit` defaults to 200 and bounds one
-budget of preview cells across modified cells, deleted rows and added rows. Summary
-counts remain complete, and `truncated` reports omitted previews.
+`parent` (it cannot be combined with `origin`). Each input may be at most 16 MiB,
+and together they may contain at most 5,000,000 cells. `limit` defaults to 200 and
+bounds one budget of preview cells across modified cells, deleted rows and added rows.
+Summary counts remain complete, and `truncated` reports omitted previews.
 
 ## Propose decisions for a person to verify
 
@@ -292,13 +297,16 @@ Proposing and handing back also need `edit_project`.
 
 `inspect_review_items` pages keys in queue order (`status: "pending"` by default,
 `offset: 0`, `limit: 10`, at most 25). Undecided and `needs_review` records count as
-pending. An exact `record_key` ignores `status`, including keys containing slashes.
-Each item includes its recorded decision, evidence hashes, item `rows`, and group or
-related `candidates`. Rows have `row_index` and `cells`; candidates also have `id`,
+pending. Status filters select live queue keys only. A saved decision whose item was
+removed has `orphan: true` and remains readable by an exact `record_key` (which ignores
+`status`, including keys containing slashes) or with `status: null`. Each item includes
+its recorded decision, evidence hashes, `orphan`, item `rows`, and group or related
+`candidates`. Rows have `row_index` and `cells`; candidates also have `id`,
 `source`, `row_index` and `evidence_hash`, ready for a proposal. The tool returns at
 most 20 rows and 20 candidates per item, 100 of each per call, 25 columns per query
 and 256 characters per cell. Item and response `truncated` flags report every cap.
-`next_offset` is null at the end.
+`next_offset` is null at the end; when a 100-row or 100-candidate budget stops a page
+early, it points at the first unfetched item.
 
 `propose_review_decisions` files 1 to 50 rows with status `proposed`. Each row
 can carry evidence (a summary, a confidence from 0 to 1, and sources) and an

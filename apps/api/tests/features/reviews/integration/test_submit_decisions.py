@@ -1,7 +1,9 @@
+from uuid import UUID
+
 import pytest
 from grafy_client import wire
 from grafy_client.errors import error_body
-from grafy_core.contracts.table import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA, TableValue
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,
     InGraphCommand,
@@ -983,3 +985,210 @@ def test_submit_decisions_saves_a_note_on_an_old_record_with_both_coordinate_for
     assert record.decision_note == "Check the map"
     assert (record.decision_lon, record.decision_lat) == (30.0, 54.0)
     assert record.field_overrides == {"longitude": 99}
+
+
+@pytest.mark.parametrize("column", ["longitude", "latitude"])
+def test_submit_decisions_refuses_a_huge_integer_coordinate_cell(
+    builtin_sdk: TestSDK, column: str
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+
+    response = builtin_sdk.raw.post(
+        f"{review_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [
+                {
+                    "record_key": "a",
+                    "decision_status": "edited",
+                    "based_on_hash": ITEM_HASHES["a"],
+                    "field_overrides": {column: 10**400},
+                }
+            ],
+            "reset_keys": [],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert "correction is out of range" in detail
+    remaining = builtin_sdk.reviews.list_review_decisions(**target)
+    assert remaining.data.decisions == []
+
+
+def _wire_table(
+    client: TestSDK,
+    project_id: UUID,
+    *,
+    port: str,
+    column_types: dict[str, str],
+    rows: list[dict[str, TableValue]],
+) -> None:
+    response = client.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TABLE_DATA.key.id,
+                "schema_version": TABLE_DATA.key.schema_version,
+                "payload": {
+                    "columns": [
+                        {"id": column, "title": column, "value_type": value_type}
+                        for column, value_type in column_types.items()
+                    ],
+                    "rows": rows,
+                },
+                "title": "A table",
+            }
+        ),
+    )
+    assert response.status_code == 201, response.text
+    set_table_origin(client, project_id, response.data.artifact_id, port=port)
+
+
+@pytest.mark.parametrize(
+    ("column_type", "cell_type", "cell", "column"),
+    [
+        ("integer", "number", 5.4, "longitude"),
+        ("integer", "text", "5.4", "latitude"),
+        ("number", "text", "abc", "longitude"),
+    ],
+    ids=["fraction", "fraction_text", "word"],
+)
+@pytest.mark.parametrize("status", ["approved", "picked", "edited", "rejected"])
+def test_submitting_an_unfit_related_coordinate_is_a_422_and_stores_nothing(
+    builtin_sdk: TestSDK,
+    status: str,
+    column_type: str,
+    cell_type: str,
+    cell: TableValue,
+    column: str,
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    _wire_table(
+        builtin_sdk,
+        project_id,
+        port="items",
+        column_types={
+            "seat_id": "text",
+            "longitude": column_type,
+            "latitude": column_type,
+        },
+        rows=[{"seat_id": "a", "longitude": 1, "latitude": 2}],
+    )
+    _wire_table(
+        builtin_sdk,
+        project_id,
+        port="candidates",
+        column_types={
+            "seat_id": "text",
+            "candidate_id": "text",
+            "longitude": cell_type if column == "longitude" else "integer",
+            "latitude": cell_type if column == "latitude" else "integer",
+        },
+        rows=[
+            {
+                "seat_id": "a",
+                "candidate_id": "c1",
+                "longitude": 30,
+                "latitude": 54,
+                column: cell,
+            }
+        ],
+    )
+    before = builtin_sdk.reviews.list_review_decisions(**target).response.json()
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+
+    response = builtin_sdk.raw.post(
+        f"{review_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [
+                {
+                    "record_key": "a",
+                    "decision_status": status,
+                    "based_on_hash": queue.evidence_hashes["a"].related["c1"],
+                    "picked_candidate": "c1",
+                    "picked_candidate_source": "related",
+                }
+            ],
+            "reset_keys": [],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert f"{column_type} column '{column}'" in detail
+    assert "record 'a'" in detail
+    after = builtin_sdk.reviews.list_review_decisions(**target).response.json()
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    ("status", "correction"),
+    [
+        ("picked", {"decision_lon": 30.0, "decision_lat": 54.0}),
+        ("picked", {"field_overrides": {"longitude": 30}}),
+        ("handback", {"decision_note": "The candidate has no usable longitude"}),
+    ],
+    ids=["point", "cell_edit", "handback"],
+)
+def test_submit_decisions_saves_a_pick_that_never_writes_its_unfit_coordinate(
+    builtin_sdk: TestSDK, status: str, correction: dict[str, object]
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    _wire_table(
+        builtin_sdk,
+        project_id,
+        port="candidates",
+        column_types={
+            "seat_id": "text",
+            "candidate_id": "text",
+            "longitude": "text",
+            "latitude": "number",
+        },
+        rows=[
+            {"seat_id": "a", "candidate_id": "c1", "longitude": "abc", "latitude": 54}
+        ],
+    )
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+    change = wire.ReviewDecisionChange.model_validate(
+        {
+            "record_key": "a",
+            "decision_status": status,
+            "based_on_hash": queue.evidence_hashes["a"].related["c1"],
+            "picked_candidate": "c1",
+            "picked_candidate_source": "related",
+            **correction,
+        }
+    )
+
+    response = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None, changes=[change], reset_keys=[]
+        ),
+    )
+
+    assert response.status_code == 200, response.text
+    [record] = response.data.decisions
+    assert record.decision_status == status

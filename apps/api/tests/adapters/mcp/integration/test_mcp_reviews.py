@@ -1,10 +1,16 @@
 """MCP review tools propose, list and hand back through the REST routes (#503)."""
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
+from uuid import UUID
 
+import pytest
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import TablePage, wire
+from grafy_client.artifacts import ArtifactClient
 from grafy_testkit.api.mcp import Stage, stage_for
+from grafy_testkit.api.sdk import TestSDK
 from pydantic import JsonValue
 
 
@@ -221,6 +227,48 @@ def _group_items() -> dict[str, Any]:
     }
 
 
+type QueryCall = tuple[UUID, tuple[int, ...], int]
+
+
+def _record_table_queries(monkeypatch: pytest.MonkeyPatch) -> list[QueryCall]:
+    original = ArtifactClient.table_query
+    calls: list[QueryCall] = []
+
+    async def counted(
+        self: ArtifactClient,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        *,
+        filter_rows: Sequence[Mapping[str, str | int | float | bool]] = (),
+        highlight_rows: Sequence[Mapping[str, str | int | float | bool]] = (),
+        row_indices: Sequence[int] | None = None,
+        offset: int = 0,
+        limit: int = 50,
+        column_offset: int = 0,
+        column_limit: int = 25,
+        column_ids: Sequence[str] | None = None,
+        max_cell_characters: int = 256,
+    ) -> TablePage:
+        calls.append((artifact_id, tuple(row_indices or ()), limit))
+        return await original(
+            self,
+            workspace_id,
+            artifact_id,
+            filter_rows=filter_rows,
+            highlight_rows=highlight_rows,
+            row_indices=row_indices,
+            offset=offset,
+            limit=limit,
+            column_offset=column_offset,
+            column_limit=column_limit,
+            column_ids=column_ids,
+            max_cell_characters=max_cell_characters,
+        )
+
+    monkeypatch.setattr(ArtifactClient, "table_query", counted)
+    return calls
+
+
 def test_mcp_review_proposals_list_and_handback(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-reviews.sqlite3") as stage:
         token = stage.editor_token
@@ -388,6 +436,7 @@ def test_inspect_review_items_returns_pending_rows_for_a_reader(
         first = inspected["items"][0]
         assert first["record_key"] == "p01"
         assert first["status"] == "pending"
+        assert first["orphan"] is False
         assert first["decision"] is None
         assert first["truncated"] is False
         assert len(first["evidence_hashes"]["item"]) == 64
@@ -427,6 +476,142 @@ def test_inspect_review_items_pages_in_queue_order(tmp_path: Path) -> None:
         assert [item["record_key"] for item in second["items"]] == ["osada/50"]
         assert second["offset"] == 2
         assert second["next_offset"] is None
+
+
+def test_inspect_review_items_separates_orphaned_saved_decisions(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-inspect-orphans.sqlite3") as stage:
+        address, items_table, _ = _setup_review(stage, _places(2))
+        inspected = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "record_key": "p01"},
+                token=stage.reader_token,
+            ),
+        )
+        evidence_hash = inspected["items"][0]["evidence_hashes"]["item"]
+        api = TestSDK(stage.client)
+        api.raw.cookies.set(SESSION_COOKIE, stage.session_cookie)
+        api.raw.cookies.set(CSRF_COOKIE, stage.csrf_value)
+        try:
+            submitted = api.reviews.submit_review_decisions(
+                workspace_id=stage.workspace.id,
+                project_id=address["project_id"],
+                graph_id="main",
+                node_id="review",
+                headers={
+                    "Origin": "http://testserver",
+                    "X-CSRF-Token": stage.csrf_value,
+                },
+                body=wire.SubmitReviewDecisionsRequest(
+                    expected_decisions_artifact_id=None,
+                    changes=[
+                        wire.ReviewDecisionChange(
+                            record_key="p01",
+                            decision_status="approved",
+                            based_on_hash=evidence_hash,
+                        )
+                    ],
+                    reset_keys=[],
+                ),
+            )
+        finally:
+            api.raw.cookies.clear()
+        assert submitted.status_code == 200, submitted.text
+
+        patched = stage.ok(
+            "patch_table",
+            {
+                "artifact_id": items_table["artifact_id"],
+                "ops": [{"op": "delete_row", "row_index": 0}],
+            },
+            token=stage.editor_token,
+        )
+        expected_origin = {
+            "id": "items-review",
+            "to_node": "review",
+            "to_port": "items",
+            "value": {
+                "artifact_id": items_table["artifact_id"],
+                "artifact_type": "table.data",
+                "schema_version": 1,
+                "content_hash": items_table["content_hash"],
+            },
+        }
+        replacement_origin = {
+            **expected_origin,
+            "value": {
+                "artifact_id": patched["artifact_id"],
+                "artifact_type": "table.data",
+                "schema_version": 1,
+                "content_hash": patched["content_hash"],
+            },
+        }
+        stage.ok(
+            "apply_project_commands",
+            {
+                "project_id": address["project_id"],
+                "commands": [
+                    {
+                        "kind": "in_graph",
+                        "graph_id": "main",
+                        "command": {
+                            "kind": "update_origin",
+                            "origin": replacement_origin,
+                            "expected_origin": expected_origin,
+                        },
+                    }
+                ],
+            },
+            token=stage.editor_token,
+        )
+
+        pending = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "limit": 25},
+                token=stage.reader_token,
+            ),
+        )
+        exact = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "record_key": "p01"},
+                token=stage.reader_token,
+            ),
+        )
+        unfiltered = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "status": None, "limit": 25},
+                token=stage.reader_token,
+            ),
+        )
+
+        assert pending["counts"]["pending"] == 1
+        assert pending["total_matching"] == 1
+        assert [item["record_key"] for item in pending["items"]] == ["osada/50"]
+        assert pending["items"][0]["orphan"] is False
+        assert exact["total_matching"] == 1
+        orphan = exact["items"][0]
+        assert orphan["record_key"] == "p01"
+        assert orphan["orphan"] is True
+        assert orphan["status"] == "pending"
+        assert orphan["rows"] == []
+        assert orphan["candidates"] == []
+        assert orphan["evidence_hashes"] is None
+        assert orphan["decision"]["decision_status"] == "approved"
+        assert orphan["decision"]["needs_review"] is True
+        assert unfiltered["total_matching"] == 2
+        assert {item["record_key"]: item["orphan"] for item in unfiltered["items"]} == {
+            "osada/50": False,
+            "p01": True,
+        }
 
 
 def test_related_candidate_id_and_hash_feed_a_proposal(tmp_path: Path) -> None:
@@ -527,9 +712,11 @@ def test_inspect_review_items_accepts_a_slash_key_and_rejects_an_unknown_key(
         assert "does not exist in the queue or saved decisions" in message
 
 
-def test_inspect_review_items_caps_group_rows_and_candidates(tmp_path: Path) -> None:
+def test_inspect_review_items_batches_group_rows_and_stops_at_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with stage_for(tmp_path, "mcp-inspect-group-caps.sqlite3") as stage:
-        address, _, _ = _setup_review(
+        address, items_table, _ = _setup_review(
             stage,
             _group_items(),
             config_overrides={
@@ -537,8 +724,9 @@ def test_inspect_review_items_caps_group_rows_and_candidates(tmp_path: Path) -> 
                 "candidate_source_column": "candidate_id",
             },
         )
+        calls = _record_table_queries(monkeypatch)
 
-        inspected = cast(
+        first_page = cast(
             dict[str, Any],
             stage.ok(
                 "inspect_review_items",
@@ -547,21 +735,89 @@ def test_inspect_review_items_caps_group_rows_and_candidates(tmp_path: Path) -> 
             ),
         )
 
-        items = inspected["items"]
-        assert len(items) == 6
-        assert [len(item["rows"]) for item in items] == [20, 20, 20, 20, 20, 0]
-        assert [len(item["candidates"]) for item in items] == [20, 20, 20, 20, 20, 0]
-        assert sum(len(item["rows"]) for item in items) == 100
-        assert sum(len(item["candidates"]) for item in items) == 100
+        items = first_page["items"]
+        assert [item["record_key"] for item in items] == [
+            f"k{index}" for index in range(5)
+        ]
+        assert [len(item["rows"]) for item in items] == [20] * 5
+        assert [len(item["candidates"]) for item in items] == [20] * 5
         assert all(item["truncated"] is True for item in items)
-        assert inspected["truncated"] is True
-        first = items[0]
-        candidate = first["candidates"][0]
+        assert first_page["total_matching"] == 6
+        assert first_page["next_offset"] == 5
+        assert first_page["truncated"] is True
+        candidate = items[0]["candidates"][0]
         assert candidate["id"] == "k0-c0"
         assert candidate["source"] == "group"
         assert candidate["row_index"] == 0
         assert candidate["cells"]["candidate_id"]["display"] == "k0-c0"
-        assert candidate["evidence_hash"] == first["evidence_hashes"]["item"]
+        assert candidate["evidence_hash"] == items[0]["evidence_hashes"]["item"]
+        expected_indices = tuple(
+            row_index
+            for key_index in range(5)
+            for row_index in range(key_index * 25, key_index * 25 + 20)
+        )
+        assert calls == [(UUID(items_table["artifact_id"]), expected_indices, 100)]
+
+        second_page = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "offset": first_page["next_offset"], "limit": 6},
+                token=stage.reader_token,
+            ),
+        )
+
+        assert [item["record_key"] for item in second_page["items"]] == ["k5"]
+        assert len(second_page["items"][0]["rows"]) == 20
+        assert len(second_page["items"][0]["candidates"]) == 20
+        assert second_page["next_offset"] is None
+        assert len(calls) == 2
+        assert calls[1] == (
+            UUID(items_table["artifact_id"]),
+            tuple(range(125, 145)),
+            20,
+        )
+
+
+def test_inspect_review_items_batches_related_candidate_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with stage_for(tmp_path, "mcp-inspect-related-batch.sqlite3") as stage:
+        address, items_table, candidates_table = _setup_review(
+            stage,
+            _places(4),
+            candidates=_related_candidates(),
+            config_overrides={
+                "candidate_key_column": "seat_id",
+                "candidate_id_column": "candidate_id",
+                "candidate_lon_column": "longitude",
+                "candidate_lat_column": "latitude",
+            },
+        )
+        assert candidates_table is not None
+        calls = _record_table_queries(monkeypatch)
+
+        inspected = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "limit": 4},
+                token=stage.reader_token,
+            ),
+        )
+
+        assert [len(item["candidates"]) for item in inspected["items"]] == [
+            2,
+            0,
+            0,
+            1,
+        ]
+        assert inspected["next_offset"] is None
+        assert inspected["truncated"] is False
+        assert calls == [
+            (UUID(items_table["artifact_id"]), (0, 1, 2, 3), 4),
+            (UUID(candidates_table["artifact_id"]), (0, 1, 2), 3),
+        ]
 
 
 def test_inspect_review_items_marks_column_and_cell_caps(tmp_path: Path) -> None:
@@ -594,6 +850,30 @@ def test_inspect_review_items_marks_column_and_cell_caps(tmp_path: Path) -> None
         assert cells["c00"]["original_length"] == 300
         assert cells["c00"]["display"].endswith("…")
         assert item["truncated"] is True
+        assert inspected["truncated"] is True
+
+
+def test_inspect_review_items_scopes_cell_truncation_to_the_affected_item(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-inspect-cell-scoping.sqlite3") as stage:
+        payload = _places(2)
+        payload["rows"][0]["name"] = "x" * 300
+        address, _, _ = _setup_review(stage, payload)
+
+        inspected = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "limit": 2},
+                token=stage.reader_token,
+            ),
+        )
+
+        first, second = inspected["items"]
+        assert first["rows"][0]["cells"]["name"]["truncated"] is True
+        assert first["truncated"] is True
+        assert second["truncated"] is False
         assert inspected["truncated"] is True
 
 

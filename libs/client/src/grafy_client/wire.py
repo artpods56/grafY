@@ -88,7 +88,7 @@ class AddRegionOp(BaseModel):
 
 class AddTableColumnOp(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    default: Annotated[TablePatchValue | None, BeforeValidator(_non_null)] = None
+    default: TablePatchValue = None
     name: Annotated[str, Field(min_length=1, max_length=255)]
     op: Literal["add_column"]
     title: Annotated[str, Field(min_length=1, max_length=1024)] | None = None

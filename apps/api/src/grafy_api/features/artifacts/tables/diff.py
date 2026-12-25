@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -624,110 +623,6 @@ def _compose_correspondence(
     )
 
 
-def compose_patch_metadata(
-    hops: Sequence[PatchHop],
-    *,
-    base_artifact_id: UUID,
-    base_total: int,
-    base_columns: Sequence[TableColumn] | None = None,
-    target_columns: Sequence[TableColumn] | None = None,
-) -> JsonObject | None:
-    """Compose hops into one metadata object, or return None to fall back.
-
-    The optional schemas let callers validate column lineage without loading
-    intermediate tables. When schemas are omitted, only column-free metadata
-    can be composed; row-only users can still use this helper for old artifacts.
-    """
-    if not hops:
-        return None
-    last = hops[-1]
-    if last.row_count is None:
-        return None
-    has_column_ops = any(
-        isinstance(hop.metadata.get("table_patch"), dict)
-        and any(
-            cast(dict[str, object], hop.metadata["table_patch"]).get(key)
-            for key in ("column_renames", "added_columns", "deleted_columns")
-        )
-        for hop in hops
-    )
-    if (base_columns is None or target_columns is None) and has_column_ops:
-        return None
-    correspondence = _compose_correspondence(
-        base_rows=base_total,
-        base_columns=base_columns or [],
-        target_rows=last.row_count,
-        target_columns=target_columns or [],
-        base_artifact_id=base_artifact_id,
-        hops=hops,
-    )
-    if correspondence is None:
-        return None
-    op_counts: Counter[str] = Counter()
-    for hop in hops:
-        raw = hop.metadata.get("table_patch")
-        if not isinstance(raw, dict):
-            return None
-        counts = _op_counts(cast(dict[str, object], raw).get("op_counts"))
-        if counts is None:
-            return None
-        op_counts.update(counts)
-    patch: dict[str, object] = {
-        "base_artifact_id": str(base_artifact_id),
-        "op_counts": dict(op_counts),
-        "row_index_map": [
-            run.model_dump(mode="json")
-            for run in _runs_from_pairs(correspondence.pairs)
-        ],
-        "added_row_indices": correspondence.added,
-        "modified_row_indices": [],
-        "deleted_base_row_indices": [index for index, _ in correspondence.deleted],
-        "delete_reasons": {
-            str(index): reason
-            for index, reason in correspondence.deleted
-            if reason is not None
-        },
-        "column_renames": {
-            base: target
-            for base, target in correspondence.column_map.items()
-            if base != target
-        },
-        "added_columns": correspondence.added_columns,
-        "deleted_columns": correspondence.deleted_columns,
-        "note": None,
-    }
-    return cast(JsonObject, {"table_patch": patch})
-
-
-def _runs_from_pairs(pairs: Sequence[tuple[int, int]]) -> list[RowRun]:
-    if not pairs:
-        return []
-    runs: list[RowRun] = []
-    start_base, start_target = pairs[0]
-    previous_base, previous_target = pairs[0]
-    for base, target in pairs[1:]:
-        if base == previous_base + 1 and target == previous_target + 1:
-            previous_base, previous_target = base, target
-            continue
-        runs.append(
-            RowRun(
-                base_start=start_base,
-                target_start=start_target,
-                count=previous_base - start_base + 1,
-            )
-        )
-        start_base, start_target = base, target
-        previous_base, previous_target = base, target
-    runs.append(
-        RowRun(
-            base_start=start_base,
-            target_start=start_target,
-            count=previous_base - start_base + 1,
-        )
-    )
-    return runs
-
-
 def canonical_value(value: TableValue, *, numeric: bool = False) -> str:
     """Canonical JSON with one numeric exception for NUMBER columns."""
     if numeric and isinstance(value, int | float) and not isinstance(value, bool):
@@ -916,10 +811,15 @@ def _matched_correspondence(base: Table, target: Table) -> _Correspondence:
     if natural is not None:
         return natural
     if not pairs:
+        common = (
+            min(len(base.rows), len(target.rows))
+            if not base.columns and not target.columns
+            else 0
+        )
         return _Correspondence(
-            pairs=[],
-            deleted=[(index, None) for index in range(len(base.rows))],
-            added=list(range(len(target.rows))),
+            pairs=[(index, index) for index in range(common)],
+            deleted=[(index, None) for index in range(common, len(base.rows))],
+            added=list(range(common, len(target.rows))),
             column_map=columns.column_map,
             added_columns=columns.added_columns,
             deleted_columns=columns.deleted_columns,
@@ -1028,7 +928,7 @@ def _preview_rows(
     for row_index in indices:
         row = rows[row_index]
         values = [(column.id, row.get(column.id)) for column in columns]
-        if values and remaining <= 0:
+        if remaining <= 0:
             truncated = True
             break
         count = min(len(values), MAX_ROW_PREVIEW_CELLS, remaining)
@@ -1048,7 +948,7 @@ def _preview_rows(
                 reason=(reasons or {}).get(row_index),
             )
         )
-        remaining -= count
+        remaining -= max(1, len(cells))
         if row_truncated:
             truncated = True
         if values and remaining <= 0 and count < len(values):
@@ -1249,17 +1149,10 @@ def compute_table_diff(
     )
 
 
-# A short alias is useful to pure callers and keeps the module symmetric with
-# the region diff's compute_* naming.
-compute_diff = compute_table_diff
-
-
 __all__ = [
     "MAX_LINEAGE_HOPS",
     "MAX_PREVIEW_CELL_CHARACTERS",
     "MAX_ROW_PREVIEW_CELLS",
     "PatchHop",
-    "compose_patch_metadata",
-    "compute_diff",
     "compute_table_diff",
 ]

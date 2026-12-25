@@ -97,6 +97,27 @@ async def test_patch_table_preserves_an_explicit_null_cell(
 
 
 @pytest.mark.asyncio
+async def test_patch_table_preserves_an_explicit_null_column_default(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(201, json=TABLE_PATCH_RECEIPT))
+
+    result = await client.artifacts.patch_table(
+        WORKSPACE_ID,
+        ARTIFACT_ID,
+        wire.PatchTableRequest(
+            ops=[wire.AddTableColumnOp(op="add_column", name="extra", default=None)]
+        ),
+    )
+
+    (request,) = transport.calls
+    assert json.loads(request.content) == {
+        "ops": [{"op": "add_column", "name": "extra", "default": None}]
+    }
+    assert result.artifact_id == PATCHED_ARTIFACT_ID
+
+
+@pytest.mark.asyncio
 async def test_patch_table_omits_unset_optional_fields(
     client: GrafyClient, transport: FakeTransport
 ) -> None:

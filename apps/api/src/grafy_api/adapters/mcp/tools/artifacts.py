@@ -174,6 +174,10 @@ async def patch_table(
     that batch still use the old id. The whole batch is validated before any
     edit is applied, and the base artifact is never modified.
 
+    A batch holds at most 100 ops. The base may be at most 16 MiB and 50,000 rows;
+    the result may be at most 4 MiB and 1,000 columns. A base over 4 MiB (up to
+    16 MiB) is therefore accepted only when the result fits within 4 MiB.
+
     Each op has an ``op`` discriminator:
 
     - ``{"op": "set_cell", "row_index": int, "column": id, "value": value}``
@@ -230,8 +234,9 @@ async def diff_table(
 ) -> dict[str, Any]:
     """Compare a ``table.data@1`` artifact with its parent, origin or another table.
 
-    An explicit ``against`` overrides ``parent`` and cannot be combined with
-    ``origin``. ``limit`` is one budget of preview cells spent on modified cells,
+    Each input may be at most 16 MiB, and together they may contain at most
+    5,000,000 cells. An explicit ``against`` overrides ``parent`` and cannot be
+    combined with ``origin``. ``limit`` is one budget of preview cells spent on modified cells,
     deleted rows and added rows; ``summary`` always contains full counts and
     ``truncated`` says whether anything was omitted.
     """

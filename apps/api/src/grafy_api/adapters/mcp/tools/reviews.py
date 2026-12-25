@@ -1,6 +1,7 @@
 """Work a review node's decision queue: read it, propose, hand back."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
@@ -29,6 +30,15 @@ type CandidateRef = tuple[
     Literal["group", "related"], int, str | None, str | None, UUID | None
 ]
 """Source, row index, candidate id, evidence hash and containing artifact."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemPlan:
+    key: str
+    row_indices: list[int]
+    item_query_indices: list[int]
+    candidates: list[CandidateRef]
+    truncated: bool
 
 
 def _record_status(record: ReviewDecisionRecord | None) -> str:
@@ -96,8 +106,9 @@ def _candidate_refs(queue: ReviewDecisionsResponse, key: str) -> list[CandidateR
 
 def _page_row_map(
     page: TablePage, row_indices: Sequence[int]
-) -> tuple[dict[int, dict[str, Any]], bool]:
-    truncated = page.total_columns > len(page.columns)
+) -> tuple[dict[int, dict[str, Any]], bool, bool]:
+    columns_truncated = page.total_columns > len(page.columns)
+    truncated = columns_truncated
     rows: dict[int, dict[str, Any]] = {}
     for row_index, row in zip(page.row_indices, page.rows, strict=False):
         rows[row_index] = {
@@ -108,7 +119,19 @@ def _page_row_map(
             truncated = True
     if any(row_index not in rows for row_index in row_indices):
         truncated = True
-    return rows, truncated
+    return rows, truncated, columns_truncated
+
+
+def _rows_truncated(
+    row_map: dict[int, dict[str, Any]], row_indices: Sequence[int]
+) -> bool:
+    for row_index in row_indices:
+        row = row_map.get(row_index)
+        if row is None:
+            return True
+        if any(cell["truncated"] for cell in row["cells"].values()):
+            return True
+    return False
 
 
 async def _query_row_map(
@@ -116,9 +139,9 @@ async def _query_row_map(
     workspace_id: UUID,
     artifact_id: UUID,
     row_indices: Sequence[int],
-) -> tuple[dict[int, dict[str, Any]], bool]:
+) -> tuple[dict[int, dict[str, Any]], bool, bool]:
     if not row_indices:
-        return {}, False
+        return {}, False, False
     page = await client.artifacts.table_query(
         workspace_id,
         artifact_id,
@@ -128,6 +151,29 @@ async def _query_row_map(
         max_cell_characters=_MAX_CELL_CHARACTERS,
     )
     return _page_row_map(page, row_indices)
+
+
+def _plan_item(queue: ReviewDecisionsResponse, key: str) -> _ItemPlan:
+    all_row_indices = _item_row_indices(queue, key)
+    row_indices = all_row_indices[:_MAX_ROWS_PER_ITEM]
+    all_candidates = _candidate_refs(queue, key)
+    candidates = all_candidates[:_MAX_CANDIDATES_PER_ITEM]
+    group_row_indices = [ref[1] for ref in candidates if ref[0] == "group"]
+    item_query_indices = list(dict.fromkeys([*row_indices, *group_row_indices]))
+    truncated = (
+        len(row_indices) < len(all_row_indices)
+        or len(candidates) < len(all_candidates)
+        or any(ref[4] is None for ref in candidates)
+    )
+    if item_query_indices and queue.items_artifact_id is None:
+        truncated = True
+    return _ItemPlan(
+        key=key,
+        row_indices=row_indices,
+        item_query_indices=item_query_indices,
+        candidates=candidates,
+        truncated=truncated,
+    )
 
 
 async def inspect_review_items(
@@ -143,28 +189,35 @@ async def inspect_review_items(
 
     Keys are selected in queue order. Undecided records and records whose evidence
     changed (``needs_review``) have status ``pending``; ``verified`` gathers the
-    four gold statuses. An exact ``record_key`` ignores ``status`` and fails when
-    the key is absent from both the live queue and saved decisions. ``offset`` and
-    ``limit`` page those keys, and ``next_offset`` is null at the end.
+    four gold statuses. Status filters select live queue keys only. Saved decisions
+    whose item was removed remain readable by an exact ``record_key`` (which ignores
+    ``status``) or with ``status=None`` and have ``orphan=True``. An unknown exact
+    key fails when it is absent from both the live queue and saved decisions.
+    ``offset`` and ``limit`` page those keys, and ``next_offset`` is null at the end.
 
     Each item returns its recorded ``decision`` (or null), ``evidence_hashes``,
-    ``rows`` and ``candidates``. Rows are ``{row_index, cells}`` objects. Candidates
-    add ``id``, ``source`` (``group`` or ``related``) and ``evidence_hash`` so their
+    ``orphan`` and its ``rows`` and ``candidates``. Rows are ``{row_index, cells}``
+    objects. Candidates add ``id``, ``source`` (``group`` or ``related``) and
+    ``evidence_hash`` so their
     values can be passed directly to ``propose_review_decisions``. Group candidates
     use the item row aligned with ``group_candidate_ids``; related candidates use
     the candidate row aligned with ``related_candidate_keys``. Cells map exact
     column ids to their display value and truncation metadata.
 
     At most 20 rows and 20 candidates are returned per item, 100 of each per call,
-    25 columns per query and 256 characters per cell. ``truncated`` on an item and
-    on the response reports any row, candidate, column or cell cap that hid data.
-    This tool is read-only: human gold decisions remain browser-only.
+    25 columns per query and 256 characters per cell. A page stops before an item
+    that would exceed either 100-item budget, with ``next_offset`` pointing at that
+    item. ``truncated`` on an item and on the response reports any row, candidate,
+    column or cell cap that hid data. This tool is read-only: human gold decisions
+    remain browser-only.
     """
     async with grafy() as (client, workspace_id):
         queue = await client.reviews.list_decisions(
             workspace_id, project_id, graph_id, node_id
         )
         records = {record.record_key: record for record in queue.decisions}
+        live_keys = list(dict.fromkeys(queue.item_keys))
+        live_key_set = set(live_keys)
         keys = _queue_keys(queue)
         if record_key is not None:
             if record_key not in keys:
@@ -173,93 +226,105 @@ async def inspect_review_items(
                     "saved decisions"
                 )
             matching = [record_key]
+        elif status is None:
+            matching = keys
         else:
             matching = [
                 key
-                for key in keys
+                for key in live_keys
                 if _matches_status(_record_status(records.get(key)), status)
             ]
 
         total_matching = len(matching)
-        selected_keys = matching[offset : offset + limit]
-        next_offset = (
-            offset + len(selected_keys)
-            if offset + len(selected_keys) < total_matching
-            else None
-        )
-        items: list[dict[str, Any]] = []
+        plans: list[_ItemPlan] = []
         rows_used = 0
         candidates_used = 0
         response_truncated = False
+        next_index = offset
+        for index in range(offset, min(offset + limit, total_matching)):
+            plan = _plan_item(queue, matching[index])
+            if plans and (
+                rows_used + len(plan.item_query_indices) > _MAX_ROWS_PER_CALL
+                or candidates_used + len(plan.candidates) > _MAX_CANDIDATES_PER_CALL
+            ):
+                response_truncated = True
+                break
+            plans.append(plan)
+            rows_used += len(plan.item_query_indices)
+            candidates_used += len(plan.candidates)
+            next_index = index + 1
+        next_offset = next_index if next_index < total_matching else None
 
-        for key in selected_keys:
+        item_query_indices = list(
+            dict.fromkeys(
+                row_index for plan in plans for row_index in plan.item_query_indices
+            )
+        )
+        related_query_indices = list(
+            dict.fromkeys(
+                ref[1]
+                for plan in plans
+                for ref in plan.candidates
+                if ref[0] == "related"
+            )
+        )
+        assert len(item_query_indices) <= _MAX_ROWS_PER_CALL
+        assert len(related_query_indices) <= _MAX_CANDIDATES_PER_CALL
+
+        item_row_map: dict[int, dict[str, Any]] = {}
+        related_row_map: dict[int, dict[str, Any]] = {}
+        items_truncated = False
+        related_truncated = False
+        items_columns_truncated = False
+        related_columns_truncated = False
+        if queue.items_artifact_id is not None:
+            (
+                item_row_map,
+                items_truncated,
+                items_columns_truncated,
+            ) = await _query_row_map(
+                client,
+                workspace_id,
+                queue.items_artifact_id,
+                item_query_indices,
+            )
+        if queue.candidates_artifact_id is not None:
+            (
+                related_row_map,
+                related_truncated,
+                related_columns_truncated,
+            ) = await _query_row_map(
+                client,
+                workspace_id,
+                queue.candidates_artifact_id,
+                related_query_indices,
+            )
+        response_truncated = response_truncated or items_truncated or related_truncated
+
+        items: list[dict[str, Any]] = []
+        for plan in plans:
+            key = plan.key
             record = records.get(key)
             hashes = queue.evidence_hashes.get(key)
-            all_row_indices = _item_row_indices(queue, key)
-            row_budget = max(0, min(_MAX_ROWS_PER_ITEM, _MAX_ROWS_PER_CALL - rows_used))
-            selected_row_indices = all_row_indices[:row_budget]
-            item_truncated = len(selected_row_indices) < len(all_row_indices)
-
-            row_map: dict[int, dict[str, Any]] = {}
-            if selected_row_indices:
-                if queue.items_artifact_id is None:
-                    item_truncated = True
-                else:
-                    row_map, rows_truncated = await _query_row_map(
-                        client,
-                        workspace_id,
-                        queue.items_artifact_id,
-                        selected_row_indices,
-                    )
-                    item_truncated = item_truncated or rows_truncated
-            rows_used += len(selected_row_indices)
+            item_truncated = plan.truncated
+            if plan.item_query_indices:
+                item_truncated = (
+                    item_truncated
+                    or items_columns_truncated
+                    or _rows_truncated(item_row_map, plan.item_query_indices)
+                )
+            related_indices = [ref[1] for ref in plan.candidates if ref[0] == "related"]
+            if related_indices:
+                item_truncated = (
+                    item_truncated
+                    or related_columns_truncated
+                    or _rows_truncated(related_row_map, related_indices)
+                )
             rows = [
-                row_map[row_index]
-                for row_index in selected_row_indices
-                if row_index in row_map
+                item_row_map[row_index]
+                for row_index in plan.row_indices
+                if row_index in item_row_map
             ]
-
-            all_candidates = _candidate_refs(queue, key)
-            candidate_budget = max(
-                0,
-                min(
-                    _MAX_CANDIDATES_PER_ITEM,
-                    _MAX_CANDIDATES_PER_CALL - candidates_used,
-                ),
-            )
-            selected_candidates = all_candidates[:candidate_budget]
-            if len(selected_candidates) < len(all_candidates):
-                item_truncated = True
-            candidates_used += len(selected_candidates)
-
-            group_refs = [ref for ref in selected_candidates if ref[0] == "group"]
-            related_refs = [ref for ref in selected_candidates if ref[0] == "related"]
-            group_rows: dict[int, dict[str, Any]] = {}
-            related_rows: dict[int, dict[str, Any]] = {}
-            if group_refs:
-                artifact_id = group_refs[0][4]
-                if artifact_id is None:
-                    item_truncated = True
-                else:
-                    group_rows, rows_truncated = await _query_row_map(
-                        client,
-                        workspace_id,
-                        artifact_id,
-                        [ref[1] for ref in group_refs],
-                    )
-                    item_truncated = item_truncated or rows_truncated
-            if related_refs:
-                artifact_id = related_refs[0][4]
-                if artifact_id is None:
-                    item_truncated = True
-                else:
-                    related_rows, rows_truncated = await _query_row_map(
-                        client,
-                        workspace_id,
-                        artifact_id,
-                        [ref[1] for ref in related_refs],
-                    )
-                    item_truncated = item_truncated or rows_truncated
 
             candidates: list[dict[str, Any]] = []
             for (
@@ -268,8 +333,8 @@ async def inspect_review_items(
                 candidate_id,
                 evidence_hash,
                 _,
-            ) in selected_candidates:
-                candidate_rows = group_rows if source == "group" else related_rows
+            ) in plan.candidates:
+                candidate_rows = item_row_map if source == "group" else related_row_map
                 row = candidate_rows.get(row_index)
                 cells: dict[str, Any] = {}
                 if row is None:
@@ -290,6 +355,7 @@ async def inspect_review_items(
                 {
                     "record_key": key,
                     "status": _record_status(record),
+                    "orphan": key not in live_key_set,
                     "rows": rows,
                     "candidates": candidates,
                     "decision": dump(record) if record is not None else None,

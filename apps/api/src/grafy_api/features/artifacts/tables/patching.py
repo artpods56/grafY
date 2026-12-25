@@ -71,14 +71,6 @@ class PatchedTable:
     def column_count(self) -> int:
         return len(self.table.columns)
 
-    @property
-    def total_rows(self) -> int:
-        return self.row_count
-
-    @property
-    def total_columns(self) -> int:
-        return self.column_count
-
 
 @dataclass(frozen=True, slots=True)
 class _ColumnPlan:

@@ -14,7 +14,7 @@ and never applied to the source row.
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, cast, final, override
 
@@ -377,6 +377,24 @@ class ReviewEvidence:
             candidate = self.candidates.rows[index]
         return self.policy.snapshot(self.groups[key], candidate)
 
+    def validate_related_coordinates(
+        self, key: str, related_id: str, *, covered: Collection[str]
+    ) -> None:
+        """Refuse a related pick whose coordinate the item column cannot hold.
+
+        ``covered`` names the columns a point or a cell edit writes instead. A
+        missing candidate is left to the snapshot check.
+        """
+        index = self.related.get(key, {}).get(related_id)
+        if self.candidates is None or index is None:
+            return
+        fields = _related_fields(self.candidates.rows[index], self.policy)
+        row = {**self.groups[key][0], **fields}
+        coordinates = (self.lon_column, self.lat_column)
+        for column in self.item_columns:
+            if column.id in coordinates and column.id not in covered:
+                _coordinate_cell(row[column.id], column, key)
+
 
 def _coordinate(value: TableValue, limit: int) -> bool:
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -548,6 +566,26 @@ def _unfit_coordinate(column: TableColumn, key: str) -> UserFacingNodeError:
     )
 
 
+def _finite_decimal(text: str) -> Decimal | None:
+    """Read a coordinate spelled as text, or None when no finite float holds it."""
+    try:
+        parsed = Decimal(text.strip())
+    except InvalidOperation:
+        return None
+    if not parsed.is_finite() or not math.isfinite(float(parsed)):
+        return None
+    return parsed
+
+
+def _is_decimal_text(text: str) -> bool:
+    """Whether a ``decimal`` column accepts this cell."""
+    try:
+        Decimal(text)
+    except InvalidOperation:
+        return False
+    return True
+
+
 def _coordinate_cell(
     value: TableValue,
     column: TableColumn,
@@ -557,21 +595,41 @@ def _coordinate_cell(
 ) -> TableValue:
     """Write a point or candidate coordinate as its item column stores it.
 
-    Nothing is rounded. A ``decimal`` or ``text`` cell that already spells the
-    same number is kept, so ``5.00`` keeps its scale. Whole numbers format
-    without a trailing ``.0`` so the server and browser produce the same text.
+    An ``integer`` column never takes a rounded value. A ``number`` or
+    ``integer`` column reads a candidate's numeric text. A ``decimal`` or
+    ``text`` cell that already spells the same number is kept, so ``5.00`` keeps
+    its scale. Whole numbers format without a trailing ``.0`` so the server and
+    browser produce the same text.
     """
     if value is None:
         return None
     if column.value_type is TableValueType.INTEGER:
-        if isinstance(value, float) and math.isfinite(value) and value.is_integer():
-            return int(value)
-        if isinstance(value, int) and not isinstance(value, bool):
+        if isinstance(value, str):
+            parsed = _finite_decimal(value)
+            if parsed is not None and parsed == parsed.to_integral_value():
+                return int(parsed)
+        elif isinstance(value, float):
+            if value.is_integer():
+                return int(value)
+        elif isinstance(value, int) and not isinstance(value, bool):
+            return value
+        raise _unfit_coordinate(column, key)
+    if column.value_type is TableValueType.NUMBER:
+        if isinstance(value, str):
+            parsed = _finite_decimal(value)
+            if parsed is not None:
+                return float(parsed)
+        elif isinstance(value, float):
+            if math.isfinite(value):
+                return value
+        elif isinstance(value, int) and not isinstance(value, bool):
             return value
         raise _unfit_coordinate(column, key)
     if column.value_type not in (TableValueType.DECIMAL, TableValueType.TEXT):
         return value
     if isinstance(value, str):
+        if column.value_type is TableValueType.DECIMAL and not _is_decimal_text(value):
+            raise _unfit_coordinate(column, key)
         return value
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise _unfit_coordinate(column, key)

@@ -2,12 +2,16 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
 
 import pytest
+from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import wire
 from grafy_testkit.api.mcp import Stage, stage_for
+from grafy_testkit.api.sdk import TestSDK
 
 TABLE_TOOLS = {"patch_table", "diff_table"}
 
@@ -161,6 +165,30 @@ def test_patch_round_trip_preserves_null_and_applies_row_and_column_ops(
     ]
 
 
+def test_patch_accepts_an_explicit_null_column_default(table: TableStage) -> None:
+    result = table.stage.tool(
+        "patch_table",
+        {
+            "artifact_id": str(table.base_id),
+            "ops": [
+                {
+                    "op": "add_column",
+                    "name": "extra",
+                    "type": "text",
+                    "default": None,
+                }
+            ],
+        },
+        token=table.stage.editor_token,
+    )
+
+    assert not result.get("isError"), result
+    receipt = cast(dict[str, Any], result["structuredContent"])
+    saved = table.content(UUID(receipt["artifact_id"]))
+    assert saved["columns"][-1]["id"] == "extra"
+    assert [row["extra"] for row in saved["rows"]] == [None, None, None]
+
+
 def test_diff_supports_parent_origin_and_explicit_against_for_a_reader(
     table: TableStage,
 ) -> None:
@@ -258,6 +286,52 @@ def test_read_only_token_cannot_patch_but_can_diff(table: TableStage) -> None:
         token=table.stage.reader_token,
     )
     assert not diffed.get("isError"), diffed
+
+
+def test_diff_requires_view_artifacts(table: TableStage) -> None:
+    result = table.stage.tool(
+        "diff_table",
+        {
+            "artifact_id": str(table.base_id),
+            "against": str(table.base_id),
+        },
+        token=table.stage.blind_token,
+    )
+
+    assert "403" in error_text(result)
+
+
+def test_patch_requires_view_artifacts(table: TableStage) -> None:
+    stage = table.stage
+    api = TestSDK(stage.client)
+    api.raw.cookies.set(SESSION_COOKIE, stage.session_cookie)
+    api.raw.cookies.set(CSRF_COOKIE, stage.csrf_value)
+    try:
+        issued = api.workspaces.create_personal_access_token(
+            workspace_id=stage.workspace.id,
+            headers={
+                "Origin": "http://testserver",
+                "X-CSRF-Token": stage.csrf_value,
+            },
+            body=wire.PersonalAccessTokenCreateRequest(
+                label="edit without artifacts",
+                scopes=["view_project", "edit_project"],
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            ),
+        ).data
+    finally:
+        api.raw.cookies.clear()
+
+    result = stage.tool(
+        "patch_table",
+        {
+            "artifact_id": str(table.base_id),
+            "ops": [{"op": "delete_row", "row_index": 0}],
+        },
+        token=issued.token,
+    )
+
+    assert "403" in error_text(result)
 
 
 @pytest.mark.parametrize(

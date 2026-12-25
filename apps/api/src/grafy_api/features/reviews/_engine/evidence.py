@@ -32,8 +32,12 @@ from grafy_api.features.reviews._engine.queue import HUMAN_DECISION_STATUSES
 def _number_or_none(value: TableValue) -> float | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, int | float) and math.isfinite(value):
-        return float(value)
+    if isinstance(value, int | float):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+        return number if math.isfinite(number) else None
     if isinstance(value, str) and value.strip() != "":
         try:
             parsed = float(value)
@@ -148,6 +152,27 @@ def _validate_correction(
                 raise ReviewInvalidError("The coordinate correction is out of range")
 
 
+def _validate_related_coordinates(
+    evidence: ReviewEvidence,
+    change: ReviewDecisionChange | ReviewProposalItem,
+    point: tuple[float | None, float | None],
+) -> None:
+    """A picked candidate's coordinates must fit the columns they will fill."""
+    picked = change.picked_candidate
+    if change.picked_candidate_source != "related" or picked is None:
+        return
+    covered = set(change.field_overrides)
+    for column, value in zip((evidence.lon_column, evidence.lat_column), point):
+        if column is not None and value is not None:
+            covered.add(column)
+    try:
+        evidence.validate_related_coordinates(
+            change.record_key, picked, covered=covered
+        )
+    except UserFacingNodeError as exc:
+        raise ReviewInvalidError(str(exc)) from exc
+
+
 def validate_human_changes(
     changes: list[ReviewDecisionChange],
     items: Table,
@@ -182,6 +207,11 @@ def validate_human_changes(
             lon_column=lon,
             lat_column=lat,
         )
+        # A handback is never applied, so a reviewer can return a bad candidate.
+        if status != "handback":
+            _validate_related_coordinates(
+                evidence, change, (change.decision_lon, change.decision_lat)
+            )
 
 
 def guard_human_decisions(
@@ -220,6 +250,7 @@ def merged_proposals(
             lon_column=evidence.lon_column,
             lat_column=evidence.lat_column,
         )
+        _validate_related_coordinates(evidence, item, (item.lon, item.lat))
         merged[item.record_key] = ReviewDecisionRecord(
             record_key=item.record_key,
             decision_status="proposed",

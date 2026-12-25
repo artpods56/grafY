@@ -1,6 +1,6 @@
 """Unit tests for metadata-composed and matched table diffs."""
 
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -18,7 +18,9 @@ from grafy_api.features.artifacts.tables.diff import (
     compute_table_diff,
 )
 from grafy_api.features.artifacts.tables.patch_contracts import (
+    AddTableColumnOp,
     AddTableRowOp,
+    DeleteTableColumnOp,
     DeleteTableRowOp,
     RenameTableColumnOp,
     SetTableCellOp,
@@ -363,3 +365,128 @@ def test_large_matcher_does_not_do_quadratic_cell_comparisons(
     assert result.summary.base_rows == row_count
     assert result.summary.target_rows == row_count
     assert comparisons < 1_000_000
+
+
+def test_zero_column_self_diff_reports_every_row_unchanged() -> None:
+    table = Table(columns=[], rows=[{}, {}, {}])
+
+    result = _diff(table, table)
+
+    assert result.method == "matched"
+    assert result.summary.added_rows == 0
+    assert result.summary.deleted_rows == 0
+    assert result.summary.modified_rows == 0
+    assert result.summary.modified_cells == 0
+    assert result.summary.unchanged_rows == 3
+    assert result.added_rows == []
+    assert result.deleted_rows == []
+    assert result.modified_cells == []
+    assert result.truncated is False
+
+
+@pytest.mark.parametrize(("base_rows", "target_rows"), [(3000, 0), (0, 3000)])
+def test_zero_column_row_previews_consume_the_limit_budget(
+    base_rows: int, target_rows: int
+) -> None:
+    base = Table(columns=[], rows=[{} for _ in range(base_rows)])
+    target = Table(columns=[], rows=[{} for _ in range(target_rows)])
+
+    result = _diff(base, target, limit=1)
+
+    assert result.summary.base_rows == base_rows
+    assert result.summary.target_rows == target_rows
+    assert result.summary.deleted_rows == base_rows
+    assert result.summary.added_rows == target_rows
+    assert len(result.deleted_rows) + len(result.added_rows) == 1
+    assert result.truncated is True
+
+
+def test_delete_then_readd_same_column_across_two_patches() -> None:
+    base = Table(
+        columns=[
+            _column("id", TableValueType.INTEGER),
+            _column("value"),
+            _column("x"),
+        ],
+        rows=[{"id": 1, "value": "a", "x": "old"}],
+    )
+    first = apply_table_patch(base, [DeleteTableColumnOp(op="delete_column", name="x")])
+    first_id = UUID("00000000-0000-0000-0000-000000000003")
+    second = apply_table_patch(
+        first.table,
+        [
+            AddTableColumnOp(
+                op="add_column",
+                name="x",
+                type=TableValueType.TEXT,
+                default="new",
+            )
+        ],
+    )
+    second_id = UUID("00000000-0000-0000-0000-000000000004")
+    hops = [
+        PatchHop(first_id, len(first.table.rows), _metadata(BASE_ID, first)),
+        PatchHop(second_id, len(second.table.rows), _metadata(first_id, second)),
+    ]
+
+    result = compute_table_diff(
+        base,
+        second.table,
+        base_artifact_id=BASE_ID,
+        target_artifact_id=second_id,
+        target_metadata=cast(JsonObject, {}),
+        hops=hops,
+    )
+
+    assert result.method == "patch_metadata"
+    assert result.columns.removed == ["x"]
+    assert result.columns.added == ["x"]
+    assert result.summary.modified_cells == 0
+    assert result.summary.unchanged_rows == 1
+
+
+@pytest.mark.parametrize(
+    "tamper", ["overlapping_runs", "wrong_row_count", "wrong_base_artifact_id"]
+)
+def test_tampered_patch_metadata_cleanly_falls_back_to_matched(
+    tamper: str,
+) -> None:
+    base = _table()
+    outcome = apply_table_patch(
+        base,
+        [
+            SetTableCellOp(op="set_cell", row_index=0, column="value", value="A"),
+            DeleteTableRowOp(op="delete_row", row_index=1),
+        ],
+    )
+    metadata = cast(dict[str, Any], _metadata(BASE_ID, outcome))
+    patch = cast(dict[str, Any], metadata["table_patch"])
+    hops: list[PatchHop] | None = None
+    if tamper == "overlapping_runs":
+        runs = cast(list[dict[str, int]], patch["row_index_map"])
+        runs[1]["base_start"] = 0
+    elif tamper == "wrong_row_count":
+        hops = [
+            PatchHop(
+                TARGET_ID,
+                len(outcome.table.rows) + 1,
+                cast(JsonObject, metadata),
+            )
+        ]
+    else:
+        patch["base_artifact_id"] = str(UUID("00000000-0000-0000-0000-000000000009"))
+
+    result = _diff(
+        base,
+        outcome.table,
+        metadata=cast(JsonObject, metadata),
+        hops=hops,
+    )
+
+    assert result.method == "matched"
+    assert result.summary.base_rows == 3
+    assert result.summary.target_rows == 2
+    assert result.summary.deleted_rows == 1
+    assert result.summary.added_rows == 0
+    assert result.summary.modified_cells == 1
+    assert result.summary.unchanged_rows == 1
