@@ -670,6 +670,14 @@ describe("Workspace member changes", () => {
       );
     });
 
+    // SWR defers the mount revalidation to the next animation frame when the
+    // cache already holds data for the key (swr/dist/index/index.mjs:
+    // `rAF(softRevalidate)` in the mount effect). Wait for that frame so the
+    // 403 rejection and the resulting re-render land before the assertions.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+
     expect(mocks.listMembers).toHaveBeenCalledOnce();
     expect(document.querySelector("form")).toBeNull();
     expect(document.querySelector('[aria-label="Role for Owner"]')).toBeNull();
