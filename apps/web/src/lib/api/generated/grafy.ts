@@ -4892,6 +4892,8 @@ export interface components {
             readonly output_port?: string | null;
             /** Paused */
             readonly paused?: boolean;
+            /** Query Ignore Coordinates */
+            readonly query_ignore_coordinates?: boolean;
             /** Query Lat Column */
             readonly query_lat_column?: string | null;
             /** Query Lon Column */

@@ -1329,6 +1329,7 @@ class GraphPresentationViewPaneSourceLiveTool(BaseModel):
     output_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     output_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     paused: Annotated[bool | None, BeforeValidator(_non_null)] = None
+    query_ignore_coordinates: Annotated[bool | None, BeforeValidator(_non_null)] = None
     query_lat_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     query_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     query_name_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None

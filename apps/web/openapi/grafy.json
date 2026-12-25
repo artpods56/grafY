@@ -6326,6 +6326,10 @@
             "title": "Paused",
             "type": "boolean"
           },
+          "query_ignore_coordinates": {
+            "title": "Query Ignore Coordinates",
+            "type": "boolean"
+          },
           "query_lat_column": {
             "anyOf": [
               {
