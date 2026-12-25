@@ -1,8 +1,11 @@
 """The GeoPackage layer listing, over real uploads, sessions and access tokens."""
 
+import asyncio
 import sqlite3
+import struct
+import threading
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -15,7 +18,11 @@ from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactObject, artifact_id
-from grafy_core.spatial.geopackage import GEOPACKAGE_MAX_BYTES
+from grafy_core.spatial.geopackage import (
+    GEOPACKAGE_MAX_BYTES,
+    GeoPackageError,
+    open_geopackage,
+)
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.api.mcp import Stage, stage_for
 from grafy_testkit.api.sdk import TestSDK
@@ -324,8 +331,15 @@ def test_a_layer_too_slow_to_count_is_listed_without_its_count(
             GeoPackageTable(name="small", features=_points(2)),
         ]
     )
-    # An expired deadline stops only statements long enough to be checked.
-    monkeypatch.setattr(geopackage, "_INSPECTION_TIMEOUT_SECONDS", 0.0)
+
+    def open_expired(
+        path: Path, *, timeout_seconds: float, cancelled: Callable[[], bool]
+    ) -> AbstractContextManager[sqlite3.Connection]:
+        return open_geopackage(path, timeout_seconds=0.0, cancelled=cancelled)
+
+    # An expired deadline stops only statements long enough to be checked. Only
+    # SQLite's deadline expires here: coordinate systems still have their time.
+    monkeypatch.setattr(geopackage, "open_geopackage", open_expired)
 
     result = gpkg.layers(artifact_id)
 
@@ -456,3 +470,217 @@ def test_a_stored_object_that_is_gone_is_reported_as_unavailable(
 
     assert response.status_code == 500, response.text
     assert error_body(response).code == "artifact.content_unavailable"
+
+
+def _write(path: Path, tables: list[GeoPackageTable], *statements: str) -> bytes:
+    """A file shaped in ways the conforming writer cannot."""
+
+    write_geopackage(path, tables)
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        for statement in statements:
+            connection.execute(statement)
+    return path.read_bytes()
+
+
+def _layer_rows(name: str) -> tuple[str, str]:
+    return (
+        "INSERT INTO gpkg_contents (table_name, data_type) "
+        f"VALUES ('{name}', 'features')",
+        "INSERT INTO gpkg_geometry_columns "
+        f"VALUES ('{name}', 'geom', 'POINT', 4326, 0, 0)",
+    )
+
+
+def _doubled_text() -> str:
+    """A subquery yielding 8 MiB of text from a few hundred bytes."""
+
+    subquery = "(SELECT 'aaaaaaaaaaaaaaaa' AS x)"
+    for _ in range(19):
+        subquery = f"(SELECT z.x || z.x AS x FROM {subquery} AS z LIMIT 1)"
+    return subquery
+
+
+def test_a_view_over_an_over_wide_subquery_is_left_out(gpkg: GpkgStage) -> None:
+    values = ", ".join(f"b.x || '{i}' AS c{i}" for i in range(1_500))
+    content = _write(
+        gpkg.directory / "wide.gpkg",
+        [GeoPackageTable(name="points", features=_points(1))],
+        "CREATE VIEW v AS SELECT p.geom AS geom FROM points AS p, "
+        f"(SELECT DISTINCT {values} FROM {_doubled_text()} AS b) AS q",
+        *_layer_rows("v"),
+    )
+    artifact_id = gpkg.upload("wide.gpkg", content)
+
+    result = gpkg.layers(artifact_id)
+
+    assert [layer.name for layer in result.data.layers] == ["points"]
+
+
+def test_view_column_names_too_large_to_hold_are_unreadable(gpkg: GpkgStage) -> None:
+    fifty_copies = ", ".join(f"wide AS a{i}" for i in range(50))
+    ten_copies = ", ".join(f"w1 AS b{i}" for i in range(10))
+    content = _write(
+        gpkg.directory / "names.gpkg",
+        [GeoPackageTable(name="points")],
+        f'CREATE TABLE wide ("{"n" * 200_000}" TEXT)',
+        f"CREATE VIEW w1 AS SELECT * FROM {fifty_copies}",
+        "CREATE VIEW v AS SELECT p.geom AS geom, w.* FROM points AS p, "
+        f"(SELECT * FROM {ten_copies}) AS w",
+        *_layer_rows("v"),
+    )
+    artifact_id = gpkg.upload("names.gpkg", content)
+
+    response = gpkg.get(artifact_id)
+
+    assert response.status_code == 422, response.text
+    assert "too much memory" in error_body(response).detail
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        pytest.param("search", "TABLE", id="virtual-table"),
+        pytest.param("through", "VIEW", id="view"),
+    ],
+)
+def test_a_disguised_schema_type_does_not_reach_a_virtual_table(
+    gpkg: GpkgStage, name: str, kind: str
+) -> None:
+    content = _write(
+        gpkg.directory / "spoof.gpkg",
+        [GeoPackageTable(name="points")],
+        "CREATE VIRTUAL TABLE search USING fts4(geom)",
+        "CREATE VIEW through AS SELECT geom FROM search",
+        *_layer_rows("search"),
+        *_layer_rows("through"),
+        "PRAGMA writable_schema=ON",
+        f"UPDATE sqlite_schema SET type = '{kind}' WHERE name = '{name}'",
+    )
+    artifact_id = gpkg.upload("spoof.gpkg", content)
+
+    result = gpkg.layers(artifact_id)
+
+    summaries = [(layer.name, layer.readable) for layer in result.data.layers]
+    assert summaries == [("points", True), ("through", False)]
+
+
+def test_layers_with_names_that_cannot_be_quoted(gpkg: GpkgStage) -> None:
+    content = _write(
+        gpkg.directory / "names.gpkg",
+        [
+            GeoPackageTable(name="good"),
+            GeoPackageTable(name="long_column", columns=[("c" * 1_025, "TEXT")]),
+        ],
+        *_layer_rows("z" * 1_025),
+    )
+    artifact_id = gpkg.upload("names.gpkg", content)
+
+    result = gpkg.layers(artifact_id)
+
+    summaries = [(layer.name, layer.readable) for layer in result.data.layers]
+    assert summaries == [("good", True), ("long_column", False)]
+
+
+def test_layers_naming_one_authority_resolve_it_once(
+    gpkg: GpkgStage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifact_id = gpkg.geopackage(
+        [GeoPackageTable(name=f"layer{i}", srs_id=100 + i) for i in range(3)],
+        srs=tuple(
+            # The definitions differ, but the registry entry decides.
+            GeoPackageSrsRow(100 + i, "EPSG", 2180, definition=f"{WKT} {i}")
+            for i in range(3)
+        ),
+    )
+    resolved: list[tuple[str, int]] = []
+    from_authority = CRS.from_authority
+
+    def recording(organization: str, code: int) -> CRS:
+        resolved.append((organization, code))
+        return from_authority(organization, code)
+
+    monkeypatch.setattr(geopackage.CRS, "from_authority", recording)
+
+    result = gpkg.layers(artifact_id)
+
+    assert [layer.readable for layer in result.data.layers] == [True] * 3
+    assert resolved == [("EPSG", 2180)]
+
+
+def test_coordinate_systems_past_the_deadline_refuse_the_file(
+    gpkg: GpkgStage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifact_id = gpkg.geopackage([GeoPackageTable(name="layer")])
+    monkeypatch.setattr(geopackage, "_INSPECTION_TIMEOUT_SECONDS", 0.0)
+
+    response = gpkg.get(artifact_id)
+
+    assert response.status_code == 422, response.text
+    assert "Timed out" in error_body(response).detail
+
+
+async def test_cancelling_the_request_stops_coordinate_system_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_geopackage(
+        tmp_path / "slow.gpkg",
+        [GeoPackageTable(name=f"layer{i}", srs_id=100 + i) for i in range(3)],
+        srs=tuple(GeoPackageSrsRow(100 + i, "EPSG", 2180 + i) for i in range(3)),
+    )
+    loop = asyncio.get_running_loop()
+    resolving = asyncio.Event()
+    cancelled = threading.Event()
+    resolved: list[int] = []
+
+    def resolve_until_cancelled(organization: str, code: int) -> CRS:
+        resolved.append(code)
+        loop.call_soon_threadsafe(resolving.set)
+        cancelled.wait()
+        return CRS.from_epsg(code)
+
+    monkeypatch.setattr(geopackage.CRS, "from_authority", resolve_until_cancelled)
+    listing = asyncio.create_task(
+        asyncio.to_thread(geopackage._read_layers, path, cancelled.is_set)  # pyright: ignore[reportPrivateUsage]
+    )
+    await resolving.wait()
+
+    cancelled.set()
+    with pytest.raises(GeoPackageError, match="cancelled"):
+        await listing
+
+    assert len(resolved) == 1
+
+
+def test_an_empty_collection_flood_is_listed_without_decoding_it(
+    gpkg: GpkgStage,
+) -> None:
+    count = 200_000
+    flood = struct.pack("<BII", 1, 7, count) + struct.pack("<BII", 1, 7, 0) * count
+    artifact_id = gpkg.geopackage(
+        [
+            GeoPackageTable(
+                name="flood", features=[GeoPackageFeature(gpkg_geometry(flood))]
+            )
+        ]
+    )
+
+    result = gpkg.layers(artifact_id)
+
+    [layer] = result.data.layers
+    assert (layer.feature_count, layer.readable) == (1, True)
+
+
+async def test_four_listings_of_one_file_succeed_together(tmp_path: Path) -> None:
+    path = write_geopackage(
+        tmp_path / "shared.gpkg",
+        [GeoPackageTable(name="layer", features=_points(2_000))],
+    )
+
+    results = await asyncio.gather(
+        *(
+            asyncio.to_thread(geopackage._read_layers, path, lambda: False)  # pyright: ignore[reportPrivateUsage]
+            for _ in range(4)
+        )
+    )
+
+    assert [result.layers[0].feature_count for result in results] == [2_000] * 4

@@ -1,7 +1,11 @@
 """End-to-end tests for the gis.gpkg.read operator."""
 
+import asyncio
 import math
+import sqlite3
+import struct
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -272,3 +276,65 @@ async def test_a_layer_name_with_surrounding_whitespace_is_read(
 def test_config_bounds_the_feature_limit(max_features: int) -> None:
     with pytest.raises(ValidationError):
         GpkgReadConfig(max_features=max_features)
+
+
+def _add_view_layer(path: Path, name: str, select: str) -> None:
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute(f"CREATE VIEW {name} AS {select}")
+        connection.execute(
+            "INSERT INTO gpkg_contents (table_name, data_type) "
+            f"VALUES ('{name}', 'features')"
+        )
+        connection.execute(
+            "INSERT INTO gpkg_geometry_columns "
+            f"VALUES ('{name}', 'geom', 'POINT', 4326, 0, 0)"
+        )
+
+
+async def test_a_view_with_a_disguised_type_keeps_the_view_value_limit(
+    tmp_path: Path,
+) -> None:
+    path = write_geopackage(tmp_path / "spoof.gpkg", [_point_table()])
+    # 100 columns of 2 MiB each, from a few kilobytes of file.
+    doubled = "(SELECT 'aaaaaaaaaaaaaaaa' AS x)"
+    for _ in range(17):
+        doubled = f"(SELECT z.x || z.x AS x FROM {doubled} AS z LIMIT 1)"
+    copies = ", ".join(f"b.x || '{i}' AS c{i}" for i in range(100))
+    _add_view_layer(
+        path, "v", f"SELECT p.geom AS geom, {copies} FROM places AS p, {doubled} AS b"
+    )
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute("PRAGMA writable_schema=ON")
+        connection.execute("UPDATE sqlite_schema SET type = 'VIEW' WHERE name = 'v'")
+
+    with pytest.raises(UserFacingNodeError, match='View "v" has a value too large'):
+        await _run(path.read_bytes(), GpkgReadConfig(layer_name="v"))
+
+
+async def test_an_empty_collection_flood_is_refused(tmp_path: Path) -> None:
+    count = 200_000
+    collection = struct.pack("<BII", 1, 7, count) + (
+        struct.pack("<BII", 1, 7, 0) * count
+    )
+    content = _content(
+        tmp_path / "flood.gpkg",
+        [
+            GeoPackageTable(
+                "places", features=[GeoPackageFeature(gpkg_geometry(collection))]
+            )
+        ],
+    )
+
+    with pytest.raises(UserFacingNodeError, match="vertices, rings and parts"):
+        await _run(content)
+
+
+async def test_four_reads_of_one_file_succeed_together(tmp_path: Path) -> None:
+    features = [GeoPackageFeature(gpkg_geometry(point_wkb(1, 2)))] * 2_000
+    content = _content(
+        tmp_path / "shared.gpkg", [GeoPackageTable("places", features=features)]
+    )
+
+    results = await asyncio.gather(*(_run(content) for _ in range(4)))
+
+    assert [len(result.features.features) for result in results] == [2_000] * 4

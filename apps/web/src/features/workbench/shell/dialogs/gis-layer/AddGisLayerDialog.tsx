@@ -14,7 +14,9 @@ import { WorkbenchModal } from "@/features/workbench/authoring/WorkbenchModal";
 import {
   canSubmitGisLayer,
   defaultMapTarget,
+  GIS_TITLE_MAX_LENGTH,
   gisLayerReducer,
+  gisLayerTitleTooLong,
   initialGisLayerState,
   isAcceptedForTab,
   isGisLayerDirty,
@@ -427,7 +429,16 @@ export function AddGisLayerDialog({
                 </div>
               ))}
 
-              <Field label={t("canvas.gisLayer.field.title")}>
+              <Field
+                label={t("canvas.gisLayer.field.title")}
+                error={
+                  gisLayerTitleTooLong(state)
+                    ? t("canvas.gisLayer.error.tooLong", {
+                        max: GIS_TITLE_MAX_LENGTH,
+                      })
+                    : null
+                }
+              >
                 <TextInput
                   value={state.titles[state.tab]}
                   placeholder={resolvedTitle}

@@ -50,6 +50,14 @@ GPKG_READ_TIMEOUT_SECONDS: Final = 60.0
 MAX_TOTAL_VERTICES: Final = 2_000_000
 """Most vertices, rings and parts one layer read decodes before it is refused."""
 
+GEOMETRY_PART_COST: Final = 16
+"""Work for each part or ring after a geometry's first of each.
+
+Every one becomes several objects in GEOS and again in GeoJSON, far more memory
+than a vertex. A row's first part and first ring cost one, like a vertex, and the
+feature limit bounds those.
+"""
+
 MAX_TOTAL_PROPERTY_BYTES: Final = 64 * 1024 * 1024
 """Most property names and values one layer read keeps before it is refused."""
 
@@ -141,7 +149,8 @@ def scan_wkb(
     """Count the work in one WKB geometry, refusing anything unsafe.
 
     Runs before ``shapely.from_wkb``. The work is every vertex, polygon ring and
-    child geometry, since each becomes an object even when it is empty; the scan
+    child geometry, since each becomes an object even when it is empty. All but
+    the first child and the first ring cost ``GEOMETRY_PART_COST``. The scan
     stops as soon as it passes ``max_work``. It is iterative with an explicit
     stack, reads the byte order per geometry, supports ISO (1000/2000/3000)
     and EWKB dimension flags, accepts geometry types 1-7 only, checks every
@@ -150,6 +159,8 @@ def scan_wkb(
 
     pos = 0
     work = 0
+    cheap_parts = 1
+    cheap_rings = 1
     size = len(blob)
     stack = [1]
     while stack:
@@ -209,7 +220,9 @@ def scan_wkb(
             # Each ring needs at least its own 4-byte point count.
             if count * 4 > size - pos:
                 raise GpkgRowError(_TRUNCATED)
-            work += count
+            cheap = min(count, cheap_rings)
+            cheap_rings -= cheap
+            work += cheap + (count - cheap) * GEOMETRY_PART_COST
             _check_work(work, max_work)
             for _ in range(count):
                 if pos + 4 > size:
@@ -230,7 +243,9 @@ def scan_wkb(
                 raise GpkgRowError(_TRUNCATED)
             if len(stack) >= max_depth:
                 raise GpkgRowError("Geometry nesting in this layer is too deep.")
-            work += count
+            cheap = min(count, cheap_parts)
+            cheap_parts -= cheap
+            work += cheap + (count - cheap) * GEOMETRY_PART_COST
             _check_work(work, max_work)
             stack.append(count)
     if pos != size:
@@ -396,7 +411,8 @@ def _bounded_view_values(
     try:
         yield
     except sqlite3.DataError as error:
-        if error.sqlite_errorcode != sqlite3.SQLITE_TOOBIG:
+        # An error sqlite3 raises itself, such as for a long statement, has no code.
+        if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_TOOBIG:
             raise
         raise GpkgRowError(
             f'View "{_short_layer_name(layer.name)}" has a value too large to read '
@@ -429,6 +445,11 @@ def read_layer_features(
     if len(layer.columns) >= GEOPACKAGE_MAX_COLUMNS:
         raise GpkgRowError(
             f'Layer "{_short_layer_name(layer.name)}" has too many columns to read.'
+        )
+    if layer.has_invalid_column_names:
+        raise GpkgRowError(
+            f'Layer "{_short_layer_name(layer.name)}" has a column whose name is '
+            "empty or too long to read."
         )
 
     geometry_column = layer.geometry_column
@@ -526,6 +547,7 @@ def read_layer_features(
 
 
 __all__ = [
+    "GEOMETRY_PART_COST",
     "GPKG_READ_TIMEOUT_SECONDS",
     "MAX_TOTAL_PROPERTY_BYTES",
     "MAX_TOTAL_VERTICES",

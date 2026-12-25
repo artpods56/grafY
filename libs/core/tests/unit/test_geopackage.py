@@ -1,11 +1,11 @@
 """The hardened GeoPackage reader: what it lists, and what it refuses."""
 
-import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from threading import Barrier
 
 import pytest
 from grafy_core.spatial import geopackage
@@ -436,7 +436,7 @@ def test_columns_over_the_limit_are_left_out(
     [
         pytest.param(1, 0, id="one-value"),
         pytest.param(30, 0, id="all-values"),
-        pytest.param(10, 450, id="column-names"),
+        pytest.param(25, 200, id="column-names"),
     ],
 )
 def test_oversized_layer_metadata_is_refused(
@@ -515,42 +515,249 @@ def test_a_view_cannot_read_a_virtual_table(tmp_path: Path) -> None:
             connection.execute('SELECT t."geom" FROM "through" AS t').fetchall()
 
 
-class _DiskUsage(NamedTuple):
-    total: int
-    used: int
-    free: int
+def _register_view(path: Path, name: str, select: str) -> None:
+    _edit(
+        path,
+        f"CREATE VIEW {name} AS {select}",
+        "INSERT INTO gpkg_contents (table_name, data_type) "
+        f"VALUES ('{name}', 'features')",
+        "INSERT INTO gpkg_geometry_columns "
+        f"VALUES ('{name}', 'geom', 'POINT', 4326, 0, 0)",
+    )
 
 
-_GIB = 1024 * 1024 * 1024
+def _doubled_text(doublings: int) -> str:
+    """A subquery yielding ``16 * 2 ** doublings`` characters from a small file."""
+
+    subquery = "(SELECT 'aaaaaaaaaaaaaaaa' AS x)"
+    for _ in range(doublings):
+        subquery = f"(SELECT z.x || z.x AS x FROM {subquery} AS z LIMIT 1)"
+    return subquery
+
+
+def _distinct_view(columns: int) -> str:
+    """A view whose inner query holds ``columns`` values of 8 MiB at once."""
+
+    values = ", ".join(f"b.x || '{i}' AS c{i}" for i in range(columns))
+    return (
+        "SELECT p.geom AS geom FROM points AS p, "
+        f"(SELECT DISTINCT {values} FROM {_doubled_text(19)} AS b) AS q"
+    )
+
+
+def test_a_view_over_an_over_wide_subquery_is_not_a_layer(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "wide.gpkg", [GeoPackageTable("points")])
+    _register_view(path, "bomb", _distinct_view(1_500))
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        layers = list_vector_layers(connection)
+
+    assert [layer.name for layer in layers] == ["points"]
+
+
+def test_a_table_too_wide_to_query_leaves_the_file_readable(tmp_path: Path) -> None:
+    path = write_geopackage(
+        tmp_path / "unrelated.gpkg",
+        [GeoPackageTable("points", features=[GeoPackageFeature(POINT)])],
+    )
+    columns = ", ".join(f"c{i}" for i in range(600))
+    _edit(path, f"CREATE TABLE unrelated ({columns})")
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        (layer,) = list_vector_layers(connection)
+        feature_count = count_features(connection, layer)
+
+    assert feature_count == 1
+
+
+def test_values_built_past_the_heap_limit_are_refused(tmp_path: Path) -> None:
+    path = write_geopackage(
+        tmp_path / "heap.gpkg",
+        [GeoPackageTable("points", features=[GeoPackageFeature(POINT)])],
+    )
+    # 100 values of 8 MiB pass every other limit; a temporary index holds them.
+    _register_view(path, "bomb", _distinct_view(100))
+
+    with pytest.raises(GeoPackageError, match="too much memory"):
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            connection.execute('SELECT t."geom" FROM "bomb" AS t').fetchall()
+
+
+def test_view_column_names_too_large_to_hold_are_refused(tmp_path: Path) -> None:
+    name = "n" * 200_000
+    path = write_geopackage(tmp_path / "names.gpkg", [GeoPackageTable("points")])
+    fifty_copies = ", ".join(f"wide AS a{i}" for i in range(50))
+    ten_copies = ", ".join(f"w1 AS b{i}" for i in range(10))
+    _edit(
+        path,
+        f'CREATE TABLE wide ("{name}" TEXT)',
+        f"CREATE VIEW w1 AS SELECT * FROM {fifty_copies}",
+    )
+    _register_view(
+        path,
+        "v",
+        f"SELECT p.geom AS geom, w.* FROM points AS p, "
+        f"(SELECT * FROM {ten_copies}) AS w",
+    )
+
+    with pytest.raises(GeoPackageError, match="too much memory"):
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            list_vector_layers(connection)
+
+
+def test_a_schema_statement_over_the_length_limit_is_refused(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "long.gpkg", [GeoPackageTable("points")])
+    _edit(path, f'CREATE TABLE wide ("{"n" * 300_000}" TEXT)')
+
+    with pytest.raises(GeoPackageError, match="could not be read"):
+        with open_geopackage(path, timeout_seconds=10):
+            pass
+
+
+@pytest.mark.parametrize("kind", ["VIEW", "View"])
+def test_a_view_is_known_by_its_statement_not_its_type(
+    tmp_path: Path, kind: str
+) -> None:
+    path = write_geopackage(tmp_path / "spoof.gpkg", [GeoPackageTable("points")])
+    _register_view(path, "v", "SELECT geom FROM points")
+    _edit(
+        path,
+        "PRAGMA writable_schema=ON",
+        f"UPDATE sqlite_schema SET type = '{kind}' WHERE name = 'v'",
+    )
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        layers = list_vector_layers(connection)
+
+    assert [layer.is_view for layer in layers if layer.name == "v"] == [True]
 
 
 @pytest.mark.parametrize(
-    ("free_at_open", "free_later"),
+    "statement",
     [
-        pytest.param(100 * _GIB, _GIB // 4, id="below-the-floor"),
-        pytest.param(100 * _GIB, 100 * _GIB - _GIB // 4, id="fallen-too-far"),
+        pytest.param("type = 'TABLE'", id="upper-case-type"),
+        pytest.param(
+            "sql = 'CREATE/* */VIRTUAL -- x\n TABLE search USING fts4(geom)'",
+            id="comments-in-statement",
+        ),
     ],
 )
-def test_reading_stops_when_temporary_space_runs_out(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    free_at_open: int,
-    free_later: int,
+def test_a_disguised_virtual_table_is_still_not_read(
+    tmp_path: Path, statement: str
 ) -> None:
-    features = [GeoPackageFeature(POINT)] * 2_000
-    path = write_geopackage(
-        tmp_path / "many.gpkg", [GeoPackageTable("points", features=features)]
+    path = write_geopackage(tmp_path / "fts.gpkg", [GeoPackageTable("points")])
+    _add_full_text_layers(path)
+    _edit(
+        path,
+        "PRAGMA writable_schema=ON",
+        f"UPDATE sqlite_schema SET {statement} WHERE name = 'search'",
     )
-    readings = iter([free_at_open])
 
-    def disk_usage(path: str) -> _DiskUsage:
-        return _DiskUsage(200 * _GIB, 0, next(readings, free_later))
-
-    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
-
-    with pytest.raises(GeoPackageError, match="temporary disk space"):
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        layers = list_vector_layers(connection)
+    with pytest.raises(GeoPackageError, match="could not be read"):
         with open_geopackage(path, timeout_seconds=10) as connection:
-            connection.execute('SELECT t."geom" FROM "points" AS t').fetchall()
+            connection.execute('SELECT t."geom" FROM "through" AS t').fetchall()
+
+    assert [layer.name for layer in layers] == ["points", "through"]
+
+
+@pytest.mark.parametrize("column", ["name", "type", "sql"])
+def test_a_schema_entry_that_is_not_text_refuses_the_file(
+    tmp_path: Path, column: str
+) -> None:
+    path = write_geopackage(tmp_path / "blob.gpkg", [GeoPackageTable("points")])
+    _add_full_text_layers(path)
+    # SQLite reads the BLOB as text, so the virtual table still exists.
+    _edit(
+        path,
+        "PRAGMA writable_schema=ON",
+        f"UPDATE sqlite_schema SET {column} = CAST({column} AS BLOB) "
+        "WHERE name = 'search'",
+    )
+
+    with pytest.raises(GeoPackageError, match="could not be read"):
+        with open_geopackage(path, timeout_seconds=10):
+            pass
+
+
+@pytest.mark.parametrize(
+    "name",
+    [pytest.param("", id="empty"), pytest.param("z" * 1_025, id="too long")],
+)
+def test_a_row_with_an_invalid_table_name_is_skipped(tmp_path: Path, name: str) -> None:
+    path = write_geopackage(tmp_path / "bad-table.gpkg", [GeoPackageTable("points")])
+    _edit(
+        path,
+        f"INSERT INTO gpkg_contents (table_name, data_type) VALUES ('{name}', "
+        "'features')",
+        "INSERT INTO gpkg_geometry_columns "
+        f"VALUES ('{name}', 'geom', 'POINT', 4326, 0, 0)",
+    )
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        layers = list_vector_layers(connection)
+
+    assert [layer.name for layer in layers] == ["points"]
+
+
+@pytest.mark.parametrize(
+    ("column", "invalid"),
+    [
+        pytest.param("", True, id="empty"),
+        pytest.param("c" * 1_025, True, id="too long"),
+        pytest.param("c" * 1_024, False, id="longest allowed"),
+    ],
+)
+def test_a_layer_reports_column_names_it_cannot_quote(
+    tmp_path: Path, column: str, invalid: bool
+) -> None:
+    path = write_geopackage(
+        tmp_path / "bad-column.gpkg",
+        [GeoPackageTable("points", columns=[(column, "TEXT")])],
+    )
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        (layer,) = list_vector_layers(connection)
+
+    assert layer.has_invalid_column_names is invalid
+
+
+def test_counting_bounds_the_values_a_view_computes(tmp_path: Path) -> None:
+    path = write_geopackage(
+        tmp_path / "count.gpkg",
+        [GeoPackageTable("points", features=[GeoPackageFeature(POINT)])],
+    )
+    _register_view(path, "v", _distinct_view(2))
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        (_, view) = list_vector_layers(connection)
+        limit_before = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+        with pytest.raises(sqlite3.DataError) as raised:
+            count_features(connection, view)
+        limit_after = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+
+    assert raised.value.sqlite_errorcode == sqlite3.SQLITE_TOOBIG
+    assert limit_after == limit_before
+
+
+def test_four_readers_hold_the_same_file_open_at_once(tmp_path: Path) -> None:
+    path = write_geopackage(
+        tmp_path / "shared.gpkg",
+        [GeoPackageTable("points", features=[GeoPackageFeature(POINT)] * 2_000)],
+    )
+    all_open = Barrier(4, timeout=10)
+
+    def read_all(_: int) -> int:
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            all_open.wait()
+            rows = connection.execute('SELECT t."geom" FROM "points" AS t ORDER BY 1')
+            return len(rows.fetchall())
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        counts = list(pool.map(read_all, range(4)))
+
+    assert counts == [2_000] * 4
 
 
 @dataclass(frozen=True)

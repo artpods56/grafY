@@ -2,14 +2,13 @@
 
 ``open_geopackage`` yields a connection that can only select, so a hostile file
 cannot write, attach, recurse or call functions through it, nor read a virtual
-table. Time, memory per value and temporary disk are bounded. Queries must qualify
-every column with a table alias: SQLite reads an unknown ``"name"`` as a string
-literal, while an unknown ``t."name"`` is an error.
+table. Time and memory are bounded, and temporary data stays in memory, so reading
+writes nothing to disk. Queries must qualify every column with a table alias: SQLite
+reads an unknown ``"name"`` as a string literal, while an unknown ``t."name"`` is an
+error.
 """
 
-import os
 import re
-import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -31,12 +30,18 @@ GEOPACKAGE_MAX_CRS_WKT_LENGTH = 32 * 1024
 _MAX_METADATA_VALUE_BYTES = 256 * 1024
 _MAX_NAME_LENGTH = 1_024
 _PROGRESS_OPCODES = 1_000
-_DISK_CHECK_SECONDS = 0.01
-_MIN_FREE_TEMP_BYTES = 512 * 1024 * 1024
-"""Reading stops rather than leave the temporary filesystem with less."""
-_MAX_TEMP_BYTES = 128 * 1024 * 1024
-"""Reading stops once free temporary space has fallen this far since opening."""
+_MAX_HEAP_BYTES = 256 * 1024 * 1024
+"""SQLite's memory ceiling, shared by every connection in the process."""
+_MAX_STATEMENT_BYTES = 256 * 1024
+_MAX_EXPRESSION_DEPTH = 64
+_MAX_COMPOUND_SELECTS = 16
+_MAX_STATEMENT_COLUMNS = GEOPACKAGE_MAX_COLUMNS + 5
+_MAX_COUNT_VALUE_BYTES = 256 * 1024
 _HARDENING_PRAGMAS = (
+    # First, so that loading the schema is bounded too. SQLite can only lower
+    # this limit, never raise it, so it stays in force for the life of the process.
+    f"PRAGMA hard_heap_limit={_MAX_HEAP_BYTES}",
+    "PRAGMA temp_store=MEMORY",
     "PRAGMA query_only=ON",
     "PRAGMA trusted_schema=OFF",
     "PRAGMA cell_size_check=ON",
@@ -49,10 +54,17 @@ _UNREADABLE = (
     "that are not supported."
 )
 _METADATA_TOO_LARGE = "The layer metadata in this GeoPackage is too large."
-_OUT_OF_TEMP_SPACE = (
-    "Reading this GeoPackage needed too much temporary disk space and was stopped."
+_OUT_OF_MEMORY = "This GeoPackage needed too much memory to read."
+# Whitespace and comments, as SQLite's tokenizer skips them. Possessive, so that a
+# long comment cannot make matching backtrack.
+_SQL_GAP = r"(?>[\s\ufeff]|--[^\n]*+|/\*(?s:.*?)(?:\*/|\Z))"
+_VIRTUAL_TABLE_SQL = re.compile(
+    rf"{_SQL_GAP}*+CREATE{_SQL_GAP}++VIRTUAL{_SQL_GAP}++TABLE", re.IGNORECASE
 )
-_VIRTUAL_TABLE_SQL = re.compile(r"\s*CREATE\s+VIRTUAL\s+TABLE", re.IGNORECASE)
+_VIEW_SQL = re.compile(
+    rf"{_SQL_GAP}*+CREATE{_SQL_GAP}++(?:TEMP(?:ORARY)?{_SQL_GAP}++)?VIEW",
+    re.IGNORECASE,
+)
 _AUTHORITY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 # WKT keywords of geographic, projected, bound and compound systems.
 _WKT_START = re.compile(
@@ -99,6 +111,12 @@ class GeoPackageLayer:
     """Name and declared type of each column, the geometry and key included."""
     is_view: bool = False
 
+    @property
+    def has_invalid_column_names(self) -> bool:
+        """Whether a column's name cannot be quoted, so the layer is unreadable."""
+
+        return not all(_is_valid_identifier(name) for name, _ in self.columns)
+
 
 @dataclass(frozen=True, slots=True)
 class _Column:
@@ -107,10 +125,14 @@ class _Column:
     in_primary_key: bool
 
 
+def _is_valid_identifier(name: str) -> bool:
+    return bool(name) and "\x00" not in name and len(name) <= _MAX_NAME_LENGTH
+
+
 def quote_identifier(name: str) -> str:
     """Quote a table or column name taken from the file for use in SQL."""
 
-    if not name or "\x00" in name or len(name) > _MAX_NAME_LENGTH:
+    if not _is_valid_identifier(name):
         raise GeoPackageError("A table or column name in this GeoPackage is not valid.")
     escaped = name.replace('"', '""')
     return f'"{escaped}"'
@@ -197,22 +219,32 @@ def resolve_coordinate_system[CrsT: CoordinateSystem](
 def _schema_objects(
     connection: sqlite3.Connection,
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """Lower-cased names of the virtual tables and of the views."""
+    """Lower-cased names of the virtual tables and of the views.
+
+    SQLite builds each object from its ``CREATE`` statement and does not care how
+    the ``type`` column is spelled, so the statement decides what an object is.
+    """
 
     virtual: set[str] = set()
     views: set[str] = set()
     cursor = connection.execute(
-        'SELECT s."name", s."type", s."rootpage", s."sql" FROM "sqlite_schema" AS s '
-        "WHERE s.\"type\" IN ('table', 'view')"
+        'SELECT s."type", s."name", s."rootpage", s."sql" FROM "sqlite_schema" AS s'
     )
-    for name, kind, rootpage, sql in cursor:
-        if not isinstance(name, str):
-            continue
-        if kind == "view":
+    for kind, name, rootpage, sql in cursor:
+        # SQLite reads a BLOB here as text, so a row that is not text could hide
+        # an object from these checks.
+        if not isinstance(kind, str) or not isinstance(name, str):
+            raise GeoPackageError(_UNREADABLE)
+        if sql is not None and not isinstance(sql, str):
+            raise GeoPackageError(_UNREADABLE)
+        statement = sql or ""
+        object_type = kind.lower()
+        if _VIRTUAL_TABLE_SQL.match(statement):
+            virtual.add(name.lower())
+        elif object_type == "view" or _VIEW_SQL.match(statement):
             views.add(name.lower())
-            continue
-        # A virtual table has no b-tree of its own.
-        if rootpage == 0 or (isinstance(sql, str) and _VIRTUAL_TABLE_SQL.match(sql)):
+        elif object_type == "table" and rootpage == 0:
+            # A virtual table has no b-tree of its own.
             virtual.add(name.lower())
     return frozenset(virtual), frozenset(views)
 
@@ -243,22 +275,6 @@ def _authorizer(
     return authorize
 
 
-def _sqlite_temp_directory() -> str:
-    """Where SQLite on Unix writes its temporary files, in its own order."""
-
-    candidates = (
-        os.environ.get("SQLITE_TMPDIR"),
-        os.environ.get("TMPDIR"),
-        "/var/tmp",
-        "/usr/tmp",
-        "/tmp",
-    )
-    for directory in candidates:
-        if directory and os.path.isdir(directory) and os.access(directory, os.W_OK):
-            return directory
-    return "."
-
-
 def _message_for(error: sqlite3.Error) -> str:
     # Errors raised by the sqlite3 module itself carry no SQLite result code.
     code = cast(int | None, getattr(error, "sqlite_errorcode", None))
@@ -285,7 +301,8 @@ def open_geopackage(
 ) -> Iterator[sqlite3.Connection]:
     """Open a GeoPackage for reading; use the connection in the calling thread.
 
-    Every SQLite error raised inside the block leaves it as ``GeoPackageError``.
+    Every SQLite error raised inside the block leaves it as ``GeoPackageError``,
+    running out of memory included.
     """
 
     try:
@@ -297,25 +314,9 @@ def open_geopackage(
         raise GeoPackageError(f"This GeoPackage is larger than {megabytes} MiB.")
 
     deadline = time.monotonic() + timeout_seconds
-    temp_directory = _sqlite_temp_directory()
-    free_at_start = shutil.disk_usage(temp_directory).free
-    next_disk_check = 0.0
-    out_of_temp_space = False
 
     def should_stop() -> bool:
-        nonlocal next_disk_check, out_of_temp_space
-        now = time.monotonic()
-        if now >= deadline or cancelled():
-            return True
-        if now < next_disk_check:
-            return False
-        next_disk_check = now + _DISK_CHECK_SECONDS
-        # A view can make SQLite spill far more to disk than the file holds.
-        free = shutil.disk_usage(temp_directory).free
-        if free >= _MIN_FREE_TEMP_BYTES and free_at_start - free <= _MAX_TEMP_BYTES:
-            return False
-        out_of_temp_space = True
-        return True
+        return time.monotonic() >= deadline or cancelled()
 
     # immutable=1 keeps SQLite from creating -wal and -shm files beside the input.
     uri = f"file:{quote(str(path))}?mode=ro&immutable=1"
@@ -325,20 +326,31 @@ def open_geopackage(
         ) as connection:
             connection.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
             connection.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
-            for pragma in _HARDENING_PRAGMAS:
-                connection.execute(pragma)
+            # Limits come first: some PRAGMAs load the schema, and SQLite checks
+            # the file's CREATE statements against these as it parses them.
             connection.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
             connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, GEOPACKAGE_MAX_VALUE_BYTES)
+            connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, _MAX_STATEMENT_BYTES)
+            connection.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, _MAX_EXPRESSION_DEPTH)
+            connection.setlimit(
+                sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, _MAX_COMPOUND_SELECTS
+            )
+            for pragma in _HARDENING_PRAGMAS:
+                connection.execute(pragma)
             connection.text_factory = _decode_text
             connection.set_progress_handler(should_stop, _PROGRESS_OPCODES)
             virtual_tables, _ = _schema_objects(connection)
+            # Lowered once the schema is loaded: a table this wide is only one
+            # layer that cannot be read, but a view or subquery is refused.
+            connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, _MAX_STATEMENT_COLUMNS)
             # The authorizer goes in after the PRAGMAs, which it would refuse.
             connection.set_authorizer(_authorizer(virtual_tables))
             yield connection
     except sqlite3.Error as error:
-        if out_of_temp_space and isinstance(error, sqlite3.OperationalError):
-            raise GeoPackageError(_OUT_OF_TEMP_SPACE) from error
         raise GeoPackageError(_message_for(error)) from error
+    except MemoryError as error:
+        # How sqlite3 reports SQLITE_NOMEM, which the heap limit causes.
+        raise GeoPackageError(_OUT_OF_MEMORY) from error
 
 
 def _table_columns(connection: sqlite3.Connection, table: str) -> list[_Column]:
@@ -438,8 +450,8 @@ def list_vector_layers(
 ) -> tuple[GeoPackageLayer, ...]:
     """Describe the feature layers, ordered by name.
 
-    Rows naming a missing table or geometry column, or a virtual table, are
-    skipped.
+    Rows naming a missing table or geometry column, a virtual table or an
+    invalid table name are skipped.
     """
 
     if not _table_columns(connection, "gpkg_contents"):
@@ -491,6 +503,8 @@ def list_vector_layers(
         ) = row
         if not isinstance(table, str) or table in layers:
             continue
+        if not _is_valid_identifier(table):
+            continue
         if table.lower() in virtual_tables:
             continue
         columns = _layer_columns(connection, table)
@@ -536,14 +550,25 @@ def list_vector_layers(
 
 
 def count_features(connection: sqlite3.Connection, layer: GeoPackageLayer) -> int:
-    # Without a WHERE clause SQLite counts in one opcode, which the progress
-    # handler never interrupts.
-    row = cast(
-        tuple[int],
-        connection.execute(
-            f"SELECT COUNT(*) FROM {quote_identifier(layer.name)} AS t WHERE 1"
-        ).fetchone(),
-    )
+    """Count a layer's rows.
+
+    A view may compute values to count its rows, so they get a small size limit;
+    ``sqlite3.DataError`` with ``SQLITE_TOOBIG`` means the count is not available.
+    """
+
+    previous = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+    connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_COUNT_VALUE_BYTES)
+    try:
+        # Without a WHERE clause SQLite counts in one opcode, which the progress
+        # handler never interrupts.
+        row = cast(
+            tuple[int],
+            connection.execute(
+                f"SELECT COUNT(*) FROM {quote_identifier(layer.name)} AS t WHERE 1"
+            ).fetchone(),
+        )
+    finally:
+        connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, previous)
     return row[0]
 
 

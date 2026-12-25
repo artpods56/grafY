@@ -11,8 +11,15 @@ import { t } from "@/lib/i18n";
 import {
   boundsProblem,
   serviceUrlProblem,
+  textTooLong,
   validateWfs,
   validateWms,
+  WFS_TYPE_NAME_MAX_LENGTH,
+  WFS_URL_MAX_LENGTH,
+  WMS_ATTRIBUTION_MAX_LENGTH,
+  WMS_LAYER_MAX_LENGTH,
+  WMS_STYLE_NAME_MAX_LENGTH,
+  WMS_URL_MAX_LENGTH,
   WMS_FORMATS,
   WMS_VERSIONS,
   type ServiceFieldKey,
@@ -75,7 +82,10 @@ export function GisServiceTab({
   );
 }
 
-function urlError(value: string): string | null {
+function urlError(value: string, max: number): string | null {
+  if (textTooLong(value, max)) {
+    return t("canvas.gisLayer.error.tooLong", { max });
+  }
   switch (serviceUrlProblem(value)) {
     case "invalid":
       return t("canvas.gisLayer.error.url");
@@ -86,6 +96,18 @@ function urlError(value: string): string | null {
     case null:
       return null;
   }
+}
+
+/** The error for a required text field: over its limit, else left empty. */
+function requiredTextError(
+  value: string,
+  max: number,
+  valid: boolean,
+): string | null {
+  if (textTooLong(value, max)) {
+    return t("canvas.gisLayer.error.tooLong", { max });
+  }
+  return valid ? null : t("canvas.gisLayer.error.required");
 }
 
 function WmsFields({
@@ -105,12 +127,15 @@ function WmsFields({
   readonly onFieldLeft: (field: ServiceFieldKey) => void;
 }) {
   const validation = validateWms(wms);
+  const advancedInvalid = !validation.styleName;
 
   return (
     <div {...stylex.props(s.fieldGroup)} data-gis-service-tab="wms">
       <Field
         label={t("canvas.gisLayer.field.url")}
-        error={touched.has("wms.url") ? urlError(wms.url) : null}
+        error={
+          touched.has("wms.url") ? urlError(wms.url, WMS_URL_MAX_LENGTH) : null
+        }
       >
         <TextInput
           mono
@@ -122,8 +147,12 @@ function WmsFields({
       <Field
         label={t("canvas.gisLayer.field.wmsLayer")}
         error={
-          touched.has("wms.layer") && !validation.layer
-            ? t("canvas.gisLayer.error.required")
+          touched.has("wms.layer")
+            ? requiredTextError(
+                wms.layer,
+                WMS_LAYER_MAX_LENGTH,
+                validation.layer,
+              )
             : null
         }
       >
@@ -146,8 +175,12 @@ function WmsFields({
       <Field
         label={t("canvas.gisLayer.field.attribution")}
         error={
-          touched.has("wms.attribution") && !validation.attribution
-            ? t("canvas.gisLayer.error.required")
+          touched.has("wms.attribution")
+            ? requiredTextError(
+                wms.attribution,
+                WMS_ATTRIBUTION_MAX_LENGTH,
+                validation.attribution,
+              )
             : null
         }
       >
@@ -158,6 +191,12 @@ function WmsFields({
         />
       </Field>
       <AdvancedToggle open={wms.showAdvanced} onToggle={onToggleAdvanced} />
+      {advancedInvalid && !wms.showAdvanced ? (
+        // Submit is blocked by a field this section hides.
+        <p {...stylex.props(s.hint)} role="alert">
+          {t("canvas.gisLayer.error.advanced")}
+        </p>
+      ) : null}
       {wms.showAdvanced ? (
         <div {...stylex.props(s.fieldGroup)}>
           <Field label={t("canvas.gisLayer.field.version")}>
@@ -178,7 +217,16 @@ function WmsFields({
               onValueChange={(value) => onField("format", value)}
             />
           </Field>
-          <Field label={t("canvas.gisLayer.field.style")}>
+          <Field
+            label={t("canvas.gisLayer.field.style")}
+            error={
+              textTooLong(wms.styleName, WMS_STYLE_NAME_MAX_LENGTH)
+                ? t("canvas.gisLayer.error.tooLong", {
+                    max: WMS_STYLE_NAME_MAX_LENGTH,
+                  })
+                : null
+            }
+          >
             <TextInput
               value={wms.styleName}
               onChange={(event) => onField("styleName", event.target.value)}
@@ -213,7 +261,9 @@ function WfsFields({
     <div {...stylex.props(s.fieldGroup)} data-gis-service-tab="wfs">
       <Field
         label={t("canvas.gisLayer.field.url")}
-        error={touched.has("wfs.url") ? urlError(wfs.url) : null}
+        error={
+          touched.has("wfs.url") ? urlError(wfs.url, WFS_URL_MAX_LENGTH) : null
+        }
       >
         <TextInput
           mono
@@ -225,8 +275,12 @@ function WfsFields({
       <Field
         label={t("canvas.gisLayer.field.featureType")}
         error={
-          touched.has("wfs.typeName") && !validation.typeName
-            ? t("canvas.gisLayer.error.required")
+          touched.has("wfs.typeName")
+            ? requiredTextError(
+                wfs.typeName,
+                WFS_TYPE_NAME_MAX_LENGTH,
+                validation.typeName,
+              )
             : null
         }
       >

@@ -191,11 +191,11 @@ def test_header_refuses_a_truncated_envelope() -> None:
         ("POINT(1 2)", 1),
         ("LINESTRING(0 0,1 1)", 2),
         ("POLYGON((0 0,1 0,1 1,0 0))", 5),
-        ("POLYGON((0 0,1 0,1 1,0 0),(.1 .1,.2 .1,.2 .2,.1 .1))", 10),
-        ("MULTIPOINT(0 0,1 1)", 4),
-        ("MULTILINESTRING((0 0,1 1),(2 2,3 3))", 6),
+        ("POLYGON((0 0,1 0,1 1,0 0),(.1 .1,.2 .1,.2 .2,.1 .1))", 25),
+        ("MULTIPOINT(0 0,1 1)", 19),
+        ("MULTILINESTRING((0 0,1 1),(2 2,3 3))", 21),
         ("MULTIPOLYGON(((0 0,1 0,1 1,0 0)))", 6),
-        ("GEOMETRYCOLLECTION(POINT(1 1),MULTILINESTRING((0 0,1 1)))", 6),
+        ("GEOMETRYCOLLECTION(POINT(1 1),MULTILINESTRING((0 0,1 1)))", 36),
         ("GEOMETRYCOLLECTION EMPTY", 0),
         ("POINT EMPTY", 1),
         ("POLYGON EMPTY", 0),
@@ -328,7 +328,8 @@ def test_scan_rejects_deep_nesting_before_shapely_could_crash() -> None:
 def test_scan_accepts_nesting_up_to_the_depth_limit() -> None:
     blob = b"".join(struct.pack("<BII", 1, 7, 1) for _ in range(7))
     blob += point_wkb(1, 2)
-    assert scan_wkb(blob) == 8
+    # The first child costs one, the six nested ones 16 each, and the point one.
+    assert scan_wkb(blob) == 1 + 6 * 16 + 1
 
 
 def test_scan_rejects_nesting_one_level_past_the_limit() -> None:
@@ -347,14 +348,31 @@ _EMPTY_CHILDREN = struct.pack("<BII", 1, 7, 10_000) + (
 @pytest.mark.parametrize(
     ("blob", "work"),
     [
-        pytest.param(_EMPTY_RINGS, 1_000_000, id="empty-rings"),
-        pytest.param(_EMPTY_CHILDREN, 10_000, id="empty-children"),
+        pytest.param(_EMPTY_RINGS, 1 + 999_999 * 16, id="empty-rings"),
+        pytest.param(_EMPTY_CHILDREN, 1 + 9_999 * 16, id="empty-children"),
     ],
 )
 def test_scan_charges_empty_rings_and_children(blob: bytes, work: int) -> None:
-    assert scan_wkb(blob) == work
+    assert scan_wkb(blob, max_work=work) == work
     with pytest.raises(GpkgRowError, match="too many vertices, rings and parts"):
         scan_wkb(blob, max_work=1_000)
+
+
+def test_a_flood_of_empty_collections_is_refused_within_the_default_budget() -> None:
+    count = 130_000
+    blob = struct.pack("<BII", 1, 7, count) + struct.pack("<BII", 1, 7, 0) * count
+
+    with pytest.raises(GpkgRowError, match="too many vertices, rings and parts"):
+        scan_wkb(blob)
+
+
+def test_simple_multipolygons_cost_one_unit_for_each_object() -> None:
+    blob = _wkb("MULTIPOLYGON(((0 0,1 0,1 1,0 0)))")
+
+    work = scan_wkb(blob)
+
+    # One part, one ring and four vertices: ordinary layers are not penalised.
+    assert work == 6
 
 
 @pytest.mark.parametrize("blob", [_EMPTY_RINGS, _EMPTY_CHILDREN])
@@ -932,6 +950,19 @@ def test_the_column_cap_is_refused_explicitly(
     )
     monkeypatch.setattr(gpkg_rows, "GEOPACKAGE_MAX_COLUMNS", 3)
     with pytest.raises(GpkgRowError, match="too many columns"):
+        _read_features(path)
+
+
+@pytest.mark.parametrize("declared_type", ["TEXT", "BLOB"])
+def test_a_column_name_that_cannot_be_quoted_refuses_the_layer(
+    tmp_path: Path, declared_type: str
+) -> None:
+    path = write_geopackage(
+        tmp_path / "unnamed.gpkg",
+        [GeoPackageTable("places", columns=[("", declared_type)])],
+    )
+
+    with pytest.raises(GpkgRowError, match="empty or too long"):
         _read_features(path)
 
 

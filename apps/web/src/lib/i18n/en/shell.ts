@@ -336,7 +336,7 @@ export const shell = {
   "canvas.gisLayer.error.urlQuery":
     "Remove the query or fragment: everything from ? or # onwards.",
   "canvas.gisLayer.error.urlLocal":
-    "The server can't reach localhost. Enter a public address.",
+    "The server can't reach private or local addresses. Enter a public address.",
   "canvas.gisLayer.error.bounds":
     "West must be below East and South below North.",
   "canvas.gisLayer.error.boundsIncomplete":
@@ -344,6 +344,7 @@ export const shell = {
   "canvas.gisLayer.error.advanced": "Check the values under More options.",
   "canvas.gisLayer.error.required": "Required.",
   "canvas.gisLayer.error.limit": "Enter a whole number from 1 to 10,000.",
+  "canvas.gisLayer.error.tooLong": "Use at most {max} characters.",
 
   "canvas.reason.readOnly": "You can't edit this graph right now.",
   "canvas.reason.running": "Wait until the run finishes.",

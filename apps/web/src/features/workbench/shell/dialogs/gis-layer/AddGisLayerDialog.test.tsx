@@ -1195,7 +1195,27 @@ describe("service form errors", () => {
     ],
     [
       "http://localhost:8080/wms",
-      "The server can't reach localhost. Enter a public address.",
+      "The server can't reach private or local addresses. Enter a public address.",
+    ],
+    [
+      "http://192.168.1.1/wms",
+      "The server can't reach private or local addresses. Enter a public address.",
+    ],
+    [
+      "http://169.254.169.254/wms",
+      "The server can't reach private or local addresses. Enter a public address.",
+    ],
+    [
+      "http://100.64.0.1/wms",
+      "The server can't reach private or local addresses. Enter a public address.",
+    ],
+    [
+      "http://[fc00::1]/wms",
+      "The server can't reach private or local addresses. Enter a public address.",
+    ],
+    [
+      "http://[::ffff:192.168.1.1]/wms",
+      "The server can't reach private or local addresses. Enter a public address.",
     ],
   ])("refuses the address %s with a reason", async (url, message) => {
     mockMatchMedia(false);
@@ -1233,6 +1253,115 @@ describe("service form errors", () => {
       version: "1.1.1",
       format: "image/jpeg",
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Field length limits (N5): the backend's max_length rules, shown inline
+// ---------------------------------------------------------------------------
+
+describe("field length limits", () => {
+  async function fillValidWms() {
+    await act(async () => tabByText("WMS").click());
+    await flush();
+    typeInto(inputByLabel("Service address"), "https://example.com/wms");
+    typeInto(inputByLabel("Layer name"), "parcels");
+    typeInto(inputByLabel("West"), "-10");
+    typeInto(inputByLabel("South"), "-10");
+    typeInto(inputByLabel("East"), "10");
+    typeInto(inputByLabel("North"), "10");
+    typeInto(inputByLabel("Attribution"), "Example");
+    await flush();
+  }
+
+  it("rejects an over-long WMS layer name with a translated error", async () => {
+    mockMatchMedia(false);
+    mountDialog();
+    await fillValidWms();
+    expect(buttonByText("Add layer").disabled).toBe(false);
+
+    typeInto(inputByLabel("Layer name"), "a".repeat(1025));
+    await flush();
+
+    expect(dialog().textContent).toContain("Use at most 1,024 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(true);
+
+    // Back at the limit, the error clears and submit re-enables.
+    typeInto(inputByLabel("Layer name"), "a".repeat(1024));
+    await flush();
+
+    expect(dialog().textContent).not.toContain("Use at most 1,024 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(false);
+  });
+
+  it("rejects an over-long service address with a translated error", async () => {
+    mockMatchMedia(false);
+    mountDialog();
+    await fillValidWms();
+    expect(buttonByText("Add layer").disabled).toBe(false);
+
+    typeInto(
+      inputByLabel("Service address"),
+      `https://example.org/${"a".repeat(2048)}`,
+    );
+    await flush();
+
+    expect(dialog().textContent).toContain("Use at most 2,048 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(true);
+  });
+
+  it("rejects an over-long title override", async () => {
+    mockMatchMedia(false);
+    mountDialog();
+    await act(async () => tabByText("WFS").click());
+    await flush();
+    typeInto(inputByLabel("Service address"), "https://example.com/wfs");
+    typeInto(inputByLabel("Feature type"), "parcels");
+    await flush();
+    expect(buttonByText("Add layer").disabled).toBe(false);
+
+    typeInto(inputByLabel("Title"), "a".repeat(1025));
+    await flush();
+
+    expect(dialog().textContent).toContain("Use at most 1,024 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(true);
+  });
+
+  it("rejects an over-long feature type with a translated error", async () => {
+    mockMatchMedia(false);
+    mountDialog();
+    await act(async () => tabByText("WFS").click());
+    await flush();
+    typeInto(inputByLabel("Service address"), "https://example.com/wfs");
+    typeInto(inputByLabel("Feature type"), "a".repeat(1025));
+    await flush();
+
+    expect(dialog().textContent).toContain("Use at most 1,024 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(true);
+  });
+
+  it("rejects an over-long style name and hints while More options is collapsed", async () => {
+    mockMatchMedia(false);
+    mountDialog();
+    await fillValidWms();
+    expect(buttonByText("Add layer").disabled).toBe(false);
+
+    await act(async () => buttonByText("More options").click());
+    typeInto(inputByLabel("Style name"), "a".repeat(1025));
+    await flush();
+
+    expect(dialog().textContent).toContain("Use at most 1,024 characters.");
+    expect(buttonByText("Add layer").disabled).toBe(true);
+
+    // Collapsing hides the field, so the hint names the section instead.
+    await act(async () => buttonByText("More options").click());
+    await flush();
+
+    expect(dialog().textContent).not.toContain("Use at most 1,024 characters.");
+    expect(dialog().textContent).toContain(
+      "Check the values under More options.",
+    );
+    expect(buttonByText("Add layer").disabled).toBe(true);
   });
 });
 

@@ -323,6 +323,96 @@ describe("canSubmitGisLayer", () => {
     });
     expect(canSubmitGisLayer(state)).toBe(true);
   });
+
+  it("blocks submit while the title override exceeds 1024 characters (N5)", () => {
+    let state = gisLayerReducer(initialGisLayerState(), {
+      type: "tab",
+      tab: "wfs",
+    });
+    state = gisLayerReducer(state, {
+      type: "wfs-field",
+      field: "url",
+      value: "https://example.com/wfs",
+    });
+    state = gisLayerReducer(state, {
+      type: "wfs-field",
+      field: "typeName",
+      value: "parcels",
+    });
+    expect(canSubmitGisLayer(state)).toBe(true);
+    state = gisLayerReducer(state, {
+      type: "title",
+      tab: "wfs",
+      value: "a".repeat(1025),
+    });
+    expect(canSubmitGisLayer(state)).toBe(false);
+    state = gisLayerReducer(state, {
+      type: "title",
+      tab: "wfs",
+      value: "a".repeat(1024),
+    });
+    expect(canSubmitGisLayer(state)).toBe(true);
+  });
+
+  it("blocks submit while the WMS style name exceeds 1024 characters (N5)", () => {
+    let state = gisLayerReducer(initialGisLayerState(), {
+      type: "tab",
+      tab: "wms",
+    });
+    const fields: [keyof Omit<GisLayerState["wms"], "showAdvanced">, string][] =
+      [
+        ["url", "https://example.com/wms"],
+        ["layer", "parcels"],
+        ["west", "14"],
+        ["south", "49"],
+        ["east", "15"],
+        ["north", "50"],
+        ["attribution", "GUGiK"],
+      ];
+    for (const [field, value] of fields) {
+      state = gisLayerReducer(state, { type: "wms-field", field, value });
+    }
+    expect(canSubmitGisLayer(state)).toBe(true);
+    state = gisLayerReducer(state, {
+      type: "wms-field",
+      field: "styleName",
+      value: "a".repeat(1025),
+    });
+    expect(canSubmitGisLayer(state)).toBe(false);
+    state = gisLayerReducer(state, {
+      type: "wms-field",
+      field: "styleName",
+      value: "a".repeat(1024),
+    });
+    expect(canSubmitGisLayer(state)).toBe(true);
+  });
+
+  it("blocks submit while a service field exceeds its limit (N5)", () => {
+    let state = gisLayerReducer(initialGisLayerState(), {
+      type: "tab",
+      tab: "wms",
+    });
+    const fields: [keyof Omit<GisLayerState["wms"], "showAdvanced">, string][] =
+      [
+        ["url", "https://example.com/wms"],
+        ["layer", "parcels"],
+        ["west", "14"],
+        ["south", "49"],
+        ["east", "15"],
+        ["north", "50"],
+        ["attribution", "GUGiK"],
+      ];
+    for (const [field, value] of fields) {
+      state = gisLayerReducer(state, { type: "wms-field", field, value });
+    }
+    expect(canSubmitGisLayer(state)).toBe(true);
+    state = gisLayerReducer(state, {
+      type: "wms-field",
+      field: "attribution",
+      value: "a".repeat(4097),
+    });
+    expect(canSubmitGisLayer(state)).toBe(false);
+  });
 });
 
 describe("resolvedGisLayerTitle", () => {
@@ -462,6 +552,36 @@ describe("validateWms", () => {
     expect(validateWms({ ...valid, west: "abc" }).bounds).toBe(false);
     expect(validateWms({ ...valid, east: "" }).bounds).toBe(false);
   });
+
+  it("enforces the backend max_length on each text field (N5)", () => {
+    // title/layer/styleName 1024, attribution 4096, url 2048.
+    expect(validateWms({ ...valid, layer: "a".repeat(1024) }).layer).toBe(true);
+    expect(validateWms({ ...valid, layer: "a".repeat(1025) }).layer).toBe(
+      false,
+    );
+    expect(
+      validateWms({ ...valid, attribution: "a".repeat(4096) }).attribution,
+    ).toBe(true);
+    expect(
+      validateWms({ ...valid, attribution: "a".repeat(4097) }).attribution,
+    ).toBe(false);
+    expect(
+      validateWms({ ...valid, styleName: "a".repeat(1024) }).styleName,
+    ).toBe(true);
+    expect(
+      validateWms({ ...valid, styleName: "a".repeat(1025) }).styleName,
+    ).toBe(false);
+    // Measured trimmed, the text the submit path sends.
+    expect(
+      validateWms({ ...valid, layer: `${"a".repeat(1024)}  ` }).layer,
+    ).toBe(true);
+    const longUrl = `https://example.org/${"a".repeat(2048)}`;
+    expect(longUrl.length).toBeGreaterThan(2048);
+    expect(validateWms({ ...valid, url: longUrl }).url).toBe(false);
+    expect(validateWms({ ...valid, url: "https://example.org/wms" }).url).toBe(
+      true,
+    );
+  });
 });
 
 describe("validateWfs", () => {
@@ -568,6 +688,20 @@ describe("validateWfs", () => {
       false,
     );
   });
+
+  it("enforces the backend max_length on url and typeName (N5)", () => {
+    expect(validateWfs({ ...valid, typeName: "a".repeat(1024) }).typeName).toBe(
+      true,
+    );
+    expect(validateWfs({ ...valid, typeName: "a".repeat(1025) }).typeName).toBe(
+      false,
+    );
+    const longUrl = `https://example.org/${"a".repeat(2048)}`;
+    expect(validateWfs({ ...valid, url: longUrl }).url).toBe(false);
+    expect(validateWfs({ ...valid, url: "https://example.org/wfs" }).url).toBe(
+      true,
+    );
+  });
 });
 
 describe("serviceUrlProblem", () => {
@@ -586,6 +720,51 @@ describe("serviceUrlProblem", () => {
     ["http://127.1/wms", "local"],
     ["http://[::1]/wms", "local"],
     ["http://0.0.0.0/wms", "local"],
+    // Private, CGNAT, link-local, and reserved IPv4 (N5).
+    ["http://10.0.0.1/wms", "local"],
+    ["http://172.16.0.1/wms", "local"],
+    ["http://172.31.255.255/wms", "local"],
+    ["http://192.168.1.1/wms", "local"],
+    ["http://100.64.0.1/wms", "local"],
+    ["http://100.127.255.254/wms", "local"],
+    ["http://169.254.169.254/wms", "local"],
+    ["http://192.0.0.1/wms", "local"],
+    ["http://192.0.2.1/wms", "local"],
+    ["http://198.18.0.1/wms", "local"],
+    ["http://198.51.100.1/wms", "local"],
+    ["http://203.0.113.1/wms", "local"],
+    ["http://224.0.0.1/wms", "local"],
+    ["http://240.0.0.1/wms", "local"],
+    ["http://255.255.255.255/wms", "local"],
+    // Decimal, octal, hex, and short literals normalize to a dotted-quad.
+    ["http://0/wms", "local"],
+    ["http://2130706433/wms", "local"],
+    ["http://0x7f.1/wms", "local"],
+    ["http://0177.0.0.1/wms", "local"],
+    // IPv6: unspecified, unique-local, link-local, multicast (N5).
+    ["http://[::]/wms", "local"],
+    ["http://[fc00::1]/wms", "local"],
+    ["http://[fd12::1]/wms", "local"],
+    ["http://[fe80::1]/wms", "local"],
+    ["http://[febf::1]/wms", "local"],
+    ["http://[ff02::1]/wms", "local"],
+    // IPv4-mapped IPv6, in dotted-quad and in hex (N5).
+    ["http://[::ffff:127.0.0.1]/wms", "local"],
+    ["http://[::ffff:7f00:1]/wms", "local"],
+    ["http://[::ffff:10.0.0.1]/wms", "local"],
+    ["http://[::ffff:169.254.169.254]/wms", "local"],
+    ["http://[::ffff:192.168.1.1]/wms", "local"],
+    // Public addresses still pass, including just outside each range.
+    ["http://8.8.8.8/wms", null],
+    ["http://1.1.1.1/wms", null],
+    ["http://11.0.0.1/wms", null],
+    ["http://172.32.0.1/wms", null],
+    ["http://100.128.0.1/wms", null],
+    ["https://wms.example.org/ows", null],
+    ["http://[::ffff:8.8.8.8]/wms", null],
+    ["http://[::ffff:808:808]/wms", null],
+    ["http://[2001:4860:4860::8888]/wms", null],
+    ["http://[fec0::1]/wms", null],
   ])("reads %s as %s", (url, expected) => {
     const problem = serviceUrlProblem(url);
 

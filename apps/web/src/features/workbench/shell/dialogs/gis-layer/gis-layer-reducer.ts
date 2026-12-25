@@ -81,6 +81,23 @@ export const WMS_VERSIONS = ["1.3.0", "1.1.1"] as const;
 export const WMS_FORMATS = ["image/png", "image/jpeg"] as const;
 export const WFS_MAX_FEATURES = 10_000;
 
+/**
+ * Field limits, mirroring the backend's Pydantic `max_length` rules (N5):
+ * `CommonLayerConfig`/`WmsLayerConfig`/`GeoMapLayer` title 1024,
+ * `WmsLayerConfig` layer 1024, attribution 4096, style_name 1024,
+ * `WfsImportConfig` type_name 1024, and 2048 for the service URLs, the limit
+ * this codebase gives egress-checked endpoint addresses
+ * (`CustomAgentModel.endpoint`). The URL fields' backend models take
+ * `AnyHttpUrl`, which carries no limit of its own yet.
+ */
+export const GIS_TITLE_MAX_LENGTH = 1_024;
+export const WMS_URL_MAX_LENGTH = 2_048;
+export const WMS_LAYER_MAX_LENGTH = 1_024;
+export const WMS_ATTRIBUTION_MAX_LENGTH = 4_096;
+export const WMS_STYLE_NAME_MAX_LENGTH = 1_024;
+export const WFS_URL_MAX_LENGTH = 2_048;
+export const WFS_TYPE_NAME_MAX_LENGTH = 1_024;
+
 /** A service field (or bounds group) a person has typed in or left. */
 export type ServiceFieldKey =
   | "wms.url"
@@ -417,6 +434,11 @@ export function resolvedGisLayerTitle(state: GisLayerState): string {
   }
 }
 
+/** Whether the title the layer would take exceeds the backend's limit (N5). */
+export function gisLayerTitleTooLong(state: GisLayerState): boolean {
+  return resolvedGisLayerTitle(state).length > GIS_TITLE_MAX_LENGTH;
+}
+
 /** Whether the dialog holds anything a person entered. */
 export function isGisLayerDirty(state: GisLayerState): boolean {
   for (const tab of ["geojson", "gpkg", "raster"] as const) {
@@ -452,16 +474,171 @@ export function isGisLayerDirty(state: GisLayerState): boolean {
 
 export type ServiceUrlProblem = "invalid" | "query" | "local";
 
-/** Loopback and unspecified hosts, which the server refuses to dial. */
-function isLocalHost(hostname: string): boolean {
-  const host = hostname.replace(/\.$/, "");
-  return (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    /^127(\.\d+){3}$/.test(host) ||
-    host === "0.0.0.0" ||
-    host === "[::1]"
-  );
+/**
+ * The IPv4 ranges the server refuses to dial, as [network, prefixLength]:
+ * unspecified, private, CGNAT, loopback, link-local, IETF protocol
+ * assignments, documentation, benchmarking, multicast, and reserved
+ * (egress.py, N5). `new URL` has already normalized decimal, octal, and
+ * short literals to a dotted-quad by the time the host is checked here.
+ */
+const DISALLOWED_IPV4_RANGES: readonly (readonly [number, number])[] = [
+  [0x00000000, 8], // 0.0.0.0/8
+  [0x0a000000, 8], // 10.0.0.0/8
+  [0x64400000, 10], // 100.64.0.0/10 (CGNAT)
+  [0x7f000000, 8], // 127.0.0.0/8
+  [0xa9fe0000, 16], // 169.254.0.0/16 (link-local, cloud metadata)
+  [0xac100000, 12], // 172.16.0.0/12
+  [0xc0a80000, 16], // 192.168.0.0/16
+  [0xc0000000, 24], // 192.0.0.0/24
+  [0xc0000200, 24], // 192.0.2.0/24 (TEST-NET-1)
+  [0xc6120000, 15], // 198.18.0.0/15 (benchmarking)
+  [0xc6336400, 24], // 198.51.100.0/24 (TEST-NET-2)
+  [0xcb007100, 24], // 203.0.113.0/24 (TEST-NET-3)
+  [0xe0000000, 4], // 224.0.0.0/4 (multicast)
+  [0xf0000000, 4], // 240.0.0.0/4 (reserved, including broadcast)
+];
+
+/** A dotted-quad as one 32-bit number, or null when the text is not one. */
+function parseIpv4(host: string): number | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const octet = Number(part);
+    if (octet > 255) return null;
+    value = value * 256 + octet;
+  }
+  return value;
+}
+
+/** Whether an IPv4 number falls inside a range the server refuses to dial. */
+function isDisallowedIpv4(value: number): boolean {
+  return DISALLOWED_IPV4_RANGES.some(([network, prefix]) => {
+    const shift = 32 - prefix;
+    return Math.floor(value / 2 ** shift) === Math.floor(network / 2 ** shift);
+  });
+}
+
+/** The eight 16-bit pieces of an IPv6 literal. */
+type Ipv6Pieces = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/** One 16-bit piece of an IPv6 literal, or null. */
+function parseHextet(part: string): number | null {
+  if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+  return Number.parseInt(part, 16);
+}
+
+/** The eight pieces of an IPv6 literal, or null when the text does not parse. */
+function parseIpv6(host: string): Ipv6Pieces | null {
+  let text = host.toLowerCase();
+  // A dotted-quad tail stands for the last two pieces ("::ffff:127.0.0.1");
+  // URL serializers differ on whether they keep it dotted or write it in hex.
+  const embedded = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (embedded) {
+    const ipv4 = parseIpv4(embedded[2] ?? "");
+    if (ipv4 === null) return null;
+    text = `${embedded[1]}${Math.floor(ipv4 / 65536).toString(16)}:${(ipv4 % 65536).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const headText = halves[0] ?? "";
+  const tailText = halves.length === 2 ? (halves[1] ?? "") : null;
+  const head = headText === "" ? [] : headText.split(":");
+  const tail =
+    tailText === null ? null : tailText === "" ? [] : tailText.split(":");
+  const headPieces: number[] = [];
+  for (const part of head) {
+    const piece = parseHextet(part);
+    if (piece === null) return null;
+    headPieces.push(piece);
+  }
+  if (tail === null) {
+    if (headPieces.length !== 8) return null;
+    return headPieces as unknown as Ipv6Pieces;
+  }
+  const tailPieces: number[] = [];
+  for (const part of tail) {
+    const piece = parseHextet(part);
+    if (piece === null) return null;
+    tailPieces.push(piece);
+  }
+  // "::" stands for at least one zero piece.
+  const missing = 8 - headPieces.length - tailPieces.length;
+  if (missing < 1) return null;
+  const pieces = [
+    ...headPieces,
+    ...Array<number>(missing).fill(0),
+    ...tailPieces,
+  ];
+  // Exactly eight pieces by construction; the length check guards the cast.
+  if (pieces.length !== 8) return null;
+  return pieces as unknown as Ipv6Pieces;
+}
+
+/**
+ * Whether an IPv6 literal (without brackets) is one the server refuses to
+ * dial: unspecified, loopback, unique-local, link-local, multicast, or an
+ * IPv4-mapped address whose embedded IPv4 is itself disallowed (N5).
+ */
+function isDisallowedIpv6(host: string): boolean {
+  const pieces = parseIpv6(host);
+  // A bracketed host is an IP literal by construction; one this parser
+  // cannot read is not a public address it can vouch for.
+  if (pieces === null) return true;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = pieces;
+  if (
+    h0 === 0 &&
+    h1 === 0 &&
+    h2 === 0 &&
+    h3 === 0 &&
+    h4 === 0 &&
+    h5 === 0 &&
+    h6 === 0 &&
+    (h7 === 0 || h7 === 1)
+  ) {
+    return true; // :: (unspecified) and ::1 (loopback)
+  }
+  if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 (unique-local)
+  if ((h0 & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
+  if ((h0 & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
+  if (
+    h0 === 0 &&
+    h1 === 0 &&
+    h2 === 0 &&
+    h3 === 0 &&
+    h4 === 0 &&
+    h5 === 0xffff
+  ) {
+    // ::ffff:0:0/96: judge the embedded IPv4 by the same rules as a plain one.
+    return isDisallowedIpv4(h6 * 65536 + h7);
+  }
+  return false;
+}
+
+/**
+ * Hosts the server refuses to dial: localhost names and any IP literal that
+ * is not public. A name that is not a literal is decided at dial time, when
+ * the server resolves it, so it passes here.
+ */
+function isDisallowedHost(hostname: string): boolean {
+  const host = hostname.replace(/\.+$/, "").toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  // The URL parser keeps the brackets around an IPv6 literal in `hostname`.
+  if (host.startsWith("[") && host.endsWith("]")) {
+    return isDisallowedIpv6(host.slice(1, -1));
+  }
+  const ipv4 = parseIpv4(host);
+  return ipv4 !== null && isDisallowedIpv4(ipv4);
 }
 
 /** Why the server would refuse this WMS or WFS address, or null. */
@@ -477,7 +654,7 @@ export function serviceUrlProblem(value: string): ServiceUrlProblem | null {
   if (url.username || url.password) return "invalid";
   // The raw text too: a bare trailing "?" or "#" parses to an empty part.
   if (trimmed.includes("?") || trimmed.includes("#")) return "query";
-  if (isLocalHost(url.hostname)) return "local";
+  if (isDisallowedHost(url.hostname)) return "local";
   return null;
 }
 
@@ -516,19 +693,34 @@ export function boundsProblem(form: BoundsForm): BoundsProblem | null {
   return ordered ? null : "order";
 }
 
+/**
+ * Whether text exceeds a field's backend `max_length`. Measured trimmed,
+ * because that is the text the submit path sends and the backend measures.
+ */
+export function textTooLong(value: string, max: number): boolean {
+  return value.trim().length > max;
+}
+
 export interface WmsValidation {
   readonly url: boolean;
   readonly layer: boolean;
   readonly bounds: boolean;
   readonly attribution: boolean;
+  readonly styleName: boolean;
 }
 
 export function validateWms(wms: WmsFormState): WmsValidation {
   return {
-    url: serviceUrlProblem(wms.url) === null,
-    layer: wms.layer.trim() !== "",
+    url:
+      serviceUrlProblem(wms.url) === null &&
+      !textTooLong(wms.url, WMS_URL_MAX_LENGTH),
+    layer:
+      wms.layer.trim() !== "" && !textTooLong(wms.layer, WMS_LAYER_MAX_LENGTH),
     bounds: boundsProblem(wms) === null,
-    attribution: wms.attribution.trim() !== "",
+    attribution:
+      wms.attribution.trim() !== "" &&
+      !textTooLong(wms.attribution, WMS_ATTRIBUTION_MAX_LENGTH),
+    styleName: !textTooLong(wms.styleName, WMS_STYLE_NAME_MAX_LENGTH),
   };
 }
 
@@ -551,8 +743,12 @@ export function validateWfs(wfs: WfsFormState): WfsValidation {
       Number(maxRaw) >= 1 &&
       Number(maxRaw) <= WFS_MAX_FEATURES);
   return {
-    url: serviceUrlProblem(wfs.url) === null,
-    typeName: wfs.typeName.trim() !== "",
+    url:
+      serviceUrlProblem(wfs.url) === null &&
+      !textTooLong(wfs.url, WFS_URL_MAX_LENGTH),
+    typeName:
+      wfs.typeName.trim() !== "" &&
+      !textTooLong(wfs.typeName, WFS_TYPE_NAME_MAX_LENGTH),
     bounds: !boundsEntered || boundsProblem(wfs) === null,
     maxFeatures,
   };
@@ -560,6 +756,8 @@ export function validateWfs(wfs: WfsFormState): WfsValidation {
 
 /** Whether the current tab's form is filled well enough to submit. */
 export function canSubmitGisLayer(state: GisLayerState): boolean {
+  // The title every tab would send must fit the backend's limit (N5).
+  if (gisLayerTitleTooLong(state)) return false;
   switch (state.tab) {
     case "geojson":
     case "raster":
@@ -576,7 +774,7 @@ export function canSubmitGisLayer(state: GisLayerState): boolean {
     }
     case "wms": {
       const v = validateWms(state.wms);
-      return v.url && v.layer && v.bounds && v.attribution;
+      return v.url && v.layer && v.bounds && v.attribution && v.styleName;
     }
     case "wfs": {
       const v = validateWfs(state.wfs);
