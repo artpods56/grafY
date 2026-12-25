@@ -1,5 +1,6 @@
 """Where spans go: an OTLP/HTTP collector, or Logfire through the same protocol."""
 
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -42,6 +43,7 @@ def otlp_destination(
     the Logfire token is only ever sent to Logfire.
     """
 
+    _refuse_traces_headers()
     if endpoint is not None:
         return OtlpDestination(_traces_url(endpoint), _parsed_headers(headers))
     if logfire_token is None:
@@ -72,6 +74,7 @@ def otlp_destination(
 def batch_processor(destination: OtlpDestination) -> SpanProcessor:
     """Export redacted spans in batches. This starts the export thread."""
 
+    _refuse_traces_headers()
     exporter = OTLPSpanExporter(
         endpoint=destination.traces_url,
         headers=destination.headers,
@@ -80,8 +83,26 @@ def batch_processor(destination: OtlpDestination) -> SpanProcessor:
     return BatchSpanProcessor(RedactingSpanExporter(exporter))
 
 
+def _refuse_traces_headers() -> None:
+    # The exporter reads this itself and adds it to whatever we chose, Logfire
+    # included, and logs the whole value when it cannot parse it.
+    if os.environ.get("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "").strip():
+        raise ValueError(
+            "OTEL_EXPORTER_OTLP_TRACES_HEADERS is not supported: use "
+            "OTEL_EXPORTER_OTLP_HEADERS"
+        )
+
+
 def _traces_url(endpoint: str) -> str:
-    parsed = urlsplit(endpoint)
+    refusal = (
+        "OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) base URL without "
+        "credentials, query or fragment"
+    )
+    try:
+        parsed = urlsplit(endpoint)
+    except ValueError:
+        # The parser's message repeats the host part, password and all.
+        raise ValueError(refusal) from None
     if (
         parsed.scheme not in {"http", "https"}
         or not parsed.hostname
@@ -89,10 +110,7 @@ def _traces_url(endpoint: str) -> str:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError(
-            "OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) base URL without "
-            "credentials, query or fragment"
-        )
+        raise ValueError(refusal)
     return endpoint.rstrip("/") + "/v1/traces"
 
 
@@ -101,14 +119,21 @@ def _parsed_headers(raw: str | None) -> dict[str, str]:
     for pair in (raw or "").split(","):
         if not pair.strip():
             continue
-        name, separator, value = pair.partition("=")
-        name, value = name.strip(), unquote(value.strip())
+        name, separator, raw_value = pair.partition("=")
+        name, raw_value = name.strip(), raw_value.strip()
+        value = unquote(raw_value)
         if (
             not separator
             or not _HEADER_NAME.fullmatch(name)
             or not _is_header_value(value)
+            # The exporter parses the variable again, and logs a pair in full when
+            # it holds one of these unencoded.
+            or any(character in raw_value for character in '";\\')
         ):
-            raise ValueError("OTEL_EXPORTER_OTLP_HEADERS must be name=value pairs")
+            raise ValueError(
+                "OTEL_EXPORTER_OTLP_HEADERS must be name=value pairs, with any "
+                'quote, ";" or "\\" percent-encoded'
+            )
         headers[name] = value
     return headers
 

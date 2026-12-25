@@ -10,6 +10,7 @@ allows it. See docs/adr/0039-observability-opentelemetry-tracing.md.
 import re
 from collections.abc import Mapping, Sequence
 
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Link, Status
@@ -33,6 +34,24 @@ _ALLOWED_ATTRIBUTES = frozenset(
 )
 _SQL_ATTRIBUTES = frozenset({"db.statement", "db.query.text"})
 _SQL_MAX_LENGTH = 2_000
+# A quoted or dollar-quoted literal, or a comment: the places where a statement can
+# hold text that was not bound. A bind placeholder such as $1 is not one.
+_SQL_FREE_TEXT = re.compile(r"'|\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$|--|/\*")
+
+# The resource describes the process. OTEL_RESOURCE_ATTRIBUTES and the SDK's
+# detectors can put a user, a host name or a command line on it.
+_ALLOWED_RESOURCE_ATTRIBUTES = frozenset(
+    {
+        "service.name",
+        "service.version",
+        "service.namespace",
+        "service.instance.id",
+        "deployment.environment.name",
+        "telemetry.sdk.name",
+        "telemetry.sdk.language",
+        "telemetry.sdk.version",
+    }
+)
 
 _GRAFY_ATTRIBUTES = frozenset(
     {
@@ -81,7 +100,7 @@ def redacted_span(span: ReadableSpan) -> ReadableSpan:
         name=_name(span.name, attributes),
         context=span.get_span_context(),
         parent=span.parent,
-        resource=span.resource,
+        resource=_allowed_resource(span.resource),
         attributes=attributes,
         events=[
             _exception_type(event) for event in span.events if event.name == "exception"
@@ -95,6 +114,17 @@ def redacted_span(span: ReadableSpan) -> ReadableSpan:
         end_time=span.end_time,
         instrumentation_scope=span.instrumentation_scope,
     )
+
+
+def _allowed_resource(resource: Resource) -> Resource:
+    kept: dict[str, AttributeValue] = {}
+    for key, value in resource.attributes.items():
+        if key not in _ALLOWED_RESOURCE_ATTRIBUTES or not isinstance(value, str):
+            continue
+        if _IDENTIFIER.fullmatch(value):
+            kept[key] = value
+    # Resource.create() would run the detectors again and add back what was dropped.
+    return Resource(kept, resource.schema_url)
 
 
 def _allowed(attributes: Mapping[str, AttributeValue]) -> dict[str, AttributeValue]:
@@ -115,9 +145,9 @@ def _exported_value(key: str, value: AttributeValue) -> AttributeValue | None:
         return None
     if key in _GRAFY_ATTRIBUTES and _IDENTIFIER.fullmatch(value):
         return value
-    # Values are bound, so they are placeholders here. A quote means that somebody
-    # wrote one into the statement.
-    if key in _SQL_ATTRIBUTES and "'" not in value:
+    # Values are bound, so they are placeholders here. Free text means that somebody
+    # wrote it into the statement.
+    if key in _SQL_ATTRIBUTES and not _SQL_FREE_TEXT.search(value):
         return value[:_SQL_MAX_LENGTH]
     return None
 

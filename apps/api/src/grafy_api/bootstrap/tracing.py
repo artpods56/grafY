@@ -2,8 +2,8 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, MutableMapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator, MutableMapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
 import httpx
@@ -108,8 +108,6 @@ class ApplicationTracing:
 
         # Batch export starts a thread, so it starts here and not in create_app().
         self._provider.add_span_processor(self._processor())
-        previous_propagator = propagate.get_global_textmap()
-        propagate.set_global_textmap(_NoPropagation())
         try:
             HTTPXClientInstrumentor().instrument(
                 tracer_provider=self._provider, async_request_hook=_name_server
@@ -128,7 +126,6 @@ class ApplicationTracing:
             SQLAlchemyInstrumentor().uninstrument()
             HTTPX2ClientInstrumentor().uninstrument()
             HTTPXClientInstrumentor().uninstrument()
-            propagate.set_global_textmap(previous_propagator)
             await asyncio.to_thread(self._provider.shutdown)
 
     def _processor(self) -> SpanProcessor:
@@ -151,6 +148,22 @@ def build_tracing(
     return ApplicationTracing(
         config, environment=environment, span_exporter=span_exporter
     )
+
+
+@contextmanager
+def ignoring_trace_context() -> Iterator[None]:
+    """Take no trace context from callers until the block ends.
+
+    Needed with tracing off too. The MCP SDK reads a caller's ``traceparent``
+    through the global propagator, and those ids would reach the logs and the tiler.
+    """
+
+    previous = propagate.get_global_textmap()
+    propagate.set_global_textmap(_NoPropagation())
+    try:
+        yield
+    finally:
+        propagate.set_global_textmap(previous)
 
 
 class _SkipOrphanedClientSpans(Sampler):
@@ -224,8 +237,14 @@ def _request_span_details(
 async def _name_server(span: Span, request: RequestInfo) -> None:
     # The pinned transports dial an address, so the URL no longer has the name.
     host = httpx.Headers(request.headers).get("host")
-    if host is not None:
-        span.set_attribute("server.address", httpx.URL(f"//{host}").host)
+    if host is None:
+        return
+    try:
+        name = httpx.URL(f"//{host}").host
+    except (httpx.InvalidURL, ValueError):
+        # An exception here would fail the call that is being traced.
+        return
+    span.set_attribute("server.address", name)
 
 
 def _revealed(secret: SecretStr | None) -> str | None:

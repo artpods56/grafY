@@ -1,5 +1,6 @@
 import pytest
 from grafy_telemetry.redaction import RedactingSpanExporter
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -83,6 +84,68 @@ def test_a_statement_keeps_its_placeholders_but_not_a_literal(
     assert first.name == second.name == "SELECT"
     assert first.attributes == bound
     assert second.attributes == {"db.system": "sqlite"}
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SELECT $$planted$$",
+        "SELECT $tag$planted$tag$",
+        "SELECT $_t1$planted$_t1$",
+        "SELECT 1 -- planted",
+        "SELECT /* planted */ 1",
+    ],
+)
+def test_a_statement_with_a_dollar_quote_or_a_comment_is_dropped(
+    statement: str, tracer: Tracer, exporter: InMemorySpanExporter
+) -> None:
+    tracer.start_span("SELECT", attributes={"db.statement": statement}).end()
+
+    assert _only(exporter).attributes == {}
+
+
+def test_numbered_placeholders_are_not_dollar_quotes(
+    tracer: Tracer, exporter: InMemorySpanExporter
+) -> None:
+    statement = "SELECT id FROM users WHERE id = $1::UUID AND workspace_id = $2::UUID"
+
+    tracer.start_span("SELECT", attributes={"db.query.text": statement}).end()
+
+    assert _only(exporter).attributes == {"db.query.text": statement}
+
+
+def test_a_resource_keeps_only_what_describes_the_service(
+    exporter: InMemorySpanExporter,
+) -> None:
+    named = {
+        "service.name": "grafy-api",
+        "service.namespace": "grafy",
+        "service.instance.id": "627cc493-f310-47de-96bd-71410b7dec09",
+        "deployment.environment.name": "production",
+        "telemetry.sdk.name": "opentelemetry",
+        "telemetry.sdk.language": "python",
+        "telemetry.sdk.version": "1.46.2",
+    }
+    resource = Resource(
+        named
+        | {
+            "service.version": "planted value",
+            "user.email": "planted@example.test",
+            "host.name": "planted-host",
+            "process.executable.path": "/home/planted/python",
+            "process.command_args": ("planted",),
+        },
+        "https://opentelemetry.io/schemas/1.40.0",
+    )
+    provider = TracerProvider(shutdown_on_exit=False, resource=resource)
+    provider.add_span_processor(SimpleSpanProcessor(RedactingSpanExporter(exporter)))
+
+    provider.get_tracer("test").start_span("work").end()
+
+    span = _only(exporter)
+    assert dict(span.resource.attributes) == named
+    assert span.resource.schema_url == resource.schema_url
+    assert "planted" not in span.to_json()
 
 
 def test_an_exception_keeps_its_type_and_loses_its_message(

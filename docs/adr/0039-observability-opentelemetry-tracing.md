@@ -33,8 +33,17 @@ rule drift apart. These never leave:
 - headers, cookies, tokens and tiler grants
 - user IDs, email addresses, file names, object keys and client addresses
 - node configuration, prompts and document content
-- SQL parameters, and any statement that contains a quoted literal
+- SQL bind parameters, which the SQLAlchemy instrumentation does not record, and any
+  statement with a quoted or dollar-quoted literal or a comment
 - exception messages, of which only the type is kept
+
+The check on statements is not a SQL parser. Numeric constants and double-quoted
+identifiers written into a statement are exported.
+
+The resource that describes the process is cut down too, to the service's name,
+version, namespace and instance, the deployment environment and the SDK's own name,
+language and version, each only when it is an identifier. `OTEL_RESOURCE_ATTRIBUTES`
+and the SDK's resource detectors can otherwise add users, host names and command lines.
 
 **The switch is explicit.** `GRAFY_OTEL_ENABLED` and `TILER_OTEL_ENABLED` default to
 false. The destination uses the standard names `OTEL_EXPORTER_OTLP_ENDPOINT`,
@@ -42,11 +51,16 @@ false. The destination uses the standard names `OTEL_EXPORTER_OTLP_ENDPOINT`,
 another tool, so a destination alone exports nothing. Enabling tracing without one
 stops startup. With both set, spans go to the endpoint only, and the token is not sent
 there. Collector headers without an endpoint also stop startup, because the SDK would
-send them to Logfire.
+send them to Logfire. `OTEL_EXPORTER_OTLP_TRACES_HEADERS` stops startup as well: the
+exporter reads it itself and would add it to either destination. A quote, `;` or `\`
+in a header value must be percent-encoded, or the exporter logs the value.
 
 **Trace context goes to the tiler and nowhere else.** The public API ignores an
 incoming `traceparent`, because a caller could otherwise choose trace IDs and force
-sampling. Requests to providers and to destinations named by node authors carry none.
+sampling. It does so with tracing off too: the MCP SDK reads one from a tool call
+through the global propagator, and the ids would reach the logs and the tiler. Every
+API lifespan therefore installs a global propagator that takes and gives nothing.
+Requests to providers and to destinations named by node authors carry none.
 `HttpTiler` sends it explicitly, and the tiler follows the API's sampling choice.
 
 **A room is not one span.** `room.open` ends when the room becomes active and each
@@ -66,8 +80,11 @@ outbound request with no traced parent is dropped, which also covers periodic cl
   that shares the computation does not show it in its trace.
 - Work that a request leaves behind, such as a delayed checkpoint, can appear under a
   span that has already ended.
-- With an unreachable collector, spans are lost, an error is logged and shutdown takes
-  about three seconds longer. Requests do not wait.
+- With an unresponsive collector, spans are lost, errors are logged and shutdown waits
+  up to 3 seconds for each batch still to send: about 12 seconds for a full queue of
+  2,048 spans (four batches of 512), and 3 more when a batch is already on the wire.
+  That fits the stop grace periods of 60 seconds for the API and 20 for the tiler.
+  Requests do not wait.
 - S3 calls and time spent inside GDAL are visible only as the span around them.
 
 ## Not included

@@ -13,7 +13,7 @@ from grafy_api.bootstrap.application import (
     build_app_resources,
     run_periodic_cleanup,
 )
-from grafy_api.bootstrap.tracing import ApplicationTracing
+from grafy_api.bootstrap.tracing import ApplicationTracing, ignoring_trace_context
 from grafy_api.shared.app_state import AppIdentity
 from grafy_api.shared.settings import Settings
 
@@ -31,8 +31,9 @@ def create_lifespan(
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # Outermost, so that what the shutdown itself records is still exported.
         traced = nullcontext() if tracing is None else tracing.running(database.engine)
-        async with traced, serving(app):
-            yield
+        with ignoring_trace_context():
+            async with traced, serving(app):
+                yield
 
     @asynccontextmanager
     async def serving(app: FastAPI) -> AsyncGenerator[None]:
