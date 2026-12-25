@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from grafy_client import GraphBuilder
+from grafy_client import GraphBuilder, graph_interface
 from grafy_core.domain.collaboration import AddCallNodeCommand
 from grafy_core.domain.graph_documents import (
     GraphArtifactTypeBinding,
@@ -11,9 +11,10 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphPoint,
 )
+from grafy_core.kernel.interface import InterfacePort
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import grafy, graph_of, type_key
+from grafy_api.adapters.mcp.context import grafy, graph_of, type_key, type_label
 from grafy_api.adapters.mcp.tools.authoring import NodeSpec, point
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
@@ -126,13 +127,18 @@ async def add_call_node(
     x: float | None = None,
     y: float | None = None,
 ) -> dict[str, Any]:
-    """Place another Graph of this Project as one node. Its `graph.input` and
-    `graph.output` boundary nodes become this node's ports."""
+    """Place another Graph of this Project as one node, like calling a function.
+
+    The ports that Graph leaves open become this node's ports: every input nothing
+    feeds and every output nothing reads. `ports` in the result lists their names,
+    titles, types and whether each is required. Wire them by those names with
+    `apply_project_commands` (an `add_edge` inside `in_graph`)."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
+        catalog = await client.catalog.get(workspace_id)
         document = graph_of(head, graph_id).document
         position = point(x, y) or free_point(document)
-        return await commit(
+        result = await commit(
             client,
             workspace_id,
             project_id,
@@ -148,6 +154,34 @@ async def add_call_node(
                 )
             ],
         )
+    # Derived after the write, so that the route has already refused a callee
+    # that is missing or would call itself.
+    face = graph_interface(head.document, callee_graph_id, catalog)
+    ports = {
+        "inputs": [_placed_port(port) for port in face.inputs],
+        "outputs": [_placed_port(port) for port in face.outputs],
+    }
+    return {**result, "ports": ports}
+
+
+def _placed_port(port: InterfacePort) -> dict[str, Any]:
+    """One port of a call node. A generic port's type is the variable to bind."""
+    contract = port.contract
+    if contract.kind == "service":
+        type_name = " | ".join(
+            f"{key.id}@{key.version}" for key in contract.service_contracts
+        )
+    elif contract.artifact_type is None:
+        type_name = contract.artifact_type_variable
+    else:
+        type_name = type_label(contract.artifact_type)
+    return {
+        "name": port.name,
+        "title": port.title,
+        "kind": contract.kind,
+        "type": type_name,
+        "required": contract.required,
+    }
 
 
 async def configure_node(

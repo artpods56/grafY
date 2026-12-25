@@ -117,6 +117,56 @@ def test_an_agent_builds_a_graph_gesture_by_gesture(tmp_path: Path) -> None:
     assert cards[0]["follows"] == "count.count"
 
 
+def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-call-node.sqlite3") as stage:
+        token = stage.editor_token
+        project = cast(
+            dict[str, Any], stage.ok("create_project", {"name": "Calls"}, token=token)
+        )
+        project_id = str(project["id"])
+        _ = stage.ok(
+            "add_graph",
+            {"project_id": project_id, "graph_id": "child", "name": "Child"},
+            token=token,
+        )
+        _ = stage.ok(
+            "add_nodes",
+            {
+                "project_id": project_id,
+                "graph_id": "child",
+                "nodes": [
+                    {
+                        "id": "merge",
+                        "operator_id": "table.merge_by_key",
+                        "config": {"key_column": "id"},
+                    }
+                ],
+            },
+            token=token,
+        )
+
+        placed = stage.ok(
+            "add_call_node",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "callee_graph_id": "child",
+                "node_id": "step",
+            },
+            token=token,
+        )
+
+    table = {"kind": "artifact", "type": "table.data@1", "required": True}
+    assert placed["commands"] == ["add_call_node"]
+    assert placed["ports"] == {
+        "inputs": [{"name": "table", "title": "Fragments", **table}],
+        "outputs": [
+            {"name": "table", "title": "Merged records", **table},
+            {"name": "issues", "title": "Merge issues", **table},
+        ],
+    }
+
+
 def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-canvas-move-resize.sqlite3") as stage:
         token = stage.editor_token

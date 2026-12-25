@@ -1840,8 +1840,9 @@ async def test_render_that_is_not_a_png_is_an_error(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outputs", [(), ("candidates",)], ids=["all", "named"])
 async def test_live_calls_post_to_the_node_and_graph_routes(
-    client: GrafyClient, transport: FakeTransport
+    client: GrafyClient, transport: FakeTransport, outputs: tuple[str, ...]
 ) -> None:
     output = {
         "artifact_id": str(ARTIFACT_ID),
@@ -1875,9 +1876,14 @@ async def test_live_calls_post_to_the_node_and_graph_routes(
         node_id="geonames",
         arguments=[inline],
         config_overrides={"limit": 3},
+        outputs=outputs,
     )
     graph = await client.runs.call_graph(
-        WORKSPACE_ID, PROJECT_ID, graph_id="lookup", arguments=[inline]
+        WORKSPACE_ID,
+        PROJECT_ID,
+        graph_id="lookup",
+        arguments=[inline],
+        outputs=outputs,
     )
 
     node_request, graph_request = transport.calls
@@ -1897,8 +1903,12 @@ async def test_live_calls_post_to_the_node_and_graph_routes(
         "call_path": [],
         "arguments": arguments,
         "config_overrides": {"limit": 3},
+        "outputs": list(outputs),
     }
-    assert json.loads(graph_request.content) == {"arguments": arguments}
+    assert json.loads(graph_request.content) == {
+        "arguments": arguments,
+        "outputs": list(outputs),
+    }
     assert node.outputs["candidates"] == graph.outputs["candidates"]
 
 

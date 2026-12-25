@@ -152,8 +152,10 @@ async def call_view_tool(
 
     A table output (a lookup's candidates) comes back as `candidates` rows, shaped by
     the pane's id, label and coordinate columns; read more rows of any output with
-    read_table_page on its artifact id. A Graph, provider or operator may
-    contact a network service. Calling it here is an explicit request.
+    read_table_page on its artifact id. A pane that names an `output_port` gets
+    only that output, and for a Graph only the steps it needs run. A Graph,
+    provider or operator may contact a network service. Calling it here is an
+    explicit request.
 
     Pass session_id and expected_revision together to show temporary candidates in
     that session. The response includes the updated session. A stale
@@ -193,12 +195,14 @@ async def call_view_tool(
         call_arguments = [
             _call_argument(argument, hashes) for argument in arguments or []
         ]
+        outputs = () if source.output_port is None else (source.output_port,)
         if target.node_id is None:
             result = await client.runs.call_graph(
                 workspace_id,
                 project_id,
                 graph_id=target.graph_id,
                 arguments=call_arguments,
+                outputs=outputs,
             )
         else:
             result = await client.runs.call_node(
@@ -208,6 +212,7 @@ async def call_view_tool(
                 node_id=target.node_id,
                 arguments=call_arguments,
                 config_overrides=config_overrides,
+                outputs=outputs,
             )
         selected = source.output_port
         if selected is None and len(result.outputs) == 1:
@@ -228,10 +233,7 @@ async def call_view_tool(
         session_rows: tuple[CandidateRow, ...] = ()
         chosen = None if selected is None else result.outputs.get(selected)
         if selected is not None and chosen is None:
-            response["note"] = (
-                f"The tool has no output {selected!r}; its outputs are "
-                f"{sorted(result.outputs)}"
-            )
+            response["note"] = f"The tool produced nothing on output {selected!r}"
         if (
             isinstance(chosen, ArtifactRef)
             and chosen.artifact_type == _TABLE_DATA

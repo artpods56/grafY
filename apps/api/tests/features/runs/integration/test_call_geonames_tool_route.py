@@ -1134,34 +1134,38 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     assert pinned.data.fingerprint != result.fingerprint
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        _GRAPH_URL,
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-        "/graphs/caller/nodes/placed/call",
-    ],
-    ids=["direct", "placed"],
-)
+@pytest.mark.parametrize("node_id", [None, "placed"], ids=["direct", "placed"])
 @pytest.mark.parametrize(
     "arguments",
     [[], [_inline("name", "scalar.text", {"value": NAME})]],
     ids=["lookup-unfed", "lookup-fed"],
 )
 async def test_only_the_steps_behind_requested_outputs_run(
-    route: ToolCallRoute, url: str, arguments: list[dict[str, object]]
+    route: ToolCallRoute, node_id: str | None, arguments: list[dict[str, object]]
 ) -> None:
     """A required input of a step no requested output needs does not block."""
     route.documents.edit(_lookup_template(with_note=True))
+    body = {"arguments": arguments, "outputs": ["text"]}
 
-    response = await route.client.raw.post(
-        url, json={"arguments": arguments, "outputs": ["text"]}
-    )
+    if node_id is None:
+        response = await route.client.endpoints.runs.call_graph_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id=GRAPH_ID,
+            body=wire.CallGraphToolRequest.model_validate(body),
+        )
+    else:
+        response = await route.client.endpoints.runs.call_node_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id="caller",
+            node_id=node_id,
+            body=wire.CallNodeToolRequest.model_validate(body),
+        )
 
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert set(body["outputs"]) == {"text"}
-    assert body["output_fingerprints"] == {"text": body["fingerprint"]}
+    assert set(response.data.outputs) == {"text"}
+    assert response.data.output_fingerprints == {"text": response.data.fingerprint}
     assert route.geonames.paths == []
 
 
@@ -1256,7 +1260,6 @@ async def test_a_node_call_returns_the_outputs_asked_for(
     route: ToolCallRoute, outputs: list[str], returned: set[str]
 ) -> None:
     route.documents.edit(_merge_project())
-    url = route.url.replace(f"/nodes/{NODE_ID}/", "/nodes/merge/")
     fragments = await route.author(
         "table.data",
         {
@@ -1265,18 +1268,23 @@ async def test_a_node_call_returns_the_outputs_asked_for(
         },
     )
 
-    response = await route.client.raw.post(
-        url,
-        json={
-            "arguments": [
-                {"to_port": "table", "value": fragments.model_dump(mode="json")}
-            ],
-            "outputs": outputs,
-        },
+    response = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id="merge",
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "table", "value": fragments.model_dump(mode="json")}
+                ],
+                "outputs": outputs,
+            }
+        ),
     )
 
     assert response.status_code == 200, response.text
-    assert set(response.json()["outputs"]) == returned
+    assert set(response.data.outputs) == returned
 
 
 async def test_a_node_call_refuses_an_output_the_node_does_not_have(

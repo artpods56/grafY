@@ -143,11 +143,13 @@ class RunClient:
         arguments: Sequence[ToolCallArgument] = (),
         config_overrides: Mapping[str, object] | None = None,
         call_path: Sequence[str] = (),
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         """Compute one configured node on temporary arguments (ADR 0032).
 
         Needs ``view_project`` and ``start_run``; edits nothing, records no Run
-        and leaves the node's instance pointer where it is.
+        and leaves the node's instance pointer where it is. ``outputs`` names the
+        output ports to return; empty means all of them.
         """
         payload = await self._transport.request_json(
             operation="call node",
@@ -159,6 +161,7 @@ class RunClient:
                 "call_path": list(call_path),
                 "arguments": _call_arguments(arguments),
                 "config_overrides": dict(config_overrides or {}),
+                "outputs": list(outputs),
             },
         )
         return ToolCallResult.model_validate(payload)
@@ -170,13 +173,21 @@ class RunClient:
         *,
         graph_id: str,
         arguments: Sequence[ToolCallArgument] = (),
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult:
-        """Compute a Graph's public outputs from public inputs, with no call node."""
+        """Compute a Graph's open outputs from its open inputs, with no call node.
+
+        ``outputs`` names the ones wanted; empty means every artifact output.
+        Only the steps they depend on run.
+        """
         payload = await self._transport.request_json(
             operation="call graph",
             method="POST",
             path=self._path(workspace_id, project_id, f"/graphs/{graph_id}/call"),
-            json_payload={"arguments": _call_arguments(arguments)},
+            json_payload={
+                "arguments": _call_arguments(arguments),
+                "outputs": list(outputs),
+            },
         )
         return ToolCallResult.model_validate(payload)
 

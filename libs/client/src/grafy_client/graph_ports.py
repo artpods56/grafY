@@ -1,0 +1,121 @@
+"""A Graph's ports, derived on the client from the node catalog (ADR 0040).
+
+The API does not publish a Graph's interface. A client derives it with the same
+kernel code the API runs, reading operator ports from the Workspace catalog
+instead of the plugin registry.
+"""
+
+from collections.abc import Mapping
+from typing import cast
+
+from grafy_core.artifacts import ArtifactTypeKey
+from grafy_core.contracts.services import ServiceContractKey
+from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.kernel import interface
+from grafy_core.kernel.interface import GraphInterface, PortResolver, ResolvedPorts
+from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.registry_ports import resolve_ports
+from grafy_core.nodes import ArtifactTypeVariable, InputPortSpec, OutputPortSpec
+
+from grafy_client.models import CatalogNode, CatalogPort, NodeCatalog
+
+
+class CatalogPortResolver:
+    """``PortResolver`` over the node catalog of a Workspace."""
+
+    def __init__(self, catalog: NodeCatalog) -> None:
+        self._nodes = {
+            (node.operator_id, node.operator_version): node for node in catalog.nodes
+        }
+
+    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+        listed = self._nodes.get((node.operator_id, node.operator_version))
+        if listed is None:
+            return None
+        # ``config_input_ports`` are listed apart from ``inputs`` and are never
+        # part of a Graph's interface.
+        return resolve_ports(
+            node,
+            title=listed.title,
+            inputs=map(_input_spec, listed.inputs),
+            outputs=map(_output_spec, listed.outputs),
+            config_defaults=_config_defaults(listed),
+        )
+
+
+def graph_interface(
+    project: ProjectDocument,
+    graph_id: str,
+    ports: NodeCatalog | PortResolver,
+) -> GraphInterface:
+    """The open ports of one Graph, which are the ports of a node that calls it.
+
+    ``project`` is the whole Project document, because a Graph that calls others
+    exposes what they leave open too.
+    """
+    if isinstance(ports, NodeCatalog):
+        ports = CatalogPortResolver(ports)
+    return interface.graph_interface(project, graph_id, ports)
+
+
+def _config_defaults(node: CatalogNode) -> dict[str, object]:
+    """Config defaults, which can choose the shape of a port."""
+    properties = cast(
+        Mapping[str, Mapping[str, object]],
+        node.config_schema.get("properties", {}),
+    )
+    return {
+        name: schema["default"]
+        for name, schema in properties.items()
+        if "default" in schema
+    }
+
+
+def _artifact_contract(
+    port: CatalogPort,
+) -> ArtifactTypeKey | ArtifactTypeVariable | None:
+    if port.artifact_type_variable is not None:
+        return ArtifactTypeVariable(port.artifact_type_variable)
+    return port.artifact_type
+
+
+def _service_contracts(port: CatalogPort) -> tuple[ServiceContractKey, ...]:
+    return tuple(
+        ServiceContractKey(key.id, key.version) for key in port.service_contracts
+    )
+
+
+def _input_spec(port: CatalogPort) -> InputPortSpec:
+    return InputPortSpec(
+        name=port.name,
+        accepts=_artifact_contract(port),
+        title=port.title,
+        description=port.description,
+        shape=port.shape,
+        accepted_shapes=port.accepted_shapes,
+        variadic=port.variadic,
+        instance_plugs=port.instance_plugs,
+        required=port.required,
+        also_accepts=port.also_accepts,
+        shape_field=port.shape_field,
+        kind=port.kind,
+        service_contracts=_service_contracts(port),
+        exclusive_group=port.exclusive_group,
+    )
+
+
+def _output_spec(port: CatalogPort) -> OutputPortSpec:
+    return OutputPortSpec(
+        name=port.name,
+        produces=_artifact_contract(port),
+        title=port.title,
+        description=port.description,
+        shape=port.shape,
+        required=port.required,
+        shape_field=port.shape_field,
+        kind=port.kind,
+        service_contracts=_service_contracts(port),
+    )
+
+
+__all__ = ["CatalogPortResolver", "graph_interface"]

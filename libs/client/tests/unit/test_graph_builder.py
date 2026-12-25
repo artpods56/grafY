@@ -539,6 +539,27 @@ def test_builder_rejects_required_unconnected_inputs() -> None:
         graph.build()
 
 
+def test_open_inputs_leaves_a_required_input_unconnected() -> None:
+    graph = GraphBuilder(_catalog())
+    graph.add(MarkdownNode, NoConfig())
+
+    document = graph.build(open_inputs=True)
+
+    assert [node.operator_id for node in document.nodes] == ["markdown.consume"]
+    assert document.edges == ()
+
+
+def test_open_inputs_still_requires_every_artifact_type_binding() -> None:
+    graph = GraphBuilder(_catalog())
+    graph.add(CollectNode, NoConfig())
+
+    with pytest.raises(
+        GraphBuilderError,
+        match="test.sequence.collect@1 is missing artifact type binding T",
+    ):
+        graph.build(open_inputs=True)
+
+
 def test_builder_rejects_cycles_before_serialization() -> None:
     graph = GraphBuilder(_catalog())
     first = graph.add(TransformNode, NoConfig())
