@@ -139,6 +139,7 @@ ANCHOR_FEATURE_CHECKS = {
     "source_region": {"VIEW_ARTIFACTS"},
     "inspect_tiff_regions": {"VIEW_ARTIFACTS"},
     "patch_tiff_regions": {"EDIT_PROJECT", "VIEW_ARTIFACTS"},
+    "diff_tiff_regions": {"VIEW_ARTIFACTS"},
     "patch_geo_features": {"EDIT_PROJECT", "VIEW_ARTIFACTS"},
     "set_pack_subscription": {"MANAGE_PACKS"},
 }

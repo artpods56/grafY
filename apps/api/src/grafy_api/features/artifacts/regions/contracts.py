@@ -262,3 +262,63 @@ class PatchTiffRegionsResponse(BaseModel):
     receipt: TiffRegionPatchReceipt
     preview: InspectTiffRegionsResponse | None = None
     preview_error: str | None = None
+
+
+class TiffRegionDiffSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    added: int
+    deleted: int
+    modified: int
+    unchanged: int
+    base_total: int
+    target_total: int
+
+
+class DiffAddedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    polygon: PixelPolygon
+    text: str | None
+    reading_text: str | None
+
+
+class DiffDeletedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    polygon: PixelPolygon
+    text: str | None
+    reading_text: str | None
+    reason: str | None
+    merged_into: int | None
+
+
+class DiffModifiedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_index: int
+    target_index: int
+    geometry_changed: bool
+    text_changed: bool
+    base_polygon: PixelPolygon
+    target_polygon: PixelPolygon
+    base_text: str | None
+    target_text: str | None
+    base_reading_text: str | None
+    target_reading_text: str | None
+
+
+class TiffRegionDiffResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_artifact_id: UUID
+    target_artifact_id: UUID
+    base_artifact_type: str
+    target_artifact_type: str
+    method: Literal["patch_metadata", "matched"]
+    summary: TiffRegionDiffSummary
+    added: list[DiffAddedRegion]
+    deleted: list[DiffDeletedRegion]
+    modified: list[DiffModifiedRegion]

@@ -630,6 +630,7 @@ async def test_a_text_patch_needs_no_tiler(tmp_path: Path) -> None:
         "region_patch": {
             "base_artifact_id": str(base.id),
             "op_counts": {"set_text": 2, "delete": 1},
+            "index_map": [0, None, 1],
             "added_indices": [],
             "modified_indices": [0, 1],
             "deleted_base_indices": [1],

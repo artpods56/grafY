@@ -50,10 +50,12 @@ from grafy_api.features.artifacts.regions.contracts import (
     PatchTiffRegionsRequest,
     PatchTiffRegionsResponse,
     TiffRegionCrop,
+    TiffRegionDiffResponse,
     TiffRegionInspection,
     TiffRegionPatchReceipt,
     VisibleTiffRegion,
 )
+from grafy_api.features.artifacts.regions.diff import compute_region_diff
 from grafy_api.features.artifacts.regions.drawing import draw_regions
 from grafy_api.features.artifacts.regions.geometry import (
     BBox,
@@ -266,6 +268,7 @@ class ArtifactRegionService:
                 "region_patch": {
                     "base_artifact_id": str(base.id),
                     "op_counts": summary.op_counts,
+                    "index_map": summary.index_map,
                     "added_indices": summary.added_indices,
                     "modified_indices": summary.modified_indices,
                     "deleted_base_indices": summary.deleted_base_indices,
@@ -369,6 +372,117 @@ class ArtifactRegionService:
         return await asyncio.to_thread(
             _cut_overview, overview.png, info, rectangle, max_edge
         )
+
+    async def diff(
+        self,
+        access: WorkspaceAccess,
+        artifact_id: UUID,
+        *,
+        against: UUID | None = None,
+        baseline: Literal["parent", "origin"] = "parent",
+    ) -> TiffRegionDiffResponse:
+        access.require(WorkspaceCapability.VIEW_ARTIFACTS)
+        if against is not None and baseline == "origin":
+            raise InvalidRegionRequestError(
+                "Pass either against or baseline=origin, not both"
+            )
+
+        target = await self._artifact(access, artifact_id)
+        target_payload = await asyncio.to_thread(_region_payload, target)
+
+        base = await self._resolve_base(
+            access, target, target_payload, against=against, baseline=baseline
+        )
+        base_payload = await asyncio.to_thread(_region_payload, base)
+
+        if (
+            base_payload.source.artifact_id != target_payload.source.artifact_id
+            or base_payload.window.page != target_payload.window.page
+        ):
+            raise InvalidRegionRequestError(
+                f"Artifact {base.id} and {target.id} do not share the same "
+                "source image and page"
+            )
+
+        return await asyncio.to_thread(
+            compute_region_diff,
+            base_payload,
+            target_payload,
+            base_artifact_id=base.id,
+            target_artifact_id=target.id,
+            base_artifact_type=base.artifact_type,
+            target_artifact_type=target.artifact_type,
+            target_metadata=target.metadata,
+        )
+
+    async def _resolve_base(
+        self,
+        access: WorkspaceAccess,
+        target: ArtifactObject,
+        target_payload: RegionPayload,
+        *,
+        against: UUID | None,
+        baseline: Literal["parent", "origin"],
+    ) -> ArtifactObject:
+        if against is not None:
+            return await self._artifact(access, against)
+
+        if baseline == "parent":
+            derived_from = target.metadata.get("derived_from_artifact_id")
+            parent_id = _parse_uuid(derived_from)
+            if parent_id is None:
+                raise InvalidRegionRequestError(
+                    f"Artifact {target.id} has no valid derived_from_artifact_id; "
+                    "pass against explicitly"
+                )
+            return await self._artifact(access, parent_id)
+
+        # baseline == "origin": walk derived_from_artifact_id parents while they
+        # exist, are region artifacts, and share the source image and page.
+        seen: set[UUID] = {target.id}
+        current = target
+        hops = 0
+        while hops < 1000:
+            derived_from = current.metadata.get("derived_from_artifact_id")
+            parent_id = _parse_uuid(derived_from)
+            if parent_id is None or parent_id in seen:
+                break
+            seen.add(parent_id)
+            parent = await self._artifact_or_none(access, parent_id)
+            if parent is None:
+                break
+            try:
+                parent_payload = await asyncio.to_thread(_region_payload, parent)
+            except InvalidRegionRequestError:
+                break
+            if (
+                parent_payload.source.artifact_id != target_payload.source.artifact_id
+                or parent_payload.window.page != target_payload.window.page
+            ):
+                break
+            current = parent
+            hops += 1
+        if hops == 0:
+            raise InvalidRegionRequestError(
+                f"Artifact {target.id} has no ancestor region artifact; "
+                "pass against explicitly"
+            )
+        return current
+
+    async def _artifact_or_none(
+        self, access: WorkspaceAccess, artifact_id: UUID
+    ) -> ArtifactObject | None:
+        async with self._uow as uow:
+            return await uow.artifacts.get(access.workspace_id, artifact_id)
+
+
+def _parse_uuid(value: object) -> UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
 
 
 def _region_payload(artifact: ArtifactObject) -> RegionPayload:

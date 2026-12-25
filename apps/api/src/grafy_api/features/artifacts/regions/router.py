@@ -1,9 +1,9 @@
 """Inspect the text regions of a TIFF page, and derive a patched copy of them."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Path, Query
 
 from grafy_api.features.artifacts.dependencies import ArtifactRegionDependency
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
@@ -12,6 +12,7 @@ from grafy_api.features.artifacts.regions.contracts import (
     InspectTiffRegionsResponse,
     PatchTiffRegionsRequest,
     PatchTiffRegionsResponse,
+    TiffRegionDiffResponse,
 )
 
 router = APIRouter(
@@ -76,3 +77,26 @@ async def patch_tiff_regions(
             "agent" if access.actor.credential_workspace_id is not None else "user"
         ),
     )
+
+
+@router.get(
+    "/diff",
+    response_model=TiffRegionDiffResponse,
+    responses={
+        403: {"description": "View artifacts capability required"},
+        404: {"description": "Artifact not found"},
+        413: {"description": "Too many region pairs to match"},
+        422: {
+            "description": "Not a TIFF text region artifact, no baseline found, "
+            "or the two artifacts do not share source and page"
+        },
+    },
+)
+async def diff_tiff_regions(
+    artifact_id: ArtifactId,
+    service: ArtifactRegionDependency,
+    access: ViewArtifacts,
+    against: Annotated[UUID | None, Query()] = None,
+    baseline: Annotated[Literal["parent", "origin"], Query()] = "parent",
+) -> TiffRegionDiffResponse:
+    return await service.diff(access, artifact_id, against=against, baseline=baseline)

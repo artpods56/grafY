@@ -19,6 +19,8 @@ from grafy_api.features.artifacts.schemas import (
 )
 from grafy_api.features.artifacts.tables.router import router as tables_router
 
+DERIVED_FROM_HEADER = "X-Grafy-Derived-From"
+
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
 
 
@@ -82,6 +84,12 @@ async def get_artifact_content(
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     headers: dict[str, str] = {}
+    derived_from = artifact.metadata.get("derived_from_artifact_id")
+    if isinstance(derived_from, str):
+        try:
+            headers[DERIVED_FROM_HEADER] = str(UUID(derived_from))
+        except ValueError:
+            pass
     etag = service.content_etag(artifact)
     if etag is not None:
         # An inline editor can rewrite the stored bytes under the same id, so

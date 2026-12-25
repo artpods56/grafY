@@ -59,6 +59,7 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/pages/{page}",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/image/thumbnail",
+        "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/diff",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/inspect",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/patch",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/source/info",
