@@ -77,7 +77,11 @@ const owner: WorkspaceMember = {
 };
 const revoked = { ...viewer, revoked_at: "2026-11-10T12:00:00Z" };
 const candidate = {
-  recipient: { display_name: "Invitee", email: "invitee@example.com" },
+  recipient: {
+    user_id: "user-invitee",
+    display_name: "Invitee",
+    email: "invitee@example.com",
+  },
 };
 const removeLabel = "Remove Second User (second@example.com)";
 
@@ -227,6 +231,7 @@ describe("Workspace invitations", () => {
     expect(mocks.createInvitation).toHaveBeenCalledWith("workspace-1", {
       email: "invitee@example.com",
       role: "viewer",
+      expected_user_id: "user-invitee",
     });
     expect(mocks.listInvitations).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[role="status"]')?.textContent).toContain(
@@ -234,12 +239,81 @@ describe("Workspace invitations", () => {
     );
   });
 
+  it("drops a confirmation whose email moved and sends the newly confirmed account", async () => {
+    mocks.resolveCandidate
+      .mockResolvedValueOnce(candidate)
+      .mockResolvedValueOnce({
+        recipient: {
+          ...candidate.recipient,
+          user_id: "user-blair",
+          display_name: "Blair",
+        },
+      });
+    mocks.createInvitation.mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "recipient changed",
+        "identity.invitation_recipient_changed",
+      ),
+    );
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await act(async () => button("Send invitation").click());
+
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="email"]',
+    )!;
+    expect(document.body.textContent).not.toContain("Send invitation");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "this email now belongs to a different account",
+    );
+    expect(input.value).toBe("invitee@example.com");
+    expect(document.activeElement).toBe(input);
+
+    await submitForm();
+    await act(async () => button("Send invitation").click());
+
+    expect(mocks.createInvitation).toHaveBeenLastCalledWith("workspace-1", {
+      email: "invitee@example.com",
+      role: "viewer",
+      expected_user_id: "user-blair",
+    });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("drops the stale confirmation when the recipient no longer exists on send", async () => {
+    mocks.createInvitation.mockRejectedValueOnce(
+      new ApiError(404, "recipient not found"),
+    );
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await act(async () => button("Send invitation").click());
+
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="email"]',
+    )!;
+    expect(document.body.textContent).not.toContain("Send invitation");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "No eligible GrafY user was found for that verified email",
+    );
+    expect(input.value).toBe("invitee@example.com");
+    expect(document.activeElement).toBe(input);
+  });
+
   it("discards a late match after the address changes and sends only the new confirmed invitation", async () => {
     const first = Promise.withResolvers<typeof candidate>();
     mocks.resolveCandidate
       .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce({
-        recipient: { display_name: "Jamie", email: "jamie@example.com" },
+        recipient: {
+          user_id: "user-jamie",
+          display_name: "Jamie",
+          email: "jamie@example.com",
+        },
       });
     await renderMembers();
     await fillEmail("invitee@example.com");
@@ -268,6 +342,7 @@ describe("Workspace invitations", () => {
       {
         email: "jamie@example.com",
         role: "owner",
+        expected_user_id: "user-jamie",
       },
     );
   });
@@ -668,6 +743,14 @@ describe("Workspace member changes", () => {
           </Dialog>
         </SWRConfig>,
       );
+    });
+
+    // SWR defers the mount revalidation to the next animation frame when the
+    // cache already holds data for the key (swr/dist/index/index.mjs:
+    // `rAF(softRevalidate)` in the mount effect). Wait for that frame so the
+    // 403 rejection and the resulting re-render land before the assertions.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
     });
 
     expect(mocks.listMembers).toHaveBeenCalledOnce();

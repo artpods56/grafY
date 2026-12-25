@@ -3,11 +3,11 @@ import { addStep, expectDraftSaved, openNewProject } from "./support/workbench";
 
 /**
  * A Project's life on the Projects page: rename, file into a folder, star,
- * duplicate, archive and restore, delete. Every way in has its way out
- * (AGENTS.md "Reverse states"): unstar, restore from archive, and a delete
- * that really removes the row.
+ * duplicate, archive and restore, move to Trash and restore. Every way in has
+ * its way out (AGENTS.md "Reverse states"): unstar, restore from archive,
+ * and restore from Trash.
  */
-test("rename, file, star, duplicate, archive and delete a Project", async ({
+test("rename, file, star, duplicate, archive, trash and restore a Project", async ({
   app,
   browser,
   screen,
@@ -95,4 +95,26 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await expect(screen.getByText("Moved “Atlas copy” to Trash.")).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("link", { name: /^Atlas\b/ })).toBeVisible();
+
+  // Trash holds the copy; Restore returns it to the list.
+  await screen.getByRole("button", { name: "Trash" }).click();
+  const trash = screen.getByRole("dialog", { name: "Trash" });
+  const trashedRow = trash
+    .getByRole("listitem")
+    .filter({ hasText: "Atlas copy" });
+  await expect(trashedRow).toBeVisible();
+  await trashedRow.getByRole("button", { name: "Restore" }).click();
+  await expect(
+    screen.getByText("Restored “Atlas copy” to its previous location."),
+  ).toBeVisible();
+  await expect(trash).toBeHidden();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("link", { name: /^Atlas copy\b/ })).toBeVisible();
+
+  // Trash is empty again once the copy is restored.
+  await screen.getByRole("button", { name: "Trash" }).click();
+  const emptiedTrash = screen.getByRole("dialog", { name: "Trash" });
+  await expect(emptiedTrash.getByText("No projects in Trash.")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(emptiedTrash).toBeHidden();
 });

@@ -371,12 +371,12 @@ async def test_id_token_rejects_nonce_and_required_time_claim_failures(
     auth = _auth_service()
     assert isinstance(auth.provider, OidcProvider)
     private_key, public_keys = _keys()
-    monkeypatch.setattr(auth.provider, "_jwks", public_keys)
-    monkeypatch.setattr(
-        auth.provider,
-        "_jwks_expires_at",
-        datetime.now(UTC) + timedelta(minutes=5),
-    )
+
+    async def keys(*, force_refresh: bool = False) -> list[object]:
+        del force_refresh
+        return public_keys
+
+    monkeypatch.setattr(auth.provider, "keys", keys)
     resolved_overrides = {
         claim: (
             int((datetime.now(UTC) + value).timestamp())
@@ -401,12 +401,12 @@ async def test_id_token_rejects_disallowed_algorithm_and_invalid_signature(
     auth = _auth_service()
     assert isinstance(auth.provider, OidcProvider)
     private_key, public_keys = _keys()
-    monkeypatch.setattr(auth.provider, "_jwks", public_keys)
-    monkeypatch.setattr(
-        auth.provider,
-        "_jwks_expires_at",
-        datetime.now(UTC) + timedelta(minutes=5),
-    )
+
+    async def keys(*, force_refresh: bool = False) -> list[object]:
+        del force_refresh
+        return public_keys
+
+    monkeypatch.setattr(auth.provider, "keys", keys)
     with pytest.raises(OidcProtocolError):
         await auth.provider.validate_id_token(
             _signed_token(private_key, _claims(), algorithm="PS256"),
@@ -456,73 +456,15 @@ async def test_unknown_signing_key_gets_one_forced_refresh_then_fails_closed(
         )
 
 
-class _UnavailableProviderClient:
+class _StubProviderClient:
     def __init__(self, **kwargs: object) -> None:
         del kwargs
 
-    async def __aenter__(self) -> "_UnavailableProviderClient":
+    async def __aenter__(self) -> "_StubProviderClient":
         return self
 
     async def __aexit__(self, *args: object) -> None:
         del args
-
-    async def get(self, url: str) -> httpx.Response:
-        request = httpx.Request("GET", url)
-        raise httpx.ConnectError("provider unavailable", request=request)
-
-
-@pytest.mark.asyncio
-async def test_provider_and_jwks_caches_fail_closed_only_after_expiry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    auth = _auth_service()
-    assert isinstance(auth.provider, OidcProvider)
-    monkeypatch.setattr(httpx, "AsyncClient", _UnavailableProviderClient)
-
-    metadata = ProviderMetadata(
-        issuer="https://issuer.example.test",
-        authorization_endpoint="https://issuer.example.test/authorize",
-        token_endpoint="https://issuer.example.test/token",
-        jwks_uri="https://issuer.example.test/keys",
-    )
-    monkeypatch.setattr(auth.provider, "_metadata", metadata)
-    monkeypatch.setattr(
-        auth.provider,
-        "_metadata_expires_at",
-        datetime.now(UTC) + timedelta(minutes=1),
-    )
-    assert await auth.provider.discover() == metadata
-
-    monkeypatch.setattr(
-        auth.provider,
-        "_metadata_expires_at",
-        datetime.now(UTC) - timedelta(seconds=1),
-    )
-    with pytest.raises(OidcProtocolError) as discovery_error:
-        await auth.provider.discover()
-    assert discovery_error.value.code == "provider_discovery_unavailable"
-
-    monkeypatch.setattr(
-        auth.provider,
-        "_metadata_expires_at",
-        datetime.now(UTC) + timedelta(minutes=1),
-    )
-    jwks = [{"kty": "RSA", "kid": "test"}]
-    monkeypatch.setattr(auth.provider, "_jwks", jwks)
-    monkeypatch.setattr(
-        auth.provider,
-        "_jwks_expires_at",
-        datetime.now(UTC) + timedelta(minutes=1),
-    )
-    assert await auth.provider.keys() == jwks
-    monkeypatch.setattr(
-        auth.provider,
-        "_jwks_expires_at",
-        datetime.now(UTC) - timedelta(seconds=1),
-    )
-    with pytest.raises(OidcProtocolError) as keys_error:
-        await auth.provider.keys()
-    assert keys_error.value.code == "provider_keys_unavailable"
 
 
 @pytest.mark.asyncio
@@ -538,14 +480,13 @@ async def test_malformed_token_endpoint_response_is_bounded(
         token_endpoint="https://issuer.example.test/token",
         jwks_uri="https://issuer.example.test/keys",
     )
-    monkeypatch.setattr(auth.provider, "_metadata", metadata)
-    monkeypatch.setattr(
-        auth.provider,
-        "_metadata_expires_at",
-        datetime.now(UTC) + timedelta(minutes=1),
-    )
 
-    class MalformedTokenClient(_UnavailableProviderClient):
+    async def discover() -> ProviderMetadata:
+        return metadata
+
+    monkeypatch.setattr(auth.provider, "discover", discover)
+
+    class MalformedTokenClient(_StubProviderClient):
         async def post(self, url: str, data: dict[str, str]) -> httpx.Response:
             del data
             return httpx.Response(

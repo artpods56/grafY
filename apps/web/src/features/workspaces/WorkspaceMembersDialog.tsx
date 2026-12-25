@@ -25,7 +25,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import type {
-  WorkspaceInvitationCandidate,
+  WorkspaceInvitation,
   WorkspaceMember,
   WorkspaceRole,
 } from "@/lib/api/contract";
@@ -47,13 +47,19 @@ const MONO =
   "var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace";
 
 const roles: readonly WorkspaceRole[] = ["viewer", "editor", "owner"];
+const RECIPIENT_CHANGED = "identity.invitation_recipient_changed";
+const fieldErrorMessages = {
+  empty: "settings.members.emailRequired",
+  notFound: "settings.members.notFound",
+  recipientChanged: "settings.members.recipientChanged",
+} as const;
 const roleDescriptions: Record<WorkspaceRole, string> = {
   viewer: "Can view graphs, artifacts, history, and shared activity.",
   editor: "Can also submit review decisions and create, edit, and run graphs.",
   owner: "Has full access, including member and workspace administration.",
 };
 
-function personLabel(person: WorkspaceInvitationCandidate["recipient"]) {
+function personLabel(person: WorkspaceInvitation["recipient"]) {
   const { display_name: name, email } = person;
   if (name && email && name !== email) return `${name} (${email})`;
   return name ?? email ?? "Workspace member";
@@ -385,7 +391,14 @@ export function WorkspaceMembersSection() {
                 setMessage(operationError(error));
               }
             },
-            (error: unknown) => dispatch({ kind: "sendFailed", error }),
+            (error: unknown) =>
+              dispatch({
+                kind: "sendFailed",
+                error,
+                recipientChanged:
+                  error instanceof ApiError && error.code === RECIPIENT_CHANGED,
+                notFound: error instanceof ApiError && error.status === 404,
+              }),
           );
           break;
       }
@@ -507,9 +520,7 @@ export function WorkspaceMembersSection() {
           />
           {fieldError ? (
             <Notice id="workspace-invite-email-error" tone="danger">
-              {fieldError === "empty"
-                ? t("settings.members.emailRequired")
-                : t("settings.members.notFound")}
+              {t(fieldErrorMessages[fieldError])}
             </Notice>
           ) : null}
         </label>

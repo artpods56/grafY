@@ -265,6 +265,39 @@ def test_oidc_configuration_rejects_empty_security_values(
         AuthConfig.model_validate(configured)  # pyright: ignore[reportCallIssue]
 
 
+def test_oidc_stale_if_error_windows_default_to_a_day_and_an_hour() -> None:
+    config = AuthConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.oidc_discovery_stale_if_error_seconds == 86400
+    assert config.oidc_jwks_stale_if_error_seconds == 3600
+
+
+def test_oidc_stale_if_error_windows_can_be_switched_off_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRAFY_OIDC_DISCOVERY_STALE_IF_ERROR_SECONDS", "0")
+    monkeypatch.setenv("GRAFY_OIDC_JWKS_STALE_IF_ERROR_SECONDS", "0")
+
+    config = AuthConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.oidc_discovery_stale_if_error_seconds == 0
+    assert config.oidc_jwks_stale_if_error_seconds == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("oidc_discovery_stale_if_error_seconds", -1),
+        ("oidc_discovery_stale_if_error_seconds", 604801),
+        ("oidc_jwks_stale_if_error_seconds", -1),
+        ("oidc_jwks_stale_if_error_seconds", 86401),
+    ],
+)
+def test_oidc_stale_if_error_windows_are_bounded(name: str, value: int) -> None:
+    with pytest.raises(ValidationError):
+        AuthConfig.model_validate({name: value})
+
+
 def test_oidc_callback_url_joins_the_deployment_origin() -> None:
     config = AuthConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
 

@@ -24,7 +24,7 @@ configures a model, a provider login, an API key, or an agent step:
 | `view-use.e2e.ts` | Pick a related candidate in Edit, approve another record in Use, then revoke the reviewer's grant. Both saves check the submitted evidence against the queue. |
 | `view-reconnect.e2e.ts` | Replace a View's producer, save a decision in Use and rerun it after an ordinal change and a change to the reviewed text. |
 | `core-flow.e2e.ts` | Sign in through the SSO button, create and save a Project, add a Text input, run after a live edit, open Review of the output. |
-| `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and delete a Project on the Projects page. |
+| `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and move a Project to Trash and restore it on the Projects page. |
 | `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |
 | `table-pipeline.e2e.ts` | Upload a CSV, read it as a table, run, read the Table in Review, download it as CSV. |
 | `answer-format.e2e.ts` | Pull a wire from the empty Answer format input of Extract structured data, pick a new format, name its first field, and check the wire follows the saved card. |

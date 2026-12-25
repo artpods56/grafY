@@ -164,6 +164,41 @@ last use, and revocation state.
 The application never merges users by email and never accepts a callback
 issuer, return URL, or public origin from untrusted forwarded headers.
 
+### Provider outages
+
+Discovery metadata and signing keys (JWKS) are cached in the API process once
+validated, and used without a network call for five minutes. A later refresh
+that cannot reach the provider (DNS, connection, timeout, HTTP 408, 429 or 5xx)
+keeps serving the last validated copy for a stale-if-error window counted from
+the end of those five minutes, and logs `oidc_discovery_stale` or
+`oidc_jwks_stale`. For the next 30 seconds, and never past the window, that copy
+is served without asking again, so that sign-ins during an outage do not each
+wait out the five-second request timeout.
+
+| Cached document | Window | Setting (`0` turns it off) |
+| --- | --- | --- |
+| Discovery metadata | 24 hours | `GRAFY_OIDC_DISCOVERY_STALE_IF_ERROR_SECONDS` |
+| Signing keys | 1 hour | `GRAFY_OIDC_JWKS_STALE_IF_ERROR_SECONDS` |
+
+Stale discovery only supplies endpoint URLs for the configured issuer: the token
+exchange still needs the provider, and the ID token is still checked against
+issuer, audience, nonce and signature. Stale keys are a different trade, since a
+key can be revoked after a compromise, so their window is shorter. An unknown
+`kid` or a failed signature still forces a refresh, and that refresh ignores the
+30-second pause and never falls back to the cached keys.
+
+Any other answer is not an outage: another HTTP status, unreadable JSON, a wrong
+issuer, a missing endpoint, a malformed key set URL, or a key set with no typed
+key. It drops the cached copy and fails closed, so a later outage cannot bring
+the copy back.
+
+When the provider is unreachable or unreadable, the token endpoint included,
+login start and the callback answer `503` (a small HTML page for a browser
+navigation, problem JSON otherwise). Rejected state, code or token stays `400`,
+as does a readable discovery document or key set that fails validation. The
+cache does not survive an API restart, and the callback always needs the token
+endpoint, so a full provider outage still stops new sign-ins.
+
 ### Session cookie and CSRF
 
 Production session cookies are host-only, `Secure`, `HttpOnly`,
@@ -350,7 +385,7 @@ boundaries.
 | Failure | Required behavior |
 | --- | --- |
 | OIDC state, nonce, issuer, audience, signature, PKCE, time, or replay failure | Deny login, consume or invalidate unsafe transaction state, and return a bounded error without provider payload |
-| Provider metadata/JWK temporarily unavailable | Use only an unexpired validated cache; otherwise fail closed |
+| Provider metadata/JWK temporarily unavailable | Serve the last validated copy within its stale-if-error window; otherwise fail closed with `503` (see [Provider outages](#provider-outages)) |
 | Session expired or revoked | Return `401`; stop protected retries and require a new login |
 | Role changed | Close room and SSE as applicable; revoke workspace PATs whose scopes exceed the member's remaining capabilities in the same membership transaction; require a fresh browser authorization snapshot |
 | Workspace membership removed | Revoke that user's workspace-bound PATs in the same transaction, conceal resources, close browser transports, remove presence, and purge client caches |

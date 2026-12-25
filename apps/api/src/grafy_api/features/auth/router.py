@@ -12,9 +12,13 @@ from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, SESSION_C
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.dev_login import DEV_LOGIN_DEFAULT_USER
 from grafy_api.features.auth.errors import OidcCallbackInternalError
-from grafy_api.features.auth.http import bounded_oidc_failure
+from grafy_api.features.auth.http import (
+    bounded_oidc_failure,
+    is_browser_navigation,
+    sign_in_unavailable_page,
+)
 from grafy_api.features.auth.schemas import SessionResponse
-from grafy_api.ports.oidc import OidcProtocolError
+from grafy_api.ports.oidc import OidcProtocolError, OidcProviderUnavailableError
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     auth_service,
@@ -23,6 +27,8 @@ from grafy_api.shared.auth_dependencies import (
 from grafy_api.shared.failures import (
     HTTP_CAPACITY_SPEC,
     REQUEST_VALIDATION_SPEC,
+    http_error_code,
+    http_error_title,
     summarize_validation_errors,
 )
 from grafy_api.shared.http_errors import problem_response, redact_validation_errors
@@ -133,6 +139,11 @@ async def oidc_login(
             operation="oidc.login.start",
             error_code=error.code,
         )
+        if isinstance(error, OidcProviderUnavailableError) and is_browser_navigation(
+            request
+        ):
+            # An empty href reloads this address, return path included.
+            return sign_in_unavailable_page(link_href="", link_label="Try again")
         raise bounded_oidc_failure(error) from error
     except Exception:
         await auth.release_login(str(transaction_id))
@@ -237,14 +248,22 @@ async def oidc_callback(
             operation="oidc.login.callback",
             error_code=protocol_error.code,
         )
-        failure = bounded_oidc_failure(protocol_error)
-        response = problem_response(
-            request,
-            status_code=failure.status_code,
-            code="http.bad_request",
-            title="Bad request",
-            detail=str(failure.detail),
-        )
+        if isinstance(
+            protocol_error, OidcProviderUnavailableError
+        ) and is_browser_navigation(request):
+            # Reloading would replay a spent login, so start over from the app.
+            response = sign_in_unavailable_page(
+                link_href="/", link_label="Back to Grafy"
+            )
+        else:
+            failure = bounded_oidc_failure(protocol_error)
+            response = problem_response(
+                request,
+                status_code=failure.status_code,
+                code=http_error_code(failure.status_code),
+                title=http_error_title(failure.status_code),
+                detail=str(failure.detail),
+            )
         auth.clear_transaction_cookie(response)
         return response
     except OidcCallbackInternalError as internal_error:

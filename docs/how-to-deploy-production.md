@@ -133,6 +133,42 @@ To keep S3 or other site-specific Compose settings, put them in a separate
 root-owned file. Set `GRAFY_STORAGE_COMPOSE_OVERRIDE` to its absolute path when
 you run the deployment script.
 
+## Keep sign-in working through DNS and IdP outages
+
+The API caches OIDC discovery metadata and signing keys for five minutes, then
+refreshes them. Two variables in `grafy.env` extend how long the last validated
+copies keep serving while the identity provider is unreachable:
+
+```dotenv
+GRAFY_OIDC_DISCOVERY_STALE_IF_ERROR_SECONDS=86400
+GRAFY_OIDC_JWKS_STALE_IF_ERROR_SECONDS=3600
+```
+
+The discovery document rarely changes, so it serves stale for 24 hours by
+default; signing keys rotate, so they serve stale for 1 hour. Set either to `0`
+to fail closed as soon as the five-minute freshness expires. A refresh that
+succeeds but fails validation (issuer mismatch, missing endpoints) never falls
+back to stale data.
+
+These caches do not cover the token exchange: the login callback still calls
+the IdP's token endpoint over the network, so a total DNS outage breaks sign-in
+at that step regardless of the cache windows. The host resolver configuration
+below is what keeps the token exchange working through an upstream failure.
+
+- **Use two independent upstream resolvers.** Not two IPs of the same resolver,
+  and not behind the same tunnel or firewall. They must fail independently.
+- **Serve stale DNS on the host.** On Ubuntu 24.04, set `StaleRetentionSec=`
+  in `/etc/systemd/resolved.conf` (for example `StaleRetentionSec=86400`) and
+  restart `systemd-resolved`. The host keeps answering from the last known
+  records when upstreams stop responding. Docker's embedded DNS forwards to
+  the host resolver, so containers benefit too.
+- **Probe OIDC and DNS from the production host.** A periodic cron or external
+  check that resolves the issuer host and fetches
+  `/.well-known/openid-configuration` alerts on failure before users report it.
+- **Never pin the IdP in `/etc/hosts` permanently.** A pin silently breaks when
+  the IdP changes IP. If one is used during an incident, tag it and remove it
+  after.
+
 ## Perform the first cutover
 
 Record the exact commit that passed CI. Use the 40-character SHA shown by

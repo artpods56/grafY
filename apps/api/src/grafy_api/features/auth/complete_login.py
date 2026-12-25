@@ -14,7 +14,11 @@ from grafy_api.features.auth.contracts import IssuedSession
 from grafy_api.features.auth.errors import OidcCallbackInternalError
 from grafy_api.features.auth.login_transactions import LoginRejection, LoginTransactions
 from grafy_api.features.auth.sessions import SessionService
-from grafy_api.ports.oidc import OidcProtocolError, require_config_value
+from grafy_api.ports.oidc import (
+    OidcProtocolError,
+    OidcProviderUnavailableError,
+    require_config_value,
+)
 
 
 class ExchangeCode(Protocol):
@@ -64,6 +68,11 @@ class CompleteLogin:
                     verifier=attempt.verifier,
                     nonce_digest=attempt.nonce_digest,
                 )
+            except OidcProviderUnavailableError as exc:
+                raise OidcProviderUnavailableError(
+                    exc.code,
+                    transaction_consumed=True,
+                ) from exc
             except OidcProtocolError as exc:
                 raise OidcProtocolError(
                     "provider_token_validation_failed",

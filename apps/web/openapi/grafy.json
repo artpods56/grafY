@@ -14407,6 +14407,45 @@
         "title": "WorkspaceCreateRequest",
         "type": "object"
       },
+      "WorkspaceInvitationCandidatePersonResponse": {
+        "description": "The looked-up account. Only the lookup names its id, for confirmation.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "user_id"
+        ],
+        "title": "WorkspaceInvitationCandidatePersonResponse",
+        "type": "object"
+      },
       "WorkspaceInvitationCandidateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14426,7 +14465,7 @@
       "WorkspaceInvitationCandidateResponse": {
         "properties": {
           "recipient": {
-            "$ref": "#/components/schemas/WorkspaceInvitationPersonResponse"
+            "$ref": "#/components/schemas/WorkspaceInvitationCandidatePersonResponse"
           }
         },
         "required": [
@@ -14443,6 +14482,19 @@
             "minLength": 3,
             "title": "Email",
             "type": "string"
+          },
+          "expected_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `user_id` from the candidate lookup that was confirmed. When set, the request is refused with 409 if the email now belongs to someone else.",
+            "title": "Expected User Id"
           },
           "role": {
             "$ref": "#/components/schemas/WorkspaceRole"

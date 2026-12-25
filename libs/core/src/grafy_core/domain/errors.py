@@ -184,6 +184,16 @@ class IdentityInvariantError(GrafyCoreError):
     )
 
 
+class InvitationRecipientChangedError(IdentityInvariantError):
+    """Raised when an invited address now resolves to someone else than confirmed."""
+
+    failure_spec = FailureSpec(
+        code="identity.invitation_recipient_changed",
+        kind=FailureKind.CONFLICT,
+        public_message="This email no longer belongs to the person you confirmed",
+    )
+
+
 class LastWorkspaceOwnerError(IdentityInvariantError):
     """Raised when an operation would remove the last active workspace owner."""
 

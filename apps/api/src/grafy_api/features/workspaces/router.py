@@ -32,6 +32,7 @@ from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenResponse,
     WorkspaceCreateRequest,
+    WorkspaceInvitationCandidatePersonResponse,
     WorkspaceInvitationCandidateRequest,
     WorkspaceInvitationCandidateResponse,
     WorkspaceInvitationCreateRequest,
@@ -140,7 +141,11 @@ async def resolve_invitation_candidate(
         email=payload.email,
     )
     return WorkspaceInvitationCandidateResponse(
-        recipient=_invitation_person_response(recipient)
+        recipient=WorkspaceInvitationCandidatePersonResponse(
+            user_id=recipient.id,
+            email=recipient.email,
+            display_name=recipient.display_name,
+        )
     )
 
 
@@ -161,6 +166,7 @@ async def create_workspace_invitation(
         workspace_id=workspace_id,
         email=payload.email,
         role=payload.role,
+        expected_user_id=payload.expected_user_id,
     )
     return WorkspaceInvitationOwnerResponse(
         id=invitation.id,

@@ -11,6 +11,7 @@ from grafy_core.application.identity import IdentityService
 from grafy_core.domain.errors import (
     CredentialAuthenticationError,
     IdentityInvariantError,
+    InvitationRecipientChangedError,
     LastWorkspaceOwnerError,
     NotFoundError,
 )
@@ -203,6 +204,116 @@ async def test_verified_email_invitation_grants_access_only_after_acceptance(
         for listed_workspace, _ in await service.list_workspaces(
             actor=ActorContext(user_id=declining_user.id)
         )
+    )
+
+
+@pytest.mark.asyncio
+async def test_invitation_is_created_for_the_confirmed_recipient(
+    database: Database,
+) -> None:
+    service = _service(database)
+    owner = await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="owner",
+        email="owner@example.test",
+        display_name="Owner",
+        email_verified=True,
+    )
+    alex = await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="alex",
+        email="shared@example.test",
+        display_name="Alex",
+        email_verified=True,
+    )
+    actor = ActorContext(user_id=owner.user.id)
+    workspace = await service.create_shared_workspace(
+        actor=actor, slug="team", name="Team"
+    )
+
+    invitation, recipient = await service.create_workspace_invitation(
+        actor=actor,
+        workspace_id=workspace.id,
+        email="shared@example.test",
+        role=WorkspaceRole.OWNER,
+        expected_user_id=alex.user.id,
+    )
+
+    assert invitation.invitee_user_id == alex.user.id
+    assert recipient.id == alex.user.id
+
+
+@pytest.mark.parametrize("new_holder_is_member", [False, True])
+@pytest.mark.asyncio
+async def test_invitation_is_refused_after_the_address_moves_to_another_user(
+    database: Database, new_holder_is_member: bool
+) -> None:
+    service = _service(database)
+    owner = await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="owner",
+        email="owner@example.test",
+        display_name="Owner",
+        email_verified=True,
+    )
+    await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="alex",
+        email="shared@example.test",
+        display_name="Alex",
+        email_verified=True,
+    )
+    blair = await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="blair",
+        email="blair@example.test",
+        display_name="Blair",
+        email_verified=True,
+    )
+    actor = ActorContext(user_id=owner.user.id)
+    workspace = await service.create_shared_workspace(
+        actor=actor, slug="team", name="Team"
+    )
+    if new_holder_is_member:
+        async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+            await uow.identity.add_membership(
+                WorkspaceMembership(
+                    workspace_id=workspace.id,
+                    user_id=blair.user.id,
+                    role=WorkspaceRole.VIEWER,
+                )
+            )
+            await uow.commit()
+    confirmed = await service.resolve_workspace_invitation_candidate(
+        actor=actor, workspace_id=workspace.id, email="shared@example.test"
+    )
+    await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="alex",
+        email="alex.moved@example.test",
+        display_name="Alex",
+        email_verified=True,
+    )
+    await service.provision_oidc_identity(
+        issuer="https://issuer.example.test",
+        subject="blair",
+        email="shared@example.test",
+        display_name="Blair",
+        email_verified=True,
+    )
+
+    with pytest.raises(InvitationRecipientChangedError):
+        await service.create_workspace_invitation(
+            actor=actor,
+            workspace_id=workspace.id,
+            email="shared@example.test",
+            role=WorkspaceRole.OWNER,
+            expected_user_id=confirmed.id,
+        )
+
+    assert (
+        await service.list_workspace_invitations(actor=actor, workspace_id=workspace.id)
+        == []
     )
 
 

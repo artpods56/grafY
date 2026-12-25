@@ -9,7 +9,11 @@ from grafy_core.application.identity.authorization import (
     require_active_user,
     require_workspace_owner,
 )
-from grafy_core.domain.errors import IdentityInvariantError, NotFoundError
+from grafy_core.domain.errors import (
+    IdentityInvariantError,
+    InvitationRecipientChangedError,
+    NotFoundError,
+)
 from grafy_core.domain.identity import (
     ActorContext,
     User,
@@ -57,11 +61,11 @@ class WorkspaceInvitations:
                 actor=actor,
                 workspace_id=workspace_id,
             )
-            return await _resolve_invitation_candidate(
-                uow,
-                workspace_id=workspace_id,
-                email=email,
+            invitee = await _find_verified_user(uow, email)
+            await _require_not_a_member(
+                uow, workspace_id=workspace_id, user_id=invitee.id
             )
+            return invitee
 
     async def create(
         self,
@@ -70,7 +74,14 @@ class WorkspaceInvitations:
         workspace_id: UUID,
         email: str,
         role: WorkspaceRole,
+        expected_user_id: UUID | None = None,
     ) -> tuple[WorkspaceInvitation, User]:
+        """Invite the account that holds the verified address now.
+
+        A caller that confirmed a person with `resolve_candidate` passes their id
+        as `expected_user_id`: a verified address can move to another account in
+        between, and nothing is created for anyone else.
+        """
         now = datetime.now(UTC)
         async with self._uow_factory() as uow:
             await _require_shared_workspace_for_invitation(
@@ -83,10 +94,13 @@ class WorkspaceInvitations:
                 await uow.identity.list_workspace_invitations(workspace_id),
                 now=now,
             )
-            invitee = await _resolve_invitation_candidate(
-                uow,
-                workspace_id=workspace_id,
-                email=email,
+            invitee = await _find_verified_user(uow, email)
+            if expected_user_id is not None and invitee.id != expected_user_id:
+                raise InvitationRecipientChangedError(
+                    "Invitation recipient no longer matches the confirmed user"
+                )
+            await _require_not_a_member(
+                uow, workspace_id=workspace_id, user_id=invitee.id
             )
             invitations = await uow.identity.list_workspace_invitations(workspace_id)
             for existing in invitations:
@@ -316,25 +330,27 @@ async def _require_shared_workspace_for_invitation(
     return workspace
 
 
-async def _resolve_invitation_candidate(
-    uow: IdentityUnitOfWorkPort,
-    *,
-    workspace_id: UUID,
-    email: str,
-) -> User:
+async def _find_verified_user(uow: IdentityUnitOfWorkPort, email: str) -> User:
     candidates = await uow.identity.find_active_users_by_verified_email(
         normalize_user_email(email)
     )
     if len(candidates) != 1:
         raise NotFoundError("Invitation recipient", "eligible")
-    invitee = candidates[0]
+    return candidates[0]
+
+
+async def _require_not_a_member(
+    uow: IdentityUnitOfWorkPort,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+) -> None:
     membership = await uow.identity.get_membership(
         workspace_id=workspace_id,
-        user_id=invitee.id,
+        user_id=user_id,
     )
     if membership is not None and membership.is_active:
         raise IdentityInvariantError("User is already a workspace member")
-    return invitee
 
 
 async def _expire_due_invitations(

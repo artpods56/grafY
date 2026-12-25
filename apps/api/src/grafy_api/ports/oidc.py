@@ -22,6 +22,10 @@ class OidcProtocolError(Exception):
         super().__init__(code)
 
 
+class OidcProviderUnavailableError(OidcProtocolError):
+    """The provider could not be reached or read; the caller did nothing wrong."""
+
+
 def require_config_value(value: str | None) -> str:
     if value is None or not value.strip():
         raise OidcProtocolError("oidc_not_configured")

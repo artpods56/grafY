@@ -3028,18 +3028,25 @@ class WorkspaceCreateRequest(BaseModel):
     slug: Annotated[str, Field(min_length=1, max_length=80)]
 
 
+class WorkspaceInvitationCandidatePersonResponse(BaseModel):
+    display_name: str | None
+    email: str | None
+    user_id: UUID
+
+
 class WorkspaceInvitationCandidateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: Annotated[str, Field(min_length=3, max_length=320)]
 
 
 class WorkspaceInvitationCandidateResponse(BaseModel):
-    recipient: WorkspaceInvitationPersonResponse
+    recipient: WorkspaceInvitationCandidatePersonResponse
 
 
 class WorkspaceInvitationCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: Annotated[str, Field(min_length=3, max_length=320)]
+    expected_user_id: UUID | None = None
     role: WorkspaceRole
 
 

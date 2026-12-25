@@ -185,12 +185,14 @@ class IdentityService:
         workspace_id: UUID,
         email: str,
         role: WorkspaceRole,
+        expected_user_id: UUID | None = None,
     ) -> tuple[WorkspaceInvitation, User]:
         return await self._invitations.create(
             actor=actor,
             workspace_id=workspace_id,
             email=email,
             role=role,
+            expected_user_id=expected_user_id,
         )
 
     async def list_workspace_invitations(
