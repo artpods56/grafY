@@ -124,6 +124,7 @@ class ArtifactClient:
         *,
         filter_rows: Sequence[Mapping[str, str | int | float | bool]] = (),
         highlight_rows: Sequence[Mapping[str, str | int | float | bool]] = (),
+        row_indices: Sequence[int] | None = None,
         offset: int = 0,
         limit: int = 50,
         column_offset: int = 0,
@@ -149,6 +150,9 @@ class ArtifactClient:
             json_payload={
                 "filter_groups": group(filter_rows),
                 "highlight_groups": group(highlight_rows),
+                "filter_row_indices": (
+                    None if row_indices is None else list(row_indices)
+                ),
                 "offset": offset,
                 "limit": limit,
                 "column_offset": column_offset,
@@ -158,6 +162,47 @@ class ArtifactClient:
             },
         )
         return TablePage.model_validate(payload)
+
+    async def patch_table(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        request: wire.PatchTableRequest,
+    ) -> wire.TablePatchReceipt:
+        """A patched copy of the artifact's table, as a new immutable artifact.
+
+        The request serializes with ``exclude_unset``: an omitted optional field
+        takes the server default, while an explicit null (such as a cleared cell)
+        is sent as null.
+        """
+        payload = await self._transport.request_json(
+            operation="patch table",
+            method="POST",
+            path=self._path(workspace_id, artifact_id, "/table/patch"),
+            json_payload=request.model_dump(mode="json", exclude_unset=True),
+        )
+        return wire.TablePatchReceipt.model_validate(payload)
+
+    async def diff_table(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        *,
+        against: UUID | None = None,
+        baseline: Literal["parent", "origin"] = "parent",
+        limit: int = 500,
+    ) -> wire.TableDiffResponse:
+        """How the artifact's table differs from a lineage baseline or another table."""
+        params: dict[str, str | int] = {"baseline": baseline, "limit": limit}
+        if against is not None:
+            params["against"] = str(against)
+        payload = await self._transport.request_json(
+            operation="diff table",
+            method="GET",
+            path=self._path(workspace_id, artifact_id, "/table/diff"),
+            params=params,
+        )
+        return wire.TableDiffResponse.model_validate(payload)
 
     async def table_cell(
         self,

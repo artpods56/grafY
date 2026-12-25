@@ -314,6 +314,87 @@
         "title": "AddRegionOp",
         "type": "object"
       },
+      "AddTableColumnOp": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/TablePatchValue"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "op": {
+            "const": "add_column",
+            "title": "Op",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TableValueType",
+            "default": "text"
+          }
+        },
+        "required": [
+          "op",
+          "name"
+        ],
+        "title": "AddTableColumnOp",
+        "type": "object"
+      },
+      "AddTableRowOp": {
+        "additionalProperties": false,
+        "properties": {
+          "insert_at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insert At"
+          },
+          "op": {
+            "const": "add_row",
+            "title": "Op",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TablePatchValue"
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "AddTableRowOp",
+        "type": "object"
+      },
       "AdjustRegionBoxOp": {
         "additionalProperties": false,
         "description": "Resize, rotate and move a region in its own reading frame.\n\nLeft and right follow the reading direction, top and bottom are perpendicular\nto it. Positive ``rotate_deg`` turns clockwise on screen.",
@@ -2723,6 +2804,62 @@
           "index"
         ],
         "title": "DeleteRegionOp",
+        "type": "object"
+      },
+      "DeleteTableColumnOp": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete_column",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "name"
+        ],
+        "title": "DeleteTableColumnOp",
+        "type": "object"
+      },
+      "DeleteTableRowOp": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "delete_row",
+            "title": "Op",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "row_index": {
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "row_index"
+        ],
+        "title": "DeleteTableRowOp",
         "type": "object"
       },
       "DeploymentAgentModel": {
@@ -8703,6 +8840,60 @@
         "title": "PatchGeoFeaturesRequest",
         "type": "object"
       },
+      "PatchTableRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Content Hash"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/TablePatchOp"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ops",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "PatchTableRequest",
+        "type": "object"
+      },
       "PatchTiffRegionsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -10681,6 +10872,48 @@
         "title": "RenameProjectCommand",
         "type": "object"
       },
+      "RenameTableColumnOp": {
+        "additionalProperties": false,
+        "properties": {
+          "new_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "New Name",
+            "type": "string"
+          },
+          "new_title": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Title"
+          },
+          "old_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Old Name",
+            "type": "string"
+          },
+          "op": {
+            "const": "rename_column",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "old_name",
+          "new_name"
+        ],
+        "title": "RenameTableColumnOp",
+        "type": "object"
+      },
       "ReplaceDocumentCommand": {
         "additionalProperties": false,
         "properties": {
@@ -11529,6 +11762,33 @@
         "title": "ReviewQueueCountsResponse",
         "type": "object"
       },
+      "RowRun": {
+        "additionalProperties": false,
+        "properties": {
+          "base_start": {
+            "minimum": 0.0,
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "target_start": {
+            "minimum": 0.0,
+            "title": "Target Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_start",
+          "target_start",
+          "count"
+        ],
+        "title": "RowRun",
+        "type": "object"
+      },
       "RunListResponse": {
         "additionalProperties": false,
         "description": "The Runs of one Project newest first: active ones, one Graph's, or a page.",
@@ -12277,6 +12537,38 @@
         "title": "SetRegionTextOp",
         "type": "object"
       },
+      "SetTableCellOp": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "op": {
+            "const": "set_cell",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_index": {
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          },
+          "value": {
+            "$ref": "#/components/schemas/TablePatchValue"
+          }
+        },
+        "required": [
+          "op",
+          "row_index",
+          "column",
+          "value"
+        ],
+        "title": "SetTableCellOp",
+        "type": "object"
+      },
       "SharedCredentialBindingMode": {
         "enum": [
           "credential",
@@ -12860,6 +13152,243 @@
         "title": "TableColumnResponse",
         "type": "object"
       },
+      "TableDiffCell": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/TableCellPreviewResponse"
+          },
+          "base_column": {
+            "title": "Base Column",
+            "type": "string"
+          },
+          "base_row_index": {
+            "minimum": 0.0,
+            "title": "Base Row Index",
+            "type": "integer"
+          },
+          "before": {
+            "$ref": "#/components/schemas/TableCellPreviewResponse"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "row_index": {
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row_index",
+          "base_row_index",
+          "column",
+          "base_column",
+          "before",
+          "after"
+        ],
+        "title": "TableDiffCell",
+        "type": "object"
+      },
+      "TableDiffColumns": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "renamed": {
+            "items": {
+              "$ref": "#/components/schemas/TableRenamedColumn"
+            },
+            "title": "Renamed",
+            "type": "array"
+          },
+          "retyped": {
+            "items": {
+              "$ref": "#/components/schemas/TableRetypedColumn"
+            },
+            "title": "Retyped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "removed",
+          "renamed",
+          "retyped"
+        ],
+        "title": "TableDiffColumns",
+        "type": "object"
+      },
+      "TableDiffResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "added_rows": {
+            "items": {
+              "$ref": "#/components/schemas/TableDiffRow"
+            },
+            "title": "Added Rows",
+            "type": "array"
+          },
+          "base_artifact_id": {
+            "format": "uuid",
+            "title": "Base Artifact Id",
+            "type": "string"
+          },
+          "columns": {
+            "$ref": "#/components/schemas/TableDiffColumns"
+          },
+          "deleted_rows": {
+            "items": {
+              "$ref": "#/components/schemas/TableDiffRow"
+            },
+            "title": "Deleted Rows",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "patch_metadata",
+              "matched"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "modified_cells": {
+            "items": {
+              "$ref": "#/components/schemas/TableDiffCell"
+            },
+            "title": "Modified Cells",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TableDiffSummary"
+          },
+          "target_artifact_id": {
+            "format": "uuid",
+            "title": "Target Artifact Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_artifact_id",
+          "target_artifact_id",
+          "method",
+          "summary",
+          "columns",
+          "added_rows",
+          "deleted_rows",
+          "modified_cells",
+          "truncated"
+        ],
+        "title": "TableDiffResponse",
+        "type": "object"
+      },
+      "TableDiffRow": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TableCellPreviewResponse"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "cells_truncated": {
+            "title": "Cells Truncated",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "row_index": {
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row_index",
+          "cells",
+          "cells_truncated"
+        ],
+        "title": "TableDiffRow",
+        "type": "object"
+      },
+      "TableDiffSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "added_rows": {
+            "minimum": 0.0,
+            "title": "Added Rows",
+            "type": "integer"
+          },
+          "base_rows": {
+            "minimum": 0.0,
+            "title": "Base Rows",
+            "type": "integer"
+          },
+          "deleted_rows": {
+            "minimum": 0.0,
+            "title": "Deleted Rows",
+            "type": "integer"
+          },
+          "modified_cells": {
+            "minimum": 0.0,
+            "title": "Modified Cells",
+            "type": "integer"
+          },
+          "modified_rows": {
+            "minimum": 0.0,
+            "title": "Modified Rows",
+            "type": "integer"
+          },
+          "target_rows": {
+            "minimum": 0.0,
+            "title": "Target Rows",
+            "type": "integer"
+          },
+          "unchanged_rows": {
+            "minimum": 0.0,
+            "title": "Unchanged Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_rows",
+          "target_rows",
+          "added_rows",
+          "deleted_rows",
+          "modified_rows",
+          "modified_cells",
+          "unchanged_rows"
+        ],
+        "title": "TableDiffSummary",
+        "type": "object"
+      },
       "TableExactMatchGroup": {
         "additionalProperties": false,
         "properties": {
@@ -12964,6 +13493,192 @@
         ],
         "title": "TablePageResponse",
         "type": "object"
+      },
+      "TablePatchOp": {
+        "discriminator": {
+          "mapping": {
+            "add_column": "#/components/schemas/AddTableColumnOp",
+            "add_row": "#/components/schemas/AddTableRowOp",
+            "delete_column": "#/components/schemas/DeleteTableColumnOp",
+            "delete_row": "#/components/schemas/DeleteTableRowOp",
+            "rename_column": "#/components/schemas/RenameTableColumnOp",
+            "set_cell": "#/components/schemas/SetTableCellOp",
+            "update_row": "#/components/schemas/UpdateTableRowOp"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SetTableCellOp"
+          },
+          {
+            "$ref": "#/components/schemas/UpdateTableRowOp"
+          },
+          {
+            "$ref": "#/components/schemas/AddTableRowOp"
+          },
+          {
+            "$ref": "#/components/schemas/DeleteTableRowOp"
+          },
+          {
+            "$ref": "#/components/schemas/AddTableColumnOp"
+          },
+          {
+            "$ref": "#/components/schemas/RenameTableColumnOp"
+          },
+          {
+            "$ref": "#/components/schemas/DeleteTableColumnOp"
+          }
+        ]
+      },
+      "TablePatchReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "added_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Columns",
+            "type": "array"
+          },
+          "added_row_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Added Row Indices",
+            "type": "array"
+          },
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "column_count": {
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "column_renames": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Column Renames",
+            "type": "object"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_base_row_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Deleted Base Row Indices",
+            "type": "array"
+          },
+          "deleted_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Columns",
+            "type": "array"
+          },
+          "derived_from_artifact_id": {
+            "format": "uuid",
+            "title": "Derived From Artifact Id",
+            "type": "string"
+          },
+          "modified_row_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Modified Row Indices",
+            "type": "array"
+          },
+          "op_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Op Counts",
+            "type": "object"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "row_index_map": {
+            "items": {
+              "$ref": "#/components/schemas/RowRun"
+            },
+            "title": "Row Index Map",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "content_hash",
+          "derived_from_artifact_id",
+          "row_count",
+          "column_count",
+          "op_counts",
+          "row_index_map",
+          "added_row_indices",
+          "modified_row_indices",
+          "deleted_base_row_indices",
+          "column_renames",
+          "added_columns",
+          "deleted_columns",
+          "created_at"
+        ],
+        "title": "TablePatchReceipt",
+        "type": "object"
+      },
+      "TablePatchValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "TableQueryRequest": {
         "additionalProperties": false,
@@ -13090,6 +13805,47 @@
           }
         },
         "title": "TableQueryRequest",
+        "type": "object"
+      },
+      "TableRenamedColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base",
+          "target"
+        ],
+        "title": "TableRenamedColumn",
+        "type": "object"
+      },
+      "TableRetypedColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/TableValueType"
+          },
+          "before": {
+            "$ref": "#/components/schemas/TableValueType"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "before",
+          "after"
+        ],
+        "title": "TableRetypedColumn",
         "type": "object"
       },
       "TableReviewHints": {
@@ -14096,6 +14852,41 @@
           "expected_origin"
         ],
         "title": "UpdateOriginCommand",
+        "type": "object"
+      },
+      "UpdateTableRowOp": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "update_row",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_index": {
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TablePatchValue"
+            },
+            "maxProperties": 1000,
+            "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "op",
+          "row_index",
+          "values"
+        ],
+        "title": "UpdateTableRowOp",
         "type": "object"
       },
       "UploadTargetResponse": {
@@ -18571,6 +19362,119 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/diff": {
+      "get": {
+        "operationId": "diff_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Against"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline",
+            "required": false,
+            "schema": {
+              "default": "parent",
+              "enum": [
+                "parent",
+                "origin"
+              ],
+              "title": "Baseline",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableDiffResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "View artifacts capability required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact not found"
+          },
+          "413": {
+            "description": "The two tables exceed the diff work limit"
+          },
+          "422": {
+            "description": "Not a table.data@1 artifact, no baseline found, or the diff parameters are invalid"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diff Table",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/page": {
       "get": {
         "operationId": "get_table_artifact_page_v1_workspaces__workspace_id__artifacts__artifact_id__table_page_get",
@@ -18736,6 +19640,89 @@
           }
         ],
         "summary": "Get Table Artifact Page",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/patch": {
+      "post": {
+        "operationId": "patch_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_patch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchTableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TablePatchReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Edit project and view artifacts capabilities required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact not found"
+          },
+          "409": {
+            "description": "The artifact's content hash is not the expected one"
+          },
+          "413": {
+            "description": "The table patch exceeds the size or row limit"
+          },
+          "422": {
+            "description": "Not a table.data@1 artifact, or the operations asked for do not fit it"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Table",
         "tags": [
           "workbench"
         ]

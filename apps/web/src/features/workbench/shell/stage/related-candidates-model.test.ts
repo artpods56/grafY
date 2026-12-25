@@ -11,6 +11,8 @@ import {
   pickedRelatedRow,
   reflectedColumnIds,
   reflectedValues,
+  relatedCoordinateCells,
+  relatedReflector,
   staleOverrideColumns,
   relatedCandidateRows,
   relatedCandidatesPhase,
@@ -408,5 +410,61 @@ describe("staleOverrideColumns", () => {
     expect(
       staleOverrideColumns(index, "r1", ["seat_raw"], ["x", null]),
     ).toEqual(["x"]);
+  });
+});
+
+describe("relatedCoordinateCells", () => {
+  const row = { reference_id: "r1", candidate_id: "c1", lon: 5, longitude: 9 };
+  const table: TablePayload = {
+    columns: [
+      column("reference_id"),
+      column("candidate_id"),
+      column("lon", "number"),
+      column("longitude", "number"),
+    ],
+    rows: [row],
+  };
+
+  it("reads the configured candidate column before the item's column id", () => {
+    const index = indexRelatedCandidates(table, {
+      ...MATCHER_CONFIG,
+      lonColumn: "lon",
+    });
+
+    const cells = relatedCoordinateCells(index, row, "longitude", "latitude");
+
+    expect(cells).toEqual({ longitude: 5, latitude: null });
+  });
+
+  it("writes empty cells when the candidates have no coordinates", () => {
+    const index = indexRelatedCandidates(table, MATCHER_CONFIG);
+
+    const cells = relatedCoordinateCells(index, row, "x", "y");
+
+    expect(cells).toEqual({ x: null, y: null });
+  });
+
+  it("puts the empty coordinate over the shared columns of a pick", () => {
+    const index = indexRelatedCandidates(table, MATCHER_CONFIG);
+    const reflect = relatedReflector(
+      index,
+      [
+        column("reference_id"),
+        column("longitude", "number"),
+        column("latitude", "number"),
+      ],
+      {
+        keyColumn: "reference_id",
+        lonColumn: "longitude",
+        latColumn: "latitude",
+      },
+    );
+
+    const cells = reflect("r1", {
+      pickedCandidate: "c1",
+      pickedCandidateSource: "related",
+    });
+
+    expect(cells).toEqual({ longitude: 9, latitude: null });
   });
 });

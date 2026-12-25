@@ -153,6 +153,41 @@ function press(key: string, ctrlKey = false) {
   });
 }
 
+const saveTriggers = [
+  { shortcut: "Ctrl+S", keys: { key: "s", ctrlKey: true }, next: false },
+  { shortcut: "Cmd+S", keys: { key: "s", metaKey: true }, next: false },
+  { shortcut: "Save button", keys: null, next: false },
+  {
+    shortcut: "Ctrl+Enter",
+    keys: { key: "Enter", ctrlKey: true },
+    next: true,
+  },
+  {
+    shortcut: "Cmd+Enter",
+    keys: { key: "Enter", metaKey: true },
+    next: true,
+  },
+] as const;
+
+/** Fire one save trigger; the Save button clicks the editor's own button. */
+function fireSaveTrigger(
+  keys: { key: string; ctrlKey?: boolean; metaKey?: boolean } | null,
+): KeyboardEvent | null {
+  if (!keys) {
+    click(button("Save"));
+    return null;
+  }
+  const event = new KeyboardEvent("keydown", {
+    ...keys,
+    bubbles: true,
+    cancelable: true,
+  });
+  React.act(() => {
+    document.body.dispatchEvent(event);
+  });
+  return event;
+}
+
 async function openTableEditor(id: string, content: string) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(content)));
   const onDraft = vi.fn();
@@ -185,6 +220,52 @@ async function openTableEditor(id: string, content: string) {
     'input[aria-label="Count, row 1"]',
   )!;
   return { cell, dispatch, onDraft };
+}
+
+const schemaText = JSON.stringify({
+  type: "object",
+  properties: { city: { type: "string" } },
+  required: ["city"],
+});
+
+async function openSchemaEditor(id: string, text = schemaText) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(new Response(JSON.stringify({ value: text }))),
+  );
+  const onDraft = vi.fn();
+  const { dispatch } = openReader(
+    {
+      state: {
+        ...initialReviewState(),
+        count: 2,
+        phase: { kind: "editing", dirty: false, error: null, ask: null },
+      },
+      editing: {
+        available: true,
+        disabled: false,
+        reason: null,
+        hasStep: true,
+        producerTitle: "Schema",
+        base: {
+          artifact_id: id,
+          artifact_type: "json.schema",
+          schema_version: 1,
+        },
+        onDraft,
+      },
+    },
+    false,
+    "edit",
+  );
+  await React.act(async () => {});
+  await React.act(async () => {
+    await vi.dynamicImportSettled();
+  });
+  const name = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Name for field 1"]',
+  )!;
+  return { name, dispatch, onDraft };
 }
 
 describe("sequence table corrections", () => {
@@ -241,19 +322,11 @@ describe("sequence table corrections", () => {
     },
   );
 
-  it.each([
-    { shortcut: "Ctrl+S", keys: { key: "s", ctrlKey: true }, next: false },
-    { shortcut: "Cmd+S", keys: { key: "s", metaKey: true }, next: false },
-    {
-      shortcut: "Ctrl+Enter",
-      keys: { key: "Enter", ctrlKey: true },
-      next: true,
-    },
-  ])(
-    "commits an open cell with $shortcut when the body has focus",
+  it.each(saveTriggers)(
+    "commits an open cell draft with $shortcut",
     async ({ shortcut, keys, next }) => {
       const { cell, dispatch, onDraft } = await openTableEditor(
-        shortcut,
+        `draft-${shortcut}`,
         `{
           "columns": [{"id":"count","title":"Count","value_type":"integer"}],
           "rows": [{"count":1}]
@@ -267,17 +340,10 @@ describe("sequence table corrections", () => {
       typeInto(cell, "2");
       expect(document.activeElement).toBe(document.body);
       expect(onDraft.mock.lastCall?.[0].rows).toEqual([{ count: 1 }]);
-      const event = new KeyboardEvent("keydown", {
-        ...keys,
-        bubbles: true,
-        cancelable: true,
-      });
 
-      React.act(() => {
-        document.body.dispatchEvent(event);
-      });
+      const event = fireSaveTrigger(keys);
 
-      expect(event.defaultPrevented).toBe(true);
+      if (event) expect(event.defaultPrevented).toBe(true);
       expect(save).toHaveBeenCalledExactlyOnceWith([{ count: 2 }], next);
     },
   );
@@ -292,7 +358,7 @@ describe("sequence table corrections", () => {
     );
     const rejected = vi.fn();
     cell
-      .closest("[data-table-editor]")!
+      .closest("[data-review-save-target]")!
       .addEventListener("grafy:review-save-rejected", rejected);
     typeInto(cell, "1.5");
 
@@ -308,6 +374,79 @@ describe("sequence table corrections", () => {
     click(button("Save"));
 
     expect(dispatch).toHaveBeenLastCalledWith({ type: "save", hasStep: true });
+  });
+});
+
+describe("sequence schema corrections", () => {
+  it.each(saveTriggers)(
+    "saves an open schema edit with $shortcut",
+    async ({ shortcut, keys, next }) => {
+      const { name, dispatch, onDraft } = await openSchemaEditor(
+        `schema-${shortcut}`,
+      );
+      const save = vi.fn();
+      dispatch.mockImplementation((action) => {
+        if (action.type === "save")
+          save(onDraft.mock.lastCall?.[0], action.next ?? false);
+      });
+      typeInto(name, "town");
+      expect(document.activeElement).toBe(document.body);
+      const published = onDraft.mock.lastCall?.[0];
+      expect(JSON.parse(published.value).properties).toEqual({
+        town: { type: "string" },
+      });
+
+      const event = fireSaveTrigger(keys);
+
+      if (event) expect(event.defaultPrevented).toBe(true);
+      expect(save).toHaveBeenCalledExactlyOnceWith(published, next);
+    },
+  );
+
+  it("rejects an invalid schema on Ctrl+Enter and a corrected Ctrl+S stays on the record", async () => {
+    const { name, dispatch } = await openSchemaEditor("schema-retry");
+    const rejected = vi.fn();
+    window.addEventListener("grafy:review-save-rejected", rejected);
+    try {
+      typeInto(name, "");
+
+      const invalid = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      React.act(() => {
+        document.body.dispatchEvent(invalid);
+      });
+
+      expect(invalid.defaultPrevented).toBe(true);
+      expect(rejected).toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "save" }),
+      );
+
+      typeInto(name, "town");
+      const corrected = new KeyboardEvent("keydown", {
+        key: "s",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      React.act(() => {
+        document.body.dispatchEvent(corrected);
+      });
+
+      expect(dispatch).toHaveBeenLastCalledWith({
+        type: "save",
+        hasStep: true,
+      });
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ next: true }),
+      );
+    } finally {
+      window.removeEventListener("grafy:review-save-rejected", rejected);
+    }
   });
 });
 

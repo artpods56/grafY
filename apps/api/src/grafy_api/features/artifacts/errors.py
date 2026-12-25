@@ -173,6 +173,47 @@ class GeoPatchLimitExceededError(GrafyCoreError):
         return str(self)
 
 
+class TableContentConflictError(GrafyCoreError):
+    """The caller prepared a patch against different table content."""
+
+    failure_spec = FailureSpec(
+        code="artifact.table_content_conflict",
+        kind=FailureKind.CONFLICT,
+        public_message="read the table again and retry",
+        title="Table content conflict",
+    )
+
+
+class InvalidTablePatchError(GrafyCoreError):
+    """The table patch operations do not fit the base table."""
+
+    failure_spec = FailureSpec(
+        code="artifact.invalid_table_patch",
+        kind=FailureKind.VALIDATION,
+        public_message="Table patch is invalid",
+        title="Invalid table patch",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
+class TablePatchLimitExceededError(GrafyCoreError):
+    """A table patch or diff exceeds one request's bounded work."""
+
+    failure_spec = FailureSpec(
+        code="artifact.table_patch_limit_exceeded",
+        kind=FailureKind.PAYLOAD_TOO_LARGE,
+        public_message="Table patch exceeds the size limit",
+        title="Table patch limit exceeded",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
 __all__ = [
     "ArtifactBudgetExceededError",
     "ArtifactResponseTooLargeError",
@@ -184,6 +225,9 @@ __all__ = [
     "InvalidArtifactPayloadError",
     "InvalidGeoPatchError",
     "InvalidRegionRequestError",
+    "InvalidTablePatchError",
     "RegionContentConflictError",
     "RegionLimitExceededError",
+    "TableContentConflictError",
+    "TablePatchLimitExceededError",
 ]

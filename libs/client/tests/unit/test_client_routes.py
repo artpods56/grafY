@@ -383,6 +383,44 @@ GEO_PATCH_RECEIPT = {
     "created_at": STAMP,
 }
 
+TABLE_PATCH_RECEIPT: dict[str, Any] = {
+    "artifact_id": str(PATCHED_ARTIFACT_ID),
+    "artifact_type": "table.data",
+    "content_hash": "b" * 64,
+    "derived_from_artifact_id": str(ARTIFACT_ID),
+    "row_count": 2,
+    "column_count": 1,
+    "op_counts": {"set_cell": 1},
+    "row_index_map": [{"base_start": 0, "target_start": 0, "count": 2}],
+    "added_row_indices": [],
+    "modified_row_indices": [0],
+    "deleted_base_row_indices": [],
+    "column_renames": {},
+    "added_columns": [],
+    "deleted_columns": [],
+    "created_at": STAMP,
+}
+
+TABLE_DIFF: dict[str, Any] = {
+    "base_artifact_id": str(ARTIFACT_ID),
+    "target_artifact_id": str(PATCHED_ARTIFACT_ID),
+    "method": "patch_metadata",
+    "summary": {
+        "base_rows": 2,
+        "target_rows": 2,
+        "added_rows": 0,
+        "deleted_rows": 0,
+        "modified_rows": 1,
+        "modified_cells": 1,
+        "unchanged_rows": 1,
+    },
+    "columns": {"added": [], "removed": [], "renamed": [], "retyped": []},
+    "added_rows": [],
+    "deleted_rows": [],
+    "modified_cells": [],
+    "truncated": False,
+}
+
 REGION_DIFF = {
     "base_artifact_id": str(ARTIFACT_ID),
     "target_artifact_id": str(PATCHED_ARTIFACT_ID),
@@ -959,6 +997,45 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.added_indices, [2]),
             assert_eq(r.modified_indices, [0, 1]),
             assert_eq(r.deleted_base_indices, [2]),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.patch_table",
+        call=lambda c: c.artifacts.patch_table(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            wire.PatchTableRequest(
+                ops=[
+                    wire.SetTableCellOp(
+                        op="set_cell", row_index=0, column="name", value=None
+                    )
+                ]
+            ),
+        ),
+        expected_method="POST",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/table/patch",
+        expected_json={
+            "ops": [{"op": "set_cell", "row_index": 0, "column": "name", "value": None}]
+        },
+        response_status=201,
+        response_json=TABLE_PATCH_RECEIPT,
+        assert_result=lambda r: (
+            assert_eq(r.artifact_id, PATCHED_ARTIFACT_ID),
+            assert_eq(r.derived_from_artifact_id, ARTIFACT_ID),
+            assert_eq(r.modified_row_indices, [0]),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.diff_table",
+        call=lambda c: c.artifacts.diff_table(WORKSPACE_ID, ARTIFACT_ID),
+        expected_method="GET",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/table/diff",
+        expected_query={"baseline": ["parent"], "limit": ["500"]},
+        response_json=TABLE_DIFF,
+        assert_result=lambda r: (
+            assert_eq(r.base_artifact_id, ARTIFACT_ID),
+            assert_eq(r.target_artifact_id, PATCHED_ARTIFACT_ID),
+            assert_eq(r.summary.modified_cells, 1),
         ),
     ),
     RouteCase(

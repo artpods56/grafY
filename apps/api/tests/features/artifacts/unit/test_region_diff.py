@@ -717,7 +717,7 @@ def test_matcher_clips_larger_hull_by_smaller_to_bound_asymmetric_work(
         TextRegion(polygon=circle(500.0, 400.0, 100.0, 2000), text="circle")
     )
     clip_calls: list[tuple[int, int]] = []
-    real_clip = diff_module._convex_clip
+    real_clip = diff_module.convex_clip
 
     def counted_clip(
         subject: list[tuple[float, float]], clip: list[tuple[float, float]]
@@ -725,7 +725,7 @@ def test_matcher_clips_larger_hull_by_smaller_to_bound_asymmetric_work(
         clip_calls.append((len(subject), len(clip)))
         return real_clip(subject, clip)
 
-    monkeypatch.setattr(diff_module, "_convex_clip", counted_clip)
+    monkeypatch.setattr(diff_module, "convex_clip", counted_clip)
 
     result = diff(base, target)
 

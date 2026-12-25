@@ -29,6 +29,7 @@ import {
   parseDecisionQueueConfig,
   parseTablePayload,
   resolveColumnId,
+  shownCells,
   type DecisionQueueConfig,
   type TablePayload,
   type TablePayloadColumn,
@@ -1403,5 +1404,85 @@ describe("cellText", () => {
     const texts = [cellText(first), cellText(second)];
 
     expect(texts).toEqual(["10000000000000001", "10000000000000003"]);
+  });
+});
+
+describe("one computation for cells and pin (#600)", () => {
+  const source = table([
+    { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 },
+  ]);
+
+  function read(
+    overrides: Partial<RecordDecision>,
+    columns: readonly TablePayloadColumn[] = COLUMNS,
+    reflected: Record<string, unknown> | null = null,
+  ) {
+    return buildRows(
+      table([...source.rows], columns),
+      config(),
+      state({ committed: { a: decision("a", overrides) } }),
+      {
+        item_keys: ["a"],
+        group_candidate_ids: [],
+        decisions_artifact_id: null,
+        needsReview: new Map(),
+        evidence_hashes: { a: { item: CURRENT, related: {} } },
+      },
+      () => reflected,
+    ).items[0]!;
+  }
+
+  it("moves the pin with a coordinate override", () => {
+    const item = read({ fieldOverrides: { longitude: 7 } });
+
+    const cells = shownCells(item, item.reflected);
+
+    expect(cells).toMatchObject({ longitude: 7, latitude: 2 });
+    expect(item.effectivePin).toEqual({ lon: 7, lat: 2 });
+  });
+
+  it("removes the pin when a coordinate cell is cleared", () => {
+    const item = read({ fieldOverrides: { latitude: null } });
+
+    expect(item.effectivePin).toBeNull();
+    expect(item.originalPin).toEqual({ lon: 1, lat: 2 });
+  });
+
+  it("does not borrow the item's coordinate for a partial candidate", () => {
+    const item = read(
+      { pickedCandidate: "c1", pickedCandidateSource: "group" },
+      COLUMNS,
+      { longitude: 5, latitude: null },
+    );
+
+    const cells = shownCells(item, item.reflected);
+
+    expect(cells).toMatchObject({ longitude: 5, latitude: null });
+    expect(item.effectivePin).toBeNull();
+  });
+
+  it("writes the point over every other source, in the column's type", () => {
+    const columns = COLUMNS.map((column) =>
+      column.id === "longitude" ? { ...column, value_type: "decimal" } : column,
+    );
+    const item = read(
+      { lon: 5, lat: 6, fieldOverrides: { longitude: "9" } },
+      columns,
+      { longitude: "5.00", latitude: null },
+    );
+
+    const cells = shownCells(item, item.reflected);
+
+    expect(cells).toMatchObject({ longitude: "5", latitude: 6 });
+    expect(item.effectivePin).toEqual({ lon: 5, lat: 6 });
+  });
+
+  it("shows the source row while the evidence has changed", () => {
+    const item = read({ lon: 5, lat: 6, basedOnHash: PREVIOUS });
+
+    const cells = shownCells(item, item.reflected);
+
+    expect(cells).toMatchObject({ longitude: 1, latitude: 2 });
+    expect(item.effectivePin).toEqual({ lon: 1, lat: 2 });
   });
 });

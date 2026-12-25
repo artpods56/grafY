@@ -1,14 +1,15 @@
 """Artifacts: author JSON ones, and read raw text, tables, images and geo data."""
 
 import json
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
+from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from grafy_client import SourceImage, wire
 from mcp.types import TextContent
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.context import EDIT, READ, dump, grafy, tool
 
@@ -38,6 +39,17 @@ type GeoPatchOp = Annotated[
     | wire.SetPropertiesOp
     | wire.SetGeometryOp
     | wire.AddFeatureOp,
+    Field(discriminator="op"),
+]
+
+type TablePatchOp = Annotated[
+    wire.SetTableCellOp
+    | wire.UpdateTableRowOp
+    | wire.AddTableRowOp
+    | wire.DeleteTableRowOp
+    | wire.AddTableColumnOp
+    | wire.RenameTableColumnOp
+    | wire.DeleteTableColumnOp,
     Field(discriminator="op"),
 ]
 
@@ -128,6 +140,115 @@ async def query_table(
             limit=limit,
         )
     return dump(page)
+
+
+async def patch_table(
+    artifact_id: UUID,
+    ops: Annotated[
+        list[TablePatchOp],
+        Field(
+            min_length=1,
+            max_length=100,
+            description="Table edits, each with an 'op' discriminator; see the "
+            "tool description for every op shape",
+        ),
+    ],
+    expected_content_hash: Annotated[
+        str | None,
+        Field(description="Fail with 409 unless the artifact's content hash matches"),
+    ] = None,
+    note: Annotated[
+        str | None,
+        Field(max_length=1000, description="Provenance note stored with the patch"),
+    ] = None,
+    title: Annotated[
+        str | None, Field(max_length=255, description="Title for the new artifact")
+    ] = None,
+) -> dict[str, Any]:
+    """Apply one atomic batch of table edits and store a new immutable artifact.
+
+    The artifact must be ``table.data@1``. Every row index is a zero-based base
+    row index against ``artifact_id``. Columns are addressed by exact column id,
+    never by title. Except for a cell naming a column added in the same batch,
+    every op addresses the base schema: after ``rename_column``, later ops in
+    that batch still use the old id. The whole batch is validated before any
+    edit is applied, and the base artifact is never modified.
+
+    A batch holds at most 100 ops. The base may be at most 16 MiB and 50,000 rows;
+    the result may be at most 4 MiB and 1,000 columns. A base over 4 MiB (up to
+    16 MiB) is therefore accepted only when the result fits within 4 MiB.
+
+    Each op has an ``op`` discriminator:
+
+    - ``{"op": "set_cell", "row_index": int, "column": id, "value": value}``
+      writes one cell; an explicit ``value: null`` clears it.
+    - ``{"op": "update_row", "row_index": int, "values": {id: value}}``
+      writes several cells in one base row.
+    - ``{"op": "add_row", "values": {id: value}, "insert_at": int | null}``
+      inserts before a base row gap, or at the end when ``insert_at`` is null.
+    - ``{"op": "delete_row", "row_index": int, "reason": str | null}``
+      deletes a base row and records an optional reason.
+    - ``{"op": "add_column", "name": id, "title": str | null,
+      "type": value_type, "default": value}`` appends a column.
+    - ``{"op": "rename_column", "old_name": id, "new_name": id,
+      "new_title": str | null}`` renames a base column in place.
+    - ``{"op": "delete_column", "name": id}`` deletes a base column.
+
+    Pass ``expected_content_hash`` from a prior read to refuse a stale base.
+    Continue from the returned ``artifact_id``, not the old one, because row and
+    column indices can change after a patch. Use ``diff_table`` to inspect the
+    stored result.
+    """
+    try:
+        request = wire.PatchTableRequest(
+            ops=ops,
+            expected_content_hash=expected_content_hash,
+            note=note,
+            title=title,
+        )
+    except ValidationError as exc:
+        raise ToolError(f"Invalid table patch: {exc}") from exc
+    async with grafy() as (client, workspace_id):
+        receipt = await client.artifacts.patch_table(workspace_id, artifact_id, request)
+    return dump(receipt)
+
+
+async def diff_table(
+    artifact_id: UUID,
+    against: Annotated[
+        UUID | None,
+        Field(description="Compare against this table instead of a lineage baseline"),
+    ] = None,
+    baseline: Annotated[
+        Literal["parent", "origin"],
+        Field(description="'parent' is the patch base; 'origin' is the lineage root"),
+    ] = "parent",
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=2000,
+            description="Maximum preview cells returned; summary counts stay complete",
+        ),
+    ] = 200,
+) -> dict[str, Any]:
+    """Compare a ``table.data@1`` artifact with its parent, origin or another table.
+
+    Each input may be at most 16 MiB, and together they may contain at most
+    5,000,000 cells. An explicit ``against`` overrides ``parent`` and cannot be
+    combined with ``origin``. ``limit`` is one budget of preview cells spent on modified cells,
+    deleted rows and added rows; ``summary`` always contains full counts and
+    ``truncated`` says whether anything was omitted.
+    """
+    async with grafy() as (client, workspace_id):
+        diff = await client.artifacts.diff_table(
+            workspace_id,
+            artifact_id,
+            against=against,
+            baseline=baseline,
+            limit=limit,
+        )
+    return dump(diff)
 
 
 async def get_geo_render(artifact_id: UUID) -> dict[str, Any]:
@@ -334,6 +455,8 @@ TOOLS: Final = (
     tool(get_table_schema, READ, tags={"artifacts", "tables"}),
     tool(read_table_page, READ, tags={"artifacts", "tables"}),
     tool(query_table, READ, tags={"artifacts", "tables"}),
+    tool(patch_table, EDIT, tags={"artifacts", "tables"}),
+    tool(diff_table, READ, tags={"artifacts", "tables"}),
     tool(get_geo_render, READ, tags={"artifacts", "geo"}),
     tool(query_geo_features, READ, tags={"artifacts", "geo"}),
     tool(patch_geo_features, EDIT, tags={"artifacts", "geo"}),

@@ -22,6 +22,7 @@ from grafy_api.features.artifacts.regions.contracts import (
     InspectTiffRegionsResponse,
     MergeRegionsOp,
     PatchTiffRegionsRequest,
+    RegionPatchOp,
     SetRegionPolygonOp,
     SetRegionTextOp,
 )
@@ -1038,15 +1039,16 @@ async def test_a_polygon_over_the_vertex_limit_commits_nothing(tmp_path: Path) -
             regions=[TextRegion(polygon=polygon(10, 10, 60, 30))],
         ),
     )
-    outline = [(10 + i % 100, 10 + i // 100) for i in range(513)]
+    outline: PixelPolygon = [(10 + i % 100, 10 + i // 100) for i in range(513)]
+    ops: list[RegionPatchOp] = [
+        SetRegionPolygonOp(op="set_polygon", index=0, polygon=outline)
+    ]
 
     with pytest.raises(InvalidRegionRequestError, match="at most 512 vertices"):
         await region_service(harness, tmp_path).patch(
             access(),
             base.id,
-            PatchTiffRegionsRequest(
-                ops=[SetRegionPolygonOp(op="set_polygon", index=0, polygon=outline)]
-            ),
+            PatchTiffRegionsRequest(ops=ops),
             authored_by="user",
         )
 

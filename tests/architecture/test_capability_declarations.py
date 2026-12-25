@@ -141,6 +141,8 @@ ANCHOR_FEATURE_CHECKS = {
     "patch_tiff_regions": {"EDIT_PROJECT", "VIEW_ARTIFACTS"},
     "diff_tiff_regions": {"VIEW_ARTIFACTS"},
     "patch_geo_features": {"EDIT_PROJECT", "VIEW_ARTIFACTS"},
+    "patch_table": {"EDIT_PROJECT", "VIEW_ARTIFACTS"},
+    "diff_table": {"VIEW_ARTIFACTS"},
     "set_pack_subscription": {"MANAGE_PACKS"},
 }
 MAX_ALIAS_DEPTH = 12

@@ -1358,3 +1358,263 @@ def test_numeric_candidate_ids_preserve_exact_keys_on_both_ports() -> None:
     assert evidence.related_candidate_keys == [("1e-07", "9007199254740993")]
     assert evidence.group_index("1e-07", "9007199254740993") == 0
     assert evidence.snapshot("1e-07", "9007199254740993") != evidence.snapshot("1e-07")
+
+
+# --- one typed coordinate source (#600) ---------------------------------------
+
+_POINT_CONFIG: dict[str, object] = {
+    "lon_column": "longitude",
+    "lat_column": "latitude",
+}
+
+
+def _typed_items(
+    value_type: TableValueType, lon: TableValue = None, lat: TableValue = None
+) -> Table:
+    return Table(
+        columns=[
+            _column("seat_id", "Seat", TableValueType.TEXT),
+            _column("longitude", "Longitude", value_type),
+            _column("latitude", "Latitude", value_type),
+        ],
+        rows=[{"seat_id": "a", "longitude": lon, "latitude": lat}],
+    )
+
+
+def _related_candidates(cells: dict[str, TableValue]) -> Table:
+    row: dict[str, TableValue] = {"seat_id": "a", "candidate_id": "c1", **cells}
+    return Table(columns=[TableColumn(id=k, title=k) for k in row], rows=[row])
+
+
+def _related_pick(**cells: TableValue) -> Table:
+    return _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "picked",
+                DECISION_CANDIDATE_COL: "c1",
+                "picked_candidate_source": "related",
+                **cells,
+            }
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("value_type", "point", "expected"),
+    [
+        (TableValueType.INTEGER, (21.0, -7.0), (21, -7)),
+        (TableValueType.NUMBER, (21.5, -7.25), (21.5, -7.25)),
+        (TableValueType.DECIMAL, (21.5, 1e-07), ("21.5", "0.0000001")),
+        (TableValueType.TEXT, (-21.5, 1e-07), ("-21.5", "0.0000001")),
+    ],
+)
+async def test_point_is_written_as_the_item_column_type(
+    value_type: TableValueType,
+    point: tuple[float, float],
+    expected: tuple[TableValue, TableValue],
+) -> None:
+    items = _typed_items(value_type)
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "manual_pin",
+                DECISION_LON_COL: point[0],
+                DECISION_LAT_COL: point[1],
+            }
+        ]
+    )
+
+    result = await _apply(items, decisions, **_POINT_CONFIG)
+
+    [row] = result.resolved.rows
+    written = (row["longitude"], row["latitude"])
+    assert written == expected
+    assert [type(value) for value in written] == [type(value) for value in expected]
+
+
+@pytest.mark.parametrize("value_type", [TableValueType.DECIMAL, TableValueType.TEXT])
+@pytest.mark.parametrize(
+    ("point", "expected"),
+    [
+        ((5.0, -7.5), ("5.00", "-7.50")),
+        ((6.0, -8.5), ("6", "-8.5")),
+    ],
+)
+async def test_unmoved_coordinate_cell_keeps_its_scale(
+    value_type: TableValueType,
+    point: tuple[float, float],
+    expected: tuple[str, str],
+) -> None:
+    items = _typed_items(value_type, "5.00", "-7.50")
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "manual_pin",
+                DECISION_LON_COL: point[0],
+                DECISION_LAT_COL: point[1],
+            }
+        ]
+    )
+
+    result = await _apply(items, decisions, **_POINT_CONFIG)
+
+    [row] = result.resolved.rows
+    assert (row["longitude"], row["latitude"]) == expected
+
+
+async def test_old_decision_with_a_point_and_a_coordinate_cell_uses_the_point() -> None:
+    items = _typed_items(TableValueType.DECIMAL, "1", "2")
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "edited",
+                DECISION_PATCH_COL: {"longitude": "99", "latitude": "88"},
+                DECISION_LON_COL: 11.5,
+                DECISION_LAT_COL: 12.5,
+            }
+        ]
+    )
+
+    result = await _apply(items, decisions, **_POINT_CONFIG)
+
+    [row] = result.resolved.rows
+    assert (row["longitude"], row["latitude"]) == ("11.5", "12.5")
+
+
+@pytest.mark.parametrize("mapped", [False, True], ids=["same_id", "mapped"])
+@pytest.mark.parametrize("absent", [False, True], ids=["null_cell", "no_column"])
+@pytest.mark.parametrize(
+    "missing",
+    [("longitude",), ("latitude",), ("longitude", "latitude")],
+    ids=["lon", "lat", "both"],
+)
+async def test_related_pick_never_borrows_the_item_coordinate(
+    mapped: bool, absent: bool, missing: tuple[str, ...]
+) -> None:
+    items = _typed_items(TableValueType.NUMBER, 1.0, 2.0)
+    sources = (
+        {"longitude": "x", "latitude": "y"}
+        if mapped
+        else {"longitude": "longitude", "latitude": "latitude"}
+    )
+    found: dict[str, TableValue] = {"longitude": 30.5, "latitude": 54.5}
+    cells: dict[str, TableValue] = {}
+    config = dict(_POINT_CONFIG)
+    for item_column, source in sources.items():
+        if item_column in missing and absent:
+            continue
+        cells[source] = None if item_column in missing else found[item_column]
+        if mapped:
+            key = "candidate_lon_column" if source == "x" else "candidate_lat_column"
+            config[key] = source
+
+    result = await _apply(items, _related_pick(), _related_candidates(cells), **config)
+
+    [row] = result.resolved.rows
+    assert row[DECISION_STATUS_COL] == "picked"
+    assert {column: row[column] for column in found} == {
+        column: None if column in missing else value for column, value in found.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("value_type", "cell", "expected"),
+    [
+        (TableValueType.INTEGER, 30, 30),
+        (TableValueType.INTEGER, 30.0, 30),
+        (TableValueType.NUMBER, 30, 30),
+        (TableValueType.DECIMAL, 30.5, "30.5"),
+        (TableValueType.DECIMAL, "30.50", "30.50"),
+        (TableValueType.TEXT, 30, "30"),
+        (TableValueType.NUMBER, "5.1", 5.1),
+        (TableValueType.NUMBER, " 5 ", 5.0),
+        (TableValueType.INTEGER, "5", 5),
+        (TableValueType.INTEGER, "5.0", 5),
+        (TableValueType.INTEGER, "9007199254740993", 9007199254740993),
+        pytest.param(TableValueType.INTEGER, 10**400, 10**400, id="huge-integer"),
+        pytest.param(TableValueType.NUMBER, 10**400, 10**400, id="huge-number"),
+        pytest.param(TableValueType.DECIMAL, 10**400, str(10**400), id="huge-decimal"),
+    ],
+)
+async def test_related_coordinate_is_written_as_the_item_column_type(
+    value_type: TableValueType, cell: TableValue, expected: TableValue
+) -> None:
+    items = _typed_items(value_type)
+    candidates = _related_candidates({"longitude": cell, "latitude": cell})
+
+    result = await _apply(items, _related_pick(), candidates, **_POINT_CONFIG)
+
+    [row] = result.resolved.rows
+    assert (row["longitude"], row["latitude"]) == (expected, expected)
+    assert type(row["longitude"]) is type(expected)
+
+
+async def test_coordinate_cell_edit_replaces_an_unfit_related_coordinate() -> None:
+    items = _typed_items(TableValueType.INTEGER, 1, 2)
+    candidates = _related_candidates({"longitude": 30.5, "latitude": 54})
+    edited: dict[str, TableValue] = {"longitude": 31}
+    decisions = _related_pick(**{DECISION_PATCH_COL: edited})
+
+    result = await _apply(items, decisions, candidates, **_POINT_CONFIG)
+
+    [row] = result.resolved.rows
+    assert (row["longitude"], row["latitude"]) == (31, 54)
+
+
+@pytest.mark.parametrize("column", ["longitude", "latitude"])
+async def test_fractional_point_cannot_enter_an_integer_column(column: str) -> None:
+    items = _typed_items(TableValueType.INTEGER, 1, 2)
+    point = {"longitude": 3.0, "latitude": 4.0, column: 4.5}
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "manual_pin",
+                DECISION_LON_COL: point["longitude"],
+                DECISION_LAT_COL: point["latitude"],
+            }
+        ]
+    )
+
+    with pytest.raises(UserFacingNodeError) as failure:
+        await _apply(items, decisions, **_POINT_CONFIG)
+
+    message = str(failure.value)
+    assert f"integer column '{column}'" in message
+    assert "record 'a'" in message
+
+
+@pytest.mark.parametrize(
+    ("value_type", "cell"),
+    [
+        (TableValueType.INTEGER, 30.5),
+        (TableValueType.INTEGER, "30.5"),
+        (TableValueType.INTEGER, "not-a-number"),
+        (TableValueType.INTEGER, "NaN"),
+        (TableValueType.INTEGER, "1e500"),
+        (TableValueType.INTEGER, True),
+        (TableValueType.NUMBER, "abc"),
+        (TableValueType.NUMBER, ""),
+        (TableValueType.NUMBER, "Infinity"),
+        (TableValueType.NUMBER, "1e500"),
+        (TableValueType.NUMBER, True),
+        (TableValueType.DECIMAL, "abc"),
+        (TableValueType.DECIMAL, True),
+    ],
+)
+async def test_unfit_related_coordinate_names_the_record_and_column(
+    value_type: TableValueType, cell: TableValue
+) -> None:
+    items = _typed_items(value_type)
+    candidates = _related_candidates({"longitude": cell, "latitude": None})
+
+    with pytest.raises(UserFacingNodeError) as failure:
+        await _apply(items, _related_pick(), candidates, **_POINT_CONFIG)
+
+    message = str(failure.value)
+    assert f"{value_type.value} column 'longitude'" in message
+    assert "record 'a'" in message

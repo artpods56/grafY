@@ -73,6 +73,11 @@ class GeoStage:
         payload = response.json()
         return cast(list[JsonObject], payload["features"])
 
+    def properties(self, artifact_id: UUID, index: int) -> JsonObject:
+        """The stored properties of one feature."""
+        feature = self.features(artifact_id)[index]
+        return cast(JsonObject, feature["properties"])
+
 
 @pytest.fixture
 def geo(tmp_path: Path) -> Iterator[GeoStage]:
@@ -248,13 +253,15 @@ def test_explicit_nulls_survive_the_round_trip(geo: GeoStage) -> None:
     receipt = cast(dict[str, Any], result["structuredContent"])
     assert receipt["modified_indices"] == [0, 1]
 
-    saved = geo.features(UUID(receipt["artifact_id"]))
+    artifact_id = UUID(receipt["artifact_id"])
+    saved = geo.features(artifact_id)
     # Feature 0's geometry was cleared to null.
     assert saved[0]["geometry"] is None
     # Feature 1's properties: "name" set, "note" set to JSON null.
-    assert saved[1]["properties"]["name"] == "edited"
-    assert "note" in saved[1]["properties"]
-    assert saved[1]["properties"]["note"] is None
+    properties = geo.properties(artifact_id, 1)
+    assert properties["name"] == "edited"
+    assert "note" in properties
+    assert properties["note"] is None
 
 
 def test_remove_deletes_property_keys(geo: GeoStage) -> None:
@@ -277,8 +284,7 @@ def test_remove_deletes_property_keys(geo: GeoStage) -> None:
     assert not result.get("isError"), result
     receipt = cast(dict[str, Any], result["structuredContent"])
 
-    saved = geo.features(UUID(receipt["artifact_id"]))
-    properties = saved[0]["properties"]
+    properties = geo.properties(UUID(receipt["artifact_id"]), 0)
     assert "name" not in properties
     assert properties["extra"] == "kept"
 

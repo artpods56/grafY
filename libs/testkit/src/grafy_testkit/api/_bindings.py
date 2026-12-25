@@ -43,6 +43,7 @@ class ArtifactsCalls:
         self.create_table_text_artifacts = portal.bind(
             resources.artifacts.create_table_text_artifacts
         )
+        self.diff_table = portal.bind(resources.artifacts.diff_table)
         self.diff_tiff_regions = portal.bind(resources.artifacts.diff_tiff_regions)
         self.get_artifact_content = portal.bind(
             resources.artifacts.get_artifact_content
@@ -82,6 +83,7 @@ class ArtifactsCalls:
             resources.artifacts.inspect_tiff_regions
         )
         self.patch_geo_features = portal.bind(resources.artifacts.patch_geo_features)
+        self.patch_table = portal.bind(resources.artifacts.patch_table)
         self.patch_tiff_regions = portal.bind(resources.artifacts.patch_tiff_regions)
         self.pdf_info = portal.bind(resources.artifacts.pdf_info)
         self.pdf_page = portal.bind(resources.artifacts.pdf_page)

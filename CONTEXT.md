@@ -527,6 +527,14 @@ person edits one by patching its features by index, which stores a new artifact:
 `/v1/workspaces/{ws}/artifacts/{id}/geo/patch`, the MCP tool
 `patch_geo_features` (EDIT).
 
+A `table.data@1` is edited through `/v1/workspaces/{ws}/artifacts/{id}/table/patch`
+and the MCP tool `patch_table` (EDIT), then compared through `table/diff` and
+`diff_table` (READ). A patch is one atomic batch addressed by zero-based base row
+indices and exact column ids, never titles; after a rename, later ops in the batch
+use the old id. It stores a new immutable artifact, and chained patches continue
+from the returned `artifact_id`. Diffs compare against the parent, lineage origin
+or an explicit table, with complete summary counts and bounded cell previews.
+
 A `geo.map_layer@1` is an inline, lightweight drawing recipe. It references one
 feature collection, one georeferenced raster (`file.tiff@1` or
 `image.virtual_raster@1`), or an ordered list of such rasters as a mosaic, or
@@ -1157,7 +1165,11 @@ retains the saved answer and its note until a person confirms or replaces it.
 A standalone manual pin supplies its own coordinates for the same key.
 A proposal records current evidence and may require a matching digest. A proposal
 on a record that already has a human decision is refused until that record is
-handed back.
+handed back. The MCP tool `inspect_review_items` (READ) pages the live queue and
+returns aligned item, group-candidate and related-candidate cells with their
+record ids and evidence hashes; `list_review_decisions` returns recorded rows only.
+Human gold decisions remain browser-only: there is no MCP submit tool and a PAT
+cannot submit them.
 
 An owner or editor can submit human decisions. A viewer needs an explicit
 Workspace membership grant of `submit_decisions`. Both Edit and Use submit changed

@@ -343,6 +343,62 @@ export function reflectedValues(
 }
 
 /**
+ * The item's configured coordinate cells under a related pick, as the step
+ * resolves them: the configured candidate column, else the candidates' column
+ * with the item's id, else empty. Every configured key is written, so the
+ * item's own coordinate never stands in for one the candidate lacks (#600).
+ */
+export function relatedCoordinateCells(
+  index: RelatedCandidatesIndex,
+  row: Readonly<Record<string, unknown>>,
+  lonId: string | null,
+  latId: string | null,
+): Record<string, unknown> {
+  const cells: Record<string, unknown> = {};
+  for (const [itemColumn, mapped] of [
+    [lonId, index.columns.lonColumn],
+    [latId, index.columns.latColumn],
+  ] as const) {
+    if (itemColumn === null) continue;
+    const source = mapped ?? itemColumn;
+    cells[itemColumn] = Object.hasOwn(row, source)
+      ? (row[source] ?? null)
+      : null;
+  }
+  return cells;
+}
+
+/** The item cells an item's related pick writes, or null without one. */
+export function relatedReflector(
+  index: RelatedCandidatesIndex,
+  itemColumns: readonly TablePayloadColumn[],
+  config: {
+    readonly keyColumn: string;
+    readonly lonColumn: string | null;
+    readonly latColumn: string | null;
+  },
+): (
+  itemKey: string,
+  pick: CandidatePick | null | undefined,
+) => Record<string, unknown> | null {
+  const shared = reflectedColumnIds(
+    itemColumns,
+    index,
+    resolved(itemColumns, config.keyColumn),
+  );
+  const lonId = resolved(itemColumns, config.lonColumn);
+  const latId = resolved(itemColumns, config.latColumn);
+  return (itemKey, pick) => {
+    const row = pickedRelatedRow(index, itemKey, pick);
+    if (!row) return null;
+    return {
+      ...reflectedValues(row, shared),
+      ...relatedCoordinateCells(index, row, lonId, latId),
+    };
+  };
+}
+
+/**
  * Whether the item's decision names a related candidate the table no longer
  * holds: re-run matching dropped or renumbered it.
  */

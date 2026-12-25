@@ -71,13 +71,17 @@ Edit geo features: patch_geo_features applies a batch of edits (delete, move_poi
 set_properties, set_geometry, add) to a geo.feature_collection addressed by immutable
 base indices and stores a new artifact; render_pane(label_features="index") draws the
 #0, #1, ... labels that match those indices on a map pane.
+Edit tables: patch_table applies one atomic batch using zero-based base row indices
+and exact column ids (never titles), then stores a new artifact; diff_table compares
+it with its parent, origin or an explicit table. Continue from the returned artifact_id.
 Look without a connected person: render_canvas (the whole Graph), render_view (a saved
 layout, panes described per rectangle) and render_pane (one pane full-size) each return
 a PNG plus its description; pass session_id to render what a view session shows now.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
-Work a review node's decision queue: list_review_decisions reads it, propose_review_decisions
-files evidence-backed proposals (never gold decisions), handback_review_decision returns a
-record to the human with the reason.
+Work a review node's decision queue: inspect_review_items pages pending records and
+reads their item/candidate cells and evidence hashes, list_review_decisions reads recorded
+rows only, propose_review_decisions files evidence-backed proposals (never gold decisions),
+and handback_review_decision returns a record to the human with the reason.
 Artifacts are referenced by id plus type `id@version` (for example `file.csv@1`).
 Canvas coordinates grow right and down; a node is about 300 x 200.
 """

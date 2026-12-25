@@ -80,7 +80,23 @@ class Schema(BaseModel):
             None: "JsonValue",
         }[self.type]
 
-    def render(self, name: str) -> str:
+    def _allows_null(
+        self, schemas: dict[str, Self], seen: frozenset[str] = frozenset()
+    ) -> bool:
+        if self.type == "null" or None in self.enum:
+            return True
+        if "const" in self.model_fields_set and self.const is None:
+            return True
+        if any(
+            variant._allows_null(schemas, seen) for variant in self.anyOf or self.oneOf
+        ):
+            return True
+        if self.ref is None or self.ref in seen:
+            return False
+        target = schemas.get(self.ref.rsplit("/", 1)[1])
+        return target is not None and target._allows_null(schemas, seen | {self.ref})
+
+    def render(self, name: str, schemas: dict[str, Self]) -> str:
         if self.properties is None:
             return f"type {name} = {self.annotation()}"
         lines = [f"class {name}(BaseModel):"]
@@ -99,9 +115,7 @@ class Schema(BaseModel):
                         + ")"
                     )
                 else:
-                    if annotation != "JsonValue" and not any(
-                        t.type == "null" for t in prop.anyOf or prop.oneOf
-                    ):
+                    if annotation != "JsonValue" and not prop._allows_null(schemas):
                         annotation = f"Annotated[{annotation} | None, BeforeValidator(_non_null)]"
                     default = " = None"
             signed_target = name == "StorageUploadTargetResponse" and key in {
@@ -144,5 +158,5 @@ def _non_null(value: object) -> object:
     ]
     for key, schema in sorted(schemas.items()):
         if key != "JsonValue":
-            definitions.append(schema.render(identifier(key)))
+            definitions.append(schema.render(identifier(key), schemas))
     return "\n\n".join(definitions) + "\n"

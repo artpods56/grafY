@@ -61,6 +61,25 @@ class ArtifactsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def diff_table(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        against: UUID | str | None = None,
+        baseline: Literal["parent", "origin"] | None = None,
+        limit: int | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.TableDiffResponse]:
+        return await self._request(
+            "diff_table",
+            "GET",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/table/diff",
+            wire.TableDiffResponse,
+            params={"against": against, "baseline": baseline, "limit": limit},
+            headers=headers,
+        )
+
     async def diff_tiff_regions(
         self,
         *,
@@ -356,6 +375,23 @@ class ArtifactsEndpoints(BaseEndpoints):
             "POST",
             f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/geo/patch",
             wire.GeoPatchReceipt,
+            body=body,
+            headers=headers,
+        )
+
+    async def patch_table(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        body: wire.PatchTableRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.TablePatchReceipt]:
+        return await self._request(
+            "patch_table",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/table/patch",
+            wire.TablePatchReceipt,
             body=body,
             headers=headers,
         )

@@ -1,10 +1,11 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 
 from grafy_api.features.artifacts.dependencies import (
     ArtifactTableDependency,
+    ArtifactTablePatchDependency,
 )
 from grafy_api.features.artifacts.errors import ArtifactBudgetExceededError
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
@@ -20,6 +21,11 @@ from grafy_api.features.artifacts.tables.contracts import (
     TableSchemaResponse,
     TableTextArtifactsRequest,
     TableTextArtifactsResponse,
+)
+from grafy_api.features.artifacts.tables.patch_contracts import (
+    PatchTableRequest,
+    TableDiffResponse,
+    TablePatchReceipt,
 )
 from grafy_api.shared.failures import WorkbenchOperationError
 
@@ -239,4 +245,67 @@ async def create_table_text_artifacts(
             TableRowTextArtifact(row_index=index, artifact=ref) for index, ref in rows
         ],
         total_rows=total_rows,
+    )
+
+
+@router.post(
+    "/artifacts/{artifact_id}/table/patch",
+    status_code=201,
+    response_model=TablePatchReceipt,
+    responses={
+        403: {"description": "Edit project and view artifacts capabilities required"},
+        404: {"model": WorkbenchErrorResponse, "description": "Artifact not found"},
+        409: {"description": "The artifact's content hash is not the expected one"},
+        413: {"description": "The table patch exceeds the size or row limit"},
+        422: {
+            "description": "Not a table.data@1 artifact, or the operations "
+            "asked for do not fit it"
+        },
+    },
+)
+async def patch_table(
+    artifact_id: UUID,
+    body: PatchTableRequest,
+    service: ArtifactTablePatchDependency,
+    access: EditProject,
+    artifacts_access: ViewArtifacts,
+) -> TablePatchReceipt:
+    del artifacts_access
+    return await service.patch(
+        access,
+        artifact_id,
+        body,
+        authored_by=(
+            "agent" if access.actor.credential_workspace_id is not None else "user"
+        ),
+    )
+
+
+@router.get(
+    "/artifacts/{artifact_id}/table/diff",
+    response_model=TableDiffResponse,
+    responses={
+        403: {"description": "View artifacts capability required"},
+        404: {"model": WorkbenchErrorResponse, "description": "Artifact not found"},
+        413: {"description": "The two tables exceed the diff work limit"},
+        422: {
+            "description": "Not a table.data@1 artifact, no baseline found, "
+            "or the diff parameters are invalid"
+        },
+    },
+)
+async def diff_table(
+    artifact_id: UUID,
+    service: ArtifactTablePatchDependency,
+    access: ViewArtifacts,
+    against: Annotated[UUID | None, Query()] = None,
+    baseline: Annotated[Literal["parent", "origin"], Query()] = "parent",
+    limit: Annotated[int, Query(ge=1, le=2000)] = 500,
+) -> TableDiffResponse:
+    return await service.diff(
+        access,
+        artifact_id,
+        against=against,
+        baseline=baseline,
+        limit=limit,
     )

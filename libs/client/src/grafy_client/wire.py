@@ -86,6 +86,24 @@ class AddRegionOp(BaseModel):
     text: Annotated[str, Field(max_length=1024)] | None = None
 
 
+class AddTableColumnOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    default: TablePatchValue = None
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    op: Literal["add_column"]
+    title: Annotated[str, Field(min_length=1, max_length=1024)] | None = None
+    type: TableValueType = "text"
+
+
+class AddTableRowOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    insert_at: Annotated[int, Field(ge=0.0)] | None = None
+    op: Literal["add_row"]
+    values: Annotated[dict[str, TablePatchValue], Field(max_length=1000)] = Field(
+        default_factory=dict
+    )
+
+
 class AdjustRegionBoxOp(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dx: Annotated[float, Field(ge=-500.0, le=500.0)] = 0.0
@@ -617,6 +635,19 @@ class DeleteRegionOp(BaseModel):
     index: Annotated[int, Field(ge=0.0)]
     op: Literal["delete"]
     reason: Annotated[str, Field(max_length=255)] | None = None
+
+
+class DeleteTableColumnOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    op: Literal["delete_column"]
+
+
+class DeleteTableRowOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["delete_row"]
+    reason: Annotated[str, Field(min_length=1, max_length=500)] | None = None
+    row_index: Annotated[int, Field(ge=0.0)]
 
 
 class DeploymentAgentModel(BaseModel):
@@ -1806,6 +1837,14 @@ class PatchGeoFeaturesRequest(BaseModel):
     title: Annotated[str, Field(max_length=255)] | None = None
 
 
+class PatchTableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_content_hash: str | None = None
+    note: Annotated[str, Field(max_length=1000)] | None = None
+    ops: Annotated[list[TablePatchOp], Field(min_length=1, max_length=100)]
+    title: Annotated[str, Field(max_length=255)] | None = None
+
+
 class PatchTiffRegionsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_content_hash: str | None = None
@@ -2249,6 +2288,14 @@ class RenameProjectCommand(BaseModel):
     name: str
 
 
+class RenameTableColumnOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_name: Annotated[str, Field(min_length=1, max_length=255)]
+    new_title: Annotated[str, Field(min_length=1, max_length=1024)] | None = None
+    old_name: Annotated[str, Field(min_length=1, max_length=255)]
+    op: Literal["rename_column"]
+
+
 class ReplaceDocumentCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document: GraphDocument
@@ -2390,6 +2437,13 @@ class ReviewQueueCountsResponse(BaseModel):
     rejected: int
     total: int
     verified: int
+
+
+class RowRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_start: Annotated[int, Field(ge=0.0)]
+    count: Annotated[int, Field(ge=1.0)]
+    target_start: Annotated[int, Field(ge=0.0)]
 
 
 class RunListResponse(BaseModel):
@@ -2544,6 +2598,14 @@ class SetRegionTextOp(BaseModel):
     text: Annotated[str, Field(max_length=1024)] | None
 
 
+class SetTableCellOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column: Annotated[str, Field(min_length=1, max_length=255)]
+    op: Literal["set_cell"]
+    row_index: Annotated[int, Field(ge=0.0)]
+    value: TablePatchValue
+
+
 type SharedCredentialBindingMode = Literal["credential", "deployment_default"]
 
 
@@ -2685,6 +2747,56 @@ class TableColumnResponse(BaseModel):
     value_type: TableValueType
 
 
+class TableDiffCell(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    after: TableCellPreviewResponse
+    base_column: str
+    base_row_index: Annotated[int, Field(ge=0.0)]
+    before: TableCellPreviewResponse
+    column: str
+    row_index: Annotated[int, Field(ge=0.0)]
+
+
+class TableDiffColumns(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added: list[str]
+    removed: list[str]
+    renamed: list[TableRenamedColumn]
+    retyped: list[TableRetypedColumn]
+
+
+class TableDiffResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_rows: list[TableDiffRow]
+    base_artifact_id: UUID
+    columns: TableDiffColumns
+    deleted_rows: list[TableDiffRow]
+    method: Literal["patch_metadata", "matched"]
+    modified_cells: list[TableDiffCell]
+    summary: TableDiffSummary
+    target_artifact_id: UUID
+    truncated: bool
+
+
+class TableDiffRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cells: dict[str, TableCellPreviewResponse]
+    cells_truncated: bool
+    reason: str | None = None
+    row_index: Annotated[int, Field(ge=0.0)]
+
+
+class TableDiffSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_rows: Annotated[int, Field(ge=0.0)]
+    base_rows: Annotated[int, Field(ge=0.0)]
+    deleted_rows: Annotated[int, Field(ge=0.0)]
+    modified_cells: Annotated[int, Field(ge=0.0)]
+    modified_rows: Annotated[int, Field(ge=0.0)]
+    target_rows: Annotated[int, Field(ge=0.0)]
+    unchanged_rows: Annotated[int, Field(ge=0.0)]
+
+
 class TableExactMatchGroup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows: Annotated[list[ArtifactExactMatchRow], Field(min_length=1, max_length=50)]
@@ -2706,6 +2818,42 @@ class TablePageResponse(BaseModel):
     rows: list[dict[str, TableCellPreviewResponse]]
     total_columns: Annotated[int, Field(ge=0.0)]
     total_rows: Annotated[int, Field(ge=0.0)]
+
+
+type TablePatchOp = Annotated[
+    SetTableCellOp
+    | UpdateTableRowOp
+    | AddTableRowOp
+    | DeleteTableRowOp
+    | AddTableColumnOp
+    | RenameTableColumnOp
+    | DeleteTableColumnOp,
+    Field(discriminator="op"),
+]
+
+
+class TablePatchReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_columns: list[str]
+    added_row_indices: list[int]
+    artifact_id: UUID
+    artifact_type: str
+    column_count: int
+    column_renames: dict[str, str]
+    content_hash: str | None
+    created_at: datetime
+    deleted_base_row_indices: list[int]
+    deleted_columns: list[str]
+    derived_from_artifact_id: UUID
+    modified_row_indices: list[int]
+    op_counts: dict[str, int]
+    row_count: int
+    row_index_map: list[RowRun]
+
+
+type TablePatchValue = (
+    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+)
 
 
 class TableQueryRequest(BaseModel):
@@ -2738,6 +2886,19 @@ class TableQueryRequest(BaseModel):
     value_filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] = Field(
         default_factory=list
     )
+
+
+class TableRenamedColumn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base: str
+    target: str
+
+
+class TableRetypedColumn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    after: TableValueType
+    before: TableValueType
+    column: str
 
 
 class TableReviewHints(BaseModel):
@@ -2955,6 +3116,13 @@ class UpdateOriginCommand(BaseModel):
     expected_origin: GraphOrigin
     kind: Literal["update_origin"] = "update_origin"
     origin: GraphOrigin
+
+
+class UpdateTableRowOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["update_row"]
+    row_index: Annotated[int, Field(ge=0.0)]
+    values: Annotated[dict[str, TablePatchValue], Field(min_length=1, max_length=1000)]
 
 
 type UploadTargetResponse = Annotated[

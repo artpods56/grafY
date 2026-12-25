@@ -647,6 +647,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/diff": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Diff Table */
+        readonly get: operations["diff_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_diff_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/page": {
         readonly parameters: {
             readonly query?: never;
@@ -658,6 +675,23 @@ export interface paths {
         readonly get: operations["get_table_artifact_page_v1_workspaces__workspace_id__artifacts__artifact_id__table_page_get"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/patch": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Patch Table */
+        readonly post: operations["patch_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_patch_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2579,6 +2613,35 @@ export interface components {
             /** Text */
             readonly text?: string | null;
         };
+        /** AddTableColumnOp */
+        readonly AddTableColumnOp: {
+            readonly default?: components["schemas"]["TablePatchValue"];
+            /** Name */
+            readonly name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "add_column";
+            /** Title */
+            readonly title?: string | null;
+            /** @default text */
+            readonly type: components["schemas"]["TableValueType"];
+        };
+        /** AddTableRowOp */
+        readonly AddTableRowOp: {
+            /** Insert At */
+            readonly insert_at?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "add_row";
+            /** Values */
+            readonly values?: {
+                readonly [key: string]: components["schemas"]["TablePatchValue"];
+            };
+        };
         /**
          * AdjustRegionBoxOp
          * @description Resize, rotate and move a region in its own reading frame.
@@ -3580,6 +3643,28 @@ export interface components {
             readonly op: "delete";
             /** Reason */
             readonly reason?: string | null;
+        };
+        /** DeleteTableColumnOp */
+        readonly DeleteTableColumnOp: {
+            /** Name */
+            readonly name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "delete_column";
+        };
+        /** DeleteTableRowOp */
+        readonly DeleteTableRowOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "delete_row";
+            /** Reason */
+            readonly reason?: string | null;
+            /** Row Index */
+            readonly row_index: number;
         };
         /** DeploymentAgentModel */
         readonly DeploymentAgentModel: {
@@ -5641,6 +5726,17 @@ export interface components {
             /** Title */
             readonly title?: string | null;
         };
+        /** PatchTableRequest */
+        readonly PatchTableRequest: {
+            /** Expected Content Hash */
+            readonly expected_content_hash?: string | null;
+            /** Note */
+            readonly note?: string | null;
+            /** Ops */
+            readonly ops: readonly components["schemas"]["TablePatchOp"][];
+            /** Title */
+            readonly title?: string | null;
+        };
         /** PatchTiffRegionsRequest */
         readonly PatchTiffRegionsRequest: {
             /** Expected Content Hash */
@@ -6459,6 +6555,20 @@ export interface components {
             /** Name */
             readonly name: string;
         };
+        /** RenameTableColumnOp */
+        readonly RenameTableColumnOp: {
+            /** New Name */
+            readonly new_name: string;
+            /** New Title */
+            readonly new_title?: string | null;
+            /** Old Name */
+            readonly old_name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "rename_column";
+        };
         /** ReplaceDocumentCommand */
         readonly ReplaceDocumentCommand: {
             readonly document: components["schemas"]["GraphDocument"];
@@ -6728,6 +6838,15 @@ export interface components {
             readonly total: number;
             /** Verified */
             readonly verified: number;
+        };
+        /** RowRun */
+        readonly RowRun: {
+            /** Base Start */
+            readonly base_start: number;
+            /** Count */
+            readonly count: number;
+            /** Target Start */
+            readonly target_start: number;
         };
         /**
          * RunListResponse
@@ -7033,6 +7152,19 @@ export interface components {
             /** Text */
             readonly text: string | null;
         };
+        /** SetTableCellOp */
+        readonly SetTableCellOp: {
+            /** Column */
+            readonly column: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "set_cell";
+            /** Row Index */
+            readonly row_index: number;
+            readonly value: components["schemas"]["TablePatchValue"];
+        };
         /**
          * SharedCredentialBindingMode
          * @enum {string}
@@ -7241,6 +7373,88 @@ export interface components {
             readonly title: string;
             readonly value_type: components["schemas"]["TableValueType"];
         };
+        /** TableDiffCell */
+        readonly TableDiffCell: {
+            readonly after: components["schemas"]["TableCellPreviewResponse"];
+            /** Base Column */
+            readonly base_column: string;
+            /** Base Row Index */
+            readonly base_row_index: number;
+            readonly before: components["schemas"]["TableCellPreviewResponse"];
+            /** Column */
+            readonly column: string;
+            /** Row Index */
+            readonly row_index: number;
+        };
+        /** TableDiffColumns */
+        readonly TableDiffColumns: {
+            /** Added */
+            readonly added: readonly string[];
+            /** Removed */
+            readonly removed: readonly string[];
+            /** Renamed */
+            readonly renamed: readonly components["schemas"]["TableRenamedColumn"][];
+            /** Retyped */
+            readonly retyped: readonly components["schemas"]["TableRetypedColumn"][];
+        };
+        /** TableDiffResponse */
+        readonly TableDiffResponse: {
+            /** Added Rows */
+            readonly added_rows: readonly components["schemas"]["TableDiffRow"][];
+            /**
+             * Base Artifact Id
+             * Format: uuid
+             */
+            readonly base_artifact_id: string;
+            readonly columns: components["schemas"]["TableDiffColumns"];
+            /** Deleted Rows */
+            readonly deleted_rows: readonly components["schemas"]["TableDiffRow"][];
+            /**
+             * Method
+             * @enum {string}
+             */
+            readonly method: "patch_metadata" | "matched";
+            /** Modified Cells */
+            readonly modified_cells: readonly components["schemas"]["TableDiffCell"][];
+            readonly summary: components["schemas"]["TableDiffSummary"];
+            /**
+             * Target Artifact Id
+             * Format: uuid
+             */
+            readonly target_artifact_id: string;
+            /** Truncated */
+            readonly truncated: boolean;
+        };
+        /** TableDiffRow */
+        readonly TableDiffRow: {
+            /** Cells */
+            readonly cells: {
+                readonly [key: string]: components["schemas"]["TableCellPreviewResponse"];
+            };
+            /** Cells Truncated */
+            readonly cells_truncated: boolean;
+            /** Reason */
+            readonly reason?: string | null;
+            /** Row Index */
+            readonly row_index: number;
+        };
+        /** TableDiffSummary */
+        readonly TableDiffSummary: {
+            /** Added Rows */
+            readonly added_rows: number;
+            /** Base Rows */
+            readonly base_rows: number;
+            /** Deleted Rows */
+            readonly deleted_rows: number;
+            /** Modified Cells */
+            readonly modified_cells: number;
+            /** Modified Rows */
+            readonly modified_rows: number;
+            /** Target Rows */
+            readonly target_rows: number;
+            /** Unchanged Rows */
+            readonly unchanged_rows: number;
+        };
         /** TableExactMatchGroup */
         readonly TableExactMatchGroup: {
             /** Rows */
@@ -7273,6 +7487,56 @@ export interface components {
             /** Total Rows */
             readonly total_rows: number;
         };
+        readonly TablePatchOp: components["schemas"]["SetTableCellOp"] | components["schemas"]["UpdateTableRowOp"] | components["schemas"]["AddTableRowOp"] | components["schemas"]["DeleteTableRowOp"] | components["schemas"]["AddTableColumnOp"] | components["schemas"]["RenameTableColumnOp"] | components["schemas"]["DeleteTableColumnOp"];
+        /** TablePatchReceipt */
+        readonly TablePatchReceipt: {
+            /** Added Columns */
+            readonly added_columns: readonly string[];
+            /** Added Row Indices */
+            readonly added_row_indices: readonly number[];
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Column Count */
+            readonly column_count: number;
+            /** Column Renames */
+            readonly column_renames: {
+                readonly [key: string]: string;
+            };
+            /** Content Hash */
+            readonly content_hash: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /** Deleted Base Row Indices */
+            readonly deleted_base_row_indices: readonly number[];
+            /** Deleted Columns */
+            readonly deleted_columns: readonly string[];
+            /**
+             * Derived From Artifact Id
+             * Format: uuid
+             */
+            readonly derived_from_artifact_id: string;
+            /** Modified Row Indices */
+            readonly modified_row_indices: readonly number[];
+            /** Op Counts */
+            readonly op_counts: {
+                readonly [key: string]: number;
+            };
+            /** Row Count */
+            readonly row_count: number;
+            /** Row Index Map */
+            readonly row_index_map: readonly components["schemas"]["RowRun"][];
+        };
+        readonly TablePatchValue: string | number | boolean | readonly components["schemas"]["JsonValue"][] | {
+            readonly [key: string]: components["schemas"]["JsonValue"];
+        } | null;
         /** TableQueryRequest */
         readonly TableQueryRequest: {
             /** Column Ids */
@@ -7317,6 +7581,20 @@ export interface components {
             readonly offset: number;
             /** Value Filters */
             readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
+        };
+        /** TableRenamedColumn */
+        readonly TableRenamedColumn: {
+            /** Base */
+            readonly base: string;
+            /** Target */
+            readonly target: string;
+        };
+        /** TableRetypedColumn */
+        readonly TableRetypedColumn: {
+            readonly after: components["schemas"]["TableValueType"];
+            readonly before: components["schemas"]["TableValueType"];
+            /** Column */
+            readonly column: string;
         };
         /**
          * TableReviewHints
@@ -7722,6 +8000,20 @@ export interface components {
              */
             readonly kind: "update_origin";
             readonly origin: components["schemas"]["GraphOrigin"];
+        };
+        /** UpdateTableRowOp */
+        readonly UpdateTableRowOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "update_row";
+            /** Row Index */
+            readonly row_index: number;
+            /** Values */
+            readonly values: {
+                readonly [key: string]: components["schemas"]["TablePatchValue"];
+            };
         };
         /**
          * UploadTargetResponse
@@ -10275,6 +10567,63 @@ export interface operations {
             };
         };
     };
+    readonly diff_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_diff_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly against?: string | null;
+                readonly baseline?: "parent" | "origin";
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["TableDiffResponse"];
+                };
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description The two tables exceed the diff work limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a table.data@1 artifact, no baseline found, or the diff parameters are invalid */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly get_table_artifact_page_v1_workspaces__workspace_id__artifacts__artifact_id__table_page_get: {
         readonly parameters: {
             readonly query?: {
@@ -10338,6 +10687,70 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
+            };
+        };
+    };
+    readonly patch_table_v1_workspaces__workspace_id__artifacts__artifact_id__table_patch_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PatchTableRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["TablePatchReceipt"];
+                };
+            };
+            /** @description Edit project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description The artifact's content hash is not the expected one */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The table patch exceeds the size or row limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a table.data@1 artifact, or the operations asked for do not fit it */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

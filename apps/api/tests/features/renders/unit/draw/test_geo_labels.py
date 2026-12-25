@@ -14,13 +14,13 @@ from grafy_api.features.renders.draw.primitives import (
 )
 from grafy_api.features.renders.draw.geo_labels import (
     MAX_GEO_LABELS,
-    _anchor_for_feature,
-    _anchor_for_line,
-    _anchor_for_point,
-    _anchor_for_polygon,
-    _format_label_text,
-    _point_in_ring,
+    anchor_for_feature,
+    anchor_for_line,
+    anchor_for_point,
+    anchor_for_polygon,
     draw_feature_labels,
+    format_label_text,
+    point_in_ring,
 )
 
 type _Point = tuple[float, float]
@@ -29,6 +29,10 @@ type _Box = tuple[float, float, float, float]
 
 def _identity(lon: float, lat: float) -> _Point:
     return (lon, lat)
+
+
+def approx_point(point: _Point) -> object:
+    return pytest.approx(point)  # pyright: ignore[reportUnknownMemberType]
 
 
 _BODY: _Box = (0.0, 0.0, 200.0, 200.0)
@@ -84,7 +88,7 @@ def _camera(width: int = 200, height: int = 200) -> MapCamera:
 
 def test_point_anchor_is_first_visible_point_inside_body() -> None:
     specs = [_spec(0, "point", points=((50.0, 60.0),))]
-    anchor = _anchor_for_point(specs, _identity, _BODY)
+    anchor = anchor_for_point(specs, _identity, _BODY)
     assert anchor == (50.0, 60.0)
 
 
@@ -92,13 +96,13 @@ def test_point_anchor_skips_points_outside_body() -> None:
     specs = [
         _spec(0, "point", points=((500.0, 500.0), (80.0, 90.0))),
     ]
-    anchor = _anchor_for_point(specs, _identity, _BODY)
+    anchor = anchor_for_point(specs, _identity, _BODY)
     assert anchor == (80.0, 90.0)
 
 
 def test_point_anchor_returns_none_when_no_point_is_visible() -> None:
     specs = [_spec(0, "point", points=((500.0, 500.0),))]
-    anchor = _anchor_for_point(specs, _identity, _BODY)
+    anchor = anchor_for_point(specs, _identity, _BODY)
     assert anchor is None
 
 
@@ -106,9 +110,9 @@ def test_line_anchor_is_midpoint_of_longest_clipped_run() -> None:
     # A horizontal line from x=-50 to x=250 at y=100, clipped to [0, 200].
     # The visible run is [0, 200], midpoint at (100, 100).
     specs = [_spec(0, "line", points=((-50.0, 100.0), (250.0, 100.0)))]
-    anchor = _anchor_for_line(specs, _identity, _BODY)
+    anchor = anchor_for_line(specs, _identity, _BODY)
     assert anchor is not None
-    assert anchor == pytest.approx((100.0, 100.0))
+    assert anchor == approx_point((100.0, 100.0))
 
 
 def test_line_anchor_picks_the_longest_of_separate_lines() -> None:
@@ -117,14 +121,14 @@ def test_line_anchor_picks_the_longest_of_separate_lines() -> None:
         _spec(0, "line", points=((30.0, 10.0 + 1.0), (30.0, 151.0))),  # length 140
     ]
 
-    anchor = _anchor_for_line(specs, _identity, _BODY)
+    anchor = anchor_for_line(specs, _identity, _BODY)
 
-    assert anchor == pytest.approx((30.0, 81.0))
+    assert anchor == approx_point((30.0, 81.0))
 
 
 def test_line_anchor_returns_none_when_fully_outside() -> None:
     specs = [_spec(0, "line", points=((500.0, 500.0), (600.0, 600.0)))]
-    anchor = _anchor_for_line(specs, _identity, _BODY)
+    anchor = anchor_for_line(specs, _identity, _BODY)
     assert anchor is None
 
 
@@ -132,9 +136,9 @@ def test_convex_polygon_anchor_is_centroid() -> None:
     # A square from (50,50) to (150,150). Centroid at (100, 100).
     ring = ((50.0, 50.0), (150.0, 50.0), (150.0, 150.0), (50.0, 150.0))
     specs = [_spec(0, "polygon", rings=(ring,))]
-    anchor = _anchor_for_polygon(specs, _identity, _BODY)
+    anchor = anchor_for_polygon(specs, _identity, _BODY)
     assert anchor is not None
-    assert anchor == pytest.approx((100.0, 100.0))
+    assert anchor == approx_point((100.0, 100.0))
 
 
 def test_concave_polygon_anchor_falls_back_to_scanline_midpoint() -> None:
@@ -155,7 +159,7 @@ def test_concave_polygon_anchor_falls_back_to_scanline_midpoint() -> None:
         (40.0, 160.0),
     )
     specs = [_spec(0, "polygon", rings=(ring,))]
-    anchor = _anchor_for_polygon(specs, _identity, _BODY)
+    anchor = anchor_for_polygon(specs, _identity, _BODY)
     assert anchor is not None
     # The centroid of this C-shape is pulled left of center. At the centroid's
     # y, the widest scanline span is the full width of the left bar.
@@ -180,10 +184,10 @@ def test_u_shaped_polygon_anchor_lands_inside_an_arm() -> None:
     )
     specs = [_spec(0, "polygon", rings=(ring,))]
 
-    anchor = _anchor_for_polygon(specs, _identity, _BODY)
+    anchor = anchor_for_polygon(specs, _identity, _BODY)
 
     assert anchor is not None
-    assert _point_in_ring(anchor, list(ring))
+    assert point_in_ring(anchor, list(ring))
     assert 20.0 < anchor[0] < 40.0 or 160.0 < anchor[0] < 180.0
 
 
@@ -208,9 +212,9 @@ def test_line_anchor_is_the_arc_midpoint_of_a_clipped_run() -> None:
         )
     ]
 
-    anchor = _anchor_for_line(specs, _identity, _BODY)
+    anchor = anchor_for_line(specs, _identity, _BODY)
 
-    assert anchor == pytest.approx((100.0, 30.0))
+    assert anchor == approx_point((100.0, 30.0))
 
 
 def test_polygon_anchor_clips_to_body_and_uses_largest_visible_part() -> None:
@@ -221,11 +225,11 @@ def test_polygon_anchor_clips_to_body_and_uses_largest_visible_part() -> None:
         _spec(0, "polygon", rings=(small_ring,)),
         _spec(0, "polygon", rings=(large_ring,)),
     ]
-    anchor = _anchor_for_polygon(specs, _identity, _BODY)
+    anchor = anchor_for_polygon(specs, _identity, _BODY)
     assert anchor is not None
     # The large ring clipped to [0,200]x[0,200] has area 40000 vs 400 for small.
     # Its centroid is at (100, 100).
-    assert anchor == pytest.approx((100.0, 100.0))
+    assert anchor == approx_point((100.0, 100.0))
 
 
 def test_multi_geometry_fans_out_but_yields_one_anchor() -> None:
@@ -236,7 +240,7 @@ def test_multi_geometry_fans_out_but_yields_one_anchor() -> None:
         _spec(0, "point", points=((80.0, 90.0),)),  # inside
         _spec(0, "point", points=((100.0, 110.0),)),  # inside
     ]
-    anchor = _anchor_for_feature(specs, _identity, _BODY)
+    anchor = anchor_for_feature(specs, _identity, _BODY)
     # First visible point wins.
     assert anchor == (80.0, 90.0)
 
@@ -250,7 +254,7 @@ def test_anchor_for_mixed_geometry_collection_prefers_point() -> None:
         ),
         _spec(0, "point", points=((80.0, 90.0),)),
     ]
-    anchor = _anchor_for_feature(specs, _identity, _BODY)
+    anchor = anchor_for_feature(specs, _identity, _BODY)
     assert anchor == (80.0, 90.0)
 
 
@@ -260,44 +264,44 @@ def test_anchor_for_mixed_geometry_collection_prefers_point() -> None:
 
 
 def test_format_index_mode_single_layer() -> None:
-    assert _format_label_text(0, 0, None, "index", 1) == "#0"
-    assert _format_label_text(0, 3, None, "index", 1) == "#3"
-    assert _format_label_text(0, 42, "some-id", "index", 1) == "#42"
+    assert format_label_text(0, 0, None, "index", 1) == "#0"
+    assert format_label_text(0, 3, None, "index", 1) == "#3"
+    assert format_label_text(0, 42, "some-id", "index", 1) == "#42"
 
 
 def test_format_index_mode_multi_layer_prefix() -> None:
-    assert _format_label_text(0, 0, None, "index", 2) == "L1#0"
-    assert _format_label_text(1, 3, None, "index", 2) == "L2#3"
+    assert format_label_text(0, 0, None, "index", 2) == "L1#0"
+    assert format_label_text(1, 3, None, "index", 2) == "L2#3"
 
 
 def test_format_id_mode_uses_feature_id() -> None:
-    assert _format_label_text(0, 0, "my-feature", "id", 1) == "my-feature"
+    assert format_label_text(0, 0, "my-feature", "id", 1) == "my-feature"
 
 
 def test_format_id_mode_falls_back_to_index_when_no_id() -> None:
-    assert _format_label_text(0, 5, None, "id", 1) == "#5"
+    assert format_label_text(0, 5, None, "id", 1) == "#5"
 
 
 def test_format_id_mode_truncates_at_24_chars() -> None:
     long_id = "a" * 30
-    result = _format_label_text(0, 0, long_id, "id", 1)
+    result = format_label_text(0, 0, long_id, "id", 1)
     assert result == "a" * 24 + "…"
     assert len(result) == 25
 
 
 def test_format_id_mode_exactly_24_chars_not_truncated() -> None:
     exact_id = "b" * 24
-    result = _format_label_text(0, 0, exact_id, "id", 1)
+    result = format_label_text(0, 0, exact_id, "id", 1)
     assert result == exact_id
 
 
 def test_format_id_mode_multi_layer_prefix() -> None:
-    assert _format_label_text(0, 0, "my-id", "id", 3) == "L1:my-id"
-    assert _format_label_text(1, 0, "my-id", "id", 3) == "L2:my-id"
+    assert format_label_text(0, 0, "my-id", "id", 3) == "L1:my-id"
+    assert format_label_text(1, 0, "my-id", "id", 3) == "L2:my-id"
 
 
 def test_format_id_mode_multi_layer_fallback_uses_index_style() -> None:
-    assert _format_label_text(1, 3, None, "id", 2) == "L2#3"
+    assert format_label_text(1, 3, None, "id", 2) == "L2#3"
 
 
 # ---------------------------------------------------------------------------

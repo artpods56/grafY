@@ -18,7 +18,6 @@ import {
   reduceReviewCellEdit,
 } from "../../artifacts/artifact-renderers/table/review-cell-edit";
 import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
-import { relatedReflectionFor } from "./DecisionQueueBridge";
 import { relatedCandidateRows } from "./related-candidates-model";
 
 import {
@@ -116,6 +115,7 @@ interface HarnessProps {
   originId?: string;
   graphId?: string | null;
   onSaved?: () => void;
+  latColumn?: string;
 }
 
 function SessionProbe({
@@ -126,6 +126,7 @@ function SessionProbe({
   originId = "origin-1",
   graphId = "graph-1",
   onSaved,
+  latColumn = "latitude",
   onSession,
 }: HarnessProps & {
   onSession: (session: UseDecisionQueueSessionResult) => void;
@@ -139,7 +140,7 @@ function SessionProbe({
       key_column: "seat_id",
       label_column: "name",
       lon_column: "longitude",
-      lat_column: "latitude",
+      lat_column: latColumn,
     },
     itemsArtifactRef: artifact("items-1"),
     candidatesArtifactRef: candidatesId ? artifact(candidatesId) : null,
@@ -626,8 +627,7 @@ describe("useDecisionQueueSession", () => {
       "a",
     ).rows[0]!;
     React.act(() => harness.session().pickRelatedCandidate(candidate));
-    const { activeItem, related } = harness.session();
-    const value = relatedReflectionFor(activeItem!, related)?.meta;
+    const value = harness.session().activeItem?.reflected?.meta;
 
     const opened = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
       type: "begin",
@@ -703,6 +703,49 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().items[0]).toMatchObject({
       hasNewData: false,
       isDirty: false,
+    });
+  });
+
+  it("saves a pick and then an edit of the only configured coordinate without a point", async () => {
+    const row = {
+      seat_id: "a",
+      candidate_id: "c1",
+      longitude: 20,
+      latitude: 51,
+    };
+    payloads.set("related", {
+      columns: Object.keys(row).map((id) => ({
+        id,
+        title: id,
+        value_type: id === "longitude" || id === "latitude" ? "number" : "text",
+      })),
+      rows: [row],
+    });
+    const harness = await mount({
+      decisionsId: null,
+      candidatesId: "related",
+      useMode: true,
+      latColumn: "",
+    });
+    const index = harness.session().related?.index;
+    if (!index) throw new Error("Missing candidate index");
+    const [candidate] = relatedCandidateRows(index, "a").rows;
+    if (!candidate) throw new Error("Missing candidate");
+
+    await React.act(async () => {
+      harness.session().pickRelatedCandidate(candidate);
+    });
+    await React.act(async () => {
+      harness.session().editField("longitude", 21);
+      await harness.session().saveAll();
+    });
+
+    expect(
+      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+    ).toMatchObject({
+      decision_lon: null,
+      decision_lat: null,
+      field_overrides: { longitude: 21 },
     });
   });
 

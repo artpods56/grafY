@@ -438,27 +438,32 @@ def test_the_largest_allowed_hull_is_measured_in_milliseconds() -> None:
     assert elapsed < 0.1
 
 
+def clamp_for_vertex_limit(polygon: Points) -> object:
+    return clamp_polygon(polygon, page_width=PAGE, page_height=PAGE)
+
+
+def adjust_for_vertex_limit(polygon: Points) -> object:
+    return adjust(polygon, dx=1)
+
+
+def merge_for_vertex_limit(polygon: Points) -> object:
+    return merge_polygons([polygon, ellipse(4)], page_width=PAGE, page_height=PAGE)
+
+
+def split_for_vertex_limit(polygon: Points) -> object:
+    return split_polygon(
+        polygon, axis="major", ratio=0.5, page_width=PAGE, page_height=PAGE
+    )
+
+
 @pytest.mark.parametrize(
     "operation",
     [
         pytest.param(minimum_rotated_rectangle, id="measure"),
-        pytest.param(
-            lambda polygon: clamp_polygon(polygon, page_width=PAGE, page_height=PAGE),
-            id="clamp",
-        ),
-        pytest.param(lambda polygon: adjust(polygon, dx=1), id="adjust"),
-        pytest.param(
-            lambda polygon: merge_polygons(
-                [polygon, ellipse(4)], page_width=PAGE, page_height=PAGE
-            ),
-            id="merge",
-        ),
-        pytest.param(
-            lambda polygon: split_polygon(
-                polygon, axis="major", ratio=0.5, page_width=PAGE, page_height=PAGE
-            ),
-            id="split",
-        ),
+        pytest.param(clamp_for_vertex_limit, id="clamp"),
+        pytest.param(adjust_for_vertex_limit, id="adjust"),
+        pytest.param(merge_for_vertex_limit, id="merge"),
+        pytest.param(split_for_vertex_limit, id="split"),
     ],
 )
 def test_a_polygon_over_the_vertex_limit_is_refused(
