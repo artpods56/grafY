@@ -12,6 +12,7 @@ from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.pdfs.service import ArtifactPdfService
 from grafy_api.features.artifacts.regions.service import ArtifactRegionService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.features.artifacts.tables.patch_service import ArtifactTablePatchService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
 from grafy_api.shared.app_state import require_workbench
@@ -22,6 +23,7 @@ class _Services(Protocol):
     artifact_content: ArtifactContentService
     artifact_authoring: ArtifactAuthoringService
     artifact_tables: ArtifactTableService
+    artifact_table_patches: ArtifactTablePatchService
     artifact_geo: ArtifactGeoService
     artifact_geo_patches: ArtifactGeoPatchService
     artifact_lineage: ArtifactLineageService
@@ -43,6 +45,10 @@ def artifact_authoring_service(request: Request) -> ArtifactAuthoringService:
 
 def artifact_table_service(request: Request) -> ArtifactTableService:
     return require_workbench(request.app, _Services).artifact_tables
+
+
+def artifact_table_patch_service(request: Request) -> ArtifactTablePatchService:
+    return require_workbench(request.app, _Services).artifact_table_patches
 
 
 def artifact_geo_service(request: Request) -> ArtifactGeoService:
@@ -110,6 +116,10 @@ ArtifactTableDependency = Annotated[
     ArtifactTableService,
     Depends(artifact_table_service),
 ]
+ArtifactTablePatchDependency = Annotated[
+    ArtifactTablePatchService,
+    Depends(artifact_table_patch_service),
+]
 ArtifactGeoDependency = Annotated[
     ArtifactGeoService,
     Depends(artifact_geo_service),
@@ -139,6 +149,7 @@ __all__ = [
     "ArtifactRegionDependency",
     "ArtifactSourceViewDependency",
     "ArtifactTableDependency",
+    "ArtifactTablePatchDependency",
     "ArtifactThumbnailDependency",
     "artifact_authoring_service",
     "artifact_content_service",
@@ -150,6 +161,7 @@ __all__ = [
     "artifact_pdf_service",
     "artifact_region_service",
     "artifact_source_view_service",
+    "artifact_table_patch_service",
     "artifact_table_service",
     "artifact_thumbnail_service",
 ]

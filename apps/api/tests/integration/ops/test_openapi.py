@@ -69,6 +69,8 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/query",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/render",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/cell",
+        "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/diff",
+        "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/patch",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/page",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/query",
         "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/schema",
