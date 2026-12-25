@@ -8,6 +8,7 @@ dependencies = [
     "grafy-api",
     "grafy-client",
     "grafy-crypto",
+    "grafy-telemetry",
     "grafy-core",
     "grafy-persistence",
     "grafy-workbench[image,table]",
@@ -25,6 +26,7 @@ package = false
 members = [
     "libs/client",
     "libs/crypto",
+    "libs/telemetry",
     "libs/core",
     "libs/persistence",
     "libs/storage",
@@ -45,6 +47,7 @@ exclude = [
 grafy-api = { workspace = true }
 grafy-client = { workspace = true }
 grafy-crypto = { workspace = true }
+grafy-telemetry = { workspace = true }
 grafy-core = { workspace = true }
 grafy-persistence = { workspace = true }
 grafy-storage = { workspace = true }
@@ -80,6 +83,7 @@ typeCheckingMode = "strict"
 include = [
     "libs/client/*",
     "libs/crypto/*",
+    "libs/telemetry/*",
     "libs/core/*",
     "libs/persistence/*",
     "libs/storage/*",
@@ -107,6 +111,7 @@ executionEnvironments = [
     { root = ".", extraPaths = [
         "libs/client/src",
         "libs/crypto/src",
+        "libs/telemetry/src",
         "libs/core/src",
         "libs/persistence/src",
         "libs/storage/src",
@@ -127,5 +132,5 @@ extend-select = ["TID252"]
 ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
-# The tiler lint job also checks libs/crypto, so Ruff can start at the workspace root.
+# The tiler lint job also checks libs/crypto and libs/telemetry, so Ruff can start at the workspace root.
 known-first-party = ["grafy_tiler"]

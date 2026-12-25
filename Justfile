@@ -42,6 +42,14 @@ api-dev: db-upgrade
 tiler:
     uv run --project apps/tiler --locked --no-dev python -m grafy_tiler
 
+# Start the local trace viewer at http://localhost:16686.
+traces:
+    docker compose --file infra/docker/compose.observability.yaml up --detach
+
+# Stop the local trace viewer and drop its traces.
+traces-stop:
+    docker compose --file infra/docker/compose.observability.yaml down
+
 # The tiler is its own uv project on Python 3.13 with its own lock, so these run
 # in apps/tiler/.venv and mirror the CI `tiler` job. The root recipes cannot stand
 # in for them: see the `exclude` in the root pyproject workspace.
@@ -50,9 +58,9 @@ tiler:
 test-tiler:
     cd apps/tiler && uv run --locked pytest -q -o log_cli=false
 
-# Lint the tiler and the crypto library it shares with the API.
+# Lint the tiler and the libraries it shares with the API.
 lint-tiler:
-    cd apps/tiler && uv run --locked ruff check src tests ../../libs/crypto
+    cd apps/tiler && uv run --locked ruff check src tests ../../libs/crypto ../../libs/telemetry
 
 # Type check the tiler against its own environment.
 typecheck-tiler:

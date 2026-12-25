@@ -39,6 +39,7 @@ from grafy_core.domain.identity import (
 from grafy_persistence.database import Database, create_database
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,6 +67,7 @@ def app_with_overrides(
     *,
     settings: Settings,
     overrides: dict[AppDependency, DependencyOverride] | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> FastAPI:
     """Create a FastAPI app with the given *settings* and optional overrides.
 
@@ -78,7 +80,7 @@ def app_with_overrides(
     ``Depends(...)`` graph, not the resources constructed during
     lifespan.
     """
-    app = create_app(settings)
+    app = create_app(settings, span_exporter=span_exporter)
 
     if overrides:
         app.dependency_overrides.update(overrides)
@@ -96,6 +98,7 @@ def client_with_overrides(
     *,
     settings: Settings,
     overrides: dict[AppDependency, DependencyOverride] | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> Iterator[TestClient]:
     """Create an app, enter its lifespan, and yield a ``TestClient``.
 
@@ -112,6 +115,7 @@ def client_with_overrides(
     app = app_with_overrides(
         settings=settings,
         overrides=overrides,
+        span_exporter=span_exporter,
     )
 
     with TestClient(app) as client:
@@ -123,9 +127,12 @@ def sdk_with_overrides(
     *,
     settings: Settings,
     overrides: dict[AppDependency, DependencyOverride] | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> Iterator[TestSDK]:
     """Run the app lifespan and share one SDK session with its browser."""
-    with client_with_overrides(settings=settings, overrides=overrides) as browser:
+    with client_with_overrides(
+        settings=settings, overrides=overrides, span_exporter=span_exporter
+    ) as browser:
         yield TestSDK(browser)
 
 

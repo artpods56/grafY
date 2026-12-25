@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -157,6 +158,9 @@ class _Computation:
     # The Run whose demand created this attempt: a computation shared by several
     # Runs is credited to the first one in its instances' output history.
     created_by: RunId | None = None
+    # Dispatch happens in whichever task freed the slot, often another Run's. The
+    # computation keeps the context of the demand that created it instead.
+    context: contextvars.Context = field(default_factory=contextvars.copy_context)
 
 
 @dataclass
@@ -400,7 +404,9 @@ class _Scheduler:
                 continue
             self._apply(record, ComputationEvent.START)
             self._running.add(record)
-            record.task = asyncio.create_task(self._execute(record))
+            record.task = asyncio.create_task(
+                self._execute(record), context=record.context
+            )
 
     async def _execute(self, record: _Computation) -> None:
         fingerprint = record.plan.fingerprint

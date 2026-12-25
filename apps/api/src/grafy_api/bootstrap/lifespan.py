@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI
 from grafy_core.plugins import PluginRegistry
@@ -13,6 +13,7 @@ from grafy_api.bootstrap.application import (
     build_app_resources,
     run_periodic_cleanup,
 )
+from grafy_api.bootstrap.tracing import ApplicationTracing, ignoring_trace_context
 from grafy_api.shared.app_state import AppIdentity
 from grafy_api.shared.settings import Settings
 
@@ -24,9 +25,18 @@ def create_lifespan(
     registry: PluginRegistry,
     identity: AppIdentity,
     mcp_endpoint: McpEndpoint,
+    tracing: ApplicationTracing | None,
 ) -> Lifespan[FastAPI]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # Outermost, so that what the shutdown itself records is still exported.
+        traced = nullcontext() if tracing is None else tracing.running(database.engine)
+        with ignoring_trace_context():
+            async with traced, serving(app):
+                yield
+
+    @asynccontextmanager
+    async def serving(app: FastAPI) -> AsyncGenerator[None]:
         owner_lease = acquire_api_owner_lease(
             settings.app.workspace,
             required=settings.app.require_single_api_owner,

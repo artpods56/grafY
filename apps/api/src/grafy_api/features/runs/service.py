@@ -55,6 +55,7 @@ from grafy_api.features.runs.contracts import (
 from grafy_api.features.runs.queries import RunQueries
 from grafy_api.features.runs.recover_runs import RecoverRuns
 from grafy_api.features.runs.start_run import StartRun
+from grafy_api.shared.tracing import tracer
 
 
 class RunService:
@@ -103,13 +104,23 @@ class RunService:
         targets: Sequence[RunTarget],
         started_by_user_id: UUID | None,
     ) -> Run:
-        return await self._start.run(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id=graph_id,
-            targets=targets,
-            started_by_user_id=started_by_user_id,
-        )
+        with tracer().start_as_current_span(
+            "run.start",
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.project_id": str(project_id),
+                "grafy.graph_id": graph_id,
+            },
+        ) as span:
+            run = await self._start.run(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph_id=graph_id,
+                targets=targets,
+                started_by_user_id=started_by_user_id,
+            )
+            span.set_attribute("grafy.run_id", str(run.id))
+            return run
 
     async def call_graph(
         self,

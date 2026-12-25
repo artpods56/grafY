@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.utils import is_body_allowed_for_status_code
+from opentelemetry.trace import get_current_span
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import BaseRoute
 
@@ -379,6 +380,8 @@ def register_request_logging_middleware(
     ) -> Response:
         request_id = uuid4()
         request.state.request_id = request_id
+        span = get_current_span()
+        span.set_attribute("grafy.request_id", str(request_id))
         started_at = time.perf_counter()
 
         structlog.contextvars.clear_contextvars()
@@ -407,10 +410,12 @@ def register_request_logging_middleware(
                     error_id=failure.error_id,
                 )
             response.headers["X-Request-ID"] = str(request_id)
+            route = _route_template(request)
+            span.set_attribute("http.route", route)
             logger.info(
                 "http_request_completed",
                 method=request.method,
-                route=_route_template(request),
+                route=route,
                 status_code=response.status_code,
                 duration_ms=round((time.perf_counter() - started_at) * 1_000, 3),
             )

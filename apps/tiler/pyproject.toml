@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "Internal raster tile service for Grafy (TiTiler building blocks, GDAL)"
 requires-python = "==3.13.*"
 dependencies = [
+    # First version with FastAPI(telemetry=...), which traces the requests.
+    "fastapi>=0.162.5",
     "grafy-crypto",
+    "grafy-telemetry",
+    "opentelemetry-api>=1.45.2,<2",
+    "opentelemetry-sdk>=1.45.2,<2",
     "titiler.core==2.4.0",
     "rio-tiler==9.4.13",
     "pydantic-settings>=2.10",
@@ -19,6 +24,7 @@ package = true
 
 [tool.uv.sources]
 grafy-crypto = { path = "../../libs/crypto" }
+grafy-telemetry = { path = "../../libs/telemetry" }
 
 [dependency-groups]
 dev = [
@@ -44,7 +50,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "../../libs/crypto/tests"]
+testpaths = ["tests", "../../libs/crypto/tests", "../../libs/telemetry/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib"
@@ -66,8 +72,8 @@ venv = ".venv"
 # stays on standard mode.
 typeCheckingMode = "standard"
 reportMissingTypeStubs = false
-include = ["src", "tests", "../../libs/crypto"]
-extraPaths = ["src", "../../libs/crypto/src"]
+include = ["src", "tests", "../../libs/crypto", "../../libs/telemetry"]
+extraPaths = ["src", "../../libs/crypto/src", "../../libs/telemetry/src"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"

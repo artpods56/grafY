@@ -39,6 +39,7 @@ from grafy_api.features.uploads.errors import (
     UploadStateError,
 )
 from grafy_api.features.uploads.receive_content import ReceiveContent
+from grafy_api.shared.tracing import tracer
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,13 +224,22 @@ class UploadService:
         byte_size: int,
         content_type: str | None = None,
     ) -> UploadTarget:
-        return await self._create_upload.run(
-            workspace_id=workspace_id,
-            created_by_user_id=created_by_user_id,
-            filename=filename,
-            byte_size=byte_size,
-            content_type=content_type,
-        )
+        with tracer().start_as_current_span(
+            "upload.create",
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.byte_size": byte_size,
+            },
+        ) as span:
+            target = await self._create_upload.run(
+                workspace_id=workspace_id,
+                created_by_user_id=created_by_user_id,
+                filename=filename,
+                byte_size=byte_size,
+                content_type=content_type,
+            )
+            span.set_attribute("grafy.upload_id", str(target.upload_id))
+            return target
 
     async def require_receivable(
         self,
@@ -264,12 +274,19 @@ class UploadService:
         because it is still arriving when the target expires.
         """
 
-        await self._receive_content.run(
-            workspace_id=workspace_id,
-            upload_id=upload_id,
-            stream=stream,
-            started_at=started_at,
-        )
+        with tracer().start_as_current_span(
+            "upload.receive",
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.upload_id": str(upload_id),
+            },
+        ):
+            await self._receive_content.run(
+                workspace_id=workspace_id,
+                upload_id=upload_id,
+                stream=stream,
+                started_at=started_at,
+            )
 
     async def store_reserved_bytes(
         self,
@@ -298,10 +315,20 @@ class UploadService:
         workspace_id: UUID,
         upload_id: UUID,
     ) -> UploadResult:
-        return await self._complete_upload.run(
-            workspace_id=workspace_id,
-            upload_id=upload_id,
-        )
+        with tracer().start_as_current_span(
+            "upload.complete",
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.upload_id": str(upload_id),
+            },
+        ) as span:
+            result = await self._complete_upload.run(
+                workspace_id=workspace_id,
+                upload_id=upload_id,
+            )
+            if result.artifact_type is not None:
+                span.set_attribute("grafy.artifact_type", result.artifact_type.id)
+            return result
 
     async def cleanup_abandoned(
         self,

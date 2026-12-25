@@ -607,6 +607,53 @@ def test_crypto_protocols_depend_only_on_the_standard_library() -> None:
     assert project["project"]["dependencies"] == []
 
 
+def test_only_composition_builds_or_patches_tracing() -> None:
+    """Features record spans through the API; they never pick an exporter (ADR 0039)."""
+
+    composed = (
+        "apps/api/src/grafy_api/bootstrap/",
+        "apps/api/src/grafy_api/adapters/",
+        "apps/api/src/grafy_api/main.py",
+        "libs/telemetry/",
+        "libs/testkit/",
+    )
+    offenders: list[str] = []
+    for root in ("apps/api/src", "libs", "plugins"):
+        for path in (REPO_ROOT / root).rglob("*.py"):
+            relative = path.relative_to(REPO_ROOT).as_posix()
+            if relative.startswith(composed) or "/tests/" in relative:
+                continue
+            for module in _imported_modules(path.read_text(), ""):
+                if module.startswith("opentelemetry") and not module.startswith(
+                    "opentelemetry.trace"
+                ):
+                    offenders.append(f"{relative}: {module}")
+
+    assert offenders == []
+
+
+def test_core_and_configuration_do_not_know_about_tracing() -> None:
+    offenders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for library in ("core", "shared", "persistence", "storage")
+        for path in (REPO_ROOT / "libs" / library / "src").rglob("*.py")
+        if "opentelemetry" in path.read_text()
+    ]
+
+    assert offenders == []
+
+
+def test_no_module_registers_a_global_tracer_provider() -> None:
+    offenders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for root in ("apps/api/src", "apps/tiler/src", "libs", "plugins")
+        for path in (REPO_ROOT / root).rglob("*.py")
+        if "set_tracer_provider(" in path.read_text()
+    ]
+
+    assert offenders == []
+
+
 MCP_ADAPTER_FORBIDDEN_IMPORTS = (
     "grafy_core.ports",
     "grafy_workbench",

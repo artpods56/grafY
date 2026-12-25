@@ -13,6 +13,7 @@ from grafy_core.domain.errors import (
 from grafy_core.domain.identity import (
     ActorContext,
 )
+from opentelemetry.trace import get_current_span
 
 from grafy_api.features.runs.contracts import RunAccess
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
@@ -70,6 +71,7 @@ async def handle_command_submit(
         )
         return
     except CollaborationHeadConflictError as exc:
+        get_current_span().set_attribute("grafy.command_outcome", "head_conflict")
         await hub.deliver_private(
             session,
             ProjectCommandRejectedMessage(
@@ -86,9 +88,11 @@ async def handle_command_submit(
         return
 
     deduplicated = receipt.outcome is CommandReceiptOutcome.IDEMPOTENT_REPLAY
+    outcome = command_receipt_outcome(deduplicated=deduplicated)
+    get_current_span().set_attribute("grafy.command_outcome", outcome)
     receipt_message = ProjectCommandReceiptMessage(
         command_id=message.command_id,
-        outcome=command_receipt_outcome(deduplicated=deduplicated),
+        outcome=outcome,
         accepted_room_epoch=receipt.room_epoch,
         accepted_sequence=receipt.accepted_sequence,
         current_room_epoch=head.room_epoch,
@@ -155,6 +159,7 @@ async def _reject_command(
     queue backpressure, and slow-consumer handling.
     """
 
+    get_current_span().set_attribute("grafy.command_outcome", error_code)
     await hub.deliver_private(
         session,
         ProjectCommandRejectedMessage(

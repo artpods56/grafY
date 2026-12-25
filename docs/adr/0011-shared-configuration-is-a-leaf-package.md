@@ -8,10 +8,11 @@
   model; the split below is unchanged by it. ADR 0023 raises the
   `GRAFY_STAGED_UPLOAD_MAX_BYTES` ceiling to 2 GiB and keeps its 64 MiB default.
 
-`grafy_shared.config` holds every operator-facing `GRAFY_*` variable as one of thirteen
+`grafy_shared.config` holds every operator-facing `GRAFY_*` variable as one of fifteen
 responsibility-owned `BaseSettings` sections. They are `AgentsConfig`, `AppConfig`,
-`AuthConfig`, `CatalogConfig`, `EgressConfig`, `ExecutionConfig`, `KeysConfig`,
-`ProviderCacheConfig`, `ProviderSecretsConfig`, `RealtimeConfig`, `StorageConfig`,
+`AuthConfig`, `CatalogConfig`, `EgressConfig`, `ExecutionConfig`, `FeedbackConfig`,
+`KeysConfig`, `ObservabilityConfig`, `ProviderCacheConfig`, `ProviderSecretsConfig`,
+`RealtimeConfig`, `StorageConfig`,
 `TilerConfig`, and `UploadConfig`. `CatalogConfig` reads the deployment TOML.
 The API composition root validates its Pack and operator IDs against the registry.
 `apps/api` composes them into one plain-`BaseModel` `Settings`, and only
@@ -52,6 +53,8 @@ Each section uses `env_prefix="GRAFY_"` and **never** `env_nested_delimiter`, so
 `GRAFY_STORAGE_BUCKET` stays `GRAFY_STORAGE_BUCKET` rather than becoming
 `GRAFY_STORAGE__BUCKET`. `extra="ignore"` is mandatory per section: every section sees
 the other sections' variables in the same flat namespace and must not reject them.
+`ObservabilityConfig` also reads four standard OpenTelemetry and Logfire names without the
+prefix ([ADR 0039](0039-observability-opentelemetry-tracing.md)).
 
 **Secrets stay `SecretStr` with no dump path.** `oidc_client_secret`,
 `oidc_auth_wrapping_key`, `credential_encryption_key`, `command_hmac_key`,

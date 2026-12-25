@@ -21,6 +21,12 @@ AGENT_DEFAULTS = (
     "GRAFY_AGENT_DEFAULT_API_KEY",
 )
 
+TRACE_DESTINATION = (
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "LOGFIRE_TOKEN",
+)
+
 _DOCKER = """\
 #!/bin/bash
 set -euo pipefail
@@ -157,6 +163,31 @@ def test_agent_defaults_are_omitted_unless_the_host_set_them() -> None:
     for line in example.splitlines():
         if "GRAFY_AGENT_DEFAULT_" in line:
             assert line.lstrip().startswith("#"), line
+
+
+def test_tracing_is_off_until_the_host_enables_it_for_both_services() -> None:
+    compose = _load("infra/docker/compose.yaml")
+    api = cast(dict[str, object], compose["x-api-environment"])
+    services = cast(dict[str, dict[str, object]], compose["services"])
+    tiler = cast(dict[str, object], services["tiler"]["environment"])
+
+    assert api["GRAFY_OTEL_ENABLED"] == "${GRAFY_OTEL_ENABLED:-false}"
+    assert tiler["TILER_OTEL_ENABLED"] == "${GRAFY_OTEL_ENABLED:-false}"
+    for name in TRACE_DESTINATION:
+        assert api[name] is None
+        assert tiler[name] is None
+    # One shared name would make both services look like the same one.
+    assert "OTEL_SERVICE_NAME" not in tiler
+
+
+def test_the_local_trace_viewer_is_pinned_and_only_listens_on_loopback() -> None:
+    compose = _load("infra/docker/compose.observability.yaml")
+    services = cast(dict[str, dict[str, object]], compose["services"])
+    jaeger = services["jaeger"]
+
+    assert "@sha256:" in cast(str, jaeger["image"])
+    for port in cast(list[str], jaeger["ports"]):
+        assert port.startswith("127.0.0.1:")
 
 
 def test_oidc_stale_if_error_windows_are_forwarded_with_defaults() -> None:

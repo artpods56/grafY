@@ -12,7 +12,7 @@ import logging
 import time
 import warnings
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Annotated
 
 from fastapi import (
@@ -28,6 +28,8 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 from grafy_crypto.grants import Grant, GrantError, MosaicGrant
+from opentelemetry.sdk.trace.export import SpanExporter
+from opentelemetry.trace import NoOpTracerProvider
 from pydantic import BaseModel, BeforeValidator, Field
 from rasterio.errors import NotGeoreferencedWarning
 from rio_tiler.errors import TileOutsideBounds
@@ -51,6 +53,7 @@ from grafy_tiler.service import (
     TileService,
 )
 from grafy_tiler.settings import Settings
+from grafy_tiler.tracing import build_tracing, request_telemetry
 from grafy_tiler.window import (
     UnsupportedPixelFormat,
     WindowOutOfBounds,
@@ -231,8 +234,14 @@ async def window(
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    span_exporter: SpanExporter | None = None,
+) -> FastAPI:
     resolved = settings if settings is not None else Settings()  # pyright: ignore[reportCallIssue]
+    tracing = build_tracing(resolved, span_exporter)
+    provider = NoOpTracerProvider() if tracing is None else tracing.provider
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -243,14 +252,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         warnings.simplefilter("ignore", NotGeoreferencedWarning)
         resolved.apply_gdal_environment()
         cache = DiskCache(resolved.cache_dir, resolved.cache_max_bytes)
-        service = TileService(resolved, cache)
+        service = TileService(
+            resolved, cache, tracer=provider.get_tracer("grafy_tiler")
+        )
         app.state.settings = resolved
         app.state.cache = cache
         app.state.service = service
-        try:
-            yield
-        finally:
-            service.shutdown()
+        async with nullcontext() if tracing is None else tracing.running():
+            try:
+                yield
+            finally:
+                service.shutdown()
 
     app = FastAPI(
         title="Grafy tiler",
@@ -258,6 +270,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs" if resolved.docs_enabled else None,
         redoc_url="/redoc" if resolved.docs_enabled else None,
         openapi_url="/openapi.json" if resolved.docs_enabled else None,
+        telemetry=request_telemetry(tracing),
     )
     app.add_middleware(TotalTimeMiddleware)
     add_exception_handlers(

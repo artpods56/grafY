@@ -4,6 +4,8 @@ from typing import Literal
 import structlog
 from structlog.typing import Processor
 
+from grafy_api.shared.tracing import add_trace_ids
+
 
 def configure_logging(
     *,
@@ -12,6 +14,7 @@ def configure_logging(
 ) -> None:
     shared: list[Processor] = [
         structlog.contextvars.merge_contextvars,
+        add_trace_ids,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),

@@ -5,6 +5,7 @@ from typing import Literal
 
 import pytest
 import structlog
+from opentelemetry.sdk.trace import TracerProvider
 
 from grafy_api.shared.logging_setup import configure_logging
 
@@ -96,3 +97,25 @@ def test_reconfiguration_preserves_foreign_handlers_and_respects_level(
         assert json.loads(lines[0])["event"] == "visible"
     finally:
         root.removeHandler(foreign)
+
+
+def test_logs_name_the_current_span_and_nothing_outside_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging(level="INFO", renderer="json")
+    tracer = TracerProvider(shutdown_on_exit=False).get_tracer("test")
+
+    with tracer.start_as_current_span("work") as span:
+        structlog.get_logger("example").info("from structlog")
+        logging.getLogger("library").info("from stdlib")
+    structlog.get_logger("example").info("outside")
+
+    *inside, outside = [
+        json.loads(line) for line in capsys.readouterr().err.splitlines()
+    ]
+    context = span.get_span_context()
+    assert len(inside) == 2
+    for event in inside:
+        assert event["trace_id"] == f"{context.trace_id:032x}"
+        assert event["span_id"] == f"{context.span_id:016x}"
+    assert "trace_id" not in outside
