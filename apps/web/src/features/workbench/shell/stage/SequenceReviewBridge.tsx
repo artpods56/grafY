@@ -233,17 +233,17 @@ export function SequenceReviewBridge({
     () => ({ ...reviewView, dispatch }),
     [dispatch, reviewView],
   );
-  const requestTableSave = React.useCallback(
+  const requestEditorSave = React.useCallback(
     (next?: boolean) => {
-      const tableEditor = document.querySelector(
-        "[data-review-editor] [data-table-editor]",
+      const saveTarget = document.querySelector(
+        "[data-review-editor] [data-review-save-target]",
       );
-      if (tableEditor) {
+      if (saveTarget) {
         pendingSaveNextRef.current = next === true;
         const request = new CustomEvent("grafy:review-save-request", {
           cancelable: true,
         });
-        if (!tableEditor.dispatchEvent(request)) return;
+        if (!saveTarget.dispatchEvent(request)) return;
         pendingSaveNextRef.current = false;
       }
       dispatch(
@@ -324,7 +324,7 @@ export function SequenceReviewBridge({
           {
             label: t("review.save"),
             primary: true,
-            onClick: () => requestTableSave(),
+            onClick: () => requestEditorSave(),
           },
           {
             label: t("review.discard"),
@@ -495,7 +495,7 @@ export function SequenceReviewBridge({
             variant="primary"
             size="md"
             xstyle={phoneTouch.rail}
-            onClick={() => requestTableSave()}
+            onClick={() => requestEditorSave()}
           >
             {t("review.save")}
           </Button>
@@ -581,9 +581,9 @@ export function SequenceReviewBridge({
         view={stageView}
         compact={compact}
         label={t("review.region")}
-        onSaveShortcut={editingNow ? () => requestTableSave(false) : undefined}
+        onSaveShortcut={editingNow ? () => requestEditorSave(false) : undefined}
         onSaveNextShortcut={
-          editingNow ? () => requestTableSave(true) : undefined
+          editingNow ? () => requestEditorSave(true) : undefined
         }
         header={
           useMode ? (

@@ -213,7 +213,7 @@ describe("TableArtifactEditor", () => {
 
   it("handles a review save request event by validating and saving the active draft", async () => {
     const { cell, type, onSave } = await mountCell("integer", 1);
-    const rootEl = cell.closest("[data-table-editor]")!;
+    const rootEl = cell.closest("[data-review-save-target]")!;
     await type("1.5");
 
     const invalidRequest = new CustomEvent("grafy:review-save-request", {

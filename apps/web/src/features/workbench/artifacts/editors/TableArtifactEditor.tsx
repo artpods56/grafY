@@ -139,7 +139,7 @@ export function TableArtifactEditor({
     dispatch({ type: "table", action });
 
   return (
-    <div ref={rootRef} data-table-editor="" {...stylex.props(s.root)}>
+    <div ref={rootRef} data-review-save-target="" {...stylex.props(s.root)}>
       <div {...stylex.props(s.toolbar)}>
         <Button
           type="button"
