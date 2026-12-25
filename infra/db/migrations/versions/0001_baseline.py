@@ -9,7 +9,6 @@ import sqlalchemy as sa
 from alembic import op
 from grafy_persistence.column_types import ArtifactOutputsType
 from grafy_persistence.column_types import LibraryProvenanceType
-from grafy_persistence.column_types import ProjectDocumentType
 from grafy_persistence.column_types import UTCDateTime
 from grafy_persistence.schema.identity import SecurityAuditActorKindType
 from grafy_persistence.schema.identity import SecurityAuditOutcomeType
@@ -979,7 +978,7 @@ def upgrade() -> None:
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("revision", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=160), nullable=False),
-        sa.Column("document", ProjectDocumentType(), nullable=False),
+        sa.Column("document", sa.JSON(), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
         sa.CheckConstraint(
             "revision >= 1",
@@ -1015,7 +1014,7 @@ def upgrade() -> None:
         sa.Column("checkpoint_sequence", sa.BigInteger(), nullable=False),
         sa.Column("checkpoint_revision", sa.BigInteger(), nullable=False),
         sa.Column("name", sa.String(length=160), nullable=False),
-        sa.Column("document", ProjectDocumentType(), nullable=False),
+        sa.Column("document", sa.JSON(), nullable=False),
         sa.Column("updated_at", UTCDateTime(), nullable=False),
         sa.CheckConstraint(
             "checkpoint_revision >= 1",

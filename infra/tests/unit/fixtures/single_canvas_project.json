@@ -1,0 +1,1489 @@
+{
+  "project": {
+    "graphs": [
+      {
+        "id": "main",
+        "name": "Main",
+        "document": {
+          "schema_version": 7,
+          "agents": [
+            {
+              "id": "agent-1",
+              "name": "Archivist",
+              "instructions": "",
+              "model": {
+                "kind": "deployment"
+              },
+              "context": [
+                {
+                  "id": "ctx",
+                  "kind": "node_output",
+                  "node_id": "read",
+                  "port": "result",
+                  "card_id": null,
+                  "library_item_id": null
+                }
+              ],
+              "tools": [],
+              "position": {
+                "x": 0.0,
+                "y": 900.0
+              },
+              "width": 360.0,
+              "height": 480.0
+            }
+          ],
+          "nodes": [
+            {
+              "kind": "builtin",
+              "id": "read",
+              "operator_id": "number",
+              "operator_version": 1,
+              "config": {
+                "value": 7,
+                "label": "żółć"
+              },
+              "position": {
+                "x": 100.0,
+                "y": 100.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "draw",
+              "operator_id": "draw",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 100.0,
+                "y": 500.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "call",
+              "id": "clean",
+              "operator_id": "cleaning",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 600.0,
+                "y": 100.0
+              },
+              "layout": null,
+              "input_plugs": [
+                {
+                  "id": "q2",
+                  "port": "items"
+                },
+                {
+                  "id": "q1",
+                  "port": "items"
+                }
+              ],
+              "artifact_type_bindings": [
+                {
+                  "variable": "T@gather",
+                  "artifact_type": {
+                    "id": "scalar.integer",
+                    "schema_version": 1
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "call",
+              "id": "clean-again",
+              "operator_id": "cleaning",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 600.0,
+                "y": 700.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "total",
+              "operator_id": "add",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 1200.0,
+                "y": 100.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "sum",
+              "operator_id": "collect",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 1200.0,
+                "y": 500.0
+              },
+              "layout": null,
+              "input_plugs": [
+                {
+                  "id": "p1",
+                  "port": "items"
+                },
+                {
+                  "id": "p2",
+                  "port": "items"
+                }
+              ],
+              "artifact_type_bindings": []
+            }
+          ],
+          "edges": [
+            {
+              "id": "wire",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "clean",
+              "to_port": "value",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-2",
+              "enabled": true,
+              "from_node": "draw",
+              "from_port": "result",
+              "to_node": "clean",
+              "to_port": "b@clean",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-3",
+              "enabled": true,
+              "from_node": "draw",
+              "from_port": "result",
+              "to_node": "clean",
+              "to_port": "items",
+              "to_plug": "q1",
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-4",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "clean",
+              "to_port": "items",
+              "to_plug": "q2",
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-5",
+              "enabled": true,
+              "from_node": "clean",
+              "from_port": "result@we%40ird%25@clean",
+              "to_node": "total",
+              "to_port": "a",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-6",
+              "enabled": true,
+              "from_node": "clean-again",
+              "from_port": "list@gather",
+              "to_node": "sum",
+              "to_port": "items",
+              "to_plug": "p2",
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-7",
+              "enabled": true,
+              "from_node": "clean",
+              "from_port": "list@collect",
+              "to_node": "sum",
+              "to_port": "items",
+              "to_plug": "p1",
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-8",
+              "enabled": false,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "clean-again",
+              "to_port": "value@we%40ird%25@clean",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            }
+          ],
+          "origins": [
+            {
+              "id": "held",
+              "to_node": "clean",
+              "to_port": "value@we%40ird%25@clean",
+              "to_plug": null,
+              "value": {
+                "artifact_id": "00000000-0000-0000-0000-000000000020",
+                "artifact_type": "scalar.integer",
+                "schema_version": 1,
+                "content_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+              },
+              "source_card_ids": null,
+              "collection_mode": "direct",
+              "conversion_path": []
+            },
+            {
+              "id": "held-2",
+              "to_node": "clean",
+              "to_port": "b@total",
+              "to_plug": null,
+              "value": {
+                "sequence_id": "00000000-0000-0000-0000-000000000051",
+                "artifact_type": "scalar.integer",
+                "schema_version": 1,
+                "item_refs": [
+                  {
+                    "artifact_id": "00000000-0000-0000-0000-000000000021",
+                    "artifact_type": "scalar.integer",
+                    "schema_version": 1,
+                    "content_hash": null
+                  },
+                  {
+                    "artifact_id": "00000000-0000-0000-0000-000000000022",
+                    "artifact_type": "scalar.integer",
+                    "schema_version": 1,
+                    "content_hash": null
+                  }
+                ],
+                "ordered": true,
+                "index_key": "order_index",
+                "metadata": {}
+              },
+              "source_card_ids": [
+                "card-many",
+                "card-many"
+              ],
+              "collection_mode": "direct",
+              "conversion_path": []
+            },
+            {
+              "id": "held-3",
+              "to_node": "draw",
+              "to_port": "seed",
+              "to_plug": null,
+              "value": {
+                "artifact_id": "00000000-0000-0000-0000-000000000023",
+                "artifact_type": "scalar.integer",
+                "schema_version": 1,
+                "content_hash": null
+              },
+              "source_card_ids": [
+                "card-gone"
+              ],
+              "collection_mode": "direct",
+              "conversion_path": []
+            }
+          ],
+          "presentation": {
+            "cards": [
+              {
+                "id": "card-1",
+                "position": {
+                  "x": 1700.0,
+                  "y": 100.0
+                },
+                "layout": {
+                  "width": 600.0,
+                  "body_height": null,
+                  "appendix_height": null
+                },
+                "mode": "table",
+                "title": null,
+                "artifact_ref": null
+              },
+              {
+                "id": "card-many",
+                "position": {
+                  "x": 100.0,
+                  "y": 900.0
+                },
+                "layout": null,
+                "mode": null,
+                "title": null,
+                "artifact_ref": {
+                  "sequence_id": "00000000-0000-0000-0000-000000000051",
+                  "artifact_type": "scalar.integer",
+                  "schema_version": 1,
+                  "item_refs": [
+                    {
+                      "artifact_id": "00000000-0000-0000-0000-000000000021",
+                      "artifact_type": "scalar.integer",
+                      "schema_version": 1,
+                      "content_hash": null
+                    },
+                    {
+                      "artifact_id": "00000000-0000-0000-0000-000000000022",
+                      "artifact_type": "scalar.integer",
+                      "schema_version": 1,
+                      "content_hash": null
+                    }
+                  ],
+                  "ordered": true,
+                  "index_key": "order_index",
+                  "metadata": {}
+                }
+              },
+              {
+                "id": "card-loose",
+                "position": {
+                  "x": 1700.0,
+                  "y": 700.0
+                },
+                "layout": null,
+                "mode": null,
+                "title": null,
+                "artifact_ref": null
+              }
+            ],
+            "links": [
+              {
+                "id": "card-link-1",
+                "source_node_id": "clean",
+                "source_port_name": "result@we%40ird%25@clean",
+                "target_card_id": "card-1",
+                "projection": null,
+                "route_offset": null
+              }
+            ],
+            "bindings": [
+              {
+                "id": "card-binding-1",
+                "source_card_id": "card-1",
+                "target_card_id": "card-many",
+                "mappings": [
+                  {
+                    "source_field": "id",
+                    "target_field": "id"
+                  }
+                ],
+                "effects": [
+                  "filter"
+                ],
+                "empty_selection": "show_all"
+              }
+            ],
+            "annotations": [
+              {
+                "id": "annotation-prep",
+                "kind": "section",
+                "position": {
+                  "x": 50.0,
+                  "y": 50.0
+                },
+                "layout": {
+                  "width": 700.0,
+                  "height": 500.0
+                },
+                "text": "",
+                "title": "  cleaning ",
+                "color": "#2563EB",
+                "member_ids": [
+                  "read",
+                  "draw",
+                  "card-many",
+                  "annotation-note",
+                  "agent-1"
+                ]
+              },
+              {
+                "id": "annotation-blank",
+                "kind": "section",
+                "position": {
+                  "x": 3000.0,
+                  "y": 0.0
+                },
+                "layout": {
+                  "width": 700.0,
+                  "height": 500.0
+                },
+                "text": "",
+                "title": "   ",
+                "color": "#2563EB",
+                "member_ids": []
+              },
+              {
+                "id": "annotation-blank-2",
+                "kind": "section",
+                "position": {
+                  "x": 4000.0,
+                  "y": 0.0
+                },
+                "layout": {
+                  "width": 700.0,
+                  "height": 500.0
+                },
+                "text": "",
+                "title": "",
+                "color": "#DC2626",
+                "member_ids": [
+                  "total"
+                ]
+              },
+              {
+                "id": "annotation-note",
+                "kind": "text",
+                "position": {
+                  "x": 100.0,
+                  "y": 1300.0
+                },
+                "layout": {
+                  "width": 200.0,
+                  "height": 80.0
+                },
+                "text": "Check the spelling.",
+                "title": "",
+                "color": "#475569",
+                "member_ids": []
+              },
+              {
+                "id": "annotation-free",
+                "kind": "text",
+                "position": {
+                  "x": 2600.0,
+                  "y": 100.0
+                },
+                "layout": {
+                  "width": 200.0,
+                  "height": 80.0
+                },
+                "text": "Free",
+                "title": "",
+                "color": "#475569",
+                "member_ids": []
+              }
+            ],
+            "views": [
+              {
+                "id": "view-1",
+                "title": "Review",
+                "root": {
+                  "kind": "split",
+                  "id": "s",
+                  "axis": "row",
+                  "ratio": 0.5,
+                  "first": {
+                    "kind": "split",
+                    "id": "s2",
+                    "axis": "row",
+                    "ratio": 0.5,
+                    "first": {
+                      "kind": "leaf",
+                      "pane_id": "map"
+                    },
+                    "second": {
+                      "kind": "leaf",
+                      "pane_id": "tool"
+                    }
+                  },
+                  "second": {
+                    "kind": "split",
+                    "id": "s3",
+                    "axis": "row",
+                    "ratio": 0.5,
+                    "first": {
+                      "kind": "leaf",
+                      "pane_id": "gone"
+                    },
+                    "second": {
+                      "kind": "leaf",
+                      "pane_id": "step"
+                    }
+                  }
+                },
+                "panes": [
+                  {
+                    "id": "map",
+                    "source": {
+                      "kind": "output",
+                      "node_id": "clean",
+                      "port": "result@we%40ird%25@clean"
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  },
+                  {
+                    "id": "tool",
+                    "source": {
+                      "kind": "live-tool",
+                      "graph_id": "cleaning",
+                      "node_id": null,
+                      "target_map_pane_ids": [
+                        "map",
+                        "gone"
+                      ],
+                      "paused": false,
+                      "query_name_column": null,
+                      "query_lon_column": null,
+                      "query_lat_column": null,
+                      "query_ignore_coordinates": false,
+                      "output_port": "result@we%40ird%25@clean",
+                      "output_id_column": null,
+                      "output_label_column": null,
+                      "output_lon_column": null,
+                      "output_lat_column": null
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  },
+                  {
+                    "id": "gone",
+                    "source": {
+                      "kind": "live-tool",
+                      "graph_id": "deleted",
+                      "node_id": null,
+                      "target_map_pane_ids": null,
+                      "paused": false,
+                      "query_name_column": null,
+                      "query_lon_column": null,
+                      "query_lat_column": null,
+                      "query_ignore_coordinates": false,
+                      "output_port": null,
+                      "output_id_column": null,
+                      "output_label_column": null,
+                      "output_lon_column": null,
+                      "output_lat_column": null
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  },
+                  {
+                    "id": "step",
+                    "source": {
+                      "kind": "live-tool",
+                      "graph_id": "cleaning",
+                      "node_id": "clean",
+                      "target_map_pane_ids": null,
+                      "paused": false,
+                      "query_name_column": null,
+                      "query_lon_column": null,
+                      "query_lat_column": null,
+                      "query_ignore_coordinates": false,
+                      "output_port": "result@draw",
+                      "output_id_column": null,
+                      "output_label_column": null,
+                      "output_lon_column": null,
+                      "output_lat_column": null
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  }
+                ],
+                "coordinator_kind": "none",
+                "coordinator_node_id": null,
+                "coordinator_port": null
+              },
+              {
+                "id": "view-2",
+                "title": "Only a lost tool",
+                "root": {
+                  "kind": "leaf",
+                  "pane_id": "x"
+                },
+                "panes": [
+                  {
+                    "id": "x",
+                    "source": {
+                      "kind": "live-tool",
+                      "graph_id": "deleted",
+                      "node_id": null,
+                      "target_map_pane_ids": null,
+                      "paused": false,
+                      "query_name_column": null,
+                      "query_lon_column": null,
+                      "query_lat_column": null,
+                      "query_ignore_coordinates": false,
+                      "output_port": null,
+                      "output_id_column": null,
+                      "output_label_column": null,
+                      "output_lon_column": null,
+                      "output_lat_column": null
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  }
+                ],
+                "coordinator_kind": "none",
+                "coordinator_node_id": null,
+                "coordinator_port": null
+              }
+            ]
+          }
+        },
+        "refresh_generations": {
+          "draw": 4
+        }
+      },
+      {
+        "id": "cleaning",
+        "name": "Cleaning",
+        "document": {
+          "schema_version": 7,
+          "agents": [],
+          "nodes": [
+            {
+              "kind": "builtin",
+              "id": "read",
+              "operator_id": "number",
+              "operator_version": 1,
+              "config": {
+                "value": 1
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "call",
+              "id": "clean",
+              "operator_id": "lookup",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 400.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "collect",
+              "operator_id": "collect",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 800.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [
+                {
+                  "id": "p1",
+                  "port": "items"
+                },
+                {
+                  "id": "p2",
+                  "port": "items"
+                }
+              ],
+              "artifact_type_bindings": [
+                {
+                  "variable": "T",
+                  "artifact_type": {
+                    "id": "scalar.integer",
+                    "schema_version": 1
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "builtin",
+              "id": "gather",
+              "operator_id": "collect",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 800.0,
+                "y": 400.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "total",
+              "operator_id": "add",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 1200.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            }
+          ],
+          "edges": [
+            {
+              "id": "wire",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "clean",
+              "to_port": "value@read",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-2",
+              "enabled": true,
+              "from_node": "clean",
+              "from_port": "result@double",
+              "to_node": "collect",
+              "to_port": "items",
+              "to_plug": "p1",
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [
+                {
+                  "id": "round",
+                  "version": 2
+                }
+              ],
+              "route_offset": null
+            },
+            {
+              "id": "wire-3",
+              "enabled": true,
+              "from_node": "clean",
+              "from_port": "result@draw",
+              "to_node": "total",
+              "to_port": "a",
+              "to_plug": null,
+              "collection_mode": "map",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            }
+          ],
+          "origins": [
+            {
+              "id": "held",
+              "to_node": "collect",
+              "to_port": "items",
+              "to_plug": "p2",
+              "value": {
+                "artifact_id": "00000000-0000-0000-0000-000000000012",
+                "artifact_type": "scalar.integer",
+                "schema_version": 1,
+                "content_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "source_card_ids": [
+                "card-1"
+              ],
+              "collection_mode": "direct",
+              "conversion_path": []
+            },
+            {
+              "id": "held-seed",
+              "to_node": "clean",
+              "to_port": "seed",
+              "to_plug": null,
+              "value": {
+                "sequence_id": "00000000-0000-0000-0000-000000000050",
+                "artifact_type": "scalar.integer",
+                "schema_version": 1,
+                "item_refs": [
+                  {
+                    "artifact_id": "00000000-0000-0000-0000-000000000013",
+                    "artifact_type": "scalar.integer",
+                    "schema_version": 1,
+                    "content_hash": null
+                  },
+                  {
+                    "artifact_id": "00000000-0000-0000-0000-000000000014",
+                    "artifact_type": "scalar.integer",
+                    "schema_version": 1,
+                    "content_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                  }
+                ],
+                "ordered": true,
+                "index_key": "order_index",
+                "metadata": {}
+              },
+              "source_card_ids": [
+                null,
+                "card-1"
+              ],
+              "collection_mode": "map",
+              "conversion_path": []
+            }
+          ],
+          "presentation": {
+            "cards": [
+              {
+                "id": "card-1",
+                "position": {
+                  "x": 1600.0,
+                  "y": 0.0
+                },
+                "layout": null,
+                "mode": null,
+                "title": "Cleaned",
+                "artifact_ref": null
+              },
+              {
+                "id": "card-held",
+                "position": {
+                  "x": 1600.0,
+                  "y": 400.0
+                },
+                "layout": null,
+                "mode": null,
+                "title": null,
+                "artifact_ref": {
+                  "artifact_id": "00000000-0000-0000-0000-000000000012",
+                  "artifact_type": "scalar.integer",
+                  "schema_version": 1,
+                  "content_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            ],
+            "links": [
+              {
+                "id": "card-link-1",
+                "source_node_id": "clean",
+                "source_port_name": "result@we%40ird%25",
+                "target_card_id": "card-1",
+                "projection": {
+                  "path": [
+                    "name"
+                  ]
+                },
+                "route_offset": {
+                  "x": 5.0,
+                  "y": -5.0
+                }
+              }
+            ],
+            "bindings": [],
+            "annotations": [
+              {
+                "id": "annotation-inner",
+                "kind": "section",
+                "position": {
+                  "x": 0.0,
+                  "y": 0.0
+                },
+                "layout": {
+                  "width": 700.0,
+                  "height": 500.0
+                },
+                "text": "",
+                "title": "Inner",
+                "color": "#2563EB",
+                "member_ids": [
+                  "read",
+                  "card-1"
+                ]
+              },
+              {
+                "id": "annotation-note",
+                "kind": "text",
+                "position": {
+                  "x": 0.0,
+                  "y": 600.0
+                },
+                "layout": {
+                  "width": 200.0,
+                  "height": 80.0
+                },
+                "text": "In the cleaning",
+                "title": "",
+                "color": "#475569",
+                "member_ids": []
+              }
+            ],
+            "views": [
+              {
+                "id": "view-1",
+                "title": "Cleaning",
+                "root": {
+                  "kind": "split",
+                  "id": "s",
+                  "axis": "row",
+                  "ratio": 0.5,
+                  "first": {
+                    "kind": "leaf",
+                    "pane_id": "a"
+                  },
+                  "second": {
+                    "kind": "leaf",
+                    "pane_id": "b"
+                  }
+                },
+                "panes": [
+                  {
+                    "id": "a",
+                    "source": {
+                      "kind": "output",
+                      "node_id": "clean",
+                      "port": "result@double"
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  },
+                  {
+                    "id": "b",
+                    "source": {
+                      "kind": "card",
+                      "card_id": "card-1"
+                    },
+                    "mode": null,
+                    "sync_mode": null,
+                    "visible_columns": null
+                  }
+                ],
+                "coordinator_kind": "sequence-review",
+                "coordinator_node_id": "clean",
+                "coordinator_port": "result@draw"
+              }
+            ]
+          }
+        },
+        "refresh_generations": {}
+      },
+      {
+        "id": "lookup",
+        "name": "Lookup",
+        "document": {
+          "schema_version": 7,
+          "agents": [],
+          "nodes": [
+            {
+              "kind": "builtin",
+              "id": "read",
+              "operator_id": "number",
+              "operator_version": 1,
+              "config": {
+                "value": 3
+              },
+              "position": {
+                "x": 40.0,
+                "y": 60.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "double",
+              "operator_id": "add",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 400.0,
+                "y": 60.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "draw",
+              "operator_id": "draw",
+              "operator_version": 1,
+              "config": {
+                "sides": 6
+              },
+              "position": {
+                "x": 400.0,
+                "y": 400.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "we@ird%",
+              "operator_id": "number",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 40.0,
+                "y": 400.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            }
+          ],
+          "edges": [
+            {
+              "id": "wire",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "double",
+              "to_port": "a",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": {
+                "path": [
+                  "rows",
+                  "0"
+                ]
+              },
+              "conversion_path": [],
+              "route_offset": null
+            }
+          ],
+          "origins": [],
+          "presentation": {
+            "cards": [
+              {
+                "id": "card-1",
+                "position": {
+                  "x": 800.0,
+                  "y": 60.0
+                },
+                "layout": null,
+                "mode": null,
+                "title": "Doubled",
+                "artifact_ref": null
+              }
+            ],
+            "links": [
+              {
+                "id": "card-link-1",
+                "source_node_id": "double",
+                "source_port_name": "result",
+                "target_card_id": "card-1",
+                "projection": null,
+                "route_offset": null
+              }
+            ],
+            "bindings": [],
+            "annotations": [],
+            "views": []
+          }
+        },
+        "refresh_generations": {
+          "draw": 2
+        }
+      },
+      {
+        "id": "spare",
+        "name": "Spare",
+        "document": {
+          "schema_version": 7,
+          "agents": [],
+          "nodes": [
+            {
+              "kind": "builtin",
+              "id": "read",
+              "operator_id": "number",
+              "operator_version": 1,
+              "config": {
+                "value": 9
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin",
+              "id": "total",
+              "operator_id": "add",
+              "operator_version": 1,
+              "config": {},
+              "position": {
+                "x": 400.0,
+                "y": 0.0
+              },
+              "layout": null,
+              "input_plugs": [],
+              "artifact_type_bindings": []
+            }
+          ],
+          "edges": [
+            {
+              "id": "wire",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "total",
+              "to_port": "a",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            },
+            {
+              "id": "wire-2",
+              "enabled": true,
+              "from_node": "read",
+              "from_port": "result",
+              "to_node": "total",
+              "to_port": "a",
+              "to_plug": null,
+              "collection_mode": "direct",
+              "projection": null,
+              "conversion_path": [],
+              "route_offset": null
+            }
+          ],
+          "origins": [],
+          "presentation": {
+            "cards": [],
+            "links": [],
+            "bindings": [],
+            "annotations": [],
+            "views": []
+          }
+        },
+        "refresh_generations": {}
+      }
+    ]
+  },
+  "fingerprints": [
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean-again"
+      ],
+      "node_id": "gather",
+      "fingerprint": "8ffccbe820ca09ebdd0fd5fb17052f05a03d9e76ffa41be5c75faaa96c4a39ac"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean-again"
+      ],
+      "node_id": "read",
+      "fingerprint": "75d3638819dc076ce005388c13391fc2dfdd57a4af83fb4fe6359dda917f792a"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean",
+        "clean"
+      ],
+      "node_id": "draw",
+      "fingerprint": "60364a6bf3f1df582b832fb254014f46a4995a0a1a7429905699ec1f226cbb1a"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "total",
+      "fingerprint": "6de2c5f2e8669294a83f452fe5eccf96bd61b98e5651f7d5bf9813d384130bdc"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean",
+        "clean"
+      ],
+      "node_id": "we@ird%",
+      "fingerprint": "b455152fb3fd97712c4e4955f852747ae413c08990b7515a77f1db15d3af16e6"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean-again",
+        "clean"
+      ],
+      "node_id": "draw",
+      "fingerprint": "60364a6bf3f1df582b832fb254014f46a4995a0a1a7429905699ec1f226cbb1a"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean-again"
+      ],
+      "node_id": "total",
+      "fingerprint": "bfb251b9811410c5074001f4163847c9debbcb2d8891c0286b14b83d9ded5df0"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean-again",
+        "clean"
+      ],
+      "node_id": "read",
+      "fingerprint": "7c7eb3ca0586fa052a9e792d4f055d2fd7365e66dc12834a5a8ee1d4de895bb8"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean-again",
+        "clean"
+      ],
+      "node_id": "double",
+      "fingerprint": "fa7ecd71f5d87405357f4113a92dd6f8e185bc40bc9a6b8090ecbaf230e85c4b"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean-again"
+      ],
+      "node_id": "collect",
+      "fingerprint": "0de5352c82030a0299fdeb82f860ccd4be0dc9e75679db2435bdcaa32144a085"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean-again",
+        "clean"
+      ],
+      "node_id": "we@ird%",
+      "fingerprint": "255a8bc5180bddd97b9863d29ef4102ec304890984afe11eee9fa7b24da9baa3"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "main",
+      "call_path": [],
+      "node_id": "draw",
+      "fingerprint": "89179e77fbde6df3fe5ecf7892df2888007904d250b5f72178ce3e6341f599a3"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "main",
+      "call_path": [],
+      "node_id": "read",
+      "fingerprint": "c582e3a53e99981f57a102994d3353f61fb34201e7c246e4338b9bbbac9ed171"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "gather",
+      "fingerprint": "58c2372a3f7cdb5ce960f258d29b6d034e0077e1338861c672a51fb3e866b726"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "read",
+      "fingerprint": "dc2a40464f55d2475a4c3fdb3a875c4d62cfbc2bf688a06e5ba7a27d2b170599"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean",
+        "clean"
+      ],
+      "node_id": "read",
+      "fingerprint": "3d096634c9900b1668337502ab7c80bc34960e2a91cd93b25cad80117fc87afe"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean",
+        "clean"
+      ],
+      "node_id": "double",
+      "fingerprint": "a3a20aa3f1baef5f20e211f596d735f9ce3c2e37185f5ff99e784f710b3bc77a"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "cleaning",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "collect",
+      "fingerprint": "c49f0ae4c399aa61fb3c552490a3f9755c98b670f94bb1ede27afbd66798ae28"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "main",
+      "call_path": [],
+      "node_id": "sum",
+      "fingerprint": "91dd9345ea7ac77e1d827e93fdce70e0389c95964c839c9231eb6fe8aa7499e6"
+    },
+    {
+      "run_graph_id": "main",
+      "graph_id": "main",
+      "call_path": [],
+      "node_id": "total",
+      "fingerprint": "b12e1a7ef14d927ed3174f6bdf7acfdef18558250197e058844c7f207d3d8311"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "cleaning",
+      "call_path": [],
+      "node_id": "gather",
+      "fingerprint": "8ffccbe820ca09ebdd0fd5fb17052f05a03d9e76ffa41be5c75faaa96c4a39ac"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "cleaning",
+      "call_path": [],
+      "node_id": "read",
+      "fingerprint": "75d3638819dc076ce005388c13391fc2dfdd57a4af83fb4fe6359dda917f792a"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "draw",
+      "fingerprint": "60364a6bf3f1df582b832fb254014f46a4995a0a1a7429905699ec1f226cbb1a"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "cleaning",
+      "call_path": [],
+      "node_id": "total",
+      "fingerprint": "bfb251b9811410c5074001f4163847c9debbcb2d8891c0286b14b83d9ded5df0"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "read",
+      "fingerprint": "7c7eb3ca0586fa052a9e792d4f055d2fd7365e66dc12834a5a8ee1d4de895bb8"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "double",
+      "fingerprint": "fa7ecd71f5d87405357f4113a92dd6f8e185bc40bc9a6b8090ecbaf230e85c4b"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "cleaning",
+      "call_path": [],
+      "node_id": "collect",
+      "fingerprint": "0de5352c82030a0299fdeb82f860ccd4be0dc9e75679db2435bdcaa32144a085"
+    },
+    {
+      "run_graph_id": "cleaning",
+      "graph_id": "lookup",
+      "call_path": [
+        "clean"
+      ],
+      "node_id": "we@ird%",
+      "fingerprint": "255a8bc5180bddd97b9863d29ef4102ec304890984afe11eee9fa7b24da9baa3"
+    },
+    {
+      "run_graph_id": "lookup",
+      "graph_id": "lookup",
+      "call_path": [],
+      "node_id": "draw",
+      "fingerprint": "b3533ba5e8506eee897fd874a9403919dd2433b851860b62f108f66c67a41994"
+    },
+    {
+      "run_graph_id": "lookup",
+      "graph_id": "lookup",
+      "call_path": [],
+      "node_id": "read",
+      "fingerprint": "69ad420239b011a188538b3aa9329c297778bafaa1394b87e29890034fa9a108"
+    },
+    {
+      "run_graph_id": "lookup",
+      "graph_id": "lookup",
+      "call_path": [],
+      "node_id": "double",
+      "fingerprint": "a8d4c6df228540e2d65e40da8a91733cc87af342e23dc67da5c552289d843693"
+    },
+    {
+      "run_graph_id": "lookup",
+      "graph_id": "lookup",
+      "call_path": [],
+      "node_id": "we@ird%",
+      "fingerprint": "255a8bc5180bddd97b9863d29ef4102ec304890984afe11eee9fa7b24da9baa3"
+    },
+    {
+      "run_graph_id": "spare",
+      "graph_id": "spare",
+      "call_path": [],
+      "node_id": "read",
+      "fingerprint": "b7e5c1cd50c7b29d53d7d9067dff612abb64337bf6db5baf5732b0dde05b52d9"
+    },
+    {
+      "run_graph_id": "spare",
+      "graph_id": "spare",
+      "call_path": [],
+      "node_id": "total",
+      "fingerprint": "5c7d5b84e43417f1f4586d2ec93feeec4619c7e5d8078921617ec84d889ecdf8"
+    }
+  ]
+}

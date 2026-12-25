@@ -17,7 +17,6 @@ from grafy_persistence.schema import output_checks
 _KEY_COLUMNS = (
     "workspace_id",
     "project_id",
-    "graph_id",
     "node_id",
     "port",
     "item_key",
@@ -28,7 +27,6 @@ def _of_output(output: OutputPortRef):
     return (
         output_checks.c.workspace_id == output.workspace_id,
         output_checks.c.project_id == output.project_id,
-        output_checks.c.graph_id == output.graph_id,
         output_checks.c.node_id == output.node_id,
         output_checks.c.port == output.port,
     )
@@ -70,7 +68,6 @@ class SqlOutputCheckRepository(OutputCheckRepositoryPort):
         statement = insert(output_checks).values(
             workspace_id=output.workspace_id,
             project_id=output.project_id,
-            graph_id=output.graph_id,
             node_id=output.node_id,
             port=output.port,
             item_key=check.item_key,

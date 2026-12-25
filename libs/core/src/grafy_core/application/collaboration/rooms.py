@@ -1,6 +1,6 @@
 """Project rooms: opening one by creation, copy or import, reading its head, closing it.
 
-An opening is itself a command batch, one ``AddGraphCommand`` per Graph, accepted at
+An opening is itself a command batch, one ``ReplaceCanvasCommand``, accepted at
 sequence 0. With a ``command_id`` the opening leaves a receipt, so a retry finds it and
 replays the Project the first call created.
 """
@@ -29,28 +29,24 @@ from grafy_core.application.collaboration.receipts import (
 )
 from grafy_core.application.project_creation import stage_project
 from grafy_core.domain.collaboration import (
-    AddGraphCommand,
-    ProjectCommand,
     ProjectHead,
-    apply_project_commands,
+    ReplaceCanvasCommand,
+    empty_canvas_document,
     sanitize_project_for_cross_workspace_copy,
     sanitize_project_for_portable_export,
-    without_retired_agents,
 )
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
-    CollaborationCommandRejectedError,
     MissingProjectHeadError,
     NotFoundError,
 )
-from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
 from grafy_core.domain.projects import (
     ProjectBrowserItem,
     Project,
     validated_project_name,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 
 
 class ProjectRooms:
@@ -66,9 +62,7 @@ class ProjectRooms:
         actor: ActorContext,
         workspace_id: UUID,
         name: str,
-        graph_id: str,
-        graph_name: str,
-        graph_document: GraphDocument | None,
+        document: CanvasDocument | None,
         project_id: UUID | None,
         command_id: UUID | None,
     ) -> ProjectCreation:
@@ -79,13 +73,8 @@ class ProjectRooms:
             created_by_user_id=actor.user_id,
             id=uuid4() if project_id is None else project_id,
         )
-        opening_batch: tuple[ProjectCommand, ...] = (
-            AddGraphCommand(
-                graph_id=graph_id,
-                name=graph_name,
-                document=graph_document or GraphDocument(),
-            ),
-        )
+        opened_document = empty_canvas_document() if document is None else document
+        opening_batch = (ReplaceCanvasCommand(document=opened_document),)
         async with self._guard.transaction() as uow:
             access = await authorize(
                 uow,
@@ -121,14 +110,9 @@ class ProjectRooms:
             if replay is not None:
                 return replay
 
-            _, document = apply_project_commands(
-                name=project.name,
-                document=ProjectDocument(graphs=()),
-                commands=opening_batch,
-            )
             staged = await stage_project(
                 project,
-                document,
+                opened_document,
                 projects=uow.projects,
                 collaboration=uow.collaboration,
             )
@@ -227,7 +211,7 @@ class ProjectRooms:
                 )
 
             copied_document = (
-                without_retired_agents(source_head.document)
+                source_head.document
                 if source_workspace_id == target_workspace_id
                 else sanitize_project_for_cross_workspace_copy(source_head.document)
             )
@@ -235,14 +219,7 @@ class ProjectRooms:
                 source_head.name if name is None else validated_project_name(name)
             )
             resolved_project_id = uuid4() if project_id is None else project_id
-            opening_batch = tuple(
-                AddGraphCommand(
-                    graph_id=graph.id,
-                    name=graph.name,
-                    document=graph.document,
-                )
-                for graph in copied_document.graphs
-            )
+            opening_batch = (ReplaceCanvasCommand(document=copied_document),)
             replay = await opening_replay(
                 self._signer,
                 uow,
@@ -296,17 +273,12 @@ class ProjectRooms:
         actor: ActorContext,
         workspace_id: UUID,
         name: str,
-        document: ProjectDocument,
+        document: CanvasDocument,
         project_id: UUID | None,
         command_id: UUID | None,
     ) -> ProjectImport:
         _require_id_pair(project_id=project_id, command_id=command_id)
         normalized_name = validated_project_name(name)
-        if not document.graphs:
-            raise CollaborationCommandRejectedError(
-                code="empty_project",
-                message="Imported project must contain at least one graph",
-            )
         sanitized_document = sanitize_project_for_portable_export(document)
         resolved_project_id = uuid4() if project_id is None else project_id
         project = Project(
@@ -315,14 +287,7 @@ class ProjectRooms:
             created_by_user_id=actor.user_id,
             id=resolved_project_id,
         )
-        opening_batch: tuple[ProjectCommand, ...] = tuple(
-            AddGraphCommand(
-                graph_id=graph.id,
-                name=graph.name,
-                document=graph.document,
-            )
-            for graph in sanitized_document.graphs
-        )
+        opening_batch = (ReplaceCanvasCommand(document=sanitized_document),)
         async with self._guard.transaction() as uow:
             access = await authorize(
                 uow,

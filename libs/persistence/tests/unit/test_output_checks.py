@@ -33,7 +33,6 @@ T2 = datetime(2026, 12, 1, 11, 0, tzinfo=UTC)
 OUTPUT = OutputPortRef(
     workspace_id=WORKSPACE_ONE,
     project_id=PROJECT_ID,
-    graph_id="main",
     node_id="read",
     port="text",
 )
@@ -112,7 +111,6 @@ async def test_marks_belong_to_one_output(database: Database) -> None:
     other_port = OutputPortRef(
         workspace_id=WORKSPACE_ONE,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="read",
         port="tables",
     )
@@ -133,7 +131,6 @@ async def test_marks_belong_to_one_output(database: Database) -> None:
         foreign = OutputPortRef(
             workspace_id=WORKSPACE_TWO,
             project_id=PROJECT_ID,
-            graph_id="main",
             node_id="read",
             port="text",
         )

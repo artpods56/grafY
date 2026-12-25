@@ -18,9 +18,9 @@ from grafy_core.application.collaboration.outcomes import (
     RegisterArtifact,
 )
 from grafy_core.application.collaboration.receipts import CommandSigner, replayed
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.collaboration import (
     AddOriginCommand,
-    InGraphCommand,
     ProjectCommand,
     ProjectHead,
     UpdateOriginCommand,
@@ -207,6 +207,20 @@ def prepare_batch(
     return CommandSubmission(head=head, receipt=receipt)
 
 
+def _supplied_artifacts(batch: tuple[ProjectCommand, ...]) -> list[ArtifactRef]:
+    """Every artifact an origin of this batch holds, alone or as an item of a list."""
+    supplied: list[ArtifactRef] = []
+    for command in batch:
+        if not isinstance(command, AddOriginCommand | UpdateOriginCommand):
+            continue
+        value = command.origin.value
+        if isinstance(value, ArtifactRefSequence):
+            supplied.extend(value.item_refs)
+        else:
+            supplied.append(value)
+    return supplied
+
+
 async def stage_batch(
     uow: CollaborationUnitOfWorkPort,
     *,
@@ -224,11 +238,10 @@ async def stage_batch(
         staged = await register_artifact(uow)
         # A registration may only accompany the origin it supplies. A
         # mismatched callback must roll back together with the whole batch.
-        if staged.workspace_id != submission.head.workspace_id or not any(
-            isinstance(command, InGraphCommand)
-            and isinstance(command.command, AddOriginCommand | UpdateOriginCommand)
-            and command.command.origin.value == staged.ref()
-            for command in batch
+        supplied = _supplied_artifacts(batch)
+        if (
+            staged.workspace_id != submission.head.workspace_id
+            or staged.ref() not in supplied
         ):
             raise ValueError("The staged artifact does not match the command batch")
     head, receipt = submission

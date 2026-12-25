@@ -1,9 +1,9 @@
-"""Saved named views: the presentation document's shared views (issue #405).
+"""Saved named views of a Project (issue #405, ADR 0041).
 
-A view is a saved split layout of panes over one Graph's steps and cards. These
-tests hold the model to its strict validation, and every mutation path
-(removing nodes and cards, replacing or moving the presentation, sanitizing a
-transfer) to the rule that views never silently vanish or dangle.
+A view is a saved split layout of panes over the steps and cards of the canvas. These
+tests hold the model to its strict validation, and every mutation path (removing nodes
+and cards, moving things, sanitizing a transfer) to the rule that views never silently
+vanish or dangle.
 """
 
 from typing import Literal
@@ -12,33 +12,38 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddNodeCommand,
-    MoveAnnotationPosition,
-    MoveAnnotationsCommand,
+    CanvasCardPatch,
     MoveCardPosition,
     MoveCardsCommand,
+    MoveNotePosition,
+    MoveNotesCommand,
+    ProjectCommand,
     RemoveNodesCommand,
-    PresentationReplacement,
-    ReplacePresentationCommand,
-    apply_graph_command,
-    sanitize_document_for_cross_workspace_copy,
-    sanitize_document_for_portable_transfer,
+    RemoveViewCommand,
+    UpdateCardCommand,
+    UpsertViewCommand,
+    apply_project_commands,
+    sanitize_project_for_cross_workspace_copy,
+    sanitize_project_for_portable_transfer,
 )
+from grafy_core.domain.errors import CollaborationCommandRejectedError
 from grafy_core.domain.graph_documents import (
     GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH,
     GRAPH_PRESENTATION_VIEW_MAX_PANES,
     GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT,
-    GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
+    PROJECT_VIEWS_MAX_COUNT,
+    CanvasCard,
+    CanvasGraph,
+    CanvasNode,
+    CanvasNote,
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphAnnotationLayout,
-    GraphDocument,
     GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationDocument,
-    GraphPresentationLink,
-    GraphPresentationView,
     GraphPresentationViewCoordinatorKind,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSource,
@@ -52,14 +57,13 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
     GraphPresentationViewSplitNode,
-    GraphPresentationCard,
     GraphProjection,
-    GraphNode,
+    ProjectView,
 )
 
 
-def _node(node_id: str) -> GraphNode:
-    return GraphNode(
+def _node(node_id: str) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
         operator_id="example.operator",
@@ -73,12 +77,33 @@ def _card(
     card_id: str,
     *,
     artifact_ref: ArtifactRef | None = None,
-) -> GraphPresentationCard:
-    return GraphPresentationCard(
+) -> CanvasCard:
+    return CanvasCard(
         id=card_id,
         position=GraphPoint(x=0, y=0),
-        artifact_ref=artifact_ref,
+        source=(
+            None
+            if artifact_ref is None
+            else CardSourceArtifact(artifact_ref=artifact_ref)
+        ),
     )
+
+
+def _canvas(
+    *views: ProjectView,
+    node_ids: tuple[str, ...] = (),
+    cards: tuple[CanvasCard, ...] = (),
+) -> CanvasDocument:
+    return CanvasDocument(
+        nodes=tuple(_node(node_id) for node_id in node_ids), cards=cards, views=views
+    )
+
+
+def _apply(document: CanvasDocument, command: ProjectCommand) -> CanvasDocument:
+    _, applied = apply_project_commands(
+        name="Project", document=document, commands=[command]
+    )
+    return applied
 
 
 def _artifact_ref() -> ArtifactRef:
@@ -155,8 +180,8 @@ def _view(
     coordinator_kind: GraphPresentationViewCoordinatorKind = "none",
     coordinator_node_id: str | None = None,
     coordinator_port: str | None = None,
-) -> GraphPresentationView:
-    return GraphPresentationView(
+) -> ProjectView:
+    return ProjectView(
         id=f"view-{view_id}",
         title=title,
         root=root,
@@ -174,11 +199,9 @@ def test_a_single_pane_view_round_trips() -> None:
         root=_leaf("a"),
         panes=(_output_pane("a", "reader"),),
     )
-    document = GraphPresentationDocument(views=(view,))
+    document = _canvas(view, node_ids=("reader",))
 
-    round_tripped = GraphPresentationDocument.model_validate(
-        document.model_dump(mode="json")
-    )
+    round_tripped = CanvasDocument.model_validate(document.model_dump(mode="json"))
 
     assert round_tripped == document
     assert round_tripped.views[0].panes[0].source.kind == "output"
@@ -206,14 +229,13 @@ def test_a_nested_split_view_round_trips_with_every_source_kind() -> None:
         _queue_pane("d", "decider"),
     )
     view = _view("grid", "Four ways to look", root=root, panes=panes)
-    document = GraphPresentationDocument(
+    document = _canvas(
+        view,
+        node_ids=("reader", "writer", "decider"),
         cards=(_card("card-result"),),
-        views=(view,),
     )
 
-    round_tripped = GraphPresentationDocument.model_validate_json(
-        document.model_dump_json()
-    )
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
 
     assert round_tripped == document
     assert round_tripped.views[0].root.kind == "split"
@@ -237,19 +259,14 @@ def test_flow_pane_round_trips_and_survives_pruning() -> None:
             _pane("flow", GraphPresentationViewPaneSourceFlow()),
         ),
     )
-    document = GraphPresentationDocument(
-        cards=(_card("card-result"),),
-        views=(view,),
-    )
-    round_tripped = GraphPresentationDocument.model_validate_json(
-        document.model_dump_json()
-    )
+    document = _canvas(view, node_ids=("node-a",), cards=(_card("card-result"),))
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
     assert round_tripped == document
     assert round_tripped.views[0].panes[2].source.kind == "flow"
 
     # Removing both referenced node and card still leaves the flow tile intact.
-    after_node = round_tripped.prune_for_removed_nodes({"node-a"})
-    after_both = after_node.prune_for_removed_cards({"card-result"})
+    after_node = round_tripped.remove_items(node_ids={"node-a"})
+    after_both = after_node.remove_items(card_ids={"card-result"})
     assert len(after_both.views) == 1
     assert after_both.views[0].root == _leaf("flow")
     assert [p.id for p in after_both.views[0].panes] == ["pane-flow"]
@@ -299,9 +316,9 @@ def test_coordinator_kinds_round_trip() -> None:
         coordinator_node_id="reviewer",
         coordinator_port="output",
     )
-    document = GraphPresentationDocument(views=(queue_view, review_view))
+    document = _canvas(queue_view, review_view, node_ids=("decider", "reviewer"))
 
-    round_tripped = GraphPresentationDocument.model_validate(document.model_dump())
+    round_tripped = CanvasDocument.model_validate(document.model_dump())
 
     assert round_tripped == document
     assert round_tripped.views[0].coordinator_kind == "decision-queue"
@@ -310,7 +327,7 @@ def test_coordinator_kinds_round_trip() -> None:
 
 def test_a_view_id_must_start_with_the_view_prefix() -> None:
     with pytest.raises(ValidationError, match="must start with 'view-'"):
-        GraphPresentationView(
+        ProjectView(
             id="oops",
             title="Bad id",
             root=_leaf("a"),
@@ -318,15 +335,15 @@ def test_a_view_id_must_start_with_the_view_prefix() -> None:
         )
 
 
-def test_presentation_rejects_duplicate_view_ids() -> None:
+def test_a_canvas_rejects_duplicate_view_ids() -> None:
     view = _view("same", "One", root=_leaf("a"), panes=(_review_pane("a"),))
     other = _view("same", "Two", root=_leaf("a"), panes=(_review_pane("a"),))
 
     with pytest.raises(ValidationError, match="view ids must be unique"):
-        GraphPresentationDocument(views=(view, other))
+        _canvas(view, other)
 
 
-def test_presentation_rejects_more_views_than_the_ceiling() -> None:
+def test_a_project_holds_a_hundred_views_and_no_more() -> None:
     views = tuple(
         _view(
             f"extra-{index}",
@@ -334,11 +351,14 @@ def test_presentation_rejects_more_views_than_the_ceiling() -> None:
             root=_leaf("a"),
             panes=(_review_pane("a"),),
         )
-        for index in range(GRAPH_PRESENTATION_VIEWS_MAX_COUNT + 1)
+        for index in range(PROJECT_VIEWS_MAX_COUNT + 1)
     )
 
+    full = _canvas(*views[:-1])
+
+    assert len(full.views) == 100
     with pytest.raises(ValidationError, match="views"):
-        GraphPresentationDocument(views=views)
+        _canvas(*views)
 
 
 def test_a_view_rejects_more_panes_than_the_ceiling() -> None:
@@ -414,7 +434,7 @@ def test_a_card_pane_must_reference_a_known_card() -> None:
     )
 
     with pytest.raises(ValidationError, match="references missing card"):
-        GraphPresentationDocument(views=(view,))
+        _canvas(view)
 
 
 def test_a_ratio_outside_its_bounds_is_rejected() -> None:
@@ -427,7 +447,7 @@ def test_coordinator_field_combinations_are_policed() -> None:
         kind: GraphPresentationViewCoordinatorKind,
         node_id: str | None,
         port: str | None,
-    ) -> GraphPresentationView:
+    ) -> ProjectView:
         return _view(
             "coordinated",
             "Coordinated",
@@ -452,17 +472,14 @@ def test_coordinator_field_combinations_are_policed() -> None:
         build("sequence-review", None, "output")
 
 
-def test_a_graph_rejects_views_pointing_at_missing_nodes() -> None:
+def test_a_canvas_rejects_views_pointing_at_missing_nodes() -> None:
     view = _view("ghost", "Ghost", root=_leaf("a"), panes=(_node_pane("a", "ghost"),))
 
     with pytest.raises(ValidationError, match="references missing node"):
-        GraphDocument(
-            nodes=(_node("reader"),),
-            presentation=GraphPresentationDocument(views=(view,)),
-        )
+        _canvas(view, node_ids=("reader",))
 
 
-def test_a_graph_rejects_a_view_with_a_missing_coordinator_node() -> None:
+def test_a_canvas_rejects_a_view_with_a_missing_coordinator_node() -> None:
     view = _view(
         "queued",
         "Queued",
@@ -473,39 +490,32 @@ def test_a_graph_rejects_a_view_with_a_missing_coordinator_node() -> None:
     )
 
     with pytest.raises(ValidationError, match="missing coordinator"):
-        GraphDocument(
-            nodes=(_node("reader"),),
-            presentation=GraphPresentationDocument(views=(view,)),
-        )
+        _canvas(view, node_ids=("reader",))
 
 
 def test_removing_nodes_prunes_panes_and_collapses_parent_splits() -> None:
     # row( leaf-a, col( leaf-b, leaf-c ) )
     root = _split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col"))
-    document = GraphDocument(
-        nodes=(_node("n1"), _node("n2"), _node("n3")),
-        presentation=GraphPresentationDocument(
-            views=(
-                _view(
-                    "pruned",
-                    "Pruned",
-                    root=root,
-                    panes=(
-                        _output_pane("a", "n1"),
-                        _node_pane("b", "n2"),
-                        _queue_pane("c", "n3"),
-                    ),
-                ),
+    document = _canvas(
+        _view(
+            "pruned",
+            "Pruned",
+            root=root,
+            panes=(
+                _output_pane("a", "n1"),
+                _node_pane("b", "n2"),
+                _queue_pane("c", "n3"),
             ),
         ),
+        node_ids=("n1", "n2", "n3"),
     )
 
-    without_two = apply_graph_command(
-        document=document,
-        command=RemoveNodesCommand(node_ids=("n2",)),
+    without_two = _apply(
+        document,
+        RemoveNodesCommand(node_ids=("n2",)),
     )
 
-    view = without_two.presentation.views[0]
+    view = without_two.views[0]
     assert tuple(pane.id for pane in view.panes) == ("pane-a", "pane-c")
     root = view.root
     assert isinstance(root, GraphPresentationViewSplitBranch)
@@ -514,17 +524,13 @@ def test_removing_nodes_prunes_panes_and_collapses_parent_splits() -> None:
     assert root.second.kind == "leaf"
 
 
-def test_legacy_output_follows_a_named_card_across_producer_replacement() -> None:
-    card = GraphPresentationCard(
+def test_an_output_pane_follows_a_named_card_across_producer_replacement() -> None:
+    source = CardSourceOutput(node_id="matcher", port="places")
+    card = CanvasCard(
         id="card-places",
         title="Verified places",
         position=GraphPoint(x=8, y=12),
-    )
-    link = GraphPresentationLink(
-        id="card-link-places",
-        source_node_id="matcher",
-        source_port_name="places",
-        target_card_id=card.id,
+        source=source,
     )
     pane = GraphPresentationViewPane(
         id="pane-table",
@@ -539,87 +545,63 @@ def test_legacy_output_follows_a_named_card_across_producer_replacement() -> Non
         root=_split("results", _leaf("table"), _leaf("map"), ratio=0.36),
         panes=(pane, _output_pane("map", "map")),
     )
-    original = GraphDocument(
-        nodes=(_node("matcher"), _node("map")),
-        presentation=GraphPresentationDocument(
-            cards=(card,), links=(link,), views=(view,)
+    original = _canvas(view, node_ids=("matcher", "map"), cards=(card,))
+    card_pane = pane.model_copy(
+        update={"source": GraphPresentationViewPaneSourceCard(card_id=card.id)}
+    )
+    expected = view.model_copy(update={"panes": (card_pane, view.panes[1])})
+
+    disconnected = _apply(original, RemoveNodesCommand(node_ids=("matcher",)))
+
+    assert disconnected.cards == (card.model_copy(update={"source": None}),)
+    assert disconnected.views == (expected,)
+
+    replacement = source.model_copy(update={"node_id": "new-matcher"})
+    reconnected = _apply(
+        _apply(disconnected, AddNodeCommand(node=_node("new-matcher"))),
+        UpdateCardCommand(
+            card_id=card.id,
+            patch=CanvasCardPatch(source=replacement),
+            expected=CanvasCardPatch(source=None),
         ),
     )
-    stored = original.model_dump_json()
-    disconnected = apply_graph_command(
-        document=GraphDocument.model_validate_json(stored),
-        command=RemoveNodesCommand(node_ids=("matcher",)),
-    )
-    expected = view.model_copy(
-        update={
-            "panes": (
-                pane.model_copy(
-                    update={
-                        "source": GraphPresentationViewPaneSourceCard(card_id=card.id)
-                    }
-                ),
-                view.panes[1],
-            )
-        }
-    )
-    assert disconnected.presentation.links == ()
-    assert disconnected.presentation.views == (expected,)
-    rebuilt = apply_graph_command(
-        document=GraphDocument.model_validate_json(disconnected.model_dump_json()),
-        command=AddNodeCommand(node=_node("new-matcher")),
-    )
-    replacement = link.model_copy(update={"source_node_id": "new-matcher"})
-    reconnected = apply_graph_command(
-        document=rebuilt,
-        command=ReplacePresentationCommand(
-            presentation=PresentationReplacement(
-                cards=(card,), links=(replacement,), views=rebuilt.presentation.views
-            )
-        ),
-    )
-    assert reconnected.presentation.links == (replacement,)
-    assert reconnected.presentation.views == (expected,)
-    assert original.model_dump_json() == stored
-    assert reconnected.presentation.prune_for_removed_cards({card.id}).views[
-        0
-    ].panes == (view.panes[1],)
+
+    assert reconnected.cards[0].source == replacement
+    assert reconnected.views == (expected,)
+
+    without_card = reconnected.remove_items(card_ids={card.id})
+
+    assert without_card.views[0].panes == (view.panes[1],)
 
 
 @pytest.mark.parametrize("reason", ["ambiguous", "projected", "other-port", "unnamed"])
 def test_a_removed_output_is_never_rebound_by_guesswork(reason: str) -> None:
     cards = tuple(
-        GraphPresentationCard(
+        CanvasCard(
             id=f"card-{index}",
             position=GraphPoint(x=0, y=0),
             title=" " if reason == "unnamed" else f"Result {index}",
+            source=CardSourceOutput(
+                node_id="producer",
+                port="other" if reason == "other-port" else "out",
+                projection=(
+                    GraphProjection(path=("name",)) if reason == "projected" else None
+                ),
+            ),
         )
         for index in range(2 if reason == "ambiguous" else 1)
     )
-    links = tuple(
-        GraphPresentationLink(
-            id=f"card-link-{index}",
-            source_node_id="producer",
-            source_port_name="other" if reason == "other-port" else "out",
-            target_card_id=card.id,
-            projection=GraphProjection(path=("name",))
-            if reason == "projected"
-            else None,
-        )
-        for index, card in enumerate(cards)
+    view = _view(
+        "results",
+        "Results",
+        root=_leaf("a"),
+        panes=(_output_pane("a", "producer"),),
     )
-    presentation = GraphPresentationDocument(
-        cards=cards,
-        links=links,
-        views=(
-            _view(
-                "results",
-                "Results",
-                root=_leaf("a"),
-                panes=(_output_pane("a", "producer"),),
-            ),
-        ),
-    )
-    assert presentation.prune_for_removed_nodes({"producer"}).views == ()
+    document = _canvas(view, node_ids=("producer",), cards=cards)
+
+    pruned = document.remove_items(node_ids={"producer"})
+
+    assert pruned.views == ()
 
 
 @pytest.mark.parametrize("kind", ["sequence-review", "decision-queue"])
@@ -642,11 +624,13 @@ def test_removing_a_coordinator_preserves_the_independent_layout(
         coordinator_node_id="review",
         coordinator_port="items" if kind == "sequence-review" else None,
     )
-    presentation = GraphPresentationDocument(views=(view,))
-    updated = presentation.prune_for_removed_nodes({"review"})
-    assert GraphPresentationDocument.model_validate_json(
-        updated.model_dump_json()
-    ).views == (_view("places", "Places", root=kept, panes=view.panes[1:]),)
+    document = _canvas(view, node_ids=("review", "source", "map"))
+
+    updated = document.remove_items(node_ids={"review"})
+
+    assert updated.views == (
+        _view("places", "Places", root=kept, panes=view.panes[1:]),
+    )
 
 
 def test_removing_the_last_pane_or_the_only_review_coordinator_drops_the_view() -> None:
@@ -671,110 +655,80 @@ def test_removing_the_last_pane_or_the_only_review_coordinator_drops_the_view() 
         root=_leaf("a"),
         panes=(_node_pane("a", "n3"),),
     )
-    document = GraphDocument(
-        nodes=(_node("n1"), _node("n2"), _node("n3")),
-        presentation=GraphPresentationDocument(
-            views=(nodes_only, coordinated, survivor),
-        ),
-    )
+    document = _canvas(nodes_only, coordinated, survivor, node_ids=("n1", "n2", "n3"))
 
-    emptied = apply_graph_command(
-        document=document,
-        command=RemoveNodesCommand(node_ids=("n1", "n2")),
+    emptied = _apply(
+        document,
+        RemoveNodesCommand(node_ids=("n1", "n2")),
     )
-    assert tuple(view.id for view in emptied.presentation.views) == (
+    assert tuple(view.id for view in emptied.views) == (
         "view-coordinated",
         "view-survivor",
     )
 
-    without_coordinator = apply_graph_command(
-        document=emptied,
-        command=RemoveNodesCommand(node_ids=("n3",)),
+    without_coordinator = _apply(
+        emptied,
+        RemoveNodesCommand(node_ids=("n3",)),
     )
-    assert without_coordinator.presentation.views == ()
+    assert without_coordinator.views == ()
 
 
-def test_replace_presentation_with_explicit_empty_views_clears_views() -> None:
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            views=(_view("gone", "Gone", root=_leaf("a"), panes=(_review_pane("a"),)),),
-        ),
-    )
+def test_a_view_is_added_changed_and_removed_on_its_own() -> None:
+    view = _view("kept", "Kept", root=_leaf("a"), panes=(_review_pane("a"),))
+    other = _view("other", "Other", root=_leaf("a"), panes=(_review_pane("a"),))
+    renamed = view.model_copy(update={"title": "Renamed"})
+    document = _canvas(other)
 
-    replaced = apply_graph_command(
-        document=document,
-        command=ReplacePresentationCommand(
-            presentation=PresentationReplacement(views=()),
-        ),
-    )
+    added = _apply(document, UpsertViewCommand(view=view))
+    changed = _apply(added, UpsertViewCommand(view=renamed, expected_view=view))
+    removed = _apply(changed, RemoveViewCommand(view_id=view.id))
 
-    assert replaced.presentation.views == ()
+    assert added.views == (other, view)
+    assert changed.views == (other, renamed)
+    assert removed.views == (other,)
 
 
-def test_replace_presentation_rejects_omitted_views() -> None:
-    payload: dict[str, object] = {"kind": "replace_presentation", "presentation": {}}
+def test_a_view_changed_by_somebody_else_is_not_overwritten() -> None:
+    view = _view("kept", "Kept", root=_leaf("a"), panes=(_review_pane("a"),))
+    seen = view.model_copy(update={"title": "What I saw"})
+    mine = view.model_copy(update={"title": "Mine"})
 
-    with pytest.raises(ValidationError) as rejected:
-        ReplacePresentationCommand.model_validate(payload)
+    with pytest.raises(CollaborationCommandRejectedError) as rejected:
+        _apply(_canvas(view), UpsertViewCommand(view=mine, expected_view=seen))
 
-    (error,) = rejected.value.errors()
-    assert error["type"] == "missing"
-    assert error["loc"] == ("presentation", "views")
-
-
-def test_replaced_presentation_is_stored_as_a_plain_presentation() -> None:
-    presentation = GraphPresentationDocument(
-        views=(_view("kept", "Kept", root=_leaf("a"), panes=(_review_pane("a"),)),),
-    )
-
-    replaced = apply_graph_command(
-        document=GraphDocument(),
-        command=ReplacePresentationCommand(
-            presentation=PresentationReplacement.from_document(presentation)
-        ),
-    )
-
-    # Values compare by class, so a leaked subclass would never equal a stored head.
-    assert replaced == GraphDocument(presentation=presentation)
+    assert rejected.value.error_code == "field_conflict"
 
 
-def test_moving_cards_and_annotations_keeps_views() -> None:
+def test_moving_cards_and_notes_keeps_views() -> None:
     view = _view(
         "dragged",
         "Dragged",
         root=_leaf("a"),
         panes=(_card_pane("a", "card-result"),),
     )
-    annotation = GraphPresentationAnnotation(
+    note = CanvasNote(
         id="annotation-1",
-        kind="text",
         position=GraphPoint(x=0, y=0),
         layout=GraphAnnotationLayout(width=100, height=50),
         text="note",
     )
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            cards=(_card("card-result"),),
-            annotations=(annotation,),
-            views=(view,),
-        ),
-    )
+    document = _canvas(view, cards=(_card("card-result"),)).with_changes(notes=(note,))
 
-    moved_cards = apply_graph_command(
-        document=document,
-        command=MoveCardsCommand(
+    moved_cards = _apply(
+        document,
+        MoveCardsCommand(
             positions=(MoveCardPosition(card_id="card-result", x=10, y=20),),
         ),
     )
-    moved_annotations = apply_graph_command(
-        document=moved_cards,
-        command=MoveAnnotationsCommand(
-            positions=(MoveAnnotationPosition(annotation_id="annotation-1", x=1, y=2),),
+    moved_notes = _apply(
+        moved_cards,
+        MoveNotesCommand(
+            positions=(MoveNotePosition(note_id="annotation-1", x=1, y=2),),
         ),
     )
 
-    assert moved_cards.presentation.views == (view,)
-    assert moved_annotations.presentation.views == (view,)
+    assert moved_cards.views == (view,)
+    assert moved_notes.views == (view,)
 
 
 def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
@@ -796,18 +750,17 @@ def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
         root=_leaf("a"),
         panes=(_card_pane("a", "card-result"),),
     )
-    document = GraphDocument(
-        nodes=(_node("reader"), _node("decider")),
-        presentation=GraphPresentationDocument(
-            cards=(card, _card("card-output")),
-            views=(mixed, only_card),
-        ),
+    document = _canvas(
+        mixed,
+        only_card,
+        node_ids=("reader", "decider"),
+        cards=(card, _card("card-output")),
     )
 
-    sanitized, summary = sanitize_document_for_portable_transfer(document)
+    sanitized, summary = sanitize_project_for_portable_transfer(document)
 
     assert summary.stripped_artifact_cards == 1
-    views = sanitized.presentation.views
+    views = sanitized.views
     assert tuple(view.id for view in views) == ("view-mixed",)
     assert tuple(pane.id for pane in views[0].panes) == ("pane-a", "pane-c")
     root = views[0].root
@@ -815,7 +768,7 @@ def test_portable_transfer_keeps_step_panes_and_strips_card_panes() -> None:
     assert root.id == "split-1"
     assert root.first.kind == "leaf"
     assert root.second.kind == "leaf"
-    assert all(card.artifact_ref is None for card in sanitized.presentation.cards)
+    assert [card.id for card in sanitized.cards] == ["card-output"]
 
 
 def test_cross_workspace_copy_keeps_views() -> None:
@@ -825,17 +778,15 @@ def test_cross_workspace_copy_keeps_views() -> None:
         root=_split("1", _leaf("a"), _leaf("b")),
         panes=(_output_pane("a", "reader"), _card_pane("b", "card-result")),
     )
-    document = GraphDocument(
-        nodes=(_node("reader"),),
-        presentation=GraphPresentationDocument(
-            cards=(_card("card-result", artifact_ref=_artifact_ref()),),
-            views=(view,),
-        ),
+    document = _canvas(
+        view,
+        node_ids=("reader",),
+        cards=(_card("card-result", artifact_ref=_artifact_ref()),),
     )
 
-    copied = sanitize_document_for_cross_workspace_copy(document)
+    copied = sanitize_project_for_cross_workspace_copy(document)
 
-    assert copied.presentation.views == (view,)
+    assert copied.views == (view,)
 
 
 def test_a_live_tool_pane_validates_and_round_trips() -> None:
@@ -855,10 +806,8 @@ def test_a_live_tool_pane_validates_and_round_trips() -> None:
         root=_split("1", _leaf("a"), _leaf("b")),
         panes=(_live_tool_pane("a", "geonames"), _node_pane("b", "reader")),
     )
-    document = GraphPresentationDocument(views=(view,))
-    round_tripped = GraphPresentationDocument.model_validate_json(
-        document.model_dump_json()
-    )
+    document = _canvas(view, node_ids=("geonames", "reader"))
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
     assert round_tripped == document
     live_source = round_tripped.views[0].panes[0].source
     assert isinstance(live_source, GraphPresentationViewPaneSourceLiveTool)
@@ -878,7 +827,7 @@ def test_a_live_tool_pane_rejects_a_blank_or_extra_field() -> None:
         GraphPresentationViewPaneSourceLiveTool.model_validate({"kind": "live-tool"})
 
 
-def test_a_graph_rejects_a_live_tool_pane_pointing_at_a_missing_node() -> None:
+def test_a_canvas_rejects_a_live_tool_pane_pointing_at_a_missing_node() -> None:
     view = _view(
         "ghost-tool",
         "Ghost tool",
@@ -887,39 +836,32 @@ def test_a_graph_rejects_a_live_tool_pane_pointing_at_a_missing_node() -> None:
     )
 
     with pytest.raises(ValidationError, match="references missing node"):
-        GraphDocument(
-            nodes=(_node("reader"),),
-            presentation=GraphPresentationDocument(views=(view,)),
-        )
+        _canvas(view, node_ids=("reader",))
 
 
 def test_removing_a_live_tool_node_prunes_its_pane_and_collapses_splits() -> None:
     # row( leaf-a, col( leaf-b, leaf-c ) )
     root = _split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col"))
-    document = GraphDocument(
-        nodes=(_node("n1"), _node("tool"), _node("n3")),
-        presentation=GraphPresentationDocument(
-            views=(
-                _view(
-                    "with-tool",
-                    "With a live tool",
-                    root=root,
-                    panes=(
-                        _output_pane("a", "n1"),
-                        _live_tool_pane("b", "tool"),
-                        _node_pane("c", "n3"),
-                    ),
-                ),
+    document = _canvas(
+        _view(
+            "with-tool",
+            "With a live tool",
+            root=root,
+            panes=(
+                _output_pane("a", "n1"),
+                _live_tool_pane("b", "tool"),
+                _node_pane("c", "n3"),
             ),
         ),
+        node_ids=("n1", "tool", "n3"),
     )
 
-    without_tool = apply_graph_command(
-        document=document,
-        command=RemoveNodesCommand(node_ids=("tool",)),
+    without_tool = _apply(
+        document,
+        RemoveNodesCommand(node_ids=("tool",)),
     )
 
-    view = without_tool.presentation.views[0]
+    view = without_tool.views[0]
     assert tuple(pane.id for pane in view.panes) == ("pane-a", "pane-c")
     new_root = view.root
     assert isinstance(new_root, GraphPresentationViewSplitBranch)
@@ -927,34 +869,30 @@ def test_removing_a_live_tool_node_prunes_its_pane_and_collapses_splits() -> Non
     assert new_root.first.kind == "leaf"
     assert new_root.second.kind == "leaf"
 
-    emptied = apply_graph_command(
-        document=without_tool,
-        command=RemoveNodesCommand(node_ids=("n1", "n3")),
+    emptied = _apply(
+        without_tool,
+        RemoveNodesCommand(node_ids=("n1", "n3")),
     )
-    assert emptied.presentation.views == ()
+    assert emptied.views == ()
 
 
 def test_a_lone_live_tool_pane_drops_its_view_when_the_node_goes() -> None:
-    document = GraphDocument(
-        nodes=(_node("tool"),),
-        presentation=GraphPresentationDocument(
-            views=(
-                _view(
-                    "only-tool",
-                    "Only the live tool",
-                    root=_leaf("a"),
-                    panes=(_live_tool_pane("a", "tool"),),
-                ),
-            ),
+    document = _canvas(
+        _view(
+            "only-tool",
+            "Only the live tool",
+            root=_leaf("a"),
+            panes=(_live_tool_pane("a", "tool"),),
         ),
+        node_ids=("tool",),
     )
 
-    after = apply_graph_command(
-        document=document,
-        command=RemoveNodesCommand(node_ids=("tool",)),
+    after = _apply(
+        document,
+        RemoveNodesCommand(node_ids=("tool",)),
     )
 
-    assert after.presentation.views == ()
+    assert after.views == ()
 
 
 def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None:
@@ -975,18 +913,17 @@ def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None
         root=_leaf("a"),
         panes=(_card_pane("a", "card-result"),),
     )
-    document = GraphDocument(
-        nodes=(_node("reader"), _node("tool")),
-        presentation=GraphPresentationDocument(
-            cards=(card, _card("card-output")),
-            views=(mixed, only_card),
-        ),
+    document = _canvas(
+        mixed,
+        only_card,
+        node_ids=("reader", "tool"),
+        cards=(card, _card("card-output")),
     )
 
-    sanitized, summary = sanitize_document_for_portable_transfer(document)
+    sanitized, summary = sanitize_project_for_portable_transfer(document)
 
     assert summary.stripped_artifact_cards == 1
-    views = sanitized.presentation.views
+    views = sanitized.views
     assert tuple(view.id for view in views) == ("view-mixed-tool",)
     assert tuple(pane.id for pane in views[0].panes) == ("pane-a", "pane-c")
     assert isinstance(views[0].panes[1].source, GraphPresentationViewPaneSourceLiveTool)
@@ -1004,16 +941,13 @@ def test_cross_workspace_copy_keeps_live_tool_panes() -> None:
         root=_split("1", _leaf("a"), _leaf("b")),
         panes=(_live_tool_pane("a", "tool"), _output_pane("b", "reader")),
     )
-    document = GraphDocument(
-        nodes=(_node("tool"), _node("reader")),
-        presentation=GraphPresentationDocument(views=(view,)),
-    )
+    document = _canvas(view, node_ids=("tool", "reader"))
 
-    copied = sanitize_document_for_cross_workspace_copy(document)
+    copied = sanitize_project_for_cross_workspace_copy(document)
 
-    assert copied.presentation.views == (view,)
+    assert copied.views == (view,)
     assert isinstance(
-        copied.presentation.views[0].panes[0].source,
+        copied.views[0].panes[0].source,
         GraphPresentationViewPaneSourceLiveTool,
     )
 
@@ -1034,11 +968,9 @@ def test_visible_columns_round_trip_in_order() -> None:
     pane = _columns_pane("a", columns)
     assert pane.visible_columns == columns
     view = _view("cols", "Columns", root=_leaf("a"), panes=(pane,))
-    document = GraphPresentationDocument(views=(view,))
+    document = _canvas(view)
 
-    round_tripped = GraphPresentationDocument.model_validate_json(
-        document.model_dump_json()
-    )
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
 
     assert round_tripped == document
     assert round_tripped.views[0].panes[0].visible_columns == columns
@@ -1116,27 +1048,21 @@ def test_portable_transfer_and_cross_workspace_copy_keep_visible_columns() -> No
             _card_pane("b", "card-result"),
         ),
     )
-    document = GraphDocument(
-        nodes=(_node("reader"),),
-        presentation=GraphPresentationDocument(
-            cards=(card,),
-            views=(view,),
-        ),
-    )
+    document = _canvas(view, cards=(card,))
 
-    sanitized, _summary = sanitize_document_for_portable_transfer(document)
-    kept_view = sanitized.presentation.views[0]
+    sanitized, _summary = sanitize_project_for_portable_transfer(document)
+    kept_view = sanitized.views[0]
     assert tuple(pane.id for pane in kept_view.panes) == ("pane-a",)
     assert kept_view.panes[0].visible_columns == ("ocr_text", "score", "match_id")
 
-    copied = sanitize_document_for_cross_workspace_copy(document)
-    copied_view = copied.presentation.views[0]
+    copied = sanitize_project_for_cross_workspace_copy(document)
+    copied_view = copied.views[0]
     assert copied_view.panes[0].visible_columns == ("ocr_text", "score", "match_id")
     assert copied_view.panes[1].visible_columns is None
 
 
 @pytest.mark.parametrize("node_id", [None, "lookup"])
-def test_sibling_tool_is_presentation_only_and_pruned_with_its_graph(
+def test_a_live_tool_goes_with_the_graph_it_runs(
     node_id: str | None,
 ) -> None:
     source = GraphPresentationViewPaneSourceLiveTool(
@@ -1164,25 +1090,34 @@ def test_sibling_tool_is_presentation_only_and_pruned_with_its_graph(
             _pane("only", GraphPresentationViewPaneSourceLiveTool(graph_id="tools")),
         ),
     )
-    main = GraphDocument(
-        nodes=(_node("render"),),
-        presentation=GraphPresentationDocument(views=(view, lone)),
+    canvas = CanvasDocument(
+        graphs=(CanvasGraph(id="tools", name="Tools"),),
+        nodes=(
+            _node("render"),
+            _node("lookup").model_copy(update={"graph_id": "tools"}),
+        ),
+        views=(view, lone),
     )
-    tools = GraphDocument(nodes=(_node("lookup"),))
-    project = ProjectDocument(
-        graphs=(
-            GraphDefinition(id="main", name="Main", document=main),
-            GraphDefinition(id="tools", name="Tools", document=tools),
-        )
-    )
-    assert ProjectDocument.model_validate_json(project.model_dump_json()) == project
-    assert project.callers_of("tools") == ()
-    assert main.presentation.prune_for_removed_nodes({"lookup"}) == main.presentation
-    after = project.remove_graph("tools")
-    (surviving,) = after.get_graph("main").document.presentation.views
+
+    removed = canvas.remove_graph("tools")
+
+    (surviving,) = removed.views
     assert surviving.root == _leaf("map")
     assert surviving.panes == (view.panes[0],)
-    assert project.get_graph("main").document.presentation.views == (view, lone)
+
+
+@pytest.mark.parametrize(
+    ("graph_id", "node_id", "missing"),
+    [("ghost", None, "graph ghost"), ("tools", "ghost", "node ghost")],
+)
+def test_a_canvas_rejects_a_live_tool_that_runs_nothing(
+    graph_id: str, node_id: str | None, missing: str
+) -> None:
+    source = GraphPresentationViewPaneSourceLiveTool(graph_id=graph_id, node_id=node_id)
+    view = _view("tool", "Tool", root=_leaf("a"), panes=(_pane("a", source),))
+
+    with pytest.raises(ValidationError, match=missing):
+        CanvasDocument(graphs=(CanvasGraph(id="tools", name="Tools"),), views=(view,))
 
 
 @pytest.mark.parametrize(
@@ -1226,21 +1161,18 @@ def test_dropping_maps_keeps_explicit_targets_distinct_from_automatic_targeting(
             _pane("tool", source),
         ),
     )
-    presentation = GraphPresentationDocument(
-        cards=(_card("card-result"),), views=(view,)
+    document = _canvas(
+        view, node_ids=("render", "lookup"), cards=(_card("card-result"),)
     )
-    first = presentation.prune_for_removed_nodes({"render"})
+    first = document.remove_items(node_ids={"render"})
     remaining = first.views[0].panes[-1].source
     assert remaining.kind == "live-tool"
     assert remaining.target_map_pane_ids == ("pane-second",)
-    second = first.prune_for_removed_cards({"card-result"})
+    second = first.remove_items(card_ids={"card-result"})
     last = second.views[0].panes[0].source
     assert last.kind == "live-tool"
     assert last.target_map_pane_ids == ()
-    assert (
-        GraphPresentationDocument.model_validate_json(second.model_dump_json())
-        == second
-    )
+    assert CanvasDocument.model_validate_json(second.model_dump_json()) == second
     assert (
         GraphPresentationViewPaneSourceLiveTool(node_id="lookup").target_map_pane_ids
         is None
@@ -1279,15 +1211,12 @@ def test_a_live_tool_that_ignores_coordinates_round_trips() -> None:
         node_id="lookup", query_ignore_coordinates=True
     )
     view = _view("places", "Places", root=_leaf("a"), panes=(_pane("a", source),))
-    document = GraphDocument(
-        nodes=(_node("lookup"),), presentation=GraphPresentationDocument(views=(view,))
-    )
+    document = _canvas(view, node_ids=("lookup",))
 
-    round_tripped = GraphDocument.model_validate_json(document.model_dump_json())
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
 
     assert round_tripped == document
-    assert round_tripped.schema_version == 7
-    stored = round_tripped.presentation.views[0].panes[0].source
+    stored = round_tripped.views[0].panes[0].source
     assert isinstance(stored, GraphPresentationViewPaneSourceLiveTool)
     assert stored.query_ignore_coordinates is True
 
@@ -1312,10 +1241,8 @@ def test_live_tool_output_columns_round_trip_and_default_to_none() -> None:
         output_lat_column="y",
     )
     view = _view("places", "Places", root=_leaf("a"), panes=(_pane("a", source),))
-    document = GraphPresentationDocument(views=(view,))
-    round_tripped = GraphPresentationDocument.model_validate_json(
-        document.model_dump_json()
-    )
+    document = _canvas(view, node_ids=("lookup",))
+    round_tripped = CanvasDocument.model_validate_json(document.model_dump_json())
 
     assert round_tripped == document
     stored = round_tripped.views[0].panes[0].source

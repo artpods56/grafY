@@ -83,7 +83,6 @@ class SharedCredentialBindingMode(StrEnum):
 class NodeSharedCredentialBinding:
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     name: str
     mode: SharedCredentialBindingMode

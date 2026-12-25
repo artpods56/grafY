@@ -16,10 +16,10 @@ from grafy_core.domain.errors import (
     ProjectFolderNameConflictError,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasOrigin,
     GraphPoint,
 )
 from grafy_core.domain.identity import WorkspaceKind, WorkspaceRole
@@ -30,7 +30,7 @@ from grafy_core.domain.projects import (
     ProjectOrganization,
     UserProjectState,
 )
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_persistence import schema
 from grafy_persistence.adapters.repositories.collaboration import (
     SqlCollaborationRepository,
@@ -66,52 +66,48 @@ async def database(base_database: Database) -> AsyncIterator[Database]:
     yield base_database
 
 
-def _graph(
-    token: str, label: str, *, nodes: int = 2, edges: int = 1
-) -> GraphDefinition:
-    node_objs = tuple(
-        GraphNode(
+def _document(*graph_specs: tuple[str, str]) -> CanvasDocument:
+    """A canvas of these Graphs, each holding two connected nodes."""
+
+    nodes = tuple(
+        CanvasNode(
             kind="builtin",
-            id=f"{token}-node-{i}",
+            id=f"{graph_id}-node-{i}",
+            graph_id=graph_id,
             operator_id="text.source",
             operator_version=1,
             position=GraphPoint(x=float(i), y=0.0),
         )
-        for i in range(nodes)
+        for graph_id, _ in graph_specs
+        for i in range(2)
     )
-    edge_objs = tuple(
-        GraphEdge(
-            id=f"{token}-edge-{i}",
-            from_node=node_objs[i].id,
+    edges = tuple(
+        CanvasEdge(
+            id=f"{graph_id}-edge",
+            from_node=f"{graph_id}-node-0",
             from_port="result",
-            to_node=node_objs[i + 1].id,
+            to_node=f"{graph_id}-node-1",
             to_port="value",
         )
-        for i in range(edges)
+        for graph_id, _ in graph_specs
     )
-    return GraphDefinition(
-        id=token,
-        name=label,
-        document=GraphDocument(nodes=node_objs, edges=edge_objs),
-    )
-
-
-def _document(*graph_specs: tuple[str, str]) -> ProjectDocument:
-    return ProjectDocument(
-        graphs=tuple(_graph(token, label) for token, label in graph_specs)
+    return CanvasDocument(
+        graphs=tuple(CanvasGraph(id=id_, name=name) for id_, name in graph_specs),
+        nodes=nodes,
+        edges=edges,
     )
 
 
-def _document_with_artifact(token: str, label: str) -> ProjectDocument:
-    node = GraphNode(
+def _document_with_artifact() -> CanvasDocument:
+    node = CanvasNode(
         kind="builtin",
-        id=f"{token}-node-0",
+        id="reader",
         operator_id="text.source",
         operator_version=1,
         position=GraphPoint(x=0.0, y=0.0),
     )
-    origin = GraphOrigin(
-        id=f"{token}-origin",
+    origin = CanvasOrigin(
+        id="reader-origin",
         to_node=node.id,
         to_port="value",
         value=ArtifactRef(
@@ -120,15 +116,7 @@ def _document_with_artifact(token: str, label: str) -> ProjectDocument:
             schema_version=1,
         ),
     )
-    return ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id=token,
-                name=label,
-                document=GraphDocument(nodes=(node,), origins=(origin,)),
-            ),
-        )
-    )
+    return CanvasDocument(nodes=(node,), origins=(origin,))
 
 
 def _session(database: Database):
@@ -797,7 +785,7 @@ async def test_titles_referencing_artifact_across_heads_and_checkpoints(
                 checkpoint_sequence=0,
                 checkpoint_revision=1,
                 name="Head holder",
-                document=_document_with_artifact("g0", "Main"),
+                document=_document_with_artifact(),
             )
         )
         # Another references it only through a retained checkpoint.
@@ -822,7 +810,7 @@ async def test_titles_referencing_artifact_across_heads_and_checkpoints(
                 project_id=checkpoint_project,
                 revision=1,
                 name="Checkpoint holder then",
-                document=_document_with_artifact("g0", "Main"),
+                document=_document_with_artifact(),
                 created_at=datetime(2026, 7, 14, 8, 0, tzinfo=UTC),
             )
         )

@@ -76,7 +76,7 @@ class InMemoryRunRepository(RunRepositoryPort):
         project_id: UUID,
         *,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
@@ -86,7 +86,7 @@ class InMemoryRunRepository(RunRepositoryPort):
             if run.workspace_id == workspace_id
             and run.project_id == project_id
             and (not active_only or run.status is RunStatus.RUNNING)
-            and (graph_id is None or run.graph_id == graph_id)
+            and (scope_graph_id is None or run.scope_graph_id == scope_graph_id)
             and (before is None or listed_after(run, before))
         ]
         return newest_first(

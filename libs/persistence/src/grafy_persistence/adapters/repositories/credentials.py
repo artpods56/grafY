@@ -92,25 +92,23 @@ class SqlNodeCredentialSelectionRepository(NodeCredentialSelectionRepositoryPort
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> NodeSharedCredentialBinding | None:
         row = await self._session.get(
             NodeSharedCredentialBinding,
-            (workspace_id, project_id, graph_id, node_id, name),
+            (workspace_id, project_id, node_id, name),
         )
         return replace(row, mode=SharedCredentialBindingMode(row.mode)) if row else None
 
     @override
-    async def list_shared_bindings_for_graph(
-        self, workspace_id: UUID, project_id: UUID, graph_id: str
+    async def list_shared_bindings_for_project(
+        self, workspace_id: UUID, project_id: UUID
     ) -> list[NodeSharedCredentialBinding]:
         rows = await self._session.scalars(
             select(NodeSharedCredentialBinding).filter_by(
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph_id=graph_id,
             )
         )
         return [
@@ -126,7 +124,6 @@ class SqlNodeCredentialSelectionRepository(NodeCredentialSelectionRepositoryPort
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> None:
@@ -134,7 +131,6 @@ class SqlNodeCredentialSelectionRepository(NodeCredentialSelectionRepositoryPort
             delete(schema.node_shared_credential_bindings).filter_by(
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph_id=graph_id,
                 node_id=node_id,
                 name=name,
             )

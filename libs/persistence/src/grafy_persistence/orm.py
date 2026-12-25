@@ -1,7 +1,6 @@
 from sqlalchemy.orm import registry
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.domain.agent_keys import EncryptedAgentKey
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.identity import (
     AuthSession,
@@ -49,10 +48,6 @@ def start_mappers() -> None:
     mapper_registry.map_imperatively(
         ArtifactObject,
         schema.artifact_objects,
-    )
-    mapper_registry.map_imperatively(
-        EncryptedAgentKey,
-        schema.agent_keys,
     )
     mapper_registry.map_imperatively(EncryptedCredential, schema.credentials)
     mapper_registry.map_imperatively(

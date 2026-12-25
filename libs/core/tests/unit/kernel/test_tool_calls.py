@@ -26,14 +26,15 @@ from grafy_core.kernel.tool_calls import (
 )
 from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
-    DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
     FakeFacts,
-    expand_document,
     make_edge,
     make_node,
     make_origin,
     make_plugs,
+)
+from libs.core.tests.unit.kernel.canvas_builders import (
+    expand_document,
 )
 
 
@@ -66,7 +67,6 @@ def test_an_argument_replaces_what_fed_its_slot_and_nothing_else() -> None:
     graph = _graph()
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -99,7 +99,6 @@ def test_an_argument_replaces_an_origin_the_document_held() -> None:
     graph = expand_document([make_node("tool")], [], [held])
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -113,7 +112,6 @@ def test_equal_arguments_share_a_fingerprint_and_different_ones_do_not() -> None
     facts = FakeFacts()
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -132,7 +130,6 @@ def test_config_overrides_merge_into_a_copy_and_leave_the_graph_node() -> None:
     graph = expand_document([make_node("tool", config={"page": 1, "scope": "local"})])
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -157,7 +154,6 @@ def test_empty_config_overrides_keep_the_same_node() -> None:
     graph = expand_document([make_node("tool", config={"page": 1})])
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -171,7 +167,6 @@ def test_a_config_override_changes_the_fingerprint() -> None:
     facts = FakeFacts()
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
@@ -197,7 +192,6 @@ def test_an_instance_the_graph_does_not_hold_is_refused() -> None:
             _graph(),
             InstanceKey(
                 project_id=DEFAULT_PROJECT_ID,
-                graph_id=DEFAULT_GRAPH_ID,
                 call_path=(),
                 node_id="ghost",
             ),
@@ -207,7 +201,6 @@ def test_an_instance_the_graph_does_not_hold_is_refused() -> None:
 
 TOOL = InstanceKey(
     project_id=DEFAULT_PROJECT_ID,
-    graph_id=DEFAULT_GRAPH_ID,
     call_path=(),
     node_id="tool",
 )
@@ -325,13 +318,11 @@ def test_a_port_argument_for_an_unknown_instance_is_refused() -> None:
 def test_the_plan_for_a_call_records_no_instance_for_the_call_alone() -> None:
     tool = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="tool",
     )
     source = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id="source",
     )

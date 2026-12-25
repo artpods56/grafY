@@ -16,14 +16,10 @@ from grafy_core.domain.collaboration import (
     ProjectHead,
 )
 from grafy_core.domain.projects import Project, ProjectCheckpoint
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from grafy_core.ports.projects import ProjectRepositoryPort
 
-#: The Graph id a new Project opens on when the caller names no other.
-MAIN_GRAPH_ID = "main"
-#: The name a new Project's first Graph carries when the caller names no other.
-MAIN_GRAPH_NAME = "Main"
 #: The revision a staged Project starts at. Checkpoints are numbered from one.
 INITIAL_CHECKPOINT_REVISION = 1
 
@@ -42,7 +38,7 @@ class StagedProject(NamedTuple):
 
 async def stage_project(
     project: Project,
-    document: ProjectDocument,
+    document: CanvasDocument,
     *,
     projects: ProjectRepositoryPort,
     collaboration: CollaborationRepositoryPort,
@@ -93,8 +89,6 @@ async def stage_project(
 
 __all__ = [
     "INITIAL_CHECKPOINT_REVISION",
-    "MAIN_GRAPH_ID",
-    "MAIN_GRAPH_NAME",
     "StagedProject",
     "stage_project",
 ]

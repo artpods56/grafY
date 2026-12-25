@@ -161,12 +161,8 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
                         checkpoint_revision=head.checkpoint_revision,
                         updated_at=head.updated_at,
                         graph_count=len(document.graphs),
-                        node_count=sum(
-                            len(graph.document.nodes) for graph in document.graphs
-                        ),
-                        edge_count=sum(
-                            len(graph.document.edges) for graph in document.graphs
-                        ),
+                        node_count=len(document.nodes),
+                        edge_count=len(document.edges),
                     ),
                     location=self._store.workspace_locations[head.workspace_id],
                     folder=(

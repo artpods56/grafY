@@ -13,7 +13,7 @@ from grafy_core.domain.projects import (
     ProjectOrganization,
     UserProjectState,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.projects import ProjectRepositoryPort
 from sqlalchemy import RowMapping, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -341,6 +341,6 @@ def _checkpoint_from_row(row: RowMapping) -> ProjectCheckpoint:
         project_id=cast(UUID, row["project_id"]),
         revision=cast(int, row["revision"]),
         name=cast(str, row["name"]),
-        document=cast(ProjectDocument, row["document"]),
+        document=cast(CanvasDocument, row["document"]),
         created_at=row["created_at"],
     )

@@ -64,7 +64,6 @@ node_shared_credential_bindings = Table(
     metadata,
     Column("workspace_id", Uuid(), primary_key=True),
     Column("project_id", Uuid(), primary_key=True),
-    Column("graph_id", String(255), primary_key=True),
     Column("node_id", String(255), primary_key=True),
     Column("name", String(255), primary_key=True),
     Column("mode", String(32), nullable=False),
@@ -78,11 +77,5 @@ node_shared_credential_bindings = Table(
         ("workspace_id", "project_id"),
         ("projects.workspace_id", "projects.id"),
         ondelete="CASCADE",
-    ),
-    Index(
-        "ix_node_shared_credential_bindings_graph",
-        "workspace_id",
-        "project_id",
-        "graph_id",
     ),
 )

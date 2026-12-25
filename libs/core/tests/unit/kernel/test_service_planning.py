@@ -16,10 +16,12 @@ from grafy_core.kernel.state import InstanceState, derive_instance_state
 from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
-    ExpandedGraphBuilder,
     FakeFacts,
     make_node,
     make_origin,
+)
+from libs.core.tests.unit.kernel.canvas_builders import (
+    ExpandedGraphBuilder,
 )
 
 

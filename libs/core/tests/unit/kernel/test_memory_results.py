@@ -17,7 +17,6 @@ from grafy_core.kernel.results import (
 )
 
 PROJECT_ID = "project-1"
-GRAPH_ID = "graph-1"
 FIRST_FINGERPRINT = "a" * 64
 SECOND_FINGERPRINT = "b" * 64
 
@@ -47,7 +46,6 @@ def _content_hash(
 def _key(node_id: str = "node-1") -> InstanceKey:
     return InstanceKey(
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         call_path=(),
         node_id=node_id,
     )

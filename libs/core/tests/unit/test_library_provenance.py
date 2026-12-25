@@ -83,8 +83,6 @@ def test_instance_provenance_strips_titles() -> None:
 @pytest.mark.parametrize(
     "missing",
     [
-        "graph_id",
-        "graph_title",
         "node_id",
         "node_title",
         "result_fingerprint",
@@ -109,6 +107,33 @@ def test_instance_provenance_requires_every_producing_fact(missing: str) -> None
 
     with pytest.raises(ValidationError):
         LibraryProvenance(source="instance", **fields)  # pyright: ignore[reportArgumentType]
+
+
+def test_a_step_that_belongs_to_no_graph_names_none() -> None:
+    provenance = LibraryProvenance.from_instance(
+        saved_at=NOW,
+        project_id=uuid4(),
+        project_title="Workspace Project",
+        node_id="resize-1",
+        node_title="Resize",
+        result_fingerprint="a" * 64,
+        output_port="value",
+    )
+
+    restored = LibraryProvenance.model_validate_json(provenance.model_dump_json())
+
+    assert restored == provenance
+    assert restored.graph_id is None
+    assert restored.graph_title is None
+
+
+@pytest.mark.parametrize("missing", ["graph_id", "graph_title"])
+def test_instance_provenance_names_a_graph_in_full_or_not_at_all(missing: str) -> None:
+    values = _instance_provenance().model_dump(mode="json")
+    values[missing] = None
+
+    with pytest.raises(ValidationError, match="names a Graph by id and title"):
+        LibraryProvenance.model_validate(values)
 
 
 def test_instance_provenance_rejects_an_invalid_fingerprint() -> None:

@@ -7,18 +7,6 @@ from types import TracebackType
 from typing import Self, override
 
 from grafy_core.domain.errors import ConcurrentWriteError
-from grafy_core.ports.agent_conversations import (
-    AgentConversationRepositoryPort,
-    AgentConversationUnitOfWorkPort,
-)
-from grafy_core.ports.agent_keys import (
-    AgentKeyRepositoryPort,
-    AgentKeyUnitOfWorkPort,
-)
-from grafy_core.ports.agent_turns import (
-    AgentTurnRepositoryPort,
-    AgentTurnUnitOfWorkPort,
-)
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.collaboration import (
     CollaborationRepositoryPort,
@@ -58,11 +46,6 @@ from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
-from grafy_persistence.adapters.repositories.agent_conversations import (
-    SqlAgentConversationRepository,
-)
-from grafy_persistence.adapters.repositories.agent_keys import SqlAgentKeyRepository
-from grafy_persistence.adapters.repositories.agent_turns import SqlAgentTurnRepository
 from grafy_persistence.adapters.repositories.artifacts import (
     SqlArtifactRepository,
     SqlUploadRepository,
@@ -100,9 +83,6 @@ class _SqlAlchemyUnitOfWorkState:
     artifacts: ArtifactRepositoryPort
     credentials: CredentialRepositoryPort
     node_credential_selections: NodeCredentialSelectionRepositoryPort
-    agent_keys: AgentKeyRepositoryPort
-    agent_conversations: AgentConversationRepositoryPort
-    agent_turns: AgentTurnRepositoryPort
     identity: IdentityRepositoryPort
     security_audit: SecurityAuditRepositoryPort
     workspace_packs: WorkspacePackRepositoryPort
@@ -220,9 +200,6 @@ class SqlAlchemyUnitOfWork(
     ProjectUnitOfWorkPort,
     RunUnitOfWorkPort,
     NodeSecretUnitOfWorkPort,
-    AgentKeyUnitOfWorkPort,
-    AgentConversationUnitOfWorkPort,
-    AgentTurnUnitOfWorkPort,
     FeedbackUnitOfWorkPort,
     IdentityUnitOfWorkPort,
     UploadUnitOfWorkPort,
@@ -283,21 +260,6 @@ class SqlAlchemyUnitOfWork(
 
     @property
     @override
-    def agent_keys(self) -> AgentKeyRepositoryPort:
-        return self._entered_state().agent_keys
-
-    @property
-    @override
-    def agent_conversations(self) -> AgentConversationRepositoryPort:
-        return self._entered_state().agent_conversations
-
-    @property
-    @override
-    def agent_turns(self) -> AgentTurnRepositoryPort:
-        return self._entered_state().agent_turns
-
-    @property
-    @override
     def identity(self) -> IdentityRepositoryPort:
         return self._entered_state().identity
 
@@ -352,9 +314,6 @@ class SqlAlchemyUnitOfWork(
                 node_credential_selections=SqlNodeCredentialSelectionRepository(
                     session
                 ),
-                agent_keys=SqlAgentKeyRepository(session),
-                agent_conversations=SqlAgentConversationRepository(session),
-                agent_turns=SqlAgentTurnRepository(session),
                 identity=SqlIdentityRepository(session),
                 workspace_packs=SqlWorkspacePackRepository(session),
                 feedback=SqlFeedbackRepository(session),

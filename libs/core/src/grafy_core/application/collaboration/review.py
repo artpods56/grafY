@@ -18,7 +18,6 @@ from grafy_core.application.collaboration.receipts import CommandSigner
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.collaboration import (
     AddOriginCommand,
-    InGraphCommand,
     ProjectHead,
     UpdateOriginCommand,
 )
@@ -27,10 +26,12 @@ from grafy_core.domain.errors import (
     CollaborationCommandRejectedError,
     MissingProjectHeadError,
 )
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.graph_documents import CanvasOrigin
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
-from grafy_core.kernel.project import UnknownGraphError
+from grafy_core.kernel.project import UnknownNodeError
 from grafy_core.contracts.table import TABLE_DATA
+
+type ReviewOriginCommand = AddOriginCommand | UpdateOriginCommand
 
 
 class ReviewDecisionSubmitter:
@@ -46,13 +47,12 @@ class ReviewDecisionSubmitter:
         actor: ActorContext,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         observed_sequence: int,
         observed_room_epoch: UUID,
         artifact: ArtifactObject,
         register_artifact: RegisterArtifact,
-    ) -> tuple[CommandSubmission, InGraphCommand]:
+    ) -> tuple[CommandSubmission, ReviewOriginCommand]:
         operation = "reviews.decisions.submit"
         async with self._guard.transaction() as uow:
             access = await authorize(
@@ -99,9 +99,7 @@ class ReviewDecisionSubmitter:
                     expected_sequence=observed_sequence,
                 )
             try:
-                command = review_origin_command(
-                    head, graph_id, node_id, artifact, actor
-                )
+                command = review_origin_command(head, node_id, artifact, actor)
             except CollaborationCommandRejectedError as exc:
                 raise reject(
                     exc,
@@ -141,11 +139,10 @@ class ReviewDecisionSubmitter:
 
 def review_origin_command(
     head: ProjectHead,
-    graph_id: str,
     node_id: str,
     artifact: ArtifactObject,
     actor: ActorContext,
-) -> InGraphCommand:
+) -> ReviewOriginCommand:
     """A reviewer may advance only the review step's cardless decisions input."""
 
     def rejected() -> CollaborationCommandRejectedError:
@@ -162,14 +159,13 @@ def review_origin_command(
         or artifact.metadata.get("authored_by_user_id") != str(actor.user_id)
     ):
         raise rejected()
+    document = head.document
     try:
-        document = head.document.get_graph(graph_id).document
-    except UnknownGraphError as exc:
+        node = document.get_node(node_id)
+    except UnknownNodeError as exc:
         raise rejected() from exc
-    node = next((node for node in document.nodes if node.id == node_id), None)
     if (
-        node is None
-        or node.kind != "builtin"
+        node.kind != "builtin"
         or node.operator_id != "table.apply_decisions"
         or node.operator_version != 1
     ):
@@ -188,16 +184,13 @@ def review_origin_command(
     if not origins:
         if parent is not None:
             raise rejected()
-        return InGraphCommand(
-            graph_id=graph_id,
-            command=AddOriginCommand(
-                origin=GraphOrigin(
-                    id=f"decisions-{uuid4().hex[:12]}",
-                    to_node=node_id,
-                    to_port="decisions",
-                    value=artifact.ref(),
-                )
-            ),
+        return AddOriginCommand(
+            origin=CanvasOrigin(
+                id=f"decisions-{uuid4().hex[:12]}",
+                to_node=node_id,
+                to_port="decisions",
+                value=artifact.ref(),
+            )
         )
     prior = origins[0]
     if (
@@ -211,10 +204,7 @@ def review_origin_command(
         or str(prior.value.artifact_id) != parent
     ):
         raise rejected()
-    return InGraphCommand(
-        graph_id=graph_id,
-        command=UpdateOriginCommand(
-            origin=prior.model_copy(update={"value": artifact.ref()}),
-            expected_origin=prior,
-        ),
+    return UpdateOriginCommand(
+        origin=prior.model_copy(update={"value": artifact.ref()}),
+        expected_origin=prior,
     )

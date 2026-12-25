@@ -29,7 +29,7 @@ from sqlalchemy import (
 from sqlalchemy import Uuid as SaUuid
 
 from grafy_persistence.column_types import (
-    ProjectDocumentType,
+    CanvasDocumentType,
     UTCDateTime,
 )
 
@@ -93,7 +93,7 @@ project_checkpoints = Table(
     Column("project_id", SaUuid(as_uuid=True), primary_key=True),
     Column("revision", Integer, primary_key=True),
     Column("name", String(160), nullable=False),
-    Column("document", ProjectDocumentType(), nullable=False),
+    Column("document", CanvasDocumentType(), nullable=False),
     Column("created_at", UTCDateTime(), nullable=False),
     CheckConstraint(
         "revision >= 1",
@@ -123,7 +123,7 @@ project_heads = Table(
     Column("checkpoint_sequence", BigInteger, nullable=False),
     Column("checkpoint_revision", BigInteger, nullable=False),
     Column("name", String(160), nullable=False),
-    Column("document", ProjectDocumentType(), nullable=False),
+    Column("document", CanvasDocumentType(), nullable=False),
     Column("updated_at", UTCDateTime(), nullable=False),
     # The same invariants the ProjectHead dataclass enforces in memory.
     CheckConstraint(

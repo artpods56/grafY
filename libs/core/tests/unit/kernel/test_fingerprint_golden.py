@@ -13,29 +13,33 @@ from uuid import UUID
 
 import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.domain.graph_documents import GraphDocument, GraphOrigin
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.domain.graph_documents import CanvasOrigin
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
     map_item_base_fingerprint,
     map_item_fingerprint,
 )
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import CALL_NODE_KIND, GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import InputPortSpec, OutputPortSpec
 from grafy_core.plugins import NodeCachePolicy
 from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
-    DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
     FakeFacts,
     FakeOperator,
     FakePorts,
-    expand_document,
     make_edge,
     make_node,
     make_origin,
+)
+from libs.core.tests.unit.kernel.canvas_builders import (
+    expand_document,
+    in_graph,
+    make_call,
+    make_graph,
 )
 
 SEQUENCE_ID = UUID("00000000-0000-0000-0000-000000000501")
@@ -70,8 +74,8 @@ PORTS = FakePorts(
 
 
 def instance(node_id: str) -> InstanceKey:
-    """The instance a node of ``expand_document``'s default graph runs as."""
-    return InstanceKey(DEFAULT_PROJECT_ID, DEFAULT_GRAPH_ID, (), node_id)
+    """The instance a node of ``expand_document`` runs as."""
+    return InstanceKey(DEFAULT_PROJECT_ID, (), node_id)
 
 
 # Plain graphs
@@ -185,12 +189,12 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
     ("origin", "expected"),
     [
         pytest.param(
-            GraphOrigin(id="o", to_node="node", to_port="value", value=ONE),
+            CanvasOrigin(id="o", to_node="node", to_port="value", value=ONE),
             "ed508c05ca4b8171f415f0866651ba94663e28b584b6c1af89dea14eadb697c3",
             id="ref",
         ),
         pytest.param(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="node",
                 to_port="value",
@@ -206,7 +210,7 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
             id="ordered-sequence",
         ),
         pytest.param(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="node",
                 to_port="value",
@@ -222,7 +226,7 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
             id="unordered-sequence",
         ),
         pytest.param(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="node",
                 to_port="value",
@@ -239,7 +243,7 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
             id="sequence-with-index-key-and-metadata",
         ),
         pytest.param(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="node",
                 to_port="value",
@@ -254,7 +258,7 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
             id="empty-sequence",
         ),
         pytest.param(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="node",
                 to_port="value",
@@ -272,7 +276,7 @@ def test_a_credentialed_node_carries_its_secret_revisions() -> None:
     ],
 )
 def test_an_origin_enters_by_its_exact_value(
-    origin: GraphOrigin, expected: str
+    origin: CanvasOrigin, expected: str
 ) -> None:
     graph = expand_document([make_node("node")], origins=[origin])
 
@@ -315,7 +319,7 @@ def test_a_mapped_origin_masks_its_list_in_the_item_base() -> None:
     graph = expand_document(
         [make_node("each", operator_id="double")],
         origins=[
-            GraphOrigin(
+            CanvasOrigin(
                 id="o",
                 to_node="each",
                 to_port="x",
@@ -342,64 +346,58 @@ def test_a_mapped_origin_masks_its_list_in_the_item_base() -> None:
 # Calls
 
 
-def definition(graph_id: str, document: GraphDocument) -> GraphDefinition:
-    return GraphDefinition(id=graph_id, name=graph_id, document=document)
-
-
 #: A reusable Graph of one step with its input ``x`` and output ``r`` open.
-DOUBLE = definition(
-    "double-graph",
-    GraphDocument(nodes=(make_node("f", operator_id="double", config={"by": 2}),)),
+DOUBLE = make_graph("double-graph")
+DOUBLE_NODES = in_graph(
+    "double-graph", make_node("f", operator_id="double", config={"by": 2})
 )
 
 
 def test_two_calls_with_the_same_input_share_one_fingerprint() -> None:
-    main = definition(
-        "main",
-        GraphDocument(
-            nodes=(
-                make_node("source", config={"value": 1}),
-                make_node("c1", kind=CALL_NODE_KIND, operator_id="double-graph"),
-                make_node("c2", kind=CALL_NODE_KIND, operator_id="double-graph"),
-                make_node("sink"),
-            ),
-            edges=(
-                make_edge("e1", "source", "c1", to_port="x"),
-                make_edge("e2", "source", "c2", to_port="x"),
-                make_edge("e3", "c1", "sink", from_port="r"),
-            ),
+    canvas = CanvasDocument(
+        graphs=(DOUBLE,),
+        nodes=(
+            make_node("source", config={"value": 1}),
+            make_call("c1", "double-graph"),
+            make_call("c2", "double-graph"),
+            make_node("sink"),
+            *DOUBLE_NODES,
+        ),
+        edges=(
+            make_edge("e1", "source", "c1", to_port="x"),
+            make_edge("e2", "source", "c2", to_port="x"),
+            make_edge("e3", "c1", "sink", from_port="r"),
         ),
     )
-    graph = expand_graph(
-        ProjectDocument(graphs=(main, DOUBLE)), "main", project_id="p", ports=PORTS
-    )
+    graph = expand_canvas(canvas, project_id="p", ports=PORTS)
 
     fingerprints = compute_fingerprints(graph, FakeFacts())
 
     doubled = "b26f9f516d45c6f3c79ba3414b8d4c08bbb00b6d4c321995bee059b8bae7a4cc"
+    # The canvas runs the Graph's own step too, with its input left open.
+    fingerprints.pop(InstanceKey("p", (), "f"))
     assert fingerprints == {
         InstanceKey(
-            "p", "main", (), "source"
+            "p", (), "source"
         ): "1f64f3952ae202d12e926ab8b24bbd7a473ae505631098c2bc5b7f31fec29ebd",
-        InstanceKey("p", "double-graph", ("c1",), "f"): doubled,
-        InstanceKey("p", "double-graph", ("c2",), "f"): doubled,
+        InstanceKey("p", ("c1",), "f"): doubled,
+        InstanceKey("p", ("c2",), "f"): doubled,
         InstanceKey(
-            "p", "main", (), "sink"
+            "p", (), "sink"
         ): "b617fad8a1141a3c6a4d770bf7d56fce32d9bd31332795a909d4ad0004c1abef",
     }
 
 
 def test_a_call_runs_under_the_same_address_as_its_step_written_inline() -> None:
     """What lets a call be unfolded onto one canvas without losing its results."""
-    called = definition(
-        "main",
-        GraphDocument(
-            nodes=(
-                make_node("source", config={"value": 1}),
-                make_node("c", kind=CALL_NODE_KIND, operator_id="double-graph"),
-            ),
-            edges=(make_edge("e1", "source", "c", to_port="x"),),
+    called = CanvasDocument(
+        graphs=(DOUBLE,),
+        nodes=(
+            make_node("source", config={"value": 1}),
+            make_call("c", "double-graph"),
+            *DOUBLE_NODES,
         ),
+        edges=(make_edge("e1", "source", "c", to_port="x"),),
     )
     inline = expand_document(
         [
@@ -408,34 +406,25 @@ def test_a_call_runs_under_the_same_address_as_its_step_written_inline() -> None
         ],
         [make_edge("e1", "source", "copy-of-f", to_port="x")],
     )
-    graph = expand_graph(
-        ProjectDocument(graphs=(called, DOUBLE)), "main", project_id="p", ports=PORTS
-    )
+    graph = expand_canvas(called, project_id="p", ports=PORTS)
 
     from_call = compute_fingerprints(graph, FakeFacts())
     from_inline = compute_fingerprints(inline, FakeFacts())
 
     doubled = "b26f9f516d45c6f3c79ba3414b8d4c08bbb00b6d4c321995bee059b8bae7a4cc"
-    assert from_call[InstanceKey("p", "double-graph", ("c",), "f")] == doubled
+    assert from_call[InstanceKey("p", ("c",), "f")] == doubled
     assert from_inline[instance("copy-of-f")] == doubled
 
 
 def test_a_mapped_call_maps_its_inner_step() -> None:
-    main = definition(
-        "main",
-        GraphDocument(
-            nodes=(
-                make_node("list"),
-                make_node("c", kind=CALL_NODE_KIND, operator_id="double-graph"),
-            ),
-            edges=(make_edge("e1", "list", "c", to_port="x", collection_mode="map"),),
-        ),
+    canvas = CanvasDocument(
+        graphs=(DOUBLE,),
+        nodes=(make_node("list"), make_call("c", "double-graph"), *DOUBLE_NODES),
+        edges=(make_edge("e1", "list", "c", to_port="x", collection_mode="map"),),
     )
-    graph = expand_graph(
-        ProjectDocument(graphs=(main, DOUBLE)), "main", project_id="p", ports=PORTS
-    )
+    graph = expand_canvas(canvas, project_id="p", ports=PORTS)
     facts = FakeFacts()
-    inner = InstanceKey("p", "double-graph", ("c",), "f")
+    inner = InstanceKey("p", ("c",), "f")
 
     fingerprints = compute_fingerprints(graph, facts)
     base = map_item_base_fingerprint(graph.instances[inner], graph, fingerprints, facts)
@@ -448,37 +437,52 @@ def test_a_mapped_call_maps_its_inner_step() -> None:
 
 
 def test_a_call_two_levels_deep() -> None:
-    middle = definition(
-        "middle",
-        GraphDocument(
-            nodes=(
-                make_node("inner", kind=CALL_NODE_KIND, operator_id="double-graph"),
+    canvas = CanvasDocument(
+        graphs=(make_graph("middle"), DOUBLE),
+        nodes=(
+            make_call("c", "middle"),
+            *in_graph(
+                "middle",
+                make_call("inner", "double-graph"),
                 make_node("after", operator_id="value.integer"),
             ),
-            edges=(make_edge("m1", "inner", "after", from_port="r"),),
+            *DOUBLE_NODES,
         ),
+        edges=(make_edge("m1", "inner", "after", from_port="r"),),
+        origins=(make_origin("o1", "c", to_port="x", value=ONE),),
     )
-    main = definition(
-        "main",
-        GraphDocument(
-            nodes=(make_node("c", kind=CALL_NODE_KIND, operator_id="middle"),),
-            origins=(make_origin("o1", "c", to_port="x", value=ONE),),
-        ),
-    )
-    graph = expand_graph(
-        ProjectDocument(graphs=(main, middle, DOUBLE)),
-        "main",
-        project_id="p",
-        ports=PORTS,
-    )
+    graph = expand_canvas(canvas, project_id="p", ports=PORTS)
 
     fingerprints = compute_fingerprints(graph, FakeFacts())
 
-    assert fingerprints == {
-        InstanceKey(
-            "p", "double-graph", ("c", "inner"), "f"
-        ): "910686fc8c64c4614d0392413b392053c7420e0243f8f0c7d91ad036fcff28e7",
-        InstanceKey(
-            "p", "middle", ("c",), "after"
-        ): "be8021e9136c1f1736617c43468733484b1474b316a12a003e23ea5c3250da0e",
-    }
+    assert (
+        fingerprints[InstanceKey("p", ("c", "inner"), "f")]
+        == "910686fc8c64c4614d0392413b392053c7420e0243f8f0c7d91ad036fcff28e7"
+    )
+    assert (
+        fingerprints[InstanceKey("p", ("c",), "after")]
+        == "be8021e9136c1f1736617c43468733484b1474b316a12a003e23ea5c3250da0e"
+    )
+
+
+def test_an_exposed_input_hashes_an_outside_wire_and_a_call_alike() -> None:
+    """A Graph fed on the canvas and the same Graph called with that value."""
+    canvas = CanvasDocument(
+        graphs=(DOUBLE,),
+        nodes=(
+            make_node("source", config={"value": 1}),
+            make_call("c", "double-graph"),
+            *DOUBLE_NODES,
+        ),
+        edges=(
+            make_edge("e1", "source", "f", to_port="x"),
+            make_edge("e2", "source", "c", to_port="x"),
+        ),
+    )
+    graph = expand_canvas(canvas, project_id="p", ports=PORTS)
+
+    fingerprints = compute_fingerprints(graph, FakeFacts())
+
+    doubled = "b26f9f516d45c6f3c79ba3414b8d4c08bbb00b6d4c321995bee059b8bae7a4cc"
+    assert fingerprints[InstanceKey("p", (), "f")] == doubled
+    assert fingerprints[InstanceKey("p", ("c",), "f")] == doubled

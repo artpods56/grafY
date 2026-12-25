@@ -29,7 +29,6 @@ class FakeInFlight:
 def _key(node_id: str = "node-1") -> InstanceKey:
     return InstanceKey(
         project_id="project-1",
-        graph_id="graph-1",
         call_path=(),
         node_id=node_id,
     )

@@ -1,7 +1,7 @@
-"""The Project aggregate and the Graph document it holds (ADR 0020).
+"""The Project aggregate and the canvas it holds (ADR 0020, ADR 0041).
 
 A Project is the Workspace-owned object a room opens on; its content is a
-``ProjectDocument`` of named Graphs. These tests hold no clock, touch no disk
+``CanvasDocument``. These tests hold no clock, touch no disk
 and wait for nothing: every timestamp a rule needs is passed in.
 """
 
@@ -15,22 +15,20 @@ from pydantic import ValidationError
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationDocument,
-    GraphPresentationLink,
-    GraphPresentationCard,
-    GraphPresentationCardLayout,
-    SAVED_GRAPH_SCHEMA_VERSION,
+    CanvasCard,
+    CanvasEdge,
+    CanvasNode,
+    CanvasNote,
+    CanvasOrigin,
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphAnnotationLayout,
     GraphArtifactTypeBinding,
     GraphConversion,
-    GraphDocument,
-    GraphEdge,
     GraphInputPlug,
-    GraphNode,
     GraphNodeLayout,
-    GraphOrigin,
+    GraphPoint,
+    GraphPresentationCardLayout,
 )
 from grafy_core.domain.identity import WorkspaceKind
 from grafy_core.domain.projects import (
@@ -45,7 +43,7 @@ from grafy_core.domain.projects import (
     ProjectOrganization,
     UserProjectState,
 )
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
 MORNING = datetime(2026, 7, 14, 8, 30, tzinfo=UTC)
@@ -60,8 +58,8 @@ def _node(
     operator_id: str = "example.operator",
     input_plugs: tuple[GraphInputPlug, ...] = (),
     artifact_type_bindings: tuple[GraphArtifactTypeBinding, ...] = (),
-) -> GraphNode:
-    return GraphNode(
+) -> CanvasNode:
+    return CanvasNode(
         kind=kind,  # type: ignore[arg-type]
         id=node_id,
         operator_id=operator_id,
@@ -78,8 +76,8 @@ def _edge(
     *,
     from_node: str = "source",
     to_node: str = "target",
-) -> GraphEdge:
-    return GraphEdge(
+) -> CanvasEdge:
+    return CanvasEdge(
         id=edge_id,
         from_node=from_node,
         from_port="result",
@@ -94,8 +92,8 @@ def _origin(
     to_node: str = "target",
     to_port: str = "value",
     to_plug: str | None = None,
-) -> GraphOrigin:
-    return GraphOrigin(
+) -> CanvasOrigin:
+    return CanvasOrigin(
         id=origin_id,
         to_node=to_node,
         to_port=to_port,
@@ -108,11 +106,11 @@ def _origin(
     )
 
 
-def test_graph_document_allows_drafts_without_executable_connections() -> None:
-    empty_draft = GraphDocument()
-    incomplete_draft = GraphDocument(
+def test_canvas_allows_drafts_without_executable_connections() -> None:
+    empty_draft = CanvasDocument()
+    incomplete_draft = CanvasDocument(
         nodes=(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="unconnected",
                 operator_id="plugin.that-is-not-installed",
@@ -129,18 +127,18 @@ def test_graph_document_allows_drafts_without_executable_connections() -> None:
     assert incomplete_draft.edges == ()
 
 
-def test_graph_edge_defaults_enabled_for_legacy_payloads() -> None:
+def test_canvas_edge_defaults_enabled_for_legacy_payloads() -> None:
     payload = _edge("legacy").model_dump(mode="json")
     payload.pop("enabled")
 
-    edge = GraphEdge.model_validate(payload)
+    edge = CanvasEdge.model_validate(payload)
 
     assert edge.enabled is True
     assert edge.model_dump(mode="json")["enabled"] is True
 
 
-def test_graph_document_requires_current_schema_version() -> None:
-    document = GraphDocument(
+def test_canvas_carries_the_current_schema_version() -> None:
+    document = CanvasDocument(
         nodes=(
             _node(
                 "collect",
@@ -154,15 +152,15 @@ def test_graph_document_requires_current_schema_version() -> None:
         )
     )
 
-    assert document.schema_version == 7
+    assert document.schema_version == 8
     assert document.nodes[0].artifact_type_binding_map() == {
         "T": ArtifactTypeKey("example.value", 2)
     }
 
 
-def test_graph_node_layout_round_trips_and_rejects_empty_or_out_of_range() -> None:
+def test_canvas_node_layout_round_trips_and_rejects_empty_or_out_of_range() -> None:
     layout = GraphNodeLayout(width=420, body_height=180, appendix_height=320)
-    node = GraphNode(
+    node = CanvasNode(
         kind="builtin",
         id="resized",
         operator_id="example.operator",
@@ -178,7 +176,7 @@ def test_graph_node_layout_round_trips_and_rejects_empty_or_out_of_range() -> No
         "body_height": 180.0,
         "appendix_height": 320.0,
     }
-    assert GraphNode.model_validate(payload) == node
+    assert CanvasNode.model_validate(payload) == node
 
     with pytest.raises(ValidationError, match="at least one of width"):
         GraphNodeLayout()
@@ -194,87 +192,42 @@ def test_graph_node_layout_round_trips_and_rejects_empty_or_out_of_range() -> No
     assert GraphNodeLayout(body_height=900).body_height == 900.0
 
 
-def test_presentation_annotations_round_trip_and_reject_shape_text() -> None:
-    annotation = GraphPresentationAnnotation(
+def test_a_note_round_trips_with_its_color_normalized() -> None:
+    note = CanvasNote(
         id="annotation-note",
-        kind="text",
         position=GraphPoint(x=1.0, y=2.0),
         layout=GraphAnnotationLayout(width=200, height=100),
         text="Document this branch",
         color="#b45309",
     )
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(annotations=(annotation,)),
-    )
+    document = CanvasDocument(notes=(note,))
+
     payload = document.model_dump(mode="json")
-    assert payload["presentation"]["annotations"][0]["text"] == ("Document this branch")
-    assert payload["presentation"]["annotations"][0]["color"] == "#B45309"
-    assert GraphDocument.model_validate(payload) == document
 
-    with pytest.raises(ValidationError, match="pattern"):
-        GraphPresentationAnnotation(
-            id="annotation-named-color",
-            kind="text",
-            position=GraphPoint(x=0.0, y=0.0),
-            layout=GraphAnnotationLayout(width=80, height=80),
-            color="amber",
-        )
+    assert payload["notes"][0]["text"] == "Document this branch"
+    assert payload["notes"][0]["color"] == "#B45309"
+    assert CanvasDocument.model_validate(payload) == document
 
-    with pytest.raises(ValidationError, match="must start with 'annotation-'"):
-        GraphPresentationAnnotation(
-            id="bad-id",
-            kind="section",
-            position=GraphPoint(x=0.0, y=0.0),
-            layout=GraphAnnotationLayout(width=80, height=80),
-        )
-    section = GraphPresentationAnnotation(
-        id="annotation-section",
-        kind="section",
-        position=GraphPoint(x=0.0, y=0.0),
-        layout=GraphAnnotationLayout(width=400, height=300),
-        title="Page ingestion",
-    )
-    assert (
-        GraphPresentationAnnotation.model_validate(
-            section.model_dump(mode="json")
-        ).title
-        == "Page ingestion"
-    )
-    with pytest.raises(ValidationError, match="must not carry text"):
-        GraphPresentationAnnotation(
-            id="annotation-section-text",
-            kind="section",
-            position=GraphPoint(x=0.0, y=0.0),
-            layout=GraphAnnotationLayout(width=80, height=80),
-            text="a section is named, not written in",
-        )
-    for kind, field in (("section", "text"), ("text", "title")):
-        with pytest.raises(ValidationError, match="must not carry"):
-            GraphPresentationAnnotation.model_validate(
-                {
-                    "id": "annotation-blank",
-                    "kind": kind,
-                    "position": {"x": 0.0, "y": 0.0},
-                    "layout": {"width": 80, "height": 80},
-                    field: "   ",
-                }
-            )
-    with pytest.raises(ValidationError, match="must not carry a title"):
-        GraphPresentationAnnotation(
-            id="annotation-note-title",
-            kind="text",
-            position=GraphPoint(x=0.0, y=0.0),
-            layout=GraphAnnotationLayout(width=80, height=80),
-            title="only a section has one",
-        )
-    with pytest.raises(ValidationError):
-        GraphPresentationAnnotation(
-            id="annotation-bad-color",
-            kind="text",
-            position=GraphPoint(x=0.0, y=0.0),
-            layout=GraphAnnotationLayout(width=80, height=80),
-            color="red",
-        )
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("color", "amber", "pattern"),
+        ("color", "red", "pattern"),
+        ("id", "bad-id", "must start with"),
+        ("title", "a note has none", "Extra inputs"),
+    ],
+)
+def test_a_note_refuses_what_is_no_note(field: str, value: str, message: str) -> None:
+    payload = {
+        "id": "note-1",
+        "position": {"x": 0.0, "y": 0.0},
+        "layout": {"width": 80, "height": 80},
+        field: value,
+    }
+
+    with pytest.raises(ValidationError, match=message):
+        CanvasNote.model_validate(payload)
 
 
 ARTIFACT_CARD_REF = ArtifactRef.from_key(
@@ -284,38 +237,38 @@ ARTIFACT_CARD_REF = ArtifactRef.from_key(
 )
 
 
-def test_artifact_card_reference_round_trips_without_a_link() -> None:
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-result",
-                    position=GraphPoint(x=4.0, y=8.0),
-                    layout=GraphPresentationCardLayout(width=320, body_height=240),
-                    artifact_ref=ARTIFACT_CARD_REF,
-                ),
+def test_artifact_card_reference_round_trips() -> None:
+    document = CanvasDocument(
+        cards=(
+            CanvasCard(
+                id="card-result",
+                position=GraphPoint(x=4.0, y=8.0),
+                layout=GraphPresentationCardLayout(width=320, body_height=240),
+                source=CardSourceArtifact(artifact_ref=ARTIFACT_CARD_REF),
             ),
         ),
     )
 
     payload = document.model_dump(mode="json")
 
-    assert payload["schema_version"] == 7
-    assert payload["presentation"]["cards"][0]["artifact_ref"] == {
-        "artifact_id": "00000000-0000-0000-0000-0000000000aa",
-        "artifact_type": "table.data",
-        "schema_version": 1,
-        "content_hash": "a" * 64,
+    assert payload["cards"][0]["source"] == {
+        "kind": "artifact",
+        "artifact_ref": {
+            "artifact_id": "00000000-0000-0000-0000-0000000000aa",
+            "artifact_type": "table.data",
+            "schema_version": 1,
+            "content_hash": "a" * 64,
+        },
     }
-    assert GraphDocument.model_validate(payload) == document
+    assert CanvasDocument.model_validate(payload) == document
 
 
-def test_presentation_card_layout_accepts_compact_floor_and_rejects_below() -> None:
-    compact = GraphPresentationCard(
+def test_card_layout_accepts_compact_floor_and_rejects_below() -> None:
+    compact = CanvasCard(
         id="card-compact",
         position=GraphPoint(x=0.0, y=0.0),
         layout=GraphPresentationCardLayout(width=150, body_height=75),
-        artifact_ref=ARTIFACT_CARD_REF,
+        source=CardSourceArtifact(artifact_ref=ARTIFACT_CARD_REF),
     )
     payload = compact.model_dump(mode="json")
     assert payload["layout"] == {
@@ -323,7 +276,7 @@ def test_presentation_card_layout_accepts_compact_floor_and_rejects_below() -> N
         "body_height": 75.0,
         "appendix_height": None,
     }
-    assert GraphPresentationCard.model_validate(payload) == compact
+    assert CanvasCard.model_validate(payload) == compact
 
     with pytest.raises(ValidationError, match="at least one of width"):
         GraphPresentationCardLayout()
@@ -340,158 +293,93 @@ def test_presentation_card_layout_accepts_compact_floor_and_rejects_below() -> N
 def test_artifact_card_sequence_round_trips_in_order() -> None:
     # A card that carries many artifacts keeps their order, because that order
     # is what the card passes on.
-    card = GraphPresentationCard(
+    sequence = ArtifactRefSequence(
+        artifact_type="file.jpg",
+        schema_version=1,
+        item_refs=[
+            ArtifactRef(
+                artifact_id=UUID("00000000-0000-0000-0000-000000000001"),
+                artifact_type="file.jpg",
+                schema_version=1,
+            ),
+            ArtifactRef(
+                artifact_id=UUID("00000000-0000-0000-0000-000000000002"),
+                artifact_type="file.jpg",
+                schema_version=1,
+            ),
+        ],
+    )
+    card = CanvasCard(
         id="card-result",
         position=GraphPoint(x=0.0, y=0.0),
-        artifact_ref=ArtifactRefSequence(
-            artifact_type="file.jpg",
-            schema_version=1,
-            item_refs=[
-                ArtifactRef(
-                    artifact_id=UUID("00000000-0000-0000-0000-000000000001"),
-                    artifact_type="file.jpg",
-                    schema_version=1,
-                ),
-                ArtifactRef(
-                    artifact_id=UUID("00000000-0000-0000-0000-000000000002"),
-                    artifact_type="file.jpg",
-                    schema_version=1,
-                ),
-            ],
-        ),
+        source=CardSourceArtifact(artifact_ref=sequence),
     )
-    document = GraphDocument(presentation=GraphPresentationDocument(cards=(card,)))
+    document = CanvasDocument(cards=(card,))
 
     payload = document.model_dump(mode="json")
 
     assert [
         item["artifact_id"]
-        for item in payload["presentation"]["cards"][0]["artifact_ref"]["item_refs"]
+        for item in payload["cards"][0]["source"]["artifact_ref"]["item_refs"]
     ] == [
         "00000000-0000-0000-0000-000000000001",
         "00000000-0000-0000-0000-000000000002",
     ]
-    assert GraphDocument.model_validate(payload) == document
+    assert CanvasDocument.model_validate(payload) == document
 
 
 def test_artifact_card_keeps_its_reference_when_the_artifact_is_missing() -> None:
     # Loading a document never consults the artifact store, so a deleted or
     # inaccessible artifact leaves the stored reference untouched.
-    document = GraphDocument.model_validate(
+    reference = {
+        "artifact_id": "00000000-0000-0000-0000-00000000dead",
+        "artifact_type": "table.data",
+        "schema_version": 1,
+    }
+
+    document = CanvasDocument.model_validate(
         {
-            "schema_version": SAVED_GRAPH_SCHEMA_VERSION,
-            "nodes": [],
-            "edges": [],
-            "presentation": {
-                "cards": [
-                    {
-                        "id": "card-result",
-                        "position": {"x": 0.0, "y": 0.0},
-                        "artifact_ref": {
-                            "artifact_id": "00000000-0000-0000-0000-00000000dead",
-                            "artifact_type": "table.data",
-                            "schema_version": 1,
-                        },
-                    }
-                ]
-            },
+            "cards": [
+                {
+                    "id": "card-result",
+                    "position": {"x": 0.0, "y": 0.0},
+                    "source": {"kind": "artifact", "artifact_ref": reference},
+                }
+            ]
         }
     )
 
-    card = document.presentation.cards[0]
-    assert card.artifact_ref is not None
-    assert isinstance(card.artifact_ref, ArtifactRef)
-    assert card.artifact_ref.artifact_id == UUID("00000000-0000-0000-0000-00000000dead")
-    reloaded = GraphDocument.model_validate(document.model_dump(mode="json"))
-    assert reloaded.presentation.cards[0].artifact_ref == card.artifact_ref
-
-
-def test_presentation_card_without_artifact_reference_reads_as_unset() -> None:
-    document = GraphDocument.model_validate(
-        {
-            "schema_version": SAVED_GRAPH_SCHEMA_VERSION,
-            "nodes": [],
-            "edges": [],
-            "presentation": {
-                "cards": [
-                    {
-                        "id": "card-node-output",
-                        "position": {"x": 1.0, "y": 2.0},
-                    }
-                ]
-            },
-        }
-    )
-
-    assert document.presentation.cards[0].artifact_ref is None
-    assert (
-        document.model_dump(mode="json")["presentation"]["cards"][0]["artifact_ref"]
-        is None
+    source = document.cards[0].source
+    assert isinstance(source, CardSourceArtifact)
+    assert isinstance(source.artifact_ref, ArtifactRef)
+    assert source.artifact_ref.artifact_id == UUID(
+        "00000000-0000-0000-0000-00000000dead"
     )
 
 
-def test_artifact_card_cannot_be_a_presentation_link_target() -> None:
-    with pytest.raises(ValidationError, match="cannot target artifact card"):
-        GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-result",
-                    position=GraphPoint(x=0.0, y=0.0),
-                    artifact_ref=ARTIFACT_CARD_REF,
-                ),
-            ),
-            links=(
-                GraphPresentationLink(
-                    id="card-link-1",
-                    source_node_id="source",
-                    source_port_name="result",
-                    target_card_id="card-result",
-                ),
-            ),
-        )
+def test_a_card_that_shows_nothing_yet_has_no_source() -> None:
+    card = CanvasCard(id="card-1", position=GraphPoint(x=1.0, y=2.0))
+
+    assert card.source is None
+    assert card.model_dump(mode="json")["source"] is None
 
 
-def test_graph_document_rejects_presentation_link_to_a_missing_node() -> None:
-    """A card link naming a node the document does not hold stays refused.
-
-    The web client now drops such links before building a save request, which is what
-    turns the reported 422 into an ordinary save. This check is the last line of
-    defence and the authority, so it must not weaken along with the client fix.
-    """
-    presentation = GraphPresentationDocument(
-        cards=(
-            GraphPresentationCard(
-                id="card-1",
-                position=GraphPoint(x=0.0, y=0.0),
-            ),
-        ),
-        links=(
-            GraphPresentationLink(
-                id="card-link-1",
-                source_node_id="deleted-node",
-                source_port_name="result",
-                target_card_id="card-1",
-            ),
-        ),
+def test_canvas_rejects_a_card_that_shows_a_missing_node() -> None:
+    card = CanvasCard(
+        id="card-1",
+        position=GraphPoint(x=0.0, y=0.0),
+        source=CardSourceOutput(node_id="deleted-node", port="result"),
     )
 
     with pytest.raises(
         ValidationError,
-        match=(
-            "Presentation link card-link-1 references missing source node deleted-node"
-        ),
+        match="Card card-1 references missing source node deleted-node",
     ):
-        GraphDocument(nodes=(_node("surviving-node"),), presentation=presentation)
-
-    accepted = GraphDocument(
-        nodes=(_node("surviving-node"), _node("deleted-node")),
-        presentation=presentation,
-    )
-    assert accepted.presentation.links[0].source_node_id == "deleted-node"
+        CanvasDocument(nodes=(_node("surviving-node"),), cards=(card,))
 
 
-def test_graph_node_config_is_deeply_immutable_and_serializable() -> None:
-    node = GraphNode(
+def test_canvas_node_config_is_deeply_immutable_and_serializable() -> None:
+    node = CanvasNode(
         kind="builtin",
         id="configured",
         operator_id="example.operator",
@@ -512,7 +400,7 @@ def test_graph_node_config_is_deeply_immutable_and_serializable() -> None:
     assert node.model_dump(mode="json")["config"] == node.config_dict()
 
 
-def test_graph_node_serializes_validated_artifact_type_bindings() -> None:
+def test_canvas_node_serializes_validated_artifact_type_bindings() -> None:
     binding = GraphArtifactTypeBinding(
         variable="T",
         artifact_type=ArtifactTypeKey("image.raster", 1),
@@ -530,11 +418,11 @@ def test_graph_node_serializes_validated_artifact_type_bindings() -> None:
             },
         }
     ]
-    assert GraphNode.model_validate(payload) == node
+    assert CanvasNode.model_validate(payload) == node
     assert node.artifact_type_binding_map() == {"T": ArtifactTypeKey("image.raster", 1)}
 
 
-def test_graph_node_requires_unique_artifact_type_binding_variables() -> None:
+def test_canvas_node_requires_unique_artifact_type_binding_variables() -> None:
     first = GraphArtifactTypeBinding(
         variable="T",
         artifact_type=ArtifactTypeKey("example.first", 1),
@@ -568,26 +456,26 @@ def test_graph_artifact_type_binding_rejects_invalid_concrete_key(
         )
 
 
-def test_graph_document_requires_unique_node_ids() -> None:
+def test_canvas_requires_unique_node_ids() -> None:
     with pytest.raises(ValidationError, match="node ids must be unique"):
-        GraphDocument(nodes=(_node("duplicate"), _node("duplicate")))
+        CanvasDocument(nodes=(_node("duplicate"), _node("duplicate")))
 
 
-def test_graph_document_requires_unique_edge_ids() -> None:
+def test_canvas_requires_unique_edge_ids() -> None:
     with pytest.raises(ValidationError, match="edge ids must be unique"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), _node("target")),
             edges=(_edge("duplicate"), _edge("duplicate")),
         )
 
 
-def test_graph_document_preserves_ordered_input_plugs() -> None:
+def test_canvas_preserves_ordered_input_plugs() -> None:
     plugs = (
         GraphInputPlug(id="second", port="items"),
         GraphInputPlug(id="first", port="items"),
     )
 
-    document = GraphDocument(nodes=(_node("collect", input_plugs=plugs),))
+    document = CanvasDocument(nodes=(_node("collect", input_plugs=plugs),))
 
     assert document.nodes[0].input_plugs == plugs
     assert document.model_dump(mode="json")["nodes"][0]["input_plugs"] == [
@@ -596,24 +484,24 @@ def test_graph_document_preserves_ordered_input_plugs() -> None:
     ]
 
 
-def test_graph_document_requires_unique_input_plug_ids_per_node() -> None:
+def test_canvas_requires_unique_input_plug_ids_per_node() -> None:
     duplicate_plugs = (
         GraphInputPlug(id="item", port="items"),
         GraphInputPlug(id="item", port="items"),
     )
 
-    with pytest.raises(ValidationError, match="input plug ids must be unique"):
-        GraphDocument(nodes=(_node("collect", input_plugs=duplicate_plugs),))
+    with pytest.raises(ValidationError, match="Input plug ids must be unique"):
+        CanvasDocument(nodes=(_node("collect", input_plugs=duplicate_plugs),))
 
 
-def test_graph_document_requires_edges_to_reference_target_input_plugs() -> None:
+def test_canvas_requires_edges_to_reference_target_input_plugs() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
     )
 
     with pytest.raises(ValidationError, match="missing input plug absent"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), target),
             edges=(
                 _edge("plugged").model_copy(
@@ -623,20 +511,20 @@ def test_graph_document_requires_edges_to_reference_target_input_plugs() -> None
         )
 
 
-def test_graph_document_requires_edge_port_to_match_input_plug_port() -> None:
+def test_canvas_requires_edge_port_to_match_input_plug_port() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
     )
 
     with pytest.raises(ValidationError, match="belongs to port items"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), target),
             edges=(_edge("plugged").model_copy(update={"to_plug": "item"}),),
         )
 
 
-def test_graph_document_allows_at_most_one_edge_per_input_plug() -> None:
+def test_canvas_allows_at_most_one_edge_per_input_plug() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
@@ -646,7 +534,7 @@ def test_graph_document_allows_at_most_one_edge_per_input_plug() -> None:
     )
 
     with pytest.raises(ValidationError, match="accepts at most one edge"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), target),
             edges=(
                 plugged_edge,
@@ -668,7 +556,7 @@ def test_disabled_edge_still_reserves_its_target_input_plug() -> None:
     )
 
     with pytest.raises(ValidationError, match="accepts at most one edge"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), _node("other-source"), target),
             edges=(disabled_edge, replacement_edge),
         )
@@ -680,7 +568,7 @@ def test_disabled_edge_still_requires_structurally_valid_endpoints() -> None:
     )
 
     with pytest.raises(ValidationError, match="missing target node absent"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"),),
             edges=(disabled_edge,),
         )
@@ -693,33 +581,33 @@ def test_disabled_edge_still_requires_structurally_valid_endpoints() -> None:
         (_edge("missing-target", to_node="absent"), "missing target node absent"),
     ],
 )
-def test_graph_document_rejects_edges_to_missing_nodes(
-    edge: GraphEdge,
+def test_canvas_rejects_edges_to_missing_nodes(
+    edge: CanvasEdge,
     message: str,
 ) -> None:
     with pytest.raises(ValidationError, match=message):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), _node("target")),
             edges=(edge,),
         )
 
 
-def test_graph_document_rejects_a_version_six_document() -> None:
+def test_canvas_rejects_a_version_seven_document() -> None:
     with pytest.raises(ValidationError, match="schema_version"):
-        GraphDocument.model_validate(
+        CanvasDocument.model_validate(
             {
-                "schema_version": 6,
+                "schema_version": 7,
                 "nodes": [_node("source").model_dump(mode="json")],
                 "edges": [],
             }
         )
 
 
-def test_graph_origin_round_trips_an_exact_reference() -> None:
+def test_canvas_origin_round_trips_an_exact_reference() -> None:
     origin = _origin().model_copy(
         update={"conversion_path": (GraphConversion(id="as-text", version=1),)}
     )
-    document = GraphDocument(
+    document = CanvasDocument(
         nodes=(_node("target"),),
         origins=(origin,),
     )
@@ -728,10 +616,10 @@ def test_graph_origin_round_trips_an_exact_reference() -> None:
 
     assert payload["origins"][0]["value"]["artifact_type"] == "image.raster"
     assert payload["origins"][0]["conversion_path"] == [{"id": "as-text", "version": 1}]
-    assert GraphDocument.model_validate(payload).origins[0].value == origin.value
+    assert CanvasDocument.model_validate(payload).origins[0].value == origin.value
 
 
-def test_graph_origin_accepts_an_artifact_ref_sequence() -> None:
+def test_canvas_origin_accepts_an_artifact_ref_sequence() -> None:
     sequence = ArtifactRefSequence(
         artifact_type="image.raster",
         schema_version=1,
@@ -744,7 +632,7 @@ def test_graph_origin_accepts_an_artifact_ref_sequence() -> None:
         ],
     )
 
-    origin = GraphOrigin(
+    origin = CanvasOrigin(
         id="origin",
         to_node="target",
         to_port="value",
@@ -754,60 +642,60 @@ def test_graph_origin_accepts_an_artifact_ref_sequence() -> None:
     assert isinstance(origin.value, ArtifactRefSequence)
 
 
-def test_graph_document_requires_unique_origin_ids() -> None:
+def test_canvas_requires_unique_origin_ids() -> None:
     with pytest.raises(ValidationError, match="origin ids must be unique"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("target"),),
             origins=(_origin(), _origin()),
         )
 
 
-def test_graph_document_requires_origins_to_reference_existing_nodes() -> None:
+def test_canvas_requires_origins_to_reference_existing_nodes() -> None:
     with pytest.raises(ValidationError, match="missing target node absent"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("target"),),
             origins=(_origin(to_node="absent"),),
         )
 
 
-def test_graph_document_requires_origin_plug_to_exist_and_match_port() -> None:
+def test_canvas_requires_origin_plug_to_exist_and_match_port() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
     )
 
     with pytest.raises(ValidationError, match="missing input plug absent"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(target,),
             origins=(_origin(to_port="items", to_plug="absent"),),
         )
 
     with pytest.raises(ValidationError, match="belongs to port items"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(target,),
             origins=(_origin(to_port="value", to_plug="item"),),
         )
 
 
-def test_graph_document_allows_one_origin_per_input_slot() -> None:
+def test_canvas_allows_one_origin_per_input_slot() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
     )
     origin = _origin(to_port="items", to_plug="item")
 
-    document = GraphDocument(nodes=(target,), origins=(origin,))
+    document = CanvasDocument(nodes=(target,), origins=(origin,))
 
     assert document.origins == (origin,)
 
     with pytest.raises(ValidationError, match="already satisfied"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(target,),
             origins=(origin, origin.model_copy(update={"id": "second"})),
         )
 
 
-def test_graph_document_origin_conflicts_with_enabled_edge_only() -> None:
+def test_canvas_origin_conflicts_with_enabled_edge_only() -> None:
     target = _node(
         "target",
         input_plugs=(GraphInputPlug(id="item", port="items"),),
@@ -815,7 +703,7 @@ def test_graph_document_origin_conflicts_with_enabled_edge_only() -> None:
     origin = _origin(to_port="items", to_plug="item")
     edge = _edge("plugged").model_copy(update={"to_port": "items", "to_plug": "item"})
 
-    disabled_edge_document = GraphDocument(
+    disabled_edge_document = CanvasDocument(
         nodes=(_node("source"), target),
         edges=(edge.model_copy(update={"enabled": False}),),
         origins=(origin,),
@@ -823,16 +711,16 @@ def test_graph_document_origin_conflicts_with_enabled_edge_only() -> None:
     assert disabled_edge_document.origins == (origin,)
 
     with pytest.raises(ValidationError, match="already satisfied"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("source"), target),
             edges=(edge,),
             origins=(origin,),
         )
 
 
-def test_graph_document_rejects_two_origins_on_one_unplugged_port() -> None:
+def test_canvas_rejects_two_origins_on_one_unplugged_port() -> None:
     with pytest.raises(ValidationError, match="already satisfied"):
-        GraphDocument(
+        CanvasDocument(
             nodes=(_node("target"),),
             origins=(_origin("first"), _origin("second")),
         )
@@ -842,28 +730,19 @@ def test_graph_document_rejects_two_origins_on_one_unplugged_port() -> None:
     "implementation_key",
     ["plugin_release", "plugin_release_pin"],
 )
-def test_graph_node_rejects_plugin_implementation_fields(
+def test_canvas_node_rejects_plugin_implementation_fields(
     implementation_key: str,
 ) -> None:
     base = _node("echo").model_dump(mode="json")
     # The saved node model is fail-closed about unknown fields.
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        GraphNode.model_validate({**base, implementation_key: {"slug": "notes"}})
+        CanvasNode.model_validate({**base, implementation_key: {"slug": "notes"}})
 
 
-def test_graph_node_rejects_plugin_kind() -> None:
+def test_canvas_node_rejects_plugin_kind() -> None:
     base = _node("echo").model_dump(mode="json")
     with pytest.raises(ValidationError, match="kind"):
-        GraphNode.model_validate({**base, "kind": "plugin"})
-
-
-def _project_document(*graph_ids: str) -> ProjectDocument:
-    return ProjectDocument(
-        graphs=tuple(
-            GraphDefinition(id=graph_id, name=graph_id, document=GraphDocument())
-            for graph_id in graph_ids
-        )
-    )
+        CanvasNode.model_validate({**base, "kind": "plugin"})
 
 
 # The Project aggregate: identity, metadata and filing.
@@ -911,7 +790,7 @@ def test_project_rename_rejects_a_naive_timestamp_without_moving() -> None:
 
 
 def test_project_checkpoint_snapshots_one_revision_of_the_document() -> None:
-    document = _project_document("main", "prepare")
+    document = CanvasDocument(nodes=(_node("source"), _node("target")))
     checkpoint = ProjectCheckpoint(
         workspace_id=WORKSPACE_ID,
         project_id=uuid4(),
@@ -922,7 +801,7 @@ def test_project_checkpoint_snapshots_one_revision_of_the_document() -> None:
     )
 
     assert checkpoint.name == "Nightly"
-    assert [graph.name for graph in checkpoint.document.graphs] == ["main", "prepare"]
+    assert checkpoint.document == document
 
 
 def test_project_checkpoint_rejects_stale_revision_and_naive_timestamp() -> None:
@@ -932,7 +811,7 @@ def test_project_checkpoint_rejects_stale_revision_and_naive_timestamp() -> None
             project_id=uuid4(),
             revision=0,
             name="Draft",
-            document=_project_document("main"),
+            document=CanvasDocument(),
             created_at=MORNING,
         )
 
@@ -942,7 +821,7 @@ def test_project_checkpoint_rejects_stale_revision_and_naive_timestamp() -> None
             project_id=uuid4(),
             revision=1,
             name="Draft",
-            document=_project_document("main"),
+            document=CanvasDocument(),
             created_at=NAIVE_MORNING,
         )
 
@@ -953,7 +832,7 @@ def test_project_checkpoint_is_frozen() -> None:
         project_id=uuid4(),
         revision=1,
         name="Draft",
-        document=_project_document("main"),
+        document=CanvasDocument(),
         created_at=MORNING,
     )
 
@@ -1079,15 +958,15 @@ def test_project_browser_item_carries_head_counts_and_archived_state() -> None:
     assert replace(item, archived_at=AFTERNOON).is_archived is True
 
 
-def test_presentation_card_title_normalizes_whitespace_and_bounds() -> None:
-    named = GraphPresentationCard(
+def test_card_title_normalizes_whitespace_and_bounds() -> None:
+    named = CanvasCard(
         id="card-prompt",
         position=GraphPoint(x=0.0, y=0.0),
         title="  Reusable Prompt  ",
     )
     assert named.title == "Reusable Prompt"
 
-    blank = GraphPresentationCard(
+    blank = CanvasCard(
         id="card-blank",
         position=GraphPoint(x=0.0, y=0.0),
         title="   ",
@@ -1095,7 +974,7 @@ def test_presentation_card_title_normalizes_whitespace_and_bounds() -> None:
     assert blank.title is None
 
     with pytest.raises(ValidationError):
-        GraphPresentationCard(
+        CanvasCard(
             id="card-long",
             position=GraphPoint(x=0.0, y=0.0),
             title="x" * 161,

@@ -408,8 +408,6 @@ class LibraryProvenance(BaseModel):
         instance_fields = (
             self.project_id,
             self.project_title,
-            self.graph_id,
-            self.graph_title,
             self.node_id,
             self.node_title,
             self.result_fingerprint,
@@ -420,6 +418,11 @@ class LibraryProvenance(BaseModel):
                 raise ValueError(
                     "Instance Library provenance requires full instance and result identity"
                 )
+            if (self.graph_id is None) != (self.graph_title is None):
+                raise ValueError(
+                    "Instance Library provenance names a Graph by id and title, or "
+                    "not at all when the step belongs to none"
+                )
             if self.original_filename is not None:
                 raise ValueError(
                     "Instance Library provenance cannot carry an upload filename"
@@ -428,7 +431,13 @@ class LibraryProvenance(BaseModel):
         if (
             any(
                 value is not None
-                for value in (*instance_fields, self.map_index, self.item_index)
+                for value in (
+                    *instance_fields,
+                    self.graph_id,
+                    self.graph_title,
+                    self.map_index,
+                    self.item_index,
+                )
             )
             or self.call_path
         ):
@@ -453,12 +462,12 @@ class LibraryProvenance(BaseModel):
         saved_at: datetime,
         project_id: UUID,
         project_title: str,
-        graph_id: str,
-        graph_title: str,
         node_id: str,
         node_title: str,
         result_fingerprint: str,
         output_port: str,
+        graph_id: str | None = None,
+        graph_title: str | None = None,
         call_path: tuple[str, ...] = (),
         map_index: int | None = None,
         item_index: int | None = None,

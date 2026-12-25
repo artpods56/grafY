@@ -4,11 +4,8 @@ from pydantic import ValidationError
 from grafy_core.domain.implementation import (
     BuiltinImplementationIdentity,
 )
-from grafy_core.domain.graph_documents import (
-    SAVED_GRAPH_SCHEMA_VERSION,
-    GraphDocument,
-    GraphNode,
-)
+from grafy_core.domain.graph_documents import CanvasNode
+from grafy_core.kernel.project import CANVAS_SCHEMA_VERSION, CanvasDocument
 
 
 def _node_payload(**overrides: object) -> dict[str, object]:
@@ -24,8 +21,8 @@ def _node_payload(**overrides: object) -> dict[str, object]:
     return payload
 
 
-def _node(**overrides: object) -> GraphNode:
-    return GraphNode.model_validate(_node_payload(**overrides))
+def _node(**overrides: object) -> CanvasNode:
+    return CanvasNode.model_validate(_node_payload(**overrides))
 
 
 def test_builtin_and_module_nodes_round_trip() -> None:
@@ -37,10 +34,10 @@ def test_builtin_and_module_nodes_round_trip() -> None:
         operator_version=2,
     )
 
-    document = GraphDocument(nodes=(builtin, module))
+    document = CanvasDocument(nodes=(builtin, module))
     payload = document.model_dump(mode="json")
-    assert GraphDocument.model_validate(payload) == document
-    assert payload["schema_version"] == SAVED_GRAPH_SCHEMA_VERSION
+    assert CanvasDocument.model_validate(payload) == document
+    assert payload["schema_version"] == CANVAS_SCHEMA_VERSION
     assert [node["kind"] for node in payload["nodes"]] == ["builtin", "module"]
 
 
@@ -71,12 +68,12 @@ def test_invalid_node_fields_are_rejected() -> None:
         _node(kind="unknown")
 
 
-def test_saved_graph_document_rejects_other_schema_versions() -> None:
-    payload = GraphDocument(nodes=(_node(),)).model_dump(mode="json")
-    for version in (1, 2, 3, 4, 5, 6):
+def test_a_saved_canvas_rejects_other_schema_versions() -> None:
+    payload = CanvasDocument(nodes=(_node(),)).model_dump(mode="json")
+    for version in (1, 2, 3, 4, 5, 6, 7):
         payload["schema_version"] = version
         with pytest.raises(ValidationError, match="schema_version"):
-            GraphDocument.model_validate(payload)
+            CanvasDocument.model_validate(payload)
 
 
 def test_implementation_identity_is_the_build_digest() -> None:

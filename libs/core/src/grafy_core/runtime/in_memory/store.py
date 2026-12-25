@@ -10,11 +10,6 @@ if TYPE_CHECKING:
     from grafy_core.domain.uploads import Upload
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.domain.agent_conversations import (
-    AgentConversation,
-    AgentConversationEvent,
-)
-from grafy_core.domain.agent_turns import AgentTurn
 from grafy_core.domain.collaboration import (
     ProjectCheckpointMapping,
     ProjectCommandReceipt,
@@ -101,20 +96,6 @@ class InMemoryDataStore:
         default_factory=dict[tuple[UUID, UUID, UUID, int], ProjectCheckpointMapping]
     )
     runs: dict[UUID, Run] = field(default_factory=dict[UUID, Run])
-    # (workspace_id, conversation_id). The conversation row carries the sequence its
-    # next event takes, exactly like the SQL table, so append races the same way here.
-    agent_conversations: dict[tuple[UUID, UUID], AgentConversation] = field(
-        default_factory=dict[tuple[UUID, UUID], AgentConversation]
-    )
-    # (workspace_id, conversation_id, sequence). An event is never edited in place and
-    # never evicted: the sequence is the address of history.
-    agent_conversation_events: dict[tuple[UUID, UUID, int], AgentConversationEvent] = (
-        field(default_factory=dict[tuple[UUID, UUID, int], AgentConversationEvent])
-    )
-    # (turn.id). A send's receipt: keyed for a client turn id by the repository, which is
-    # where "one turn at a time per conversation" and "this send was already admitted" are
-    # decided, exactly as the partial unique index decides them in SQL.
-    agent_turns: dict[UUID, AgentTurn] = field(default_factory=dict[UUID, AgentTurn])
     # (workspace_id, fingerprint). Two Workspaces never share a fingerprint's result.
     node_results: dict[tuple[UUID, str], StoredResult] = field(
         default_factory=dict[tuple[UUID, str], StoredResult]
@@ -181,9 +162,6 @@ class InMemoryDataStore:
         self.project_command_receipts = clone(other.project_command_receipts)
         self.project_checkpoint_mappings = clone(other.project_checkpoint_mappings)
         self.runs = clone(other.runs)
-        self.agent_conversations = clone(other.agent_conversations)
-        self.agent_conversation_events = clone(other.agent_conversation_events)
-        self.agent_turns = clone(other.agent_turns)
         self.node_results = clone(other.node_results)
         self.pointers = clone(other.pointers)
         self.map_item_results = clone(other.map_item_results)
