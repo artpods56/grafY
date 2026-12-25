@@ -66,7 +66,7 @@ function emptyDocument(
 describe("resolveGraphSemantics", () => {
   it("resolves exact specs with shape_field overrides and falls back to operator_id for displaySpec", () => {
     const dynamicInputSpec = nodeSpecFixture({
-      operator_id: "graph.input",
+      operator_id: "value.constant",
       operator_version: 1,
       config_schema: {
         type: "object",
@@ -89,7 +89,7 @@ describe("resolveGraphSemantics", () => {
           {
             id: "exact",
             kind: "builtin",
-            operator_id: "graph.input",
+            operator_id: "value.constant",
             operator_version: 1,
             config: { shape: "many" },
             input_plugs: [],
@@ -99,7 +99,7 @@ describe("resolveGraphSemantics", () => {
           {
             id: "stale-version",
             kind: "builtin",
-            operator_id: "graph.input",
+            operator_id: "value.constant",
             operator_version: 9,
             config: { shape: "many" },
             input_plugs: [],
@@ -445,5 +445,81 @@ describe("resolveGraphSemantics", () => {
     expect(semantics.nodes.get("stale-edge-owner")?.compatibility.status).toBe(
       "invalid",
     );
+  });
+});
+
+describe("a call node whose callee changed", () => {
+  const callee = nodeSpecFixture({
+    operator_id: "callee",
+    title: "Callee",
+    inputs: [
+      artifactPortFixture({
+        name: "text",
+        direction: "input",
+        artifact_type: { id: "scalar.text", schema_version: 1 },
+      }),
+    ],
+  });
+  const call = {
+    id: "call",
+    kind: "call" as const,
+    operator_id: "callee",
+    operator_version: 1,
+    config: {},
+    input_plugs: [],
+    artifact_type_bindings: [],
+    position: { x: 0, y: 0 },
+  };
+
+  it("ignores the slots and types of ports the callee closed", () => {
+    const node = {
+      ...call,
+      input_plugs: [{ id: "slot", port: "rows@collect" }],
+      artifact_type_bindings: [
+        {
+          variable: "T@collect",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+      ],
+    };
+
+    const semantics = resolveGraphSemantics(
+      emptyDocument({ nodes: [node] }),
+      registryWith([callee]),
+    );
+
+    expect(semantics.nodes.get("call")?.compatibility.status).toBe("supported");
+  });
+
+  it("asks to connect again when a name passed to a port without slots", () => {
+    const node = { ...call, input_plugs: [{ id: "slot", port: "text" }] };
+    const value = {
+      artifact_id: "00000000-0000-4000-8000-000000000001",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+    };
+
+    const semantics = resolveGraphSemantics(
+      emptyDocument({
+        nodes: [node],
+        origins: [
+          {
+            id: "origin",
+            to_node: "call",
+            to_port: "text",
+            to_plug: "slot",
+            value,
+            collection_mode: "direct",
+            conversion_path: [],
+          },
+        ],
+      }),
+      registryWith([callee]),
+    );
+
+    expect(semantics.nodes.get("call")?.compatibility).toMatchObject({
+      status: "invalid",
+      issues: ["Input “text” changed on “Callee”. Connect it again."],
+    });
   });
 });

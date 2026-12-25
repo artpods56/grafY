@@ -1407,13 +1407,11 @@ describe("call nodes whose callee interface moved", () => {
           {
             id: "in",
             kind: "builtin",
-            operator_id: "graph.input",
+            operator_id: "value.constant",
             operator_version: 1,
-            config: { public_name: "fresh" },
+            config: {},
             input_plugs: [],
-            artifact_type_bindings: [
-              { variable: "T", artifact_type: { id: "z", schema_version: 1 } },
-            ],
+            artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
         ],

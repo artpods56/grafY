@@ -422,15 +422,6 @@ export function StepRow({
               </span>
             ))}
 
-            {row.kind === "input" ? (
-              <span {...stylex.props(s.metaLine)}>{t("steps.graphInput")}</span>
-            ) : null}
-            {row.kind === "output" ? (
-              <span {...stylex.props(s.metaLine)}>
-                {t("steps.graphOutput")}
-              </span>
-            ) : null}
-
             {row.items ? (
               <div {...stylex.props(s.progressBlock)}>
                 <Progress

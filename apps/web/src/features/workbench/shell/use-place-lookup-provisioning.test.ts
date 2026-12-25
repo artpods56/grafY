@@ -182,7 +182,6 @@ describe("usePlaceLookupProvisioning", () => {
       scope: "powiat_name",
       matchMode: "starts_with",
       radiusKm: null,
-      withNear: false,
     });
     expect(created.nodeId).toBe(SGKP_NODE_IDS.lookup);
     expect(input.submitRoomBatch).toHaveBeenCalledExactlyOnceWith([
@@ -196,7 +195,6 @@ describe("usePlaceLookupProvisioning", () => {
           matchMode: "starts_with",
           radiusKm: null,
           includeUnlocalized: true,
-          withNear: false,
         }),
       },
     ]);
@@ -222,7 +220,6 @@ describe("usePlaceLookupProvisioning", () => {
         spec: sgkpSpec,
         radiusKm: 25,
         includeUnlocalized: true,
-        withNear: true,
       }),
     );
   });
@@ -244,7 +241,6 @@ describe("usePlaceLookupProvisioning", () => {
         document: buildGeoNamesToolGraphDocument({
           spec: null,
           radiusKm: 25,
-          withNear: true,
         }),
       },
     ]);

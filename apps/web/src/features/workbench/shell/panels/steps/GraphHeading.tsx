@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   Pencil,
   Play,
+  Repeat2,
   Scan,
   Shapes,
   Ungroup,
@@ -309,6 +310,15 @@ export function GraphHeading({
                     onClick={() => controls.onChangeMembers(graph, "remove")}
                   >
                     {t("steps.graph.remove")}
+                  </MenuItem>
+                ) : null}
+                {named && controls.onReuseAsStep ? (
+                  <MenuItem
+                    icon={<Repeat2 size={14} />}
+                    disabled={graph.nodeIds.length === 0}
+                    onClick={() => controls.onReuseAsStep?.(graph)}
+                  >
+                    {t("steps.graph.reuse")}
                   </MenuItem>
                 ) : null}
                 {named ? (

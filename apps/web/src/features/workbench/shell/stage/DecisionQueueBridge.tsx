@@ -361,8 +361,6 @@ export interface GeoNamesLookupProvisionOptions {
   readonly radiusKm: number;
   /** The Workspace credential to bind, or `null` for the deployment's own. */
   readonly credentialId: string | null;
-  /** False builds a name-only lookup. Default true. */
-  readonly withNear?: boolean;
 }
 
 /** A new SGKP lookup Graph. The dictionary is public, so there is no key. */
@@ -374,8 +372,6 @@ export interface SgkpLookupProvisionOptions {
   readonly matchMode?: SgkpMatchMode;
   /** `null` searches at any distance from the point. */
   readonly radiusKm: number | null;
-  /** False builds a name-only lookup. Default true. */
-  readonly withNear?: boolean;
 }
 
 export type PlaceLookupProvisionOptions =
@@ -1754,7 +1750,6 @@ function DecisionQueue({
           radiusKm: value.radiusKm,
           credentialId:
             value.account === DEPLOYMENT_DEFAULT_ACCOUNT ? null : value.account,
-          withNear: value.near !== "none",
         });
         target = { graphId: created.graphId, nodeId: null };
       } else if (value.toolKey === NEW_SGKP_TOOL) {
@@ -1765,7 +1760,6 @@ function DecisionQueue({
           scope: value.sgkpScope,
           matchMode: value.sgkpMatchMode,
           radiusKm: value.sgkpRadiusKm,
-          withNear: value.near !== "none",
         });
         target = { graphId: created.graphId, nodeId: null };
       } else {

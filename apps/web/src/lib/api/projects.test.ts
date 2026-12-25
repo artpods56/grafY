@@ -115,6 +115,7 @@ describe("project HTTP API", () => {
           conversion_path: [],
         },
       ],
+      outputs: [],
     };
     await callGraphTool(WORKSPACE_ID, PROJECT_ID, "atlas/1", body, signal);
     const [url, init] = lastCall();

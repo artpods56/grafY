@@ -16,7 +16,10 @@ import {
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import {
+  lookupGraph,
+  lookupSpec,
+} from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
 import type {
   GeoMapCandidatePin,
@@ -2323,7 +2326,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
     "isolates two gazetteers, map callbacks and framing with targets $targets",
     async ({ targets, pins }) => {
       mockLookup();
-      const projectGraphs = [lookupGraph("archive", ["name", "near"])];
+      const projectGraphs = [lookupGraph("archive")];
       const registry = {
         ...liveGraph.registry!,
         nodes: [lookupStep.data.spec],
@@ -2375,7 +2378,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       expect(api.callNodeTool).toHaveBeenCalledOnce();
       expect(api.callGraphTool.mock.calls[0]?.[3]).toMatchObject({
         arguments: [
-          { to_port: "name", inline: { payload: { value: "a" } } },
+          { to_port: "query", inline: { payload: { value: "a" } } },
           { to_port: "near", inline: { payload: { lon: 2, lat: 1 } } },
         ],
       });
@@ -2601,7 +2604,6 @@ describe("DecisionQueueBridge pinned live tool", () => {
     expect(onProvisionPlaceLookupGraph).toHaveBeenCalledWith({
       radiusKm: 10,
       credentialId: "cred-1",
-      withNear: true,
     });
     expect(onSplitPane).toHaveBeenCalledWith(
       "p0",
@@ -3014,9 +3016,11 @@ describe("DecisionQueueBridge table lookups", () => {
       fingerprint: "fp-sgkp",
       outputs: { matches: artifact("sgkp-result") },
     });
-    const projectGraphs = [
-      lookupGraph("sgkp", ["name", "near"], false, "table.data"),
-    ];
+    const projectGraphs = [lookupGraph("sgkp", "gis.sgkp.lookup")];
+    const siblingRegistry = {
+      ...registry,
+      nodes: [...registry.nodes, lookupSpec({ operatorId: "gis.sgkp.lookup" })],
+    };
     let view = pinnedView();
     view = reduceStage(
       { view, lastView: null },
@@ -3037,10 +3041,10 @@ describe("DecisionQueueBridge table lookups", () => {
       () => {},
     ).view!;
     const { container } = mount({
-      liveGraph: { ...tableGraph, projectGraphs },
+      liveGraph: { ...tableGraph, registry: siblingRegistry, projectGraphs },
       paneData: {
         ...pinnedPaneData(),
-        registry,
+        registry: siblingRegistry,
         nodes: [tableStep],
         projectGraphs,
       },

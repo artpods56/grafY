@@ -1,4 +1,8 @@
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import {
+  lookupGraph,
+  lookupSpec,
+  withStep,
+} from "../../artifacts/presentation/live-tool-fixtures";
 import { describe, expect, it } from "vitest";
 
 import type { ArtifactTypeSpec } from "@/lib/api";
@@ -268,10 +272,19 @@ describe("stageSourceOptions", () => {
   it("marks a sibling Graph's lookup with the type it answers with", () => {
     const options = stageSourceOptions({
       graphId: "open",
-      projectGraphs: [lookupGraph("atlas", ["name"], false, "table.data")],
+      projectGraphs: [lookupGraph("atlas")],
       nodes: [],
       edges: [],
       cards: [],
+      registry: {
+        nodes: [lookupSpec()],
+        areas: [],
+        tasks: [],
+        packs: [],
+        plugins: [],
+        artifact_types: [],
+        artifact_conversions: [],
+      },
     });
     expect(
       options
@@ -928,11 +941,19 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
     cards: [],
     projectGraphs: [
       lookupGraph("open"),
-      lookupGraph("one", ["name"]),
-      lookupGraph("two"),
+      lookupGraph("one"),
+      // A second name input leaves the Graph's own lookup ambiguous.
+      withStep(lookupGraph("two"), "again", "rows.read"),
     ],
     registry: {
-      nodes: [lookup],
+      nodes: [
+        lookup,
+        nodeSpecFixture({
+          operator_id: "rows.read",
+          inputs: [port("rows", "input", "table.data")],
+          outputs: [port("kept", "output", "table.data")],
+        }),
+      ],
       areas: [],
       tasks: [],
       packs: [],

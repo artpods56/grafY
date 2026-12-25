@@ -22,10 +22,8 @@ import type {
 
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
-  callNodeSpec,
+  callNodeSpecs,
   isProjectGraphCallSpec,
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
 } from "../../authoring/project-graphs";
 import {
   createWorkflowNodeData,
@@ -505,13 +503,6 @@ function invocationPlan(
   }
 }
 
-function isGraphBoundary(spec: NodeSpec): boolean {
-  return (
-    spec.operator_id === GRAPH_INPUT_OPERATOR_ID ||
-    spec.operator_id === GRAPH_OUTPUT_OPERATOR_ID
-  );
-}
-
 /** A required service input with no enabled edge cannot run. */
 function requiredServiceMissing(
   node: WorkflowNode,
@@ -560,8 +551,8 @@ function toolTitle(spec: NodeSpec): string {
  * Nodes in `nodes` whose ports and config can run `selection`.
  *
  * Conversions come from `registry.artifact_conversions`, the catalog's
- * canonical list. A service-provider node, a graph boundary node, and a node
- * whose required service input has no enabled edge are left out.
+ * canonical list. A service-provider node and a node whose required service
+ * input has no enabled edge are left out.
  */
 export function matchingGraphNodesForSelection(
   selection: PaneSelection,
@@ -573,7 +564,7 @@ export function matchingGraphNodesForSelection(
   const matched: (MatchedGraphTool & { nodeId: string })[] = [];
   for (const node of nodes) {
     const spec = node.data.spec;
-    if (isServiceProviderNode(spec) || isGraphBoundary(spec)) continue;
+    if (isServiceProviderNode(spec)) continue;
     if (requiredServiceMissing(node, edges)) continue;
     const binding = invocationPlan(selection, node, conversions);
     if (!binding) continue;
@@ -723,13 +714,6 @@ function executionContext(
           credentialStatus = nested.credentialStatus;
       }
     }
-    if (
-      saved?.operator_id === GRAPH_INPUT_OPERATOR_ID ||
-      saved?.operator_id === GRAPH_OUTPUT_OPERATOR_ID
-    ) {
-      config.push([id, saved.config, saved.artifact_type_bindings]);
-      continue;
-    }
     if (!data) {
       config.push([
         id,
@@ -788,6 +772,28 @@ function executionContext(
   };
 }
 
+/**
+ * The lookup a whole sibling Graph can answer. Every step it leaves open is one
+ * of its inputs, so it is a lookup only when the query fills all it requires.
+ */
+function planForSiblingLookup(
+  selection: Extract<PaneSelection, { kind: "geo-query" }>,
+  spec: NodeSpec,
+  conversions: readonly ArtifactConversionSpec[],
+): ToolInvocationPlan | null {
+  const plan = planForGeoQuery(
+    selection,
+    { spec, artifactTypeBindings: {} },
+    conversions,
+  );
+  if (!plan) return null;
+  const filled = new Set(plan.ephemeralArtifacts.map((entry) => entry.toPort));
+  const unfilled = spec.inputs.some(
+    (port) => port.required && !filled.has(port.name),
+  );
+  return unfilled ? null : plan;
+}
+
 /** Discover a sibling's public lookup once, hiding its implementation from menus.
  * An explicitly saved node binding can still address that node directly. */
 export function matchingProjectToolsForSelection(
@@ -834,23 +840,27 @@ export function matchingProjectToolsForSelection(
     );
   }
   if (selection.kind !== "geo-query") return tools;
-  for (const sibling of projectGraphs ?? []) {
-    if (
-      sibling.id === openGraph.graphId ||
-      (target && sibling.id !== target.graphId)
-    )
-      continue;
+  const conversions = registry.artifact_conversions;
+  const siblings = (projectGraphs ?? []).filter(
+    (sibling) =>
+      sibling.id !== openGraph.graphId &&
+      (!target || sibling.id === target.graphId),
+  );
+  const specs = callNodeSpecs(
+    projectGraphs ?? [],
+    siblings,
+    { nodes: registry.nodes ?? [] },
+    () => false,
+  );
+  for (const [index, sibling] of siblings.entries()) {
+    const spec = specs[index];
+    if (!spec) continue;
     const graph = {
       graphId: sibling.id,
       ...siblingWorkflow(sibling, registry),
       secretStatusesByGraph: openGraph.secretStatusesByGraph,
     };
-    const spec = callNodeSpec(sibling, false);
-    const binding = planForGeoQuery(
-      selection,
-      { spec, artifactTypeBindings: {} },
-      registry.artifact_conversions,
-    );
+    const binding = planForSiblingLookup(selection, spec, conversions);
     if (binding && target?.nodeId == null) {
       tools.push({
         targetKind: "graph",
@@ -868,10 +878,10 @@ export function matchingProjectToolsForSelection(
       if (
         !target &&
         !selection.near &&
-        planForGeoQuery(
+        planForSiblingLookup(
           { ...selection, near: { lon: 0, lat: 0 } },
-          { spec, artifactTypeBindings: {} },
-          registry.artifact_conversions,
+          spec,
+          conversions,
         )
       )
         continue;

@@ -398,7 +398,11 @@ export function PlaceLookupSetupForm({
       : columnOptions;
   const nearOptions: SelectOption[] = [
     ...(hasPins ? [{ value: "original", label: "Original coordinates" }] : []),
-    ...(creating ? [{ value: "none", label: "None (name only)" }] : []),
+    // Every lookup Graph takes a point, so a record that has one is searched
+    // near it: a name-only search is what a table without coordinates gets.
+    ...(creating && !hasPins
+      ? [{ value: "none", label: "None (name only)" }]
+      : []),
     { value: "columns", label: "Longitude and latitude columns" },
   ];
   const near = nearOptions.some((option) => option.value === value.near)

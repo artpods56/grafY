@@ -18,7 +18,7 @@ import type {
  * Run-level failure and never appears here.
  */
 
-export type StepNodeKind = "step" | "engine" | "call" | "input" | "output";
+export type StepNodeKind = "step" | "engine" | "call";
 
 export interface StepsModelNode {
   readonly id: string;

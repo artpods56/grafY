@@ -5,7 +5,6 @@ import * as React from "react";
 import { t } from "@/lib/i18n";
 import { isSaveShortcutTarget } from "@/lib/keyboard";
 
-import { isLegacyGraphBoundary } from "../../authoring/project-graphs";
 import type { XYPosition } from "../../authoring/types";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
@@ -52,7 +51,6 @@ export function selectedCardFacts(
   const hasOutput =
     card?.ports.some((port) => port.direction === "output") ?? false;
   const base = {
-    canDuplicate: true,
     hasPorts,
     hasOutput,
     needsEngine: false,
@@ -64,7 +62,6 @@ export function selectedCardFacts(
       return {
         ...base,
         kind: isEngine ? "engine" : "step",
-        canDuplicate: !isLegacyGraphBoundary(surface.operatorId),
         needsEngine: Object.values(surface.servicePortPrompts ?? {}).some(
           (prompt) => prompt.mode === "pick",
         ),

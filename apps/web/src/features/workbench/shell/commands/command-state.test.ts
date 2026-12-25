@@ -8,7 +8,6 @@ import {
   type CommandContext,
 } from "./command-state";
 import { cardFacts, testContext } from "./command-test-context";
-import { selectedCardFacts } from "./useWorkbenchCommands";
 
 function layoutOf(ctx: CommandContext) {
   return selectionLayout(ctx, commandStates(ctx));
@@ -35,22 +34,6 @@ describe("classifySelection", () => {
 });
 
 describe("selectionLayout (§6.3)", () => {
-  it.each(["graph.input", "graph.output"])(
-    "hides Duplicate for %s alone or in a mixed selection",
-    (operatorId) => {
-      const boundary = selectedCardFacts(
-        undefined,
-        { kind: "operator", operatorId },
-        false,
-      );
-      for (const selected of [[boundary], [cardFacts(), boundary]]) {
-        const states = commandStates(testContext(selected));
-        expect(states["canvas.duplicate"].visible).toBe(false);
-        expect(states["canvas.delete"].enabled).toBe(true);
-      }
-    },
-  );
-
   it("one step: Run · Open large · Connect, the rest under ⋯", () => {
     const ctx = testContext([cardFacts()], {
       settings: {

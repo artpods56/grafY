@@ -4,7 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { lookupGraph } from "./live-tool-fixtures";
+import { lookupGraph, lookupSpec } from "./live-tool-fixtures";
 import { ApiError } from "@/lib/api/client";
 
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -344,12 +344,12 @@ describe("usePinnedLiveTool", () => {
     mockApi();
     const registry = {
       ...graph.registry!,
-      nodes: [{ ...lookupStep.data.spec, has_http_egress: true }],
+      nodes: [{ ...lookupSpec({ inputs: ["name"] }), has_http_egress: true }],
     };
     const openGraph = {
       ...graph,
       registry,
-      projectGraphs: [lookupGraph("atlas", ["name"])],
+      projectGraphs: [lookupGraph("atlas")],
     };
     const hook = mountHook({
       toolNodeId: null,

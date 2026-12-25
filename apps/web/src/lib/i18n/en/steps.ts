@@ -47,6 +47,9 @@ export const steps = {
   "steps.graph.add": "Add selection",
   "steps.graph.move": "Move selection here",
   "steps.graph.remove": "Remove selection",
+  "steps.graph.reuse": "Reuse as a step",
+  "steps.graph.reused": "Added “{name}” to the step catalog",
+  "steps.graph.reuseFailed": "The graph could not be reused as a step.",
   "steps.graph.dissolve": "Dissolve graph…",
   "steps.graph.dissolveTitle": "Dissolve “{name}”?",
   "steps.graph.dissolveBody":
@@ -79,8 +82,6 @@ export const steps = {
   "steps.progressFailed": "{done} of {total} pages · {failed} failed",
   "steps.callGraph": "Graph: {graph}",
   "steps.callOpen": "Open",
-  "steps.graphInput": "Input",
-  "steps.graphOutput": "Output",
   "steps.key.ok": "key ✓",
   "steps.key.missing": "no key",
   "steps.key.saving": "saving key",

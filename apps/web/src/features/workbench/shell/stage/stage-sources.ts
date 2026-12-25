@@ -8,10 +8,6 @@ import type {
 } from "@/lib/api";
 
 import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-} from "../../authoring/project-graphs";
-import {
   isServiceProviderNode,
   portIsService,
   resolvedPortArtifactType,
@@ -51,17 +47,10 @@ export const DECISION_DECISIONS_PORT = "decisions";
 /** The step's optional table of related candidates, matched to items by key. */
 export const DECISION_CANDIDATES_PORT = "candidates";
 
-/**
- * Whether a node is a step the Stage can open: not a service provider and not
- * one of the Graph's input or output boundaries.
- */
+/** Whether a node is a step the Stage can open: not a service provider. */
 export function isStageStep(node: WorkflowNode): boolean {
   const spec = node.data.spec;
-  if (spec.role === "provider" || isServiceProviderNode(spec)) return false;
-  return (
-    spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
-    spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
-  );
+  return spec.role !== "provider" && !isServiceProviderNode(spec);
 }
 
 /** The authored origins a step reads from canvas cards, as far as titles need. */

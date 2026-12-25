@@ -363,14 +363,20 @@ export async function callMatchedTool({
   const body: CallNodeToolRequest = {
     arguments: args,
     call_path: [],
+    outputs: [],
   };
+  const { primaryOutputPort } = tool.binding;
   const response =
     tool.nodeId == null
       ? await callGraphTool(
           workspaceId,
           projectId,
           targetGraphId,
-          { arguments: args },
+          // Every open step is an output of a Graph; compute only the one read.
+          {
+            arguments: args,
+            outputs: primaryOutputPort ? [primaryOutputPort] : [],
+          },
           signal,
         )
       : await callNodeTool(

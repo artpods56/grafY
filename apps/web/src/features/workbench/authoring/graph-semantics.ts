@@ -162,27 +162,35 @@ function staleCallPorts(
   node: Pick<AuthoredGraphNode, "id">,
   spec: NodeSpec,
 ): string[] {
-  const inputs = new Set(bindableInputPorts(spec).map((port) => port.name));
   const outputs = new Set(spec.outputs.map((port) => port.name));
   const issues: string[] = [];
   const note = (direction: "input" | "output", port: string) => {
     const message = `${direction === "input" ? "Input" : "Output"} “${port}” no longer exists on “${spec.title}”.`;
     if (!issues.includes(message)) issues.push(message);
   };
-  for (const edge of document.edges) {
-    if (edge.to_node === node.id && !inputs.has(edge.to_port)) {
-      note("input", edge.to_port);
+  const checkInput = (portName: string, plugId: string | null | undefined) => {
+    const port = findInputPort(spec, portName);
+    if (!port) {
+      note("input", portName);
+    } else if (portHasInstancePlugs(port) !== Boolean(plugId)) {
+      // A name can pass to a port that takes slots, or to one that does not.
+      issues.push(
+        `Input “${portName}” changed on “${spec.title}”. Connect it again.`,
+      );
     }
+  };
+  for (const edge of document.edges) {
+    if (edge.to_node === node.id) checkInput(edge.to_port, edge.to_plug);
     if (edge.from_node === node.id && !outputs.has(edge.from_port)) {
       note("output", edge.from_port);
     }
   }
   for (const origin of document.origins) {
-    if (origin.to_node === node.id && !inputs.has(origin.to_port)) {
-      note("input", origin.to_port);
+    if (origin.to_node === node.id) {
+      checkInput(origin.to_port, origin.to_plug);
     }
   }
-  return issues;
+  return [...new Set(issues)];
 }
 
 function validateInputPlugs(
@@ -193,6 +201,9 @@ function validateInputPlugs(
   for (const plug of node.input_plugs) {
     const port = findInputPort(spec, plug.port);
     if (!port || !portHasInstancePlugs(port)) {
+      // A call keeps slots for ports its callee has since closed; a Run
+      // ignores them, and undoing the change in the callee brings them back.
+      if (node.kind === "call") continue;
       return "A step has a slot the input does not allow.";
     }
     if (plugIds.has(plug.id)) {
@@ -233,6 +244,9 @@ function validateArtifactTypeBindings(
   > = {};
   for (const binding of node.artifact_type_bindings) {
     if (!declaredVariables.has(binding.variable)) {
+      // The same holds for a type bound on a port the callee has closed, such
+      // as one that was bound inside it: it must not break every caller.
+      if (node.kind === "call") continue;
       return { ok: false, issue: "A step’s type is not available." };
     }
     if (binding.variable in bindings) {

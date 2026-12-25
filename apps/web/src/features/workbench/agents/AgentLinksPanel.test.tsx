@@ -57,14 +57,14 @@ const spec: NodeSpec = nodeSpecFixture({
   ],
 });
 
-/** The Graph's own boundary: a node of the Graph, not a node an Agent may call. */
-const boundarySpec: NodeSpec = {
+/** A call to a sibling Graph: an Agent can neither call it nor read it. */
+const callSpec: NodeSpec = {
   ...spec,
-  operator_id: "graph.input",
+  operator_id: "helper",
   plugin_slug: "project-graphs",
-  title: "Graph input",
+  title: "Helper",
   inputs: [port("value", "input", "scalar.text")],
-  outputs: [],
+  outputs: [port("text", "output", "scalar.text")],
 };
 
 function artifactType(id: string, json: "string" | "integer" | null) {
@@ -81,7 +81,7 @@ function artifactType(id: string, json: "string" | "integer" | null) {
 const registry = {
   plugins: [],
   artifact_conversions: [],
-  nodes: [spec, boundarySpec],
+  nodes: [spec, callSpec],
   artifact_types: [
     artifactType("scalar.text", "string"),
     artifactType("scalar.integer", "integer"),
@@ -119,10 +119,10 @@ function graphDocument(nodes: readonly SavedGraphNode[]): PanelDocument {
   };
 }
 
-const graph = graphDocument([node("search"), boundaryNode()]);
+const graph = graphDocument([node("search"), callNode()]);
 
-function boundaryNode(): SavedGraphNode {
-  return { ...node("boundary"), operator_id: "graph.input" };
+function callNode(): SavedGraphNode {
+  return { ...node("call"), kind: "call", operator_id: "helper" };
 }
 
 const plain: SavedGraphAgent = {
@@ -350,7 +350,7 @@ describe("the tools of an Agent", () => {
     expect(onChange.mock.calls[0]?.[0].tools[0]?.returned_ports).toEqual([]);
   });
 
-  it("offers an unlinked node once and never the Graph's own boundary", async () => {
+  it("offers an unlinked node once and never a call to a sibling Graph", async () => {
     const onChange = vi.fn<ChangeAgent>();
     const { container, root } = await mount(panel({ agent: plain, onChange }));
 
@@ -373,7 +373,7 @@ describe("the tools of an Agent", () => {
       await optionTexts(selectNamed(container, "Add a node as a tool")),
     ).toEqual(["Add a tool…"]);
 
-    const twin = graphDocument([node("search"), node("again"), boundaryNode()]);
+    const twin = graphDocument([node("search"), node("again"), callNode()]);
     await act(async () => {
       root.render(panel({ agent: plain, onChange: vi.fn(), document: twin }));
     });

@@ -24,10 +24,7 @@ import {
   type PortMeta,
 } from "./types";
 import { routesForHandleFeed } from "./connection-feeds";
-import {
-  isLegacyGraphBoundary,
-  isProjectGraphCallSpec,
-} from "./project-graphs";
+import { isProjectGraphCallSpec } from "./project-graphs";
 
 export type CatalogFilterKind =
   | "all"
@@ -408,9 +405,7 @@ export function filterAndSearchCatalogNodes(
 
 /** Recheck stale picker or drag selections against the current authoring rules. */
 export function isCatalogNode(spec: NodeSpec): boolean {
-  return (
-    spec.catalog_visible !== false && !isLegacyGraphBoundary(spec.operator_id)
-  );
+  return spec.catalog_visible !== false;
 }
 
 /**

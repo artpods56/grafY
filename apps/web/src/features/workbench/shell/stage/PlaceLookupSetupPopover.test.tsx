@@ -413,8 +413,21 @@ describe("PlaceLookupSetupForm", () => {
     });
   });
 
+  it("offers no name-only search for records that have coordinates", async () => {
+    const { container } = mount();
+
+    const options = await openOptions(triggerFor(container, "Near"));
+
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Original coordinates",
+      "Longitude and latitude columns",
+    ]);
+  });
+
   it("builds a name-only GeoNames lookup without a radius", async () => {
-    const { container, onEnable } = mount();
+    const { container, onEnable } = mount({
+      defaults: defaults({ lonColumn: null, latColumn: null }),
+    });
     await pickSelectOption(triggerFor(container, "Near"), "None (name only)");
     expect(container.textContent).not.toContain("Search radius");
     press(enable(container));
@@ -528,7 +541,12 @@ describe("PlaceLookupSetupForm", () => {
 
   it("builds a name-only SGKP lookup without a radius", async () => {
     const { container, onEnable } = mount({
-      defaults: defaults({ canCreateGeoNames: false, canCreateSgkp: true }),
+      defaults: defaults({
+        canCreateGeoNames: false,
+        canCreateSgkp: true,
+        lonColumn: null,
+        latColumn: null,
+      }),
     });
     await pickSelectOption(triggerFor(container, "Near"), "None (name only)");
     expect(container.textContent).not.toContain("Search radius");
