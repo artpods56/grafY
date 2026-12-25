@@ -62,20 +62,26 @@ related choice.
 
 The READ tool `inspect_review_items` composes those existing REST reads into a
 paged queue view; it adds no route and decides nothing. Keys stay in queue order,
-with undecided and `needs_review` records treated as `pending`. An exact
-`record_key` ignores the status filter and must exist in the live queue or saved
-decisions. Each item contains its decision, evidence hashes, item rows and
-candidates. Rows are `{row_index, cells}` objects; candidates add `id`, `source`
-(`group` or `related`) and `evidence_hash`, so a proposal can use the returned
-values directly. Group candidates use the item row aligned with
-`group_candidate_ids`; related candidates use the candidate row aligned with
-`related_candidate_keys`.
+with undecided and `needs_review` records treated as `pending`. Status-filtered
+calls select only live queue items so `total_matching` matches queue counts;
+orphaned saved decisions remain reachable by exact `record_key` or with
+`status=None`, flagged with `orphan: true`. An exact `record_key` ignores the
+status filter and must exist in the live queue or saved decisions. Each item
+contains its decision, evidence hashes, item rows and candidates. Rows are
+`{row_index, cells}` objects; candidates add `id`, `source` (`group` or
+`related`) and `evidence_hash`, so a proposal can use the returned values
+directly. Group candidates reuse the item rows aligned with
+`group_candidate_ids`; related candidates batch-query the candidate table aligned
+with `related_candidate_keys`, issuing at most one table query per artifact.
 
 Inspection is bounded to 20 rows and 20 candidates per item, 100 of each per call,
-25 columns per query and 256 characters per cell. Item and response `truncated`
-flags report row, candidate, column and cell caps. `offset`, `limit` (at most 25)
-and `next_offset` page keys, not table rows. Empty queues return no items; missing
-input artifact ids produce empty cells and set `truncated` rather than crashing.
+25 columns per query and 256 characters per cell. When the next item would exceed
+the per-call row or candidate budget, the page stops early and sets `next_offset`
+to that item so nothing is returned with missing rows. Item and response
+`truncated` flags report row, candidate, column and cell caps. `offset`, `limit`
+(at most 25) and `next_offset` page keys, not table rows. Empty queues return no
+items; missing input artifact ids produce empty cells and set `truncated` rather
+than crashing.
 
 The server hashes the resolved key, mode, join, candidate and coordinate
 mappings, sorted exclusion sets, ordered item rows and the selected related

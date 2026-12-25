@@ -1055,7 +1055,7 @@ describe("one coordinate source (#600)", () => {
     },
   );
 
-  it("picks a candidate without a point when no column is configured", () => {
+  it("keeps a candidate's complete point when no column is configured", () => {
     const before = saved({});
 
     const after = result(before, {
@@ -1070,8 +1070,8 @@ describe("one coordinate source (#600)", () => {
 
     expect(after).toMatchObject({
       pickedCandidate: "c1",
-      lon: null,
-      lat: null,
+      lon: 20,
+      lat: 51,
     });
   });
 

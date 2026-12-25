@@ -444,8 +444,10 @@ function shownOverride({ type, shown }: CoordinateCell): unknown {
 }
 
 /**
- * The point a gesture leaves: both numbers, snapped to their columns. Without
- * both columns there is none; a related pick's cell still shows through them.
+ * The point a gesture leaves: both numbers, snapped to their columns. When no
+ * coordinate columns are configured, a complete point passes through; when
+ * only one column is configured, no point is stored so the candidate's cell
+ * cannot conflict with a cell override.
  */
 function gesturePoint(
   lon: number | null,
@@ -453,10 +455,12 @@ function gesturePoint(
   coordinates: ReviewCoordinates | null | undefined,
 ): Pick<RecordDraft, "lon" | "lat"> {
   const point = { lon: finiteOrNull(lon), lat: finiteOrNull(lat) };
-  const columns = pointColumns(coordinates);
-  if (!columns || point.lon === null || point.lat === null) {
+  if (point.lon === null || point.lat === null) {
     return { lon: null, lat: null };
   }
+  if (!coordinates) return point;
+  const columns = pointColumns(coordinates);
+  if (!columns) return { lon: null, lat: null };
   return snapPoint({ lon: point.lon, lat: point.lat }, columns);
 }
 
