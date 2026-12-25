@@ -694,6 +694,49 @@ def test_matcher_refuses_too_much_clipping_over_many_vertices() -> None:
         diff(base, target)
 
 
+def test_matcher_clips_larger_hull_by_smaller_to_bound_asymmetric_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Small base triangles enclosing a 2000-vertex target stay O(n * m), not O(m^2)."""
+    from grafy_api.features.artifacts.regions import diff as diff_module
+
+    base = detected(
+        *(
+            TextRegion(
+                polygon=[
+                    (100.0 + i, 100.0),
+                    (900.0 + i, 100.0),
+                    (500.0 + i, 900.0),
+                ],
+                text=f"tri{i}",
+            )
+            for i in range(5)
+        )
+    )
+    target = detected(
+        TextRegion(polygon=circle(500.0, 400.0, 100.0, 2000), text="circle")
+    )
+    clip_calls: list[tuple[int, int]] = []
+    real_clip = diff_module._convex_clip
+
+    def counted_clip(
+        subject: list[tuple[float, float]], clip: list[tuple[float, float]]
+    ) -> list[tuple[float, float]]:
+        clip_calls.append((len(subject), len(clip)))
+        return real_clip(subject, clip)
+
+    monkeypatch.setattr(diff_module, "_convex_clip", counted_clip)
+
+    result = diff(base, target)
+
+    assert len(clip_calls) == 5
+    assert all(clip_len <= subject_len for subject_len, clip_len in clip_calls)
+    assert all(
+        clip_len == 3 and subject_len == 2000 for subject_len, clip_len in clip_calls
+    )
+    assert_invariants(result)
+
+
 def test_matcher_never_compares_regions_apart_along_x() -> None:
     """3000 x 3000 comparisons would pass the sweep budget, so none of this is."""
     base = detected(

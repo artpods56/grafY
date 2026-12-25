@@ -617,7 +617,13 @@ def _hull_iou(base: _Shape, target: _Shape) -> float:
     """Intersection over union of the convex hulls of two regions."""
     if len(base.hull) < 3 or len(target.hull) < 3:
         return 0.0
-    intersection = _convex_clip(base.hull, target.hull)
+    # Clip the larger hull by the smaller one so Sutherland-Hodgman stays O(n * m)
+    # rather than growing a small subject by O(m) clip edges into O(m^2) work.
+    if len(base.hull) <= len(target.hull):
+        subject, clip = target.hull, base.hull
+    else:
+        subject, clip = base.hull, target.hull
+    intersection = _convex_clip(subject, clip)
     if len(intersection) < 3:
         return 0.0
     inter_area = polygon_area(intersection)
