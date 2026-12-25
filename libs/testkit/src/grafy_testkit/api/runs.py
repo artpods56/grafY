@@ -68,6 +68,7 @@ from grafy_core.domain.identity import (
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
+from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import SecretStr
 from starlette.testclient import WebSocketTestSession
 
@@ -624,12 +625,16 @@ def room_harness(
     heartbeat_seconds: float = 0.0,
     concurrency: int = 4,
     graphs: Mapping[str, GraphDocument] | None = None,
+    span_exporter: SpanExporter | None = None,
+    gated: bool = True,
 ) -> Iterator[RoomHarness]:
     """A booted app with two seeded Projects and a gated Run service.
 
     One Project lives in the Workspace the tests act in, one in a second Workspace the
     same actor belongs to: the difference between them is the only way to ask a route
     for a Project its Workspace does not own.
+
+    ``gated=False`` keeps the deployed Run service, which computes real nodes.
     """
 
     database_url = create_db_url(tmp_path, "room.sqlite3")
@@ -668,8 +673,13 @@ def room_harness(
             workspace_actor: _actor_or_token(switcher),
             websocket_browser_actor: switcher.actor,
         },
+        span_exporter=span_exporter,
     ) as client:
-        runner = install_gated_run_service(client.app, concurrency=concurrency)  # type: ignore[arg-type]
+        runner = (
+            install_gated_run_service(client.app, concurrency=concurrency)  # type: ignore[arg-type]
+            if gated
+            else GatedRunner()
+        )
         harness = RoomHarness(
             client=client,
             switcher=switcher,

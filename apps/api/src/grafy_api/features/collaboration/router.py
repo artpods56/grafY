@@ -38,6 +38,7 @@ from grafy_core.domain.errors import (
 from grafy_core.domain.identity import (
     ActorContext,
 )
+from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
@@ -48,6 +49,7 @@ from grafy_api.features.collaboration.dependencies import (
     IdentityServiceWsDependency,
     IdentityUnitOfWorkFactoryWsDependency,
     ProjectRoomHubWsDependency,
+    RoomOpening,
     RunServiceWsDependency,
 )
 from grafy_api.features.projects.contracts import ProjectHeadResponse
@@ -67,6 +69,7 @@ from grafy_api.realtime.run_events import instance_state_entry, run_summaries
 from grafy_api.realtime.sessions import CLOSE_PROTOCOL_ERROR, ProjectRoomSession
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_dependencies import browser_actor, require_browser_origin
+from grafy_api.shared.tracing import tracer
 
 from grafy_api.features.collaboration.commands import (
     bounded_detail,
@@ -125,6 +128,8 @@ async def join_project_room(
     websocket: WebSocket,
     workspace_id: UUID,
     project_id: UUID,
+    # First, so that signing in is part of opening the room.
+    opening: RoomOpening,
     hub: ProjectRoomHubWsDependency,
     collaboration: CollaborationWsDependency,
     runs: RunServiceWsDependency,
@@ -227,6 +232,7 @@ async def join_project_room(
         heartbeat_seconds = hub.heartbeat_seconds
         await websocket.send_json(ready.model_dump(mode="json"))
         await hub.activate(session)
+        opening.close()
         heartbeat_task: asyncio.Task[None] | None = None
         if heartbeat_seconds > 0:
             # A timer task, not a timeout around the receive: the ASGI receive is an
@@ -270,15 +276,28 @@ async def join_project_room(
                     )
                     return
                 if isinstance(message, ProjectCommandSubmitMessage):
-                    await handle_command_submit(
-                        session=session,
-                        actor=actor,
-                        collaboration=collaboration,
-                        runs=runs,
-                        hub=hub,
-                        message=message,
-                        auto_checkpointer=auto_checkpointer,
-                    )
+                    with tracer().start_as_current_span(
+                        "room.command",
+                        kind=SpanKind.SERVER,
+                        attributes={
+                            "grafy.workspace_id": str(workspace_id),
+                            "grafy.project_id": str(project_id),
+                            "grafy.room_session_id": str(
+                                session.project_room_session_id
+                            ),
+                            "grafy.command_id": str(message.command_id),
+                            "grafy.command_count": len(message.commands),
+                        },
+                    ):
+                        await handle_command_submit(
+                            session=session,
+                            actor=actor,
+                            collaboration=collaboration,
+                            runs=runs,
+                            hub=hub,
+                            message=message,
+                            auto_checkpointer=auto_checkpointer,
+                        )
                 else:
                     await handle_presence_update(
                         session=session,

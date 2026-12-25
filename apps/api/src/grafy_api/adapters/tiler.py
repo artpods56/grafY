@@ -5,6 +5,9 @@ import time
 from collections.abc import Sequence
 
 import httpx
+from opentelemetry.instrumentation.utils import suppress_http_instrumentation
+from opentelemetry.trace import SpanKind
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import Field, ValidationError
 
 from grafy_crypto.grants import MAX_PAGE, Grant, GrantSource, MosaicGrant
@@ -21,6 +24,7 @@ from grafy_api.ports.tiler import (
     WindowCoordinates,
     WindowPlacement,
 )
+from grafy_api.shared.tracing import tracer
 
 IMAGE_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 # Keep batch OCR window reads well below the tiler's default queue depth (32)
@@ -59,7 +63,7 @@ class HttpTiler(TilerPort):
 
     async def info(self, source: TiffSource) -> ImageInfoResponse:
         image, _ = await self._get(
-            source, "info", content_type="application/json", display=False
+            source, "info", "info", content_type="application/json", display=False
         )
         try:
             return ImageInfoResponse.model_validate_json(image.body)
@@ -71,19 +75,24 @@ class HttpTiler(TilerPort):
     ) -> TilerImage:
         image, _ = await self._get(
             source,
+            "tile",
             f"tiles/{z}/{x}/{y}.{extension}",
             content_type="image/png" if extension == "png" else "image/jpeg",
         )
         return image
 
     async def thumbnail(self, source: TiffSource, *, edge: int) -> TilerImage:
-        image, _ = await self._get(source, "thumbnail", params={"edge": edge})
+        image, _ = await self._get(
+            source, "thumbnail", "thumbnail", params={"edge": edge}
+        )
         return image
 
     async def geo_tile(
         self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
     ) -> TilerImage:
-        image, _ = await self._get(source, f"geo/tiles/{z}/{x}/{y}.{extension}")
+        image, _ = await self._get(
+            source, "geo_tile", f"geo/tiles/{z}/{x}/{y}.{extension}"
+        )
         return image
 
     async def geo_mosaic_tile(
@@ -114,6 +123,7 @@ class HttpTiler(TilerPort):
             expires_at=int(time.time()) + 60,
         )
         image, _ = await self._request(
+            "geo_mosaic_tile",
             "POST",
             f"geo/mosaic/tiles/{z}/{x}/{y}.{extension}",
             json_body={"grant": grant.sign_grant(self._signing_key())},
@@ -133,6 +143,7 @@ class HttpTiler(TilerPort):
         async with self._window_slots:
             image, headers = await self._get(
                 source,
+                "window",
                 "window",
                 params=params,
                 content_type="image/png",
@@ -154,6 +165,7 @@ class HttpTiler(TilerPort):
     async def _get(
         self,
         source: TiffSource,
+        operation: str,
         path: str,
         *,
         content_type: str | None = None,
@@ -171,6 +183,7 @@ class HttpTiler(TilerPort):
             expires_at=int(time.time()) + 60,
         )
         return await self._request(
+            operation,
             "GET",
             path,
             headers={"X-Grafy-Grant": grant.sign_grant(self._signing_key())},
@@ -187,6 +200,7 @@ class HttpTiler(TilerPort):
 
     async def _request(
         self,
+        operation: str,
         method: str,
         path: str,
         *,
@@ -196,6 +210,41 @@ class HttpTiler(TilerPort):
         params: dict[str, int] | None = None,
         display: bool = True,
         attempts: int = 1,
+    ) -> tuple[TilerImage, httpx.Headers]:
+        """Call the tiler inside one span, which the tiler's own spans continue."""
+        with (
+            tracer().start_as_current_span(
+                "tiler.request",
+                kind=SpanKind.CLIENT,
+                attributes={"grafy.tile_operation": operation},
+            ),
+            suppress_http_instrumentation(),
+        ):
+            sent_headers = dict(headers or {})
+            # Only this service gets the trace context: see bootstrap/tracing.py.
+            TraceContextTextMapPropagator().inject(sent_headers)
+            return await self._send(
+                method,
+                path,
+                headers=sent_headers,
+                json_body=json_body,
+                content_type=content_type,
+                params=params,
+                display=display,
+                attempts=attempts,
+            )
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str],
+        json_body: dict[str, object] | None,
+        content_type: str | None,
+        params: dict[str, int] | None,
+        display: bool,
+        attempts: int,
     ) -> tuple[TilerImage, httpx.Headers]:
         """Call one tiler path. `content_type=None` accepts PNG or JPEG."""
         config = self._config

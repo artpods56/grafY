@@ -48,6 +48,7 @@ from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
 
 from grafy_api.features.runs._engine.service_inputs import ServiceInputBuilder
+from grafy_api.shared.tracing import tracer
 
 
 @runtime_checkable
@@ -95,6 +96,25 @@ class NodeComputationRunner:
         )
 
     async def __call__(
+        self,
+        request: ComputationRequest,
+    ) -> Mapping[str, ArtifactOutputValue]:
+        key = request.instance.key
+        node = request.instance.node
+        with tracer().start_as_current_span(
+            "node.execute",
+            attributes={
+                "grafy.workspace_id": str(self._workspace_id),
+                "grafy.project_id": str(self._project_id),
+                "grafy.graph_id": key.graph_id,
+                "grafy.node_id": key.node_id,
+                "grafy.operator_id": node.operator_id,
+                "grafy.operator_version": node.operator_version,
+            },
+        ):
+            return await self._run(request)
+
+    async def _run(
         self,
         request: ComputationRequest,
     ) -> Mapping[str, ArtifactOutputValue]:

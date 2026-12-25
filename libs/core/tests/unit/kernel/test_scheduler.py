@@ -9,6 +9,7 @@ which turn a scheduler that stops dispatching into a failed test.
 """
 
 import asyncio
+import contextvars
 from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID
 
@@ -227,6 +228,32 @@ async def test_a_budget_of_one_keeps_the_second_branch_queued() -> None:
 
     assert runner.calls == ["A", "B"]
     assert result.status == "succeeded"
+
+
+async def test_a_computation_keeps_the_context_of_the_run_that_demanded_it() -> None:
+    demanded_by: contextvars.ContextVar[str] = contextvars.ContextVar("demanded_by")
+    seen: dict[str, str] = {}
+    gates = FakeRunner()
+
+    async def runner(request: ComputationRequest) -> Mapping[str, ArtifactOutputValue]:
+        seen[request.fingerprint] = demanded_by.get()
+        return await gates(request)
+
+    scheduler = build_scheduler(
+        store=InMemoryResultStore(), runner=runner, concurrency=1
+    )
+    demanded_by.set("run-1")
+    await scheduler.submit("run-1", plan_from({"A": []}))
+    demanded_by.set("run-2")
+    await scheduler.submit("run-2", plan_from({"B": [], "C": ["B"]}))
+
+    # A holds the only slot, so its completion is what dispatches B, and B's C.
+    for fingerprint in ("A", "B", "C"):
+        gates.release(fingerprint).set()
+    await _wait_run(scheduler, "run-1")
+    await _wait_run(scheduler, "run-2")
+
+    assert seen == {"A": "run-1", "B": "run-2", "C": "run-2"}
 
 
 # 2. A diamond joins.
