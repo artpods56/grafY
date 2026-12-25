@@ -1,17 +1,22 @@
 import { assert, describe, expect, it } from "vitest";
 
 import type {
+  ArtifactRef,
+  ArtifactRefSequence,
   ArtifactTypeSpec,
+  CanvasCard,
+  CanvasGraph,
+  CanvasNote,
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraphDocument,
 } from "@/lib/api";
 
 import {
   applyGraphCommandNormalized,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
   type AuthoredGraphEdge,
   type AuthoredGraphNode,
@@ -170,6 +175,7 @@ const source: AuthoredGraphNode = {
     { port: "incoming", id: "plug-b" },
   ],
   config: { caption: "sample", mode: "slow", body: "line one\nline two" },
+  refresh_generation: 0,
 };
 const collection: AuthoredGraphNode = {
   ...source,
@@ -211,70 +217,80 @@ const libraryOrigin: AuthoredGraphOrigin = {
     artifact_type: textType.id,
     schema_version: 2,
   },
+  role: "constant",
   collection_mode: "direct",
   conversion_path: [],
 };
-const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
-  views: [],
-  annotations: [
-    {
-      id: "note",
-      kind: "text",
-      position: { x: 149, y: -49 },
-      layout: { width: 100, height: 50 },
-      text: "Read this",
-      title: "",
-      color: "#B45309",
-      member_ids: [],
-    },
-    {
-      id: "frame",
-      kind: "section",
-      position: { x: 201, y: 147 },
-      layout: { width: 260, height: 243 },
-      text: "",
-      title: "",
-      color: "#010203",
-      member_ids: [],
-    },
-  ],
-  cards: [],
-  links: [],
-  bindings: [],
+const note: CanvasNote = {
+  id: "note",
+  position: { x: 149, y: -49 },
+  layout: { width: 100, height: 50 },
+  text: "Read this",
+  color: "#B45309",
+};
+const frame: CanvasGraph = {
+  id: "frame",
+  name: "OCR review",
+  color: "#010203",
+  empty_position: { x: 201, y: 147 },
 };
 
 function savedDocument() {
-  return createGraphDraft(
-    {
-      name: "Demo graph",
-      nodes: [source, collection],
-      edges: [
-        edge,
-        {
-          ...edge,
-          id: "back",
-          from_node: "collection",
-          from_port: "sequence",
-          to_node: "source",
-          to_port: "incoming",
-          to_plug: "plug-a",
-          projection: { path: [] },
-          conversion_path: [],
-        },
-      ],
-      origins: [
-        libraryOrigin,
-        {
-          ...libraryOrigin,
-          id: "operator-origin",
-          to_node: "source",
-          to_port: "more",
-          to_plug: "more-a",
-        },
-      ],
-    },
-    presentation,
-  );
+  return createCanvasDraft({
+    ...emptyCanvasDocument(),
+    name: "Demo graph",
+    graphs: [frame],
+    notes: [note],
+    nodes: [source, collection],
+    edges: [
+      edge,
+      {
+        ...edge,
+        id: "back",
+        from_node: "collection",
+        from_port: "sequence",
+        to_node: "source",
+        to_port: "incoming",
+        to_plug: "plug-a",
+        projection: { path: [] },
+        conversion_path: [],
+      },
+    ],
+    origins: [
+      libraryOrigin,
+      {
+        ...libraryOrigin,
+        id: "operator-origin",
+        to_node: "source",
+        to_port: "more",
+        to_plug: "more-a",
+      },
+    ],
+  });
+}
+
+/** A card that shows what `source` last made. */
+const FOLLOWING_CARD: CanvasCard = {
+  id: "card-1",
+  position: { x: 500, y: 50 },
+  layout: { width: 200, body_height: 150, appendix_height: null },
+  mode: "artifact",
+  source: {
+    kind: "output",
+    node_id: "source",
+    port: "result",
+    projection: { path: ["preview"] },
+  },
+};
+const PICTURE_OUTPUT = new Map([
+  [
+    "card-1",
+    { artifactTypeId: "image.raster", schemaVersion: 1, shape: "one" as const },
+  ],
+]);
+
+function withCards(...cards: CanvasCard[]): AuthoredGraphDocument {
+  return { ...authoredGraphDocument(savedDocument()), cards };
 }
 
 describe("discovery node placement", () => {
@@ -329,30 +345,58 @@ describe("discovery node placement", () => {
 });
 
 describe("cell document adapter", () => {
-  it("builds a named graph around the real dimensions of a step and a note", () => {
-    const saved = savedDocument();
-    const annotations = presentation.annotations.map((entry) =>
-      entry.kind === "section"
-        ? { ...entry, title: "OCR review", member_ids: ["source", "note"] }
-        : entry,
-    );
+  it("draws a Graph around the real dimensions of its step and note", () => {
+    const document = authoredGraphDocument(savedDocument());
+    const named = {
+      ...document,
+      nodes: document.nodes.map((node) =>
+        node.id === "source" ? { ...node, graph_id: "frame" } : node,
+      ),
+      notes: document.notes.map((entry) => ({ ...entry, graph_id: "frame" })),
+    };
+
     const { graph, surfaceById } = cellGraphFromAuthoredDocument(
-      authoredGraphDocument(saved),
+      named,
       registry,
-      { presentation: { ...presentation, annotations } },
     );
-    expect(surfaceById.frame).toMatchObject({
-      title: "OCR review",
+
+    expect(surfaceById["graph:frame"]).toMatchObject({
+      kind: "graph",
+      graphId: "frame",
+      name: "OCR review",
       memberIds: ["source", "note"],
+      callerCount: 0,
     });
-    expect(graph.cards.find((card) => card.id === "frame")).toMatchObject({
+    const members = graph.cards.filter(({ id }) =>
+      ["source", "note"].includes(id),
+    );
+    const top = Math.min(...members.map(({ row }) => row));
+    const bottom = Math.max(
+      ...members.map(({ row, heightCells }) => row + heightCells),
+    );
+    expect(graph.cards.find(({ id }) => id === "graph:frame")).toMatchObject({
+      kind: "graph",
       col: -2,
-      row: -4,
+      row: top - 3,
       widthCells: 17,
-      heightCells: 36,
+      heightCells: bottom - top + 5,
       resizable: false,
     });
-    expect(annotations[1]?.position).toEqual({ x: 201, y: 147 });
+  });
+
+  it("draws an empty Graph where the document keeps it, 16 by 8 cells", () => {
+    const { graph } = cellGraphFromAuthoredDocument(
+      authoredGraphDocument(savedDocument()),
+      registry,
+    );
+
+    expect(graph.cards.find(({ id }) => id === "graph:frame")).toMatchObject({
+      col: 8,
+      row: 6,
+      widthCells: 16,
+      heightCells: 8,
+      resizable: false,
+    });
   });
 
   it("rounds world positions to whole cells and returns positive zero near the origin", () => {
@@ -373,11 +417,8 @@ describe("cell document adapter", () => {
     const { graph, surfaceById } = cellGraphFromAuthoredDocument(
       document,
       registry,
-      {
-        presentation: saved.document.presentation,
-      },
     );
-    const [operator, collect, note, frame] = graph.cards;
+    const [operator, collect, drawnNote, drawnFrame] = graph.cards;
 
     expect(operator).toEqual({
       id: "source",
@@ -542,7 +583,7 @@ describe("cell document adapter", () => {
       showSparePlug: true,
       sparePlugId: "spare",
     });
-    expect(note).toMatchObject({
+    expect(drawnNote).toMatchObject({
       id: "note",
       kind: "annotation",
       title: "Note",
@@ -554,24 +595,12 @@ describe("cell document adapter", () => {
     });
     expect(surfaceById.note).toEqual({
       kind: "annotation",
-      variant: "note",
       color: "amber",
-      title: "",
       bodyText: "Read this",
-      memberIds: [],
-      layer: "under-cards",
     });
-    expect(frame).toMatchObject({
-      title: "Graph",
-      subtitle: "section",
-      widthCells: 10,
-      heightCells: 10,
-    });
+    expect(drawnFrame).toMatchObject({ title: "OCR review", kind: "graph" });
     // A colour the palette does not name is drawn as written, not as slate.
-    expect(surfaceById.frame).toMatchObject({
-      variant: "section",
-      color: "#010203",
-    });
+    expect(surfaceById["graph:frame"]).toMatchObject({ color: "#010203" });
     expect(graph.pipes).toEqual([
       {
         id: "edge",
@@ -600,14 +629,7 @@ describe("cell document adapter", () => {
         removeLabel: "Remove connection",
       },
     ]);
-    expect(createGraphDraft(document, saved.document.presentation)).toEqual(
-      saved,
-    );
-    expect(
-      cellGraphFromAuthoredDocument(document, registry).graph.cards.map(
-        ({ id }) => id,
-      ),
-    ).toEqual(["source", "collection"]);
+    expect(createCanvasDraft(document)).toEqual(saved);
   });
 
   it("moves secret inputs off the config band and costs the card no rows", () => {
@@ -719,7 +741,6 @@ describe("cell document adapter", () => {
         ],
       },
       registry,
-      { presentation: null },
     );
     expect(result.graph.cards[0]).toMatchObject({
       widthCells: 11,
@@ -882,9 +903,10 @@ describe("cell document adapter", () => {
     expect(graphCommandsFromCellDelete([], [])).toEqual([]);
   });
 
-  it("applies live nodeRunState, collapsedAppendices, and presentation cards + links", () => {
-    const document = authoredGraphDocument(savedDocument());
+  it("applies live nodeRunState, collapsedAppendices, and the cards that follow a step", () => {
+    const document = withCards(FOLLOWING_CARD);
     const result = cellGraphFromAuthoredDocument(document, registry, {
+      cardOutputValues: PICTURE_OUTPUT,
       nodeRunState: {
         source: {
           status: "done",
@@ -901,32 +923,6 @@ describe("cell document adapter", () => {
         },
       },
       collapsedAppendices: new Set(["source"]),
-      presentation: {
-        ...presentation,
-        cards: [
-          {
-            id: "card-1",
-            position: { x: 500, y: 50 },
-            layout: { width: 200, body_height: 150, appendix_height: null },
-            mode: "artifact",
-            artifact_ref: {
-              artifact_id: "art-1",
-              artifact_type: "image.raster",
-              schema_version: 1,
-            },
-          },
-        ],
-        links: [
-          {
-            id: "link-1",
-            source_node_id: "source",
-            source_port_name: "result",
-            target_card_id: "card-1",
-            projection: { path: ["preview"] },
-            route_offset: null,
-          },
-        ],
-      },
     });
 
     const sourceCard = result.graph.cards.find((c) => c.id === "source");
@@ -958,49 +954,27 @@ describe("cell document adapter", () => {
       previewKind: "image",
       artifactTypeId: "image.raster",
     });
-    expect(result.graph.pipes.find((p) => p.id === "link-1")).toEqual({
-      id: "link-1",
-      sourceCardId: "source",
-      sourcePortId: "result",
-      targetCardId: "card-1",
-      targetPortId: "card-input",
-      enabled: true,
-      sourcePortLabel: "result",
-      projectionLabel: "preview",
-      conversionLabel: null,
-      removeLabel: "Unlink (keep snapshot)",
-    });
+    expect(result.graph.pipes.find((p) => p.id === "card-link-card-1")).toEqual(
+      {
+        id: "card-link-card-1",
+        sourceCardId: "source",
+        sourcePortId: "result",
+        targetCardId: "card-1",
+        targetPortId: "card-input",
+        enabled: true,
+        sourcePortLabel: "result",
+        projectionLabel: "preview",
+        conversionLabel: null,
+        removeLabel: "Unlink (keep snapshot)",
+      },
+    );
   });
 
   it("marks a following card's plate while its producer is working", () => {
-    const document = authoredGraphDocument(savedDocument());
-    const cards = [
-      {
-        id: "card-1",
-        position: { x: 500, y: 50 },
-        layout: { width: 200, body_height: 150, appendix_height: null },
-        mode: "artifact",
-        artifact_ref: {
-          artifact_id: "art-1",
-          artifact_type: "image.raster",
-          schema_version: 1,
-        },
-      },
-    ];
-    const links = [
-      {
-        id: "link-1",
-        source_node_id: "source",
-        source_port_name: "result",
-        target_card_id: "card-1",
-        projection: { path: ["preview"] },
-        route_offset: null,
-      },
-    ];
+    const document = withCards(FOLLOWING_CARD);
     const sceneFor = (status: "working" | "done") =>
       cellGraphFromAuthoredDocument(document, registry, {
         nodeRunState: { source: { status } },
-        presentation: { ...presentation, cards, links },
       });
     expect(sceneFor("working").surfaceById["card-1"]).toMatchObject({
       producerLinked: true,
@@ -1066,10 +1040,12 @@ describe("cell document adapter", () => {
         artifact_type: textType.id,
         schema_version: textType.schema_version,
       },
+      role: "constant",
       collection_mode: "map",
       conversion_path: [{ id: "conv.text", version: 1 }],
     };
     const doc: AuthoredGraphDocument = {
+      ...emptyCanvasDocument(),
       name: "Services & Origins",
       nodes: [
         {
@@ -1089,6 +1065,7 @@ describe("cell document adapter", () => {
           config: {},
           input_plugs: [],
           artifact_type_bindings: [],
+          refresh_generation: 0,
         },
         {
           id: "consumer",
@@ -1100,6 +1077,7 @@ describe("cell document adapter", () => {
           config: {},
           input_plugs: [],
           artifact_type_bindings: [],
+          refresh_generation: 0,
         },
       ],
       edges: [
@@ -1116,41 +1094,30 @@ describe("cell document adapter", () => {
         },
       ],
       origins: [origin],
-    };
-    const docPresentation: SavedGraphDocument["presentation"] = {
-      views: [],
-      annotations: [],
       cards: [
         {
           id: "card-src",
           position: { x: 0, y: 0 },
-          artifact_ref: {
-            artifact_id: "a1",
-            artifact_type: textType.id,
-            schema_version: textType.schema_version,
+          source: {
+            kind: "artifact",
+            artifact_ref: {
+              artifact_id: "a1",
+              artifact_type: textType.id,
+              schema_version: textType.schema_version,
+            },
           },
           mode: "artifact",
         },
         {
           id: "card-follow",
           position: { x: 0, y: 400 },
-          artifact_ref: null,
+          source: { kind: "output", node_id: "source", port: "result" },
           mode: "artifact",
         },
       ],
-      links: [
-        {
-          id: "follow-link",
-          source_node_id: "source",
-          source_port_name: "result",
-          target_card_id: "card-follow",
-        },
-      ],
-      bindings: [],
     };
 
     const fallbackScene = cellGraphFromAuthoredDocument(doc, serviceRegistry, {
-      presentation: docPresentation,
       cardOutputValues: new Map([
         ["card-follow", { artifactTypeId: "scalar.text", shape: "many" }],
       ]),
@@ -1208,7 +1175,6 @@ describe("cell document adapter", () => {
     });
 
     const explicitScene = cellGraphFromAuthoredDocument(doc, serviceRegistry, {
-      presentation: docPresentation,
       originLinks: [
         {
           id: "explicit-origin-edge",
@@ -1325,40 +1291,25 @@ describe("artifact card pictures and output corner", () => {
     schema_version: 1,
   });
   function cardScene(
-    artifactRef: NonNullable<
-      SavedGraphDocument["presentation"]
-    >["cards"][number]["artifact_ref"],
-    options: Omit<
-      NonNullable<Parameters<typeof cellGraphFromAuthoredDocument>[2]>,
-      "presentation"
+    artifactRef: ArtifactRef | ArtifactRefSequence,
+    options: NonNullable<
+      Parameters<typeof cellGraphFromAuthoredDocument>[2]
     > = {},
     bodyHeight: number | null = 150,
   ) {
     return cellGraphFromAuthoredDocument(
-      authoredGraphDocument(savedDocument()),
+      withCards({
+        id: "card",
+        position: { x: 0, y: 0 },
+        layout:
+          bodyHeight === null
+            ? null
+            : { width: 250, body_height: bodyHeight, appendix_height: null },
+        mode: "artifact",
+        source: { kind: "artifact", artifact_ref: artifactRef },
+      }),
       registry,
-      {
-        ...options,
-        presentation: {
-          ...presentation,
-          cards: [
-            {
-              id: "card",
-              position: { x: 0, y: 0 },
-              layout:
-                bodyHeight === null
-                  ? null
-                  : {
-                      width: 250,
-                      body_height: bodyHeight,
-                      appendix_height: null,
-                    },
-              mode: "artifact",
-              artifact_ref: artifactRef,
-            },
-          ],
-        },
-      },
+      options,
     );
   }
 

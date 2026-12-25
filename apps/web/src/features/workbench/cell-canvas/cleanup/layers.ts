@@ -1,22 +1,9 @@
-import type { CellCardKind } from "../cell-model";
-
+/**
+ * Ranks and crossings for the layouts a person can pick besides Flow. Flow is
+ * `flow.ts`, the one Core has too.
+ */
 import type { LayoutSettings } from "./contract";
-
-export interface LayoutCard {
-  readonly id: string;
-  readonly widthCells: number;
-  readonly heightCells: number;
-  readonly serviceProvider: boolean;
-  readonly kind: CellCardKind;
-}
-
-export interface FlowEdge {
-  readonly source: string;
-  readonly target: string;
-  readonly sourceRowOffset: number;
-  readonly targetRowOffset: number;
-  readonly companion: boolean;
-}
+import type { LayoutEdge, LayoutItem } from "./model";
 
 export interface Link {
   other: Vertex;
@@ -27,7 +14,7 @@ export interface Link {
 
 export interface Vertex {
   /** A missing card reserves a track for a wire passing through this rank. */
-  card?: LayoutCard;
+  card?: LayoutItem;
   before: Link[];
   after: Link[];
   rank: number;
@@ -36,10 +23,10 @@ export interface Vertex {
   span: number;
   depth: number;
   tucked: boolean;
-  companions: LayoutCard[];
+  companions: LayoutItem[];
 }
 
-function vertex(card: LayoutCard | undefined, vertical: boolean): Vertex {
+function vertex(card: LayoutItem | undefined, vertical: boolean): Vertex {
   return {
     card,
     before: [],
@@ -60,21 +47,21 @@ function vertex(card: LayoutCard | undefined, vertical: boolean): Vertex {
  */
 function rankDag(
   vertices: Vertex[],
-  edges: FlowEdge[],
+  edges: LayoutEdge[],
   byId: Map<string, Vertex>,
 ) {
-  const outgoing = new Map<Vertex, FlowEdge[]>();
+  const outgoing = new Map<Vertex, LayoutEdge[]>();
   const targets = new Set<string>();
   for (const edge of edges) {
-    const source = byId.get(edge.source)!;
+    const source = byId.get(edge.sourceId)!;
     const list = outgoing.get(source) ?? [];
     list.push(edge);
     outgoing.set(source, list);
-    targets.add(edge.target);
+    targets.add(edge.targetId);
   }
   const visiting = new Set<Vertex>();
   const done = new Set<Vertex>();
-  const forward: FlowEdge[] = [];
+  const forward: LayoutEdge[] = [];
   const roots = vertices.filter((v) => !targets.has(v.card!.id));
   for (const root of [...roots, ...vertices]) {
     if (done.has(root)) continue;
@@ -90,7 +77,7 @@ function rankDag(
         stack.pop();
         continue;
       }
-      const child = byId.get(edge.target)!;
+      const child = byId.get(edge.targetId)!;
       if (visiting.has(child)) continue;
       forward.push(edge);
       if (!done.has(child)) stack.push({ node: child, next: 0 });
@@ -101,9 +88,9 @@ function rankDag(
   // side chain moves as a whole to meet its first consumer.
   const children = new Map<Vertex, Vertex[]>();
   for (const edge of forward) {
-    const source = byId.get(edge.source)!;
+    const source = byId.get(edge.sourceId)!;
     const list = children.get(source) ?? [];
-    list.push(byId.get(edge.target)!);
+    list.push(byId.get(edge.targetId)!);
     children.set(source, list);
   }
   for (const node of [...done].reverse()) {
@@ -133,17 +120,17 @@ function connect(
 }
 
 export function buildLayers(
-  cards: LayoutCard[],
-  edges: FlowEdge[],
+  cards: readonly LayoutItem[],
+  edges: readonly LayoutEdge[],
   settings: LayoutSettings,
 ): Vertex[][] {
   const vertical = settings.algorithm === "vertical";
   const byId = new Map(cards.map((card) => [card.id, vertex(card, vertical)]));
   // A comparison is part of its owner's footprint in every orientation.
   for (const edge of edges) {
-    if (!edge.companion) continue;
-    const owner = byId.get(edge.source)!;
-    const companion = byId.get(edge.target)!.card!;
+    if (edge.kind !== "companion") continue;
+    const owner = byId.get(edge.sourceId)!;
+    const companion = byId.get(edge.targetId)!.card!;
     owner.companions.push(companion);
     if (vertical) {
       owner.span += companion.widthCells + 2;
@@ -157,16 +144,16 @@ export function buildLayers(
   const vertices = [...byId.values()];
   const forward = rankDag(
     vertices,
-    edges.filter((edge) => !edge.companion),
+    edges.filter((edge) => edge.kind !== "companion"),
     byId,
   );
   const layers: Vertex[][] = [];
   for (const node of vertices) (layers[node.rank] ??= []).push(node);
   for (const edge of forward) {
-    let source = byId.get(edge.source)!;
-    const target = byId.get(edge.target)!;
+    let source = byId.get(edge.sourceId)!;
+    const target = byId.get(edge.targetId)!;
     const long = target.rank > source.rank + 1;
-    let port = edge.sourceRowOffset;
+    let port = edge.sourcePortRow;
     // Subdivide skip edges. These vertices participate in crossing reduction
     // and reserve empty rows through the intervening cards during compaction.
     while (source.rank + 1 < target.rank) {
@@ -177,7 +164,7 @@ export function buildLayers(
       source = track;
       port = 0;
     }
-    connect(source, target, port, edge.targetRowOffset, long ? 0.25 : 1);
+    connect(source, target, port, edge.targetPortRow, long ? 0.25 : 1);
   }
   if (settings.tuckProviders) {
     for (const node of vertices) {

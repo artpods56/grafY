@@ -7,7 +7,13 @@
  * closing a cycle, and `cell-document-adapter` stays the only module that knows
  * all of them.
  */
-import type { ArtifactTypeKey, NodeRegistry, Port } from "@/lib/api";
+import type {
+  ArtifactTypeKey,
+  CanvasCard,
+  NodeRegistry,
+  Port,
+  ServiceContract,
+} from "@/lib/api";
 
 import {
   ARTIFACT_CARD_HEIGHT_MAX,
@@ -122,4 +128,27 @@ export function collectionTypeLabel(
     ?.title.trim();
   if (!title) return `${id}@${version}`;
   return version > 1 ? `${title} · v${version}` : title;
+}
+
+/** What a service port offers or needs, in the names of the catalog. */
+export function servicePortContractLabel(
+  port: Port,
+  serviceContracts: readonly ServiceContract[] | undefined,
+): string {
+  const contracts = port.service_contracts ?? [];
+  if (contracts.length === 0) return "service";
+  return contracts
+    .map((key) => {
+      const match = serviceContracts?.find(
+        (contract) =>
+          contract.id === key.id && contract.version === key.version,
+      );
+      return match?.title ?? `${key.id}@${key.version}`;
+    })
+    .join(", ");
+}
+
+/** What a card holds itself, or null when it follows a step or shows nothing. */
+export function cardArtifactValue(card: CanvasCard) {
+  return card.source?.kind === "artifact" ? card.source.artifact_ref : null;
 }

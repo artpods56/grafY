@@ -23,7 +23,14 @@ import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { ResultOrigin } from "../artifacts/recognition-history";
 
 import type { StageViewport } from "./cell-glass-stage";
-import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";
+import type { CallabilityIssueKind } from "../authoring/graph-interface";
+import type {
+  CellCoord,
+  CellPort,
+  CellRect,
+  PortShape,
+  WorldPoint,
+} from "./cell-model";
 import type { WorldBounds } from "./use-cell-viewport";
 
 export type { ArtifactPreviewKind };
@@ -628,25 +635,49 @@ export type AnnotationColorToken =
  */
 export type AnnotationColorValue = AnnotationColorToken | `#${string}`;
 
-/** A named graph retains its original presentation kind, `section`. */
-export type AnnotationVariant = "section" | "note";
-
+/** A sticky note a person wrote beside their steps. */
 export interface AnnotationCardSurfaceData {
   kind: "annotation";
-  variant: AnnotationVariant;
   color: AnnotationColorValue;
-  /** A graph's name, empty for notes. */
-  title: string;
-  /** The cards a named graph carries; empty for notes. */
-  memberIds: readonly string[];
-  /** A note's text; empty for every other variant. */
   bodyText: string;
-  /** Annotations sit above the frosted glass sheet and below cards. */
-  layer: "under-cards";
+}
+
+/** One reason a Graph runs here but cannot be called, and the step to blame. */
+export interface GraphCallabilityNote {
+  readonly kind: CallabilityIssueKind;
+  readonly nodeId: string;
+  readonly stepTitle: string;
+  /** The rest of a sentence, starting in lower case. */
+  readonly reason: string;
+}
+
+/** One port a call of the Graph has, and the step on this canvas that owns it. */
+export interface GraphFramePort {
+  /** The member step's own port, as its card names it. */
+  readonly memberId: string;
+  readonly memberPort: string;
+  readonly port: CellPort;
+}
+
+/** The frame of a Graph (ADR 0041), drawn around the cards that belong to it. */
+export interface GraphFrameSurfaceData {
+  kind: "graph";
+  graphId: string;
+  name: string;
+  color: AnnotationColorValue;
+  /** Every step, card and note in the Graph. Empty for an empty Graph. */
+  memberIds: readonly string[];
+  /** Call steps elsewhere on the canvas that run this Graph. */
+  callerCount: number;
+  /** Empty when the Graph can be called. */
+  callability: readonly GraphCallabilityNote[];
+  /** What a call takes and hands back (ADR 0040), for the folded capsule. */
+  ports: readonly GraphFramePort[];
 }
 
 export type CellCardSurfaceData =
   | OperatorCardSurfaceData
   | ArtifactCardSurfaceData
   | CollectionCardSurfaceData
-  | AnnotationCardSurfaceData;
+  | AnnotationCardSurfaceData
+  | GraphFrameSurfaceData;

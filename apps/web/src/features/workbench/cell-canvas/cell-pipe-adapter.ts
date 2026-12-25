@@ -1,31 +1,30 @@
 /**
  * Pipes: the edges between cards, the artifact origins that feed a plug, and
- * the presentation links that wire a node output to an artifact card.
+ * the line from a step to the card that shows its output.
  *
  * A pipe is only ever a routing problem's input, so this module reads card ids
  * and never sizes or paints anything: it turns the document's connections into
  * the endpoints the cell router expects, and turns one drop into the command
  * that adds an edge.
  */
-import type { SavedGraphDocument } from "@/lib/api";
-
-import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
+import {
+  CARD_INPUT_HANDLE_ID,
+  cardEdgeId,
+} from "../artifacts/card-presentation";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import type {
   AuthoredGraphDocument,
+  AuthoredGraphOrigin,
   GraphCommand,
 } from "../authoring/graph-document";
 import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
 
 import type { CellPipeModel } from "./cell-model";
-import { PLUG_SEPARATOR, targetPortId } from "./cell-adapter-shared";
-
-type PresentationCards = NonNullable<
-  SavedGraphDocument["presentation"]
->["cards"];
-type PresentationLinks = NonNullable<
-  SavedGraphDocument["presentation"]
->["links"];
+import {
+  PLUG_SEPARATOR,
+  cardArtifactValue,
+  targetPortId,
+} from "./cell-adapter-shared";
 
 /** A card-to-card origin the caller has already resolved to concrete cards. */
 export interface CellOriginLink {
@@ -48,16 +47,55 @@ export interface CellPipeMetadata {
   removeLabel?: string;
 }
 
+export interface OriginRoleInGraph {
+  readonly role: AuthoredGraphOrigin["role"];
+  readonly graphName: string;
+}
+
+/**
+ * What a held value is to the Graph its step belongs to. Null for a loose step:
+ * no call can take that along, so there is nothing to tell apart.
+ */
+export function originRoleInGraph(
+  document: AuthoredGraphDocument,
+  originId: string,
+): OriginRoleInGraph | null {
+  const origin = document.origins.find(({ id }) => id === originId);
+  const node = document.nodes.find(({ id }) => id === origin?.to_node);
+  const graph = document.graphs.find(({ id }) => id === node?.graph_id);
+  return origin && graph ? { role: origin.role, graphName: graph.name } : null;
+}
+
+/** The role of each origin that feeds a step inside a Graph. */
+function originRolesInGraphs(
+  document: AuthoredGraphDocument,
+): ReadonlyMap<string, AuthoredGraphOrigin["role"]> {
+  const inGraph = new Set(
+    document.nodes.filter((node) => node.graph_id).map((node) => node.id),
+  );
+  return new Map(
+    document.origins
+      .filter((origin) => inGraph.has(origin.to_node))
+      .map((origin) => [origin.id, origin.role]),
+  );
+}
+
+function roleOf(
+  roles: ReadonlyMap<string, AuthoredGraphOrigin["role"]>,
+  originId: string,
+): Pick<CellPipeModel, "originRole"> {
+  const originRole = roles.get(originId);
+  return originRole ? { originRole } : {};
+}
+
 /**
  * Every pipe in the scene. Document edges are always mapped; origins become
  * artifact-card-to-plug pipes unless the caller named its own links, and
- * origin pipes and presentation links only survive when both of their ends are
- * cards on the canvas.
+ * origin pipes and card lines only survive when both of their ends are cards on
+ * the canvas.
  */
 export function buildCellPipes(
   document: AuthoredGraphDocument,
-  cards: PresentationCards,
-  presentationLinks: PresentationLinks,
   cardIds: ReadonlySet<string>,
   options?: {
     semantics?: ResolvedGraphSemantics;
@@ -66,6 +104,7 @@ export function buildCellPipes(
   },
 ): CellPipeModel[] {
   const originPipes: CellPipeModel[] = [];
+  const originRoles = originRolesInGraphs(document);
   if (options?.originLinks !== undefined) {
     for (const link of options.originLinks) {
       if (!cardIds.has(link.sourceCardId) || !cardIds.has(link.targetCardId)) {
@@ -79,6 +118,7 @@ export function buildCellPipes(
         targetPortId: link.targetPortId,
         enabled: true,
         collectionMode: link.collectionMode,
+        ...roleOf(originRoles, link.originId),
         sourcePortLabel: "artifact",
         projectionLabel: null,
         conversionLabel: link.conversionCount
@@ -95,7 +135,7 @@ export function buildCellPipes(
       const remaining = new Set(
         cardArtifactRefs(origin.value).map((ref) => ref.artifact_id),
       );
-      for (const card of cards) {
+      for (const card of document.cards) {
         if (!cardIds.has(card.id)) continue;
         if (
           origin.source_card_ids != null &&
@@ -103,7 +143,7 @@ export function buildCellPipes(
         ) {
           continue;
         }
-        const value = card.artifact_ref ?? null;
+        const value = cardArtifactValue(card);
         const refs = cardArtifactRefs(value);
         if (
           !value ||
@@ -125,6 +165,7 @@ export function buildCellPipes(
           collectionMode:
             options?.semantics?.origins.get(origin.id)?.collectionMode ??
             origin.collection_mode,
+          ...roleOf(originRoles, origin.id),
           sourcePortLabel: "artifact",
           projectionLabel: null,
           conversionLabel: origin.conversion_path.length
@@ -172,28 +213,30 @@ export function buildCellPipes(
       };
     }),
     ...originPipes,
-    ...presentationLinks.flatMap((link): CellPipeModel[] => {
+    ...document.cards.flatMap(({ id: cardId, source }): CellPipeModel[] => {
       if (
-        !cardIds.has(link.source_node_id) ||
-        !cardIds.has(link.target_card_id)
+        source?.kind !== "output" ||
+        !cardIds.has(source.node_id) ||
+        !cardIds.has(cardId)
       ) {
         return [];
       }
-      const meta = options?.pipeMetadataById?.get(link.id);
+      const id = cardEdgeId(cardId);
+      const meta = options?.pipeMetadataById?.get(id);
       return [
         {
-          id: link.id,
-          sourceCardId: link.source_node_id,
-          sourcePortId: link.source_port_name,
-          targetCardId: link.target_card_id,
+          id,
+          sourceCardId: source.node_id,
+          sourcePortId: source.port,
+          targetCardId: cardId,
           targetPortId: CARD_INPUT_HANDLE_ID,
           enabled: true,
-          sourcePortLabel: meta?.sourcePortLabel ?? link.source_port_name,
+          sourcePortLabel: meta?.sourcePortLabel ?? source.port,
           projectionLabel:
             meta?.projectionLabel !== undefined
               ? meta.projectionLabel
-              : link.projection?.path.length
-                ? link.projection.path.join(".")
+              : source.projection?.path.length
+                ? source.projection.path.join(".")
                 : null,
           conversionLabel: null,
           removeLabel: meta?.removeLabel ?? "Unlink (keep snapshot)",

@@ -27,7 +27,6 @@ vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
 const SCOPE: TableColumnFetchScope = {
   workspaceId: "ws-1",
   projectId: "proj-1",
-  graphId: "main",
   refreshToken: 0,
 };
 
@@ -93,7 +92,6 @@ describe("usePortSchemaFields", () => {
             result_fingerprint: "fp-a",
             instance: {
               key: {
-                graph_id: "main",
                 node_id: "producer-a",
                 call_path: [],
                 map_index: null,

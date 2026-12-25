@@ -51,11 +51,11 @@ function storedArtifactId(
   );
 }
 
-/** A Graph the stored outputs can actually be read from. */
+/** A saved Project: only that has stored outputs to read. */
 function readableScope(
   scope: TableColumnFetchScope | null,
 ): TableColumnFetchScope | null {
-  return scope && scope.projectId && scope.graphId ? scope : null;
+  return scope?.projectId ? scope : null;
 }
 
 /**
@@ -80,7 +80,6 @@ export function usePortSchemaFields(
   const instances = useInstanceOutputs({
     workspaceId: scope?.workspaceId ?? "",
     projectId: instanceScope?.projectId ?? null,
-    graphId: instanceScope?.graphId ?? null,
     nodeId: producer?.producerNodeId ?? "",
     resultFingerprint: producer?.producerResultFingerprint ?? null,
     refreshToken: scope?.refreshToken ?? 0,
@@ -114,7 +113,7 @@ export function usePortSchemaFields(
     };
   }
   const { sourceLabel } = source;
-  // Nothing stored to read: the step has not run, the Graph is not saved yet,
+  // Nothing stored to read: the step has not run, the Project is not saved yet,
   // or there is no Workspace to read the dropped format through.
   if (source.kind === "edge" && !producer) {
     return { status: "not_run", sourceLabel };

@@ -7,9 +7,10 @@
  */
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 
-import type {
-  AuthoredGraphDocument,
-  AuthoredGraphNode,
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type AuthoredGraphNode,
 } from "../authoring/graph-document";
 
 const textType = { id: "scalar.text", schema_version: 1 };
@@ -246,6 +247,7 @@ export function fixtureNode(
     artifact_type_bindings: [],
     input_plugs: [],
     config,
+    refresh_generation: 0,
   };
 }
 
@@ -253,7 +255,7 @@ export function fixtureDocument(
   nodes: readonly AuthoredGraphNode[],
   edges: AuthoredGraphDocument["edges"] = [],
 ): AuthoredGraphDocument {
-  return { name: "Fixture", nodes, edges, origins: [] };
+  return { ...emptyCanvasDocument(), name: "Fixture", nodes, edges };
 }
 
 /** `Schema` → `Ask a model`'s `Answer format`. */
@@ -401,6 +403,7 @@ export function configOrigin(
     id: `library-to-${to}-${field}`,
     to_node: to,
     to_port: `config.${field}`,
+    role: "constant",
     collection_mode: "direct",
     conversion_path: [],
     value: {

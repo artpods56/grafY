@@ -42,6 +42,7 @@ function fixtureNode(id: string, operator: string) {
     config: defaultNodeConfig(spec),
     input_plugs: [],
     artifact_type_bindings: [],
+    refresh_generation: 0,
   };
 }
 

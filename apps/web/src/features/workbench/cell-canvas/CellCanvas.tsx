@@ -29,6 +29,7 @@ import {
 import type { NamedGraphPresentation } from "./named-graph-presentation";
 import { pipeEmphasis } from "./pipe-emphasis";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
+import { CellNamedGraph } from "./cards/CellNamedGraph";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
 import { CellCardBoundary } from "./cards/CellCardBoundary";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
@@ -79,8 +80,13 @@ import {
   type OpenSpreadSnapshot,
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
-import { isAnnotationCard, isSectionCard } from "./section-containment";
-import { frameAroundMembers } from "./section-frames";
+import {
+  isBackdropCard,
+  membersAfterChange,
+  type CanAssignToGraph,
+  type CellMembershipChange,
+} from "./graph-membership";
+import { frameAroundMembers } from "./graph-frame-cards";
 import {
   cardNearViewport,
   cardPictureEdge,
@@ -140,7 +146,7 @@ import {
 import { useFadeZoom } from "./use-fade-zoom";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
 
-export type { CellCardMove, CellConnectionEnds };
+export type { CellCardMove, CellConnectionEnds, CellMembershipChange };
 
 export interface CellCanvasStats {
   cards: number;
@@ -222,6 +228,7 @@ export interface CellCanvasHandle {
 
 export interface CellCanvasProps extends InlineArtifactEditingProps {
   graph: CellGraph;
+  /** Actions and local state of each Graph's frame, by Graph id. */
   namedGraphs?: ReadonlyMap<string, NamedGraphPresentation>;
   mutedCardIds?: ReadonlySet<string>;
   /** A marquee may only pick pipes with both original endpoints visible. */
@@ -244,7 +251,19 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   autoFitOnMount?: boolean;
   dataGraph?: string;
   exposeDebugApi?: boolean;
-  onMoveCards?: (moves: readonly CellCardMove[]) => void;
+  /**
+   * A drop. `membership` comes with it when the cards crossed the frame of a
+   * Graph: write both as one batch (`graphCommandsFromCellMovesForDocument`).
+   */
+  onMoveCards?: (
+    moves: readonly CellCardMove[],
+    membership?: CellMembershipChange,
+  ) => void;
+  /**
+   * Whether dropped cards may join or leave a Graph. Unset, a drop never changes
+   * who belongs to one, and a frame stretches after its members wherever they go.
+   */
+  canAssignToGraph?: CanAssignToGraph;
   onDragCardsProgress?: (positions: readonly CellCardMove[] | null) => void;
   /** A canvas gesture (drag, pan, marquee, resize, connect) started or ended. */
   onGestureActiveChange?: (active: boolean) => void;
@@ -315,7 +334,6 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
    */
   onOperatorUnbindConfigField?: (cardId: string, fieldId: string) => void;
   onAnnotationTextChange?: (cardId: string, text: string) => void;
-  onAnnotationTitleChange?: (cardId: string, title: string) => void;
   /** `#rrggbb`, as the document stores it. */
   onAnnotationColorChange?: (cardId: string, color: string) => void;
   onArtifactInspect?: (cardId: string) => void;
@@ -414,6 +432,19 @@ export function projectReadOnlyCard(card: CellCardModel): CellCardModel {
   readOnlyCardProjection.set(card, fresh);
   return fresh;
 }
+/** Whether a card stands for a whole Graph folded into a capsule. */
+function isFolded(
+  cardId: string,
+  surfaces: Readonly<Record<string, CellCardSurfaceData>>,
+  namedGraphs: ReadonlyMap<string, NamedGraphPresentation> | undefined,
+): boolean {
+  const surface = surfaces[cardId];
+  return (
+    surface?.kind === "graph" &&
+    namedGraphs?.get(surface.graphId)?.collapsed === true
+  );
+}
+
 /** Cells between a card and the node the port chooser adds beside it. */
 const CHOOSER_NODE_GAP_CELLS = 3;
 /** The landing outline of the card a wire dropped on empty canvas places. */
@@ -589,7 +620,7 @@ const TOUCH_OWNED_SELECTOR = [
 
 /** The part of a card a finger moves it by; everywhere else a finger pans. */
 const TOUCH_DRAG_HANDLE_SELECTOR =
-  '[data-card-header="true"], [data-annotation-label="true"]';
+  '[data-card-header="true"], [data-graph-name="true"]';
 
 /** How long a lifted finger's click may trail its `pointerup`. */
 const TAP_CLICK_GRACE_MS = 600;
@@ -712,6 +743,7 @@ export function CellCanvas({
   dataGraph,
   exposeDebugApi = false,
   onMoveCards,
+  canAssignToGraph,
   onDragCardsProgress,
   onGestureActiveChange,
   onSpreadGestureActiveChange,
@@ -742,7 +774,6 @@ export function CellCanvas({
   onOperatorUnbindConfigField,
   onAnnotationColorChange,
   onAnnotationTextChange,
-  onAnnotationTitleChange,
   onArtifactInspect,
   onArtifactDownload,
   onArtifactSaveToLibrary,
@@ -911,6 +942,7 @@ export function CellCanvas({
     portKey: string | null;
   } | null>(null);
   const onMoveCardsRef = React.useRef(onMoveCards);
+  const canAssignToGraphRef = React.useRef(canAssignToGraph);
   const onDragCardsProgressRef = React.useRef(onDragCardsProgress);
   const onGestureActiveChangeRef = React.useRef(onGestureActiveChange);
   const onSpreadGestureActiveChangeRef = React.useRef(
@@ -1174,7 +1206,9 @@ export function CellCanvas({
           onDragCardsProgressRef.current?.(effect.moves);
           return;
         case "commitMoveCards":
-          onMoveCardsRef.current?.(effect.moves);
+          if (effect.membership)
+            onMoveCardsRef.current?.(effect.moves, effect.membership);
+          else onMoveCardsRef.current?.(effect.moves);
           return;
         case "setMergeTarget":
         case "setSpreadInsertTarget":
@@ -1359,16 +1393,15 @@ export function CellCanvas({
     ],
   );
 
-  const { underCardsAnnotations, foregroundCards } = React.useMemo(() => {
+  const { backdropCards, foregroundCards } = React.useMemo(() => {
     const frames: CellCardModel[] = [];
     const notes: CellCardModel[] = [];
     const foreground: CellCardModel[] = [];
     for (const card of effectiveGraph.cards) {
-      if (namedGraphs?.get(card.id)?.collapsed) {
-        foreground.push(card);
-      } else if (isSectionCard(card.id, surfaceById)) {
+      const kind = surfaceById[card.id]?.kind;
+      if (kind === "graph" && !isFolded(card.id, surfaceById, namedGraphs)) {
         frames.push(card);
-      } else if (isAnnotationCard(card.id, surfaceById)) {
+      } else if (kind === "annotation") {
         notes.push(card);
       } else {
         foreground.push(card);
@@ -1376,7 +1409,7 @@ export function CellCanvas({
     }
     // A frame created around an existing note must leave it clickable.
     return {
-      underCardsAnnotations: [...frames, ...notes],
+      backdropCards: [...frames, ...notes],
       foregroundCards: foreground,
     };
   }, [effectiveGraph.cards, surfaceById, namedGraphs]);
@@ -1403,12 +1436,12 @@ export function CellCanvas({
   const canWire = React.useCallback(
     (ends: CellConnectionEnds) => {
       for (const id of [ends.sourceCardId, ends.targetCardId]) {
-        if (mutedCardIds?.has(id) || namedGraphs?.get(id)?.collapsed)
+        if (mutedCardIds?.has(id) || isFolded(id, surfaceById, namedGraphs))
           return false;
       }
       return onCanConnect?.(ends) ?? true;
     },
-    [mutedCardIds, namedGraphs, onCanConnect],
+    [mutedCardIds, namedGraphs, onCanConnect, surfaceById],
   );
 
   const [geometryCache] = React.useState(createCanvasGeometryCache);
@@ -1629,6 +1662,7 @@ export function CellCanvas({
     screenToWorldRef.current = screenToWorld;
 
     onMoveCardsRef.current = onMoveCards;
+    canAssignToGraphRef.current = canAssignToGraph;
     onDragCardsProgressRef.current = onDragCardsProgress;
     onGestureActiveChangeRef.current = onGestureActiveChange;
     onSpreadGestureActiveChangeRef.current = onSpreadGestureActiveChange;
@@ -1877,7 +1911,7 @@ export function CellCanvas({
         slot: nearestFreeRect(
           skeletonRectForDrop(worldPoint, direction, punchedRef.current),
           graphRef.current.cards.filter(
-            ({ id }) => !isAnnotationCard(id, surfaceByIdRef.current),
+            ({ id }) => !isBackdropCard(id, surfaceByIdRef.current),
           ),
         ),
         sourceCardId: card.id,
@@ -2223,11 +2257,12 @@ export function CellCanvas({
       const layout = layoutRef.current;
       if (!indexAtPickup || !docking || !layout) return;
       const selectedCardIds = store.getSelection().cardIds;
-      const namedGraphs = namedGraphsRef.current;
+      const isCapsule = (id: string) =>
+        isFolded(id, surfaceByIdRef.current, namedGraphsRef.current);
       const containsCapsule =
-        namedGraphs?.get(cardId)?.collapsed ||
+        isCapsule(cardId) ||
         ((selectedCardIds.has(cardId) || event.shiftKey) &&
-          [...selectedCardIds].some((id) => namedGraphs?.get(id)?.collapsed));
+          [...selectedCardIds].some(isCapsule));
       dispatch({
         kind: "cardPointerDown",
         cardId,
@@ -2256,6 +2291,7 @@ export function CellCanvas({
         hasMergeCallback: onMergeArtifactCardsRef.current !== undefined,
         hasInsertCallback:
           onInsertArtifactCardIntoSequenceRef.current !== undefined,
+        canAssignToGraph: canAssignToGraphRef.current ?? null,
       });
     },
     [dispatch, screenToWorld, store, touchDownAction],
@@ -2780,11 +2816,14 @@ export function CellCanvas({
     };
   };
 
+  /** What releasing the drag here would do to who belongs to a Graph. */
+  const dropChange = drag?.movedBeyondClick ? drag.membership : null;
+
   // Stretch the visible frame during a member drag or resize, without
   // changing the hit-test grid or relaying out pipes on every animation frame.
   const memberRect = (id: string) => {
     const member = index.cardsById.get(id);
-    if (!member || isSectionCard(id, surfaceById)) return undefined;
+    if (!member) return undefined;
     const offset = offsetOf(member);
     if (!offset) return member;
     return {
@@ -3083,28 +3122,46 @@ export function CellCanvas({
             onRemoveMember={editable ? onCollectionRemoveMember : undefined}
           />,
         );
+      case "graph": {
+        const members = membersAfterChange(
+          surface.memberIds,
+          card.id,
+          dropChange,
+        );
+        const followsMembers =
+          !visualOffset &&
+          (dragFrame || resizePreview || remoteCardPositions.size > 0) &&
+          !isFolded(card.id, surfaceById, namedGraphs);
+        return guard(
+          <CellNamedGraph
+            key={card.id}
+            {...baseProps}
+            card={
+              followsMembers
+                ? frameAroundMembers(resolvedCard, members, memberRect)
+                : resolvedCard
+            }
+            surface={surface}
+            graph={namedGraphs?.get(surface.graphId)}
+            editable={editable}
+            dropTarget={dropChange?.graphId === surface.graphId}
+            inlineEditingCardId={
+              editable && inlineEditingCardId === card.id ? card.id : null
+            }
+            onSetInlineEditingCardId={
+              editable ? onSetInlineEditingCardId : undefined
+            }
+          />,
+        );
+      }
       case "annotation":
         return guard(
           <CellAnnotationCard
             key={card.id}
             {...baseProps}
-            namedGraph={namedGraphs?.get(card.id)}
-            card={
-              !namedGraphs?.get(card.id)?.collapsed &&
-              surface.memberIds.length &&
-              !visualOffset &&
-              (dragFrame || resizePreview || remoteCardPositions.size > 0)
-                ? frameAroundMembers(
-                    resolvedCard,
-                    surface.memberIds,
-                    memberRect,
-                  )
-                : resolvedCard
-            }
             surface={surface}
             onColorChange={editable ? onAnnotationColorChange : undefined}
             onTextChange={editable ? onAnnotationTextChange : undefined}
-            onTitleChange={editable ? onAnnotationTitleChange : undefined}
             inlineEditingCardId={
               editable && inlineEditingCardId === card.id ? card.id : null
             }
@@ -3147,13 +3204,13 @@ export function CellCanvas({
           onPipeHover={onPipeHover}
           onPipeSelect={onPipeSelect}
         />
-        {underCardsAnnotations.length > 0 ? (
+        {backdropCards.length > 0 ? (
           <CellViewportLayer
             layer="under-cards"
             viewport={viewport}
             fadeZoom={fadeZoom}
           >
-            {underCardsAnnotations.map((card) => renderCard(card))}
+            {backdropCards.map((card) => renderCard(card))}
           </CellViewportLayer>
         ) : null}
         {/* After the frames, before the cards: a pipe being wired lies over

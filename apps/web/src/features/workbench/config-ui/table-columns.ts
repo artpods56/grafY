@@ -1,7 +1,7 @@
 import type {
   NodeSpec,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
   TableIdentityHint,
 } from "@/lib/api";
 
@@ -78,7 +78,6 @@ export type PortTableColumnState =
 export interface TableColumnFetchScope {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   /** The room's instance revision: each bump re-reads the stored output. */
   readonly refreshToken: number;
 }
@@ -99,7 +98,7 @@ export interface PortTableSourcesInput {
     readonly targetPort: string;
     readonly enabled?: boolean;
   }[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   /** The producer steps' stored output fingerprints, by step id. */
   readonly fingerprintsByNodeId: Readonly<
     Record<string, string | null | undefined>

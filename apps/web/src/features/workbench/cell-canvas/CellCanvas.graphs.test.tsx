@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CellCanvas } from "./CellCanvas";
 import type { CellCardSurfaceData } from "./cell-contracts";
 import { CELL_SIZE, type CellGraph } from "./cell-model";
-import { withSectionFrames } from "./section-frames";
+import { withGraphFrames } from "./graph-frame-cards";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -28,19 +28,19 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A section over cols 0..30, rows 0..20, drawn around `inside`; `outside` is beside it. */
+/** An empty frame at cols 0..16, rows 0..8; `outside` is beside it. */
 const GRAPH: CellGraph = {
   cards: [
     {
-      id: "section",
+      id: "graph:ingest",
       title: "Ingest",
-      subtitle: "section",
-      kind: "annotation",
+      subtitle: "",
+      kind: "graph",
       col: 0,
       row: 0,
-      widthCells: 30,
-      heightCells: 20,
-      resizable: true,
+      widthCells: 16,
+      heightCells: 8,
+      resizable: false,
       ports: [],
     },
     {
@@ -72,14 +72,15 @@ const GRAPH: CellGraph = {
 };
 
 const SURFACES = {
-  section: {
-    kind: "annotation",
-    variant: "section",
+  "graph:ingest": {
+    kind: "graph",
+    graphId: "ingest",
+    name: "Ingest",
     color: "slate",
-    title: "Ingest",
     memberIds: [],
-    bodyText: "",
-    layer: "under-cards",
+    callerCount: 0,
+    callability: [],
+    ports: [],
   },
   inside: { kind: "operator", configFields: [] },
   outside: { kind: "operator", configFields: [] },
@@ -160,16 +161,16 @@ const header = (container: HTMLElement, id: string) =>
 function namedScene(memberIds: readonly string[], cards = GRAPH.cards) {
   const surfaceById = {
     ...SURFACES,
-    section: { ...SURFACES.section, memberIds },
+    "graph:ingest": { ...SURFACES["graph:ingest"], memberIds },
     right: SURFACES.inside,
   };
   return {
-    graph: { cards: withSectionFrames(cards, surfaceById), pipes: [] },
+    graph: { cards: withGraphFrames(cards, surfaceById), pipes: [] },
     surfaceById,
   };
 }
 
-describe("named graphs on the canvas", () => {
+describe("Graph frames on the canvas", () => {
   it("stretches the frame during a member drag without writing a separate resize", () => {
     vi.useFakeTimers();
     const onMoveCards = vi.fn();
@@ -180,7 +181,7 @@ describe("named graphs on the canvas", () => {
       onResizeCard,
     });
     const frame = container.querySelector<HTMLElement>(
-      '[data-card-id="section"]',
+      '[data-card-id="graph:ingest"]',
     )!;
     const width = Number.parseFloat(frame.style.width);
     drag(header(container, "outside"), 1, 6, 0, () => {
@@ -206,12 +207,12 @@ describe("named graphs on the canvas", () => {
       onMoveCards,
       onResizeCard,
     });
-    const frame = container.querySelector('[data-card-id="section"]')!;
+    const frame = container.querySelector('[data-card-id="graph:ingest"]')!;
     expect(frame.querySelector("[data-cell-resize-grip]")).toBeNull();
     drag(frame, 1, 5, 2);
     expect(onMoveCards).toHaveBeenCalledTimes(1);
     expect(onMoveCards).toHaveBeenCalledWith([
-      { cardId: "section", col: 6, row: 4 },
+      { cardId: "graph:ingest", col: 6, row: 3 },
       { cardId: "inside", col: 8, row: 6 },
       { cardId: "right", col: 65, row: 6 },
     ]);
@@ -249,51 +250,48 @@ describe("named graphs on the canvas", () => {
     expect(onMoveCards).toHaveBeenCalledWith([
       { cardId: "outside", col: 24, row: 4 },
     ]);
-    drag(container.querySelector('[data-card-id="section"]')!, 4, 5, 2);
+    drag(container.querySelector('[data-card-id="graph:ingest"]')!, 4, 5, 2);
     expect(onMoveCards).toHaveBeenLastCalledWith([
-      { cardId: "section", col: 5, row: 2 },
+      { cardId: "graph:ingest", col: 5, row: 2 },
     ]);
     expect(onResizeCard).not.toHaveBeenCalled();
   });
 
-  it("resizes an empty frame across a card without moving the card or growing", () => {
+  it("reports a drop that crosses a frame together with the move", () => {
+    vi.useFakeTimers();
     const onMoveCards = vi.fn();
-    const onResizeCard = vi.fn();
+    const cards = [
+      ...GRAPH.cards,
+      { ...GRAPH.cards[1]!, id: "right", col: 60 },
+    ];
     const container = mount({
-      ...namedScene([]),
-      selectedCardIds: new Set(["section"]),
+      ...namedScene(["inside", "right"], cards),
       onMoveCards,
-      onResizeCard,
+      canAssignToGraph: () => true,
     });
-    const grip = container.querySelector(
-      '[data-card-id="section"] [data-cell-resize-grip]',
+    const frame = () =>
+      container.querySelector('[data-card-id="graph:ingest"]')!;
+
+    drag(header(container, "outside"), 2, -10, 0, () => {
+      expect(frame().getAttribute("data-graph-drop-target")).toBe("true");
+      expect(onMoveCards).not.toHaveBeenCalled();
+    });
+
+    const [moves, membership] = onMoveCards.mock.calls[0]!;
+    expect(moves).toEqual([{ cardId: "outside", col: 30, row: 4 }]);
+    expect(membership).toEqual({ cardIds: ["outside"], graphId: "ingest" });
+    expect(frame().hasAttribute("data-graph-drop-target")).toBe(false);
+  });
+
+  it("lets a press between the steps of a Graph reach the canvas", () => {
+    const container = mount(namedScene(["inside", "outside"]));
+    const frame = container.querySelector<HTMLElement>(
+      '[data-card-id="graph:ingest"]',
     )!;
 
-    // The frame ends at col 44, across the card on cols 40..50.
-    for (const [type, cols] of [
-      ["pointerdown", 0],
-      ["pointermove", 14],
-      ["pointerup", 14],
-    ] as const) {
-      React.act(() => {
-        grip.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            button: 0,
-            pointerId: 5,
-            clientX: 100 + cols * CELL_SIZE,
-            clientY: 100,
-          }),
-        );
-      });
-    }
-
-    expect(onResizeCard).toHaveBeenCalledTimes(1);
-    expect(onResizeCard).toHaveBeenCalledWith({
-      cardId: "section",
-      widthCells: 44,
-      heightCells: 20,
-    });
-    expect(onMoveCards).not.toHaveBeenCalled();
+    expect(frame.querySelector("[data-cell-resize-grip]")).toBeNull();
+    expect(frame.querySelector("[data-graph-name]")?.textContent).toBe(
+      "Ingest",
+    );
   });
 });

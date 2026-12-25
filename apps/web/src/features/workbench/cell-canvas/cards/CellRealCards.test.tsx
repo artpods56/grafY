@@ -17,6 +17,7 @@ import {
 } from "../../test-fixtures";
 
 import { CellViewportLayer } from "../CellCanvasContext";
+import { emptyCanvasDocument } from "../../authoring/graph-document";
 import {
   CellDockedBridgeLayer,
   CellEdgeSelectorPill,
@@ -1878,7 +1879,7 @@ describe("CellCollectionCard", () => {
 
 const ANNOTATION_CARD: CellCardModel = {
   id: "zone",
-  title: "Ingest zone",
+  title: "Note",
   subtitle: "",
   kind: "annotation",
   col: 4,
@@ -1897,89 +1898,24 @@ const ANNOTATION_COLORS: readonly AnnotationColorToken[] = [
   "rose",
 ];
 
-function annotationSurface(
-  variant: AnnotationCardSurfaceData["variant"],
+function noteSurface(
   color: AnnotationCardSurfaceData["color"],
-  words: { title?: string; bodyText?: string } = {},
+  bodyText = "Everything that reads raw files",
 ): AnnotationCardSurfaceData {
-  return {
-    kind: "annotation",
-    variant,
-    color,
-    title: variant === "section" ? (words.title ?? "Ingest zone") : "",
-    bodyText:
-      variant === "note"
-        ? (words.bodyText ?? "Everything that reads raw files")
-        : "",
-    memberIds: [],
-    layer: "under-cards",
-  };
+  return { kind: "annotation", color, bodyText };
 }
 
 describe("CellAnnotationCard", () => {
-  for (const color of ANNOTATION_COLORS) {
-    it(`renders a ${color} section for the under-cards layer`, () => {
-      const html = renderToStaticMarkup(
-        <CellViewportLayer
-          layer="under-cards"
-          viewport={{ x: 0, y: 0, zoom: 1 }}
-        >
-          <CellAnnotationCard
-            card={ANNOTATION_CARD}
-            surface={annotationSurface("section", color)}
-            selected={false}
-            dragging={false}
-          />
-        </CellViewportLayer>,
-      );
-      expect(html).toContain('data-cell-viewport-layer="under-cards"');
-      expect(html).toContain('data-annotation-variant="section"');
-      expect(html).toContain(`data-annotation-color="${color}"`);
-      expect(html).toContain('data-annotation-label="true"');
-      expect(html).toContain("Ingest zone");
-      expectExactBox(html, 16, 12);
-      expect(html).toContain("transform:translate(100px, 150px)");
-      expect(html).toMatch(/background-color:light-dark\(color-mix/);
-      // A section has no plate and no header: it is tint on the glass.
-      expect(html).not.toContain("<article");
-      expect(html).not.toContain("data-card-header");
-    });
-  }
-
-  it("outlines a selected section, offers its resize grip, and invites a name", () => {
-    const html = renderToStaticMarkup(
-      <CellAnnotationCard
-        card={ANNOTATION_CARD}
-        surface={annotationSurface("section", "blue", { title: "" })}
-        selected
-      />,
-    );
-    expect(html).toContain('data-selected="true"');
-    expect(html).toContain('data-cell-resize-grip="se"');
-    expect(html).toContain("Untitled graph");
-  });
-
-  it("leaves an unnamed section blank until it is selected", () => {
-    const html = renderToStaticMarkup(
-      <CellAnnotationCard
-        card={ANNOTATION_CARD}
-        surface={annotationSurface("section", "blue", { title: "" })}
-        selected={false}
-      />,
-    );
-    expect(html).not.toContain("Untitled graph");
-  });
-
   for (const color of ANNOTATION_COLORS) {
     it(`renders a ${color} note as bare text, with no plate or fill`, () => {
       const html = renderToStaticMarkup(
         <CellAnnotationCard
           card={ANNOTATION_CARD}
-          surface={annotationSurface("note", color)}
+          surface={noteSurface(color)}
           selected={false}
         />,
       );
-      expect(html).toContain('data-annotation-variant="note"');
+      expect(html).toContain('data-card-kind="annotation"');
       expect(html).toContain(`data-annotation-color="${color}"`);
       expect(html).toContain('data-annotation-body="true"');
       expect(html).toContain("Everything that reads raw files");
@@ -1995,18 +1931,18 @@ describe("CellAnnotationCard", () => {
     const html = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "slate", { bodyText: "" })}
+        surface={noteSurface("slate", "")}
         selected={false}
       />,
     );
     expect(html).toContain("Write a note");
   });
 
-  it("draws a colour the palette does not name as the author wrote it", () => {
+  it("tints a note with a colour the palette does not name as the author wrote it", () => {
     const html = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("section", "#123456")}
+        surface={noteSurface("#123456")}
         selected={false}
       />,
     );
@@ -2018,7 +1954,7 @@ describe("CellAnnotationCard", () => {
     const html = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "amber")}
+        surface={noteSurface("amber")}
         selected
         onColorChange={() => {}}
       />,
@@ -2040,18 +1976,18 @@ describe("CellAnnotationCard", () => {
     const html = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "amber")}
+        surface={noteSurface("amber")}
         selected
       />,
     );
     expect(html).not.toContain("data-annotation-swatch");
   });
 
-  it("opens for typing when the canvas names it, a note for text and a section for a name", () => {
+  it("opens for typing when the canvas names it", () => {
     const note = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "slate", { bodyText: "" })}
+        surface={noteSurface("slate", "")}
         selected
         onTextChange={() => {}}
         inlineEditingCardId="zone"
@@ -2060,26 +1996,13 @@ describe("CellAnnotationCard", () => {
     );
     expect(note).toContain('data-annotation-editor="text"');
     expect(note).toContain("<textarea");
-    const section = renderToStaticMarkup(
-      <CellAnnotationCard
-        card={ANNOTATION_CARD}
-        surface={annotationSurface("section", "slate", { title: "" })}
-        selected
-        onTitleChange={() => {}}
-        inlineEditingCardId="zone"
-        onSetInlineEditingCardId={() => {}}
-      />,
-    );
-    expect(section).toContain('data-annotation-editor="title"');
-    expect(section).toContain('aria-label="Graph name"');
-    expect(section).toContain("<input");
   });
 
   it("does not open an editor unless the canvas names the card, or on a read-only canvas", () => {
     const written = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "slate")}
+        surface={noteSurface("slate")}
         selected
         onTextChange={() => {}}
         inlineEditingCardId="another"
@@ -2089,7 +2012,7 @@ describe("CellAnnotationCard", () => {
     const readOnly = renderToStaticMarkup(
       <CellAnnotationCard
         card={ANNOTATION_CARD}
-        surface={annotationSurface("note", "slate", { bodyText: "" })}
+        surface={noteSurface("slate", "")}
         selected
         inlineEditingCardId="zone"
         onSetInlineEditingCardId={() => {}}
@@ -3632,10 +3555,9 @@ describe("engine picker and pre-run output dimming", () => {
     const baseNode = fixtureNode("review-1", decisionSpec, {});
     const unconnected = buildOperatorCardsAndSurfaces(
       {
+        ...emptyCanvasDocument(),
         name: "Test",
         nodes: [baseNode],
-        edges: [],
-        origins: [],
       },
       registry,
     );
@@ -3654,9 +3576,9 @@ describe("engine picker and pre-run output dimming", () => {
 
     const saved = buildOperatorCardsAndSurfaces(
       {
+        ...emptyCanvasDocument(),
         name: "Test",
         nodes: [baseNode],
-        edges: [],
         origins: [
           {
             id: "origin-dec",
@@ -3669,6 +3591,7 @@ describe("engine picker and pre-run output dimming", () => {
               schema_version: 1,
             },
             source_card_ids: null,
+            role: "constant",
             collection_mode: "direct",
             conversion_path: [],
           },

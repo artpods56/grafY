@@ -32,7 +32,9 @@ import {
  * stand in for what the other participants do.
  */
 
-const GRAPHS: Record<string, string> = { main: "Main", report: "Report" };
+/** A Project is one canvas (ADR 0041), so everyone here is on this one. */
+const CANVAS = "canvas";
+const stayHere = () => {};
 const ME = "me";
 
 const s = stylex.create({
@@ -64,7 +66,6 @@ function participant(
   return {
     project_room_session_id: sessionId,
     actor: { actor_id: name, display_name: name, color },
-    graph_id: "main",
     presence_sequence: 1,
     cursor: null,
     selected_node_ids: [],
@@ -118,10 +119,9 @@ function PresenceLab() {
           selected_node_ids: on(second),
         }),
         participant("linus", "Linus Pauling", "rose", {
-          graph_id: "report",
           selected_node_ids: on(third),
         }),
-        participant("marie", "Marie Curie", "amber", { graph_id: null }),
+        participant("marie", "Marie Curie", "amber"),
         participant("rosalind", "Rosalind Franklin", "sky", {
           cursor: { x: 120, y: 520 },
         }),
@@ -135,26 +135,25 @@ function PresenceLab() {
     () => store.getParticipants(),
     () => store.getParticipants(),
   );
-  const [graphId, setGraphId] = React.useState("main");
   const [canvas, setCanvas] = React.useState<CellCanvasHandle | null>(null);
   const stage = React.useRef<HTMLDivElement>(null);
   const presence = usePresenceFollow({
     store,
-    openGraphId: graphId,
+    openGraphId: CANVAS,
     camera: canvas,
     canvasRef: stage,
     cards,
-    openGraph: setGraphId,
+    openGraph: stayHere,
     visible: true,
   });
   const remotePeers = React.useMemo(
-    () => cellRemotePeersFromParticipants(participants, ME, graphId),
-    [graphId, participants],
+    () => cellRemotePeersFromParticipants(participants, ME, CANVAS),
+    [participants],
   );
   React.useEffect(() => {
     if (!canvas) return;
     canvas.viewportHandle.fitBounds(cellGraphBounds(cards), 0.3, 1);
-  }, [canvas, cards, graphId]);
+  }, [canvas, cards]);
 
   const change = (sessionId: string, next: Partial<PresenceParticipant>) => {
     const current = store.getParticipant(sessionId);
@@ -175,13 +174,13 @@ function PresenceLab() {
           editable={false}
           autoFitOnMount={false}
           remotePeers={remotePeers}
-          remoteDragScope={graphId}
+          remoteDragScope={CANVAS}
           onHandleReady={setCanvas}
         />
         <PresenceCorner
           presence={presence}
-          openGraphId={graphId}
-          graphName={(id) => GRAPHS[id] ?? null}
+          openGraphId={CANVAS}
+          graphName={() => null}
           nodeName={(id) => cards.find((card) => card.id === id)?.title ?? null}
           switchBlocked={null}
           compact={compact}
@@ -190,13 +189,6 @@ function PresenceLab() {
       <div data-presence-controls="" {...stylex.props(s.controls)}>
         <Button size="sm" variant="secondary" onClick={moveAgent}>
           Agent moves on
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => change("agent-1", { graph_id: "report" })}
-        >
-          Agent changes graph
         </Button>
         <Button
           size="sm"

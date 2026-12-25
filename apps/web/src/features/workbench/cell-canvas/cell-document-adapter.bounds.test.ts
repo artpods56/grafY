@@ -2,18 +2,14 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { assert, describe, expect, it } from "vitest";
 
-import type {
-  NodeRegistry,
-  NodeSpec,
-  Port,
-  SavedGraphDocument,
-} from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 
 import { COLLECTION_OPERATOR_ID } from "../authoring/collection-spec";
 import {
   applyGraphCommandNormalized,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
   type AuthoredGraphNode,
   type GraphCommand,
@@ -90,9 +86,14 @@ function expectWithin(
   expect(value).toBeLessThanOrEqual(bounds.maximum);
 }
 
-/** Which schema validates the layout each card kind writes back. */
+/**
+ * Which schema validates the layout each card kind writes back. A Graph's frame
+ * follows its members and has none.
+ */
+type SizedCardKind = Exclude<CellCardKind, "graph">;
+
 const KIND_SCHEMA: Record<
-  CellCardKind,
+  SizedCardKind,
   { schema: string; width: string; height: string }
 > = {
   operator: {
@@ -117,7 +118,7 @@ const KIND_SCHEMA: Record<
   },
 };
 
-const CARD_KINDS = Object.keys(KIND_SCHEMA) as CellCardKind[];
+const CARD_KINDS = Object.keys(KIND_SCHEMA) as SizedCardKind[];
 
 /** Commits a drag can hand over at the edges of its travel, and past them. */
 const OUT_OF_RANGE_CELLS = [
@@ -206,74 +207,59 @@ function node(
     artifact_type_bindings: [],
     input_plugs: inputPlugs,
     config: {},
+    refresh_generation: 0,
   };
 }
 
-type Presentation = NonNullable<SavedGraphDocument["presentation"]>;
-
 /** One card of every kind, so every contract is read off the same scene. */
-const SCENE_PRESENTATION: Presentation = {
-  views: [],
-  cards: [
-    {
-      id: "card",
-      position: { x: 400, y: 0 },
-      layout: { width: 250, body_height: 150, appendix_height: null },
-      mode: "artifact",
-      artifact_ref: {
-        artifact_id: "a1",
-        artifact_type: textType.id,
-        schema_version: textType.schema_version,
-      },
-    },
-  ],
-  links: [],
-  bindings: [],
-  annotations: [
-    {
-      id: "note",
-      kind: "section",
-      position: { x: 0, y: 400 },
-      layout: { width: 200, height: 150 },
-      text: "",
-      title: "",
-      color: "slate",
-      member_ids: [],
-    },
-  ],
-};
-
 function scene(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createGraphDraft(
-      {
-        name: "Bounds",
-        nodes: [
-          // appendix_height 101 sits under the schema floor on purpose: a
-          // resize has to carry it back up, not repeat it.
-          node("node", "test.source", {
-            width: 300,
-            body_height: 200,
-            appendix_height: 101,
-          }),
-          node("collection", COLLECTION_OPERATOR_ID, null, [
-            { id: "one", port: "items" },
-          ]),
-        ],
-        edges: [],
-        origins: [],
-      },
-      SCENE_PRESENTATION,
-    ),
+    createCanvasDraft({
+      ...emptyCanvasDocument(),
+      name: "Bounds",
+      nodes: [
+        // appendix_height 101 sits under the schema floor on purpose: a resize
+        // has to carry it back up, not repeat it.
+        node("node", "test.source", {
+          width: 300,
+          body_height: 200,
+          appendix_height: 101,
+        }),
+        node("collection", COLLECTION_OPERATOR_ID, null, [
+          { id: "one", port: "items" },
+        ]),
+      ],
+      cards: [
+        {
+          id: "card",
+          position: { x: 400, y: 0 },
+          layout: { width: 250, body_height: 150, appendix_height: null },
+          mode: "artifact",
+          source: {
+            kind: "artifact",
+            artifact_ref: {
+              artifact_id: "a1",
+              artifact_type: textType.id,
+              schema_version: textType.schema_version,
+            },
+          },
+        },
+      ],
+      notes: [
+        {
+          id: "note",
+          position: { x: 0, y: 400 },
+          layout: { width: 200, height: 150 },
+          text: "",
+          color: "#475569",
+        },
+      ],
+    }),
   );
 }
 
-function readScene(
-  document: AuthoredGraphDocument,
-  presentation: Presentation = SCENE_PRESENTATION,
-) {
-  return cellGraphFromAuthoredDocument(document, registry, { presentation })
-    .graph;
+function readScene(document: AuthoredGraphDocument) {
+  return cellGraphFromAuthoredDocument(document, registry).graph;
 }
 
 function cardOfKind(document: AuthoredGraphDocument, kind: CellCardKind) {
@@ -313,7 +299,7 @@ function expectRealCells(card: { widthCells: number; heightCells: number }) {
 }
 
 /** For a card whose box *is* the layout the schema validates. */
-function expectBoxWithinSchema(kind: CellCardKind, card: CellCardModel): void {
+function expectBoxWithinSchema(kind: SizedCardKind, card: CellCardModel): void {
   const { schema, width, height } = KIND_SCHEMA[kind];
   expectRealCells(card);
   expectWithin(card.widthCells * CELL_SIZE, numericBounds(schema, width));
@@ -397,60 +383,70 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
   );
 
   it.each(["artifact", "annotation"] as const)(
-    "sends no node layout for an %s resize and keeps its own range legal",
+    "keeps every %s resize inside its schema, and draws it as it was dragged",
     (kind) => {
       const document = scene();
       const cardId = kind === "artifact" ? "card" : "note";
+      const { schema, width, height } = KIND_SCHEMA[kind];
       const bounds = cardOfKind(document, kind).resizeBounds;
       assert(bounds);
-      // These cards live in the presentation, not in a node layout, so the node
-      // commands must stay silent rather than write a layout no one reads.
-      expect(
-        graphCommandsFromCellResizeForDocument(document, {
-          cardId,
-          widthCells: bounds.maxWidthCells ?? bounds.minWidthCells,
-          heightCells: bounds.maxHeightCells ?? bounds.minHeightCells,
-        }),
-      ).toEqual([]);
 
-      // What the canvas can drag one of these cards to is what it saves back,
-      // so the scene is read with each corner of its own range applied to it.
-      for (const saved of [
+      for (const cells of commitsWithin(bounds)) {
+        const commands = graphCommandsFromCellResizeForDocument(document, {
+          cardId,
+          ...cells,
+        });
+
+        const resized = commands.reduce(applyGraphCommandNormalized, document);
+        const layout: Record<string, unknown> | null | undefined =
+          kind === "artifact"
+            ? resized.cards[0]?.layout
+            : resized.notes[0]?.layout;
+        assert(layout);
+        expect(commands).toHaveLength(1);
+        expectWithin(Number(layout[width]), numericBounds(schema, width));
+        expectWithin(Number(layout[height]), numericBounds(schema, height));
+      }
+
+      for (const cells of [
         {
-          width: bounds.minWidthCells * CELL_SIZE,
-          height: bounds.minHeightCells * CELL_SIZE,
+          widthCells: bounds.minWidthCells,
+          heightCells: bounds.minHeightCells,
         },
         {
-          width: bounds.maxWidthCells! * CELL_SIZE,
-          height: bounds.maxHeightCells! * CELL_SIZE,
+          widthCells: bounds.maxWidthCells!,
+          heightCells: bounds.maxHeightCells!,
         },
       ]) {
-        const graph = readScene(
-          document,
-          presentationSavedAt(kind, saved.width, saved.height),
+        const commands = graphCommandsFromCellResizeForDocument(document, {
+          cardId,
+          ...cells,
+        });
+
+        const card = cardOfKind(
+          commands.reduce(applyGraphCommandNormalized, document),
+          kind,
         );
-        const card = cardById(graph.cards, cardId);
+
         expectBoxWithinSchema(kind, card);
-        expect(card.widthCells).toBe(saved.width / CELL_SIZE);
-        expect(card.heightCells).toBe(saved.height / CELL_SIZE);
+        expect(card).toMatchObject(cells);
       }
     },
   );
 
-  it("preserves large saved annotation sizes on zero-movement grip release", () => {
+  it("preserves large saved note sizes on zero-movement grip release", () => {
     const document = scene();
-    const presentation: Presentation = {
-      ...SCENE_PRESENTATION,
-      annotations: SCENE_PRESENTATION.annotations.map((annotation) => ({
-        ...annotation,
+    const large = {
+      ...document,
+      notes: document.notes.map((note) => ({
+        ...note,
         layout: { width: 1500, height: 1600 },
       })),
     };
-    const graph = readScene(document, presentation);
-    const annotation = cardById(graph.cards, "note");
+    const note = cardById(readScene(large).cards, "note");
 
     expect(
-      computeCellResize(annotation, "se", { x: 0, y: 0 }, { x: 0, y: 0 }),
+      computeCellResize(note, "se", { x: 0, y: 0 }, { x: 0, y: 0 }),
     ).toEqual({
       cardId: "note",
       widthCells: 60,
@@ -517,27 +513,3 @@ describe("cell adapter resize bounds match OpenAPI layout contracts", () => {
     }
   });
 });
-
-/** The scene's one card of `kind`, saved at exactly these pixel dimensions. */
-function presentationSavedAt(
-  kind: "artifact" | "annotation",
-  width: number,
-  height: number,
-): Presentation {
-  if (kind === "artifact") {
-    return {
-      ...SCENE_PRESENTATION,
-      cards: SCENE_PRESENTATION.cards.map((card) => ({
-        ...card,
-        layout: { width, body_height: height, appendix_height: null },
-      })),
-    };
-  }
-  return {
-    ...SCENE_PRESENTATION,
-    annotations: SCENE_PRESENTATION.annotations.map((annotation) => ({
-      ...annotation,
-      layout: { width, height },
-    })),
-  };
-}

@@ -2,9 +2,9 @@ import type {
   ArtifactConversionSpec,
   ArtifactTypeSpec,
   NodeSpec,
-  SavedGraphEdge,
-  SavedGraphNode,
-  SavedGraphOrigin,
+  CanvasEdge,
+  CanvasNode,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import type { ArtifactCardValue } from "../artifacts/artifact-card";
@@ -24,8 +24,7 @@ export type {
 } from "./config-schema";
 
 function conversionTarget(
-  path:
-    WorkflowEdgeConversionPath | SavedGraphEdge["conversion_path"] | undefined,
+  path: WorkflowEdgeConversionPath | CanvasEdge["conversion_path"] | undefined,
   conversions: readonly ArtifactConversionSpec[],
 ): ArtifactTypeIdentity | undefined {
   const last = path?.at(-1);
@@ -61,13 +60,13 @@ function projectedArtifactType(
 interface DocumentConnectedInputPortsOptions {
   nodeId: string;
   spec: Pick<NodeSpec, "inputs">;
-  edges: readonly SavedGraphEdge[];
-  origins: readonly SavedGraphOrigin[];
+  edges: readonly CanvasEdge[];
+  origins: readonly CanvasOrigin[];
   /** Spec and bindings of each source node, by id, to type what it sends. */
   sources: ReadonlyMap<
     string,
     {
-      node: Pick<SavedGraphNode, "artifact_type_bindings">;
+      node: Pick<CanvasNode, "artifact_type_bindings">;
       spec: Pick<NodeSpec, "outputs"> | undefined;
     }
   >;

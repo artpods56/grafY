@@ -11,13 +11,7 @@ import { AREA_BAND_MIN_CELLS } from "./cell-card-geometry";
 import type { AreaStepSurface } from "./cell-contracts";
 import { isSelectArea } from "../authoring/tiff-window-commands";
 import { readTiffWindow } from "../artifacts/tiff-window";
-import type {
-  NodeRegistry,
-  NodeSpec,
-  Port,
-  SavedGraphNode,
-  ServiceContract,
-} from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port, ServiceContract } from "@/lib/api";
 
 import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
 import {
@@ -49,12 +43,13 @@ import {
   schemaBuilderPlugsByField,
 } from "../authoring/schema-builder";
 import { addNodeCommand } from "../authoring/graph-document-adapter";
-import type {
-  AuthoredGraphDocument,
-  AuthoredGraphEdge,
-  AuthoredGraphNode,
-  AuthoredGraphOrigin,
-  GraphCommand,
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type AuthoredGraphEdge,
+  type AuthoredGraphNode,
+  type AuthoredGraphOrigin,
+  type GraphCommand,
 } from "../authoring/graph-document";
 import {
   nodeSecretBindingReady,
@@ -115,6 +110,7 @@ import {
   cellOriginFromWorld,
   portArtifactType,
   portTypeId,
+  servicePortContractLabel,
   snapPixelsToCell,
   targetPortId,
 } from "./cell-adapter-shared";
@@ -186,7 +182,7 @@ export interface CellNodeRunState {
 export interface CellNodeSecretState {
   statuses: Readonly<Record<string, WorkflowNodeSecretStatuses>>;
   /** The nodes as last saved; `null` while the graph has never been saved. */
-  savedNodes: readonly SavedGraphNode[] | null;
+  savedNodes: readonly AuthoredGraphNode[] | null;
   /** Names the graph and room epoch a key was written for. */
   scope: string;
   vault?: NodeCredentialController & {
@@ -293,23 +289,6 @@ function connectionsByNode(document: AuthoredGraphDocument) {
     if (!byPort.has(portId)) byPort.set(portId, connection);
   }
   return byNode;
-}
-
-function servicePortContractLabel(
-  port: Port,
-  serviceContracts: readonly ServiceContract[] | undefined,
-): string {
-  const contracts = port.service_contracts ?? [];
-  if (contracts.length === 0) return "service";
-  return contracts
-    .map((key) => {
-      const match = serviceContracts?.find(
-        (contract) =>
-          contract.id === key.id && contract.version === key.version,
-      );
-      return match?.title ?? `${key.id}@${key.version}`;
-    })
-    .join(", ");
 }
 
 /**
@@ -1037,10 +1016,9 @@ function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
   const nodes = listed ? registry.nodes : [...registry.nodes, spec];
   const { cards, surfaces } = buildOperatorCardsAndSurfaces(
     {
+      ...emptyCanvasDocument(),
       name: "",
       nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
-      edges: [],
-      origins: [],
     },
     { ...registry, nodes },
   );
@@ -1366,38 +1344,4 @@ export function graphCommandsFromCellRemovePlug(
       plug_id: rawPlugId,
     },
   ];
-}
-
-export function graphCommandsFromCellMovesForDocument(
-  document: AuthoredGraphDocument,
-  moves: readonly { cardId: string; col: number; row: number }[],
-): GraphCommand[] {
-  const nodeIds = new Set(document.nodes.map((node) => node.id));
-  return graphCommandsFromCellMoves(
-    moves.filter((move) => nodeIds.has(move.cardId)),
-  );
-}
-
-export function graphCommandsFromCellResizeForDocument(
-  document: AuthoredGraphDocument,
-  commit: CellResizeCommit,
-): GraphCommand[] {
-  const node = document.nodes.find(
-    (candidate) => candidate.id === commit.cardId,
-  );
-  return node ? graphCommandsFromCellResize(commit, node.layout) : [];
-}
-
-export function graphCommandsFromCellDeleteForDocument(
-  document: AuthoredGraphDocument,
-  cardIds: readonly string[],
-  pipeIds: readonly string[],
-): GraphCommand[] {
-  const edgeIds = new Set(document.edges.map((edge) => edge.id));
-  const nodeIds = new Set(document.nodes.map((node) => node.id));
-
-  const docEdgeIds = pipeIds.filter((id) => edgeIds.has(id));
-  const docNodeIds = cardIds.filter((id) => nodeIds.has(id));
-
-  return graphCommandsFromCellDelete(docNodeIds, docEdgeIds);
 }

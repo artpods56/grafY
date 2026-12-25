@@ -184,6 +184,36 @@ describe("CellPipeInspector", () => {
     expect(props.onRemovePipe).toHaveBeenCalledWith("edge-bad");
   });
 
+  it("asks whether calls keep a held value only inside a Graph", () => {
+    const edge: ArtifactOriginEdge = {
+      id: "artifact-origin:o1:v1",
+      source: "v1",
+      target: "n1",
+      targetPort: "text",
+      data: { originId: "o1", collectionMode: "map" },
+    };
+    const onUpdateOriginRole = vi.fn();
+
+    const { container, props } = renderInspector(
+      { kind: "origin", edge },
+      {
+        originRole: { role: "example", graphName: "Read a scan" },
+        onUpdateOriginRole,
+      },
+    );
+    const loose = renderInspector({ kind: "origin", edge }).container;
+
+    const section = container.querySelector('[data-origin-role="example"]');
+    expect(section?.textContent).toContain(
+      "When “Read a scan” is used as a step",
+    );
+    expect(radioWithText(container, "Example").ariaChecked).toBe("true");
+    React.act(() => radioWithText(container, "Constant").click());
+    expect(onUpdateOriginRole).toHaveBeenCalledWith("o1", "constant");
+    expect(props.onUpdateOriginCollectionMode).not.toHaveBeenCalled();
+    expect(loose.querySelector("[data-origin-role]")).toBeNull();
+  });
+
   it("edits origin collection mode and disconnects origin pipes", () => {
     const originEdge: ArtifactOriginEdge = {
       id: "artifact-origin:o1:v1",

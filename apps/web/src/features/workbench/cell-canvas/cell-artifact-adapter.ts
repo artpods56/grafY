@@ -1,10 +1,10 @@
 /**
  * The cards that follow a graph rather than author it: artifact cards and
- * annotations.
+ * sticky notes.
  *
  * None of these sizes comes from a node layout. An artifact card is sized by
- * the picture it paints and an annotation by the frame the author drew, so each
- * keeps its own bounds and its own way back to the saved document.
+ * the picture it paints and a note by the box the author drew, so each keeps its
+ * own bounds and its own way back to the saved document.
  */
 import { CARD_INPUT_HANDLE_ID } from "../artifacts/card-presentation";
 import { annotationColor } from "./annotation-palette";
@@ -12,9 +12,10 @@ import type {
   ArtifactRef,
   ArtifactTypeKey,
   ArtifactTypeSpec,
+  CanvasCard,
+  CanvasNote,
   NodeRegistry,
   NodeSpec,
-  SavedGraphDocument,
 } from "@/lib/api";
 
 import {
@@ -31,7 +32,6 @@ import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import { numericConfigProperty } from "../config-ui/config-schema";
 
 import type {
-  AnnotationVariant,
   ArtifactCardSurfaceData,
   ArtifactPreviewKind,
   ArtifactStackItem,
@@ -50,6 +50,7 @@ import {
   MIN_ARTIFACT_WIDTH_CELLS,
   MIN_ANNOTATION_HEIGHT_CELLS,
   MIN_ANNOTATION_WIDTH_CELLS,
+  cardArtifactValue,
   cellOriginFromWorld,
   collectionTypeLabel,
   portArtifactType,
@@ -68,16 +69,6 @@ import {
   artifactCardOutputRow,
 } from "./cell-model";
 import type { CellNodeRunState } from "./cell-operator-adapter";
-
-type PresentationCards = NonNullable<
-  SavedGraphDocument["presentation"]
->["cards"];
-type PresentationAnnotations = NonNullable<
-  SavedGraphDocument["presentation"]
->["annotations"];
-type PresentationLinks = NonNullable<
-  SavedGraphDocument["presentation"]
->["links"];
 
 /** What an artifact card can paint of its current value. */
 export interface CellCardImages {
@@ -231,14 +222,14 @@ function previewKindFor(
 }
 
 function inferNumericRange(
-  cardNode: PresentationCards[number],
+  cardNode: CanvasCard,
   origins: AuthoredGraphDocument["origins"],
   specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
   isInteger: boolean,
 ): NumericRange | undefined {
   let range: NumericRange | undefined;
   for (const origin of origins) {
-    if (!originBelongsToCard(origin, cardNode.id, cardNode.artifact_ref))
+    if (!originBelongsToCard(origin, cardNode.id, cardArtifactValue(cardNode)))
       continue;
     const field = configFieldOfPort(origin.to_port);
     if (field === null) continue;
@@ -301,8 +292,6 @@ export function buildArtifactCardsAndSurfaces(
   registry: NodeRegistry,
   specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
   options: {
-    cards: PresentationCards;
-    links: PresentationLinks;
     cardOutputValues?: ReadonlyMap<
       string,
       { artifactTypeId: string; schemaVersion?: number; shape: "one" | "many" }
@@ -323,7 +312,7 @@ export function buildArtifactCardsAndSurfaces(
 ): { cards: CellCardModel[]; surfaces: Map<string, CellCardSurfaceData> } {
   const cards: CellCardModel[] = [];
   const surfaces = new Map<string, CellCardSurfaceData>();
-  for (const cardNode of options.cards) {
+  for (const cardNode of document.cards) {
     if (
       !cardNode?.id ||
       typeof cardNode.position?.x !== "number" ||
@@ -333,17 +322,13 @@ export function buildArtifactCardsAndSurfaces(
     ) {
       continue;
     }
-    const feedLink = options.links.find(
-      (link) => link.target_card_id === cardNode.id,
-    );
-    const ref = cardNode.artifact_ref ?? null;
-    const feedNode = feedLink
-      ? document.nodes.find((n) => n.id === feedLink.source_node_id)
+    const feed = cardNode.source?.kind === "output" ? cardNode.source : null;
+    const ref = cardArtifactValue(cardNode);
+    const feedNode = feed
+      ? document.nodes.find((node) => node.id === feed.node_id)
       : undefined;
     const feedSpec = feedNode ? specsByNode.get(feedNode.id) : undefined;
-    const feedPort = feedSpec?.outputs.find(
-      (p) => p.name === feedLink?.source_port_name,
-    );
+    const feedPort = feedSpec?.outputs.find((port) => port.name === feed?.port);
     const fallbackType =
       feedNode && feedPort ? portArtifactType(feedNode, feedPort) : undefined;
     const liveOutput = options.cardOutputValues?.get(cardNode.id);
@@ -368,7 +353,7 @@ export function buildArtifactCardsAndSurfaces(
         )
       : undefined;
     const images = options.cardImages?.get(cardNode.id);
-    const minHeightCells = feedLink
+    const minHeightCells = feed
       ? STRIP_FIRST_PORT_ROW + 2
       : MIN_ARTIFACT_HEIGHT_CELLS;
     const layout = resolvePresentationMetadataByKind(previewKind).cardLayout;
@@ -395,7 +380,7 @@ export function buildArtifactCardsAndSurfaces(
     const widthCells = rawCells.widthCells;
     const heightCells = Math.max(minHeightCells, rawCells.heightCells);
     const cardPorts: CellPort[] = [];
-    if (feedLink || !ref) {
+    if (feed || !ref) {
       cardPorts.push({
         id: CARD_INPUT_HANDLE_ID,
         name: "feed",
@@ -425,8 +410,7 @@ export function buildArtifactCardsAndSurfaces(
     const artifact = options.cardArtifacts?.get(cardNode.id);
     const tiffText = options.cardTiffTexts?.get(cardNode.id);
     const customTitle = cardNode.title?.trim() || undefined;
-    const filename =
-      metadata?.filename ?? feedPort?.title ?? feedLink?.source_port_name;
+    const filename = metadata?.filename ?? feedPort?.title ?? feed?.port;
     const itemCount =
       ref && "item_refs" in ref ? ref.item_refs.length : images?.itemCount;
     const itemCountLabel =
@@ -441,7 +425,7 @@ export function buildArtifactCardsAndSurfaces(
         (artifactTypeId === "image.virtual_raster" && feedPort?.title
           ? feedPort.title
           : typeLabel),
-      subtitle: itemCountLabel ?? (feedLink ? "From output" : typeLabel),
+      subtitle: itemCountLabel ?? (feed ? "From output" : typeLabel),
       ...cellOriginFromWorld(cardNode.position),
       widthCells,
       heightCells,
@@ -508,9 +492,8 @@ export function buildArtifactCardsAndSurfaces(
           }
         : {}),
       ...(catalogSpec?.authorable === true ? { authorable: true } : {}),
-      ...(feedLink ? { producerLinked: true } : {}),
-      ...(feedLink &&
-      options.nodeRunState?.[feedLink.source_node_id]?.status === "working"
+      ...(feed ? { producerLinked: true } : {}),
+      ...(feed && options.nodeRunState?.[feed.node_id]?.status === "working"
         ? { producerWorking: true }
         : {}),
       ...(tiffText ? { tiffText } : {}),
@@ -519,73 +502,48 @@ export function buildArtifactCardsAndSurfaces(
   return { cards, surfaces };
 }
 
-const ANNOTATION_VARIANT: Readonly<
-  Record<"text" | "section", AnnotationVariant>
-> = {
-  text: "note",
-  section: "section",
-};
-
-const ANNOTATION_TITLE: Readonly<Record<AnnotationVariant, string>> = {
-  note: "Note",
-  section: "Graph",
-};
-
-/** Notes and sections: the author's layer, drawn under every card. */
-export function buildAnnotationCardsAndSurfaces(
-  annotations: PresentationAnnotations,
-): { cards: CellCardModel[]; surfaces: Map<string, CellCardSurfaceData> } {
+/** Sticky notes: the author's layer, drawn under every card. */
+export function buildNoteCardsAndSurfaces(notes: readonly CanvasNote[]): {
+  cards: CellCardModel[];
+  surfaces: Map<string, CellCardSurfaceData>;
+} {
   const cards: CellCardModel[] = [];
   const surfaces = new Map<string, CellCardSurfaceData>();
-  for (const annotation of annotations) {
-    const variant = ANNOTATION_VARIANT[annotation.kind];
-    const title = annotation.title ?? "";
+  for (const note of notes) {
     const widthCells = Math.max(
       MIN_ANNOTATION_WIDTH_CELLS,
-      snapPixelsToCell(annotation.layout.width),
+      snapPixelsToCell(note.layout.width),
     );
     const heightCells = Math.max(
       MIN_ANNOTATION_HEIGHT_CELLS,
-      snapPixelsToCell(annotation.layout.height),
+      snapPixelsToCell(note.layout.height),
     );
+    const roomFor = (cells: number) =>
+      Math.min(
+        MAX_SCHEMA_LAYOUT_CELLS,
+        Math.max(DEFAULT_FREE_MAX_CELLS, cells),
+      );
     cards.push({
-      id: annotation.id,
+      id: note.id,
       kind: "annotation",
-      title: title || ANNOTATION_TITLE[variant],
-      subtitle: annotation.kind,
-      ...cellOriginFromWorld(annotation.position),
+      title: "Note",
+      subtitle: "",
+      ...cellOriginFromWorld(note.position),
       widthCells,
       heightCells,
       ports: [],
       resizable: true,
       resizeBounds: {
         minWidthCells: MIN_ANNOTATION_WIDTH_CELLS,
-        // A section spans a pipeline, so it is not held to a card's ceiling.
-        maxWidthCells:
-          variant === "section"
-            ? MAX_SCHEMA_LAYOUT_CELLS
-            : Math.min(
-                MAX_SCHEMA_LAYOUT_CELLS,
-                Math.max(DEFAULT_FREE_MAX_CELLS, widthCells),
-              ),
+        maxWidthCells: roomFor(widthCells),
         minHeightCells: MIN_ANNOTATION_HEIGHT_CELLS,
-        maxHeightCells:
-          variant === "section"
-            ? MAX_SCHEMA_LAYOUT_CELLS
-            : Math.min(
-                MAX_SCHEMA_LAYOUT_CELLS,
-                Math.max(DEFAULT_FREE_MAX_CELLS, heightCells),
-              ),
+        maxHeightCells: roomFor(heightCells),
       },
     });
-    surfaces.set(annotation.id, {
+    surfaces.set(note.id, {
       kind: "annotation",
-      variant,
-      color: annotationColor(annotation.color),
-      title,
-      memberIds: annotation.member_ids,
-      bodyText: variant === "note" ? (annotation.text ?? "") : "",
-      layer: "under-cards",
+      color: annotationColor(note.color),
+      bodyText: note.text,
     });
   }
   return { cards, surfaces };

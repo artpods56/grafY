@@ -407,5 +407,17 @@ describe("solvePipeAttachmentAnchors", () => {
       { pipeId: "incompatible", label: "Incompatible", enabled: true },
       { pipeId: "mapped", label: "each item", enabled: true },
     ]);
+
+    // A value held for a step in a Graph says what a call does with it.
+    const held = { ...hovered, sourcePortLabel: "artifact" };
+    const roleLabel = (originRole: "constant" | "example") =>
+      solvePipeAttachmentAnchors({
+        ...baseParams,
+        pipes: [{ ...held, originRole }],
+        routedPipes,
+        activePipeIds: new Set([held.id]),
+      })[0]?.label;
+    expect(roleLabel("constant")).toBe("Constant");
+    expect(roleLabel("example")).toBe("Example");
   });
 });

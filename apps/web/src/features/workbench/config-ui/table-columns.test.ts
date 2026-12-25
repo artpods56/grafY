@@ -5,7 +5,7 @@ import type {
   ArtifactRefSequence,
   NodeSpec,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import {
@@ -81,11 +81,12 @@ function origin(overrides: {
   toNode: string;
   toPort: string;
   value: ArtifactRef | ArtifactRefSequence;
-}): SavedGraphOrigin {
+}): CanvasOrigin {
   return {
     id: overrides.id ?? "origin-1",
     to_node: overrides.toNode,
     to_port: overrides.toPort,
+    role: "constant",
     collection_mode: "direct",
     conversion_path: [],
     value: overrides.value,

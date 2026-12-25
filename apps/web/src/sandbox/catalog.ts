@@ -5,6 +5,12 @@ export const SPIKES = [
     question: "How does the workbench card render with these canvas settings?",
   },
   {
+    id: "graph-frames",
+    title: "Graph frames",
+    question:
+      "Can a person tell the Graphs of one canvas apart, and move work between them by hand?",
+  },
+  {
     id: "port-types",
     title: "Port types",
     question: "Where should a generic port show its resolved type?",

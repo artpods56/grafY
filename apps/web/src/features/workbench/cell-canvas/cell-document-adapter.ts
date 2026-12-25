@@ -1,15 +1,14 @@
 /**
- * The scene root: an authored graph document in, a cell graph out.
+ * The scene root: the Project's canvas in, a cell graph out.
  *
  * Each card kind is built by the module that owns it — nodes by
- * `cell-operator-adapter`, artifacts and annotations by
- * `cell-artifact-adapter`, connections by `cell-pipe-adapter` — and this module
- * only composes them in the order the canvas stacks its layers: nodes,
- * artifact cards, then annotations underneath. It is also the adapters' public
- * face, so callers keep importing one module whatever the split looks like
- * inside.
+ * `cell-operator-adapter`, artifacts and notes by `cell-artifact-adapter`, Graph
+ * frames by `cell-graph-adapter`, connections by `cell-pipe-adapter` — and this
+ * module only composes them. Everything comes from the document; the options hold
+ * what is live. It is also the adapters' public face, so callers keep importing
+ * one module whatever the split looks like inside.
  */
-import type { ArtifactRef, NodeRegistry, SavedGraphDocument } from "@/lib/api";
+import type { ArtifactRef, NodeRegistry } from "@/lib/api";
 
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import {
@@ -23,10 +22,9 @@ import type {
   CellCardSurfaceData,
 } from "./cell-contracts";
 import type { CellGraph } from "./cell-model";
-import { withSectionFrames } from "./section-frames";
 import {
-  buildAnnotationCardsAndSurfaces,
   buildArtifactCardsAndSurfaces,
+  buildNoteCardsAndSurfaces,
   type CellCardImages,
   type CellCardMetadata,
 } from "./cell-artifact-adapter";
@@ -41,12 +39,14 @@ import {
   type CellPipeMetadata,
 } from "./cell-pipe-adapter";
 
+import { buildGraphFrameCards } from "./cell-graph-adapter";
+import { withGraphFrames } from "./graph-frame-cards";
+
 export function cellGraphFromAuthoredDocument(
   document: AuthoredGraphDocument,
   registry: NodeRegistry,
   options?: {
     semantics?: ResolvedGraphSemantics;
-    presentation?: SavedGraphDocument["presentation"] | null;
     nodeRunState?: Readonly<Record<string, CellNodeRunState>>;
     collapsedAppendices?: ReadonlySet<string>;
     configSections?: Readonly<
@@ -102,16 +102,11 @@ export function cellGraphFromAuthoredDocument(
     tableColumnScope: options?.tableColumnScope,
     onOperatorConfigChange: options?.onOperatorConfigChange,
   });
-  const presentation = options?.presentation ?? null;
-  const presentationCards = presentation?.cards ?? [];
-  const presentationLinks = presentation?.links ?? [];
   const artifacts = buildArtifactCardsAndSurfaces(
     document,
     registry,
     operators.specsByNode,
     {
-      cards: presentationCards,
-      links: presentationLinks,
       cardOutputValues: options?.cardOutputValues,
       cardImages: options?.cardImages,
       cardMetadata: options?.cardMetadata,
@@ -121,34 +116,35 @@ export function cellGraphFromAuthoredDocument(
       nodeRunState: options?.nodeRunState,
     },
   );
-  const annotations = buildAnnotationCardsAndSurfaces(
-    presentation?.annotations ?? [],
+  const notes = buildNoteCardsAndSurfaces(document.notes);
+  const stepTitles = new Map(
+    operators.cards.map((card) => [card.id, card.title]),
+  );
+  const frames = buildGraphFrameCards(
+    document,
+    registry,
+    (nodeId) => stepTitles.get(nodeId) ?? nodeId,
   );
 
-  const surfaceById = Object.fromEntries([
+  const surfaceById = Object.fromEntries<CellCardSurfaceData>([
     ...operators.surfaces,
     ...artifacts.surfaces,
-    ...annotations.surfaces,
+    ...notes.surfaces,
+    ...frames.surfaces,
   ]);
-  const cards = withSectionFrames(
-    [...operators.cards, ...artifacts.cards, ...annotations.cards],
+  const cards = withGraphFrames(
+    [...operators.cards, ...artifacts.cards, ...notes.cards, ...frames.cards],
     surfaceById,
   );
 
   return {
     graph: {
       cards,
-      pipes: buildCellPipes(
-        document,
-        presentationCards,
-        presentationLinks,
-        new Set(cards.map((card) => card.id)),
-        {
-          semantics,
-          originLinks: options?.originLinks,
-          pipeMetadataById: options?.pipeMetadataById,
-        },
-      ),
+      pipes: buildCellPipes(document, new Set(cards.map((card) => card.id)), {
+        semantics,
+        originLinks: options?.originLinks,
+        pipeMetadataById: options?.pipeMetadataById,
+      }),
     },
     surfaceById,
   };
@@ -158,21 +154,36 @@ export { annotationHexFromToken } from "./annotation-palette";
 export { cellArtifactImageCells } from "./cell-artifact-adapter";
 export { cellOriginFromWorld, snapPixelsToCell } from "./cell-adapter-shared";
 export {
+  canAssignToGraph,
+  canvasMemberRefs,
+  graphCommandsFromCellDeleteForDocument,
+  graphCommandsFromCellMovesForDocument,
+  graphCommandsFromCellResizeForDocument,
+  graphCommandsFromMembership,
+  graphCommandsFromOriginRole,
+} from "./cell-canvas-commands";
+export { frameCardId, graphIdOfFrameCard } from "./graph-frame-cards";
+export {
   graphCommandsFromCellAddPlug,
   graphCommandsFromCellConfigChange,
   graphCommandsFromCellDelete,
-  graphCommandsFromCellDeleteForDocument,
   graphCommandsFromCellMoves,
-  graphCommandsFromCellMovesForDocument,
   graphCommandsFromCellRemovePlug,
   graphCommandsFromCellResize,
-  graphCommandsFromCellResizeForDocument,
 } from "./cell-operator-adapter";
-export { graphCommandsFromCellConnect } from "./cell-pipe-adapter";
+export {
+  graphCommandsFromCellConnect,
+  originRoleInGraph,
+} from "./cell-pipe-adapter";
 
 export type { CellCardImages, CellCardMetadata } from "./cell-artifact-adapter";
 export type {
   CellNodeRunState,
   CellNodeSecretState,
 } from "./cell-operator-adapter";
-export type { CellOriginLink, CellPipeMetadata } from "./cell-pipe-adapter";
+export type {
+  CellOriginLink,
+  CellPipeMetadata,
+  OriginRoleInGraph,
+} from "./cell-pipe-adapter";
+export type { CellMembershipChange } from "./graph-membership";

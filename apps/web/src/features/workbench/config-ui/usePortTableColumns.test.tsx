@@ -36,7 +36,6 @@ vi.mock("../artifacts/use-graph-outputs", () => graphOutputs);
 const scope: TableColumnFetchScope = {
   workspaceId: "ws-1",
   projectId: "project-1",
-  graphId: "graph-1",
   refreshToken: 0,
 };
 
@@ -171,7 +170,6 @@ describe("usePortTableColumns", () => {
     await mount({ kind: "unconnected", portLabel: "Table" });
     expect(instanceCall()).toMatchObject({
       projectId: null,
-      graphId: null,
       nodeId: "",
       resultFingerprint: null,
     });
@@ -209,7 +207,6 @@ describe("usePortTableColumns", () => {
     expect(instanceCall()).toMatchObject({
       workspaceId: "ws-1",
       projectId: "project-1",
-      graphId: "graph-1",
       nodeId: "producer",
       resultFingerprint: "fp-1",
     });
@@ -303,13 +300,13 @@ describe("usePortTableColumns", () => {
     });
   });
 
-  it("reads nothing for a Graph that is not saved yet", async () => {
-    await mount(edgeSource, { ...scope, graphId: null });
+  it("reads nothing for a Project that is not saved yet", async () => {
+    await mount(edgeSource, { ...scope, projectId: null });
     expect(state()).toEqual({
       status: "not_run",
       sourceLabel: "Normalize seats",
     });
-    expect(instanceCall()).toMatchObject({ projectId: null, graphId: null });
+    expect(instanceCall()).toMatchObject({ projectId: null });
     await mount(originSource, null);
     expect(state()).toEqual({
       status: "not_run",

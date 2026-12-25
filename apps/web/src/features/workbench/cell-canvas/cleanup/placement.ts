@@ -1,15 +1,19 @@
-import type { CellRect } from "../cell-model";
+/**
+ * The layouts a person can pick besides Flow: a compact grid of inputs, a
+ * waterfall from top to bottom, and swimlanes. Each lays out one connected flow;
+ * `compound.ts` puts the flows and frames together the same way for all of them.
+ */
 import type { LayoutSettings } from "./contract";
+import { buildLayers, orderLayers, type Link, type Vertex } from "./layers";
 import {
-  buildLayers,
-  orderLayers,
-  type Vertex,
-  type LayoutCard,
-  type FlowEdge,
-  type Link,
-} from "./layers";
+  cellOf,
+  type LayoutEdge,
+  type LayoutItem,
+  type LayOutPart,
+  type LayoutPoint,
+} from "./model";
 
-export interface Placement {
+interface Placement {
   col: number;
   row: number;
 }
@@ -201,7 +205,7 @@ function preference(
   const target = incoming ? node : link.other;
   // A bottom-corner preview exit would staircase a whole chain of previews.
   const baseline =
-    settings.algorithm !== "vertical" && source.card?.kind === "artifact";
+    settings.algorithm !== "vertical" && source.card?.kind === "card";
   const delta = baseline
     ? 0
     : offset(link.other, link.otherPort, settings) -
@@ -233,7 +237,7 @@ function desired(
   ) {
     const primary = head.before.filter((link) => !link.other.tucked);
     const preview = primary[0]?.other;
-    if (primary.length === 1 && preview?.card?.kind === "artifact") {
+    if (primary.length === 1 && preview?.card?.kind === "card") {
       let at = preview.position;
       for (const sibling of preview.after) {
         const reader = sibling.other;
@@ -392,157 +396,127 @@ function waterfallDepth(layer: Block[], depth: number) {
   return Math.max(depth, clearance + sourceDepth);
 }
 
-export function arrangeExperiments(
-  components: LayoutCard[][],
-  edges: FlowEdge[],
+/** One connected flow in the chosen layout, from its own corner. */
+function arrangePart(
+  cards: readonly LayoutItem[],
+  edges: readonly LayoutEdge[],
   settings: LayoutSettings,
-  startCol: number,
-  startRow: number,
-) {
+): Map<string, Placement> {
   const vertical = settings.algorithm === "vertical";
-  const outgoing = new Map<string, FlowEdge[]>();
-  for (const edge of edges) {
-    const list = outgoing.get(edge.source) ?? [];
-    list.push(edge);
-    outgoing.set(edge.source, list);
-  }
-  const widths: number[] = [];
-  const experiments = components.map((cards) => {
-    const layers = buildLayers(
-      cards,
-      cards.flatMap((card) => outgoing.get(card.id) ?? []),
-      settings,
-    );
-    orderLayers(layers);
-    const pipelineWidth = layers.reduce(
-      (sum, layer) =>
-        sum +
-        Math.max(...layer.map((node) => node.depth)) +
-        settings.columnGapCells,
-      -settings.columnGapCells,
-    );
-    const blocks = layers.map((layer) =>
-      blocksFor(layer, settings, pipelineWidth),
-    );
-    align(layers, blocks, settings);
-    const depths = blocks.map((layer) =>
-      Math.max(...layer.map((block) => block.depth)),
-    );
-    depths.forEach((depth, i) => (widths[i] = Math.max(widths[i] ?? 0, depth)));
-    return { blocks, depths };
-  });
+  const layers = buildLayers(cards, edges, settings);
+  orderLayers(layers);
+  const pipelineWidth = layers.reduce(
+    (sum, layer) =>
+      sum +
+      Math.max(...layer.map((node) => node.depth)) +
+      settings.columnGapCells,
+    -settings.columnGapCells,
+  );
+  const blocks = layers.map((layer) =>
+    blocksFor(layer, settings, pipelineWidth),
+  );
+  align(layers, blocks, settings);
+
+  const occupied = blocks.flat().filter((block) => block.tiles[0]!.node.card);
+  const min = Math.min(
+    ...occupied.map((block) => block.tiles[0]!.node.position),
+  );
+  const max = Math.max(
+    ...occupied.map((block) => block.tiles[0]!.node.position + block.span),
+  );
   const placements = new Map<string, Placement>();
-  let row = startRow;
-  for (const { blocks, depths } of experiments) {
-    const occupied = blocks.flat().filter((block) => block.tiles[0]!.node.card);
-    const min = Math.min(
-      ...occupied.map((block) => block.tiles[0]!.node.position),
-    );
-    const max = Math.max(
-      ...occupied.map((block) => block.tiles[0]!.node.position + block.span),
-    );
-    let along = 0;
-    let bottom = row;
-    for (const [rank, layer] of blocks.entries()) {
-      const depth =
-        settings.algorithm === "lanes" ? widths[rank]! : depths[rank]!;
-      const fullDepth = vertical ? waterfallDepth(layer, depth) : depth;
-      for (const block of layer) {
-        for (const { node, along: inset } of block.tiles) {
-          if (!node.card) continue;
-          // Ports stay on the left and right when ranks turn vertical.
-          // Enter the topmost left-facing plug from the rightmost source.
-          const across = vertical
-            ? max - node.position - node.span
-            : node.position - min;
-          const end = vertical && !node.before.length ? fullDepth : depth;
-          const offset =
-            along + inset + (node.tucked || vertical ? end - block.depth : 0);
-          let col = startCol + (vertical ? across : offset);
-          const top = row + (vertical ? offset : across);
-          for (const card of [node.card, ...node.companions]) {
-            placements.set(card.id, { col, row: top });
-            bottom = Math.max(bottom, top + card.heightCells);
-            col += card.widthCells + 2;
-          }
+  let along = 0;
+  for (const layer of blocks) {
+    const depth = Math.max(...layer.map((block) => block.depth));
+    const fullDepth = vertical ? waterfallDepth(layer, depth) : depth;
+    for (const block of layer) {
+      for (const { node, along: inset } of block.tiles) {
+        if (!node.card) continue;
+        // Ports stay on the left and right when ranks turn vertical.
+        // Enter the topmost left-facing plug from the rightmost source.
+        const across = vertical
+          ? max - node.position - node.span
+          : node.position - min;
+        const end = vertical && !node.before.length ? fullDepth : depth;
+        const offset =
+          along + inset + (node.tucked || vertical ? end - block.depth : 0);
+        let col = vertical ? across : offset;
+        const row = vertical ? offset : across;
+        for (const card of [node.card, ...node.companions]) {
+          placements.set(card.id, { col, row });
+          col += card.widthCells + 2;
         }
       }
-      const tracks = layer
-        .flatMap((block) => block.tiles)
-        .reduce((sum, tile) => sum + tile.node.after.length, 0);
-      const gutter =
-        settings.algorithm === "compact"
-          ? Math.max(2, settings.columnGapCells - (tracks > 2 ? 1 : 2))
-          : settings.columnGapCells;
-      along += fullDepth + gutter;
     }
-    row = bottom + settings.experimentGapCells;
+    const tracks = layer
+      .flatMap((block) => block.tiles)
+      .reduce((sum, tile) => sum + tile.node.after.length, 0);
+    const gutter =
+      settings.algorithm === "compact"
+        ? Math.max(2, settings.columnGapCells - (tracks > 2 ? 1 : 2))
+        : settings.columnGapCells;
+    along += fullDepth + gutter;
   }
-  return { placements, nextRow: row };
+  return placements;
 }
 
 /**
- * Final clearance check on the actual rectangles, including tucked providers,
- * comparisons, parked cards and fixed obstacles outside a selection. Slide
- * along the cross axis so a repair cannot invert the flow. Once a card has
- * cleared an obstacle it never needs to visit that obstacle again.
+ * Final clearance check on the actual rectangles, including tucked providers and
+ * comparisons. Slide along the cross axis so a repair cannot invert the flow.
+ * Once a card has cleared an obstacle it never needs to visit it again.
  */
-export function resolveCollisions(
-  placements: Map<string, Placement>,
-  cards: ReadonlyMap<string, LayoutCard>,
-  fixed: readonly CellRect[],
+function resolveCollisions(
+  placements: ReadonlyMap<string, Placement>,
+  cards: readonly LayoutItem[],
   settings: LayoutSettings,
-  anchor: Placement,
-) {
-  if (!placements.size) return;
+): void {
   const vertical = settings.algorithm === "vertical";
   const padding = Math.min(2, settings.laneGapCells, settings.stackGapCells);
-  const rectangle = (card: CellRect) => ({
-    along: vertical ? card.row : card.col,
-    depth: vertical ? card.heightCells : card.widthCells,
-    across: vertical ? card.col : card.row,
-    span: vertical ? card.widthCells : card.heightCells,
-  });
-  // A compact grid can start with an inset if its first column is narrow.
-  // Align the actual bounds to the anchor so that inset cannot accumulate.
-  const positions = [...placements.values()];
-  const dx = anchor.col - Math.min(...positions.map((point) => point.col));
-  const dy = anchor.row - Math.min(...positions.map((point) => point.row));
-  const obstacles = fixed.map(rectangle).sort((a, b) => a.across - b.across);
-  const items = Array.from(placements, ([id, position]) => {
-    const { widthCells, heightCells } = cards.get(id)!;
-    position.col += dx;
-    position.row += dy;
-    return { position, ...rectangle({ ...position, widthCells, heightCells }) };
-  }).sort((a, b) => a.across - b.across);
-
-  function clearAcross(item: ReturnType<typeof rectangle>) {
-    let across = item.across;
-    for (const obstacle of obstacles) {
-      if (obstacle.across >= across + item.span + padding) break;
+  const items = cards
+    .map((card) => {
+      const position = cellOf(placements, card.id);
+      return {
+        position,
+        along: vertical ? position.row : position.col,
+        depth: vertical ? card.heightCells : card.widthCells,
+        across: vertical ? position.col : position.row,
+        span: vertical ? card.widthCells : card.heightCells,
+      };
+    })
+    .sort((a, b) => a.across - b.across);
+  const settled: typeof items = [];
+  for (const item of items) {
+    for (const obstacle of settled) {
+      if (obstacle.across >= item.across + item.span + padding) break;
       if (
         item.along >= obstacle.along + obstacle.depth + padding ||
         obstacle.along >= item.along + item.depth + padding
       )
         continue;
-      across = Math.max(across, obstacle.across + obstacle.span + padding);
+      item.across = Math.max(
+        item.across,
+        obstacle.across + obstacle.span + padding,
+      );
     }
-    return across;
-  }
-
-  // If every leading card is blocked, move the anchor to the first free
-  // slot before repairing individual collisions. That is the corner a
-  // subsequent cleanup of this selection will measure.
-  const first = items[0]!.across;
-  const leading = items.filter((item) => item.across === first);
-  const shift = Math.min(...leading.map(clearAcross)) - first;
-  for (const item of items) {
-    item.across += shift;
-    item.across = clearAcross(item);
     if (vertical) item.position.col = item.across;
     else item.position.row = item.across;
-    let index = obstacles.length;
-    while (index > 0 && obstacles[index - 1]!.across > item.across) index--;
-    obstacles.splice(index, 0, item);
+    let index = settled.length;
+    while (index > 0 && settled[index - 1]!.across > item.across) index--;
+    settled.splice(index, 0, item);
   }
+}
+
+/** The way to lay out one flow that `settings` ask for, or none for plain Flow. */
+export function partLayoutFor(
+  settings: LayoutSettings,
+): LayOutPart | undefined {
+  if (settings.algorithm === "flow" && settings.alignPorts) return undefined;
+  return (items, edges): ReadonlyMap<string, LayoutPoint> => {
+    // The sweeps break ties by the order they start in. An id is one that
+    // neither a new card nor an earlier pass changes.
+    const cards = [...items].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const placements = arrangePart(cards, edges, settings);
+    resolveCollisions(placements, items, settings);
+    return placements;
+  };
 }

@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Surface } from "@/components/ui/surface";
 import { Switch } from "@/components/ui/switch";
 import type { EdgeCollectionMode } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -20,7 +21,8 @@ import type {
 } from "../artifacts/card-presentation";
 import type { WorkflowEdge, WorkflowEdgeUpdate } from "../authoring/types";
 import { useCellViewportApi } from "./CellCanvasContext";
-import type { WorldPoint } from "./cell-model";
+import type { CellPipeModel, WorldPoint } from "./cell-model";
+import type { OriginRoleInGraph } from "./cell-pipe-adapter";
 import {
   conversionPathsEqual,
   feedChoicesFromRouteOptions,
@@ -158,6 +160,8 @@ export interface CellCardPipeRemoveAction {
   readonly destructive?: boolean;
 }
 
+export type CellOriginRole = NonNullable<CellPipeModel["originRole"]>;
+
 const DEFAULT_CARD_REMOVE_LABEL = "Unlink (keep snapshot)";
 const DEFAULT_CARD_REMOVE_HINT =
   "Keeps the current output as a Project snapshot on the canvas (not saved to Library).";
@@ -175,6 +179,12 @@ export interface CellPipeInspectorProps {
     originId: string,
     collectionMode: EdgeCollectionMode,
   ) => void;
+  /**
+   * What the value on an inspected origin is to the Graph it feeds
+   * (`originRoleInGraph`), or null when its step is in none.
+   */
+  originRole?: OriginRoleInGraph | null;
+  onUpdateOriginRole?: (originId: string, role: CellOriginRole) => void;
   onUpdateCardEdge: (edgeId: string, update: ArtifactCardEdgeUpdate) => void;
   onRemovePipe: (pipeId: string) => void;
 }
@@ -212,6 +222,8 @@ export function CellPipeInspector({
   onClose,
   onUpdateWorkflowEdge,
   onUpdateOriginCollectionMode,
+  originRole = null,
+  onUpdateOriginRole,
   onUpdateCardEdge,
   onRemovePipe,
 }: CellPipeInspectorProps) {
@@ -310,6 +322,8 @@ export function CellPipeInspector({
             edge={pipe.edge}
             editable={editable}
             onUpdateCollectionMode={onUpdateOriginCollectionMode}
+            originRole={originRole}
+            onUpdateRole={onUpdateOriginRole}
             onRemove={(edgeId) => {
               onRemovePipe(edgeId);
               onClose();
@@ -355,6 +369,42 @@ function CollectionModeSection({
         ]}
         onValueChange={onSelect}
       />
+    </div>
+  );
+}
+
+/** Whether calls of the Graph keep this value, or each brings its own. */
+function OriginRoleSection({
+  origin: { role, graphName },
+  disabled,
+  onSelect,
+}: {
+  origin: OriginRoleInGraph;
+  disabled: boolean;
+  onSelect: (role: CellOriginRole) => void;
+}) {
+  const label = t("canvas.origin.role", { graph: graphName });
+  return (
+    <div {...stylex.props(s.section)} data-origin-role={role}>
+      <span {...stylex.props(s.sectionLabel)}>{label}</span>
+      <SegmentedControl
+        size="sm"
+        aria-label={label}
+        value={role}
+        disabled={disabled}
+        options={[
+          { value: "constant", label: t("canvas.origin.constant") },
+          { value: "example", label: t("canvas.origin.example") },
+        ]}
+        onValueChange={onSelect}
+      />
+      <span aria-live="polite" {...stylex.props(s.choiceDescription)}>
+        {t(
+          role === "constant"
+            ? "canvas.origin.constant.help"
+            : "canvas.origin.example.help",
+        )}
+      </span>
     </div>
   );
 }
@@ -506,11 +556,15 @@ function WorkflowPipeInspectorBody({
 function OriginPipeInspectorBody({
   edge,
   editable,
+  originRole,
+  onUpdateRole,
   onUpdateCollectionMode,
   onRemove,
 }: {
   edge: ArtifactOriginEdge;
   editable: boolean;
+  originRole: OriginRoleInGraph | null;
+  onUpdateRole?: (originId: string, role: CellOriginRole) => void;
   onUpdateCollectionMode: (
     originId: string,
     collectionMode: EdgeCollectionMode,
@@ -530,6 +584,14 @@ function OriginPipeInspectorBody({
           onSelect={(nextMode) =>
             onUpdateCollectionMode(edge.data.originId, nextMode)
           }
+        />
+      ) : null}
+
+      {originRole ? (
+        <OriginRoleSection
+          origin={originRole}
+          disabled={!editable || !onUpdateRole}
+          onSelect={(role) => onUpdateRole?.(edge.data.originId, role)}
         />
       ) : null}
 

@@ -90,7 +90,7 @@ export interface WorldPoint {
 export type PortShape = "one" | "many";
 
 export type CellCardKind =
-  "operator" | "artifact" | "collection" | "annotation";
+  "operator" | "artifact" | "collection" | "annotation" | "graph";
 
 export interface CellResizeBounds {
   minWidthCells: number;
@@ -168,6 +168,11 @@ export interface CellPipeModel {
   conversionLabel?: string | null;
   enabled?: boolean;
   collectionMode?: "direct" | "map";
+  /**
+   * What a held value is to the Graph its step belongs to: a constant goes into
+   * every call, an example only feeds the canvas. Unset on any other pipe.
+   */
+  originRole?: "constant" | "example";
   /** Port label fallback shown on hover/selection when no projection/conversion label exists. */
   sourcePortLabel?: string;
   incompatible?: boolean;

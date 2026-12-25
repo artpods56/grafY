@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactTypeSpec, NodeRegistry, NodeSpec, Port } from "@/lib/api";
-
 import type {
-  ArtifactCardCanvasState,
-  ArtifactCardEdge,
-  ArtifactCardNode,
-} from "../artifacts/card-presentation";
-import { presentationFromCardLayer } from "../artifacts/card-presentation";
-import type { AnnotationNode } from "../authoring/annotations";
+  ArtifactTypeSpec,
+  CanvasCard,
+  CanvasGraph,
+  CanvasNote,
+  NodeRegistry,
+  NodeSpec,
+  Port,
+} from "@/lib/api";
+
 import {
   applyGraphCommandNormalized,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
   type AuthoredGraphEdge,
   type AuthoredGraphNode,
@@ -25,6 +27,7 @@ import {
   buildCleanupUndoPlan,
   mergeCleanupUndoSnapshots,
   planCellGraphCleanup,
+  type CellCleanupOptions,
 } from "./cell-graph-cleanup";
 import { CELL_SIZE, type CellCardModel } from "./cell-model";
 import { DEFAULT_CELL_ROUTING } from "./cell-look";
@@ -263,6 +266,7 @@ function node(
     artifact_type_bindings: [],
     input_plugs: [],
     config: {},
+    refresh_generation: 0,
     ...overrides,
   };
 }
@@ -319,6 +323,7 @@ function origin(
       artifact_type: key.id,
       schema_version: key.schema_version,
     },
+    role: "constant",
     collection_mode: "direct",
     conversion_path: [],
   };
@@ -330,49 +335,87 @@ function cardNode(
   y: number,
   key: { id: string; schema_version: number } | null,
   layout: { width?: number; bodyHeight?: number } | null = null,
-): ArtifactCardNode {
+): CanvasCard {
   return {
     id,
+    graph_id: null,
     position: { x, y },
-    data: {
-      layout,
-      mode: null,
-      artifactRef: key
-        ? {
-            artifact_id: `artifact-${id}`,
-            artifact_type: key.id,
-            schema_version: key.schema_version,
-          }
-        : null,
+    layout: layout && {
+      width: layout.width ?? null,
+      body_height: layout.bodyHeight ?? null,
+      appendix_height: null,
+    },
+    mode: null,
+    title: null,
+    source: key && {
+      kind: "artifact",
+      artifact_ref: {
+        artifact_id: `artifact-${id}`,
+        artifact_type: key.id,
+        schema_version: key.schema_version,
+      },
     },
   };
+}
+
+/** The line from a step's output into the card that shows it. */
+interface Follow {
+  readonly source: string;
+  readonly port: string;
+  readonly cardId: string;
+  readonly bend: { x: number; y: number } | null;
 }
 
 function link(
-  id: string,
   source: string,
-  sourcePort: string,
-  target: string,
-  routeOffset?: { x: number; y: number },
-): ArtifactCardEdge {
-  return {
-    id,
-    source,
-    target,
-    targetHandle: "card-input",
-    data: {
-      sourcePortName: sourcePort,
-      ...(routeOffset ? { routeOffset } : {}),
-    },
-  };
+  port: string,
+  cardId: string,
+  bend: Follow["bend"] = null,
+): Follow {
+  return { source, port, cardId, bend };
+}
+
+type OutputValues = NonNullable<CellCleanupOptions["cardOutputValues"]>;
+
+/** Cards and notes for a canvas, and what the following cards last showed. */
+interface CardLayer {
+  readonly cards: readonly CanvasCard[];
+  readonly notes: readonly CanvasNote[];
+  readonly outputs: OutputValues;
 }
 
 function makeCardLayer(
-  nodes: ArtifactCardNode[],
-  edges: ArtifactCardEdge[] = [],
-  annotations: AnnotationNode[] = [],
-): ArtifactCardCanvasState {
-  return { views: [], nodes, edges, bindings: [], annotations };
+  cards: readonly CanvasCard[],
+  follows: readonly Follow[] = [],
+  notes: readonly CanvasNote[] = [],
+): CardLayer {
+  const outputs = new Map<string, ReturnType<OutputValues["get"]> & object>();
+  return {
+    outputs,
+    notes,
+    cards: cards.map((card) => {
+      const follow = follows.find(({ cardId }) => cardId === card.id);
+      if (!follow) return card;
+      if (card.source?.kind === "artifact") {
+        const { artifact_type, schema_version } = card.source.artifact_ref;
+        outputs.set(card.id, {
+          artifactTypeId: artifact_type,
+          schemaVersion: schema_version,
+          shape: "one",
+        });
+      }
+      return {
+        ...card,
+        source: {
+          kind: "output",
+          node_id: follow.source,
+          port: follow.port,
+          projection: null,
+          route_offset: follow.bend,
+        },
+      };
+    }),
+  };
 }
 
 function documentOf(
@@ -380,29 +423,37 @@ function documentOf(
   edges: AuthoredGraphEdge[] = [],
   origins: AuthoredGraphOrigin[] = [],
 ): AuthoredGraphDocument {
-  return { name: "Cleanup", nodes, edges, origins };
+  return {
+    ...emptyCanvasDocument(),
+    name: "Cleanup",
+    nodes,
+    edges,
+    origins,
+  };
 }
 
-function annotation(
+function note(
   id: string,
-  kind: AnnotationNode["data"]["kind"],
   x: number,
   y: number,
-  width: number,
-  height: number,
-  text = "",
-): AnnotationNode {
+  width = 250,
+  height = 125,
+): CanvasNote {
   return {
     id,
+    graph_id: null,
     position: { x, y },
-    data: {
-      kind,
-      layout: { width, height },
-      text,
-      title: "",
-      color: "#475569",
-    },
+    layout: { width, height },
+    text: id,
+    color: "#475569",
   };
+}
+
+function graph(
+  id: string,
+  empty_position: CanvasGraph["empty_position"] = null,
+) {
+  return { id, name: id, color: "#475569", empty_position };
 }
 
 // --- Reading the plan back as a canvas --------------------------------------
@@ -427,27 +478,26 @@ function normalize(document: AuthoredGraphDocument): AuthoredGraphDocument {
 
 interface Canvas {
   readonly document: AuthoredGraphDocument;
-  readonly cardLayer: ArtifactCardCanvasState;
+  readonly outputs: OutputValues;
   readonly cards: ReadonlyMap<string, CellCardModel>;
   readonly scene: ReturnType<typeof cellGraphFromAuthoredDocument>;
 }
 
 /**
- * The canvas the plan produces: commands applied to the document, presentation
- * taken from the plan's card state, and every card read back the way the
- * canvas reads it. Assertions are made on cells, ports, and routes because that
- * is what a person actually sees.
+ * The canvas the plan produces, every card read back the way the canvas reads it.
+ * Assertions are made on cells, ports, and routes because that is what a person
+ * actually sees.
  */
 function canvasOf(
   document: AuthoredGraphDocument,
-  cardState: ArtifactCardCanvasState,
+  outputs: OutputValues = new Map(),
 ): Canvas {
   const scene = cellGraphFromAuthoredDocument(document, registry, {
-    presentation: presentationFromCardLayer(cardState),
+    cardOutputValues: outputs,
   });
   return {
     document,
-    cardLayer: cardState,
+    outputs,
     scene,
     cards: new Map(scene.graph.cards.map((card) => [card.id, card])),
   };
@@ -455,30 +505,37 @@ function canvasOf(
 
 interface Scenario {
   readonly source: AuthoredGraphDocument;
-  readonly cardState: ArtifactCardCanvasState;
+  readonly cardState: CardLayer;
 }
+
+const NO_CARDS = makeCardLayer([]);
 
 function planned(
   source: AuthoredGraphDocument,
-  cardState: ArtifactCardCanvasState,
-  options?: Parameters<typeof planCellGraphCleanup>[3],
+  layer: CardLayer = NO_CARDS,
+  options?: CellCleanupOptions,
 ) {
-  const before = canvasOf(source, cardState);
-  const plan = planCellGraphCleanup(source, cardState, registry, options);
+  const { cards, notes, outputs } = layer;
+  return tidied(canvasOf({ ...source, cards, notes }, outputs), options);
+}
+
+/** Tidy a canvas up and read the outcome back. */
+function tidied(before: Canvas, options: CellCleanupOptions = {}) {
+  const plan = planCellGraphCleanup(before.document, registry, {
+    cardOutputValues: before.outputs,
+    ...options,
+  });
   return {
     plan,
     before,
     after: canvasOf(
-      applyCommands(source, plan.graphCommands),
-      plan.nextCardLayer,
+      applyCommands(before.document, plan.graphCommands),
+      before.outputs,
     ),
   };
 }
 
-function plannedScenario(
-  scenario: Scenario,
-  options?: Parameters<typeof planCellGraphCleanup>[3],
-) {
+function plannedScenario(scenario: Scenario, options?: CellCleanupOptions) {
   return planned(scenario.source, scenario.cardState, options);
 }
 
@@ -516,7 +573,7 @@ function overlaps(
 
 function foreground(canvas: Canvas): CellCardModel[] {
   return [...canvas.cards.values()].filter(
-    (card) => card.kind && card.kind !== "annotation",
+    (card) => card.kind && !["annotation", "graph"].includes(card.kind),
   );
 }
 
@@ -584,8 +641,8 @@ describe("planCellGraphCleanup: a single pipeline", () => {
         }),
       ],
       [
-        link("ocr-out", "ocr", "markdown", "markdown-card"),
-        link("extract-out", "extract", "table", "table-card"),
+        link("ocr", "markdown", "markdown-card"),
+        link("extract", "table", "table-card"),
       ],
     );
     return { source, cardState };
@@ -610,9 +667,9 @@ describe("planCellGraphCleanup: a single pipeline", () => {
       after.document.nodes.find((entry) => entry.id === "extract")?.layout,
     ).toBeNull();
     expect(
-      after.cardLayer.nodes.find((entry) => entry.id === "markdown-card")?.data
-        .layout,
-    ).toEqual({ width: 400, bodyHeight: 300 });
+      after.document.cards.find((entry) => entry.id === "markdown-card")
+        ?.layout,
+    ).toEqual({ width: 400, body_height: 300, appendix_height: null });
     expect(plan.affectedCardCount).toBe(6);
   });
 
@@ -642,12 +699,12 @@ describe("planCellGraphCleanup: a single pipeline", () => {
     );
     expect(provider.col + provider.widthCells).toBe(headColumnRight);
     // It reads underneath the card above it, in the same column, not a new row
-    // of the pipeline: the trunk still starts at the safe origin.
+    // of the pipeline: the trunk still starts at the corner it had.
     expect(provider.row).toBeGreaterThanOrEqual(
       image.row + image.heightCells + 2,
     );
-    expect(image.col).toBe(4);
-    expect(image.row).toBe(5);
+    expect(image.col).toBe(28);
+    expect(image.row).toBe(15);
     // ...and its wire runs straight into the card it serves.
     expect(provider.col + provider.widthCells).toBeLessThanOrEqual(ocr.col);
   });
@@ -689,12 +746,14 @@ describe("planCellGraphCleanup: a single pipeline", () => {
     expect(routed.maxDepthUsed).toBe(0);
   });
 
-  it("starts clear of the chrome pinned to the canvas' top-left corner", () => {
-    const { after } = plannedScenario(scenario());
-    for (const card of foreground(after)) {
-      expect(card.col * CELL_SIZE).toBeGreaterThanOrEqual(4 * CELL_SIZE);
-      expect(card.row * CELL_SIZE).toBeGreaterThanOrEqual(5 * CELL_SIZE);
-    }
+  it("keeps the corner the canvas had", () => {
+    const { before, after } = plannedScenario(scenario());
+    const corner = (canvas: Canvas) => ({
+      col: Math.min(...foreground(canvas).map((card) => card.col)),
+      row: Math.min(...foreground(canvas).map((card) => card.row)),
+    });
+
+    expect(corner(after)).toEqual(corner(before));
   });
 
   it("sees one experiment and reports the box it filled", () => {
@@ -755,7 +814,7 @@ describe("planCellGraphCleanup: branches and stacked experiments", () => {
         cardNode("top-card", 700, -210, PNG),
         cardNode("tiff-card", 200, 800, TIFF),
       ],
-      [link("top-out", "top", "png", "top-card")],
+      [link("top", "png", "top-card")],
     );
     return { source, cardState };
   }
@@ -832,7 +891,7 @@ describe("planCellGraphCleanup: paired cards and strays", () => {
         cardNode("companion-md", 420 + 250 + 25, 10, MD),
         cardNode("stray-card", 600, 1600, SCALAR_INT),
       ],
-      [link("producer-out", "producer", "png", "wired-md")],
+      [link("producer", "png", "wired-md")],
     );
     return { source, cardState };
   }
@@ -859,17 +918,12 @@ describe("planCellGraphCleanup: paired cards and strays", () => {
       const { source, cardState } = scenario();
       const cards = {
         ...cardState,
-        nodes: [...cardState.nodes, cardNode("second-md", 700, 60, MD)],
+        cards: [...cardState.cards, cardNode("second-md", 700, 60, MD)],
       };
       const options = { params: { algorithm } };
       const { after } = planned(source, cards, options);
 
-      const again = planCellGraphCleanup(
-        after.document,
-        after.cardLayer,
-        registry,
-        options,
-      );
+      const again = tidied(after, options).plan;
 
       expect(cardOf(after, "second-md").row).toBe(
         cardOf(after, "wired-md").row,
@@ -915,7 +969,7 @@ describe("planCellGraphCleanup: a scoped selection", () => {
         cardNode("mess-card", 1900, 700, PNG),
         cardNode("far-card", 900, 120, MD, { width: 800, bodyHeight: 500 }),
       ],
-      [link("a-out", "mess-a", "png", "mess-card")],
+      [link("mess-a", "png", "mess-card")],
     );
     return { source, cardState };
   }
@@ -925,7 +979,7 @@ describe("planCellGraphCleanup: a scoped selection", () => {
     const { plan, after } = planned(source, cardState, {
       selectedCardIds: new Set(["mess-a", "mess-b", "mess-card"]),
     });
-    // Anchored where the selection already stood, not at the graph's safe origin.
+    // Anchored where the selection already stood.
     expect(plan.bounds?.x).toBe(1450);
     const moved = ["mess-a", "mess-b", "mess-card"].map((id) =>
       cardOf(after, id),
@@ -938,7 +992,7 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       cardOf(after, "mess-a").col,
     );
 
-    // Everything else is left exactly as the author left it.
+    // Whatever stands clear is left exactly as the author left it.
     const far = cardOf(after, "far-node");
     expect({ col: far.col, row: far.row }).toEqual({ col: 2, row: 2 });
     expect(
@@ -948,11 +1002,11 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       body_height: 500,
       appendix_height: 400,
     });
-    const farCard = after.cardLayer.nodes.find(
-      (entry) => entry.id === "far-card",
-    );
-    expect(farCard?.position).toEqual({ x: 900, y: 120 });
-    expect(farCard?.data.layout).toEqual({ width: 800, bodyHeight: 500 });
+    // Only the card the selection grew into makes room, by whole cells.
+    const farCard = after.document.cards.find(({ id }) => id === "far-card");
+    expect(farCard?.position).toEqual({ x: 900, y: 120 + 21 * CELL_SIZE });
+    expect(clashes(foreground(after), 1)).toEqual([]);
+    expect(farCard?.layout).toMatchObject({ width: 800, body_height: 500 });
   });
 
   it.each(algorithms)(
@@ -976,12 +1030,7 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       };
       const { after } = planned(source, makeCardLayer([]), options);
 
-      const again = planCellGraphCleanup(
-        after.document,
-        after.cardLayer,
-        registry,
-        options,
-      );
+      const again = tidied(after, options).plan;
 
       expect(clashes(foreground(after), 1)).toEqual([]);
       expect(again.changed).toBe(false);
@@ -994,40 +1043,13 @@ describe("planCellGraphCleanup: a scoped selection", () => {
       selectedCardIds: new Set(["mess-a"]),
     });
     expect(plan.experimentCount).toBe(1);
-    expect(plan.bounds?.x).toBe(4 * CELL_SIZE);
-    expect(plan.bounds?.y).toBe(5 * CELL_SIZE);
+    expect(plan.affectedCardCount).toBe(5);
   });
 });
 
 // --- 5. The furniture layer and hand-drawn wire offsets ---------------------
 
-describe("planCellGraphCleanup: annotations and route offsets", () => {
-  it("fits only the named members on cleanup, leaving empty graphs in place", () => {
-    const source = documentOf([
-      sizedNode("in-frame", "test.read_png", 400, 400),
-      sizedNode("member", "test.counter", 1900, 410),
-    ]);
-    const frame = annotation("graph", "section", 350, 350, 900, 300);
-    const empty = annotation("empty", "section", 350, 350, 900, 300);
-    frame.data.memberIds = ["member"];
-    empty.data.memberIds = [];
-    const { after } = planned(source, makeCardLayer([], [], [frame, empty]));
-    const member = cardOf(after, "member");
-    expect(cardOf(after, "graph")).toMatchObject({
-      col: member.col - 2,
-      row: member.row - 2,
-      widthCells: member.widthCells + 4,
-      heightCells: member.heightCells + 4,
-    });
-    expect(cardOf(after, "empty")).toMatchObject({
-      col: 14,
-      row: 14,
-      widthCells: 36,
-      heightCells: 12,
-    });
-    expect(after.cardLayer.annotations).toEqual([frame, empty]);
-  });
-
+describe("planCellGraphCleanup: notes and route offsets", () => {
   it("clears a nudged wire and keeps a distant note in place", () => {
     const source = documentOf(
       [
@@ -1043,7 +1065,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     const cardState = makeCardLayer(
       [],
       [],
-      [annotation("note", "text", 1800, 380, 240, 120, "look here")],
+      [note("note", 1800, 380, 240, 120)],
     );
     const { plan, after } = planned(source, cardState);
     // A wire the author nudged by hand has no reason to keep that nudge.
@@ -1054,10 +1076,10 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
       plan.graphCommands.filter((command) => command.kind === "update_edge"),
     ).toHaveLength(1);
     // A note with no card near it keeps its place, on the grid.
-    const note = after.cardLayer.annotations.find(
-      (entry) => entry.id === "note",
-    );
-    expect(note?.position).toEqual({ x: 1800, y: 375 });
+    expect(after.document.notes[0]).toMatchObject({
+      position: { x: 1800, y: 375 },
+      layout: { width: 250, height: 125 },
+    });
   });
 
   it("clears a following card's stored offset too", () => {
@@ -1066,11 +1088,257 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
     ]);
     const cardState = makeCardLayer(
       [cardNode("card", 600, 100, PNG)],
-      [link("out", "producer", "png", "card", { x: 30, y: 20 })],
+      [link("producer", "png", "card", { x: 30, y: 20 })],
     );
-    const { plan, after } = planned(source, cardState);
-    expect(plan.nextCardLayer.edges[0]?.data?.routeOffset).toBeUndefined();
-    expect(after.cardLayer.edges[0]?.data?.routeOffset).toBeUndefined();
+    const { after } = planned(source, cardState);
+    expect(after.document.cards[0]?.source).toEqual({
+      kind: "output",
+      node_id: "producer",
+      port: "png",
+      projection: null,
+      route_offset: null,
+    });
+  });
+});
+
+// --- Graphs -----------------------------------------------------------------
+
+describe("planCellGraphCleanup: Graphs", () => {
+  const GAP = 6;
+
+  /**
+   * `read` and `check` are Graphs with a wire between them, drawn over each other.
+   * `spare` is an unwired step of `read`, and `idle` is a Graph without members.
+   */
+  function scenario() {
+    const source = {
+      ...documentOf(
+        [
+          sizedNode("load", "test.read_png", 0, 0),
+          sizedNode("ocr", "test.document_ocr", 60, 30),
+          sizedNode("spare", "test.counter", 90, 900),
+          sizedNode("table", "test.extract_table", 100, 50),
+          sizedNode("outside", "test.counter", 700, 400),
+        ],
+        [
+          edge("scan", "load", "png", "ocr", "document"),
+          edge("text", "ocr", "markdown", "table", "markdown"),
+        ],
+      ),
+      graphs: [graph("read"), graph("check"), graph("idle", { x: 25, y: 25 })],
+    };
+    const inGraph: Record<string, string> = {
+      load: "read",
+      ocr: "read",
+      spare: "read",
+      table: "check",
+    };
+    const layer = makeCardLayer(
+      [{ ...cardNode("rows", 130, 60, TABLE), graph_id: "check" }],
+      [link("table", "table", "rows")],
+      [
+        { ...note("hint", 65, 40), graph_id: "read" },
+        note("loose-note", 80, 45),
+      ],
+    );
+    return {
+      source: {
+        ...source,
+        nodes: source.nodes.map((entry) => ({
+          ...entry,
+          graph_id: inGraph[entry.id] ?? null,
+        })),
+      },
+      layer,
+    };
+  }
+
+  const frames = (canvas: Canvas) =>
+    [...canvas.cards.values()].filter((card) => card.kind === "graph");
+  const boxes = (canvas: Canvas) =>
+    [...canvas.cards.values()].filter((card) => card.kind !== "graph");
+  const insideOf = (canvas: Canvas, graphId: string) => {
+    const surface = canvas.scene.surfaceById[`graph:${graphId}`];
+    if (surface?.kind !== "graph") throw new Error(`no Graph ${graphId}`);
+    const frame = cardOf(canvas, `graph:${graphId}`);
+    return surface.memberIds.map((id) => {
+      const card = cardOf(canvas, id);
+      return { id, col: card.col - frame.col, row: card.row - frame.row };
+    });
+  };
+
+  it("sets every frame apart, with its own members in it and nothing else", () => {
+    const { source, layer } = scenario();
+
+    const { after } = planned(source, layer);
+
+    expect(clashes(boxes(after), 0)).toEqual([]);
+    const drawn = frames(after);
+    expect(clashes(drawn, GAP / 2)).toEqual([]);
+    for (const frame of drawn) {
+      const surface = after.scene.surfaceById[frame.id];
+      const members = surface?.kind === "graph" ? surface.memberIds : [];
+      const covered = boxes(after).filter((card) => overlaps(frame, card, 0));
+      expect(covered.map(({ id }) => id).sort()).toEqual([...members].sort());
+    }
+    // The wire between them says which frame comes first.
+    expect(cardOf(after, "graph:check").col).toBeGreaterThan(
+      cardOf(after, "graph:read").col,
+    );
+  });
+
+  it("keeps an unwired step and a note inside the frame of their Graph", () => {
+    const { source, layer } = scenario();
+
+    const { after } = planned(source, layer);
+
+    const inside = insideOf(after, "read");
+    expect(inside.map(({ id }) => id)).toEqual([
+      "load",
+      "ocr",
+      "spare",
+      "hint",
+    ]);
+    for (const { col, row } of inside) {
+      expect(col).toBeGreaterThanOrEqual(2);
+      expect(row).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("writes flat commands, and moves only the empty frame by its corner", () => {
+    const { source, layer } = scenario();
+
+    const { plan } = planned(source, layer);
+
+    expect(new Set(plan.graphCommands.map(({ kind }) => kind))).toEqual(
+      new Set([
+        "move_nodes",
+        "move_cards",
+        "update_card",
+        "move_notes",
+        "move_empty_graph",
+      ]),
+    );
+    expect(
+      plan.graphCommands.filter(({ kind }) => kind === "move_empty_graph"),
+    ).toMatchObject([{ graph_id: "idle" }]);
+  });
+
+  it("changes nothing on a second pass, and undoes to the pixel", () => {
+    const { source, layer } = scenario();
+    const { plan, before, after } = planned(source, layer);
+
+    const again = tidied(after).plan;
+    const undo = buildCleanupUndoPlan(after.document, plan.undoSnapshot);
+    const restored = applyCommands(after.document, undo.graphCommands);
+
+    expect(again.graphCommands).toEqual([]);
+    expect(normalize(restored)).toEqual(normalize(before.document));
+  });
+
+  it("tidies one Graph where it stands and pushes its neighbour whole", () => {
+    const { source, layer } = scenario();
+    const spread = {
+      ...source,
+      nodes: source.nodes.map((entry) => {
+        // `check` starts right of `read`, a few pixels off the grid.
+        if (entry.id === "table")
+          return { ...entry, position: { x: 507, y: 11 } };
+        if (entry.id === "outside")
+          return { ...entry, position: { x: 100, y: 3000 } };
+        return entry;
+      }),
+    };
+    const beside = {
+      ...layer,
+      cards: layer.cards.map((card) => ({
+        ...card,
+        position: { x: 903, y: 217 },
+      })),
+      notes: layer.notes.slice(0, 1),
+    };
+
+    const { plan, before, after } = planned(spread, beside, {
+      scopeGraphIds: new Set(["read"]),
+    });
+
+    const corner = ({ col, row }: CellCardModel) => ({ col, row });
+    expect(corner(cardOf(after, "graph:read"))).toEqual(
+      corner(cardOf(before, "graph:read")),
+    );
+    expect(insideOf(after, "read")).not.toEqual(insideOf(before, "read"));
+    // The neighbour moved, and kept its inside to the pixel.
+    const offset = (canvas: Canvas) => {
+      const table = canvas.document.nodes.find(({ id }) => id === "table")!;
+      const rows = canvas.document.cards[0]!;
+      return {
+        x: rows.position.x - table.position.x,
+        y: rows.position.y - table.position.y,
+      };
+    };
+    expect(cardOf(after, "graph:check").col).toBeGreaterThan(
+      cardOf(before, "graph:check").col,
+    );
+    expect(offset(after)).toEqual(offset(before));
+    expect(after.document.cards[0]?.layout).toEqual(
+      before.document.cards[0]?.layout,
+    );
+    expect(corner(cardOf(after, "outside"))).toEqual(
+      corner(cardOf(before, "outside")),
+    );
+    expect(plan.affectedCardCount).toBe(3);
+  });
+
+  it("reads a selected frame as its Graph, and an unknown one as nothing", () => {
+    const { source, layer } = scenario();
+
+    const byFrame = planned(source, layer, {
+      selectedCardIds: new Set(["graph:read"]),
+    }).plan;
+    const byGraph = planned(source, layer, {
+      scopeGraphIds: new Set(["read"]),
+    }).plan;
+    const gone = planned(source, layer, {
+      scopeGraphIds: new Set(["gone"]),
+    }).plan;
+
+    expect(byFrame.graphCommands).toEqual(byGraph.graphCommands);
+    expect(byGraph.changed).toBe(true);
+    expect(gone.changed).toBe(false);
+  });
+
+  it("moves a note that covers a card, a frame or another note", () => {
+    const source = {
+      ...documentOf([
+        { ...sizedNode("step", "test.counter", 200, 200), graph_id: "read" },
+        sizedNode("loose", "test.counter", 1000, 200),
+      ]),
+      graphs: [graph("read")],
+    };
+    const layer = makeCardLayer(
+      [],
+      [],
+      [
+        note("on-frame", 160, 140),
+        note("on-step", 1010, 210),
+        note("on-note", 1020, 220),
+      ],
+    );
+
+    const { after } = planned(source, layer);
+
+    const notes = [...after.cards.values()].filter(
+      (card) => card.kind === "annotation",
+    );
+    const others = [
+      ...frames(after),
+      cardOf(after, "loose"),
+      cardOf(after, "step"),
+    ];
+    expect(clashes(notes, 0)).toEqual([]);
+    for (const entry of notes) {
+      expect(others.filter((card) => overlaps(entry, card, 0))).toEqual([]);
+    }
   });
 });
 
@@ -1106,52 +1374,36 @@ describe("buildCleanupUndoPlan", () => {
         cardNode("map-card", 2000, 900, MAP, { width: 900, bodyHeight: 700 }),
       ],
       [
-        link("ocr-out", "ocr", "markdown", "markdown-card", { x: 5, y: -5 }),
-        link("map-out", "extract", "table", "map-card"),
+        link("ocr", "markdown", "markdown-card", { x: 5, y: -5 }),
+        link("extract", "table", "map-card"),
       ],
-      [annotation("note", "text", 1500, 200, 240, 120, "note")],
+      [note("note", 1500, 200, 240, 120)],
     );
 
-    const before = normalize(source);
-    const beforeCardLayer = structuredClone(cardState);
+    const original = structuredClone(
+      canvasOf({ ...source, ...cardState }).document,
+    );
 
-    const plan = planCellGraphCleanup(source, cardState, registry, {
+    const { plan, before, after } = planned(source, cardState, {
       params: { algorithm },
     });
+
     expect(plan.changed).toBe(true);
-    expect(foreground(canvasOf(source, cardState))).toHaveLength(6);
-
-    const cleaned = applyCommands(source, plan.graphCommands);
-    const cleanedCards = plan.nextCardLayer;
-    expect(clashes(foreground(canvasOf(cleaned, cleanedCards)), 1)).toEqual([]);
+    expect(foreground(before)).toHaveLength(6);
+    expect(clashes(foreground(after), 1)).toEqual([]);
     // Something really did move, or the undo proves nothing.
-    expect(normalize(cleaned).nodes[0]?.position).not.toEqual(
-      before.nodes[0]?.position,
+    expect(after.document.nodes[0]?.position).not.toEqual(
+      original.nodes[0]?.position,
+    );
+    expect(after.document.cards.map((entry) => entry.position)).not.toEqual(
+      original.cards.map((entry) => entry.position),
     );
 
-    const undo = buildCleanupUndoPlan(cleaned, cleanedCards, plan.undoSnapshot);
+    const undo = buildCleanupUndoPlan(after.document, plan.undoSnapshot);
+    const restored = applyCommands(after.document, undo.graphCommands);
+
     expect(undo.changed).toBe(true);
-    const restored = normalize(
-      applyCommands(cleaned, undo.graphCommands as GraphCommand[]),
-    );
-
-    for (const original of before.nodes) {
-      const entry = restored.nodes.find(
-        (candidate) => candidate.id === original.id,
-      );
-      expect(entry?.position).toEqual(original.position);
-      expect(entry?.layout ?? null).toEqual(original.layout ?? null);
-    }
-    expect(restored.edges.map((entry) => entry.route_offset ?? null)).toEqual(
-      before.edges.map((entry) => entry.route_offset ?? null),
-    );
-
-    expect(cleanedCards.nodes.map((entry) => entry.position)).not.toEqual(
-      beforeCardLayer.nodes.map((entry) => entry.position),
-    );
-    expect(undo.nextCardLayer.nodes).toEqual(beforeCardLayer.nodes);
-    expect(undo.nextCardLayer.edges).toEqual(beforeCardLayer.edges);
-    expect(undo.nextCardLayer.annotations).toEqual(beforeCardLayer.annotations);
+    expect(normalize(restored)).toEqual(normalize(original));
   });
 
   it.each(["undo", "restore initial"])(
@@ -1174,12 +1426,12 @@ describe("buildCleanupUndoPlan", () => {
       );
       const cardState = makeCardLayer(
         [cardNode("preview", 2500, 1200, MD)],
-        [link("b-preview", "b", "data", "preview")],
-        [annotation("note", "text", 3000, 1000, 250, 125)],
+        [link("b", "data", "preview")],
+        [note("note", 3000, 1000)],
       );
       const selectedCardIds = new Set(["a", "b"]);
       const first = planned(source, cardState, { selectedCardIds });
-      const second = planned(first.after.document, first.after.cardLayer, {
+      const second = tidied(first.after, {
         selectedCardIds,
         params: { columnGapCells: 8 },
       });
@@ -1189,12 +1441,23 @@ describe("buildCleanupUndoPlan", () => {
           edge_id: "b-c",
           update: { route_offset: { x: 75, y: 100 } },
         },
+        {
+          kind: "update_card",
+          card_id: "preview",
+          update: {
+            source: {
+              kind: "output",
+              node_id: "b",
+              port: "data",
+              route_offset: { x: 25, y: 40 },
+            },
+          },
+        },
+        {
+          kind: "move_notes",
+          positions: [{ note_id: "note", x: 3250, y: 900 }],
+        },
       ]);
-      const moved = {
-        ...second.after.cardLayer,
-        edges: [link("b-preview", "b", "data", "preview", { x: 25, y: 40 })],
-        annotations: [annotation("note", "text", 3250, 900, 250, 125)],
-      };
       const snapshot =
         action === "undo"
           ? second.plan.undoSnapshot
@@ -1203,7 +1466,7 @@ describe("buildCleanupUndoPlan", () => {
               second.plan.undoSnapshot,
             );
 
-      const undo = buildCleanupUndoPlan(edited, moved, snapshot);
+      const undo = buildCleanupUndoPlan(edited, snapshot);
       const restored = applyCommands(edited, undo.graphCommands);
 
       expect(undo.changed).toBe(true);
@@ -1214,20 +1477,21 @@ describe("buildCleanupUndoPlan", () => {
         action === "undo" ? null : { x: 25, y: 0 },
       );
       expect(restored.edges[1]?.route_offset).toEqual({ x: 75, y: 100 });
-      expect(undo.nextCardLayer.annotations[0]).toBe(moved.annotations[0]);
-      expect(undo.nextCardLayer.edges[0]).toBe(moved.edges[0]);
-      expect(snapshot.nodeSnapshots.has("a")).toBe(false);
+      expect(restored.notes).toEqual(edited.notes);
+      expect(restored.cards).toEqual(edited.cards);
+      expect(snapshot.nodes.has("a")).toBe(false);
     },
   );
 
   it("is a no-op when nothing was recorded", () => {
     const source = documentOf([sizedNode("solo", "test.read_png", 100, 100)]);
-    const undo = buildCleanupUndoPlan(source, makeCardLayer([]), {
-      nodeSnapshots: new Map(),
+    const undo = buildCleanupUndoPlan(source, {
+      nodes: new Map(),
+      cards: new Map(),
+      notes: new Map(),
       edgeRouteOffsets: new Map(),
-      cardSnapshots: new Map(),
-      cardEdgeRouteOffsets: new Map(),
-      annotationSnapshots: new Map(),
+      cardRouteOffsets: new Map(),
+      emptyGraphs: new Map(),
     });
     expect(undo.changed).toBe(false);
     expect(undo.graphCommands).toEqual([]);
@@ -1244,7 +1508,6 @@ describe("planCellGraphCleanup: the plan itself", () => {
     const { plan } = planned(source, makeCardLayer([]));
     expect(plan.changed).toBe(false);
     expect(plan.graphCommands).toEqual([]);
-    expect(plan.nextCardLayer).toEqual(makeCardLayer([]));
     expect(plan.experimentCount).toBe(0);
     expect(plan.affectedCardCount).toBe(1);
   });
@@ -1266,12 +1529,12 @@ describe("planCellGraphCleanup: the plan itself", () => {
     expect(source.nodes[0]?.position).toEqual({ x: 100, y: 100 });
   });
 
-  it("keeps a card that only the presentation knows about", () => {
+  it("parks a card that no step feeds or reads", () => {
     const source = documentOf([sizedNode("solo", "test.read_png", 0, 0)]);
     const cardState = makeCardLayer([cardNode("ghost", 3000, 3000, PNG)]);
     const { plan, after } = planned(source, cardState);
-    expect(cardOf(after, "solo")).toMatchObject({ col: 4, row: 5 });
-    // The card follows the graph, so it is parked too, not left at 3000,3000.
+    expect(cardOf(after, "solo")).toMatchObject({ col: 0, row: 0 });
+    // The card is part of the canvas, so it is parked too, not left out there.
     expect(cardOf(after, "ghost").col).toBeGreaterThan(
       cardOf(after, "solo").col,
     );
@@ -1280,13 +1543,13 @@ describe("planCellGraphCleanup: the plan itself", () => {
 
   it("records what it overwrote without editing the document", () => {
     const source = documentOf([node("solo", "test.read_png", 111, 222)]);
-    const plan = planCellGraphCleanup(source, makeCardLayer([]), registry);
+    const plan = planCellGraphCleanup(source, registry);
     expect(source.nodes[0]?.position).toEqual({ x: 111, y: 222 });
-    expect(plan.undoSnapshot.nodeSnapshots.get("solo")?.position).toEqual({
+    expect(plan.undoSnapshot.nodes.get("solo")?.position).toEqual({
       x: 111,
       y: 222,
     });
-    expect(createGraphDraft(source).document.nodes[0]?.id).toBe("solo");
+    expect(createCanvasDraft(source).document.nodes[0]?.id).toBe("solo");
   });
 });
 
@@ -1312,7 +1575,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
         cardNode("top-card", 400, 0, PNG),
         cardNode("tiff-card", 100, 500, TIFF),
       ],
-      [link("top-out", "top", "png", "top-card")],
+      [link("top", "png", "top-card")],
     );
 
     const { after } = planned(source, cardState, {
@@ -1355,10 +1618,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
     const source = documentOf([sizedNode("producer", "test.read_png", 0, 0)]);
     const cardState = makeCardLayer(
       [cardNode("md-card", 500, 0, MD), cardNode("tbl-card", 900, 0, TABLE)],
-      [
-        link("out-md", "producer", "png", "md-card"),
-        link("out-tbl", "producer", "png", "tbl-card"),
-      ],
+      [link("producer", "png", "md-card"), link("producer", "png", "tbl-card")],
     );
 
     const compact = planned(source, cardState, {
@@ -1405,7 +1665,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
         cardNode("md-card", 900, 200, MD),
         cardNode("pair-md", 900 + 250 + 25, 200, MD),
       ],
-      [link("ocr-out", "ocr", "markdown", "md-card", { x: 15, y: 10 })],
+      [link("ocr", "markdown", "md-card", { x: 15, y: 10 })],
     );
 
     const { after } = planned(source, cardState, {
@@ -1429,9 +1689,8 @@ describe("planCellGraphCleanup: tunable parameters", () => {
 
     // Without clearRouteOffsets, manual offsets remain untouched
     expect(after.document.edges[0]?.route_offset).toEqual({ x: 40, y: -20 });
-    expect(after.cardLayer.edges[0]?.data?.routeOffset).toEqual({
-      x: 15,
-      y: 10,
+    expect(after.document.cards[1]?.source).toMatchObject({
+      route_offset: { x: 15, y: 10 },
     });
   });
 
@@ -1465,12 +1724,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
       const options = { params: { algorithm } };
       const { after } = planned(source, makeCardLayer([]), options);
 
-      const again = planCellGraphCleanup(
-        after.document,
-        after.cardLayer,
-        registry,
-        options,
-      );
+      const again = tidied(after, options).plan;
 
       expect(after.scene.graph.pipes).toHaveLength(source.edges.length);
       expect(again.graphCommands).toEqual([]);
@@ -1495,19 +1749,15 @@ describe("planCellGraphCleanup: tunable parameters", () => {
           bodyHeight: 600,
         }),
       ],
-      [link("ocr-out", "ocr", "markdown", "markdown-card")],
+      [link("ocr", "markdown", "markdown-card")],
     );
 
-    const first = planCellGraphCleanup(source, cardState, registry);
-    expect(first.changed).toBe(true);
-    const docAfterFirst = applyCommands(source, first.graphCommands);
-    const second = planCellGraphCleanup(
-      docAfterFirst,
-      first.nextCardLayer,
-      registry,
-    );
-    expect(second.changed).toBe(false);
-    expect(second.graphCommands).toEqual([]);
+    const first = planned(source, cardState);
+    const second = tidied(first.after);
+
+    expect(first.plan.changed).toBe(true);
+    expect(second.plan.graphCommands).toEqual([]);
+    expect(second.plan.changed).toBe(false);
   });
 
   it("restores the initial state after multiple cleanups with different parameters and scopes", () => {
@@ -1532,46 +1782,34 @@ describe("planCellGraphCleanup: tunable parameters", () => {
           bodyHeight: 500,
         }),
       ],
-      [link("ocr-out", "ocr", "markdown", "markdown-card", { x: 10, y: 10 })],
+      [link("ocr", "markdown", "markdown-card", { x: 10, y: 10 })],
     );
 
-    const beforeDoc = normalize(source);
-    const beforeCardLayer = structuredClone(cardState);
-
     // Cleanup 1: scoped selection with compact sizes
-    const p1 = planCellGraphCleanup(source, cardState, registry, {
+    const first = planned(source, cardState, {
       selectedCardIds: new Set(["ocr", "image-card", "markdown-card"]),
       params: { algorithm: "compact", cardSize: "compact", columnGapCells: 3 },
     });
-    expect(p1.changed).toBe(true);
-    const doc1 = applyCommands(source, p1.graphCommands);
-    const cards1 = p1.nextCardLayer;
+    expect(first.plan.changed).toBe(true);
 
     // Cleanup 2: whole canvas with roomy sizes and wide gutters
-    const p2 = planCellGraphCleanup(doc1, cards1, registry, {
+    const second = tidied(first.after, {
       params: { algorithm: "vertical", cardSize: "roomy", columnGapCells: 8 },
     });
-    expect(p2.changed).toBe(true);
-    const doc2 = applyCommands(doc1, p2.graphCommands);
-    const cards2 = p2.nextCardLayer;
+    expect(second.plan.changed).toBe(true);
 
     // Merged initial snapshot reverts all the way back to the original canvas in one pass
-    const initialSnapshot = mergeCleanupUndoSnapshots(
-      p1.undoSnapshot,
-      p2.undoSnapshot,
+    const revert = buildCleanupUndoPlan(
+      second.after.document,
+      mergeCleanupUndoSnapshots(
+        first.plan.undoSnapshot,
+        second.plan.undoSnapshot,
+      ),
     );
-    const revert = buildCleanupUndoPlan(doc2, cards2, initialSnapshot);
-    expect(revert.changed).toBe(true);
-    const restored = normalize(applyCommands(doc2, revert.graphCommands));
+    const restored = applyCommands(second.after.document, revert.graphCommands);
 
-    for (const original of beforeDoc.nodes) {
-      const entry = restored.nodes.find((n) => n.id === original.id);
-      expect(entry?.position).toEqual(original.position);
-      expect(entry?.layout ?? null).toEqual(original.layout ?? null);
-    }
-    expect(restored.edges[0]?.route_offset).toEqual({ x: 25, y: -50 });
-    expect(revert.nextCardLayer.nodes).toEqual(beforeCardLayer.nodes);
-    expect(revert.nextCardLayer.edges).toEqual(beforeCardLayer.edges);
+    expect(revert.changed).toBe(true);
+    expect(normalize(restored)).toEqual(normalize(first.before.document));
   });
 });
 
@@ -1765,19 +2003,14 @@ describe.each(algorithms)("Scan page step in %s", (algorithm) => {
       const scenario = pageStep(count === 17);
       const { after } = plannedScenario(scenario, { params: { algorithm } });
 
-      const again = planCellGraphCleanup(
-        after.document,
-        after.cardLayer,
-        registry,
-        { params: { algorithm } },
-      );
+      const again = tidied(after, { params: { algorithm } }).plan;
 
       expect(again.graphCommands).toEqual([]);
       expect(again.changed).toBe(false);
     },
   );
 
-  it("leaves unselected cards and the boundary wire untouched", () => {
+  it("makes room for the selection and leaves the boundary wire untouched", () => {
     const source = documentOf(
       [
         sizedNode("a", "test.read_png", 200, 200),
@@ -1806,12 +2039,8 @@ describe.each(algorithms)("Scan page step in %s", (algorithm) => {
 
     expect(plan.bounds).toMatchObject({ x: 200, y: 200 });
     expect(clashes(foreground(after), 1)).toEqual([]);
-    expect(after.document.nodes[2]?.position).toEqual(
-      source.nodes[2]?.position,
-    );
     expect(after.document.edges[0]?.route_offset).toBeNull();
     expect(after.document.edges[1]?.route_offset).toEqual({ x: 10, y: 15 });
-    expect([...plan.undoSnapshot.nodeSnapshots.keys()]).toEqual(["b"]);
   });
 });
 
@@ -1892,12 +2121,7 @@ it("packs ten uneven Library cards while leaving their port cells clear", () => 
   } as const;
 
   const { after, plan } = planned(source, cards, options);
-  const again = planCellGraphCleanup(
-    after.document,
-    after.cardLayer,
-    registry,
-    options,
-  );
+  const again = tidied(after, options).plan;
 
   expect(again.changed).toBe(false);
   const inputs = keys.map((key) => cardOf(after, key));
@@ -1954,7 +2178,6 @@ it("keeps uneven parallel branches in distinct swimlanes across a fork and join"
   expect(upperEnd + 2).toBeLessThanOrEqual(lowerStart);
   expect(upper[0]!.row).toBe(upper[1]!.row);
   expect(lower[0]!.row).toBe(lower[1]!.row);
-  expect(cardOf(after, "other-sink").col).toBe(cardOf(after, "top").col);
   expect(plan.experimentCount).toBe(2);
   expect(cardOf(after, "loose").row).toBeGreaterThan(
     cardOf(after, "other-sink").row,
