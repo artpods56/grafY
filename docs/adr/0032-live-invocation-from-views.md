@@ -2,6 +2,7 @@
 
 - **Status** Accepted
 - **Amends** [ADR 0030](0030-unified-tiling-stage-and-pane-shell.md) on pinned tools and automatic lookup
+- **Amended by** [ADR 0040](0040-graph-ports-are-derived.md) (lookup Graph shape, argument binding, default Origins, stored boundary fingerprints, the `outputs` request field)
 - **Related** [ADR 0020](0020-projects-hold-graphs-and-results-belong-to-nodes.md), [ADR 0021](0021-agents-are-canvas-objects-that-call-nodes-as-tools.md), [ADR 0031](0031-artifact-and-record-lineage.md)
 
 ## Context

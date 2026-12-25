@@ -2,6 +2,8 @@
 
 Accepted for the workbench. Amends the authoring vocabulary in ADR 0020 and
 the navigation in ADR 0026. Execution and the call interface stay compatible.
+Amended by [ADR 0040](../adr/0040-graph-ports-are-derived.md): a callable
+Graph's ports are derived from what its steps leave open, not declared.
 
 ## Boundaries
 
@@ -29,10 +31,12 @@ the navigation in ADR 0026. Execution and the call interface stay compatible.
   the whole selection. Without either, Run keeps the canvas scope. Engines
   are dependencies rather than independent targets. All scopes use the same
   dependency rules.
-- A callable subgraph still has its own stored definition and public ports.
-  Creating one is an explicit action. Creating a named graph on the canvas
-  never allocates a sibling definition. All existing definitions, call sites,
-  ids, links and deep links remain available.
+- A callable subgraph still has its own stored definition, and its ports are
+  derived from what its steps leave open (ADR 0040). Creating one is an explicit
+  action: **Reuse as a step** copies a named graph's members into a new
+  definition, and edges crossing the frame are left behind. Creating a named
+  graph on the canvas never allocates a sibling definition. All existing
+  definitions, call sites, ids, links and deep links remain available.
 
 ## Storage
 

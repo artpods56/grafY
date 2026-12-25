@@ -228,10 +228,11 @@ and a stable id on the Canvas. Connecting two named graphs preserves both
 boundaries. Running one requests its steps through the usual dependency rules.
 
 The API also uses `GraphDefinition` for the stored definitions inside a
-Project. These have Project-unique ids, nodes, edges, origins and optionally a
-typed interface declared by `graph.input` and `graph.output`. A definition
-can be run directly, called by a sibling or used by a View via its public
-outputs. Giving a graph a name on the Canvas only changes presentation.
+Project. These have Project-unique ids, nodes, edges and origins, and their
+ports are derived: every input nothing feeds and every output nothing reads is
+a port of the Graph (see Exposed port). A definition can be run directly,
+called by a sibling or used by a View via its exposed outputs. Giving a graph
+a name on the Canvas only changes presentation.
 _Avoid_: workflow, module
 
 ### Data
@@ -244,12 +245,25 @@ shows the Workspace's resources. Saving a version to the Library is explicit.
 ### Call node
 
 A node that places a sibling Graph of the same Project. Its ports are that Graph's
-interface. The reference is live: caller and callee are checkpointed together, so
-there is no release or pin. The call relation is acyclic and a Graph that still has
-callers cannot be removed. Changing a Graph's interface surfaces the broken
-connections at its call sites as connection issues instead of rejecting the edit.
-A call node never becomes an instance. Expansion inlines the callee. A View
-reference is presentation only and never counts as a caller.
+exposed ports, derived from what the callee's steps leave open. The reference is
+live: caller and callee are checkpointed together, so there is no release or pin.
+The call relation is acyclic and a Graph that still has callers cannot be removed.
+Changing a Graph's exposed ports surfaces the broken connections at its call sites
+as connection issues instead of rejecting the edit. A call node never becomes an
+instance. Expansion connects caller edges straight to the callee's inner nodes. A
+View reference is presentation only and never counts as a caller.
+
+### Exposed port
+
+A port of a stored Graph definition that a caller can wire to. An input port is
+exposed when no enabled edge and no origin feeds it; an output port is exposed
+when no enabled edge leaves it. Config ports are never exposed, and a held value
+(an origin) hides the port rather than defaulting it. When a name collides with
+another exposed port in the same direction, every colliding port is exposed as
+`port@node_id` instead of bare. A call node's ports are its callee's exposed
+ports, so a port left open at every level reaches the outermost caller. Exposed
+names are looked up in the derived interface and never parsed (ADR 0040).
+_Avoid_: boundary port, graph input, graph output
 
 ### Canvas annotation
 
@@ -423,10 +437,11 @@ _Avoid_: job record, run, outbox
 
 ### Agent tool link
 
-The connection from a node or call node's tool handle to an Agent. The node's open
+The connection from a node's tool handle to an Agent. The node's open
 inputs become parameters the model fills, or are hidden; inputs wired from upstream
 stay fixed; chosen outputs are returned to the model. A tool call runs as a
 computation with no instance, so it is cached but never changes what the node shows.
+A call node is not yet an Agent tool.
 
 ### Live tool call
 
@@ -434,7 +449,7 @@ A configured Node or a callable Graph computed on temporary arguments
 (ADR 0032). A View binds the tool without changing how a Run treats the Node.
 Under `/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}`,
 `POST /nodes/{node_id}/call` invokes the Node and `POST /call` invokes the
-Graph's public interface. Both require `view_project` and `start_run`.
+Graph directly on its exposed ports. Both require `view_project` and `start_run`.
 Each argument becomes a temporary Origin from a Workspace Artifact reference,
 a sequence or a validated inline JSON value. The server derives inline Artifact
 ids from Workspace, versioned type and content so revisiting a record can
@@ -442,8 +457,10 @@ reuse its exact result without `edit_project`.
 
 Only scalar fields published by `NodeRegistration.config_input_ports` may
 enter `config_overrides` before fingerprinting. Direct and placed Graph calls
-take public inputs, omit absent optional values and reject overrides. They
-return each public output's fingerprint and one deterministic call fingerprint.
+take exposed inputs, omit absent optional values and reject overrides. They
+compute every exposed artifact output, or only those named in the optional
+`outputs` request field, and return each selected output's fingerprint and one
+deterministic call fingerprint.
 Calls share the Project's concurrency budget and single-flight computations.
 Cancellation withdraws demand. No Run is recorded and the called Node or
 Graph keeps its instance pointers. Tools with HTTP egress require explicit
@@ -781,9 +798,8 @@ _Avoid_: plugin bundle, plugin marketplace, artifact bundle contract
 The node registry describes every installed operator by id and version. The
 catalog lists every registered node from the builtin families and Plugins
 installed in this deployment, grouped for browsing by Area and Task over the
-Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes.
-The deprecated `Graph input` and `Graph output` remain in the client registry
-to load saved callable interfaces. The picker omits them for every Pack.
+Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes
+whose ports are each Graph's derived exposed ports.
 Named graphs derive their ports from edges crossing their boundaries.
 Saved Graphs resolve their nodes against that registry, including steps
 hidden from Add node. Every registered node remains present in the Workspace
@@ -1119,7 +1135,7 @@ access. A pane shows a Node output, artifact card, Node,
 decision queue, review slot, live tool or interactive data-flow tile (`flow`).
 A recursive split tree places the panes. A view may name a decision-queue or
 sequence-review coordinator. A live tool can bind a local Node, a sibling
-Graph's Node or that Graph's public interface in the same Project. Stage keeps
+Graph's Node or that Graph's exposed ports in the same Project. Stage keeps
 a person's current selection, requests, previews, hover and map overlays local.
 An external agent can open a temporary View session against a particular saved
 layout. A participant can follow its inspection or take over a local copy.

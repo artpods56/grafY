@@ -1,6 +1,7 @@
 # ADR 0020: A Project holds graphs, and results belong to nodes
 
 - **Status:** Accepted; implemented (the canvas workflow is described in `docs/design/project-graphs.md`)
+- **Amended by:** [ADR 0040](0040-graph-ports-are-derived.md) (Graph interfaces are derived from the ports steps leave open rather than declared by boundary nodes)
 - **Supersedes:** ADR 0016 (the Module half: in-project calls replace published
   Modules until cross-project reuse returns), the materialized-output binding
   model that issue #190 extends

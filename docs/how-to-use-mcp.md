@@ -124,8 +124,8 @@ reading a table result also needs `view_artifacts`.
    - `{"kind": "live-tool", "node_id": "n"}`: a Node of this Graph.
    - `{"kind": "live-tool", "graph_id": "g", "node_id": "n"}`: a Node of a sibling
      Graph.
-   - `{"kind": "live-tool", "graph_id": "g"}`: a sibling Graph's public interface
-     (its `graph.input` / `graph.output` boundary nodes). Set `output_port`, and
+   - `{"kind": "live-tool", "graph_id": "g"}`: a sibling Graph itself, on the
+     ports its steps leave open. Set `output_port`, and
      `output_id_column`, `output_label_column`, `output_lon_column` and
      `output_lat_column` when its table does not use `id`, `label`, `lon`, `lat`.
      `target_map_pane_ids` names the map panes that get overlays; `[]` means
@@ -151,9 +151,11 @@ write is retried against the new head, and cards, links, bindings and annotation
 never touched. A view with a bound Graph or Node that is later removed loses that pane
 and keeps the rest, as in the Workbench.
 
-The canvas tools cannot create `graph.input` or `graph.output` boundary nodes, which
-are not catalog nodes. To give a sibling Graph a public interface, add the Graph with
-its document through `apply_project_commands` (`add_graph` with a `document`).
+A sibling Graph declares no interface of its own: its ports are the ports its
+steps leave open. Author one with `author_graph(..., open_inputs=True)`, so
+required inputs left unconnected become the Graph's inputs, and place it with
+`add_call_node`, which returns the derived `ports` (names, titles, types and
+whether each is required) to wire by name.
 
 ## Follow an inspection or work without a browser
 
