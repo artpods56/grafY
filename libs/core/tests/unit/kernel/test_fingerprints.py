@@ -568,28 +568,27 @@ def test_the_order_of_two_connections_on_one_port_is_execution_meaning() -> None
     assert forward_by_id["two"] == swapped_by_id["two"]
 
 
-def _crossed_call_boundary(
+def _fed_under_plug(
     *,
     crossing_plug: str,
     via_origin: bool,
 ) -> ExpandedGraph:
-    """One callee boundary instance fed under one caller-side input plug.
+    """One instance fed under a plug its node does not list among its own.
 
-    A caller's edge into a call node lands on the callee's boundary node with
-    the *caller's* plug id, which that node does not list among its own, so the
-    active-plug section of the digest cannot see it: the transport entry has to.
+    The active-plug section of the digest reads the node's own plugs, so it
+    cannot see this one: the transport entry has to.
     """
     builder = ExpandedGraphBuilder()
-    boundary = builder.add_instance(
-        make_node("boundary", operator_id="boundary.input", config={}),
+    inner = builder.add_instance(
+        make_node("inner", operator_id="value.integer", config={}),
         call_path=("call-1",),
     )
     if via_origin:
         builder.attach_origin(
-            boundary,
+            inner,
             make_origin(
                 "o-crossing",
-                "boundary",
+                "inner",
                 to_port="value",
                 to_plug=crossing_plug,
             ),
@@ -598,7 +597,7 @@ def _crossed_call_boundary(
     upstream = builder.add_instance(
         make_node("outer-source", operator_id="value.integer", config={"value": 1}),
     )
-    builder.connect(upstream, boundary, to_port="value", to_plug=crossing_plug)
+    builder.connect(upstream, inner, to_port="value", to_plug=crossing_plug)
     return builder.build()
 
 
@@ -608,11 +607,11 @@ def test_a_crossing_plug_the_node_does_not_own_is_still_transport(
 ) -> None:
     facts = FakeFacts()
     first = compute_fingerprints(
-        _crossed_call_boundary(crossing_plug="caller-plug-a", via_origin=via_origin),
+        _fed_under_plug(crossing_plug="caller-plug-a", via_origin=via_origin),
         facts,
     )
     second = compute_fingerprints(
-        _crossed_call_boundary(crossing_plug="caller-plug-b", via_origin=via_origin),
+        _fed_under_plug(crossing_plug="caller-plug-b", via_origin=via_origin),
         facts,
     )
 

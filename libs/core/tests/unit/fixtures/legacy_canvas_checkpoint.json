@@ -33,7 +33,7 @@
           ],
           "edges": [{
             "id": "edge-place-name", "enabled": true,
-            "from_node": "source", "from_port": "value", "to_node": "normalize", "to_port": "original",
+            "from_node": "source", "from_port": "value", "to_node": "normalize", "to_port": "text",
             "to_plug": null, "collection_mode": "direct", "projection": null,
             "conversion_path": [], "route_offset": null
           }],
@@ -45,7 +45,7 @@
             }],
             "links": [{
               "id": "card-link-name", "source_node_id": "normalize",
-              "source_port_name": "transcription", "target_card_id": "card-name",
+              "source_port_name": "text", "target_card_id": "card-name",
               "projection": null, "route_offset": null
             }],
             "bindings": [],
@@ -79,24 +79,13 @@
           "agents": [],
           "nodes": [
             {
-              "kind": "builtin", "id": "input", "operator_id": "graph.input",
-              "operator_version": 1, "config": { "public_name": "original", "required": true },
+              "kind": "builtin", "id": "transliterate",
+              "operator_id": "text.transliterate_cyrillic", "operator_version": 1, "config": {},
               "position": { "x": 0.0, "y": 0.0 }, "layout": null,
-              "input_plugs": [], "artifact_type_bindings": []
-            },
-            {
-              "kind": "builtin", "id": "output", "operator_id": "graph.output",
-              "operator_version": 1, "config": { "public_name": "transcription" },
-              "position": { "x": 480.0, "y": 0.0 }, "layout": null,
               "input_plugs": [], "artifact_type_bindings": []
             }
           ],
-          "edges": [{
-            "id": "edge-pass", "enabled": true,
-            "from_node": "input", "from_port": "value", "to_node": "output", "to_port": "value",
-            "to_plug": null, "collection_mode": "direct", "projection": null,
-            "conversion_path": [], "route_offset": null
-          }],
+          "edges": [],
           "origins": [],
           "presentation": { "cards": [], "links": [], "bindings": [], "annotations": [], "views": [] }
         }

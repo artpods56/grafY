@@ -1,37 +1,37 @@
-"""Instance expansion: one target Graph, its calls inlined (ADR 0020, issue #194).
+"""Instance expansion: one target Graph, its calls inlined (ADR 0020, ADR 0040).
 
 ``expand_graph`` walks a target Graph of a :class:`ProjectDocument` and places
 one :class:`ExpandedInstance` per non-call node of the target and, recursively,
-of every callee Graph. A call node never becomes an instance: its ports are
-the callee's interface, so the pass-through boundary model rewires around it.
-Edges into a call node connect to the callee's ``graph.input`` boundary
-instance at the deeper call path, and edges out of a call node read from the
-callee's ``graph.output`` boundary instance there. The boundary nodes are
-ordinary instances inside the callee, so the callee's own edges carry values
-from its input boundaries to its output boundaries and no edge composition is
-needed at the call site.
+of every callee Graph. A call node never becomes an instance. Its ports are the
+callee's derived interface, and each one names the inner node that really owns
+the port, however many calls lie between. An edge into or out of a call is
+therefore rewritten to connect those inner nodes directly, and an origin held on
+a call port moves to the inner node.
 
-Because the boundary instances sit in the callee's Graph, their identity comes
-from the callee document and the caller's feeding edges, never from which call
-node was used: two calls of the same Graph supplied with the same inputs
-produce identical instances, and therefore identical fingerprints, at the two
-call paths. That equality is what lets one computation serve both calls.
+Nothing about a call enters an instance except its ``InstanceKey``, so two calls
+of one Graph supplied with the same inputs produce equal instances, and equal
+fingerprints, at the two call paths. That equality is what lets one computation
+serve both calls.
 
-A caller-supplied input beats a callee default: an input boundary fed by the
-caller — an edge or an origin at the call node's port — drops the origins the
-callee wrote on its own boundary node. Connections of a call interface the
-callee cannot satisfy are skipped here; ``call_site_issues`` reports them at
-the call site, where the user can see the broken connection.
+A list input and an artifact type can be left open too. Their values sit on the
+call node, as input plugs and type bindings, and are handed to the inner node
+here because that is where the operator reads them.
+
+A connection onto a port the callee does not expose is skipped;
+``call_site_issues`` reports it at the call site, where the user can see it.
 
 The function is pure: it reads the document, mutates nothing, performs no I/O,
 and raises :class:`ExpansionError` when the expanded instances form a cycle.
 """
 
 import heapq
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
+from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
+    GraphArtifactTypeBinding,
     GraphNode,
     GraphOrigin,
 )
@@ -40,12 +40,18 @@ from grafy_core.kernel.instances import (
     ExpandedGraph,
     ExpandedInstance,
     InstanceKey,
+    numbered_plug_id,
+    with_numbered_plugs,
+)
+from grafy_core.kernel.interface import (
+    GraphInterface,
+    InterfacePort,
+    PortResolver,
+    PortSource,
+    graph_interfaces,
 )
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GRAPH_BOUNDARY_PORT,
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
     GraphDefinition,
     ProjectDocument,
     ProjectDocumentError,
@@ -53,7 +59,7 @@ from grafy_core.kernel.project import (
 
 
 class ExpansionError(ProjectDocumentError):
-    """The expanded instances of a Graph form a cycle no Run could schedule."""
+    """A Graph cannot be expanded into instances a Run could schedule."""
 
 
 def _describe(key: InstanceKey) -> str:
@@ -66,44 +72,52 @@ def _is_call(node: GraphNode) -> bool:
     return node.kind == CALL_NODE_KIND
 
 
-def _public_name(node: GraphNode) -> str:
-    value = node.config.get("public_name")
-    return value if isinstance(value, str) else ""
-
-
-@dataclass(frozen=True, slots=True)
-class _GraphIndex:
-    """One visited Graph with its node and interface lookups precomputed."""
-
-    graph: GraphDefinition
-    nodes: dict[str, GraphNode]
-    inputs: dict[str, GraphNode]
-    outputs: dict[str, GraphNode]
-
-
-def _index(graph: GraphDefinition) -> _GraphIndex:
-    nodes: dict[str, GraphNode] = {}
-    inputs: dict[str, GraphNode] = {}
-    outputs: dict[str, GraphNode] = {}
-    for node in graph.document.nodes:
-        nodes[node.id] = node
-        if node.operator_id == GRAPH_INPUT_OPERATOR_ID:
-            inputs[_public_name(node)] = node
-        elif node.operator_id == GRAPH_OUTPUT_OPERATOR_ID:
-            outputs[_public_name(node)] = node
-    return _GraphIndex(graph=graph, nodes=nodes, inputs=inputs, outputs=outputs)
-
-
 @dataclass
 class _Pending:
-    """One instance while its edges and origins are being rewritten."""
+    """One instance while its edges, origins and supplied facts are collected."""
 
     node: GraphNode
     refresh_generation: int
-    connections: list[Connection] = field(default_factory=list)
-    own_origins: list[GraphOrigin] = field(default_factory=list)
-    caller_origins: list[GraphOrigin] = field(default_factory=list)
-    caller_supplied: bool = False
+    connections: list[Connection] = field(default_factory=list[Connection])
+    origins: list[GraphOrigin] = field(default_factory=list[GraphOrigin])
+    #: Plug count per port, for a list a call node supplies.
+    supplied_plugs: dict[str, int] = field(default_factory=dict[str, int])
+    #: Types a call node binds, by the inner node's own variable name.
+    supplied_types: dict[str, ArtifactTypeKey] = field(
+        default_factory=dict[str, ArtifactTypeKey]
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Visit:
+    """One occurrence of a Graph: the target, or a callee at one call path."""
+
+    graph: GraphDefinition
+    call_path: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Endpoint:
+    """One end of an edge or origin: an instance's port and the plug it lands on."""
+
+    key: InstanceKey
+    port: str
+    plug: str | None
+
+
+def source_key(
+    source: PortSource,
+    *,
+    project_id: str,
+    call_path: tuple[str, ...],
+) -> InstanceKey:
+    """The instance behind an exposed port of the Graph placed at ``call_path``."""
+    return InstanceKey(
+        project_id=project_id,
+        graph_id=source.graph_id,
+        call_path=(*call_path, *source.call_path),
+        node_id=source.node_id,
+    )
 
 
 def _incoming_order(connection: Connection) -> tuple[str, str]:
@@ -115,131 +129,223 @@ def _visits(
     project: ProjectDocument,
     graph: GraphDefinition,
     call_path: tuple[str, ...],
-) -> list[tuple[GraphDefinition, tuple[str, ...]]]:
+    entered: tuple[str, ...],
+) -> list[_Visit]:
     """This Graph and, under each call node in document order, its callees.
 
-    The document has already rejected a call cycle, so this walk terminates:
-    each call node occurrence opens exactly one deeper call path, and a Graph
-    reached twice sits at two paths.
+    Each call node occurrence opens exactly one deeper call path, so a Graph
+    reached twice sits at two paths. ``entered`` holds the Graphs on the way
+    here: a document already refuses a call cycle, and one built without
+    validation stops here instead of descending forever.
     """
-    visits: list[tuple[GraphDefinition, tuple[str, ...]]] = [(graph, call_path)]
+    if graph.id in entered:
+        raise ExpansionError(
+            f"Graph {graph.id!r} calls itself at call path {'/'.join(call_path)}"
+        )
+    visits = [_Visit(graph, call_path)]
     for node in graph.document.nodes:
         if _is_call(node):
             visits.extend(
                 _visits(
-                    project, project.get_graph(node.operator_id), (*call_path, node.id)
+                    project,
+                    project.get_graph(node.operator_id),
+                    (*call_path, node.id),
+                    (*entered, graph.id),
                 )
             )
     return visits
 
 
-def _wire_edges(
-    index: _GraphIndex,
-    call_path: tuple[str, ...],
-    indexes: Mapping[str, _GraphIndex],
-    project_id: str,
-    pending: dict[InstanceKey, _Pending],
-) -> None:
-    """Rewire every enabled edge of this Graph occurrence onto instances.
+@dataclass(frozen=True, slots=True)
+class _Wiring:
+    """Moves what one Graph occurrence holds onto the instances it concerns."""
 
-    An endpoint on a call node resolves to the callee boundary instance one
-    call path deeper, with the stored edge rewritten to that boundary's single
-    ``value`` port. An endpoint naming a port the callee does not declare
-    skips the edge: ``call_site_issues`` owns that report.
+    project_id: str
+    interfaces: Mapping[str, GraphInterface]
+    pending: Mapping[InstanceKey, _Pending]
+
+    def wire(self, visit: _Visit) -> None:
+        nodes = {node.id: node for node in visit.graph.document.nodes}
+        self._wire_edges(visit, nodes)
+        self._wire_origins(visit, nodes)
+
+    def _wire_edges(self, visit: _Visit, nodes: Mapping[str, GraphNode]) -> None:
+        for edge in visit.graph.document.edges:
+            if not edge.enabled:
+                continue
+            source = self._output(visit, nodes[edge.from_node], edge.from_port)
+            target = self._input(visit, nodes[edge.to_node], edge.to_port, edge.to_plug)
+            if source is None or target is None:
+                continue
+            self.pending[target.key].connections.append(
+                Connection(
+                    source=source.key,
+                    edge=edge.model_copy(
+                        update={
+                            "from_port": source.port,
+                            "to_port": target.port,
+                            "to_plug": target.plug,
+                        }
+                    ),
+                )
+            )
+
+    def _wire_origins(self, visit: _Visit, nodes: Mapping[str, GraphNode]) -> None:
+        for origin in visit.graph.document.origins:
+            target = self._input(
+                visit, nodes[origin.to_node], origin.to_port, origin.to_plug
+            )
+            if target is None:
+                continue
+            self.pending[target.key].origins.append(
+                origin.model_copy(
+                    update={
+                        "to_node": target.key.node_id,
+                        "to_port": target.port,
+                        "to_plug": target.plug,
+                    }
+                )
+            )
+
+    def _output(self, visit: _Visit, node: GraphNode, port: str) -> _Endpoint | None:
+        if not _is_call(node):
+            return _Endpoint(self._node_key(visit, node), port, None)
+        exposed = self.interfaces[node.operator_id].output(port)
+        if exposed is None:
+            return None
+        return _Endpoint(
+            self._exposed_key(visit, node, exposed), exposed.source.port, None
+        )
+
+    def _input(
+        self,
+        visit: _Visit,
+        node: GraphNode,
+        port: str,
+        plug: str | None,
+    ) -> _Endpoint | None:
+        """Where a value aimed at ``port`` lands.
+
+        A call node that feeds a list port also hands over its plugs for it, so the
+        inner node reads the caller's list and not the empty one it was saved with.
+        """
+        if not _is_call(node):
+            return _Endpoint(self._node_key(visit, node), port, plug)
+        exposed = self.interfaces[node.operator_id].input(port)
+        if exposed is None:
+            return None
+        key = self._exposed_key(visit, node, exposed)
+        inner_port = exposed.source.port
+        if not exposed.contract.instance_plugs:
+            return _Endpoint(key, inner_port, None)
+        supplied = [item.id for item in node.input_plugs if item.port == port]
+        self.pending[key].supplied_plugs[inner_port] = len(supplied)
+        inner_plug = (
+            None
+            if plug is None
+            else numbered_plug_id(inner_port, supplied.index(plug) + 1)
+        )
+        return _Endpoint(key, inner_port, inner_plug)
+
+    def _node_key(self, visit: _Visit, node: GraphNode) -> InstanceKey:
+        return InstanceKey(self.project_id, visit.graph.id, visit.call_path, node.id)
+
+    def _exposed_key(
+        self,
+        visit: _Visit,
+        call: GraphNode,
+        exposed: InterfacePort,
+    ) -> InstanceKey:
+        return source_key(
+            exposed.source,
+            project_id=self.project_id,
+            call_path=(*visit.call_path, call.id),
+        )
+
+    def bind_types(self, visit: _Visit, ports: PortResolver) -> None:
+        """Hand the types each call node binds to the inner nodes that lack them.
+
+        A bound variable is no longer part of the callee's interface, so a binding
+        left over from before the inner node was bound matches nothing here.
+        """
+        for node in visit.graph.document.nodes:
+            if not _is_call(node) or not node.artifact_type_bindings:
+                continue
+            bindings = node.artifact_type_binding_map()
+            interface = self.interfaces[node.operator_id]
+            for direction in ("input", "output"):
+                exposed_ports = (
+                    interface.inputs if direction == "input" else interface.outputs
+                )
+                for exposed in exposed_ports:
+                    exposed_variable = exposed.contract.artifact_type_variable
+                    if exposed_variable is None or exposed_variable not in bindings:
+                        continue
+                    inner = self.pending[self._exposed_key(visit, node, exposed)]
+                    variable = _declared_variable(
+                        inner.node, direction, exposed.source.port, ports
+                    )
+                    if variable is not None:
+                        inner.supplied_types[variable] = bindings[exposed_variable]
+
+    def calls(
+        self, visits: Sequence[_Visit]
+    ) -> dict[InstanceKey, tuple[InstanceKey, ...]]:
+        """Each placed call node with the instances behind its artifact outputs."""
+        calls: dict[InstanceKey, tuple[InstanceKey, ...]] = {}
+        for visit in visits:
+            for node in visit.graph.document.nodes:
+                if not _is_call(node):
+                    continue
+                behind = dict.fromkeys(
+                    self._exposed_key(visit, node, exposed)
+                    for exposed in self.interfaces[node.operator_id].outputs
+                    if exposed.contract.kind == "artifact"
+                )
+                calls[self._node_key(visit, node)] = tuple(behind)
+        return calls
+
+
+def _declared_variable(
+    node: GraphNode,
+    direction: Literal["input", "output"],
+    port_name: str,
+    ports: PortResolver,
+) -> str | None:
+    """The unbound variable of one port under the operator's own name for it.
+
+    An operator may use one name for an input and an output of different types.
     """
-    for edge in index.graph.document.edges:
-        if not edge.enabled:
-            continue
-        target = index.nodes.get(edge.to_node)
-        source = index.nodes.get(edge.from_node)
-        if target is None or source is None:
-            continue
-        updates: dict[str, object] = {}
-        if _is_call(target):
-            callee = indexes[target.operator_id]
-            boundary = callee.inputs.get(edge.to_port)
-            if boundary is None:
-                continue
-            target_key = InstanceKey(
-                project_id,
-                callee.graph.id,
-                (*call_path, target.id),
-                boundary.id,
-            )
-            pending[target_key].caller_supplied = True
-            updates["to_port"] = GRAPH_BOUNDARY_PORT
-            updates["to_plug"] = None
-        else:
-            target_key = InstanceKey(project_id, index.graph.id, call_path, target.id)
-        if _is_call(source):
-            callee = indexes[source.operator_id]
-            boundary = callee.outputs.get(edge.from_port)
-            if boundary is None:
-                continue
-            source_key = InstanceKey(
-                project_id,
-                callee.graph.id,
-                (*call_path, source.id),
-                boundary.id,
-            )
-            updates["from_port"] = GRAPH_BOUNDARY_PORT
-        else:
-            source_key = InstanceKey(project_id, index.graph.id, call_path, source.id)
-        pending[target_key].connections.append(
-            Connection(
-                source=source_key,
-                edge=edge.model_copy(update=updates),
-                optional_graph_input=(
-                    source.operator_id == GRAPH_INPUT_OPERATOR_ID
-                    and source.config.get("required") is False
-                    and edge.from_port == GRAPH_BOUNDARY_PORT
+    resolved = ports.ports_of(node)
+    if resolved is None:
+        return None
+    for port in resolved.inputs if direction == "input" else resolved.outputs:
+        if port.name == port_name:
+            return port.artifact_type_variable
+    return None
+
+
+def _supplied_node(item: _Pending) -> GraphNode:
+    """The node with the plugs and type bindings its callers supply."""
+    node = item.node
+    for port, count in item.supplied_plugs.items():
+        node = with_numbered_plugs(node, port, count)
+    if not item.supplied_types:
+        return node
+    return node.model_copy(
+        update={
+            "artifact_type_bindings": (
+                *node.artifact_type_bindings,
+                *(
+                    GraphArtifactTypeBinding(
+                        variable=variable,
+                        artifact_type=item.supplied_types[variable],
+                    )
+                    for variable in sorted(item.supplied_types)
                 ),
             )
-        )
-
-
-def _wire_origins(
-    index: _GraphIndex,
-    call_path: tuple[str, ...],
-    indexes: Mapping[str, _GraphIndex],
-    project_id: str,
-    pending: dict[InstanceKey, _Pending],
-) -> None:
-    """Place every origin of this Graph occurrence onto instances.
-
-    An origin on a call node's input port becomes an origin of the callee's
-    input boundary instance at the deeper call path, and counts as a caller
-    supply, so the callee's default origins on that boundary drop out.
-    """
-    for origin in index.graph.document.origins:
-        target = index.nodes.get(origin.to_node)
-        if target is None:
-            continue
-        if not _is_call(target):
-            pending[
-                InstanceKey(project_id, index.graph.id, call_path, target.id)
-            ].own_origins.append(origin)
-            continue
-        callee = indexes[target.operator_id]
-        boundary = callee.inputs.get(origin.to_port)
-        if boundary is None:
-            continue
-        target_key = InstanceKey(
-            project_id,
-            callee.graph.id,
-            (*call_path, target.id),
-            boundary.id,
-        )
-        pending[target_key].caller_supplied = True
-        pending[target_key].caller_origins.append(
-            origin.model_copy(
-                update={
-                    "to_node": boundary.id,
-                    "to_port": GRAPH_BOUNDARY_PORT,
-                    "to_plug": None,
-                }
-            )
-        )
+        }
+    )
 
 
 def _topological_order(
@@ -276,7 +382,7 @@ def _topological_order(
     if len(order) != len(instances):
         raise ExpansionError(
             "Expanded graph holds a dependency cycle: "
-            + " -> ".join(_describe(key) for key in (*_one_cycle(order, instances),))
+            + " -> ".join(_describe(key) for key in _one_cycle(order, instances))
         )
     return tuple(order)
 
@@ -313,53 +419,60 @@ def expand_graph(
     graph_id: str,
     *,
     project_id: str,
+    ports: PortResolver | None = None,
 ) -> ExpandedGraph:
     """Expand one target Graph into every instance it runs, call nodes inlined.
 
     ``graph_id`` names the target; :class:`UnknownGraphError` is raised when
     the Project holds no such Graph. ``project_id`` labels every produced
     :class:`InstanceKey`: the document is identity-free, so the caller states
-    where it lives.
+    where it lives. ``ports`` reads the operators' ports. Only a Graph that
+    reaches no call node can do without it.
     """
-    target = project.get_graph(graph_id)
-    visits = _visits(project, target, ())
-    indexes = {graph.id: _index(graph) for graph, _path in visits}
-
-    pending: dict[InstanceKey, _Pending] = {}
-    for graph, call_path in visits:
-        for node in graph.document.nodes:
-            if _is_call(node):
-                continue
-            pending[InstanceKey(project_id, graph.id, call_path, node.id)] = _Pending(
-                node=node,
-                refresh_generation=graph.refresh_generations.get(node.id, 0),
+    visits = _visits(project, project.get_graph(graph_id), (), ())
+    interfaces: Mapping[str, GraphInterface] = {}
+    if len(visits) > 1:
+        if ports is None:
+            raise ExpansionError(
+                "expanding a Graph with call nodes needs a port resolver"
             )
-
-    for graph, call_path in visits:
-        index = indexes[graph.id]
-        _wire_edges(index, call_path, indexes, project_id, pending)
-        _wire_origins(index, call_path, indexes, project_id, pending)
-
-    draft: dict[InstanceKey, ExpandedInstance] = {}
-    for key, item in pending.items():
-        # A caller-supplied input drops the callee's default origins on that
-        # boundary; the supplied origins follow what an unsupplied input keeps.
-        kept = () if item.caller_supplied else tuple(item.own_origins)
-        draft[key] = ExpandedInstance(
-            key=key,
-            node=item.node,
-            connections=tuple(sorted(item.connections, key=_incoming_order)),
-            origins=(*kept, *item.caller_origins),
-            refresh_generation=item.refresh_generation,
+        interfaces = graph_interfaces(
+            project, (visit.graph.id for visit in visits), ports
         )
 
+    pending = {
+        InstanceKey(project_id, visit.graph.id, visit.call_path, node.id): _Pending(
+            node=node,
+            refresh_generation=visit.graph.refresh_generations.get(node.id, 0),
+        )
+        for visit in visits
+        for node in visit.graph.document.nodes
+        if not _is_call(node)
+    }
+    wiring = _Wiring(project_id=project_id, interfaces=interfaces, pending=pending)
+    for visit in visits:
+        wiring.wire(visit)
+        if ports is not None:
+            wiring.bind_types(visit, ports)
+
+    draft = {
+        key: ExpandedInstance(
+            key=key,
+            node=_supplied_node(item),
+            connections=tuple(sorted(item.connections, key=_incoming_order)),
+            origins=tuple(item.origins),
+            refresh_generation=item.refresh_generation,
+        )
+        for key, item in pending.items()
+    }
     order = _topological_order(draft)
     return ExpandedGraph(
         project_id=project_id,
         graph_id=graph_id,
         instances={key: draft[key] for key in order},
         order=order,
+        calls=wiring.calls(visits),
     )
 
 
-__all__ = ["ExpansionError", "expand_graph"]
+__all__ = ["ExpansionError", "expand_graph", "source_key"]

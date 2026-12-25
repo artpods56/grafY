@@ -20,7 +20,13 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from grafy_core.domain.graph_documents import GraphOrigin
-from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, InstanceKey
+from grafy_core.kernel.instances import (
+    ExpandedGraph,
+    ExpandedInstance,
+    InstanceKey,
+    numbered_plug_id,
+    with_numbered_plugs,
+)
 from grafy_core.kernel.scheduler import RunPlan
 
 
@@ -45,12 +51,7 @@ def with_arguments(
     ``config_overrides`` is merged onto a copy of the node's config. An empty
     mapping leaves the node object itself in place.
     """
-    instance = graph.instances.get(key)
-    if instance is None:
-        raise UnknownToolInstanceError(
-            f"node {key.node_id!r} of graph {key.graph_id!r} is not an instance "
-            f"at call path {'/'.join(key.call_path) or '(root)'}"
-        )
+    instance = _instance(graph, key)
     slots = {(origin.to_port, origin.to_plug) for origin in arguments}
     kept_connections = tuple(
         connection
@@ -73,11 +74,69 @@ def with_arguments(
         connections=kept_connections,
         origins=(*kept_origins, *arguments),
     )
-    return ExpandedGraph(
-        project_id=graph.project_id,
-        graph_id=graph.graph_id,
-        instances=MappingProxyType({**graph.instances, key: called}),
-        order=graph.order,
+    return _with_instance(graph, called)
+
+
+def with_port_arguments(
+    graph: ExpandedGraph,
+    key: InstanceKey,
+    port: str,
+    arguments: Sequence[GraphOrigin],
+    *,
+    instance_plugs: bool,
+) -> ExpandedGraph:
+    """The graph with ``arguments`` in place of everything that fed one port.
+
+    This is how a Graph call fills an exposed input: the arguments are written
+    against the exposed name, so each is re-addressed to ``key``'s ``port``.
+    A port that takes ``instance_plugs`` gets one numbered plug per argument, in
+    the order given, the same ids expansion gives a placed call's list. A plug
+    named on an argument is ignored either way.
+    """
+    instance = _instance(graph, key)
+    placed = tuple(
+        argument.model_copy(
+            update={
+                "to_node": key.node_id,
+                "to_port": port,
+                "to_plug": numbered_plug_id(port, position) if instance_plugs else None,
+            }
+        )
+        for position, argument in enumerate(arguments, start=1)
+    )
+    node = instance.node
+    if instance_plugs:
+        node = with_numbered_plugs(node, port, len(placed))
+    called = replace(
+        instance,
+        node=node,
+        connections=tuple(
+            connection
+            for connection in instance.connections
+            if connection.edge.to_port != port
+        ),
+        origins=(
+            *(origin for origin in instance.origins if origin.to_port != port),
+            *placed,
+        ),
+    )
+    return _with_instance(graph, called)
+
+
+def _instance(graph: ExpandedGraph, key: InstanceKey) -> ExpandedInstance:
+    instance = graph.instances.get(key)
+    if instance is None:
+        raise UnknownToolInstanceError(
+            f"node {key.node_id!r} of graph {key.graph_id!r} is not an instance "
+            f"at call path {'/'.join(key.call_path) or '(root)'}"
+        )
+    return instance
+
+
+def _with_instance(graph: ExpandedGraph, called: ExpandedInstance) -> ExpandedGraph:
+    return replace(
+        graph,
+        instances=MappingProxyType({**graph.instances, called.key: called}),
     )
 
 
@@ -90,4 +149,9 @@ def without_pointer(plan: RunPlan, fingerprint: str) -> RunPlan:
     return RunPlan(targets=plan.targets, computations=computations)
 
 
-__all__ = ["UnknownToolInstanceError", "with_arguments", "without_pointer"]
+__all__ = [
+    "UnknownToolInstanceError",
+    "with_arguments",
+    "with_port_arguments",
+    "without_pointer",
+]
