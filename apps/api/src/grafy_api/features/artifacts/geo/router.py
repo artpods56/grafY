@@ -6,6 +6,7 @@ from fastapi.responses import Response
 
 from grafy_api.features.artifacts.dependencies import (
     ArtifactGeoDependency,
+    ArtifactGeoPatchDependency,
     ArtifactGeoTileDependency,
 )
 from grafy_api.features.artifacts.geo.contracts import (
@@ -16,7 +17,11 @@ from grafy_api.features.artifacts.geo.contracts import (
     GeoRenderRequest,
     GeoRenderResponse,
 )
-from grafy_api.features.artifacts.http import ViewArtifacts
+from grafy_api.features.artifacts.geo.patch_contracts import (
+    GeoPatchReceipt,
+    PatchGeoFeaturesRequest,
+)
+from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
 from grafy_api.features.artifacts.schemas import (
     WorkbenchErrorResponse,
 )
@@ -259,4 +264,37 @@ async def get_geo_raster_tile(
         content=tile.content,
         media_type=tile.content_type,
         headers=headers,
+    )
+
+
+@router.post(
+    "/artifacts/{artifact_id}/geo/patch",
+    status_code=201,
+    response_model=GeoPatchReceipt,
+    responses={
+        403: {"description": "Edit project and view artifacts capabilities required"},
+        404: {"model": WorkbenchErrorResponse, "description": "Artifact not found"},
+        409: {"description": "The artifact's content hash is not the expected one"},
+        413: {"description": "The patched features exceed the size limit"},
+        422: {
+            "description": "Not a geo.feature_collection artifact, or the operations "
+            "asked for do not fit it"
+        },
+    },
+)
+async def patch_geo_features(
+    artifact_id: UUID,
+    body: PatchGeoFeaturesRequest,
+    service: ArtifactGeoPatchDependency,
+    access: EditProject,
+    artifacts_access: ViewArtifacts,
+) -> GeoPatchReceipt:
+    del artifacts_access
+    return await service.patch(
+        access,
+        artifact_id,
+        body,
+        authored_by=(
+            "agent" if access.actor.credential_workspace_id is not None else "user"
+        ),
     )
