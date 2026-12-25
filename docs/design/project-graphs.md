@@ -18,10 +18,10 @@ why when it cannot.
 
 ## Opening a Project
 
-The main Canvas comes from the first definition in the Project head. The
+A Project opened without a target shows the first definition in its head. The
 [domain decision](adr-domain-simplification.md) defines loose steps, anonymous
 graphs, and the explicit membership of named graphs on that canvas. Naming,
-moving or dissolving one leaves callable definitions and call sites intact.
+moving or dissolving one leaves the other definitions and call sites intact.
 
 The breadcrumb follows focus. The Graphs panel can run the group's steps.
 Isolate keeps the rest of the canvas visible as muted, inert context. Hide
@@ -38,10 +38,12 @@ move members. A link with `graph` and `namedGraph` opens the owning definition
 and focuses the boundary once, without changing collaborators' cameras or
 writing any of these view choices to the document.
 
-## Callable definitions
+## Definitions are peers
 
-An explicit **New callable subgraph** asks for a name and submits one
-`add_graph`. A copy carries the source document, including its local ids.
+The Graphs panel lists every definition under its own name, the first one
+included, and notes how many others call it. An explicit **New graph** asks for a
+name and submits one `add_graph`. A copy carries the source document, including
+its local ids.
 **Reuse as a step** (`graph-from-section.ts`) copies a named graph's members
 into a new definition of the same name; edges that cross the frame are not
 copied, so a port they fed is open in the copy. Two cannot be: a list that
@@ -51,12 +53,14 @@ in a notice, and Agents, saved Views and provider keys stay behind. Provider key
 selections are keyed by definition id, so the copy asks for a key on first use.
 Definition names are unique in the Project ignoring case.
 
-A caller can open its callee. The breadcrumb menu can also switch directly
-to any definition, including older ones that have no callers. This projects
-another part of the same head. Switching waits for edits to be confirmed.
+A caller can open its callee, and only then does the canvas offer a way back to
+the caller. Switching directly to a definition from the Graphs panel starts no
+such trail, and deleting a caller ends it. Either way this projects another part
+of the same head. Switching waits for edits to be confirmed.
 Active Runs continue in the background while you edit or switch definitions
 (ADR 0020). If a peer removes the open definition, the next sync falls back
-to the first one. The menu protects the main Canvas from deletion.
+to the first one. The Web keeps a Project's last definition and refuses to delete
+one that is still called.
 
 ## Call nodes are not registered operators
 

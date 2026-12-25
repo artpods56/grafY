@@ -201,10 +201,10 @@ _Avoid_: edit, override, patch
 ### Project
 
 The Workspace-owned collaborative document and the unit of append-only
-checkpoints. A Project owns its main Canvas, data references, Views and callable
-definitions. Folders, archive, starring and last-opened state attach to it.
-Every Project belongs to one Workspace. Workspace membership, token scope and
-capability govern access. There is no per-Project ACL.
+checkpoints. A Project owns its Graphs, data references and Views. Folders,
+archive, starring and last-opened state attach to it. Every Project belongs to
+one Workspace. Workspace membership, token scope and capability govern access.
+There is no per-Project ACL.
 
 Deleting a Project moves it to the Workspace Trash. Only members with
 `delete_project` can list or restore trashed Projects. Trash hides a Project
@@ -215,10 +215,11 @@ _Avoid_: saved graph, workspace document, canvas
 
 ### Canvas
 
-The Project's main authoring surface. It can hold loose steps, connected
-anonymous graphs, named graphs, notes and data cards together. Opening the
-Project without a target shows this Canvas. The first stored graph definition
-supplies its nodes. Other definitions remain reachable as callable subgraphs.
+The Project's authoring surface. It shows one stored graph definition at a time
+and can hold loose steps, connected anonymous graphs, named graphs, notes and
+data cards together. Opening the Project without a target shows the first
+definition. The definitions are peers: each can be opened, run, renamed, deleted
+while another remains and nothing calls it, or called by a sibling.
 
 ### Graph
 

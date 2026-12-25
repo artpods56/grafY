@@ -676,40 +676,10 @@ describe("Graphs panel", () => {
     expect(graphs.onRun).not.toHaveBeenCalled();
   });
 
-  it("shows Run out of date, inline graph run, stale dot, and Callable subgraphs in the Graphs panel", () => {
+  it("shows Run out of date, inline graph run and the stale dot in the Graphs panel", () => {
     const onRunOutOfDate = vi.fn();
-    const switchTo = vi.fn();
-    const add = vi.fn();
-    const graphMenu = {
-      open: false,
-      setOpen: vi.fn(),
-      graphs: [
-        { id: "main", name: "Main" },
-        { id: "sub", name: "Normalise spelling" },
-      ],
-      openGraph: { id: "main", name: "Main" },
-      triggerLabel: "Graph: Canvas",
-      canEdit: true,
-      canSwitch: true,
-      blockedReason: null,
-      backLabel: null,
-      trailText: null,
-      openCallLabel: null,
-      dialog: null,
-      switchTo,
-      add,
-      duplicate: vi.fn(),
-      requestRename: vi.fn(),
-      requestDelete: vi.fn(),
-      openSelectedCall: vi.fn(),
-      back: vi.fn(),
-      closeDialog: vi.fn(),
-      confirmRename: vi.fn(),
-      confirmDelete: vi.fn(),
-    } as unknown as GraphMenuModel;
     const graphs = mount({}, true, true, {
       model: failedModel(),
-      graphMenu,
       onRunOutOfDate,
       canRunAll: true,
     });
@@ -721,10 +691,127 @@ describe("Graphs panel", () => {
     expect(document.querySelector("[data-graph-stale]")).not.toBeNull();
     click(get('[data-graph-run="maps"]'));
     expect(graphs.onRun).toHaveBeenCalledWith(graphs.groups[0]);
+  });
 
-    click(get('[data-callable-graph="sub"]'));
-    expect(switchTo).toHaveBeenCalledWith("sub");
-    click(button("New callable subgraph…"));
-    expect(add).toHaveBeenCalledOnce();
+  describe("the Project's Graphs", () => {
+    function projectGraph(id: string, name: string, calls: string[] = []) {
+      return {
+        id,
+        name,
+        document: {
+          nodes: calls.map((callee) => ({
+            id: `call-${callee}`,
+            kind: "call",
+            operator_id: callee,
+          })),
+        },
+      };
+    }
+    const main = projectGraph("main", "Main", ["sub"]);
+    const sub = projectGraph("sub", "Normalise spelling");
+    const report = projectGraph("report", "Report");
+
+    function mountGraphs(overrides: Record<string, unknown> = {}) {
+      const graphMenu = {
+        graphs: [main, sub, report],
+        openGraph: main,
+        canEdit: true,
+        canDelete: true,
+        canSwitch: true,
+        blockedReason: null,
+        backLabel: null,
+        switchTo: vi.fn(),
+        add: vi.fn(),
+        duplicate: vi.fn(),
+        requestRename: vi.fn(),
+        requestDelete: vi.fn(),
+        back: vi.fn(),
+        ...overrides,
+      } as unknown as GraphMenuModel;
+      mount({}, true, true, { graphMenu });
+      return graphMenu;
+    }
+
+    function rows() {
+      return Array.from(
+        document.querySelectorAll<HTMLElement>("[data-project-graph]"),
+      );
+    }
+
+    it("lists every Graph under its own name and marks the open one", () => {
+      const menu = mountGraphs();
+
+      expect(rows().map((row) => row.title)).toEqual([
+        "Main",
+        "Normalise spelling",
+        "Report",
+      ]);
+      expect(rows().map((row) => row.getAttribute("aria-current"))).toEqual([
+        "true",
+        null,
+        null,
+      ]);
+      click(get('[data-project-graph="report"]'));
+      expect(menu.switchTo).toHaveBeenCalledWith("report");
+      click(button("New graph…"));
+      expect(menu.add).toHaveBeenCalledOnce();
+    });
+
+    it("says where a Graph is used only when another Graph calls it", () => {
+      mountGraphs();
+
+      const uses = document.querySelectorAll<HTMLElement>(
+        "[data-graph-used-in]",
+      );
+      expect(uses).toHaveLength(1);
+      expect(uses[0]?.closest("[data-project-graph]")).toBe(
+        get('[data-project-graph="sub"]'),
+      );
+      expect(uses[0]?.textContent).toBe("Used in 1 graph");
+      expect(uses[0]?.title).toBe("Used by “Main”");
+    });
+
+    it("offers Rename, Duplicate and Delete on the first Graph", () => {
+      const menu = mountGraphs();
+      const openActions = () => click(get('[aria-label="Actions for Main"]'));
+
+      openActions();
+      click(menuItem("Rename graph…"));
+      openActions();
+      click(menuItem("Duplicate graph"));
+      openActions();
+      click(menuItem("Delete graph…"));
+
+      expect(menu.requestRename).toHaveBeenCalledWith("main");
+      expect(menu.duplicate).toHaveBeenCalledWith("main");
+      expect(menu.requestDelete).toHaveBeenCalledWith("main");
+    });
+
+    it("disables Delete on the only Graph", () => {
+      mountGraphs({ graphs: [report], openGraph: report, canDelete: false });
+
+      click(get('[aria-label="Actions for Report"]'));
+
+      expect(menuItem("Delete graph…").getAttribute("aria-disabled")).toBe(
+        "true",
+      );
+    });
+
+    it("hides the list from a viewer of a single-Graph Project", () => {
+      mountGraphs({ graphs: [report], openGraph: report, canEdit: false });
+
+      expect(document.querySelector("[data-project-graphs]")).toBeNull();
+    });
+
+    it("offers the way back only inside a call", () => {
+      mountGraphs({ openGraph: sub });
+      expect(document.body.textContent).not.toContain("Back to");
+      cleanup();
+
+      const menu = mountGraphs({ openGraph: sub, backLabel: "Back to Main" });
+      click(button("Back to Main"));
+
+      expect(menu.back).toHaveBeenCalledOnce();
+    });
   });
 });

@@ -432,14 +432,25 @@ function applyCommandAccepted(
       callTrail: [],
     };
   }
-  if (action.local) return state;
+  const next = dropDeadCallTrail(state, action.head);
+  if (action.local) return next;
   exec({
     kind: "applyRemoteCommandBatch",
     commands: action.commands,
     openGraphId: state.openGraphId,
     head: action.head,
   });
-  return state;
+  return next;
+}
+
+/** Without one of its callers the open Graph is a peer again, not a drill-down. */
+function dropDeadCallTrail(
+  state: WorkbenchSyncState,
+  head: CollaborativeHead,
+): WorkbenchSyncState {
+  const held = new Set(head.document.graphs.map((graph) => graph.id));
+  if (state.callTrail.every((entry) => held.has(entry.graphId))) return state;
+  return { ...state, callTrail: [] };
 }
 
 function applyCommandRejected(

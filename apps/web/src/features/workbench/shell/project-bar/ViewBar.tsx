@@ -124,7 +124,9 @@ function DirtyDot() {
 
 /**
  * Production segmented pill for Canvas and Project Views:
- * - 0 views (on main Canvas): calm `+ View` action (or `View` for viewers).
+ * - 0 views and one Graph: calm `+ View` action (or `View` for viewers).
+ * - Several Graphs: the Canvas segment names the open one. Inside a call it also
+ *   leads back to the caller.
  * - 1–3 views: inline pill with hairline dividers only between adjacent inactive segments.
  * - 4+ views: bounded inline slots (always keeping the active saved view visible)
  *   + searchable `+N ▾` popover (anchored start, expanding rightward) + `+`.
@@ -179,16 +181,12 @@ export function ViewBar(props: ViewBarProps) {
   const isDraftActive = stageOpen && activeSaved === null;
   const canvasActive = !stageOpen;
 
-  const mainGraph = graphMenu?.graphs[0] ?? null;
-  const openGraph = graphMenu?.openGraph ?? null;
-  const inCallable = Boolean(
-    graphMenu &&
-    (graphMenu.backLabel !== null ||
-      (openGraph !== null &&
-        mainGraph !== null &&
-        openGraph.id !== mainGraph.id)),
-  );
-  const callableName = openGraph?.name ?? "";
+  const openGraphName =
+    graphMenu && graphMenu.graphs.length > 1
+      ? (graphMenu.openGraph?.name ?? "")
+      : "";
+  // The label on the Canvas segment leads back only while the canvas shows.
+  const backLabel = canvasActive ? (graphMenu?.backLabel ?? null) : null;
 
   const crossGraphBlocked = (view: ProjectViewListItem): string | null =>
     view.graphId !== openGraphId ? props.switchBlocked : null;
@@ -255,7 +253,7 @@ export function ViewBar(props: ViewBarProps) {
 
   const limit = medium ? (activeSaved && activeViewDirty ? 1 : 2) : 3;
   const { inline, overflow } = projectViewPillSlots(views, activeSaved, limit);
-  const emptyCalm = views.length === 0 && !stageOpen && !inCallable;
+  const emptyCalm = views.length === 0 && !stageOpen && openGraphName === "";
 
   const matches = filterProjectViews(views, query);
   const firstEnabled = matches.find((view) => !crossGraphBlocked(view));
@@ -292,23 +290,11 @@ export function ViewBar(props: ViewBarProps) {
       request({ kind: "canvas" });
       return;
     }
-    if (inCallable && graphMenu) {
-      if (graphMenu.backLabel !== null) {
-        graphMenu.back();
-      } else if (mainGraph) {
-        graphMenu.switchTo(mainGraph.id);
-      }
-    }
+    if (backLabel !== null) graphMenu?.back();
   };
 
   const canvasLabel =
-    inCallable && canvasActive && callableName
-      ? t("mode.views.canvasWithSubgraph", { name: callableName })
-      : t("mode.canvas");
-  const canvasTitle =
-    inCallable && canvasActive
-      ? (graphMenu?.backLabel ?? t("graph.backToCanvas"))
-      : t("mode.canvas");
+    canvasActive && openGraphName !== "" ? openGraphName : t("mode.canvas");
 
   const activeTarget: ProjectViewTarget | null =
     activeSaved && openGraphId !== null
@@ -403,20 +389,18 @@ export function ViewBar(props: ViewBarProps) {
           >
             <button
               type="button"
-              data-view-canvas={inCallable ? callableName : ""}
+              data-view-canvas={openGraphName}
               aria-pressed={canvasActive}
-              title={canvasTitle}
-              disabled={
-                inCallable && canvasActive && graphMenu?.canSwitch === false
-              }
+              title={backLabel ?? canvasLabel}
+              disabled={backLabel !== null && graphMenu?.canSwitch === false}
               onClick={onCanvasClick}
               {...stylex.props(
                 s.tab,
                 canvasActive && s.activeTab,
-                !inCallable && s.fixed,
+                openGraphName === "" && s.fixed,
               )}
             >
-              {inCallable && canvasActive ? (
+              {backLabel !== null ? (
                 <ArrowLeft size={13} aria-hidden="true" />
               ) : null}
               <span {...stylex.props(s.title)}>{canvasLabel}</span>

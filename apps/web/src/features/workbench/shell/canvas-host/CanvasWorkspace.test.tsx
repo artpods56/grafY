@@ -175,6 +175,7 @@ const stubGraphMenu = {
   graphs: [],
   openGraph: null,
   blockedReason: null,
+  backLabel: null,
 } as unknown as GraphMenuModel;
 
 const stubCommands = {} as unknown as WorkbenchCommands;
@@ -241,6 +242,50 @@ function baseProps(
     ...overrides,
   };
 }
+
+describe("the banner of a Graph opened through a call", () => {
+  const graphs = [
+    { id: "main", name: "Main" },
+    { id: "sub", name: "Normalise spelling" },
+  ];
+
+  function mountOpen(backLabel: string | null) {
+    const back = vi.fn();
+    const graphMenu = {
+      ...stubGraphMenu,
+      graphs,
+      openGraph: graphs[1],
+      canSwitch: true,
+      backLabel,
+      back,
+    } as unknown as GraphMenuModel;
+    const store = createShellUiStore<
+      ContextualDiscoverySession,
+      CanvasMenuRequest
+    >();
+    const { container } = mount(
+      <CanvasWorkspace {...baseProps(store, { graphMenu })} />,
+    );
+    return {
+      back,
+      banner: container.querySelector('[data-canvas-scope-banner="called"]'),
+    };
+  }
+
+  it("shows the way back to the caller", () => {
+    const { back, banner } = mountOpen("Back to Main");
+
+    expect(banner?.textContent).toBe("Back to Main›Normalise spelling");
+    void React.act(() => banner?.querySelector("button")?.click());
+    expect(back).toHaveBeenCalledOnce();
+  });
+
+  it("stays away from a peer Graph opened directly", () => {
+    const { banner } = mountOpen(null);
+
+    expect(banner).toBeNull();
+  });
+});
 
 describe("CanvasWorkspace & production chrome render isolation", () => {
   it("keeps the canvas mounted and toggles inert without unmounting when stageOpen flips", async () => {

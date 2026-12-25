@@ -4,9 +4,9 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
   ArrowLeft,
-  Braces,
   ChevronRight,
   Copy,
+  Layers,
   MoreHorizontal,
   Pencil,
   Play,
@@ -23,9 +23,10 @@ import {
   MenuTrigger,
 } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { t } from "@/lib/i18n";
+import { formatList, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { graphDeleteCallers } from "../../../authoring/project-graphs";
 import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import { ConfirmDialog } from "../../dialogs/ConfirmDialog";
 import type { GraphMenuModel } from "../../project-bar/use-graph-menu";
@@ -134,7 +135,7 @@ const s = stylex.create({
     fontWeight: 500,
     cursor: "pointer",
   },
-  callables: {
+  projectGraphs: {
     display: "grid",
     gap: "2px",
     padding: tokens.space2,
@@ -142,34 +143,41 @@ const s = stylex.create({
     borderTopStyle: "solid",
     borderTopColor: tokens.colorDivider,
   },
-  callablesTitle: {
+  projectGraphsTitle: {
     paddingInline: tokens.space1,
     paddingBlock: tokens.space1,
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
     fontWeight: 600,
   },
-  callableRow: {
+  graphRow: {
     display: "flex",
     alignItems: "center",
     gap: tokens.space1,
     borderRadius: tokens.radiusSm,
   },
-  callableActive: {
+  graphRowActive: {
     backgroundColor: tokens.colorAccentSoft,
   },
-  callableButton: {
+  graphButton: {
     flex: "1 1 0%",
     minWidth: 0,
     justifyContent: "flex-start",
     paddingInline: tokens.space1,
   },
-  callableName: {
+  graphName: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  callableNote: {
+  graphUse: {
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 400,
+  },
+  projectGraphsNote: {
     paddingInline: tokens.space1,
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
@@ -179,63 +187,67 @@ const s = stylex.create({
   },
 });
 
-function CallableSubgraphsSection({
+/** Every Graph of the Project. The caller count only marks those a step calls. */
+function ProjectGraphsSection({
   graphMenu,
 }: {
   readonly graphMenu: GraphMenuModel;
 }) {
-  if (graphMenu.graphs.length === 0) return null;
-  const main = graphMenu.graphs[0]!;
-  const callables = graphMenu.graphs.slice(1);
-  const inCallable =
-    graphMenu.openGraph !== null && graphMenu.openGraph.id !== main.id;
-  if (callables.length === 0 && !graphMenu.canEdit && !inCallable) {
+  const { graphs, backLabel } = graphMenu;
+  if (graphs.length === 0 || (graphs.length === 1 && !graphMenu.canEdit)) {
     return null;
   }
   return (
     <div
-      data-callable-subgraphs=""
+      data-project-graphs=""
       role="group"
-      aria-label={t("graph.callables")}
-      {...stylex.props(s.callables)}
+      aria-label={t("graph.list")}
+      {...stylex.props(s.projectGraphs)}
     >
-      <div {...stylex.props(s.callablesTitle)}>{t("graph.callables")}</div>
-      {inCallable ? (
+      <div {...stylex.props(s.projectGraphsTitle)}>{t("graph.list")}</div>
+      {backLabel !== null ? (
         <Button
           size="sm"
           variant="ghost"
           disabled={!graphMenu.canSwitch}
-          xstyle={[s.callableButton, phoneTouch.on]}
-          onClick={() => {
-            if (graphMenu.backLabel !== null) graphMenu.back();
-            else graphMenu.switchTo(main.id);
-          }}
+          xstyle={[s.graphButton, phoneTouch.on]}
+          onClick={graphMenu.back}
         >
           <ArrowLeft size={13} aria-hidden="true" />
-          <span {...stylex.props(s.callableName)}>
-            {graphMenu.backLabel ?? t("graph.backToCanvas")}
-          </span>
+          <span {...stylex.props(s.graphName)}>{backLabel}</span>
         </Button>
       ) : null}
-      {callables.map((graph) => {
+      {graphs.map((graph) => {
         const current = graph.id === graphMenu.openGraph?.id;
+        const callers = graphDeleteCallers(graphs, graph.id);
         return (
           <div
             key={graph.id}
-            {...stylex.props(s.callableRow, current && s.callableActive)}
+            {...stylex.props(s.graphRow, current && s.graphRowActive)}
           >
             <Button
               size="sm"
               variant="ghost"
-              data-callable-graph={graph.id}
+              data-project-graph={graph.id}
               aria-current={current ? "true" : undefined}
               disabled={!graphMenu.canSwitch && !current}
               title={graph.name}
-              xstyle={[s.callableButton, phoneTouch.on]}
+              xstyle={[s.graphButton, phoneTouch.on]}
               onClick={() => graphMenu.switchTo(graph.id)}
             >
-              <Braces size={13} aria-hidden="true" />
-              <span {...stylex.props(s.callableName)}>{graph.name}</span>
+              <Layers size={13} aria-hidden="true" />
+              <span {...stylex.props(s.graphName)}>{graph.name}</span>
+              {callers.length > 0 ? (
+                <span
+                  data-graph-used-in={callers.length}
+                  title={t("graph.usedBy", {
+                    callers: formatList(callers.map((name) => `“${name}”`)),
+                  })}
+                  {...stylex.props(s.graphUse)}
+                >
+                  {t("graph.usedIn", { count: callers.length })}
+                </span>
+              ) : null}
             </Button>
             {graphMenu.canEdit ? (
               <Menu>
@@ -267,6 +279,7 @@ function CallableSubgraphsSection({
                   <MenuItem
                     icon={<Trash2 size={13} />}
                     danger
+                    disabled={!graphMenu.canDelete}
                     onClick={() => graphMenu.requestDelete(graph.id)}
                   >
                     {t("graph.delete")}
@@ -277,19 +290,21 @@ function CallableSubgraphsSection({
           </div>
         );
       })}
-      {graphMenu.blockedReason !== null && callables.length > 0 ? (
-        <div {...stylex.props(s.callableNote)}>{graphMenu.blockedReason}</div>
+      {graphMenu.blockedReason !== null && graphs.length > 1 ? (
+        <div {...stylex.props(s.projectGraphsNote)}>
+          {graphMenu.blockedReason}
+        </div>
       ) : null}
       {graphMenu.canEdit ? (
         <Button
           size="sm"
           variant="ghost"
           disabled={!graphMenu.canSwitch}
-          xstyle={[s.callableButton, phoneTouch.on]}
+          xstyle={[s.graphButton, phoneTouch.on]}
           onClick={graphMenu.add}
         >
           <Plus size={13} aria-hidden="true" />
-          <span {...stylex.props(s.callableName)}>{t("graph.add")}</span>
+          <span {...stylex.props(s.graphName)}>{t("graph.add")}</span>
         </Button>
       ) : null}
     </div>
@@ -384,7 +399,7 @@ export function StepsPanel(panel: PanelContext) {
           ) : null}
         </div>
         {steps.graphMenu ? (
-          <CallableSubgraphsSection graphMenu={steps.graphMenu} />
+          <ProjectGraphsSection graphMenu={steps.graphMenu} />
         ) : null}
       </div>
     );
@@ -581,7 +596,7 @@ export function StepsPanel(panel: PanelContext) {
           )}
         </div>
         {steps.graphMenu ? (
-          <CallableSubgraphsSection graphMenu={steps.graphMenu} />
+          <ProjectGraphsSection graphMenu={steps.graphMenu} />
         ) : null}
       </div>
 

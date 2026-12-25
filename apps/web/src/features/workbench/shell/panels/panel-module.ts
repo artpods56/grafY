@@ -55,7 +55,7 @@ export interface NodesPanelContext {
 /** The Graphs panel also hosts the output index and the attention queue. */
 export interface StepsPanelContext {
   readonly graphs?: CanvasGraphsControls;
-  /** Project-level callable subgraph definitions and navigation. */
+  /** The Project's Graphs, and navigation between them. */
   readonly graphMenu?: GraphMenuModel;
   /** Runs all out-of-date steps on the open canvas definition. */
   readonly onRunOutOfDate?: () => void;

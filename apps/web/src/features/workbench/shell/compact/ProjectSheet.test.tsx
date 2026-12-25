@@ -30,8 +30,10 @@ function graphMenu(overrides: Partial<GraphMenuModel> = {}): GraphMenuModel {
       { id: "g2", name: "Report" },
     ] as unknown as GraphMenuModel["graphs"],
     openGraph: { id: "g1", name: "Main" } as GraphMenuModel["openGraph"],
+    breadcrumb: "Main",
     triggerLabel: "Graph: Main",
     canEdit: true,
+    canDelete: true,
     canSwitch: true,
     blockedReason: null,
     backLabel: null,
@@ -181,7 +183,7 @@ describe("ProjectSheet", () => {
       "Copy link to this view",
       "Export project file",
       "Graphs",
-      "New callable subgraph…",
+      "New graph…",
       "Switch project",
       "Baptisms 1850",
       "Workspace",
@@ -199,7 +201,7 @@ describe("ProjectSheet", () => {
     click(button("Report"));
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(props.graphMenu?.switchTo).toHaveBeenCalledWith("g2");
-    expect(button("Canvas").getAttribute("aria-current")).toBe("true");
+    expect(button("Main").getAttribute("aria-current")).toBe("true");
   });
 
   it("refuses to switch Graph with the reason while it may not", () => {

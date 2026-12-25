@@ -35,7 +35,7 @@ import { CrumbChevron } from "./CrumbChevron";
 import { projectBarStyles as s } from "./project-bar.styles";
 import type { GraphMenuModel } from "./use-graph-menu";
 
-/** The active graph on the canvas and the Project's callable definitions. */
+/** The open Graph and every other Graph of the Project, as peers. */
 export function GraphMenu({
   menu,
   inline = false,
@@ -43,7 +43,6 @@ export function GraphMenu({
   menu: GraphMenuModel;
   inline?: boolean;
 }) {
-  const name = menu.breadcrumb ?? t("graph.canvas");
   return (
     <>
       <Menu open={menu.open} onOpenChange={menu.setOpen}>
@@ -66,7 +65,7 @@ export function GraphMenu({
             {...stylex.props(s.trigger, s.touch)}
           >
             <CrumbChevron open={menu.open} />
-            <span {...stylex.props(s.truncate)}>{name}</span>
+            <span {...stylex.props(s.truncate)}>{menu.breadcrumb}</span>
           </MenuTrigger>
         )}
         <MenuContent aria-label={t("graph.list")}>
@@ -102,27 +101,25 @@ export function GraphMenu({
               if (typeof value === "string") menu.switchTo(value);
             }}
           >
-            {menu.graphs.map((graph, index) => (
+            {menu.graphs.map((graph) => (
               <MenuRow key={graph.id}>
                 <MenuRadioItem
                   value={graph.id}
                   disabled={!menu.canSwitch && graph.id !== menu.openGraph?.id}
                   xstyle={s.rowItem}
                 >
-                  {index === 0 ? t("graph.canvas") : graph.name}
+                  {graph.name}
                 </MenuRadioItem>
                 <MenuRowActions
                   label={t("graph.row.actions", { name: graph.name })}
                 >
-                  {index > 0 ? (
-                    <MenuItem
-                      icon={<Pencil size={13} />}
-                      disabled={!menu.canEdit}
-                      onClick={() => menu.requestRename(graph.id)}
-                    >
-                      {t("graph.rename")}
-                    </MenuItem>
-                  ) : null}
+                  <MenuItem
+                    icon={<Pencil size={13} />}
+                    disabled={!menu.canEdit}
+                    onClick={() => menu.requestRename(graph.id)}
+                  >
+                    {t("graph.rename")}
+                  </MenuItem>
                   <MenuItem
                     icon={<Copy size={13} />}
                     disabled={!menu.canEdit}
@@ -130,19 +127,15 @@ export function GraphMenu({
                   >
                     {t("graph.duplicate")}
                   </MenuItem>
-                  {index > 0 ? (
-                    <>
-                      <MenuSeparator />
-                      <MenuItem
-                        icon={<Trash2 size={13} />}
-                        danger
-                        disabled={!menu.canEdit}
-                        onClick={() => menu.requestDelete(graph.id)}
-                      >
-                        {t("graph.delete")}
-                      </MenuItem>
-                    </>
-                  ) : null}
+                  <MenuSeparator />
+                  <MenuItem
+                    icon={<Trash2 size={13} />}
+                    danger
+                    disabled={!menu.canDelete}
+                    onClick={() => menu.requestDelete(graph.id)}
+                  >
+                    {t("graph.delete")}
+                  </MenuItem>
                 </MenuRowActions>
               </MenuRow>
             ))}
@@ -178,7 +171,7 @@ export function GraphMenu({
   );
 }
 
-/** Rename, delete, and delete-refused dialogs for callable graph definitions. */
+/** Rename, delete, and delete-refused dialogs for the Project's Graphs. */
 export function GraphMenuDialogs({ menu }: { readonly menu: GraphMenuModel }) {
   const { dialog } = menu;
   return (

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Focus, Play } from "lucide-react";
+import { ArrowLeft, Focus, Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
@@ -207,8 +207,9 @@ export interface CanvasWorkspaceProps {
   readonly isolatedTitle?: string | null;
   readonly hiddenCount?: number;
   readonly onShowAll?: () => void;
-  readonly canRunCallable?: boolean;
-  readonly onRunCallable?: () => void;
+  /** Run on the banner of a Graph opened from a call step. */
+  readonly canRunCalled?: boolean;
+  readonly onRunCalled?: () => void;
   readonly presenceCards: readonly CellCardModel[];
   readonly savedViews: readonly SavedPresentationView[];
   readonly commands: WorkbenchCommands;
@@ -264,8 +265,8 @@ export function CanvasWorkspace({
   isolatedTitle = null,
   hiddenCount = 0,
   onShowAll,
-  canRunCallable = false,
-  onRunCallable,
+  canRunCalled = false,
+  onRunCalled,
   presenceCards,
   savedViews,
   commands,
@@ -302,12 +303,7 @@ export function CanvasWorkspace({
     [canvasProps, compact, handTool, stageOpen],
   );
 
-  const mainGraph = graphMenu.graphs[0] ?? null;
-  const openGraph = graphMenu.openGraph;
-  const inCallable = Boolean(
-    openGraph !== null && mainGraph !== null && openGraph.id !== mainGraph.id,
-  );
-  const callerName = graphMenu.backLabel ?? t("graph.canvas");
+  const { openGraph, backLabel } = graphMenu;
 
   return (
     <section
@@ -352,9 +348,9 @@ export function CanvasWorkspace({
           onChooseFromLibrary={onChooseFromLibrary}
           onAddStep={onAddStep}
         />
-        {inCallable && openGraph ? (
+        {backLabel !== null && openGraph ? (
           <div
-            data-canvas-scope-banner="callable"
+            data-canvas-scope-banner="called"
             {...stylex.props(scopeBannerStyles.banner)}
           >
             <Button
@@ -362,12 +358,10 @@ export function CanvasWorkspace({
               variant="ghost"
               disabled={!graphMenu.canSwitch}
               xstyle={compact ? phoneTouch.on : undefined}
-              onClick={() => {
-                if (graphMenu.backLabel !== null) graphMenu.back();
-                else if (mainGraph) graphMenu.switchTo(mainGraph.id);
-              }}
+              onClick={graphMenu.back}
             >
-              {callerName}
+              <ArrowLeft size={13} aria-hidden="true" />
+              {backLabel}
             </Button>
             <span aria-hidden="true" {...stylex.props(scopeBannerStyles.sep)}>
               ›
@@ -375,13 +369,13 @@ export function CanvasWorkspace({
             <span {...stylex.props(scopeBannerStyles.label)}>
               {openGraph.name}
             </span>
-            {onRunCallable ? (
+            {onRunCalled ? (
               <Button
                 size="xs"
                 variant="secondary"
-                disabled={!canRunCallable}
+                disabled={!canRunCalled}
                 xstyle={compact ? phoneTouch.on : undefined}
-                onClick={onRunCallable}
+                onClick={onRunCalled}
               >
                 <Play size={11} aria-hidden="true" />
                 {t("run.button.plain")}

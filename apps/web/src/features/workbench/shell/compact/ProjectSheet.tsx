@@ -356,11 +356,11 @@ export function ProjectSheet({
                   onSelect={act(graphMenu.showAll)}
                 />
               ) : null}
-              {graphMenu.graphs.map((graph, index) => (
+              {graphMenu.graphs.map((graph) => (
                 <SheetRow
                   key={graph.id}
                   icon={<Layers size={20} />}
-                  label={index === 0 ? t("graph.canvas") : graph.name}
+                  label={graph.name}
                   checked={graph.id === openGraphId}
                   disabled={graph.id !== openGraphId && !graphMenu.canSwitch}
                   reason={graphMenu.blockedReason ?? undefined}

@@ -122,19 +122,19 @@ describe("GraphMenu", () => {
   it("names the open Graph on its trigger and lists every Graph as a radio", () => {
     mount();
     expect(
-      document.querySelector('[aria-label="Graph: Canvas"]'),
-    ).not.toBeNull();
+      document.querySelector('[aria-label="Graph: Main"]')?.textContent,
+    ).toBe("Main");
     const radios = Array.from(
       document.querySelectorAll('[role="menuitemradio"]'),
     );
     expect(radios.map((radio) => radio.textContent)).toEqual([
-      "Canvas",
+      "Main",
       "Clean pages",
     ]);
     expect(radios[0]?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("keeps the active canvas graph in the breadcrumb and the main canvas available", () => {
+  it("names the region selected on the canvas in the breadcrumb", () => {
     const showGraphs = vi.fn();
     mount({ activeName: "Map index", showGraphs });
     expect(
@@ -142,11 +142,50 @@ describe("GraphMenu", () => {
     ).toBe("Map index");
     click(item("Show graphs on canvas"));
     expect(showGraphs).toHaveBeenCalledOnce();
-    cleanup();
-    mount();
+  });
+
+  it("renames the first Graph like any other", () => {
+    const fns = mount();
     openRowActions("Main");
-    expect(hasItem("Delete graph…")).toBe(false);
-    expect(hasItem("Copy to callable subgraph")).toBe(true);
+    click(item("Rename graph…"));
+    typeInto(
+      document.querySelector("input") as HTMLInputElement,
+      "Read register",
+    );
+    click(button("Rename"));
+    expect(fns.renameGraph).toHaveBeenCalledWith("main", "Read register");
+  });
+
+  it("deletes the first Graph while another one remains", () => {
+    const fns = mount();
+    openRowActions("Main");
+    click(item("Delete graph…"));
+    click(button("Delete"));
+    expect(fns.removeGraph).toHaveBeenCalledWith("main");
+  });
+
+  it("refuses to delete the first Graph while another one calls it", () => {
+    const fns = mount({
+      graphs: [
+        graph("main", "Main"),
+        graph("report", "Report", [callNode("call-1", "main")]),
+      ],
+    });
+    openRowActions("Main");
+    click(item("Delete graph…"));
+    expect(document.body.textContent).toContain(
+      "“Main” is used by “Report”. Remove those steps first.",
+    );
+    expect(fns.removeGraph).not.toHaveBeenCalled();
+  });
+
+  it("keeps the only Graph of a Project", () => {
+    mount({ graphs: [graph("main", "Main")] });
+    openRowActions("Main");
+    expect(item("Rename graph…").getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+    expect(item("Delete graph…").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("switches to another Graph", () => {
@@ -168,25 +207,19 @@ describe("GraphMenu", () => {
 
   it("adds, duplicates a row's Graph, and disables every Graph action without edit rights", () => {
     const fns = mount();
-    click(item("New callable subgraph…"));
+    click(item("New graph…"));
     expect(fns.addGraph).toHaveBeenCalledTimes(1);
     cleanup();
     const again = mount();
     openRowActions("Clean pages");
-    click(item("Copy to callable subgraph"));
+    click(item("Duplicate graph"));
     expect(again.duplicateGraph).toHaveBeenCalledWith("clean");
     expect(again.openGraph).not.toHaveBeenCalled();
     cleanup();
     mount({ canEdit: false });
-    expect(item("New callable subgraph…").getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(item("New graph…").getAttribute("aria-disabled")).toBe("true");
     openRowActions("Clean pages");
-    for (const label of [
-      "Rename graph…",
-      "Copy to callable subgraph",
-      "Delete graph…",
-    ]) {
+    for (const label of ["Rename graph…", "Duplicate graph", "Delete graph…"]) {
       expect(item(label).getAttribute("aria-disabled")).toBe("true");
     }
   });
@@ -286,8 +319,17 @@ describe("GraphMenu", () => {
     );
   });
 
+  it("names a caller as it is called now", () => {
+    mount({
+      graphs: [graph("main", "Read register"), graph("clean", "Clean pages")],
+      openGraphId: "clean",
+      callTrail: [{ graphId: "main", nodeId: "call-1", name: "Main" }],
+    });
+    expect(hasItem("Back to Read register")).toBe(true);
+  });
+
   it("shows no Back row when the Graph was opened directly", () => {
-    mount();
+    mount({ openGraphId: "clean" });
     expect(
       Array.from(document.querySelectorAll('[role="menuitem"]')).some(
         (candidate) => candidate.textContent?.startsWith("Back to"),
