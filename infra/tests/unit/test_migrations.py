@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import re
 from collections.abc import Iterator
@@ -147,12 +148,14 @@ def test_revisions_form_one_chain() -> None:
         "0012_project_trash.py",
         "0013_explicit_document_fields.py",
         "0014_presentation_cards.py",
+        "0015_derived_graph_ports.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0014_presentation_cards"]
+    assert script.get_heads() == ["0015_derived_graph_ports"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0015_derived_graph_ports",
         "0014_presentation_cards",
         "0013_explicit_document_fields",
         "0012_project_trash",
@@ -1657,6 +1660,1274 @@ def test_card_migration_writes_only_the_rows_it_changes(
                 """)
 
         command.upgrade(config, "0014_presentation_cards")
+
+        with engine.connect() as connection:
+            writes = connection.scalars(text("SELECT source FROM writes")).all()
+        assert writes == ["project_checkpoints"]
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+# --- Migration 0015: derived graph ports (ADR 0040) ---------------------------
+
+
+def _ports_migration() -> Any:
+    return import_module("infra.db.migrations.versions.0015_derived_graph_ports")
+
+
+PORTS_PROJECT_ID = "3dcedf22-b21d-4446-b5dc-c0cdf2a1c607"
+
+PORTS_ARTIFACT_REF: dict[str, Any] = {
+    "artifact_id": "00000000-0000-0000-0000-000000000001",
+    "artifact_type": "table.data",
+    "schema_version": 1,
+}
+
+
+def _ports_node(
+    node_id: str,
+    operator_id: str,
+    *,
+    kind: str = "builtin",
+    config: dict[str, Any] | None = None,
+    plugs: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "id": node_id,
+        "operator_id": operator_id,
+        "operator_version": 1,
+        "config": config or {},
+        "position": {"x": 0, "y": 0},
+        "input_plugs": plugs or [],
+        "artifact_type_bindings": [],
+    }
+
+
+def _boundary_input(node_id: str, public_name: str, **config: Any) -> dict[str, Any]:
+    return _ports_node(
+        node_id, "graph.input", config={"public_name": public_name, **config}
+    )
+
+
+def _boundary_output(node_id: str, public_name: str) -> dict[str, Any]:
+    return _ports_node(node_id, "graph.output", config={"public_name": public_name})
+
+
+def _call_node(node_id: str, graph_id: str) -> dict[str, Any]:
+    return _ports_node(node_id, graph_id, kind="call")
+
+
+def _ports_edge(
+    edge_id: str,
+    from_node: str,
+    from_port: str,
+    to_node: str,
+    to_port: str,
+    *,
+    to_plug: str | None = None,
+    enabled: bool = True,
+    collection_mode: str = "direct",
+    projection: dict[str, Any] | None = None,
+    conversion_path: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": edge_id,
+        "enabled": enabled,
+        "from_node": from_node,
+        "from_port": from_port,
+        "to_node": to_node,
+        "to_port": to_port,
+        "to_plug": to_plug,
+        "collection_mode": collection_mode,
+        "projection": projection,
+        "conversion_path": conversion_path or [],
+        "route_offset": None,
+    }
+
+
+def _ports_origin(
+    origin_id: str, to_node: str, to_port: str, *, to_plug: str | None = None
+) -> dict[str, Any]:
+    return {
+        "id": origin_id,
+        "to_node": to_node,
+        "to_port": to_port,
+        "to_plug": to_plug,
+        "value": dict(PORTS_ARTIFACT_REF),
+    }
+
+
+def _ports_graph(
+    graph_id: str,
+    *,
+    nodes: list[dict[str, Any]] | None = None,
+    edges: list[dict[str, Any]] | None = None,
+    origins: list[dict[str, Any]] | None = None,
+    agents: list[dict[str, Any]] | None = None,
+    presentation: dict[str, Any] | None = None,
+    refresh_generations: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": graph_id,
+        "name": graph_id,
+        "refresh_generations": refresh_generations or {},
+        "document": {
+            "schema_version": 7,
+            "agents": agents or [],
+            "nodes": nodes or [],
+            "edges": edges or [],
+            "origins": origins or [],
+            "presentation": presentation
+            or {
+                "cards": [],
+                "links": [],
+                "bindings": [],
+                "annotations": [],
+                "views": [],
+            },
+        },
+    }
+
+
+def _migrate_ports_project(project: dict[str, Any]) -> dict[str, Any]:
+    """Run 0015 over one Project document; the live model must read the result."""
+    migration = _ports_migration()
+    migrated = deepcopy(project)
+    assert migration._upgrade_document(PORTS_PROJECT_ID, migrated)
+    # A second run changes nothing: no boundary nodes are left to remove.
+    assert not migration._upgrade_document(PORTS_PROJECT_ID, migrated)
+    ProjectDocument.model_validate(migrated)
+    return migrated
+
+
+def _ports_lookup_project() -> dict[str, Any]:
+    """A GeoNames-style lookup Graph and a main Graph that calls it.
+
+    The public names equal the lookup step's own port names, so a correct
+    migration keeps every caller reference and pane working unchanged.
+    """
+    lookup = _ports_graph(
+        "lookup",
+        nodes=[
+            _boundary_input("in-name", "name"),
+            _boundary_input("in-near", "near", required=False),
+            _ports_node("lookup", "geonames.search"),
+            _boundary_output("out", "candidates"),
+        ],
+        edges=[
+            _ports_edge("e-name", "in-name", "value", "lookup", "name"),
+            _ports_edge("e-near", "in-near", "value", "lookup", "near"),
+            _ports_edge("e-out", "lookup", "candidates", "out", "value"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("query", "scalar.text"),
+            _call_node("place", "lookup"),
+            _ports_node("table", "table.merge"),
+        ],
+        edges=[
+            _ports_edge("e-in", "query", "value", "place", "name"),
+            _ports_edge("e-read", "place", "candidates", "table", "rows"),
+        ],
+        presentation={
+            "cards": [],
+            "links": [],
+            "bindings": [],
+            "annotations": [],
+            "views": [
+                {
+                    "id": "view-places",
+                    "title": "Places",
+                    "root": {
+                        "kind": "split",
+                        "id": "split-1",
+                        "axis": "row",
+                        "first": {"kind": "leaf", "pane_id": "pane-places"},
+                        "second": {"kind": "leaf", "pane_id": "pane-default"},
+                    },
+                    "panes": [
+                        {
+                            "id": "pane-places",
+                            "source": {
+                                "kind": "live-tool",
+                                "graph_id": "lookup",
+                                "output_port": "candidates",
+                            },
+                        },
+                        {
+                            "id": "pane-default",
+                            "source": {"kind": "live-tool", "graph_id": "lookup"},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+    return {"graphs": [main, lookup]}
+
+
+def test_ports_migration_keeps_lookup_names_and_names_a_pane_without_a_port() -> None:
+    migrated = _migrate_ports_project(_ports_lookup_project())
+
+    lookup_doc = migrated["graphs"][1]["document"]
+    assert [node["id"] for node in lookup_doc["nodes"]] == ["lookup"]
+    assert lookup_doc["edges"] == []
+
+    main_doc = migrated["graphs"][0]["document"]
+    assert main_doc["edges"][0]["to_port"] == "name"
+    assert main_doc["edges"][1]["from_port"] == "candidates"
+    panes = main_doc["presentation"]["views"][0]["panes"]
+    assert panes[0]["source"]["output_port"] == "candidates"
+    # An absent output_port becomes the first old output's derived name.
+    assert panes[1]["source"]["output_port"] == "candidates"
+
+
+def test_ports_migration_wires_one_caller_edge_per_consumer() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "table"),
+            _ports_node("load", "table.load"),
+            _ports_node("merge", "table.merge"),
+        ],
+        edges=[
+            _ports_edge("e1", "in", "value", "load", "table"),
+            _ports_edge("e2", "in", "value", "merge", "table"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
+        edges=[_ports_edge("e-in", "source", "value", "call", "table")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    # Both consumers share the port name, so every colliding port is qualified.
+    edges = migrated["graphs"][0]["document"]["edges"]
+    assert [(edge["id"], edge["to_port"]) for edge in edges] == [
+        ("e-in", "table@load"),
+        ("e-in#2", "table@merge"),
+    ]
+
+
+def test_ports_migration_moves_a_held_default_to_its_consumers() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "places"),
+            _ports_node("collect", "table.collect"),
+        ],
+        edges=[_ports_edge("e1", "in", "value", "collect", "items")],
+        origins=[_ports_origin("origin-default", "in", "value")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [callee]})
+
+    document = migrated["graphs"][0]["document"]
+    assert [node["id"] for node in document["nodes"]] == ["collect"]
+    assert document["edges"] == []
+    origins = document["origins"]
+    assert len(origins) == 1
+    assert origins[0]["id"] == "origin-default"
+    assert origins[0]["to_node"] == "collect"
+    assert origins[0]["to_port"] == "items"
+    assert origins[0]["to_plug"] is None
+
+
+def test_ports_migration_drops_a_held_default_when_a_call_site_feeds_the_port() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "places"),
+            _ports_node("collect", "table.collect"),
+        ],
+        edges=[_ports_edge("e1", "in", "value", "collect", "items")],
+        origins=[_ports_origin("origin-default", "in", "value")],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
+        edges=[_ports_edge("e-in", "source", "value", "call", "places")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    assert migrated["graphs"][1]["document"]["origins"] == []
+    assert migrated["graphs"][0]["document"]["edges"][0]["to_port"] == "items"
+
+
+LEGACY_CANVAS_CHECKPOINT_BEFORE_0015: dict[str, Any] = {
+    "workspace_id": "825ee148-284b-4ce0-83c0-d45b66b31f5c",
+    "project_id": "3dcedf22-b21d-4446-b5dc-c0cdf2a1c607",
+    "revision": 17,
+    "name": "Mogilev gazetteer",
+    "created_at": "2026-07-14T08:30:00Z",
+    "document": {
+        "graphs": [
+            {
+                "id": "main",
+                "name": "Main",
+                "refresh_generations": {"source": 2},
+                "document": {
+                    "schema_version": 7,
+                    "agents": [
+                        {
+                            "id": "agent-1",
+                            "name": "Archivist",
+                            "instructions": "Check the spelling.",
+                            "model": {"kind": "deployment"},
+                            "context": [],
+                            "tools": [],
+                            "position": {"x": 180.0, "y": 550.0},
+                            "width": 360.0,
+                            "height": 480.0,
+                        }
+                    ],
+                    "nodes": [
+                        {
+                            "kind": "builtin",
+                            "id": "source",
+                            "operator_id": "scalar.text",
+                            "operator_version": 1,
+                            "config": {"value": "с. Маслаки"},
+                            "position": {"x": 120.0, "y": 150.0},
+                            "layout": None,
+                            "input_plugs": [],
+                            "artifact_type_bindings": [],
+                        },
+                        {
+                            "kind": "call",
+                            "id": "normalize",
+                            "operator_id": "spelling",
+                            "operator_version": 1,
+                            "config": {},
+                            "position": {"x": 600.0, "y": 150.0},
+                            "layout": None,
+                            "input_plugs": [],
+                            "artifact_type_bindings": [],
+                        },
+                    ],
+                    "edges": [
+                        {
+                            "id": "edge-place-name",
+                            "enabled": True,
+                            "from_node": "source",
+                            "from_port": "value",
+                            "to_node": "normalize",
+                            "to_port": "original",
+                            "to_plug": None,
+                            "collection_mode": "direct",
+                            "projection": None,
+                            "conversion_path": [],
+                            "route_offset": None,
+                        }
+                    ],
+                    "origins": [],
+                    "presentation": {
+                        "cards": [
+                            {
+                                "id": "card-name",
+                                "position": {"x": 1100.0, "y": 150.0},
+                                "layout": None,
+                                "mode": None,
+                                "title": "Transcription",
+                                "artifact_ref": None,
+                            }
+                        ],
+                        "links": [
+                            {
+                                "id": "card-link-name",
+                                "source_node_id": "normalize",
+                                "source_port_name": "transcription",
+                                "target_card_id": "card-name",
+                                "projection": None,
+                                "route_offset": None,
+                            }
+                        ],
+                        "bindings": [],
+                        "annotations": [
+                            {
+                                "id": "annotation-row",
+                                "kind": "section",
+                                "position": {"x": 0.0, "y": 0.0},
+                                "layout": {"width": 1600.0, "height": 1100.0},
+                                "title": "Read the sheet",
+                                "text": "",
+                                "color": "#475569",
+                            },
+                            {
+                                "id": "annotation-check",
+                                "kind": "section",
+                                "position": {"x": 550.0, "y": 70.0},
+                                "layout": {"width": 960.0, "height": 720.0},
+                                "title": "Check names",
+                                "text": "",
+                                "color": "#B45309",
+                            },
+                            {
+                                "id": "annotation-note",
+                                "kind": "text",
+                                "position": {"x": 650.0, "y": 500.0},
+                                "layout": {"width": 240.0, "height": 120.0},
+                                "title": "",
+                                "text": "Compare the 1864 edition.",
+                                "color": "#475569",
+                            },
+                        ],
+                        "views": [],
+                    },
+                },
+            },
+            {
+                "id": "spelling",
+                "name": "Graph 2",
+                "refresh_generations": {},
+                "document": {
+                    "schema_version": 7,
+                    "agents": [],
+                    "nodes": [
+                        {
+                            "kind": "builtin",
+                            "id": "input",
+                            "operator_id": "graph.input",
+                            "operator_version": 1,
+                            "config": {"public_name": "original", "required": True},
+                            "position": {"x": 0.0, "y": 0.0},
+                            "layout": None,
+                            "input_plugs": [],
+                            "artifact_type_bindings": [],
+                        },
+                        {
+                            "kind": "builtin",
+                            "id": "output",
+                            "operator_id": "graph.output",
+                            "operator_version": 1,
+                            "config": {"public_name": "transcription"},
+                            "position": {"x": 480.0, "y": 0.0},
+                            "layout": None,
+                            "input_plugs": [],
+                            "artifact_type_bindings": [],
+                        },
+                    ],
+                    "edges": [
+                        {
+                            "id": "edge-pass",
+                            "enabled": True,
+                            "from_node": "input",
+                            "from_port": "value",
+                            "to_node": "output",
+                            "to_port": "value",
+                            "to_plug": None,
+                            "collection_mode": "direct",
+                            "projection": None,
+                            "conversion_path": [],
+                            "route_offset": None,
+                        }
+                    ],
+                    "origins": [],
+                    "presentation": {
+                        "cards": [],
+                        "links": [],
+                        "bindings": [],
+                        "annotations": [],
+                        "views": [],
+                    },
+                },
+            },
+        ]
+    },
+}
+
+
+def test_ports_migration_keeps_a_pass_through_under_unresolved_names() -> None:
+    project = deepcopy(LEGACY_CANVAS_CHECKPOINT_BEFORE_0015["document"])
+
+    migrated = _migrate_ports_project(project)
+
+    spelling = migrated["graphs"][1]["document"]
+    assert spelling["nodes"] == []
+    assert spelling["edges"] == []
+    main = migrated["graphs"][0]["document"]
+    # A pass-through has no ports, so both references name the removed nodes.
+    assert main["edges"][0]["to_port"] == "original@input"
+    assert (
+        main["presentation"]["links"][0]["source_port_name"] == "transcription@output"
+    )
+
+
+def test_ports_migration_logs_unresolved_references(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    migration = _ports_migration()
+    project = deepcopy(LEGACY_CANVAS_CHECKPOINT_BEFORE_0015["document"])
+
+    with caplog.at_level(logging.WARNING, logger=migration.__name__):
+        assert migration._upgrade_document(PORTS_PROJECT_ID, project)
+
+    assert f"project {PORTS_PROJECT_ID} graph spelling: 2 reference(s)" in caplog.text
+
+
+def test_ports_migration_keeps_a_published_and_used_output_unresolved() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _ports_node("lookup", "geonames.search"),
+            _ports_node("render", "table.render"),
+            _boundary_output("out", "candidates"),
+        ],
+        edges=[
+            _ports_edge("e-pub", "lookup", "candidates", "out", "value"),
+            _ports_edge("e-use", "lookup", "candidates", "render", "rows"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("call", "callee"), _ports_node("sink", "table.merge")],
+        edges=[_ports_edge("e-out", "call", "candidates", "sink", "rows")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    # The producer port is still read inside, so it is not exposed.
+    assert (
+        migrated["graphs"][0]["document"]["edges"][0]["from_port"] == "candidates@out"
+    )
+
+
+def test_ports_migration_gives_the_call_node_a_plug_for_a_plug_consumer() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "places"),
+            _ports_node(
+                "collect", "table.collect", plugs=[{"id": "plug-1", "port": "items"}]
+            ),
+        ],
+        edges=[_ports_edge("e1", "in", "value", "collect", "items", to_plug="plug-1")],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
+        edges=[_ports_edge("e-in", "source", "value", "call", "places")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    main_doc = migrated["graphs"][0]["document"]
+    call = next(node for node in main_doc["nodes"] if node["id"] == "call")
+    assert call["input_plugs"] == [{"id": "plug-1", "port": "items"}]
+    edge = main_doc["edges"][0]
+    assert edge["to_port"] == "items"
+    assert edge["to_plug"] == "plug-1"
+
+
+def test_ports_migration_keeps_a_partly_fed_list_unresolved() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "places"),
+            _ports_node("feed", "scalar.text"),
+            _ports_node(
+                "collect",
+                "table.collect",
+                plugs=[
+                    {"id": "plug-1", "port": "items"},
+                    {"id": "plug-2", "port": "items"},
+                ],
+            ),
+        ],
+        edges=[
+            _ports_edge("e1", "in", "value", "collect", "items", to_plug="plug-1"),
+            _ports_edge("e2", "feed", "value", "collect", "items", to_plug="plug-2"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
+        edges=[_ports_edge("e-in", "source", "value", "call", "places")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    # Another enabled edge still feeds the inner port, so it is not exposed.
+    edge = migrated["graphs"][0]["document"]["edges"][0]
+    assert edge["to_port"] == "places@in"
+    assert edge["to_plug"] is None
+
+
+def test_ports_migration_rewrites_live_tool_panes() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _ports_node("a", "table.load"),
+            _ports_node("b", "table.merge"),
+            _boundary_output("out-1", "first"),
+            _boundary_output("out-2", "second"),
+        ],
+        edges=[
+            _ports_edge("e1", "a", "x", "out-1", "value"),
+            _ports_edge("e2", "b", "y", "out-2", "value"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("call", "callee")],
+        presentation={
+            "cards": [],
+            "links": [],
+            "bindings": [],
+            "annotations": [],
+            "views": [
+                {
+                    "id": "view-1",
+                    "title": "View",
+                    "root": {
+                        "kind": "split",
+                        "id": "s1",
+                        "axis": "row",
+                        "first": {"kind": "leaf", "pane_id": "p1"},
+                        "second": {"kind": "leaf", "pane_id": "p2"},
+                    },
+                    "panes": [
+                        {
+                            "id": "p1",
+                            "source": {
+                                "kind": "live-tool",
+                                "graph_id": "callee",
+                                "output_port": "second",
+                            },
+                        },
+                        {
+                            "id": "p2",
+                            "source": {"kind": "live-tool", "graph_id": "callee"},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    panes = migrated["graphs"][0]["document"]["presentation"]["views"][0]["panes"]
+    assert panes[0]["source"]["output_port"] == "y"
+    # An absent output_port becomes the first old output's derived name.
+    assert panes[1]["source"]["output_port"] == "x"
+
+
+def test_ports_migration_rewrites_card_links_and_agent_context() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _ports_node("a", "table.load"),
+            _ports_node("b", "table.merge"),
+            _boundary_output("out-1", "r1"),
+            _boundary_output("out-2", "r2"),
+        ],
+        edges=[
+            _ports_edge("e1", "a", "table", "out-1", "value"),
+            _ports_edge("e2", "b", "table", "out-2", "value"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("call", "callee")],
+        agents=[
+            {
+                "id": "agent-1",
+                "name": "Archivist",
+                "context": [
+                    {
+                        "id": "ctx-1",
+                        "kind": "node_output",
+                        "node_id": "call",
+                        "port": "r1",
+                    }
+                ],
+                "tools": [],
+            }
+        ],
+        presentation={
+            "cards": [{"id": "card-1", "position": {"x": 0, "y": 0}}],
+            "links": [
+                {
+                    "id": "card-link-1",
+                    "source_node_id": "call",
+                    "source_port_name": "r2",
+                    "target_card_id": "card-1",
+                }
+            ],
+            "bindings": [],
+            "annotations": [],
+            "views": [],
+        },
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    main_doc = migrated["graphs"][0]["document"]
+    # Both producers share the port name, so both derived names are qualified.
+    assert main_doc["agents"][0]["context"][0]["port"] == "table@a"
+    assert main_doc["presentation"]["links"][0]["source_port_name"] == "table@b"
+
+
+def test_ports_migration_drops_panes_addressing_boundary_nodes() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "places"),
+            _ports_node("collect", "table.collect"),
+        ],
+        edges=[_ports_edge("e1", "in", "value", "collect", "items")],
+        refresh_generations={"in": 3, "collect": 1},
+        presentation={
+            "cards": [],
+            "links": [],
+            "bindings": [],
+            "annotations": [
+                {
+                    "id": "annotation-frame",
+                    "kind": "section",
+                    "position": {"x": 0, "y": 0},
+                    "layout": {"width": 100, "height": 100},
+                    "member_ids": ["in", "collect"],
+                }
+            ],
+            "views": [
+                {
+                    "id": "view-1",
+                    "title": "View",
+                    "root": {
+                        "kind": "split",
+                        "id": "split-1",
+                        "axis": "row",
+                        "first": {"kind": "leaf", "pane_id": "pane-boundary"},
+                        "second": {
+                            "kind": "split",
+                            "id": "split-2",
+                            "axis": "col",
+                            "first": {"kind": "leaf", "pane_id": "pane-kept"},
+                            "second": {"kind": "leaf", "pane_id": "pane-review"},
+                        },
+                    },
+                    "panes": [
+                        {
+                            "id": "pane-boundary",
+                            "source": {
+                                "kind": "output",
+                                "node_id": "in",
+                                "port": "value",
+                            },
+                        },
+                        {
+                            "id": "pane-kept",
+                            "source": {"kind": "node", "node_id": "collect"},
+                        },
+                        {
+                            "id": "pane-review",
+                            "source": {"kind": "review-slot", "role": "source"},
+                        },
+                    ],
+                    "coordinator_kind": "sequence-review",
+                    "coordinator_node_id": "in",
+                    "coordinator_port": "value",
+                }
+            ],
+        },
+    )
+
+    migrated = _migrate_ports_project({"graphs": [callee]})
+
+    graph = migrated["graphs"][0]
+    assert graph["refresh_generations"] == {"collect": 1}
+    document = graph["document"]
+    annotation = document["presentation"]["annotations"][0]
+    assert annotation["member_ids"] == ["collect"]
+    view = document["presentation"]["views"][0]
+    # The pane addressing the removed node and the review slot are dropped,
+    # the split collapses onto the surviving pane, and the coordinator resets.
+    assert [pane["id"] for pane in view["panes"]] == ["pane-kept"]
+    assert view["root"] == {"kind": "leaf", "pane_id": "pane-kept"}
+    assert view["coordinator_kind"] == "none"
+    assert view["coordinator_node_id"] is None
+    assert view["coordinator_port"] is None
+
+
+def test_ports_migration_composes_transport_through_a_boundary() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "rows"),
+            _ports_node("collect", "table.collect"),
+            _ports_node("emit", "table.emit"),
+            _boundary_output("out", "result"),
+        ],
+        edges=[
+            _ports_edge(
+                "e-in",
+                "in",
+                "value",
+                "collect",
+                "items",
+                conversion_path=[{"id": "csv.to_table", "version": 1}],
+            ),
+            _ports_edge(
+                "e-out",
+                "emit",
+                "result",
+                "out",
+                "value",
+                projection={"path": ["rows"]},
+                conversion_path=[{"id": "table.to_csv", "version": 1}],
+            ),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("source", "scalar.text"),
+            _call_node("call", "callee"),
+            _ports_node("sink", "table.merge"),
+        ],
+        edges=[
+            _ports_edge(
+                "x-in",
+                "source",
+                "value",
+                "call",
+                "rows",
+                collection_mode="map",
+                conversion_path=[{"id": "text.to_csv", "version": 1}],
+            ),
+            _ports_edge(
+                "x-out",
+                "call",
+                "result",
+                "sink",
+                "rows",
+                conversion_path=[{"id": "csv.to_rows", "version": 1}],
+            ),
+        ],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    edges = {edge["id"]: edge for edge in migrated["graphs"][0]["document"]["edges"]}
+    x_in = edges["x-in"]
+    assert x_in["to_port"] == "items"
+    assert x_in["collection_mode"] == "map"
+    assert x_in["conversion_path"] == [
+        {"id": "text.to_csv", "version": 1},
+        {"id": "csv.to_table", "version": 1},
+    ]
+    x_out = edges["x-out"]
+    assert x_out["from_port"] == "result"
+    # The inner edge's transport comes first on an outgoing caller edge.
+    assert x_out["projection"] == {"path": ["rows"]}
+    assert x_out["conversion_path"] == [
+        {"id": "table.to_csv", "version": 1},
+        {"id": "csv.to_rows", "version": 1},
+    ]
+
+
+def test_ports_migration_keeps_a_conflicting_projection_transport_unresolved() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[_boundary_input("in", "rows"), _ports_node("collect", "table.collect")],
+        edges=[
+            _ports_edge(
+                "e-in", "in", "value", "collect", "items", projection={"path": ["rows"]}
+            )
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("source", "scalar.text"),
+            _call_node("call-edge", "callee"),
+            _call_node("call-origin", "callee"),
+        ],
+        edges=[
+            _ports_edge(
+                "x-in",
+                "source",
+                "value",
+                "call-edge",
+                "rows",
+                conversion_path=[{"id": "text.to_csv", "version": 1}],
+            )
+        ],
+        origins=[_ports_origin("o-in", "call-origin", "rows")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    main_doc = migrated["graphs"][0]["document"]
+    # A caller transport followed by an inner projection fits no single edge,
+    # and an origin cannot carry a projection at all.
+    edge = main_doc["edges"][0]
+    assert edge["to_port"] == "rows@in"
+    assert edge["conversion_path"] == [{"id": "text.to_csv", "version": 1}]
+    assert main_doc["origins"][0]["to_port"] == "rows@in"
+
+
+def test_ports_migration_rewrites_references_at_every_call_depth() -> None:
+    inner = _ports_graph(
+        "inner",
+        nodes=[_boundary_input("in", "rows"), _ports_node("collect", "table.collect")],
+        edges=[_ports_edge("e1", "in", "value", "collect", "items")],
+    )
+    middle = _ports_graph(
+        "middle",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("c", "inner")],
+        edges=[_ports_edge("e-m", "source", "value", "c", "rows")],
+    )
+    main = _ports_graph("main", nodes=[_call_node("m", "middle")])
+
+    migrated = _migrate_ports_project({"graphs": [main, middle, inner]})
+
+    assert migrated["graphs"][1]["document"]["edges"][0]["to_port"] == "items"
+
+
+def test_ports_migration_leaves_disabled_caller_edges_untouched() -> None:
+    callee = _ports_graph(
+        "callee",
+        nodes=[
+            _boundary_input("in", "table"),
+            _ports_node("load", "table.load"),
+            _ports_node("merge", "table.merge"),
+        ],
+        edges=[
+            _ports_edge("e1", "in", "value", "load", "table"),
+            _ports_edge("e2", "in", "value", "merge", "table"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
+        edges=[_ports_edge("x-off", "source", "value", "call", "table", enabled=False)],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, callee]})
+
+    # Disabled edges neither satisfy nor report a port in either release.
+    edge = migrated["graphs"][0]["document"]["edges"][0]
+    assert edge["to_port"] == "table"
+    assert edge["enabled"] is False
+
+
+def test_ports_migration_leaves_projects_without_boundary_nodes_untouched() -> None:
+    migration = _ports_migration()
+    projects = [
+        {
+            "graphs": [
+                _ports_graph(
+                    "main",
+                    nodes=[
+                        _ports_node("a", "scalar.text"),
+                        _ports_node("b", "table.merge"),
+                    ],
+                )
+            ]
+        },
+        {
+            "graphs": [
+                _ports_graph("main", nodes=[_call_node("c", "other")]),
+                _ports_graph("other", nodes=[_ports_node("a", "scalar.text")]),
+            ]
+        },
+    ]
+    for project in projects:
+        migrated = deepcopy(project)
+        assert not migration._upgrade_document(PORTS_PROJECT_ID, migrated)
+        assert migrated == project
+
+
+PORTS_MALFORMED_PROJECTS: list[object] = [
+    None,
+    [],
+    "text",
+    1,
+    {},
+    {"graphs": None},
+    {"graphs": {}},
+    {"graphs": [None, "text", {}]},
+    {"graphs": [{"id": "main", "document": None}]},
+    {"graphs": [{"id": "main", "document": []}]},
+    {
+        "graphs": [
+            {"id": "main", "document": {"nodes": None, "edges": {}, "origins": "text"}}
+        ]
+    },
+    {"graphs": [{"id": "main", "document": {"nodes": [None, "text", {}]}}]},
+    {
+        "graphs": [
+            {
+                "id": "main",
+                "document": {
+                    "nodes": [{"id": "a", "operator_id": "scalar.text"}],
+                    "edges": [None, {"from_node": "a"}],
+                },
+            }
+        ]
+    },
+    {
+        "graphs": [
+            {"id": "main", "document": {"presentation": {"views": "text", "links": {}}}}
+        ]
+    },
+    {
+        "graphs": [
+            {
+                "id": "main",
+                "document": {
+                    "presentation": {
+                        "views": [{"panes": None}, {"panes": [None, {"source": None}]}]
+                    }
+                },
+            }
+        ]
+    },
+    {
+        "graphs": [
+            {"id": "main", "document": {"agents": [{"context": None, "tools": {}}]}}
+        ]
+    },
+]
+
+
+@pytest.mark.parametrize("project", PORTS_MALFORMED_PROJECTS)
+def test_ports_migration_leaves_malformed_shapes_alone(project: object) -> None:
+    migration = _ports_migration()
+    migrated = deepcopy(project)
+
+    assert not migration._upgrade_document(PORTS_PROJECT_ID, migrated)
+    assert migrated == project
+
+
+PORTS_MALFORMED_BOUNDARY_PROJECTS: list[object] = [
+    {"graphs": [{"id": "g", "document": {"nodes": [{"operator_id": "graph.input"}]}}]},
+    {
+        "graphs": [
+            {
+                "id": "g",
+                "document": {
+                    "nodes": [
+                        {"id": "in", "operator_id": "graph.input", "config": None}
+                    ]
+                },
+            }
+        ]
+    },
+    {
+        "graphs": [
+            {
+                "id": "g",
+                "document": {
+                    "nodes": [
+                        {
+                            "id": "in",
+                            "operator_id": "graph.input",
+                            "config": {"public_name": 1},
+                        }
+                    ],
+                    "edges": "text",
+                },
+            }
+        ]
+    },
+    {
+        "graphs": [
+            {
+                "id": "g",
+                "document": {
+                    "nodes": [
+                        {
+                            "id": "in",
+                            "operator_id": "graph.input",
+                            "config": {"public_name": "p"},
+                        }
+                    ],
+                    "edges": [
+                        {
+                            "from_node": "in",
+                            "from_port": "value",
+                            "to_node": "gone",
+                            "to_port": "x",
+                        },
+                        None,
+                    ],
+                    "origins": [{"id": "o", "to_node": "in", "to_port": "value"}],
+                },
+            }
+        ]
+    },
+    {
+        "graphs": [
+            {
+                "id": "g",
+                "refresh_generations": None,
+                "document": {
+                    "nodes": [
+                        {
+                            "id": "in",
+                            "operator_id": "graph.input",
+                            "config": {"public_name": "p"},
+                        },
+                        {
+                            "id": "out",
+                            "operator_id": "graph.output",
+                            "config": {"public_name": "q"},
+                        },
+                    ],
+                    "edges": [
+                        {
+                            "enabled": True,
+                            "from_node": "in",
+                            "from_port": "value",
+                            "to_node": "out",
+                            "to_port": "value",
+                        }
+                    ],
+                    "presentation": {
+                        "views": [
+                            {
+                                "panes": [
+                                    {
+                                        "id": "p1",
+                                        "source": {"kind": "output", "node_id": "in"},
+                                    }
+                                ],
+                                "root": None,
+                            }
+                        ]
+                    },
+                },
+            }
+        ]
+    },
+    # Unhashable stored values (lists used as ids) must not raise on membership
+    # tests; the shapes are left alone instead.
+    {
+        "graphs": [
+            {
+                "id": "g",
+                "document": {
+                    "nodes": [
+                        {
+                            "id": "in",
+                            "operator_id": "graph.input",
+                            "config": {"public_name": "p"},
+                        },
+                        {"id": "weird", "operator_id": ["list"]},
+                    ],
+                    "edges": [
+                        {
+                            "from_node": "in",
+                            "from_port": "value",
+                            "to_node": ["list"],
+                            "to_port": "x",
+                        }
+                    ],
+                    "presentation": {
+                        "annotations": [
+                            {
+                                "id": "annotation-a",
+                                "kind": "section",
+                                "member_ids": [["list"], "in"],
+                            }
+                        ],
+                        "views": [
+                            {
+                                "panes": [
+                                    {
+                                        "id": ["list"],
+                                        "source": {"kind": "node", "node_id": "in"},
+                                    }
+                                ],
+                                "root": {"kind": "leaf", "pane_id": ["list"]},
+                            }
+                        ],
+                    },
+                },
+            }
+        ]
+    },
+]
+
+
+@pytest.mark.parametrize("project", PORTS_MALFORMED_BOUNDARY_PROJECTS)
+def test_ports_migration_survives_malformed_boundary_nodes(project: object) -> None:
+    _ports_migration()._upgrade_document(PORTS_PROJECT_ID, deepcopy(project))
+
+
+def test_ports_migration_round_trips_heads_and_checkpoints(
+    round_trip_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAFY_DATABASE_URL", round_trip_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    before = _ports_lookup_project()
+    expected = deepcopy(before)
+    assert _ports_migration()._upgrade_document(PORTS_PROJECT_ID, expected)
+    try:
+        command.upgrade(config, "0014_presentation_cards")
+        asyncio.run(_seed_project_document(round_trip_url, before))
+
+        command.upgrade(config, "head")
+        after_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
+        assert after_upgrade == [expected] * 102
+        for document in after_upgrade:
+            ProjectDocument.model_validate(document)
+
+        # The downgrade changes nothing in the documents.
+        command.downgrade(config, "0014_presentation_cards")
+        assert (
+            asyncio.run(_stored_project_documents(round_trip_url)) == [expected] * 102
+        )
+
+        # Re-upgrading an already migrated document changes nothing either.
+        command.upgrade(config, "head")
+        assert (
+            asyncio.run(_stored_project_documents(round_trip_url)) == [expected] * 102
+        )
+    finally:
+        get_settings.cache_clear()
+
+
+def test_ports_migration_writes_only_the_rows_it_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "ports.sqlite3"
+    database_url = f"sqlite+aiosqlite:///{database_path}"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    clean = {"graphs": [_ports_graph("main", nodes=[_ports_node("a", "scalar.text")])]}
+    try:
+        command.upgrade(config, "0014_presentation_cards")
+        asyncio.run(_seed_project_document(database_url, clean))
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE project_checkpoints SET document = :doc WHERE revision = 101"
+                ),
+                {"doc": json.dumps(_ports_lookup_project())},
+            )
+            connection.exec_driver_sql("CREATE TABLE writes (source TEXT)")
+            for table in ("project_heads", "project_checkpoints"):
+                connection.exec_driver_sql(f"""
+                    CREATE TRIGGER count_{table} AFTER UPDATE OF document ON {table}
+                    BEGIN INSERT INTO writes VALUES ('{table}'); END
+                """)
+
+        command.upgrade(config, "head")
 
         with engine.connect() as connection:
             writes = connection.scalars(text("SELECT source FROM writes")).all()
