@@ -5,7 +5,7 @@ from typing import Any
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.nodes.config_ports import ConfigInputPort
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.nodes import (
     ArtifactTypeVariable,
@@ -169,7 +169,7 @@ def derive_invocation(
 
 def validate_input_plugs(
     node: Node[Any, Any, Any],
-    graph_node: GraphNode,
+    graph_node: CanvasNode,
     incoming: Sequence[IncomingEdge],
 ) -> None:
     """Check slot identities and their connections against the node contract."""

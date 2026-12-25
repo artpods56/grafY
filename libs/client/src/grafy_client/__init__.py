@@ -16,8 +16,13 @@ from grafy_client.graph_builder import (
     NodeHandle,
     OutputHandle,
 )
-from grafy_client.graph_diff import graph_commands
-from grafy_client.graph_ports import CatalogPortResolver, graph_interface
+from grafy_client.graph_contents import replace_graph_contents
+from grafy_client.graph_diff import canvas_commands
+from grafy_client.graph_ports import (
+    CatalogPortResolver,
+    callability_issues,
+    graph_interface,
+)
 from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
 from grafy_client.models import (
     CatalogArea,
@@ -63,6 +68,7 @@ from grafy_client.models import (
     SourcePlacement,
     SourceRegion,
     SourceViewMeta,
+    StartedRun,
     SubmittedCommands,
     TableCell,
     TableCellValue,
@@ -175,9 +181,11 @@ __all__ = [
     "SourceViewMeta",
     "arrange_document",
     "estimate_canvas_sizes",
-    "graph_commands",
+    "canvas_commands",
     "CatalogPortResolver",
+    "callability_issues",
     "graph_interface",
+    "replace_graph_contents",
     "place_new_items",
     "ArtifactClient",
     "CardHandle",
@@ -232,6 +240,7 @@ __all__ = [
     "RunClient",
     "RunStarter",
     "RunTarget",
+    "StartedRun",
     "SubmittedCommands",
     "TableCell",
     "TableCellValue",

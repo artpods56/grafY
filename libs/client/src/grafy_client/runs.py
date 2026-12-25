@@ -9,6 +9,7 @@ from grafy_client.models import (
     InstanceState,
     Run,
     RunTarget,
+    StartedRun,
     ToolCallArgument,
     ToolCallResult,
     array_items,
@@ -29,10 +30,15 @@ class RunClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
+        graph_id: str | None = None,
         targets: Sequence[RunTarget] = (),
-    ) -> Run:
-        """Ask for ``targets`` (default: every node of the Graph) to become fresh."""
+    ) -> StartedRun:
+        """Ask for ``targets`` to become fresh.
+
+        Without them it is every step of ``graph_id``, or of the whole canvas. There
+        a step that only serves as a template is left out, and named in
+        ``skipped_node_ids``.
+        """
         payload = await self._transport.request_json(
             operation="start run",
             method="POST",
@@ -42,7 +48,7 @@ class RunClient:
                 "targets": [target.model_dump(mode="json") for target in targets],
             },
         )
-        return Run.model_validate(payload)
+        return StartedRun.model_validate(payload)
 
     async def get(self, workspace_id: UUID, project_id: UUID, run_id: UUID) -> Run:
         payload = await self._transport.request_json(
@@ -63,7 +69,7 @@ class RunClient:
     ) -> list[Run]:
         """The Project's Runs newest first, a page at a time.
 
-        ``graph_id`` keeps one Graph's Runs; ``before`` is the last Run of the
+        ``graph_id`` keeps the Runs started for one Graph; ``before`` is the last Run of the
         page already read, so the next page starts after it.
         """
         params: dict[str, str] = {}
@@ -121,12 +127,12 @@ class RunClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
     ) -> list[InstanceState]:
+        """The state of every step on the canvas and inside its calls."""
         payload = await self._transport.request_json(
             operation="list instance states",
             method="GET",
-            path=self._path(workspace_id, project_id, f"/graphs/{graph_id}/instances"),
+            path=self._path(workspace_id, project_id, "/instances"),
         )
         return [
             InstanceState.model_validate(item)
@@ -138,7 +144,6 @@ class RunClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         node_id: str,
         arguments: Sequence[ToolCallArgument] = (),
         config_overrides: Mapping[str, object] | None = None,
@@ -154,9 +159,7 @@ class RunClient:
         payload = await self._transport.request_json(
             operation="call node",
             method="POST",
-            path=self._path(
-                workspace_id, project_id, f"/graphs/{graph_id}/nodes/{node_id}/call"
-            ),
+            path=self._path(workspace_id, project_id, f"/nodes/{node_id}/call"),
             json_payload={
                 "call_path": list(call_path),
                 "arguments": _call_arguments(arguments),
@@ -196,7 +199,6 @@ class RunClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         node_id: str,
         call_path: Sequence[str] = (),
     ) -> InstanceResult:
@@ -205,7 +207,6 @@ class RunClient:
             method="GET",
             path=self._path(workspace_id, project_id, "/instance-result"),
             params={
-                "graph_id": graph_id,
                 "node_id": node_id,
                 "call_path": list(call_path),
             },
@@ -217,7 +218,6 @@ class RunClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         node_id: str,
         call_path: Sequence[str] = (),
         limit: int = 20,
@@ -227,7 +227,6 @@ class RunClient:
             method="GET",
             path=self._path(workspace_id, project_id, "/instance-history"),
             params={
-                "graph_id": graph_id,
                 "node_id": node_id,
                 "call_path": list(call_path),
                 "limit": limit,

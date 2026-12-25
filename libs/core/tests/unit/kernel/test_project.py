@@ -10,6 +10,11 @@ Graph keeps its frame. What a Graph exposes to its callers is derived, and teste
 import pytest
 from pydantic import ValidationError
 
+from grafy_testkit.kernel.builders import (
+    in_graph,
+    make_call,
+    make_graph,
+)
 from grafy_core.domain.graph_documents import (
     CanvasCard,
     CanvasEdge,
@@ -37,11 +42,6 @@ from grafy_core.kernel.project import (
     UnknownNodeError,
 )
 from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
-from libs.core.tests.unit.kernel.canvas_builders import (
-    in_graph,
-    make_call,
-    make_graph,
-)
 
 
 def make_card(

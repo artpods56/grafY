@@ -43,6 +43,7 @@ from grafy_client import (
     Run,
     RunStarter,
     SourceInfo,
+    StartedRun,
     TableCell,
     TableCellValue,
     TableColumn,
@@ -162,10 +163,8 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
     sessions = base + "/{project_id}/view-sessions"
     session = sessions + "/{session_id}"
     artifacts = "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}"
-    reviews = base + "/{project_id}/graphs/{graph_id}/reviews/{node_id}"
-    secrets_base = (
-        base + "/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}"
-    )
+    reviews = base + "/{project_id}/reviews/{node_id}"
+    secrets_base = base + "/{project_id}/nodes/{node_id}/secrets/{name}"
     library_base = "/v1/workspaces/{workspace_id}/library"
     operations: tuple[
         tuple[str, str, tuple[str, object] | None, str, object | None], ...
@@ -480,13 +479,13 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "post",
             ("application/json", "StartRunRequest"),
             "201",
-            "RunResponse",
+            "StartedRunResponse",
         ),
         (run_base + "/{run_id}", "get", None, "200", "RunResponse"),
         (run_base + "/{run_id}/cancel", "post", None, "200", "RunResponse"),
         (run_base, "get", None, "200", "RunListResponse"),
         (
-            base + "/{project_id}/graphs/{graph_id}/instances",
+            base + "/{project_id}/instances",
             "get",
             None,
             "200",
@@ -546,8 +545,11 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         ),
         (
             "StartRunRequest",
-            {"graph_id": ("string", None), "targets": ("array", ("object",))},
-            frozenset({"graph_id"}),
+            {
+                "graph_id": ("union", ("null",), ("string", None)),
+                "targets": ("array", ("object",)),
+            },
+            frozenset(),
         ),
         # ``text`` is required but nullable: an explicit null clears the region
         # text, so the SDK must never drop the key from the payload.
@@ -591,6 +593,7 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (CommandReceipt, "ProjectCommandReceiptResponse", frozenset()),
         (UploadItem, "ImageUploadItemResponse", frozenset()),
         (Run, "RunResponse", frozenset()),
+        (StartedRun, "StartedRunResponse", frozenset()),
         (RunStarter, "RunStarterResponse", frozenset()),
         (InstanceKey, "InstanceKeyResponse", frozenset()),
         (InstanceState, "InstanceStateResponse", frozenset()),
@@ -733,11 +736,11 @@ def test_render_routes_answer_a_png_the_bearer_may_look_at() -> None:
         json.loads((repo_root / "apps/web/openapi/grafy.json").read_text()),
     )
     paths = cast(dict[str, dict[str, object]], schema["paths"])
-    graph_base = "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
+    project = "/v1/workspaces/{workspace_id}/projects/{project_id}"
     for path in (
-        graph_base + "/render",
-        graph_base + "/views/{view_id}/render",
-        graph_base + "/views/{view_id}/panes/{pane_id}/render",
+        project + "/render",
+        project + "/views/{view_id}/render",
+        project + "/views/{view_id}/panes/{pane_id}/render",
     ):
         assert path in paths, path
         operation = cast(dict[str, object], paths[path]["get"])

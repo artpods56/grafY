@@ -3,8 +3,9 @@
 import asyncio
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphDocument, GraphPresentationView
+from grafy_core.domain.graph_documents import ProjectView
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
@@ -48,9 +49,8 @@ class RenderView:
         *,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         width: int,
         height: int,
         inspection: ViewInspection | None = None,
@@ -82,7 +82,6 @@ class RenderView:
                 resolved = await self._resolution.resolve_pane(
                     access,
                     project_id=project_id,
-                    graph_id=graph_id,
                     document=document,
                     view=view,
                     pane=pane,
@@ -134,7 +133,6 @@ class RenderView:
             png = await slot.draw(_draw_view_png, spec)
             meta = ViewRenderMeta(
                 project_id=project_id,
-                graph_id=graph_id,
                 view_id=view.id,
                 view_title=view.title,
                 width=width,

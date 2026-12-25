@@ -95,7 +95,7 @@ a scan beside its regions and a table.
 
 4. **A selection can run a Graph step.** These calls are implemented in
    `artifacts/presentation/`, over
-   `POST .../graphs/{graph_id}/nodes/{node_id}/call`
+   `POST .../projects/{project_id}/nodes/{node_id}/call`
    (`CONTEXT.md`: live tool call). `selection-tools.ts` is the policy with no React,
    DOM, or fetch: a `PaneSelection` (a drawn TIFF window, a subset of its text
    regions, a geo-query, or one artifact value) becomes the configured nodes that can

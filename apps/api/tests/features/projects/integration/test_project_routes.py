@@ -13,13 +13,7 @@ from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 
 
-def _graph(
-    document: wire.ProjectDocument_Output, graph_id: str
-) -> wire.GraphDefinition_Output:
-    return next(graph for graph in document.graphs if graph.id == graph_id)
-
-
-def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
+def test_create_opens_an_empty_canvas_and_its_first_checkpoint(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
@@ -40,7 +34,8 @@ def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
     assert head.collaboration_sequence == 0
     assert head.checkpoint_sequence == 0
     assert head.checkpoint_revision == 1
-    assert [graph.id for graph in head.document.graphs] == ["main"]
+    assert head.document.graphs == []
+    assert head.document.nodes == []
     assert [item.id for item in listed] == [created.id]
     assert listed[0].name == "Field notes"
     assert listed[0].revision == 1
@@ -105,20 +100,19 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
                     name="Renamed once",
                     expected_name="Whole batch",
                 ),
-                wire.AddGraphCommand(kind="add_graph", graph_id="notes", name="Notes"),
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="notes",
-                    command=wire.AddNodeCommand(
-                        kind="add_node",
-                        node=wire.GraphNode(
-                            kind="builtin",
-                            id="source",
-                            operator_id="text.input",
-                            operator_version=1,
-                            config={"text": "draft"},
-                            position=wire.GraphPoint(x=0, y=0),
-                        ),
+                wire.CreateGraphCommand(
+                    kind="create_graph", graph_id="notes", name="Notes"
+                ),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="builtin",
+                        id="source",
+                        graph_id="notes",
+                        operator_id="text.input",
+                        operator_version=1,
+                        config={"text": "draft"},
+                        position=wire.GraphPoint(x=0, y=0),
                     ),
                 ),
             ],
@@ -131,9 +125,9 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
     assert accepted.receipt.outcome == "accepted"
     assert accepted.receipt.accepted_sequence == accepted.head.collaboration_sequence
     assert accepted.receipt.deduplicated is False
-    assert [graph.id for graph in accepted.head.document.graphs] == ["main", "notes"]
-    notes = _graph(accepted.head.document, "notes")
-    assert [node.id for node in notes.document.nodes] == ["source"]
+    assert [graph.id for graph in accepted.head.document.graphs] == ["notes"]
+    [source] = accepted.head.document.nodes
+    assert (source.id, source.graph_id) == ("source", "notes")
 
     rejected = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
@@ -247,13 +241,7 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
             "command_id": str(uuid4()),
             "room_epoch": str(first.head.room_epoch),
             "observed_sequence": 0,
-            "commands": [
-                {
-                    "kind": "in_graph",
-                    "graph_id": "main",
-                    "command": {"kind": "replace_document", "document": empty_document},
-                }
-            ],
+            "commands": [{"kind": "replace_canvas", "document": empty_document}],
         },
     )
     current = projects.get_project_head(
@@ -286,8 +274,8 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
                 wire.RenameProjectCommand(
                     kind="rename_project", name="Drafted", expected_name="Checkpoints"
                 ),
-                wire.AddGraphCommand(
-                    kind="add_graph", graph_id="second", name="Second"
+                wire.CreateGraphCommand(
+                    kind="create_graph", graph_id="second", name="Second"
                 ),
             ],
         ),
@@ -331,7 +319,7 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
     assert again.checkpoint_revision == 2
     assert [item.revision for item in listed] == [1, 2]
     assert frozen.name == "Checkpoints"
-    assert [graph.id for graph in frozen.document.graphs] == ["main"]
+    assert frozen.document.graphs == []
     assert frozen.created_at == listed[0].created_at
 
     # The way back is a new revision, so nothing that followed is erased.
@@ -353,7 +341,7 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
 
     assert restored.checkpoint_revision == 3
     assert restored.head.name == "Checkpoints"
-    assert [graph.id for graph in restored.head.document.graphs] == ["main"]
+    assert restored.head.document.graphs == []
     # The room reopens rather than rewinds, so every participant rehydrates.
     assert restored.head.room_epoch != original.room_epoch
     assert restored.head.collaboration_sequence == 0
@@ -868,26 +856,18 @@ def test_project_document_round_trips_through_the_head(
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
-    document = wire.GraphDocument(
-        nodes=[
-            wire.GraphNode(
-                kind="builtin",
-                id="source",
-                operator_id="text.input",
-                operator_version=1,
-                config={"text": "draft"},
-                position=wire.GraphPoint(x=0, y=0),
-            ),
-            wire.GraphNode(
-                kind="builtin",
-                id="target",
-                operator_id="text.input",
-                operator_version=1,
-                config={"text": "draft"},
-                position=wire.GraphPoint(x=0, y=0),
-            ),
-        ]
-    )
+    nodes = [
+        wire.CanvasNodeDraft(
+            kind="builtin",
+            id=node_id,
+            graph_id="wide",
+            operator_id="text.input",
+            operator_version=1,
+            config={"text": "draft"},
+            position=wire.GraphPoint(x=0, y=0),
+        )
+        for node_id in ("source", "target", "third")
+    ]
 
     accepted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
@@ -897,24 +877,10 @@ def test_project_document_round_trips_through_the_head(
             room_epoch=head.room_epoch,
             observed_sequence=head.collaboration_sequence,
             commands=[
-                wire.AddGraphCommand(
-                    kind="add_graph", graph_id="wide", name="Wide", document=document
+                wire.CreateGraphCommand(
+                    kind="create_graph", graph_id="wide", name="Wide"
                 ),
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="wide",
-                    command=wire.AddNodeCommand(
-                        kind="add_node",
-                        node=wire.GraphNode(
-                            kind="builtin",
-                            id="third",
-                            operator_id="text.input",
-                            operator_version=1,
-                            config={"text": "draft"},
-                            position=wire.GraphPoint(x=0, y=0),
-                        ),
-                    ),
-                ),
+                *(wire.AddNodeCommand(kind="add_node", node=node) for node in nodes),
             ],
         ),
     ).data
@@ -930,10 +896,9 @@ def test_project_document_round_trips_through_the_head(
     frozen = projects.get_project_checkpoint(
         workspace_id=WORKSPACE_ID, project_id=created.id, revision=2
     ).data
-    graph = _graph(frozen.document, "wide")
-    assert [node.id for node in graph.document.nodes] == ["source", "target", "third"]
+    assert [node.id for node in frozen.document.nodes] == ["source", "target", "third"]
     assert frozen.document == accepted.head.document
-    assert [node.config for node in graph.document.nodes] == [{"text": "draft"}] * 3
+    assert [node.config for node in frozen.document.nodes] == [{"text": "draft"}] * 3
 
 
 def test_project_browser_lists_every_workspace_the_user_can_see(
@@ -1012,18 +977,14 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
             room_epoch=before.room_epoch,
             observed_sequence=before.collaboration_sequence,
             commands=[
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="main",
-                    command=wire.AddNodeCommand(
-                        kind="add_node",
-                        node=wire.GraphNode(
-                            kind="module",
-                            id="legacy",
-                            operator_id="module.retired",
-                            operator_version=1,
-                            position=wire.GraphPoint(x=0, y=0),
-                        ),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="module",
+                        id="legacy",
+                        operator_id="module.retired",
+                        operator_version=1,
+                        position=wire.GraphPoint(x=0, y=0),
                     ),
                 )
             ],
@@ -1036,7 +997,7 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
     assert accepted.receipt.outcome == "accepted"
     # Exactly one batch moved the head: the accepted one, and no rolled-back ghost of it.
     assert after.collaboration_sequence == before.collaboration_sequence + 1
-    assert "legacy" in [node.id for node in after.document.graphs[0].document.nodes]
+    assert "legacy" in [node.id for node in after.document.nodes]
     # A failed recompute is not an epoch reset: nobody is asked to rehydrate.
     assert after.room_epoch == before.room_epoch
 
@@ -1097,18 +1058,14 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
             room_epoch=head.room_epoch,
             observed_sequence=head.collaboration_sequence,
             commands=[
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="main",
-                    command=wire.AddNodeCommand(
-                        kind="add_node",
-                        node=wire.GraphNode(
-                            kind="module",
-                            id="legacy",
-                            operator_id="module.retired",
-                            operator_version=1,
-                            position=wire.GraphPoint(x=0, y=0),
-                        ),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="module",
+                        id="legacy",
+                        operator_id="module.retired",
+                        operator_version=1,
+                        position=wire.GraphPoint(x=0, y=0),
                     ),
                 )
             ],
@@ -1174,9 +1131,7 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
     assert [item.revision for item in updated_history] == [1, 2, 3, 4]
     # The document it restored still holds the operator this build cannot describe, so the
     # recompute did fail — and that failure is reported, not answered with.
-    assert "legacy" in [
-        node.id for node in restored.head.document.graphs[0].document.nodes
-    ]
+    assert "legacy" in [node.id for node in restored.head.document.nodes]
     failures = _instance_publish_failures(caplog)
     assert len(failures) == 1, failures
     assert str(created.id) in failures[0]

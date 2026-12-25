@@ -35,8 +35,6 @@ from grafy_testkit.kernel.builders import (
     DEFAULT_PROJECT_ID,
     FakeFacts,
     make_node,
-)
-from libs.core.tests.unit.kernel.canvas_builders import (
     ExpandedGraphBuilder,
 )
 

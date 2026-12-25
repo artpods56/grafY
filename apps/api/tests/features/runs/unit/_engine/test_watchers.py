@@ -6,7 +6,6 @@ import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_core.domain.runs import RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -23,9 +22,7 @@ from apps.api.tests.features.runs.unit.run_support import GRAPH
 async def test_a_failing_computation_fails_the_run_and_the_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with("value", "the sandbox refused to start")
 
     run = await service.start(targets=[RunTarget("value")])
@@ -35,7 +32,7 @@ async def test_a_failing_computation_fails_the_run_and_the_instance(
     assert finished.id == run.id
     assert finished.status is RunStatus.FAILED
     assert finished.error == "the sandbox refused to start"
-    states = await service.states(GRAPH)
+    states = await service.states()
     failed = next(snapshot for snapshot in states if snapshot.key.node_id == "value")
     assert failed.state is InstanceState.FAILED
     assert failed.error == "the sandbox refused to start"
@@ -48,9 +45,7 @@ async def test_a_failing_computation_fails_the_run_and_the_instance(
 async def test_a_failure_says_why_on_the_run_and_on_the_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with(
         "value",
         NodeComputationError(
@@ -70,7 +65,7 @@ async def test_a_failure_says_why_on_the_run_and_on_the_instance(
         "secret_name": "api_key",
         "node_id": "value",
         "failed_steps": 1,
-        "step": {"graph_id": GRAPH, "node_id": "value", "call_path": []},
+        "step": {"node_id": "value", "call_path": []},
     }
     stored = await service.service.get_run(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, run_id=finished.id
@@ -78,7 +73,7 @@ async def test_a_failure_says_why_on_the_run_and_on_the_instance(
     assert stored.error_code == "missing_key"
     failed = next(
         snapshot
-        for snapshot in await service.states(GRAPH)
+        for snapshot in await service.states()
         if snapshot.key.node_id == "value"
     )
     assert failed.error_code == "missing_key"
@@ -89,9 +84,7 @@ async def test_a_failure_says_why_on_the_run_and_on_the_instance(
 async def test_a_failure_nobody_classified_is_internal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with("value", "the sandbox refused to start")
 
     await service.start(targets=[RunTarget("value")])
@@ -103,7 +96,7 @@ async def test_a_failure_nobody_classified_is_internal(
     assert finished.error_detail["failed_steps"] == 1
     failed = next(
         snapshot
-        for snapshot in await service.states(GRAPH)
+        for snapshot in await service.states()
         if snapshot.key.node_id == "value"
     )
     assert failed.error_code == "internal"
@@ -115,7 +108,7 @@ async def test_a_run_with_two_failures_reports_the_first_in_plan_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two = graph(GRAPH, [value_node("zeta", value=1), value_node("alpha", value=2)])
-    service = harness(tmp_path, monkeypatch, project=ProjectDocument(graphs=(two,)))
+    service = harness(tmp_path, monkeypatch, project=two)
     service.runner.fail_with(
         "zeta",
         NodeComputationError(
@@ -147,7 +140,7 @@ async def test_a_run_with_two_failures_reports_the_first_in_plan_order(
     assert finished.error_detail == {
         "field": "dpi",
         "failed_steps": 2,
-        "step": {"graph_id": GRAPH, "node_id": "alpha", "call_path": []},
+        "step": {"node_id": "alpha", "call_path": []},
     }
     await service.close()
 
@@ -155,9 +148,7 @@ async def test_a_run_with_two_failures_reports_the_first_in_plan_order(
 async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with("value", "no upstream value")
 
     await service.start()
@@ -167,7 +158,7 @@ async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_e
     assert finished.status is RunStatus.FAILED
     assert "no upstream value" in (finished.error or "")
     assert service.runner.calls == ["value"]
-    states = await service.states(GRAPH)
+    states = await service.states()
     # The downstream computation was skipped rather than run against a missing
     # input, and a skip is not a failure of that instance's own.
     assert service.state_of(states, "sink") is InstanceState.STALE
@@ -177,25 +168,19 @@ async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_e
 async def test_a_rerun_after_a_failure_replaces_the_pointer_of_a_later_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with("value", "the provider was down")
     value_target = RunTarget("value")
     await service.start(targets=[value_target])
     await service.started()
     failed = await service.complete("value")
     assert failed.status is RunStatus.FAILED
-    assert (
-        service.state_of(await service.states(GRAPH), "value") is InstanceState.FAILED
-    )
+    assert service.state_of(await service.states(), "value") is InstanceState.FAILED
 
     outcome, result = await service.service.instance_result(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        key=InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=GRAPH, call_path=(), node_id="value"
-        ),
+        key=InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id="value"),
     )
     assert outcome.state is InstanceState.FAILED
     assert result is None
@@ -204,5 +189,5 @@ async def test_a_rerun_after_a_failure_replaces_the_pointer_of_a_later_attempt(
     retry = await service.start(targets=[value_target])
     assert (await service.complete("value", run_id=retry.id)).id == retry.id
 
-    assert service.state_of(await service.states(GRAPH), "value") is InstanceState.FRESH
+    assert service.state_of(await service.states(), "value") is InstanceState.FRESH
     await service.close()

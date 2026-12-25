@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphPresentationView
+from grafy_core.domain.graph_documents import ProjectView
 from grafy_core.domain.identity import ActorContext
-from grafy_core.kernel.project import GraphDefinition
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
 
@@ -29,7 +29,7 @@ class ViewInspectionHub(Protocol):
     ) -> ViewInspection: ...
 
 
-def view_version(view: GraphPresentationView) -> str:
+def view_version(view: ProjectView) -> str:
     """The same short digest ``mcp/tools/views.py``'s ``view_version`` computes."""
     canonical = json.dumps(
         view.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
@@ -37,8 +37,8 @@ def view_version(view: GraphPresentationView) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
-def _view_of(graph: GraphDefinition, view_id: str) -> GraphPresentationView | None:
-    for view in graph.document.presentation.views:
+def _view_of(canvas: CanvasDocument, view_id: str) -> ProjectView | None:
+    for view in canvas.views:
         if view.id == view_id:
             return view
     return None
@@ -57,8 +57,7 @@ async def capture_inspection(
     workspace_id: UUID,
     project_id: UUID,
     actor: ActorContext,
-    graph: GraphDefinition,
-    graph_id: str,
+    canvas: CanvasDocument,
     session_id: UUID | None,
 ) -> InspectionContext | None:
     if session_id is None:
@@ -72,11 +71,10 @@ async def capture_inspection(
         )
     except SessionMissing as exc:
         raise ReviewNotFoundError("View session not found") from exc
-    view = _view_of(graph, inspection.state.view_id)
-    if inspection.state.graph_id != graph_id or view is None or view != inspection.view:
+    view = _view_of(canvas, inspection.state.view_id)
+    if view is None or view != inspection.view:
         raise ReviewConflictError("View changed or was removed. Open a new session")
     return InspectionContext(
-        graph_id=graph_id,
         view_id=inspection.state.view_id,
         view_version=view_version(view),
         view_title=inspection.state.view_title,

@@ -205,6 +205,7 @@ async def build_app_resources(
     from grafy_core.application.collaboration import CollaborationService
     from grafy_core.application.output_checks import OutputCheckService
     from grafy_core.application.projects import ProjectService
+    from grafy_core.kernel.registry_ports import RegistryPortResolver
 
     projects = ProjectService(new_unit_of_work)
     output_checks = OutputCheckService(new_unit_of_work)
@@ -214,6 +215,7 @@ async def build_app_resources(
         new_unit_of_work,
         command_hmac_key=settings.keys.resolved_command_hmac_key(),
         command_hmac_key_version=settings.keys.command_hmac_key_version,
+        ports=RegistryPortResolver(registry),
     )
     auto_checkpointer = ProjectAutoCheckpointer(
         collaboration, project_room_hub, settings.realtime

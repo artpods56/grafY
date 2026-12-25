@@ -5,10 +5,11 @@ from uuid import UUID
 
 from fastmcp.exceptions import ToolError
 from grafy_client import GraphBuilder
-from grafy_core.domain.graph_documents import GraphDocument, GraphEdge
+from grafy_core.domain.graph_documents import CanvasEdge
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import grafy, graph_of
+from grafy_api.adapters.mcp.context import grafy
 from grafy_api.adapters.mcp.tools.authoring import (
     ArtifactSpec,
     ConversionSpec,
@@ -23,7 +24,6 @@ from grafy_api.adapters.mcp.tools.canvas.editing import commit, edit
 
 async def connect(
     project_id: UUID,
-    graph_id: str,
     source: PortRef,
     target: PortRef,
     collection_mode: Annotated[
@@ -32,13 +32,13 @@ async def connect(
     ] = "direct",
     conversion_path: list[ConversionSpec] | None = None,
 ) -> dict[str, Any]:
-    """Wire an output port to an input port. Checked against the catalog: port
+    """Wire an output port to an input port, in one Graph or between two. Checked against the catalog: port
     names, list/single shapes, artifact types (binding a generic node's type
     variable when needed), conversions, one wire per input, and no cycles."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)
-        before = graph_of(head, graph_id).document
+        before = head.document
         builder = GraphBuilder.from_document(catalog, before)
         builder.connect(
             builder.node(source.node).output(source.port),
@@ -47,14 +47,13 @@ async def connect(
             collection_mode=collection_mode,
         )
         after = builder.build(require_complete=False)
-        result = await commit(client, workspace_id, project_id, graph_id, head, after)
+        result = await commit(client, workspace_id, project_id, head, after)
     new_edges = [edge.id for edge in after.edges if edge not in before.edges]
     return {**result, "connection_id": new_edges[0] if new_edges else None}
 
 
 async def update_connection(
     project_id: UUID,
-    graph_id: str,
     connection_id: str,
     enabled: Annotated[
         bool | None,
@@ -64,10 +63,10 @@ async def update_connection(
 ) -> dict[str, Any]:
     """Turn a wire off or on, or switch it between direct and mapped."""
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        edges: list[GraphEdge] = []
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        edges: list[CanvasEdge] = []
         found = False
-        for edge in document.edges:
+        for edge in canvas.edges:
             if edge.id != connection_id:
                 edges.append(edge)
                 continue
@@ -77,17 +76,16 @@ async def update_connection(
                 update["enabled"] = enabled
             if collection_mode is not None:
                 update["collection_mode"] = collection_mode
-            edges.append(GraphEdge.model_validate({**edge.model_dump(), **update}))
+            edges.append(CanvasEdge.model_validate({**edge.model_dump(), **update}))
         if not found:
             raise ToolError(f"No connection {connection_id!r}; see get_canvas")
-        return document.with_topology(edges=tuple(edges))
+        return canvas.with_changes(edges=tuple(edges))
 
-    return await edit(project_id, graph_id, transform)
+    return await edit(project_id, transform)
 
 
 async def place_artifacts(
     project_id: UUID,
-    graph_id: str,
     target: PortRef,
     artifacts: Annotated[
         list[ArtifactSpec] | None,
@@ -109,7 +107,7 @@ async def place_artifacts(
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)
-        before = graph_of(head, graph_id).document
+        before = head.document
         builder = GraphBuilder.from_document(catalog, before)
         source: Any
         if card is not None:
@@ -127,7 +125,7 @@ async def place_artifacts(
             collection_mode=collection_mode,
         )
         after = builder.build(require_complete=False)
-        result = await commit(client, workspace_id, project_id, graph_id, head, after)
+        result = await commit(client, workspace_id, project_id, head, after)
     new_origins = [
         origin.id for origin in after.origins if origin not in before.origins
     ]

@@ -1,7 +1,7 @@
 """Whole-Graph authoring and raw command batches.
 
 ``author_graph`` builds a Graph with ``GraphBuilder`` against the live node catalog
-and writes it in one batch; the canvas tools (``grafy_api.adapters.mcp.tools.canvas``) make
+and writes it onto the shared canvas in one batch; the canvas tools (``grafy_api.adapters.mcp.tools.canvas``) make
 the small edits a user makes by hand. ``apply_project_commands`` is the escape hatch
 for any command the task-shaped tools do not cover.
 """
@@ -11,8 +11,13 @@ from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import CardHandle, GraphBuilder, NodeHandle, arrange_document
-from grafy_client.canvas_layout import CANVAS_ORIGIN
+from grafy_client import (
+    CardHandle,
+    GraphBuilder,
+    NodeHandle,
+    place_new_items,
+    replace_graph_contents,
+)
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.collaboration import PROJECT_COMMAND_ADAPTER, ProjectCommand
 from grafy_core.domain.graph_documents import GraphConversion, GraphPoint
@@ -24,6 +29,7 @@ from grafy_api.adapters.mcp.context import (
     ToolModel,
     dump,
     grafy,
+    new_graph_id,
     tool,
     type_key,
 )
@@ -49,7 +55,7 @@ class ArtifactSpec(ToolModel):
 
 
 class NodeSpec(ToolModel):
-    id: str = Field(description="Node id, unique within the graph")
+    id: str = Field(description="Node id, unique on the whole canvas")
     operator_id: str
     operator_version: int | None = Field(
         default=None,
@@ -97,7 +103,9 @@ class OriginSpec(ToolModel):
 class CardSpec(ToolModel):
     """An artifact card: shows a stored artifact, or follows one node output."""
 
-    id: str = Field(description="Card id; must start with 'card-'")
+    id: str = Field(
+        description="Card id, unique on the canvas; must start with 'card-'"
+    )
     artifacts: list[ArtifactSpec] = Field(
         default_factory=list[ArtifactSpec], description="Standalone card content"
     )
@@ -231,13 +239,19 @@ def _mapped_inputs_first(connections: list[ConnectionSpec]) -> list[ConnectionSp
 
 async def author_graph(
     project_id: UUID,
-    graph_id: str,
     nodes: list[NodeSpec],
     connections: list[ConnectionSpec] | None = None,
     origins: list[OriginSpec] | None = None,
     cards: list[CardSpec] | None = None,
     card_bindings: list[CardBindingSpec] | None = None,
-    graph_name: str | None = None,
+    graph_id: Annotated[
+        str | None,
+        Field(description="The Graph to replace, or the id of a new one"),
+    ] = None,
+    graph_name: Annotated[
+        str | None,
+        Field(description="Name on the frame. Without graph_id: a new Graph"),
+    ] = None,
     checkpoint: bool = True,
     open_inputs: Annotated[
         bool,
@@ -248,21 +262,26 @@ async def author_graph(
         ),
     ] = False,
 ) -> dict[str, Any]:
-    """Create or replace one whole Graph from a spec, validated against the catalog.
+    """Create or replace one named Graph on the canvas from a spec, validated against
+    the catalog. Everything outside that Graph stays as it is.
 
     Nodes, connections and origins are checked for operator identity, config
     schema, port shapes and artifact types before anything is sent. The Graph is
     then written in one validated batch (add or replace) and, by default,
     checkpointed. Cards show artifacts on the canvas: give `artifacts` for a
     standalone card or `follows` for a card that shows a node output. To change part
-    of an existing Graph, use the canvas tools instead (add_node, connect, ...).
+    of an existing Graph, use the canvas tools instead (add_nodes, connect, ...).
 
-    Leave out `x` and `y` and the Graph is laid out by its data flow. A node or
-    card that gives both stays exactly there, and the rest goes around it.
+    Leave out `x` and `y`: a new Graph is laid out by its data flow on free canvas.
+    When you replace a Graph, a node that keeps its id keeps its place, its wires to
+    other Graphs and its results, and new ones go inside the frame. `arrange_canvas`
+    tidies it afterwards. Notes in the Graph stay.
 
-    For a reusable Graph, set `open_inputs`: whatever it leaves unconnected becomes
-    its ports when another Graph calls it (`add_call_node`).
+    For a Graph to run as one step, set `open_inputs`: whatever it leaves
+    unconnected becomes its ports when a call node runs it (`add_call_node`).
     """
+    if graph_id is None and graph_name is None:
+        raise ToolError("Give graph_name for a new Graph, or graph_id to replace one")
     all_artifacts = [
         artifact
         for spec in [*(cards or []), *(origins or [])]
@@ -327,28 +346,30 @@ async def author_graph(
                 binding.fields,
                 effects=binding.effects,
             )
-        pinned = {
+        contents = builder.build(open_inputs=open_inputs)
+        unpositioned = {
             spec.id
             for spec in [*nodes, *(cards or [])]
-            if point(spec.x, spec.y) is not None
+            if point(spec.x, spec.y) is None
         }
-        document = arrange_document(
-            builder.build(open_inputs=open_inputs),
-            catalog,
-            pinned_ids=pinned,
-            origin=None if pinned else CANVAS_ORIGIN,
-        )
-        head = await client.projects.upsert_graph(
-            workspace_id,
-            project_id,
-            graph_id=graph_id,
-            document=document,
+        head = await client.projects.head(workspace_id, project_id)
+        canvas = head.document
+        written_id = graph_id or new_graph_id(canvas, graph_name or "")
+        after = replace_graph_contents(
+            canvas,
+            written_id,
+            contents,
             name=graph_name,
-            checkpoint=checkpoint,
+            keep_place_of=unpositioned,
+        )
+        standing = {item.id for item in (*canvas.nodes, *canvas.cards)}
+        after = place_new_items(after, unpositioned - standing, catalog)
+        head = await client.projects.save_canvas(
+            workspace_id, project_id, head=head, canvas=after, checkpoint=checkpoint
         )
     return {
         "project_id": str(head.project_id),
-        "graph_id": graph_id,
+        "graph_id": written_id,
         "collaboration_sequence": head.collaboration_sequence,
         "checkpoint_revision": head.checkpoint_revision,
         "checkpointed": head.collaboration_sequence == head.checkpoint_sequence,
@@ -362,11 +383,20 @@ async def apply_project_commands(
         Field(
             min_length=1,
             description=(
-                "Project commands, each with a `kind` (rename_project, add_graph, "
-                "rename_graph, remove_graph, refresh_node, add_call_node, in_graph)"
-                "; `in_graph` wraps one graph command such as add_node, add_edge, "
-                "move_nodes, update_node_configuration, replace_presentation or "
-                "remove_nodes"
+                "Project commands, each with a `kind`: rename_project; create_graph, "
+                "rename_graph, update_graph_style, move_empty_graph, "
+                "assign_to_graph, dissolve_graph, remove_graph; add_node, "
+                "duplicate_nodes, move_nodes, remove_nodes, refresh_node, "
+                "update_node_configuration, update_node_layout, "
+                "set_node_input_plugs, "
+                "update_node_configuration_and_input_plugs, "
+                "set_node_artifact_type_binding, "
+                "clear_node_artifact_type_binding; add_edge, update_edge, "
+                "remove_edges; add_origin, update_origin, remove_origins; "
+                "add_card, update_card, move_cards, remove_cards; "
+                "upsert_binding, remove_bindings; add_note, update_note, "
+                "move_notes, remove_notes; upsert_view, remove_view; "
+                "replace_canvas. Items name their Graph in `graph_id`, or null"
             ),
         ),
     ],

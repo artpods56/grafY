@@ -37,11 +37,11 @@ from grafy_api.realtime.pat_presence import AgentActivity, agent_session_id
 from grafy_api.realtime.protocol import ActorPresentation
 from grafy_api.realtime.sessions import ProjectRoomSession
 from grafy_core.domain.graph_documents import (
-    GraphPresentationView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceFlow,
     GraphPresentationViewPaneSourceLiveTool,
     GraphPresentationViewSplitLeaf,
+    ProjectView,
 )
 from starlette.websockets import WebSocketState
 
@@ -67,7 +67,7 @@ def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSessi
     )
 
 
-FLOW_VIEW = GraphPresentationView(
+FLOW_VIEW = ProjectView(
     id="view-1",
     title="Places",
     root=GraphPresentationViewSplitLeaf(pane_id="p"),
@@ -91,7 +91,7 @@ async def _publish(
         actor=ActorPresentation(actor_id=user_id, display_name="Owner", color="indigo"),
         user_id=user_id,
         credential_reference=token,
-        activity=AgentActivity(graph_id=inspection.state.graph_id),
+        activity=AgentActivity(),
         inspection=inspection,
     )
 
@@ -124,12 +124,8 @@ def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither(
     async def exercise() -> None:
         hub = ProjectRoomHub()
         project_id = uuid4()
-        first = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-        )
-        second = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-        )
+        first = open_inspection(FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1"))
+        second = open_inspection(FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1"))
         assert first.state.session_id != second.state.session_id
         await _publish(hub, project_id, first)
         await _publish(hub, project_id, second)
@@ -212,7 +208,7 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
         hub = ProjectRoomHub()
         project_id = uuid4()
         inspection = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+            FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1")
         )
         await _publish(hub, project_id, inspection)
         moved = update_inspection(
@@ -247,9 +243,7 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
 
 
 def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
-    inspection = open_inspection(
-        FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-    )
+    inspection = open_inspection(FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1"))
     with pytest.raises(InvalidInspection, match="live tool"):
         _ = update_inspection(
             inspection,
@@ -267,7 +261,7 @@ def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
 
 def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> None:
     inspection = open_inspection(
-        GraphPresentationView(
+        ProjectView(
             id="view-1",
             title="Places",
             root=GraphPresentationViewSplitLeaf(pane_id="p"),
@@ -277,7 +271,7 @@ def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> 
                 ),
             ),
         ),
-        ViewSessionCreateRequest(graph_id="flow", view_id="view-1"),
+        ViewSessionCreateRequest(view_id="view-1"),
     )
     with_candidates = update_inspection(
         inspection,
@@ -328,7 +322,7 @@ def test_close_emits_presence_leave_and_later_reads_miss() -> None:
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
         inspection = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+            FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1")
         )
         participant = await _publish(hub, project_id, inspection)
         session_id = str(inspection.state.session_id)
@@ -352,7 +346,7 @@ def test_close_emits_presence_leave_and_later_reads_miss() -> None:
         )
         leave = await _frame(watcher)
         assert leave == {
-            "protocol_version": 2,
+            "protocol_version": 3,
             "type": "presence.leave",
             "project_room_session_id": session_id,
         }
@@ -375,7 +369,7 @@ def test_revoking_the_token_drops_the_session_and_announces_the_leave() -> None:
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
         inspection = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+            FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1")
         )
         await _publish(hub, project_id, inspection)
         _ = _pending(watcher)
@@ -412,7 +406,7 @@ def test_an_expired_session_is_swept_out_on_the_next_read_without_anyone_acting(
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
         inspection = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+            FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1")
         )
         await _publish(hub, project_id, inspection)
         _ = _pending(watcher)
@@ -438,9 +432,7 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
-        first = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-        )
+        first = open_inspection(FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1"))
         await _publish(hub, project_id, first)
 
         # A canvas edit shows the agent on the canvas; the open session stays readable.
@@ -452,7 +444,7 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
             ),
             user_id=OWNER_ID,
             credential_reference="pat:one",
-            activity=AgentActivity(graph_id="flow", node_ids=("n",)),
+            activity=AgentActivity(node_ids=("n",)),
         )
         participants = await hub.participants_for(
             workspace_id=WORKSPACE_ID, project_id=project_id
@@ -468,9 +460,7 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
 
         # A second session of the same token is an independent participant, and
         # publishing it takes the canvas pointer over to the session's.
-        second = open_inspection(
-            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-        )
+        second = open_inspection(FLOW_VIEW, ViewSessionCreateRequest(view_id="view-1"))
         await _publish(hub, project_id, second)
         assert second.state.session_id != first.state.session_id
         participants = await hub.participants_for(

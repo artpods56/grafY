@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 from grafy_api.features.credentials.service import CredentialService
+from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.features.node_secrets.state import NodeSecretState
 from grafy_core.domain.collaboration import (
@@ -13,9 +14,12 @@ from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 from grafy_core.domain.errors import CollaborationHeadConflictError, NotFoundError
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
 from grafy_core.domain.node_secrets import JsonValue
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
@@ -33,7 +37,6 @@ DEPENDENCIES: dict[str, JsonValue] = {}
 class BindingOverrides(TypedDict, total=False):
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     name: str
     mode: SharedCredentialBindingMode | Literal["none"]
@@ -45,7 +48,6 @@ class BindingOverrides(TypedDict, total=False):
 class ResolutionArguments(TypedDict):
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     name: str
     dependencies: Mapping[str, JsonValue]
@@ -62,23 +64,15 @@ class SecretUow(NodeSecretsUnitOfWork):
                 checkpoint_sequence=0,
                 checkpoint_revision=1,
                 name="Secrets",
-                document=ProjectDocument(
-                    graphs=(
-                        GraphDefinition(
-                            id="main",
-                            name="Main",
-                            document=GraphDocument(
-                                nodes=(
-                                    GraphNode(
-                                        id="llm",
-                                        kind="builtin",
-                                        operator_id="llm.structured_extractor.provider",
-                                        operator_version=1,
-                                        position=GraphPoint(x=0, y=0),
-                                        config=DEPENDENCIES,
-                                    ),
-                                )
-                            ),
+                document=CanvasDocument(
+                    nodes=(
+                        CanvasNode(
+                            id="llm",
+                            kind="builtin",
+                            operator_id="llm.structured_extractor.provider",
+                            operator_version=1,
+                            position=GraphPoint(x=0, y=0),
+                            config=DEPENDENCIES,
                         ),
                     )
                 ),
@@ -117,7 +111,6 @@ async def bind(
     return await service.set_shared_binding(
         workspace_id=overrides.get("workspace_id", WORKSPACE),
         project_id=overrides.get("project_id", PROJECT),
-        graph_id=overrides.get("graph_id", "main"),
         node_id=overrides.get("node_id", "llm"),
         name=overrides.get("name", "api_key"),
         mode=overrides.get("mode", SharedCredentialBindingMode.DEPLOYMENT_DEFAULT),
@@ -133,7 +126,6 @@ def resolution(
     return {
         "workspace_id": WORKSPACE,
         "project_id": PROJECT,
-        "graph_id": "main",
         "node_id": "llm",
         "name": "api_key",
         "dependencies": dependencies,
@@ -142,19 +134,14 @@ def resolution(
 
 async def test_project_secret_round_trip_and_revoke(harness: Harness):
     uow, service = harness
-    assert (await service.status(WORKSPACE, PROJECT, "main")).secrets[
-        0
-    ].configured is False
+    assert (await service.status(WORKSPACE, PROJECT)).secrets[0].configured is False
     await bind(service)
     stored = next(iter(uow.records.values()))
     assert stored.project_id == PROJECT
-    assert stored.graph_id == "main"
     assert (
         await service.resolve_secret(**resolution())
     ).get_secret_value() == "server-key"
-    assert (await service.status(WORKSPACE, PROJECT, "main")).secrets[
-        0
-    ].configured is True
+    assert (await service.status(WORKSPACE, PROJECT)).secrets[0].configured is True
     await bind(service, mode="none")
     assert not uow.records
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
@@ -169,8 +156,8 @@ async def test_project_secret_is_workspace_scoped_and_sequence_guarded(
         await bind(service, workspace_id=UUID(int=999))
     with pytest.raises(NotFoundError):
         await bind(service, project_id=UUID(int=999))
-    with pytest.raises(NotFoundError):
-        await bind(service, graph_id="missing")
+    with pytest.raises(NodeSecretDeclarationError):
+        await bind(service, node_id="missing")
     with pytest.raises(CollaborationHeadConflictError):
         await bind(service, expected_head_sequence=1)
     assert uow.records == {}

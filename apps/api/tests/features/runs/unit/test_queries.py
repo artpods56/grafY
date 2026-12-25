@@ -12,7 +12,6 @@ from grafy_api.features.runs.contracts import (
 )
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     OTHER_PROJECT_ID,
@@ -27,8 +26,6 @@ from grafy_testkit.api.run_harness import (
     side_graph,
 )
 
-from apps.api.tests.features.runs.unit.run_support import GRAPH
-
 
 async def test_a_run_of_one_project_is_not_another_project_s_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -36,8 +33,8 @@ async def test_a_run_of_one_project_is_not_another_project_s_run(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
-        other_project=ProjectDocument(graphs=(side_graph(),)),
+        project=main_graph(),
+        other_project=side_graph(),
     )
     run = await service.start()
     await service.started()
@@ -62,9 +59,7 @@ async def test_a_run_of_one_project_is_not_another_project_s_run(
 async def test_instance_states_are_read_through_the_workspace_that_owns_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     await service.start()
     await service.complete("value", "sink")
 
@@ -85,19 +80,14 @@ async def test_instance_states_are_read_through_the_workspace_that_owns_them(
 async def test_an_instance_the_project_does_not_hold_has_no_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as raised:
         await service.service.instance_result(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
             key=InstanceKey(
-                project_id=str(PROJECT_ID),
-                graph_id=GRAPH,
-                call_path=(),
-                node_id="nowhere",
+                project_id=str(PROJECT_ID), call_path=(), node_id="nowhere"
             ),
         )
 
@@ -108,9 +98,7 @@ async def test_an_instance_the_project_does_not_hold_has_no_state(
 async def test_list_runs_narrows_to_the_active_ones_and_respects_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     first = await service.start(targets=[RunTarget("value")])
     await service.started()
     second = await service.start(targets=[RunTarget("sink")])
@@ -154,7 +142,7 @@ def _seeded_run(
     row = Run(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=graph_id,
+        scope_graph_id=graph_id,
         targets=(),
         started_by_user_id=USER_ID,
         status=RunStatus.SUCCEEDED,
@@ -169,9 +157,7 @@ def _seeded_run(
 async def test_list_runs_keeps_one_graph_and_pages_back_from_a_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     noon = datetime(2026, 12, 1, 12, tzinfo=UTC)
     newest = _seeded_run(
         service, graph_id="main", at=noon + timedelta(hours=1), ident=9
@@ -186,7 +172,7 @@ async def test_list_runs_keeps_one_graph_and_pages_back_from_a_run(
 
     class ListRunsQuery(TypedDict, total=False):
         active_only: bool
-        graph_id: str | None
+        scope_graph_id: str | None
         before: UUID | None
         limit: int
 
@@ -197,29 +183,27 @@ async def test_list_runs_keeps_one_graph_and_pages_back_from_a_run(
         return [run.id for run in runs]
 
     assert await listed() == [newest, tied_low, elsewhere, tied_high, oldest]
-    assert await listed(graph_id="main") == [newest, tied_low, tied_high, oldest]
-    assert await listed(graph_id="main", limit=2) == [newest, tied_low]
-    assert await listed(graph_id="main", before=tied_low, limit=2) == [
+    assert await listed(scope_graph_id="main") == [newest, tied_low, tied_high, oldest]
+    assert await listed(scope_graph_id="main", limit=2) == [newest, tied_low]
+    assert await listed(scope_graph_id="main", before=tied_low, limit=2) == [
         tied_high,
         oldest,
     ]
-    assert await listed(graph_id="main", before=oldest) == []
+    assert await listed(scope_graph_id="main", before=oldest) == []
     # The cursor may be a Run of another Graph: it marks a place, not a filter.
-    assert await listed(graph_id="main", before=elsewhere) == [tied_high, oldest]
-    assert await listed(graph_id="nowhere") == []
+    assert await listed(scope_graph_id="main", before=elsewhere) == [tied_high, oldest]
+    assert await listed(scope_graph_id="nowhere") == []
     await service.close()
 
 
 async def test_paging_from_a_run_the_project_does_not_hold_is_not_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     foreign = Run(
         workspace_id=OTHER_WORKSPACE_ID,
         project_id=OTHER_PROJECT_ID,
-        graph_id="main",
+        scope_graph_id="main",
         targets=(),
         started_by_user_id=USER_ID,
         status=RunStatus.RUNNING,
@@ -238,9 +222,7 @@ async def test_paging_from_a_run_the_project_does_not_hold_is_not_found(
 async def test_a_project_that_was_never_run_reads_as_stale_without_a_scheduler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     states = await service.states()
 

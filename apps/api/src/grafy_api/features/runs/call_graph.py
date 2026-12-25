@@ -7,20 +7,20 @@ from hashlib import sha256
 from uuid import UUID
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.graph_documents import GraphOrigin
-from grafy_core.kernel.expansion import source_key, upstream_closure
+from grafy_core.domain.graph_documents import CanvasOrigin
+from grafy_core.kernel.expansion import LIVE_CALL_ID, source_key, upstream_closure
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.interface import GraphInterface, InterfacePort, graph_interface
 from grafy_core.kernel.planning import plan_run
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import RunPlan
 from grafy_core.kernel.tool_calls import with_port_arguments
 
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     describe_key,
-    expand_document,
+    expand_live_call,
     reject_broken_connections,
 )
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
@@ -44,24 +44,27 @@ class CallGraph:
         workspace_id: UUID,
         project_id: UUID,
         graph_id: str,
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         outputs: Sequence[str] = (),
     ) -> ToolCallResult:
-        """Invoke the Graph's exposed ports at the root of its own expansion."""
+        """Run a Graph as a call would, without a call node on the canvas.
+
+        Its steps sit under ``LIVE_CALL_ID``, a path no canvas holds, so what the
+        same steps show where they stand is never touched.
+        """
+        if self.planning.ports is None:
+            raise _no_registry(None)
         document = await self.planning.documents.head_document(workspace_id, project_id)
-        expanded = expand_document(
-            document,
-            graph_id=graph_id,
-            project_id=project_id,
-            ports=self.planning.ports,
+        expanded = expand_live_call(
+            document, graph_id, project_id=project_id, ports=self.planning.ports
         )
         return await self.call_subgraph(
             document=document,
             expanded=expanded,
             workspace_id=workspace_id,
             project_id=project_id,
-            callee=document.get_graph(graph_id),
-            prefix=(),
+            callee_id=graph_id,
+            prefix=(LIVE_CALL_ID,),
             arguments=arguments,
             outputs=outputs,
         )
@@ -69,35 +72,31 @@ class CallGraph:
     async def call_subgraph(
         self,
         *,
-        document: ProjectDocument,
+        document: CanvasDocument,
         expanded: ExpandedGraph,
         workspace_id: UUID,
         project_id: UUID,
-        callee: GraphDefinition,
+        callee_id: str,
         prefix: tuple[str, ...],
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         outputs: Sequence[str] = (),
     ) -> ToolCallResult:
-        """Invoke a direct or placed Graph without moving any callee pointers.
+        """Invoke the Graph placed at ``prefix`` without moving any callee pointers.
 
         ``outputs`` names the exposed artifact outputs to compute; empty means all
         of them. Only the steps those depend on run.
         """
-        call_node_id = prefix[-1] if prefix else None
+        call_node_id = _call_node_id(prefix)
         if self.planning.ports is None:
-            raise RunRejectedError(
-                "invalid_document",
-                "a Graph call cannot be resolved without a node registry",
-                node_id=call_node_id,
-            )
-        face = graph_interface(document, callee.id, self.planning.ports)
+            raise _no_registry(call_node_id)
+        face = graph_interface(document, callee_id, self.planning.ports)
         selected = _selected_outputs(
-            face, outputs, graph_id=callee.id, call_node_id=call_node_id
+            face, outputs, graph_id=callee_id, call_node_id=call_node_id
         )
         called = _bind_call_arguments(
             face,
             expanded,
-            graph_id=callee.id,
+            graph_id=callee_id,
             prefix=prefix,
             arguments=arguments,
         )
@@ -109,7 +108,7 @@ class CallGraph:
         }
         reject_broken_connections(called, targets.values())
         _require_fed_inputs(
-            face, called, graph_id=callee.id, prefix=prefix, targets=targets.values()
+            face, called, graph_id=callee_id, prefix=prefix, targets=targets.values()
         )
         hidden = frozenset(
             key for key in called.instances if key.call_path[: len(prefix)] == prefix
@@ -155,6 +154,19 @@ class CallGraph:
             outputs=produced,
             output_fingerprints=by_output,
         )
+
+
+def _no_registry(call_node_id: str | None) -> RunRejectedError:
+    return RunRejectedError(
+        "invalid_document",
+        "a Graph call cannot be resolved without a node registry",
+        node_id=call_node_id,
+    )
+
+
+def _call_node_id(prefix: tuple[str, ...]) -> str | None:
+    """The call node a client can point at. A live call has none on the canvas."""
+    return None if prefix == (LIVE_CALL_ID,) else prefix[-1]
 
 
 def _graph_call_fingerprint(outputs: dict[str, str]) -> str:
@@ -205,18 +217,18 @@ def _bind_call_arguments(
     *,
     graph_id: str,
     prefix: tuple[str, ...],
-    arguments: Sequence[GraphOrigin],
+    arguments: Sequence[CanvasOrigin],
 ) -> ExpandedGraph:
     """Put each argument on the inner port its exposed name stands for.
 
     An argument replaces everything that fed that port. A list port takes its
     arguments as items in request order; a plug named on one is ignored.
     """
-    call_node_id = prefix[-1] if prefix else None
-    grouped: dict[str, list[GraphOrigin]] = {}
+    call_node_id = _call_node_id(prefix)
+    grouped: dict[str, list[CanvasOrigin]] = {}
     for argument in arguments:
         grouped.setdefault(argument.to_port, []).append(argument)
-    bound: list[tuple[InterfacePort, list[GraphOrigin]]] = []
+    bound: list[tuple[InterfacePort, list[CanvasOrigin]]] = []
     for name, origins in grouped.items():
         port = face.input(name)
         if port is None:
@@ -287,8 +299,6 @@ def _conceal_call(plan: RunPlan, hidden: frozenset[InstanceKey]) -> RunPlan:
     sibling call site that shares the fingerprint from moving its pointer. A
     tool call is not a Run.
     """
-    if not hidden:
-        return plan
     shared = {
         fingerprint
         for fingerprint, computation in plan.computations.items()

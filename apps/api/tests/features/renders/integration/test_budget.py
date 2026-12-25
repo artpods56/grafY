@@ -9,7 +9,6 @@ from grafy_api.features.renders.resolution.service import RenderResolution
 
 from apps.api.tests.features.renders.integration.render_support import make_service
 from apps.api.tests.features.renders.render_documents import (
-    GRAPH_ID,
     OWNER_ACCESS,
     PROJECT_ID,
 )
@@ -23,7 +22,6 @@ async def test_busy_semaphore_raises_503_with_retry_after(tmp_path: Path) -> Non
         await harness.service.render_canvas(
             access=OWNER_ACCESS,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             document=harness.document,
             width=320,
             height=256,
@@ -39,7 +37,6 @@ async def test_render_timeout_raises_504(tmp_path: Path) -> None:
         await harness.service.render_canvas(
             access=OWNER_ACCESS,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             document=harness.document,
             width=320,
             height=256,
@@ -68,7 +65,6 @@ async def test_cancellation_propagates_and_releases_shared_slot(
         harness.service.render_canvas(
             access=OWNER_ACCESS,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             document=harness.document,
             width=320,
             height=256,

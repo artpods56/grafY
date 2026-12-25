@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     OTHER_PROJECT_ID,
     OTHER_WORKSPACE_ID,
@@ -22,8 +21,8 @@ async def test_overlapping_starts_share_only_the_same_workspace_and_project(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
-        other_project=ProjectDocument(graphs=(main_graph(),)),
+        project=main_graph(),
+        other_project=main_graph(),
     )
     target = RunTarget(node_id="value", call_path=())
     keys = [

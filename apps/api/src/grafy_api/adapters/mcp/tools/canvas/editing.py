@@ -10,39 +10,43 @@ from grafy_client import (
     GrafyClient,
     NodeCatalog,
     ProjectHead,
-    graph_commands,
+    canvas_commands,
     place_new_items,
 )
-from grafy_core.domain.collaboration import InGraphCommand, ProjectCommand
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphPresentationDocument,
+from grafy_core.domain.collaboration import ProjectCommand
+from grafy_core.domain.graph_documents import CanvasNode
+from grafy_core.kernel.project import (
+    CanvasDocument,
+    ProjectDocumentError,
+    UnknownNodeError,
 )
 from grafy_core.contracts.schema import validate_json_schema_value
 from pydantic import Field, ValidationError
 
-from grafy_api.adapters.mcp.context import grafy, graph_of
+from grafy_api.adapters.mcp.context import grafy
 
-type Transform = Callable[[GraphDocument], GraphDocument]
+type Transform = Callable[[CanvasDocument], CanvasDocument]
 
 
 async def commit(
     client: GrafyClient,
     workspace_id: UUID,
     project_id: UUID,
-    graph_id: str,
     head: ProjectHead,
-    after: GraphDocument,
-    *,
-    extra: Sequence[ProjectCommand] = (),
+    after: CanvasDocument,
 ) -> dict[str, Any]:
-    before = graph_of(head, graph_id).document
-    commands: list[ProjectCommand] = [
-        InGraphCommand(graph_id=graph_id, command=command)
-        for command in graph_commands(before, after)
-    ]
-    commands.extend(extra)
+    """Send what differs between the head and ``after``."""
+    commands = canvas_commands(head.document, after)
+    return await submit(client, workspace_id, project_id, head, commands)
+
+
+async def submit(
+    client: GrafyClient,
+    workspace_id: UUID,
+    project_id: UUID,
+    head: ProjectHead,
+    commands: Sequence[ProjectCommand],
+) -> dict[str, Any]:
     if not commands:
         return {
             "changed": False,
@@ -53,65 +57,53 @@ async def commit(
     )
     return {
         "changed": True,
-        "commands": [
-            command.command.kind.value
-            if isinstance(command, InGraphCommand)
-            else command.kind.value
-            for command in commands
-        ],
+        "commands": [command.kind.value for command in commands],
         "collaboration_sequence": submitted.head.collaboration_sequence,
     }
 
 
 async def edit(
     project_id: UUID,
-    graph_id: str,
     transform: Transform,
     *,
     place: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Read the head, transform one Graph, and submit the difference.
+    """Read the head, transform its canvas, and submit the difference.
 
-    ``place`` names what ``transform`` adds without a position of its own. It is
-    read after the transform, so it may be a list the transform fills.
+    ``place`` names what ``transform`` adds without a place of its own. It is read
+    after the transform, so it may be a list the transform fills.
     """
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
-        after = validated(transform, graph_of(head, graph_id).document)
+        after = validated(transform, head.document)
         if place:
             catalog = await client.catalog.get(workspace_id)
-            after = place_new_items(after, place, catalog, project=head.document)
-        return await commit(client, workspace_id, project_id, graph_id, head, after)
+            after = place_new_items(after, place, catalog)
+        return await commit(client, workspace_id, project_id, head, after)
 
 
-def validated(transform: Transform, document: GraphDocument) -> GraphDocument:
-    """The transformed Graph, or the broken rules as an error the caller reads."""
+def validated(transform: Transform, canvas: CanvasDocument) -> CanvasDocument:
+    """The transformed canvas, or the broken rules as an error the caller reads."""
     try:
-        return transform(document)
+        return transform(canvas)
+    except ProjectDocumentError as exc:
+        raise ToolError(f"That edit is not possible: {exc}") from exc
     except ValidationError as exc:
         violations = "; ".join(
             error["msg"].removeprefix("Value error, ") for error in exc.errors()
         )
-        raise ToolError(f"That edit would leave the Graph invalid: {violations}")
+        raise ToolError(f"That edit would leave the canvas invalid: {violations}")
 
 
-def node_or_raise(document: GraphDocument, node_id: str) -> GraphNode:
-    for node in document.nodes:
-        if node.id == node_id:
-            return node
-    raise ToolError(f"No node {node_id!r} in this Graph; see get_canvas")
-
-
-def replace_node(document: GraphDocument, updated: GraphNode) -> GraphDocument:
-    return document.with_topology(
-        nodes=tuple(
-            updated if node.id == updated.id else node for node in document.nodes
-        )
-    )
+def node_or_raise(canvas: CanvasDocument, node_id: str) -> CanvasNode:
+    try:
+        return canvas.get_node(node_id)
+    except UnknownNodeError as exc:
+        raise ToolError(f"No node {node_id!r} on this canvas; see get_canvas") from exc
 
 
 def validate_config(
-    catalog: NodeCatalog, node: GraphNode, config: dict[str, Any]
+    catalog: NodeCatalog, node: CanvasNode, config: dict[str, Any]
 ) -> None:
     if node.kind != "builtin":
         return
@@ -134,84 +126,49 @@ def validate_config(
 
 async def remove_items(
     project_id: UUID,
-    graph_id: str,
     ids: Annotated[
         list[str],
         Field(
             min_length=1,
             description=(
                 "Ids from get_canvas: nodes, connections, placed artifacts, cards, "
-                "card bindings, annotations"
+                "card bindings, notes. For a Graph use dissolve_graph or remove_graph"
             ),
         ),
     ],
 ) -> dict[str, Any]:
-    """Delete a selection from the canvas, the Delete key. A removed node takes
-    its wires, placed artifacts and the cards' links to it along; a removed card
-    takes its bindings. A checkpoint restore brings anything back."""
+    """Delete a selection from the canvas, the Delete key. A removed node takes its
+    wires and placed artifacts along, and a card that showed it stays, empty. A
+    removed card takes its bindings. A checkpoint restore brings anything back."""
     wanted = set(ids)
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        presentation = document.presentation
-        known = (
-            {node.id for node in document.nodes}
-            | {edge.id for edge in document.edges}
-            | {origin.id for origin in document.origins}
-            | {card.id for card in presentation.cards}
-            | {binding.id for binding in presentation.bindings}
-            | {annotation.id for annotation in presentation.annotations}
-        )
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        known = {
+            item.id
+            for items in (
+                canvas.nodes,
+                canvas.edges,
+                canvas.origins,
+                canvas.cards,
+                canvas.bindings,
+                canvas.notes,
+            )
+            for item in items
+        }
         unknown = sorted(wanted - known)
         if unknown:
             raise ToolError(f"Nothing to remove with id {', '.join(unknown)}")
-        nodes = {node.id for node in document.nodes} & wanted
-        removed_cards = {card.id for card in presentation.cards} & wanted
-        # A saved view loses the panes pointing at what was deleted, and goes
-        # once no pane survives it.
-        surviving_views = (
-            presentation.prune_for_removed_nodes(nodes)
-            .prune_for_removed_cards(removed_cards)
-            .views
+        remaining = canvas.remove_items(
+            node_ids=wanted, card_ids=wanted, note_ids=wanted
         )
-        return document.with_topology(
-            nodes=tuple(node for node in document.nodes if node.id not in wanted),
-            edges=tuple(
-                edge
-                for edge in document.edges
-                if edge.id not in wanted
-                and edge.from_node not in nodes
-                and edge.to_node not in nodes
-            ),
+        return remaining.with_changes(
+            edges=tuple(edge for edge in remaining.edges if edge.id not in wanted),
             origins=tuple(
-                origin
-                for origin in document.origins
-                if origin.id not in wanted and origin.to_node not in nodes
+                origin for origin in remaining.origins if origin.id not in wanted
             ),
-            agents=tuple(agent.without_nodes(nodes) for agent in document.agents),
-            presentation=GraphPresentationDocument(
-                cards=tuple(
-                    card for card in presentation.cards if card.id not in removed_cards
-                ),
-                links=tuple(
-                    link
-                    for link in presentation.links
-                    if link.source_node_id not in nodes
-                    and link.target_card_id not in removed_cards
-                ),
-                bindings=tuple(
-                    binding
-                    for binding in presentation.bindings
-                    if binding.id not in wanted
-                    and binding.source_card_id not in removed_cards
-                    and binding.target_card_id not in removed_cards
-                ),
-                annotations=tuple(
-                    annotation
-                    for annotation in presentation.annotations
-                    if annotation.id not in wanted
-                ),
-                views=surviving_views,
+            bindings=tuple(
+                binding for binding in remaining.bindings if binding.id not in wanted
             ),
         )
 
-    return await edit(project_id, graph_id, transform)
+    return await edit(project_id, transform)

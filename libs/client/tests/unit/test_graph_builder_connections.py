@@ -17,7 +17,10 @@ from grafy_client import (
 )
 from grafy_client.models import ServiceContractKey
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.domain.graph_documents import GraphConversion, GraphDocument
+from grafy_core.domain.graph_documents import (
+    GraphConversion,
+)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import PortShape
 
 IMAGE = ArtifactTypeKey("image.raster", 1)
@@ -126,7 +129,7 @@ def _catalog() -> NodeCatalog:
     )
 
 
-def _wires(document: GraphDocument) -> list[tuple[str, str, str]]:
+def _wires(document: CanvasDocument) -> list[tuple[str, str, str]]:
     return [
         (
             f"{edge.from_node}.{edge.from_port}",
@@ -285,7 +288,7 @@ def test_a_mapped_provider_still_delivers_one_service() -> None:
     assert _wires(document) == [("provider.engine", "read.engine", "direct")]
 
 
-def _mapped_document(*, enabled: bool = True) -> GraphDocument:
+def _mapped_document(*, enabled: bool = True) -> CanvasDocument:
     """``read`` maps over its origin and ``extract`` maps over ``read``."""
     builder = GraphBuilder(_catalog())
     read = builder.add_catalog_node("ocr.read", {}, node_id="read")

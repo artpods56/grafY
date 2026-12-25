@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from grafy_core.domain.runs import Run
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
+from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     INSTANCE_HISTORY_LIMIT,
     FailureRecord,
@@ -25,7 +26,6 @@ from grafy_core.ports.runs import RunUnitOfWorkPort
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     describe_key,
-    expand_document,
 )
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs.contracts import (
@@ -73,11 +73,11 @@ class RunQueries:
         workspace_id: UUID,
         project_id: UUID,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: UUID | None = None,
         limit: int = 50,
     ) -> list[Run]:
-        """The Project's Runs newest first, optionally of one Graph.
+        """The Project's Runs newest first, optionally those of one Graph.
 
         ``before`` names the last Run of the page a client holds; the page after
         it starts at the next older Run. A Run this Project does not hold is
@@ -97,7 +97,7 @@ class RunQueries:
                 workspace_id,
                 project_id,
                 active_only=active_only,
-                graph_id=graph_id,
+                scope_graph_id=scope_graph_id,
                 before=cursor,
                 limit=limit,
             )
@@ -107,15 +107,8 @@ class RunQueries:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str | None = None,
     ) -> list[InstanceStateSnapshot]:
-        snapshots = await self.snapshots(
-            workspace_id=workspace_id,
-            project_id=project_id,
-        )
-        if graph_id is None:
-            return snapshots
-        return [snapshot for snapshot in snapshots if snapshot.key.graph_id == graph_id]
+        return await self.snapshots(workspace_id=workspace_id, project_id=project_id)
 
     async def instance_result(
         self,
@@ -210,11 +203,12 @@ class RunQueries:
         workspace_id: UUID,
         project_id: UUID,
     ) -> list[InstanceStateSnapshot]:
-        """Every instance of every Graph of the head document, with its state.
+        """Every instance on the canvas and inside its calls, with its state.
 
-        Each Graph is expanded on its own because a Run targets one Graph and its
-        callees: the same node of a callee reached from two callers is two
-        instances, and an instance nobody can reach is not on anyone's canvas.
+        A step stands on the canvas once, and once more under every call that
+        reaches it. A call that cannot be entered is left out, so one broken part of
+        the canvas never hides the state of the rest. A live tool call has no
+        instance here: its steps run under ``LIVE_CALL_ID``, which no canvas holds.
         """
         document = await self.planning.documents.head_document(workspace_id, project_id)
         facts = await self.planning.facts.for_project(
@@ -230,56 +224,52 @@ class RunQueries:
             else runtime.scheduler
         )
         snapshots: list[InstanceStateSnapshot] = []
-        expansions: list[tuple[ExpandedGraph, dict[InstanceKey, str]]] = []
-        requested: set[str] = set()
-        for graph in document.graphs:
-            expanded = expand_document(
-                document,
-                graph_id=graph.id,
-                project_id=project_id,
-                ports=self.planning.ports,
+        expanded = expand_canvas(
+            document,
+            project_id=str(project_id),
+            ports=self.planning.ports,
+            tolerant=True,
+        )
+        fingerprints = compute_fingerprints(expanded, facts)
+        existing, pointers = await store.snapshot_inputs(
+            project_id, set(fingerprints.values())
+        )
+        for key in expanded.order:
+            fingerprint = fingerprints[key]
+            node = expanded.instances[key].node
+            execution_local = (
+                node.operator_id,
+                node.operator_version,
+            ) in self.planning.service_operators
+            pointer = pointers.get(key)
+            state = instance_state_from_inputs(
+                fingerprint=fingerprint,
+                fresh=fingerprint in existing,
+                pointer=pointer,
+                in_flight=in_flight,
+                execution_local=execution_local,
             )
-            fingerprints = compute_fingerprints(expanded, facts)
-            expansions.append((expanded, fingerprints))
-            requested.update(fingerprints.values())
-        existing, pointers = await store.snapshot_inputs(project_id, requested)
-        for expanded, fingerprints in expansions:
-            for key in expanded.order:
-                fingerprint = fingerprints[key]
-                node = expanded.instances[key].node
-                execution_local = (
-                    node.operator_id,
-                    node.operator_version,
-                ) in self.planning.service_operators
-                pointer = pointers.get(key)
-                state = instance_state_from_inputs(
+            if state is None:
+                # A service node has no stored result. With nothing in flight
+                # and no failure at this fingerprint, it shows no instance state.
+                continue
+            last_result_fingerprint = (
+                fingerprint
+                if state is InstanceState.FRESH
+                else (None if pointer is None else pointer.last_result_fingerprint)
+            )
+            failure = _pointer_failure(state, pointer)
+            snapshots.append(
+                InstanceStateSnapshot(
+                    key=key,
+                    state=state,
                     fingerprint=fingerprint,
-                    fresh=fingerprint in existing,
-                    pointer=pointer,
-                    in_flight=in_flight,
-                    execution_local=execution_local,
+                    last_result_fingerprint=last_result_fingerprint,
+                    error=None if failure is None else failure.message,
+                    error_code=None if failure is None else failure.code,
+                    error_detail=None if failure is None else failure.detail,
                 )
-                if state is None:
-                    # A service node has no stored result. With nothing in flight
-                    # and no failure at this fingerprint, it shows no instance state.
-                    continue
-                last_result_fingerprint = (
-                    fingerprint
-                    if state is InstanceState.FRESH
-                    else (None if pointer is None else pointer.last_result_fingerprint)
-                )
-                failure = _pointer_failure(state, pointer)
-                snapshots.append(
-                    InstanceStateSnapshot(
-                        key=key,
-                        state=state,
-                        fingerprint=fingerprint,
-                        last_result_fingerprint=last_result_fingerprint,
-                        error=None if failure is None else failure.message,
-                        error_code=None if failure is None else failure.code,
-                        error_detail=None if failure is None else failure.detail,
-                    )
-                )
+            )
         return snapshots
 
 

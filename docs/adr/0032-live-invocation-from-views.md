@@ -28,9 +28,8 @@ leaves the choice to the client. No other answer type is read
 
 ### A Named view binds a tool
 
-A `live-tool` pane names a configured Node in its own Graph, a Node in a
-sibling Graph, or the public interface of a sibling Graph in the same Project.
-The last form supplies `graph_id` alone. The binding can select query columns,
+A `live-tool` pane names a configured Node or the public interface of a Graph in the
+same Project. The last form supplies `graph_id` alone. The binding can select query columns,
 an output port and the map panes that receive temporary overlays. An absent
 target list leaves the choice automatic. An empty list means results only.
 
@@ -47,9 +46,9 @@ Removing the last explicit target leaves an empty list.
 
 ### One execution path
 
-Under `/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}`,
-`POST /nodes/{node_id}/call` invokes a configured Node and `POST /call`
-invokes the Graph directly. Both require `view_project` and `start_run`.
+Under `/v1/workspaces/{workspace_id}/projects/{project_id}`,
+`POST /nodes/{node_id}/call` invokes a configured Node and
+`POST /graphs/{graph_id}/call` invokes the Graph directly. Both require `view_project` and `start_run`.
 Neither modifies the Project or requires `edit_project`.
 
 A direct Graph call expands the Graph at the root. A placed call enters the

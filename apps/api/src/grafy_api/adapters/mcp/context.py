@@ -7,6 +7,7 @@ under the token's Workspace, and publishes accepted batches to the room, exactly
 for any other client (ADR 0023). Nothing here grants anything the token lacks.
 """
 
+import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Final, cast
@@ -17,10 +18,11 @@ from fastapi import FastAPI
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.tools import Tool
-from grafy_client import GrafyClient, GrafyClientError, GraphBuilderError, ProjectHead
+from grafy_client import GrafyClient, GrafyClientError, GraphBuilderError
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.identity import WorkspacePatPrincipal
-from grafy_core.kernel.project import GraphDefinition
+from grafy_core.domain.graph_documents import CanvasGraph
+from grafy_core.kernel.project import CanvasDocument, UnknownGraphError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, SecretStr
 
@@ -79,12 +81,26 @@ def type_label(key: ArtifactTypeKey) -> str:
     return f"{key.id}@{key.schema_version}"
 
 
-def graph_of(head: ProjectHead, graph_id: str) -> GraphDefinition:
-    for graph in head.document.graphs:
-        if graph.id == graph_id:
-            return graph
-    names = ", ".join(repr(graph.id) for graph in head.document.graphs)
-    raise ToolError(f"Project has no graph {graph_id!r}; its graphs are {names}")
+def graph_of(canvas: CanvasDocument, graph_id: str) -> CanvasGraph:
+    try:
+        return canvas.get_graph(graph_id)
+    except UnknownGraphError as exc:
+        names = ", ".join(repr(graph.id) for graph in canvas.graphs)
+        raise ToolError(
+            f"The canvas has no graph {graph_id!r}; its graphs are {names or 'none'}"
+        ) from exc
+
+
+def new_graph_id(canvas: CanvasDocument, name: str) -> str:
+    """An id that reads like the name and is free on this canvas."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+    base = slug or "graph"
+    taken = {graph.id for graph in canvas.graphs}
+    graph_id, number = base, 2
+    while graph_id in taken:
+        graph_id = f"{base}-{number}"
+        number += 1
+    return graph_id
 
 
 @asynccontextmanager
@@ -126,6 +142,7 @@ __all__ = [
     "dump",
     "grafy",
     "graph_of",
+    "new_graph_id",
     "tool",
     "type_key",
     "type_label",

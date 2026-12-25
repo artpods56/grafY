@@ -24,7 +24,7 @@ The three pieces of local state, and why each is allowed to exist:
 from collections.abc import Callable, Collection, Mapping, Sequence
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.graph_documents import CanvasOrigin
 from grafy_core.domain.runs import Run, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.registry_ports import RegistryPortResolver
@@ -51,6 +51,7 @@ from grafy_api.features.runs.contracts import (
     InstanceStateSnapshot,
     ProjectDocumentSource,
     RunEvents,
+    StartedRun,
     ToolCallResult,
 )
 from grafy_api.features.runs.queries import RunQueries
@@ -106,27 +107,28 @@ class RunService:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         targets: Sequence[RunTarget],
         started_by_user_id: UUID | None,
-    ) -> Run:
+        scope_graph_id: str | None = None,
+    ) -> StartedRun:
         with tracer().start_as_current_span(
             "run.start",
             attributes={
                 "grafy.workspace_id": str(workspace_id),
                 "grafy.project_id": str(project_id),
-                "grafy.graph_id": graph_id,
             },
         ) as span:
-            run = await self._start.run(
+            if scope_graph_id is not None:
+                span.set_attribute("grafy.scope_graph_id", scope_graph_id)
+            started = await self._start.run(
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph_id=graph_id,
+                scope_graph_id=scope_graph_id,
                 targets=targets,
                 started_by_user_id=started_by_user_id,
             )
-            span.set_attribute("grafy.run_id", str(run.id))
-            return run
+            span.set_attribute("grafy.run_id", str(started.run.id))
+            return started
 
     async def call_graph(
         self,
@@ -134,7 +136,7 @@ class RunService:
         workspace_id: UUID,
         project_id: UUID,
         graph_id: str,
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         return await self._call_graph.run(
@@ -150,17 +152,15 @@ class RunService:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         call_path: Sequence[str],
         node_id: str,
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         config_overrides: Mapping[str, object] | None = None,
         outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         return await self._call_tool.run(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             call_path=call_path,
             node_id=node_id,
             arguments=arguments,
@@ -196,7 +196,7 @@ class RunService:
         workspace_id: UUID,
         project_id: UUID,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: UUID | None = None,
         limit: int = 50,
     ) -> list[Run]:
@@ -204,7 +204,7 @@ class RunService:
             workspace_id=workspace_id,
             project_id=project_id,
             active_only=active_only,
-            graph_id=graph_id,
+            scope_graph_id=scope_graph_id,
             before=before,
             limit=limit,
         )
@@ -220,10 +220,9 @@ class RunService:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str | None = None,
     ) -> list[InstanceStateSnapshot]:
         return await self._queries.instance_states(
-            workspace_id=workspace_id, project_id=project_id, graph_id=graph_id
+            workspace_id=workspace_id, project_id=project_id
         )
 
     async def instance_result(

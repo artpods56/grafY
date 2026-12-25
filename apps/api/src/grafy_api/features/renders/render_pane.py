@@ -4,11 +4,11 @@ from typing import Literal
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
@@ -37,9 +37,8 @@ class RenderPane:
         *,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         pane: GraphPresentationViewPane,
         width: int,
         height: int,
@@ -54,7 +53,6 @@ class RenderPane:
             resolved = await self._resolution.resolve_pane(
                 access,
                 project_id=project_id,
-                graph_id=graph_id,
                 document=document,
                 view=view,
                 pane=pane,
@@ -74,7 +72,6 @@ class RenderPane:
             png = await slot.draw(_draw_pane_png, frame)
             meta = PaneRenderMeta(
                 project_id=project_id,
-                graph_id=graph_id,
                 view_id=view.id,
                 view_title=view.title,
                 pane_id=pane.id,

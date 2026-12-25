@@ -15,19 +15,20 @@ from grafy_core.contracts.extract import (
     StructuredExtractor,
     StructuredExtractorFeature,
 )
+from grafy_core.contracts.schema import JSON_SCHEMA
+from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphPoint,
 )
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.planning import plan_run
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import (
@@ -45,8 +46,6 @@ from grafy_core.runtime.materialization import (
     MaterializationProvenance,
 )
 from grafy_core.runtime.persistence import ArtifactWriteContext, OutputPersister
-from grafy_core.contracts.schema import JSON_SCHEMA
-from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.extract.plugin import EXTRACT
 from grafy_workbench.schema.plugin import SCHEMAS
@@ -160,8 +159,8 @@ def _node(
     operator_id: str,
     *,
     config: Mapping[str, object] | None = None,
-) -> GraphNode:
-    return GraphNode(
+) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
         operator_id=operator_id,
@@ -171,8 +170,8 @@ def _node(
     )
 
 
-def _edge(from_node: str, from_port: str, to_node: str, to_port: str) -> GraphEdge:
-    return GraphEdge(
+def _edge(from_node: str, from_port: str, to_node: str, to_port: str) -> CanvasEdge:
+    return CanvasEdge(
         id=f"{from_node}-{from_port}-{to_node}-{to_port}",
         from_node=from_node,
         from_port=from_port,
@@ -185,8 +184,8 @@ def _graph_document(
     schema_ref: ArtifactRef,
     *,
     events_repeat: Sequence[str],
-) -> GraphDocument:
-    return GraphDocument(
+) -> CanvasDocument:
+    return CanvasDocument(
         nodes=(
             _node("source", "text.input", config={"text": "Jan went to Krakow."}),
             _node("engine", "test.counting_extractor"),
@@ -212,19 +211,19 @@ def _graph_document(
             _edge("extract", "data", "events_table", "data"),
         ),
         origins=(
-            GraphOrigin(
+            CanvasOrigin(
                 id="origin-extract-schema",
                 to_node="extract",
                 to_port="json_schema",
                 value=schema_ref,
             ),
-            GraphOrigin(
+            CanvasOrigin(
                 id="origin-entities-schema",
                 to_node="entities_table",
                 to_port="json_schema",
                 value=schema_ref,
             ),
-            GraphOrigin(
+            CanvasOrigin(
                 id="origin-events-schema",
                 to_node="events_table",
                 to_port="json_schema",
@@ -289,10 +288,10 @@ async def test_changing_one_make_table_reuses_extraction_and_sibling_table(
     nodes_by_key = {reg.key: reg for reg in registry.nodes}
 
     class _RegistryFacts:
-        def implementation_digest(self, node: GraphNode) -> str:
+        def implementation_digest(self, node: CanvasNode) -> str:
             return f"{node.operator_id}@{node.operator_version}"
 
-        def cache_policy(self, node: GraphNode) -> NodeCachePolicy:
+        def cache_policy(self, node: CanvasNode) -> NodeCachePolicy:
             assert node.operator_id is not None
             assert node.operator_version is not None
             return nodes_by_key[(node.operator_id, node.operator_version)].cache_policy
@@ -305,18 +304,11 @@ async def test_changing_one_make_table_reuses_extraction_and_sibling_table(
 
     async def run_targets(events_repeat: Sequence[str]) -> list[str]:
         doc = _graph_document(schema_ref, events_repeat=events_repeat)
-        project = ProjectDocument(
-            graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=doc),)
-        )
-        expanded = expand_graph(project, GRAPH_ID, project_id=str(PROJECT_ID))
+        project = doc
+        expanded = expand_canvas(project, project_id=str(PROJECT_ID))
         fingerprints = compute_fingerprints(expanded, facts)
         targets = [
-            InstanceKey(
-                project_id=str(PROJECT_ID),
-                graph_id=GRAPH_ID,
-                call_path=(),
-                node_id=node_id,
-            )
+            InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id=node_id)
             for node_id in ("entities_table", "events_table")
         ]
         plan = await plan_run(

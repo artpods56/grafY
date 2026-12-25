@@ -26,17 +26,18 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
-    AddCallNodeCommand,
     AddEdgeCommand,
     AddNodeCommand,
+    AssignToGraphCommand,
     ClearNodeArtifactTypeBindingCommand,
-    DuplicateNodeCommand,
-    GraphCommand,
-    InGraphCommand,
+    CreateGraphCommand,
+    DuplicateNodesCommand,
+    GraphMemberAssignment,
     MoveNodesCommand,
     ProjectCommand,
     RefreshNodeCommand,
     RemoveEdgesCommand,
+    RemoveGraphCommand,
     RemoveNodesCommand,
     SetNodeArtifactTypeBindingCommand,
     SetNodeInputPlugsCommand,
@@ -65,14 +66,14 @@ _EDITING_COMMANDS = (
     UpdateNodeConfigurationAndInputPlugsCommand,
     SetNodeArtifactTypeBindingCommand,
     ClearNodeArtifactTypeBindingCommand,
+    RefreshNodeCommand,
 )
 
 
 class _Focus:
-    """What the batch touched in the Graph it last worked in, minus what it then removed."""
+    """What the batch touched on the canvas, minus what it then removed."""
 
-    def __init__(self, graph_id: str | None) -> None:
-        self.graph_id = graph_id
+    def __init__(self) -> None:
         self.node_ids: list[str] = []
         # Edge id to its two nodes, so removing either node takes the edge with it.
         self.edges: dict[str, tuple[str, str]] = {}
@@ -82,7 +83,22 @@ class _Focus:
         if node_id not in self.node_ids:
             self.node_ids.append(node_id)
 
-    def add(self, command: GraphCommand) -> None:
+    def touch_members(self, members: Sequence[GraphMemberAssignment]) -> None:
+        for member in members:
+            if member.kind == "node":
+                self.touch(member.id)
+                self.activity = PresenceActivityKind.EDITING_NODE
+
+    def forget(self, node_ids: Sequence[str]) -> None:
+        removed = set(node_ids)
+        self.node_ids = [item for item in self.node_ids if item not in removed]
+        self.edges = {
+            edge_id: ends
+            for edge_id, ends in self.edges.items()
+            if removed.isdisjoint(ends)
+        }
+
+    def add(self, command: ProjectCommand) -> None:
         if isinstance(command, MoveNodesCommand):
             for position in command.positions:
                 self.touch(position.node_id)
@@ -97,16 +113,20 @@ class _Focus:
             for edge_id in command.edge_ids:
                 _ = self.edges.pop(edge_id, None)
         elif isinstance(command, RemoveNodesCommand):
-            removed = set(command.node_ids)
-            self.node_ids = [item for item in self.node_ids if item not in removed]
-            self.edges = {
-                edge_id: ends
-                for edge_id, ends in self.edges.items()
-                if removed.isdisjoint(ends)
-            }
-        elif isinstance(command, AddNodeCommand | DuplicateNodeCommand):
+            self.forget(command.node_ids)
+        elif isinstance(command, RemoveGraphCommand):
+            self.forget(command.expected_member_ids)
+        elif isinstance(command, AddNodeCommand):
             self.touch(command.node.id)
             self.activity = PresenceActivityKind.EDITING_NODE
+        elif isinstance(command, DuplicateNodesCommand):
+            for duplicate in command.duplicates:
+                self.touch(duplicate.node.id)
+            self.activity = PresenceActivityKind.EDITING_NODE
+        elif isinstance(command, CreateGraphCommand):
+            self.touch_members(command.member_assignments)
+        elif isinstance(command, AssignToGraphCommand):
+            self.touch_members(command.assignments)
         elif isinstance(command, _EDITING_COMMANDS):
             self.touch(command.node_id)
             self.activity = PresenceActivityKind.EDITING_NODE
@@ -120,7 +140,6 @@ class _Focus:
         if not node_ids:
             activity = None
         return AgentActivity(
-            graph_id=self.graph_id,
             node_ids=node_ids,
             edge_ids=edge_ids,
             activity=activity,
@@ -133,19 +152,11 @@ def _bounded(ids: list[str]) -> tuple[str, ...]:
 
 
 def agent_activity_of(commands: Sequence[ProjectCommand]) -> AgentActivity:
-    """Where an accepted batch worked: its last Graph, and the nodes it left standing there."""
+    """Where an accepted batch worked: the steps it touched and left standing."""
 
-    focus = _Focus(None)
+    focus = _Focus()
     for command in commands:
-        if isinstance(command, InGraphCommand):
-            if focus.graph_id != command.graph_id:
-                focus = _Focus(command.graph_id)
-            focus.add(command.command)
-        elif isinstance(command, RefreshNodeCommand | AddCallNodeCommand):
-            if focus.graph_id != command.graph_id:
-                focus = _Focus(command.graph_id)
-            focus.touch(command.node_id)
-            focus.activity = PresenceActivityKind.EDITING_NODE
+        focus.add(command)
     return focus.result()
 
 

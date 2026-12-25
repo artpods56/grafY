@@ -51,19 +51,19 @@ node secrets; talk to canvas Agents. Routes a PAT cannot reach (identity and mem
 
 **Authoring is validated twice.** `author_graph` builds the Graph with `GraphBuilder`
 against the live node catalog (operator identity, config schema, port shapes, artifact
-types, conversions, required inputs, cycles), then writes it as one `add_graph` or
-`replace_document` batch and checkpoints it. The server validates that batch again.
+types, conversions, required inputs, cycles), then writes the difference to the canvas as
+one batch and checkpoints it. The server validates that batch again.
 
 **A canvas edit is the Workbench's own commands.** The canvas tools (`move_items`,
-`connect`, `configure_node`, `remove_items`, `add_card`, `arrange_graph`, ...) edit a
-copy of one Graph's live document and submit the difference that
-`grafy_client.graph_commands` derives: `move_nodes` for a drag, `add_edge` for a wire,
+`connect`, `configure_node`, `remove_items`, `add_card`, `arrange_canvas`, ...) edit a
+copy of the live canvas and submit the difference that
+`grafy_client.canvas_commands` derives: `move_nodes` for a drag, `add_edge` for a wire,
 `update_node_configuration` per changed field, each carrying the value it expects to
 replace. Peers in the room see the same events a collaborator's gestures produce, and a
-stale edit is refused rather than overwriting someone else's change. A whole-document
-`replace_document` is reserved for `author_graph`. Wiring is checked first by
-`GraphBuilder.from_document`, which loads the live Graph (keeping nodes the catalog
-cannot describe, layouts, annotations and Agents untouched) so `connect` and `place`
+stale edit is refused rather than overwriting someone else's change. `replace_canvas` is
+never sent. Wiring is checked first by
+`GraphBuilder.from_document`, which loads the live canvas (keeping nodes the catalog
+cannot describe, layouts and notes untouched) so `connect` and `place`
 validate against the catalog exactly as they do for a new Graph.
 Origins carry the exact `ArtifactRef`, content hash included; the tool resolves a
 missing hash from the Library. `create_artifact` writes a new Workspace artifact

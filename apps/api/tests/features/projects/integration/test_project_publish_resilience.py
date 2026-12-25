@@ -88,9 +88,23 @@ def test_checkpoint_survives_failed_room_notification(
 ) -> None:
     projects = project_room.api.projects
     workspace_id, project_id = project_room.workspace_id, project_room.project_id
-    before = projects.get_project_head(
+    opened = projects.get_project_head(
         workspace_id=workspace_id, project_id=project_id
     ).data
+    before = projects.submit_project_commands(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=opened.room_epoch,
+            observed_sequence=opened.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project", name="Drafted", expected_name=opened.name
+                )
+            ],
+        ),
+    ).data.head
     monkeypatch.setattr(
         project_room.resources.project_room_hub,
         "publish_checkpointed",

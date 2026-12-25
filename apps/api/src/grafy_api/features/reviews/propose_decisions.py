@@ -55,7 +55,6 @@ class ProposeDecisions:
         workspace_id: UUID,
         project_id: UUID,
         actor: ActorContext,
-        graph_id: str,
         node_id: str,
         request: ProposeReviewDecisionsRequest,
         decided_by: str | None,
@@ -70,16 +69,15 @@ class ProposeDecisions:
 
         last_error: ReviewConflictError | None = None
         for attempt in range(WRITE_ATTEMPTS):
-            head, graph, node = await review_node(
+            head, canvas, node = await review_node(
                 collaboration,
                 workspace_id=workspace_id,
                 project_id=project_id,
                 actor=actor,
-                graph_id=graph_id,
                 node_id=node_id,
             )
-            writable_decisions_id(graph, node)
-            origin = decisions_origin(graph, node_id)
+            writable_decisions_id(canvas, node)
+            origin = decisions_origin(canvas, node_id)
             prior_artifact_id, records = await self.reader.decisions(
                 workspace_id, origin
             )
@@ -88,7 +86,7 @@ class ProposeDecisions:
                 runs=runs,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph=graph,
+                canvas=canvas,
                 node=node,
             )
             evidence = inputs.require_evidence()
@@ -97,8 +95,7 @@ class ProposeDecisions:
                 workspace_id=workspace_id,
                 project_id=project_id,
                 actor=actor,
-                graph=graph,
-                graph_id=graph_id,
+                canvas=canvas,
                 session_id=request.session_id,
             )
             merged = merged_proposals(
@@ -117,7 +114,7 @@ class ProposeDecisions:
                 records=merged,
                 prior_artifact_id=prior_artifact_id,
             )
-            command = origin_command(graph_id, node_id, origin, artifact.ref())
+            command = origin_command(node_id, origin, artifact.ref())
             try:
                 submission = await collaboration.submit_commands(
                     actor=actor,

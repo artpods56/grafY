@@ -14,13 +14,13 @@ from grafy_api.features.renders.models import (
 )
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
+    CanvasCard,
+    CardSourceArtifact,
     GraphPoint,
-    GraphPresentationCard,
-    GraphPresentationDocument,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.storage import SaveFileCommand
 from PIL import Image
 
@@ -37,7 +37,6 @@ from apps.api.tests.features.renders.integration.render_support import (
 from apps.api.tests.features.renders.render_documents import (
     CARD_LAYOUT,
     GEO_ID,
-    GRAPH_ID,
     IMAGE_ID,
     OWNER_ACCESS,
     PROJECT_ID,
@@ -85,26 +84,22 @@ async def test_canvas_batches_and_deduplicates_card_metadata(
     many_calls, get_calls = _track_content_calls(monkeypatch)
     harness = make_service(tmp_path)
     document = make_document()
-    presentation = document.presentation.model_copy(
-        update={
-            "cards": (
-                *document.presentation.cards,
-                GraphPresentationCard(
-                    id="card-duplicate-table",
-                    position=GraphPoint(x=1800.0, y=500.0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
-                    artifact_ref=TABLE_REF,
-                ),
-            )
-        }
+    document = document.with_changes(
+        cards=(
+            *document.cards,
+            CanvasCard(
+                id="card-duplicate-table",
+                position=GraphPoint(x=1800.0, y=500.0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(artifact_ref=TABLE_REF),
+            ),
+        )
     )
-    document = document.model_copy(update={"presentation": presentation})
 
     render = await harness.service.render_canvas(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         width=320,
         height=256,
@@ -126,7 +121,6 @@ async def test_view_batches_cards_once_and_preserves_missing_panes(
     render = await harness.service.render_view(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         width=320,
@@ -162,7 +156,6 @@ async def test_view_does_not_fetch_or_render_orphaned_panes(
     render = await harness.service.render_view(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         width=320,
@@ -185,7 +178,6 @@ async def test_single_missing_card_uses_batch_and_keeps_title(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "table-pane"),
@@ -212,7 +204,6 @@ async def test_output_pane_keeps_instance_then_single_get_behavior(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "out-pane"),
@@ -263,26 +254,24 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
         await add_artifact(harness.uow, artifact)
 
     view = image_view()
-    document = GraphDocument(
-        presentation=GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-3",
-                    position=GraphPoint(x=0, y=0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
-                    artifact_ref=artifact.ref(),
-                ),
-                GraphPresentationCard(
-                    id="card-copy",
-                    position=GraphPoint(x=500, y=0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
-                    artifact_ref=artifact.ref(),
-                ),
+    document = CanvasDocument(
+        cards=(
+            CanvasCard(
+                id="card-3",
+                position=GraphPoint(x=0, y=0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(artifact_ref=artifact.ref()),
             ),
-            views=(view,),
-        )
+            CanvasCard(
+                id="card-copy",
+                position=GraphPoint(x=500, y=0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(artifact_ref=artifact.ref()),
+            ),
+        ),
+        views=(view,),
     )
     get = InMemoryArtifactRepository.get
     get_many = InMemoryArtifactRepository.get_many
@@ -310,7 +299,6 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     canvas = await harness.service.render_canvas(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         width=640,
         height=480,
@@ -323,7 +311,6 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     rendered = await harness.service.render_view(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         width=640,

@@ -72,7 +72,7 @@ first checkpoint and head. A Project belongs to exactly one Workspace.
 receives its dependencies instead of finding request resources. HTTP/WebSocket
 adapters remain under collaboration routes.
 
-`features/projects/contracts.py` owns the shared Project contract. `ProjectHeadResponse` is the one head shape: collaboration metadata (room epoch, collaboration sequence, checkpoint sequence and checkpoint revision) paired with the canonical `ProjectDocument`. The head, command and checkpoint responses and the room frames in `grafy_api.realtime.protocol` all carry it, so no client normalisation step sits between the server and the canvas. Shared layout and edge-conversion rules live beside the canonical models.
+`features/projects/contracts.py` owns the shared Project contract. `ProjectHeadResponse` is the one head shape: collaboration metadata (room epoch, collaboration sequence, checkpoint sequence and checkpoint revision) paired with the canonical `CanvasDocument`. The head, command and checkpoint responses and the room frames in `grafy_api.realtime.protocol` all carry it, so no client normalisation step sits between the server and the canvas. Shared layout and edge-conversion rules live beside the canonical models.
 
 ## MCP
 
@@ -83,7 +83,7 @@ authorization, tenancy, command-batch validation and room publication are the ro
 own. Tools are grouped by Workbench area under `grafy_api.adapters.mcp.tools`, each module
 exporting `TOOLS`. Authoring goes through `GraphBuilder` before the batch is sent; a
 canvas edit goes through `GraphBuilder.from_document` and leaves as the fine-grained
-commands `grafy_client.graph_commands` derives, never as a document swap.
+commands `grafy_client.canvas_commands` derives, never as a document swap.
 
 ## Node families and the catalog
 

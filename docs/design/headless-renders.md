@@ -2,10 +2,10 @@
 
 An MCP agent works in Workspaces nobody is looking at (issue #503, stage 5).
 `render_canvas`, `render_view` and `render_pane` answer it with the same picture a
-person would see: the server draws a Graph's canvas, a saved View's split layout
+person would see: the server draws the Project's canvas, a saved View's split layout
 or one pane as a PNG, with no browser and no connected human. Like every MCP tool
 they are calls over REST (ADR 0023): `grafy_client` reaches
-`/v1/workspaces/{ws}/projects/{p}/graphs/{g}/render`,
+`/v1/workspaces/{ws}/projects/{p}/render`,
 `.../views/{v}/render` and `.../views/{v}/panes/{pane}/render`, so the
 `view_project` capability, the PAT scope intersection and the Workspace scoping
 live in the routes and the render service, once.
@@ -15,11 +15,11 @@ live in the routes and the render service, once.
 The picture must mean what the Workbench's picture means, so the server draws from
 the same durable state a browser reads:
 
-- **Canvas.** Nodes, cards, edges and annotations are placed by the graph
+- **Canvas.** Graph frames, nodes, cards, edges and notes are placed by the canvas
   document's layout; the description carries the `world_bounds` rectangle the
   pixels cover, so a coordinate read off the picture maps back to canvas
-  coordinates. `node_ids` restricts a draw to named nodes and their wires and
-  cards; counts and `visible_node_ids` say exactly what made the cut.
+  coordinates. `graph_id` restricts a draw to one frame and what is in it,
+  `node_ids` to named nodes with their wires and cards, and asking for both is refused; counts and `visible_node_ids` say exactly what made the cut.
 - **Views.** A view's recursive split tree is laid out into the requested
   rectangle by the same tree the Workbench lays out; each pane's `rect` in the
   description is its place in the picture, with its id, title, `source_kind`,

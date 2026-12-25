@@ -16,26 +16,27 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.domain.graph_documents import (
-    GraphAgent,
+    DEFAULT_ANNOTATION_COLOR,
+    CanvasGraph,
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphPoint,
     GraphArtifactTypeBinding,
     GraphConversion,
-    GraphDocument,
-    GraphEdge,
+    CanvasEdge,
     GraphInputPlug,
-    GraphNode,
+    CanvasNode,
     GraphNodeKind,
     GraphNodeLayout,
-    GraphOrigin,
+    CanvasOrigin,
     GraphPresentationBinding,
-    GraphPresentationAnnotation,
+    CanvasNote,
     GraphPresentationBindingMapping,
-    GraphPresentationDocument,
-    GraphPresentationLink,
-    GraphPresentationView,
-    GraphPresentationCard,
+    ProjectView,
+    CanvasCard,
     GraphProjection,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import ArtifactTypeVariable, Node, PortShape
 from grafy_core.contracts.schema import validate_json_schema_value
 
@@ -103,7 +104,7 @@ class OutputHandle:
 
 @dataclass(frozen=True, slots=True)
 class CardHandle:
-    """An artifact card on the canvas: a Library card or one following an output."""
+    """An artifact card on the canvas: a Library card or one showing an output."""
 
     card_id: str
     artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
@@ -117,6 +118,14 @@ InteractionEffect = Literal["filter", "highlight", "focus"]
 
 def _value_type(value: ArtifactValue) -> ArtifactTypeKey:
     return ArtifactTypeKey(id=value.artifact_type, schema_version=value.schema_version)
+
+
+def _stored_value(card: CanvasCard) -> ArtifactValue | None:
+    """What a card itself holds; one that shows a step output holds nothing."""
+    source = card.source
+    if source is None or source.kind != "artifact":
+        return None
+    return source.artifact_ref
 
 
 def _value_owners(value: ArtifactValue) -> int:
@@ -135,10 +144,12 @@ class _AuthoredNode:
     position: GraphPoint | None
     kind: GraphNodeKind = "builtin"
     layout: GraphNodeLayout | None = None
+    graph_id: str | None = None
+    refresh_generation: int = 0
 
 
 def _fresh_id(prefix: str, start: int, taken: set[str]) -> str:
-    """``prefix-NNNN`` from ``start`` up, skipping ids a loaded Graph already uses."""
+    """``prefix-NNNN`` from ``start`` up, skipping ids a loaded canvas already uses."""
     number = start
     while f"{prefix}-{number:04d}" in taken:
         number += 1
@@ -166,38 +177,43 @@ def _artifact_type_variables(catalog_node: CatalogNode) -> set[str]:
 
 
 class GraphBuilder:
+    """Assembles a canvas, or the contents of one Graph, against the node catalog.
+
+    A step or card names the Graph it goes into with ``graph_id``, one that was
+    loaded or added with :meth:`add_graph`. Without it the item stands loose.
+    """
+
     def __init__(self, catalog: NodeCatalog) -> None:
         self._catalog = catalog
         self._identity = object()
         self._nodes: list[_AuthoredNode] = []
-        self._edges: list[GraphEdge] = []
-        self._origins: list[GraphOrigin] = []
-        self._cards: list[GraphPresentationCard] = []
-        self._card_links: list[GraphPresentationLink] = []
+        self._edges: list[CanvasEdge] = []
+        self._origins: list[CanvasOrigin] = []
+        self._cards: list[CanvasCard] = []
         self._card_bindings: list[GraphPresentationBinding] = []
-        # Loaded from an existing Graph and carried through unchanged: nodes the
+        # Loaded from an existing canvas and carried through unchanged: nodes the
         # catalog cannot describe (call nodes, modules, a node of an unsubscribed
-        # pack), canvas annotations and Agents.
-        self._opaque_nodes: dict[str, GraphNode] = {}
+        # pack), notes and views.
+        self._opaque_nodes: dict[str, CanvasNode] = {}
         self._node_order: list[str] = []
-        self._views: tuple[GraphPresentationView, ...] = ()
-        self._annotations: list[GraphPresentationAnnotation] = []
-        self._agents: list[GraphAgent] = []
+        self._views: tuple[ProjectView, ...] = ()
+        self._notes: tuple[CanvasNote, ...] = ()
+        self._graphs: list[CanvasGraph] = []
 
     @classmethod
     def from_document(
-        cls, catalog: NodeCatalog, document: GraphDocument
+        cls, catalog: NodeCatalog, canvas: CanvasDocument
     ) -> "GraphBuilder":
-        """A builder holding an existing Graph, to edit it with the same checks.
+        """A builder holding an existing canvas, to edit it with the same checks.
 
         Every builtin node the catalog describes becomes a handle that
         :meth:`connect`, :meth:`place` and :meth:`add_output_card` validate against;
-        anything else is kept as it is. :meth:`build` returns the Graph with the
-        edits applied and every untouched part, layouts and annotations included,
+        anything else is kept as it is. :meth:`build` returns the canvas with the
+        edits applied and every untouched part, layouts and notes included,
         exactly as loaded.
         """
         builder = cls(catalog)
-        for node in document.nodes:
+        for node in canvas.nodes:
             builder._node_order.append(node.id)
             catalog_node = next(
                 (
@@ -224,17 +240,26 @@ class GraphBuilder:
                     position=node.position,
                     kind=node.kind,
                     layout=node.layout,
+                    graph_id=node.graph_id,
+                    refresh_generation=node.refresh_generation,
                 )
             )
-        builder._edges = list(document.edges)
-        builder._origins = list(document.origins)
-        builder._cards = list(document.presentation.cards)
-        builder._card_links = list(document.presentation.links)
-        builder._card_bindings = list(document.presentation.bindings)
-        builder._views = document.presentation.views
-        builder._annotations = list(document.presentation.annotations)
-        builder._agents = list(document.agents)
+        builder._graphs = list(canvas.graphs)
+        builder._edges = list(canvas.edges)
+        builder._origins = list(canvas.origins)
+        builder._cards = list(canvas.cards)
+        builder._card_bindings = list(canvas.bindings)
+        builder._views = canvas.views
+        builder._notes = canvas.notes
         return builder
+
+    def add_graph(
+        self, graph_id: str, *, name: str, color: str = DEFAULT_ANNOTATION_COLOR
+    ) -> None:
+        """A new named frame. Put steps into it with their ``graph_id``."""
+        if any(graph.id == graph_id for graph in self._graphs):
+            raise GraphBuilderError(f"Graph id {graph_id!r} is already in use")
+        self._graphs.append(CanvasGraph(id=graph_id, name=name, color=color))
 
     def node(self, node_id: str) -> NodeHandle:
         """The handle of a node this builder holds, by id."""
@@ -246,7 +271,7 @@ class GraphBuilder:
                     "node, or a node of an unsubscribed pack); it cannot be "
                     "validated here"
                 )
-            raise GraphBuilderError(f"No node {node_id!r} in this graph")
+            raise GraphBuilderError(f"No node {node_id!r} on this canvas")
         return authored.handle
 
     def card(self, card_id: str) -> CardHandle:
@@ -255,10 +280,10 @@ class GraphBuilder:
             if card.id == card_id:
                 return CardHandle(
                     card_id=card.id,
-                    artifact_ref=card.artifact_ref,
+                    artifact_ref=_stored_value(card),
                     builder_identity=self._identity,
                 )
-        raise GraphBuilderError(f"No card {card_id!r} in this graph")
+        raise GraphBuilderError(f"No card {card_id!r} on this canvas")
 
     def _node_ids(self) -> set[str]:
         return {node.handle.node_id for node in self._nodes} | set(self._opaque_nodes)
@@ -275,6 +300,7 @@ class GraphBuilder:
         bindings: Mapping[str, ArtifactTypeKey] | None = None,
         position: GraphPoint | None = None,
         node_id: str | None = None,
+        graph_id: str | None = None,
     ) -> NodeHandle:
         matching = [
             node
@@ -399,6 +425,7 @@ class GraphBuilder:
             bindings=bindings,
             position=position,
             node_id=node_id,
+            graph_id=graph_id,
         )
 
     def add_catalog_node(
@@ -411,6 +438,7 @@ class GraphBuilder:
         bindings: Mapping[str, ArtifactTypeKey] | None = None,
         position: GraphPoint | None = None,
         node_id: str | None = None,
+        graph_id: str | None = None,
     ) -> NodeHandle:
         matching = catalog_candidates(
             self._catalog, operator_id, operator_version, plugin_slug
@@ -440,6 +468,7 @@ class GraphBuilder:
             bindings=bindings,
             position=position,
             node_id=node_id,
+            graph_id=graph_id,
         )
 
     def _append_node(
@@ -450,6 +479,7 @@ class GraphBuilder:
         bindings: Mapping[str, ArtifactTypeKey] | None,
         position: GraphPoint | None,
         node_id: str | None = None,
+        graph_id: str | None = None,
     ) -> NodeHandle:
         if not catalog_node.runnable:
             raise GraphBuilderError(
@@ -473,7 +503,7 @@ class GraphBuilder:
                 f"Node id {node_id!r} must be non-blank and trimmed"
             )
         if node_id in self._node_ids():
-            raise GraphBuilderError(f"Node id {node_id!r} is already in this graph")
+            raise GraphBuilderError(f"Node id {node_id!r} is already on this canvas")
         handle = NodeHandle(node_id=node_id, builder_identity=self._identity)
         explicit_bindings = dict(bindings or {})
         unknown_bindings = sorted(
@@ -494,6 +524,7 @@ class GraphBuilder:
                 bindings=explicit_bindings,
                 input_plugs=[],
                 position=position,
+                graph_id=graph_id,
             )
         )
         return handle
@@ -527,7 +558,7 @@ class GraphBuilder:
             None,
         )
         if source_node is None or target_node is None:
-            raise GraphBuilderError("Cannot connect a node that is not in this graph")
+            raise GraphBuilderError("Cannot connect a node that is not on this canvas")
 
         source_port = next(
             (
@@ -672,7 +703,7 @@ class GraphBuilder:
                 ),
                 port=target.port,
             )
-        edge = GraphEdge(
+        edge = CanvasEdge(
             id=self._next_edge_id(),
             from_node=source.node_id,
             from_port=source.port,
@@ -731,7 +762,7 @@ class GraphBuilder:
                 f"Input {target.node_id}.{target.port} accepts at most one edge"
             )
         self._edges.append(
-            GraphEdge(
+            CanvasEdge(
                 id=self._next_edge_id(),
                 from_node=source.node_id,
                 from_port=source.port,
@@ -772,13 +803,13 @@ class GraphBuilder:
                 return True
         return False
 
-    def _own_card(self, handle: CardHandle) -> GraphPresentationCard:
+    def _own_card(self, handle: CardHandle) -> CanvasCard:
         if handle.builder_identity is not self._identity:
             raise GraphBuilderError("Cannot use a card from another graph builder")
         for card in self._cards:
             if card.id == handle.card_id:
                 return card
-        raise GraphBuilderError(f"Card {handle.card_id} is not in this graph")
+        raise GraphBuilderError(f"Card {handle.card_id} is not on this canvas")
 
     def _next_card_id(self) -> str:
         return _fresh_id(
@@ -813,18 +844,19 @@ class GraphBuilder:
         card_id: str | None = None
         if isinstance(source, CardHandle):
             card = self._own_card(source)
-            if card.artifact_ref is None:
+            stored = _stored_value(card)
+            if stored is None:
                 raise GraphBuilderError(
-                    f"Card {card.id} follows a node output and holds no artifact"
+                    f"Card {card.id} shows a node output and holds no artifact"
                 )
-            value: ArtifactValue = card.artifact_ref
+            value: ArtifactValue = stored
             card_id = card.id
         else:
             value = source
         target_node = self._find_node(target.node_id)
         if target_node is None:
             raise GraphBuilderError(
-                "Cannot place into a node that is not in this graph"
+                "Cannot place into a node that is not on this canvas"
             )
         target_port = _port(target_node.catalog_node.inputs, target.port)
         if target_port is None:
@@ -872,7 +904,7 @@ class GraphBuilder:
                 ),
                 port=target.port,
             )
-        origin = GraphOrigin(
+        origin = CanvasOrigin(
             id=_fresh_id(
                 "origin",
                 len(self._origins) + 1,
@@ -934,16 +966,18 @@ class GraphBuilder:
         *,
         position: GraphPoint | None = None,
         card_id: str | None = None,
+        graph_id: str | None = None,
     ) -> CardHandle:
         """Show a stored artifact (or an ordered sequence of them) on the canvas.
 
         The Workbench's Library drop: the card carries the reference and executes
         nothing. Pass the card to :meth:`place` to feed it into a node input.
         """
-        card = GraphPresentationCard(
+        card = CanvasCard(
             id=card_id or self._next_card_id(),
+            graph_id=graph_id,
             position=self._card_position(position),
-            artifact_ref=artifact,
+            source=CardSourceArtifact(artifact_ref=artifact),
         )
         self._add_card(card)
         return CardHandle(
@@ -962,42 +996,36 @@ class GraphBuilder:
     ) -> CardHandle:
         """Show what a node output produces, the Workbench's output-port drop.
 
-        The card follows the output across Runs; ``projection`` previews one nested
-        field of the produced artifact instead of the whole value.
+        The card follows the output across Runs, and stands in the Graph its step
+        belongs to. ``projection`` previews one nested field of the produced
+        artifact instead of the whole value.
         """
         if source.builder_identity is not self._identity:
             raise GraphBuilderError("Cannot link a handle from another graph builder")
         source_node = self._find_node(source.node_id)
         if source_node is None:
-            raise GraphBuilderError("Cannot link a node that is not in this graph")
+            raise GraphBuilderError("Cannot link a node that is not on this canvas")
         if _port(source_node.catalog_node.outputs, source.port) is None:
             raise GraphBuilderError(
                 f"Node {source.node_id} has no output port {source.port!r}"
             )
-        card = GraphPresentationCard(
+        card = CanvasCard(
             id=card_id or self._next_card_id(),
+            graph_id=source_node.graph_id,
             position=self._card_position(position),
             mode="artifact",
-        )
-        self._add_card(card)
-        self._card_links.append(
-            GraphPresentationLink(
-                id=_fresh_id(
-                    "card-link",
-                    len(self._card_links) + 1,
-                    {link.id for link in self._card_links},
-                ),
-                source_node_id=source.node_id,
-                source_port_name=source.port,
-                target_card_id=card.id,
+            source=CardSourceOutput(
+                node_id=source.node_id,
+                port=source.port,
                 projection=(
                     GraphProjection(path=tuple(projection)) if projection else None
                 ),
-            )
+            ),
         )
+        self._add_card(card)
         return CardHandle(card_id=card.id, builder_identity=self._identity)
 
-    def _add_card(self, card: GraphPresentationCard) -> None:
+    def _add_card(self, card: CanvasCard) -> None:
         for existing in self._cards:
             if existing.id == card.id:
                 raise GraphBuilderError(f"Card id {card.id!r} is already in use")
@@ -1045,8 +1073,8 @@ class GraphBuilder:
 
     def build(
         self, *, require_complete: bool = True, open_inputs: bool = False
-    ) -> GraphDocument:
-        """The Graph document, checked for cycles and, by default, completeness.
+    ) -> CanvasDocument:
+        """The canvas document, checked for cycles and, by default, completeness.
 
         ``require_complete=False`` skips the missing-binding and required-input
         checks, for a Graph that is being edited and is not runnable yet, the state
@@ -1064,7 +1092,7 @@ class GraphBuilder:
         for edge in self._edges:
             if edge.to_node not in incoming_count or edge.from_node not in node_ids:
                 raise GraphBuilderError(
-                    f"Edge {edge.id} connects a node that is not in this graph"
+                    f"Edge {edge.id} connects a node that is not on this canvas"
                 )
             incoming_count[edge.to_node] += 1
             outgoing.setdefault(edge.from_node, []).append(edge.to_node)
@@ -1080,10 +1108,10 @@ class GraphBuilder:
                 if incoming_count[target_node_id] == 0:
                     queue.append(target_node_id)
         if visited_count != len(node_ids):
-            raise GraphBuilderError("Graph contains a cycle")
+            raise GraphBuilderError("The canvas contains a cycle")
 
         authored_nodes = {node.handle.node_id: node for node in self._nodes}
-        nodes: list[GraphNode] = []
+        nodes: list[CanvasNode] = []
         for index, node_id in enumerate(self._node_order):
             opaque = self._opaque_nodes.get(node_id)
             if opaque is not None:
@@ -1091,7 +1119,7 @@ class GraphBuilder:
                 continue
             authored = authored_nodes[node_id]
             nodes.append(
-                GraphNode(
+                CanvasNode(
                     kind=authored.kind,
                     id=node_id,
                     operator_id=authored.catalog_node.operator_id,
@@ -1106,6 +1134,8 @@ class GraphBuilder:
                         )
                     ),
                     layout=authored.layout,
+                    graph_id=authored.graph_id,
+                    refresh_generation=authored.refresh_generation,
                     input_plugs=tuple(authored.input_plugs),
                     artifact_type_bindings=tuple(
                         GraphArtifactTypeBinding(
@@ -1117,21 +1147,18 @@ class GraphBuilder:
                 )
             )
         try:
-            return GraphDocument(
-                agents=tuple(self._agents),
+            return CanvasDocument(
+                graphs=tuple(self._graphs),
                 nodes=tuple(nodes),
                 edges=tuple(self._edges),
                 origins=tuple(self._origins),
-                presentation=GraphPresentationDocument(
-                    cards=tuple(self._cards),
-                    links=tuple(self._card_links),
-                    bindings=tuple(self._card_bindings),
-                    annotations=tuple(self._annotations),
-                    views=self._views,
-                ),
+                cards=tuple(self._cards),
+                bindings=tuple(self._card_bindings),
+                notes=self._notes,
+                views=self._views,
             )
         except ValidationError as exc:
-            raise GraphBuilderError(f"Graph document is invalid: {exc}") from exc
+            raise GraphBuilderError(f"Canvas document is invalid: {exc}") from exc
 
     def _require_complete(self, *, open_inputs: bool) -> None:
         for authored in self._nodes:

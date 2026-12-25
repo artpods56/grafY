@@ -19,14 +19,13 @@ from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
+    CanvasNode,
     GraphPoint,
 )
 from grafy_core.domain.projects import Project
 from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import (
     INSTANCE_HISTORY_LIMIT,
     FailureRecord,
@@ -58,9 +57,7 @@ def _store(database: Database, workspace_id: UUID) -> PersistentResultStore:
     return PersistentResultStore(workspace_id=workspace_id, uow_factory=factory)
 
 
-ROOT_INSTANCE = InstanceKey(
-    project_id=str(PROJECT_ID), graph_id="root", call_path=(), node_id="node-1"
-)
+ROOT_INSTANCE = InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id="node-1")
 
 
 async def _seed_project(database: Database, workspace_id: UUID = WORKSPACE_ONE) -> None:
@@ -286,7 +283,7 @@ async def test_restart_interrupts_running_runs_without_disturbing_results(
     run = Run(
         workspace_id=WORKSPACE_ONE,
         project_id=PROJECT_ID,
-        graph_id="root",
+        scope_graph_id="root",
         targets=(),
         started_by_user_id=None,
         created_at=T1,
@@ -316,25 +313,17 @@ async def test_head_document_reads_the_live_project_document(
     database: Database,
 ) -> None:
     await _seed_project(database)
-    document = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="root",
-                name="Root",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="node-1",
-                            operator_id="text.source",
-                            operator_version=1,
-                            position=GraphPoint(x=0.0, y=0.0),
-                        ),
-                    ),
-                    edges=(),
-                ),
+    document = CanvasDocument(
+        nodes=(
+            CanvasNode(
+                kind="builtin",
+                id="node-1",
+                operator_id="text.source",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
             ),
-        )
+        ),
+        edges=(),
     )
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         await uow.collaboration.add_head(
@@ -357,7 +346,6 @@ async def test_head_document_reads_the_live_project_document(
     )
     loaded = await source.head_document(WORKSPACE_ONE, PROJECT_ID)
     assert loaded == document
-    assert loaded.get_graph("root").name == "Root"
 
 
 @pytest.mark.asyncio
@@ -454,10 +442,7 @@ async def test_history_records_each_new_result_once_and_survives_a_restart(
     assert (
         await restarted.get_history(
             InstanceKey(
-                project_id=str(PROJECT_ID),
-                graph_id="root",
-                call_path=("call-1",),
-                node_id="node-1",
+                project_id=str(PROJECT_ID), call_path=("call-1",), node_id="node-1"
             )
         )
         == []

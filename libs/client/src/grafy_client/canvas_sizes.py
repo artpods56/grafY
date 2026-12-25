@@ -12,7 +12,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, cast
 
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.layout import CELL_SIZE
 
 type Json = Mapping[str, object]
@@ -59,7 +59,7 @@ class NodeFace:
         return [*ports, *(self.wired_settings or {})]
 
 
-def port_rows(node: GraphNode, face: NodeFace) -> dict[tuple[str, str | None], int]:
+def port_rows(node: CanvasNode, face: NodeFace) -> dict[tuple[str, str | None], int]:
     """The row of each input, by port and plug, from the top of the node."""
     if node.operator_id == COLLECT_OPERATOR:
         # A Collect strip has a taller header.
@@ -85,14 +85,14 @@ def _port_band(face: NodeFace) -> int:
     return _FIRST_PORT_ROW + (rows + 1 if rows else 0)
 
 
-def _plug_group_tail(node: GraphNode, port: PortRow) -> int:
+def _plug_group_tail(node: CanvasNode, port: PortRow) -> int:
     """The "Add" row and the empty one under it. A Schema Builder has no "Add"."""
     if node.operator_id != SCHEMA_BUILDER_OPERATOR:
         return 2
     return int(any(plug.port == port.name for plug in node.input_plugs))
 
 
-def node_size(node: GraphNode, face: NodeFace) -> tuple[int, int]:
+def node_size(node: CanvasNode, face: NodeFace) -> tuple[int, int]:
     """Width and height in cells."""
     layout = node.layout
     is_collect = node.operator_id == COLLECT_OPERATOR
@@ -129,7 +129,7 @@ def _round(value: float) -> int:
     return math.floor(value + 0.5)
 
 
-def _result_rows(node: GraphNode, outputs: Sequence[PortRow]) -> int:
+def _result_rows(node: CanvasNode, outputs: Sequence[PortRow]) -> int:
     """The drawer a Run opens under the node, reserved before the first Run."""
     produced = sum(port.kind == "artifact" for port in outputs)
     rows = min(max(3, 2 + 2 * produced), 8) if produced else 0

@@ -65,6 +65,7 @@ from grafy_core.domain.collaboration import (
     canonical_batch_payload,
     command_hmac_digest,
     command_requires_exact_sequence,
+    commands_as_applied,
     empty_canvas_document,
     sanitize_project_for_cross_workspace_copy,
     sanitize_project_for_portable_transfer,
@@ -1708,3 +1709,32 @@ def test_cross_workspace_copy_clears_corrections_without_a_count() -> None:
         "other": ["keep"],
     }
     assert copied.origins == ()
+
+
+def test_peers_get_the_places_the_server_chose() -> None:
+    before = CanvasDocument(
+        graphs=(CanvasGraph(id="read", name="Read"),),
+        nodes=(_node("step", graph_id="read"),),
+    )
+    batch: tuple[ProjectCommand, ...] = (
+        CreateGraphCommand(graph_id="empty", name="Empty"),
+        AddNodeCommand(
+            node=CanvasNodeDraft(
+                kind="builtin", id="new", operator_id="demo.step", operator_version=1
+            )
+        ),
+        AddCardCommand(card=CanvasCardDraft(id="card-new")),
+    )
+    after = _apply(before, *batch)
+
+    applied = commands_as_applied(batch, after)
+
+    create, add_node, add_card = applied
+    assert isinstance(create, CreateGraphCommand)
+    assert isinstance(add_node, AddNodeCommand)
+    assert isinstance(add_card, AddCardCommand)
+    assert create.empty_position == after.get_graph("empty").empty_position
+    assert add_node.node.position == after.get_node("new").position
+    assert add_card.card.position == after.cards[-1].position
+    # A peer that replays the batch on its own copy ends on the same canvas.
+    assert _apply(before, *applied) == after

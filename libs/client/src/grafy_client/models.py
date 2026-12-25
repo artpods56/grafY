@@ -13,7 +13,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import PortShape, TableReviewHints
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -248,7 +248,7 @@ class Project(ClientModel):
 
 
 class ProjectHead(ClientModel):
-    """Collaboration metadata paired with the Project document."""
+    """Collaboration metadata paired with the Project's canvas."""
 
     project_id: UUID
     room_epoch: UUID
@@ -257,16 +257,16 @@ class ProjectHead(ClientModel):
     checkpoint_revision: int
     name: str
     updated_at: datetime
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 class ProjectExport(ClientModel):
     """Versioned portable JSON envelope for a whole Project."""
 
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[3] = 3
+    format_version: Literal[4] = 4
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 ProjectImportWarningCode = Literal[
@@ -400,7 +400,7 @@ class Run(ClientModel):
     id: UUID
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
+    scope_graph_id: str | None
     targets: tuple[RunTarget, ...]
     started_by_user_id: UUID | None
     started_by: RunStarter | None
@@ -417,9 +417,14 @@ class Run(ClientModel):
         return self.status != "running"
 
 
+class StartedRun(Run):
+    """``skipped_node_ids`` are the steps a whole-canvas Run left out."""
+
+    skipped_node_ids: tuple[str, ...]
+
+
 class InstanceKey(ClientModel):
     project_id: UUID
-    graph_id: str
     call_path: tuple[str, ...]
     node_id: str
     map_index: int | None = None
@@ -524,7 +529,7 @@ class ProjectCheckpointSummary(ClientModel):
 class ProjectCheckpoint(ProjectCheckpointSummary):
     """One retained checkpoint with the exact document it froze."""
 
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 class NodeSecretDetail(ClientModel):
@@ -555,10 +560,9 @@ class NodeSecretResolution(ClientModel):
 
 
 class ProjectNodeSecrets(ClientModel):
-    """Secret status for one Graph of a Project's live head."""
+    """Secret status for every step on a Project's canvas."""
 
     project_id: UUID
-    graph_id: str
     head_sequence: int
     secrets: tuple[NodeSecretDetail, ...]
     unresolved_nodes: tuple[NodeSecretResolution, ...]

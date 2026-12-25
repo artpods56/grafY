@@ -6,7 +6,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
-from grafy_core.domain.collaboration import CommandReceiptOutcome
+from grafy_core.domain.collaboration import (
+    CommandReceiptOutcome,
+    commands_as_applied,
+)
 from grafy_core.domain.identity import ActorContext
 
 from grafy_api.features.projects.checkpoints import router as checkpoints_router
@@ -101,9 +104,7 @@ async def create_project(
         actor=access.actor,
         workspace_id=access.workspace_id,
         name=request.name,
-        graph_id=request.graph_id,
-        graph_name=request.graph_name,
-        graph_document=request.graph_document,
+        document=request.document,
         project_id=request.project_id,
         command_id=request.command_id,
     )
@@ -229,7 +230,9 @@ async def submit_project_commands(
                 actor=access.actor,
                 workspace_id=access.workspace_id,
                 project_id=project_id,
-                commands=request.commands,
+                commands=commands_as_applied(
+                    request.commands, submission.head.document
+                ),
                 receipt=submission.receipt,
                 uow_factory=uow_factory,
             )

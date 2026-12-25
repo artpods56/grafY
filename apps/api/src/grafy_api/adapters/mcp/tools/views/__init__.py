@@ -1,18 +1,13 @@
 """Named views: author a saved split layout, bind live tools, and call them.
 
-A Named view is shared presentation in ``GraphPresentationDocument.views`` (ADR
-0030, 0032). It adds no edge, caller or fingerprint input, so these tools never
-touch the Graph itself, and a live call (``call_view_tool``) records no Run and
+A Named view is shared presentation in ``CanvasDocument.views`` (ADR 0030, 0032, 0041). It adds no edge, caller or fingerprint input, so these tools never
+touch nodes or wires, and a live call (``call_view_tool``) records no Run and
 moves no instance pointer.
 
-Every write replaces the Graph's presentation at the head sequence it was read at
-(``replace_presentation`` is accepted only at the exact sequence), so a write
-cannot overwrite an edit it did not see. The new presentation is the head's own
-presentation with only ``views`` changed, so cards, links, bindings and
-annotations survive untouched. Replacing or removing a view also needs the
-``version`` the caller last read; a different version is a conflict to re-read,
-not something to overwrite. An edit elsewhere in the Graph that moves the head
-under a write is retried against the new head, and the version is checked again.
+A write sends one view with the view it replaces, so it cannot overwrite an edit it
+did not see, and an edit elsewhere on the canvas does not conflict. Replacing or
+removing a view also needs the ``version`` the caller last read; a different version
+is a conflict to re-read, not something to overwrite.
 """
 
 from typing import Final

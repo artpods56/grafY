@@ -10,11 +10,13 @@ from grafy_core.artifacts import ArtifactRef
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.domain.collaboration import (
     AddNodeCommand,
-    InGraphCommand,
     RenameProjectCommand,
 )
 from grafy_core.domain.errors import CapabilityDeniedError
-from grafy_core.domain.graph_documents import GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
 from grafy_core.domain.identity import (
     User,
     WorkspaceCapability,
@@ -33,7 +35,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
     ReviewTarget,
     app,
     base,
-    graph,
+    canvas,
     portal,
     project_with_review_node,
     submit,
@@ -45,10 +47,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
 def test_capability_gating_on_read_and_write(builtin_sdk: TestSDK) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     read_caps = frozenset(
         {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
@@ -116,30 +115,22 @@ def test_workspace_project_graph_and_node_isolation(builtin_sdk: TestSDK) -> Non
     )
     response = builtin_sdk.raw.get(
         f"/v1/workspaces/{OTHER_WORKSPACE}/projects/{project_id}"
-        f"/graphs/main/reviews/{REVIEW_NODE}/decisions"
+        f"/reviews/{REVIEW_NODE}/decisions"
     )
     assert response.status_code == 404, response.text
     use_browser(builtin_sdk)
     response = builtin_sdk.raw.get(
         f"/v1/workspaces/{uuid4()}/projects/{project_id}"
-        f"/graphs/main/reviews/{REVIEW_NODE}/decisions"
+        f"/reviews/{REVIEW_NODE}/decisions"
     )
     assert response.status_code == 404, response.text
 
-    # Unknown project, graph and node.
+    # Unknown project and node.
     missing_project = builtin_sdk.raw.get(f"{base(uuid4())}/decisions")
 
     assert missing_project.status_code == 404
-    response = builtin_sdk.raw.get(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/nope/reviews/{REVIEW_NODE}/decisions"
-    )
-    assert response.status_code == 404, response.text
-
     visible = builtin_sdk.reviews.list_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     assert visible.status_code == 200
@@ -156,18 +147,15 @@ def test_workspace_project_graph_and_node_isolation(builtin_sdk: TestSDK) -> Non
         builtin_sdk,
         project_id,
         [
-            InGraphCommand(
-                graph_id="main",
-                command=AddNodeCommand(
-                    node=GraphNode(
-                        kind="builtin",
-                        id="plain",
-                        operator_id="text.input",
-                        operator_version=1,
-                        config={"text": "draft"},
-                        position=GraphPoint(x=10, y=10),
-                    )
-                ),
+            AddNodeCommand(
+                node=CanvasNode(
+                    kind="builtin",
+                    id="plain",
+                    operator_id="text.input",
+                    operator_version=1,
+                    config={"text": "draft"},
+                    position=GraphPoint(x=10, y=10),
+                )
             )
         ],
     )
@@ -188,10 +176,7 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     viewer = ActorSwitcher(uuid4())
     identity = get_identity(app(builtin_sdk))
@@ -277,8 +262,8 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
     assert after_response.status_code == 200, after_response.text
     after = after_response.data
     assert after.collaboration_sequence == before.collaboration_sequence + 1
-    original = graph(before)
-    updated = graph(after)
+    original = canvas(before)
+    updated = canvas(after)
     assert updated.model_copy(update={"origins": original.origins}) == original
     assert len(updated.origins) == len(original.origins) + 1
     origin = next(o for o in updated.origins if o.to_port == "decisions")
@@ -397,10 +382,7 @@ def test_submit_decisions_rejects_pat_and_foreign_workspace(
     use_browser(builtin_sdk)
 
     remaining = builtin_sdk.reviews.list_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     assert remaining.data.decisions == []

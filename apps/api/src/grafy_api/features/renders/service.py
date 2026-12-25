@@ -6,11 +6,11 @@ from typing import Literal
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
@@ -93,19 +93,19 @@ class HeadlessRenderService:
         *,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
+        document: CanvasDocument,
         width: int,
         height: int,
+        graph_id: str | None = None,
         node_ids: Sequence[str] | None = None,
     ) -> HeadlessRender:
         return await self._canvas.render(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
             document=document,
             width=width,
             height=height,
+            graph_id=graph_id,
             node_ids=node_ids,
         )
 
@@ -114,9 +114,8 @@ class HeadlessRenderService:
         *,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         width: int,
         height: int,
         inspection: ViewInspection | None = None,
@@ -125,7 +124,6 @@ class HeadlessRenderService:
         return await self._view.render(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
             document=document,
             view=view,
             width=width,
@@ -139,9 +137,8 @@ class HeadlessRenderService:
         *,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         pane: GraphPresentationViewPane,
         width: int,
         height: int,
@@ -152,7 +149,6 @@ class HeadlessRenderService:
         return await self._pane.render(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
             document=document,
             view=view,
             pane=pane,

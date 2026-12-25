@@ -4,7 +4,7 @@ from typing import Literal
 
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess
@@ -86,7 +86,7 @@ class GeoResolution:
         access: WorkspaceAccess,
         artifact: ArtifactObject,
         *,
-        view: GraphPresentationView,
+        view: ProjectView,
         pane: GraphPresentationViewPane,
         inspection: ViewInspection | None,
         session_pane: ViewSessionPane | None,

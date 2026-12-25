@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from grafy_core.domain.graph_documents import GraphPresentationView
+from grafy_core.domain.graph_documents import ProjectView
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.features.view_sessions.contracts import (
@@ -59,17 +59,14 @@ async def _view(
     collaboration: CollaborationDependency,
     access: WorkspaceAccess,
     project_id: UUID,
-    graph_id: str,
     view_id: str,
-) -> GraphPresentationView | None:
+) -> ProjectView | None:
     head = await collaboration.get_head(
         actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
     )
-    for graph in head.document.graphs:
-        if graph.id == graph_id:
-            for view in graph.document.presentation.views:
-                if view.id == view_id:
-                    return view
+    for view in head.document.views:
+        if view.id == view_id:
+            return view
     return None
 
 
@@ -87,7 +84,7 @@ async def _current(
         access.workspace_id, project_id, session_id, credential_reference=reference
     )
     state = inspection.state
-    view = await _view(collaboration, access, project_id, state.graph_id, state.view_id)
+    view = await _view(collaboration, access, project_id, state.view_id)
     if view != inspection.view:
         raise HTTPException(409, "View changed or was removed. Open a new session")
     return inspection
@@ -107,7 +104,7 @@ async def _publish(
         actor=presentation,
         user_id=access.actor.user_id,
         credential_reference=_owner(access),
-        activity=AgentActivity(graph_id=inspection.state.graph_id),
+        activity=AgentActivity(),
         inspection=inspection,
     )
     return inspection.state
@@ -123,9 +120,7 @@ async def open_view_session(
     uow_factory: IdentityUnitOfWorkFactoryDependency,
 ) -> ViewSessionResponse:
     _ = _owner(access)
-    view = await _view(
-        collaboration, access, project_id, request.graph_id, request.view_id
-    )
+    view = await _view(collaboration, access, project_id, request.view_id)
     if view is None:
         raise HTTPException(404, "View not found")
     inspection = open_inspection(view, request)

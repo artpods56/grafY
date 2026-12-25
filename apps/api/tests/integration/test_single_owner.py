@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 from asgi_lifespan import LifespanManager
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.bootstrap.resources import get_resources
+from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.main import create_app
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.shared.settings import Settings
-from grafy_api.bootstrap.single_owner import ApiOwnerLease
-from grafy_api.adapters.wms import WmsTileClient
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.identity import ActorContext, WorkspaceRole
 from grafy_core.domain.runs import Run, RunStatus
@@ -18,9 +18,8 @@ from grafy_persistence.database import create_database
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, KeysConfig
-from pydantic import SecretStr
-
 from grafy_testkit.factories.identity import IdentitySeeder
+from pydantic import SecretStr
 
 pytestmark = pytest.mark.single_api_owner
 
@@ -104,7 +103,7 @@ async def test_startup_interrupts_unfinished_runs_only_with_the_owner_lease(
     run = Run(
         workspace_id=workspace.id,
         project_id=creation.project.id,
-        graph_id="main",
+        scope_graph_id="main",
         targets=(),
         started_by_user_id=owner.id,
         created_at=datetime.now(UTC),

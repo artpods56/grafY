@@ -50,6 +50,7 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.projects import ProjectBrowserItem
 from grafy_core.domain.collaboration import ProjectCommand, ProjectHead
 from grafy_core.domain.identity import ActorContext
+from grafy_core.kernel.interface import PortResolver
 from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
@@ -63,13 +64,15 @@ class CollaborationService:
         *,
         command_hmac_key: bytes,
         command_hmac_key_version: int,
+        ports: PortResolver | None = None,
     ) -> None:
+        """``ports`` says which Graphs can be called; without it no call is refused."""
         signer = CommandSigner(
             key=command_hmac_key, key_version=command_hmac_key_version
         )
         guard = CollaborationGuard(uow_factory)
         self._rooms = ProjectRooms(guard, signer)
-        self._commands = CommandSubmitter(guard, signer)
+        self._commands = CommandSubmitter(guard, signer, ports)
         self._reviews = ReviewDecisionSubmitter(guard, signer)
         self._checkpoints = Checkpoints(guard)
 

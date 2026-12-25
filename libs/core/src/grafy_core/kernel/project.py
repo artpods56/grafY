@@ -652,9 +652,6 @@ class CanvasDocument(GraphValue):
         )
 
 
-# ``grafy_testkit`` still annotates with this name.
-ProjectDocument = CanvasDocument
-
 __all__ = [
     "CALL_NODE_KIND",
     "CALL_NODE_OPERATOR_VERSION",
@@ -666,7 +663,6 @@ __all__ = [
     "GraphHasCallersError",
     "GraphMembers",
     "MissingCalleeError",
-    "ProjectDocument",
     "ProjectDocumentError",
     "UnknownGraphError",
     "UnknownNodeError",

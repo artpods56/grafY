@@ -13,7 +13,7 @@ from typing import Any
 
 from grafy_core.nodes.config_ports import config_input_port_map, is_config_port_name
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.nodes import (
     Node,
@@ -222,7 +222,7 @@ class NodeContractBinder:
 
     def build_node(
         self,
-        graph_node: GraphNode,
+        graph_node: CanvasNode,
     ) -> tuple[Node[Any, Any, Any], NodeRegistration]:
         return self._build_node(graph_node)
 
@@ -287,7 +287,7 @@ class NodeContractBinder:
 
     def _build_node(
         self,
-        graph_node: GraphNode,
+        graph_node: CanvasNode,
     ) -> tuple[Node[Any, Any, Any], NodeRegistration]:
         operator_id = graph_node.operator_id
         operator_version = graph_node.operator_version

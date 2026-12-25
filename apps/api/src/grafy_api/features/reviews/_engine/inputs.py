@@ -6,12 +6,12 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.graph_documents import (
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
 )
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import GraphDefinition
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import StoredResult
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
@@ -46,7 +46,6 @@ class RunResults(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str | None = None,
     ) -> list[InstanceStateSnapshot]: ...
 
     async def instance_result(
@@ -72,16 +71,16 @@ class ReviewInputs:
 
 
 def _input_origin(
-    graph: GraphDefinition, node_id: str, port: str
-) -> GraphOrigin | None:
-    for origin in graph.document.origins:
+    canvas: CanvasDocument, node_id: str, port: str
+) -> CanvasOrigin | None:
+    for origin in canvas.origins:
         if origin.to_node == node_id and origin.to_port == port:
             return origin
     return None
 
 
-def _input_edge(graph: GraphDefinition, node_id: str, port: str) -> GraphEdge | None:
-    for edge in graph.document.edges:
+def _input_edge(canvas: CanvasDocument, node_id: str, port: str) -> CanvasEdge | None:
+    for edge in canvas.edges:
         if edge.to_node == node_id and edge.to_port == port and edge.enabled:
             return edge
     return None
@@ -95,7 +94,7 @@ class ReviewReader:
     async def decisions(
         self,
         workspace_id: UUID,
-        origin: GraphOrigin | None,
+        origin: CanvasOrigin | None,
     ) -> tuple[UUID | None, dict[str, ReviewDecisionRecord]]:
         if origin is None:
             return None, {}
@@ -122,16 +121,16 @@ class ReviewReader:
         runs: RunResults,
         workspace_id: UUID,
         project_id: UUID,
-        graph: GraphDefinition,
-        node: GraphNode,
+        canvas: CanvasDocument,
+        node: CanvasNode,
     ) -> ReviewInputs:
         # Paired ports on one producer must come from the same materialization,
         # even if a rerun finishes while the first artifact is being loaded.
         results: dict[str, StoredResult | None] = {}
 
         async def read(port: str) -> tuple[UUID | None, Table | None]:
-            origin = _input_origin(graph, node.id, port)
-            edge = _input_edge(graph, node.id, port)
+            origin = _input_origin(canvas, node.id, port)
+            edge = _input_edge(canvas, node.id, port)
             if origin is not None:
                 value = origin.value
             elif edge is not None:
@@ -140,7 +139,6 @@ class ReviewReader:
                         runs,
                         workspace_id=workspace_id,
                         project_id=project_id,
-                        graph_id=graph.id,
                         from_node=edge.from_node,
                     )
                 result = results[edge.from_node]
@@ -172,8 +170,8 @@ class ReviewReader:
         if items is None:
             return ReviewInputs(items_id, candidates_id, None, None)
         if candidates is None and (
-            _input_origin(graph, node.id, "candidates") is not None
-            or _input_edge(graph, node.id, "candidates") is not None
+            _input_origin(canvas, node.id, "candidates") is not None
+            or _input_edge(canvas, node.id, "candidates") is not None
         ):
             raise ReviewConflictError("Cannot read the current candidates table")
         try:
@@ -191,17 +189,19 @@ class ReviewReader:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         from_node: str,
     ) -> StoredResult | None:
         snapshots = await runs.instance_states(
-            workspace_id=workspace_id, project_id=project_id, graph_id=graph_id
+            workspace_id=workspace_id, project_id=project_id
         )
         key = next(
             (
                 snapshot.key
                 for snapshot in snapshots
-                if snapshot.key.node_id == from_node and snapshot.key.map_index is None
+                # The step on the canvas itself, not its copy inside a call.
+                if snapshot.key.call_path == ()
+                and snapshot.key.node_id == from_node
+                and snapshot.key.map_index is None
             ),
             None,
         )

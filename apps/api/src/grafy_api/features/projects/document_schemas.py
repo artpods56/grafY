@@ -1,7 +1,8 @@
 """Request and response models used only by Project HTTP transport."""
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
@@ -14,7 +15,7 @@ from grafy_core.domain.collaboration import (
 from grafy_core.domain.projects import (
     ProjectCheckpoint,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field, field_validator, model_validator
 
 from grafy_api.features.projects.contracts import ProjectApiModel, ProjectHeadResponse
@@ -101,7 +102,7 @@ class ProjectCheckpointListResponse(ProjectApiModel):
 class ProjectCheckpointResponse(ProjectCheckpointSummaryResponse):
     """One retained checkpoint with the exact document it froze."""
 
-    document: ProjectDocument
+    document: CanvasDocument
 
     @classmethod
     def from_checkpoint(  # type: ignore[override]
@@ -137,20 +138,37 @@ class ProjectExportResponse(ProjectApiModel):
     """Portable, versioned whole-Project JSON envelope."""
 
     format: Literal["grafy.project"] = PROJECT_EXPORT_FORMAT
-    format_version: Literal[3] = PROJECT_EXPORT_FORMAT_VERSION
+    format_version: Literal[4] = PROJECT_EXPORT_FORMAT_VERSION
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 class ImportProjectRequest(ProjectApiModel):
     """Portable whole-Project JSON envelope with optional replay identifiers."""
 
     format: Literal["grafy.project"]
-    format_version: Literal[3]
+    format_version: Literal[4]
     name: str = Field(min_length=1, max_length=160)
-    document: ProjectDocument
+    document: CanvasDocument
     project_id: UUID | None = None
     command_id: UUID | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_older_formats(cls, value: object) -> object:
+        """Say what is wrong with an old file instead of listing every changed field."""
+
+        if not isinstance(value, Mapping):
+            return value
+        payload = cast(Mapping[str, object], value)
+        version = payload.get("format_version")
+        if isinstance(version, int) and version < PROJECT_EXPORT_FORMAT_VERSION:
+            raise ValueError(
+                f"This file was exported in format {version}, which held several "
+                "canvases per Project. It cannot be imported any more: only format "
+                f"{PROJECT_EXPORT_FORMAT_VERSION} is read"
+            )
+        return payload
 
     @field_validator("name", mode="before")
     @classmethod

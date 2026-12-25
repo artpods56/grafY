@@ -73,14 +73,15 @@ class CanvasRenderMeta(RenderModel):
 
     kind: Literal["canvas"] = "canvas"
     project_id: UUID
-    graph_id: str
+    graph_id: str | None = None
     width: int
     height: int
     world_bounds: WorldBoundsResponse
     node_count: int
     card_count: int
     edge_count: int
-    annotation_count: int
+    graph_count: int
+    note_count: int
     visible_node_ids: tuple[str, ...]
     visible_card_ids: tuple[str, ...]
     truncated: bool = False
@@ -106,7 +107,6 @@ class PaneRenderMeta(RenderModel):
 
     kind: Literal["pane"] = "pane"
     project_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     pane_id: str
@@ -129,7 +129,6 @@ class ViewRenderMeta(RenderModel):
 
     kind: Literal["view"] = "view"
     project_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     width: int

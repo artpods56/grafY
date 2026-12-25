@@ -1,4 +1,4 @@
-"""How a Graph document is measured, laid out and written back (ADR 0041)."""
+"""How a canvas is measured, laid out and written back (ADR 0041)."""
 
 from uuid import UUID
 
@@ -13,20 +13,19 @@ from grafy_client import (
 )
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    GraphAnnotationLayout,
-    GraphDocument,
-    GraphEdge,
+    CanvasCard,
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasOrigin,
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphInputPlug,
-    GraphNode,
     GraphNodeLayout,
-    GraphOrigin,
     GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationCard,
     GraphPresentationCardLayout,
-    GraphPresentationDocument,
-    GraphPresentationLink,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import PortShape
 
 TABLE = ArtifactTypeKey("table.data", 1)
@@ -124,8 +123,8 @@ CATALOG = NodeCatalog(
 )
 
 
-def node(node_id: str, operator_id: str, at: GraphPoint = CORNER) -> GraphNode:
-    return GraphNode(
+def node(node_id: str, operator_id: str, at: GraphPoint = CORNER) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
         operator_id=operator_id,
@@ -134,8 +133,8 @@ def node(node_id: str, operator_id: str, at: GraphPoint = CORNER) -> GraphNode:
     )
 
 
-def edge(source: str, target: str) -> GraphEdge:
-    return GraphEdge(
+def edge(source: str, target: str) -> CanvasEdge:
+    return CanvasEdge(
         id=f"{source}-{target}",
         from_node=source,
         from_port="table",
@@ -153,7 +152,7 @@ def test_node_grows_with_its_plugs() -> None:
     empty = node("empty", "demo.join")
     full = node("full", "demo.join").model_copy(update={"input_plugs": plugs})
 
-    sizes = estimate_canvas_sizes(GraphDocument(nodes=(empty, full)), CATALOG)
+    sizes = estimate_canvas_sizes(CanvasDocument(nodes=(empty, full)), CATALOG)
 
     assert sizes == {"empty": (12, 4), "full": (12, 6)}
 
@@ -162,7 +161,7 @@ def test_node_counts_the_settings_it_shows() -> None:
     plain = node("plain", "demo.settings")
     limited = plain.model_copy(update={"id": "limited", "config": {"limit": 5}})
 
-    sizes = estimate_canvas_sizes(GraphDocument(nodes=(plain, limited)), CATALOG)
+    sizes = estimate_canvas_sizes(CanvasDocument(nodes=(plain, limited)), CATALOG)
 
     # Header and port take 3 rows, "name" and "limit" share 2, the prompt has 4,
     # the Advanced fold 1, and the plate ends on an empty one.
@@ -171,7 +170,7 @@ def test_node_counts_the_settings_it_shows() -> None:
 
 
 def test_wired_setting_is_a_port_and_not_a_control() -> None:
-    wire = GraphEdge(
+    wire = CanvasEdge(
         id="prompt",
         from_node="text",
         from_port="table",
@@ -180,13 +179,13 @@ def test_wired_setting_is_a_port_and_not_a_control() -> None:
     )
     nodes = (node("text", "demo.step"), node("ask", "demo.settings"))
 
-    sizes = estimate_canvas_sizes(GraphDocument(nodes=nodes, edges=(wire,)), CATALOG)
+    sizes = estimate_canvas_sizes(CanvasDocument(nodes=nodes, edges=(wire,)), CATALOG)
 
     assert sizes["ask"] == (12, 4 + 2 + 1 + 1)
 
 
 def test_node_reserves_the_results_of_a_run() -> None:
-    document = GraphDocument(nodes=(node("a", "demo.sink"), node("b", "demo.step")))
+    document = CanvasDocument(nodes=(node("a", "demo.sink"), node("b", "demo.step")))
 
     sizes = estimate_canvas_sizes(document, CATALOG)
 
@@ -197,15 +196,13 @@ def test_saved_size_wins() -> None:
     wide = node("a", "demo.sink").model_copy(
         update={"layout": GraphNodeLayout(width=500, body_height=300)}
     )
-    card = GraphPresentationCard(
+    card = CanvasCard(
         id="card-1",
         position=CORNER,
         layout=GraphPresentationCardLayout(width=410, body_height=200),
-        artifact_ref=artifact(1, TABLE),
+        source=CardSourceArtifact(artifact_ref=artifact(1, TABLE)),
     )
-    document = GraphDocument(
-        nodes=(wide,), presentation=GraphPresentationDocument(cards=(card,))
-    )
+    document = CanvasDocument(nodes=(wide,), cards=(card,))
 
     sizes = estimate_canvas_sizes(document, CATALOG)
 
@@ -213,7 +210,7 @@ def test_saved_size_wins() -> None:
 
 
 def test_operator_missing_from_the_catalog_still_takes_space() -> None:
-    document = GraphDocument(nodes=(node("a", "demo.gone"),))
+    document = CanvasDocument(nodes=(node("a", "demo.gone"),))
 
     sizes = estimate_canvas_sizes(document, CATALOG)
 
@@ -221,26 +218,23 @@ def test_operator_missing_from_the_catalog_still_takes_space() -> None:
 
 
 def test_arranged_card_is_drawn_as_large_as_it_was_measured() -> None:
-    link = GraphPresentationLink(
-        id="card-link-1",
-        source_node_id="a",
-        source_port_name="table",
-        target_card_id="card-table",
-    )
     cards = (
-        GraphPresentationCard(id="card-table", position=CORNER),
-        GraphPresentationCard(
-            id="card-image", position=CORNER, artifact_ref=artifact(1, PNG)
+        CanvasCard(
+            id="card-table",
+            position=CORNER,
+            source=CardSourceOutput(node_id="a", port="table"),
+        ),
+        CanvasCard(
+            id="card-image",
+            position=CORNER,
+            source=CardSourceArtifact(artifact_ref=artifact(1, PNG)),
         ),
     )
-    document = GraphDocument(
-        nodes=(node("a", "demo.step"),),
-        presentation=GraphPresentationDocument(cards=cards, links=(link,)),
-    )
+    document = CanvasDocument(nodes=(node("a", "demo.step"),), cards=cards)
 
     arranged = arrange_document(document, CATALOG)
 
-    table, image = arranged.presentation.cards
+    table, image = arranged.cards
     assert table.position == GraphPoint(x=400, y=0)
     assert table.layout == GraphPresentationCardLayout(width=500, body_height=300)
     assert image.layout is None
@@ -251,54 +245,51 @@ def test_source_card_stands_before_the_node_it_feeds(
     source_card_ids: tuple[str, ...] | None,
 ) -> None:
     value = artifact(1, TABLE)
-    origin = GraphOrigin(
+    origin = CanvasOrigin(
         id="origin-1",
         to_node="a",
         to_port="table",
         value=value,
         source_card_ids=source_card_ids,
     )
-    card = GraphPresentationCard(id="card-1", position=CORNER, artifact_ref=value)
-    document = GraphDocument(
-        nodes=(node("a", "demo.step"),),
-        origins=(origin,),
-        presentation=GraphPresentationDocument(cards=(card,)),
+    card = CanvasCard(
+        id="card-1", position=CORNER, source=CardSourceArtifact(artifact_ref=value)
+    )
+    document = CanvasDocument(
+        nodes=(node("a", "demo.step"),), origins=(origin,), cards=(card,)
     )
 
     arranged = arrange_document(document, CATALOG)
 
-    assert arranged.presentation.cards[0].position.x == 0
+    assert arranged.cards[0].position.x == 0
     assert arranged.nodes[0].position.x == 600
 
 
-def test_section_is_drawn_around_its_members() -> None:
-    section = GraphPresentationAnnotation(
-        id="annotation-1",
-        kind="section",
-        position=GraphPoint(x=900, y=900),
-        layout=GraphAnnotationLayout(width=30, height=30),
-        title="Read",
-        member_ids=("a", "b"),
+def test_a_graph_is_framed_clear_of_a_loose_node() -> None:
+    members = tuple(
+        node(node_id, operator_id).model_copy(update={"graph_id": "read"})
+        for node_id, operator_id in (("a", "demo.step"), ("b", "demo.sink"))
     )
-    document = GraphDocument(
-        nodes=(node("a", "demo.step"), node("b", "demo.sink")),
+    document = CanvasDocument(
+        graphs=(CanvasGraph(id="read", name="Read"),),
+        nodes=(*members, node("loose", "demo.sink")),
         edges=(edge("a", "b"),),
-        presentation=GraphPresentationDocument(annotations=(section,)),
     )
 
     arranged = arrange_document(document, CATALOG)
 
-    frame = arranged.presentation.annotations[0]
-    first, second = arranged.nodes
+    first, second, loose = arranged.nodes
+    corner = arranged.members_of("read").frame_corner()
+    assert corner == GraphPoint(x=-50, y=-75)
     assert first.position == GraphPoint(x=0, y=0)
     assert second.position == GraphPoint(x=400, y=0)
-    assert frame.position == GraphPoint(x=-50, y=-75)
-    assert frame.layout == GraphAnnotationLayout(width=800, height=300)
+    # The frame ends below the taller step: its 7 rows and 2 cells of padding.
+    assert loose.position.y >= 7 * 25 + 2 * 25
 
 
 def test_pinned_node_keeps_a_position_off_the_grid() -> None:
     held = node("a", "demo.step", GraphPoint(x=113, y=57))
-    document = GraphDocument(
+    document = CanvasDocument(
         nodes=(held, node("b", "demo.step", GraphPoint(x=113, y=57))),
         edges=(edge("a", "b"),),
     )
@@ -315,7 +306,7 @@ def test_new_node_leaves_the_rest_of_the_document_alone() -> None:
         node("b", "demo.step", GraphPoint(x=413, y=7)),
     )
     new = node("new", "demo.sink")
-    document = GraphDocument(nodes=(*standing, new), edges=(edge("a", "new"),))
+    document = CanvasDocument(nodes=(*standing, new), edges=(edge("a", "new"),))
 
     placed = place_new_items(document, ["new"], CATALOG)
 
@@ -326,7 +317,7 @@ def test_new_node_leaves_the_rest_of_the_document_alone() -> None:
 
 
 def test_first_node_goes_clear_of_the_toolbars() -> None:
-    document = GraphDocument(nodes=(node("a", "demo.sink"),))
+    document = CanvasDocument(nodes=(node("a", "demo.sink"),))
 
     placed = place_new_items(document, ["a"], CATALOG)
 

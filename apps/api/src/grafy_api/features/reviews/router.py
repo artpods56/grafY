@@ -61,10 +61,7 @@ from grafy_api.features.reviews.schemas import ReviewHandbackRequest, StatusFilt
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
-    prefix=(
-        "/workspaces/{workspace_id}/projects/{project_id}"
-        "/graphs/{graph_id}/reviews/{node_id}"
-    ),
+    prefix=("/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}"),
     tags=["projects"],
 )
 
@@ -106,7 +103,6 @@ async def _publish_write[ResponseT](
     access: WorkspaceAccess,
     *,
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     written: AcceptedReviewWrite[ResponseT],
     uow_factory: IdentityUnitOfWorkFactoryDependency,
@@ -152,7 +148,6 @@ async def _publish_write[ResponseT](
                 user_id=actor.user_id,
                 credential_reference=actor.credential_reference,
                 activity=AgentActivity(
-                    graph_id=graph_id,
                     node_ids=(node_id,),
                     activity=PresenceActivityKind.EDITING_NODE,
                 ),
@@ -172,7 +167,6 @@ async def _publish_write[ResponseT](
 @router.get("/decisions", response_model=ReviewDecisionsResponse)
 async def list_review_decisions(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     access: ViewAccess,
     artifacts_access: ArtifactsAccess,
@@ -202,7 +196,6 @@ async def list_review_decisions(
             workspace_id=access.workspace_id,
             project_id=project_id,
             actor=access.actor,
-            graph_id=graph_id,
             node_id=node_id,
             status=status,
             record_key=record_key,
@@ -214,7 +207,6 @@ async def list_review_decisions(
 @router.post("/decisions", response_model=SubmitReviewDecisionsResponse)
 async def submit_review_decisions(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     request: SubmitReviewDecisionsRequest,
     http_request: Request,
@@ -235,7 +227,6 @@ async def submit_review_decisions(
             runs=runs,
             access=submit_access,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             request=request,
             decided_by=await _decided_by(uow_factory, access),
@@ -246,7 +237,6 @@ async def submit_review_decisions(
         http_request,
         access,
         project_id=project_id,
-        graph_id=graph_id,
         node_id=node_id,
         written=written,
         uow_factory=uow_factory,
@@ -257,7 +247,6 @@ async def submit_review_decisions(
 @router.post("/proposals", response_model=ProposeReviewDecisionsResponse)
 async def propose_review_decisions(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     request: ProposeReviewDecisionsRequest,
     http_request: Request,
@@ -288,7 +277,6 @@ async def propose_review_decisions(
             workspace_id=access.workspace_id,
             project_id=project_id,
             actor=access.actor,
-            graph_id=graph_id,
             node_id=node_id,
             request=request,
             decided_by=decided_by,
@@ -299,7 +287,6 @@ async def propose_review_decisions(
         http_request,
         access,
         project_id=project_id,
-        graph_id=graph_id,
         node_id=node_id,
         written=written,
         uow_factory=uow_factory,
@@ -313,7 +300,6 @@ async def propose_review_decisions(
 )
 async def handback_review_decision(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     request: ReviewHandbackRequest,
     http_request: Request,
@@ -342,7 +328,6 @@ async def handback_review_decision(
             workspace_id=access.workspace_id,
             project_id=project_id,
             actor=access.actor,
-            graph_id=graph_id,
             node_id=node_id,
             record_key=request.record_key,
             note=request.note,
@@ -354,7 +339,6 @@ async def handback_review_decision(
         http_request,
         access,
         project_id=project_id,
-        graph_id=graph_id,
         node_id=node_id,
         written=written,
         uow_factory=uow_factory,

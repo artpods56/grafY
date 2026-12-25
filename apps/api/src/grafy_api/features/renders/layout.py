@@ -8,22 +8,27 @@ paints the divider colour behind the panes and each pane gives up a hairline at
 a cut; here the ``gap`` pixels between the two children are that hairline. Ratios
 are clamped to the same ``[0.2, 0.8]`` range the web clamps to.
 
-``canvas_world_bounds`` is the exact bounding box of everything drawn on a
-canvas: nodes (position plus their saved layout), presentation cards and
-annotations, padded so chrome is not clipped. With ``focus_node_ids`` only the
-named nodes and the cards linked from them count.
+``canvas_world_bounds`` is the bounding box of the frames, nodes, cards and notes
+one picture shows, padded so chrome is not clipped. ``whole_canvas``, ``one_graph``
+and ``around_nodes`` say which those are.
 """
 
 from collections.abc import Collection
+from dataclasses import dataclass
 
 from grafy_core.domain.graph_documents import (
     GRAPH_PRESENTATION_VIEW_MAX_RATIO,
     GRAPH_PRESENTATION_VIEW_MIN_RATIO,
-    GraphDocument,
-    GraphNode,
-    GraphPresentationCard,
+    GraphPoint,
+    CanvasCard,
+    CanvasGraph,
+    CanvasNode,
+    CanvasNote,
     GraphPresentationViewSplitNode,
 )
+
+from grafy_core.kernel.project import CanvasDocument
+from grafy_core.layout import CELL_SIZE, FRAME_PADDING_CELLS, LayoutGroup
 
 from grafy_api.features.renders.models import RenderRect, WorldBoundsResponse
 
@@ -111,7 +116,7 @@ def layout_split_tree(
     return rects
 
 
-def node_world_rect(node: GraphNode) -> tuple[float, float, float, float]:
+def node_world_rect(node: CanvasNode) -> tuple[float, float, float, float]:
     """``(min_x, min_y, max_x, max_y)`` of one canvas node, layout included."""
     layout = node.layout
     width = (
@@ -138,7 +143,7 @@ def node_world_rect(node: GraphNode) -> tuple[float, float, float, float]:
 
 
 def card_world_rect(
-    card: GraphPresentationCard,
+    card: CanvasCard,
 ) -> tuple[float, float, float, float]:
     """``(min_x, min_y, max_x, max_y)`` of one canvas artifact card."""
     layout = card.layout
@@ -165,40 +170,103 @@ def card_world_rect(
     )
 
 
-def canvas_world_bounds(
-    graph: GraphDocument,
-    focus_node_ids: Collection[str] | None = None,
-) -> WorldBoundsResponse:
-    """The exact bounding box of the canvas content, padded.
+def graph_world_rect(
+    document: CanvasDocument, graph: CanvasGraph
+) -> tuple[float, float, float, float]:
+    """The frame of one Graph, wrapped around its members or where it stands empty."""
+    members = document.members_of(graph.id)
+    rects = [
+        *map(node_world_rect, members.nodes),
+        *map(card_world_rect, members.cards),
+        *map(note_world_rect, members.notes),
+    ]
+    corner = members.frame_corner() or graph.empty_position or GraphPoint(x=0, y=0)
+    empty = LayoutGroup(graph.id)
+    if not rects:
+        return (
+            corner.x,
+            corner.y,
+            corner.x + empty.min_width_cells * CELL_SIZE,
+            corner.y + empty.min_height_cells * CELL_SIZE,
+        )
+    padding = FRAME_PADDING_CELLS * CELL_SIZE
+    return (
+        corner.x,
+        corner.y,
+        max(rect[2] for rect in rects) + padding,
+        max(rect[3] for rect in rects) + padding,
+    )
 
-    With ``focus_node_ids`` only those nodes and the cards their presentation
-    links target are measured; without it every node, card and annotation is.
-    An empty selection (or an empty graph) falls back to ``EMPTY_WORLD_BOUNDS``.
-    """
-    focus = None if focus_node_ids is None else set(focus_node_ids)
-    rects: list[tuple[float, float, float, float]] = []
-    for node in graph.nodes:
-        if focus is None or node.id in focus:
-            rects.append(node_world_rect(node))
-    for card in graph.presentation.cards:
-        if focus is not None:
-            linked = any(
-                link.source_node_id in focus and link.target_card_id == card.id
-                for link in graph.presentation.links
-            )
-            if not linked:
-                continue
-        rects.append(card_world_rect(card))
-    if focus is None:
-        for annotation in graph.presentation.annotations:
-            rects.append(
-                (
-                    annotation.position.x,
-                    annotation.position.y,
-                    annotation.position.x + annotation.layout.width,
-                    annotation.position.y + annotation.layout.height,
-                )
-            )
+
+def note_world_rect(note: CanvasNote) -> tuple[float, float, float, float]:
+    return (
+        note.position.x,
+        note.position.y,
+        note.position.x + note.layout.width,
+        note.position.y + note.layout.height,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CanvasPart:
+    """What one canvas picture shows. ``focused`` marks nodes the caller named."""
+
+    document: CanvasDocument
+    graphs: tuple[CanvasGraph, ...]
+    nodes: tuple[CanvasNode, ...]
+    cards: tuple[CanvasCard, ...]
+    notes: tuple[CanvasNote, ...]
+    focused: bool = False
+
+
+def whole_canvas(document: CanvasDocument) -> CanvasPart:
+    return CanvasPart(
+        document=document,
+        graphs=document.graphs,
+        nodes=document.nodes,
+        cards=document.cards,
+        notes=document.notes,
+    )
+
+
+def one_graph(document: CanvasDocument, graph_id: str) -> CanvasPart:
+    """One frame and everything in it."""
+    members = document.members_of(graph_id)
+    return CanvasPart(
+        document=document,
+        graphs=(document.get_graph(graph_id),),
+        nodes=members.nodes,
+        cards=members.cards,
+        notes=members.notes,
+    )
+
+
+def around_nodes(document: CanvasDocument, node_ids: Collection[str]) -> CanvasPart:
+    """The named nodes and the cards that show their outputs."""
+    return CanvasPart(
+        document=document,
+        graphs=(),
+        nodes=tuple(node for node in document.nodes if node.id in node_ids),
+        cards=tuple(
+            card
+            for card in document.cards
+            if card.source is not None
+            and card.source.kind == "output"
+            and card.source.node_id in node_ids
+        ),
+        notes=(),
+        focused=True,
+    )
+
+
+def canvas_world_bounds(part: CanvasPart) -> WorldBoundsResponse:
+    """The padded bounding box; ``EMPTY_WORLD_BOUNDS`` when nothing is shown."""
+    rects = [
+        *(graph_world_rect(part.document, graph) for graph in part.graphs),
+        *map(node_world_rect, part.nodes),
+        *map(card_world_rect, part.cards),
+        *map(note_world_rect, part.notes),
+    ]
     if not rects:
         min_x, min_y, max_x, max_y = EMPTY_WORLD_BOUNDS
     else:
@@ -226,5 +294,11 @@ __all__ = [
     "layout_split_tree",
     "node_world_rect",
     "card_world_rect",
+    "note_world_rect",
+    "graph_world_rect",
+    "CanvasPart",
+    "whole_canvas",
+    "one_graph",
+    "around_nodes",
     "canvas_world_bounds",
 ]

@@ -11,7 +11,7 @@ import pytest
 from grafy_client import CatalogPortResolver, NodeCatalog, graph_interface
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.kernel.interface import InterfacePort
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 
 _FIXTURE = json.loads(
     (
@@ -23,7 +23,7 @@ _FIXTURE = json.loads(
         / "graph_interfaces.json"
     ).read_text()
 )
-_PROJECT = ProjectDocument.model_validate(_FIXTURE["project"])
+_PROJECT = CanvasDocument.model_validate(_FIXTURE["project"])
 _CATALOG = NodeCatalog.model_validate(
     {
         "packs": [],
@@ -50,7 +50,6 @@ def _wire(port: InterfacePort) -> dict[str, object]:
         "node_id": port.node_id,
         "source": {
             "call_path": list(port.source.call_path),
-            "graph_id": port.source.graph_id,
             "node_id": port.source.node_id,
             "port": port.source.port,
         },
@@ -93,7 +92,10 @@ def test_the_catalog_resolver_exposes_what_the_shared_fixture_says(
         ("mapped-disabled", {"list": "many", "table": "one"}),
         ("mapped-origin", {"table": "many"}),
         ("nested-mapped", {"table": "many"}),
-        ("mapped-call", {"table@load@both": "one", "table@clean@both": "many"}),
+        (
+            "mapped-call",
+            {"table@disabled.load@both": "one", "table@disabled.clean@both": "many"},
+        ),
         ("mapped-call-twice", {"candidates": "many"}),
     ],
 )

@@ -12,10 +12,13 @@ def _build_counting_graph(stage: Stage, token: str) -> tuple[str, str]:
     )
     project_id = str(project["id"])
     _ = stage.ok(
+        "create_graph", {"project_id": project_id, "name": "Counting"}, token=token
+    )
+    _ = stage.ok(
         "add_nodes",
         {
             "project_id": project_id,
-            "graph_id": "main",
+            "graph_id": "counting",
             "nodes": [
                 {"id": "two", "operator_id": "value.integer", "config": {"value": 2}},
                 {"id": "three", "operator_id": "value.integer", "config": {"value": 3}},
@@ -34,7 +37,6 @@ def _build_counting_graph(stage: Stage, token: str) -> tuple[str, str]:
             "connect",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "source": {"node": src[0], "port": src[1]},
                 "target": {"node": dst[0], "port": dst[1]},
             },
@@ -46,7 +48,6 @@ def _build_counting_graph(stage: Stage, token: str) -> tuple[str, str]:
             "add_card",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "follows": {"node": "count", "port": "count"},
             },
             token=token,
@@ -63,7 +64,7 @@ def test_an_agent_builds_a_graph_gesture_by_gesture(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "start_run",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id, "graph_id": "counting"},
                 token=token,
             ),
         )
@@ -83,7 +84,7 @@ def test_an_agent_builds_a_graph_gesture_by_gesture(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_instance_result",
-                {"project_id": project_id, "graph_id": "main", "node_id": "count"},
+                {"project_id": project_id, "node_id": "count"},
                 token=token,
             ),
         )
@@ -91,7 +92,7 @@ def test_an_agent_builds_a_graph_gesture_by_gesture(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -125,7 +126,7 @@ def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> 
         )
         project_id = str(project["id"])
         _ = stage.ok(
-            "add_graph",
+            "create_graph",
             {"project_id": project_id, "graph_id": "child", "name": "Child"},
             token=token,
         )
@@ -149,7 +150,6 @@ def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> 
             "add_call_node",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "callee_graph_id": "child",
                 "node_id": "step",
             },
@@ -165,7 +165,7 @@ def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> 
         "instance_plugs": False,
         "exclusive_group": None,
     }
-    assert placed["commands"] == ["add_call_node"]
+    assert placed["commands"] == ["add_node"]
     assert placed["ports"] == {
         "inputs": [{"name": "table", "title": "Fragments", **table}],
         "outputs": [
@@ -183,7 +183,7 @@ def test_a_call_node_reports_how_its_list_port_is_wired(tmp_path: Path) -> None:
         )
         project_id = str(project["id"])
         _ = stage.ok(
-            "add_graph",
+            "create_graph",
             {"project_id": project_id, "graph_id": "child", "name": "Child"},
             token=token,
         )
@@ -201,7 +201,6 @@ def test_a_call_node_reports_how_its_list_port_is_wired(tmp_path: Path) -> None:
             "add_call_node",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "callee_graph_id": "child",
                 "node_id": "step",
             },
@@ -224,7 +223,7 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -237,7 +236,6 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
                 "move_items",
                 {
                     "project_id": project_id,
-                    "graph_id": "main",
                     "moves": [
                         {"id": "two", "x": 10, "y": 20},
                         {"id": card_id, "dx": 5},
@@ -252,7 +250,6 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
                 "resize_item",
                 {
                     "project_id": project_id,
-                    "graph_id": "main",
                     "id": "two",
                     "width": 400,
                 },
@@ -263,7 +260,7 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -271,7 +268,6 @@ def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None
             "move_items",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "moves": [{"id": "missing-item", "x": 0, "y": 0}],
             },
             token=token,
@@ -303,7 +299,6 @@ def test_configure_node_is_checked_against_the_schema(tmp_path: Path) -> None:
                 "configure_node",
                 {
                     "project_id": project_id,
-                    "graph_id": "main",
                     "node_id": "two",
                     "config": {"value": 7},
                 },
@@ -314,7 +309,6 @@ def test_configure_node_is_checked_against_the_schema(tmp_path: Path) -> None:
             "configure_node",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "node_id": "two",
                 "config": {"value": "seven"},
             },
@@ -324,7 +318,7 @@ def test_configure_node_is_checked_against_the_schema(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -345,7 +339,7 @@ def test_connect_refuses_wiring_the_catalog_rejects(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_project",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -353,7 +347,6 @@ def test_connect_refuses_wiring_the_catalog_rejects(tmp_path: Path) -> None:
             "connect",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "source": {"node": "two", "port": "value"},
                 "target": {"node": "count", "port": "does_not_exist"},
             },
@@ -363,7 +356,6 @@ def test_connect_refuses_wiring_the_catalog_rejects(tmp_path: Path) -> None:
             "connect",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "source": {"node": "collect", "port": "items"},
                 "target": {"node": "count", "port": "items"},
             },
@@ -373,7 +365,7 @@ def test_connect_refuses_wiring_the_catalog_rejects(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_project",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -383,86 +375,185 @@ def test_connect_refuses_wiring_the_catalog_rejects(tmp_path: Path) -> None:
     assert after_head["collaboration_sequence"] == before_head["collaboration_sequence"]
 
 
-def test_annotations_and_removal(tmp_path: Path) -> None:
-    with stage_for(tmp_path, "mcp-canvas-annotations.sqlite3") as stage:
+def test_notes_and_removal(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-notes.sqlite3") as stage:
         token = stage.editor_token
         project_id, _ = _build_counting_graph(stage, token)
         added = cast(
             dict[str, Any],
             stage.ok(
-                "add_annotation",
-                {"project_id": project_id, "graph_id": "main", "text": "Inputs"},
-                token=token,
+                "add_note", {"project_id": project_id, "text": "Inputs"}, token=token
             ),
         )
-        annotation_id = str(added["annotation_id"])
+        note_id = str(added["note_id"])
         _ = stage.ok(
-            "edit_annotation",
-            {
-                "project_id": project_id,
-                "graph_id": "main",
-                "annotation_id": annotation_id,
-                "text": "Sources",
-            },
-            token=token,
-        )
-        section = cast(
-            dict[str, Any],
-            stage.ok(
-                "add_annotation",
-                {
-                    "project_id": project_id,
-                    "graph_id": "main",
-                    "kind": "section",
-                    "title": "Ingestion",
-                },
-                token=token,
-            ),
-        )
-        section_id = str(section["annotation_id"])
-        _ = stage.ok(
-            "edit_annotation",
-            {
-                "project_id": project_id,
-                "graph_id": "main",
-                "annotation_id": section_id,
-                "title": "Sources",
-            },
+            "edit_note",
+            {"project_id": project_id, "note_id": note_id, "text": "Sources"},
             token=token,
         )
         _ = stage.ok(
-            "remove_items",
-            {"project_id": project_id, "graph_id": "main", "ids": ["three"]},
-            token=token,
+            "remove_items", {"project_id": project_id, "ids": ["three"]}, token=token
         )
         canvas = cast(
             dict[str, Any],
-            stage.ok(
-                "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
-                token=token,
-            ),
+            stage.ok("get_canvas", {"project_id": project_id}, token=token),
         )
         unknown = stage.tool(
             "remove_items",
-            {"project_id": project_id, "graph_id": "main", "ids": ["does-not-exist"]},
+            {"project_id": project_id, "ids": ["does-not-exist"]},
             token=token,
         )
 
-    annotations = cast(list[dict[str, Any]], canvas["annotations"])
+    (note,) = cast(list[dict[str, Any]], canvas["notes"])
     nodes = cast(list[dict[str, Any]], canvas["nodes"])
     connections = cast(list[dict[str, Any]], canvas["connections"])
-    assert [ann["id"] for ann in annotations] == [annotation_id, section_id]
-    assert annotations[0]["text"] == "Sources"
-    assert annotations[1]["kind"] == "section"
-    assert annotations[1]["title"] == "Sources"
+    assert (note["id"], note["text"], note["graph_id"]) == (note_id, "Sources", None)
     assert "three" not in [node["id"] for node in nodes]
     assert all(not str(conn["from"]).startswith("three.") for conn in connections)
     assert len(connections) == 2
     assert unknown["isError"] is True
 
 
-def test_arrange_graph_lays_nodes_out_by_data_flow(tmp_path: Path) -> None:
+def test_items_are_framed_renamed_taken_out_and_freed(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-graphs.sqlite3") as stage:
+        token = stage.editor_token
+        project_id, card_id = _build_counting_graph(stage, token)
+
+        created = stage.ok(
+            "create_graph",
+            {
+                "project_id": project_id,
+                "name": "Two numbers",
+                "member_ids": ["two", "three"],
+            },
+            token=token,
+        )
+        _ = stage.ok(
+            "rename_graph",
+            {"project_id": project_id, "graph_id": "two-numbers", "name": "Numbers"},
+            token=token,
+        )
+        _ = stage.ok(
+            "assign_to_graph",
+            {"project_id": project_id, "member_ids": ["three"], "graph_id": None},
+            token=token,
+        )
+        framed = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+        _ = stage.ok(
+            "dissolve_graph",
+            {"project_id": project_id, "graph_id": "two-numbers"},
+            token=token,
+        )
+        freed = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+
+    assert created["graph_id"] == "two-numbers"
+    assert [(graph["id"], graph["name"]) for graph in framed["graphs"]] == [
+        ("counting", "Counting"),
+        ("two-numbers", "Numbers"),
+    ]
+    homes = {
+        item["id"]: item["graph_id"] for item in [*framed["nodes"], *framed["cards"]]
+    }
+    assert homes == {
+        "two": "two-numbers",
+        "three": None,
+        "collect": "counting",
+        "count": "counting",
+        card_id: "counting",
+    }
+    # Framing moves nothing and cuts no wire.
+    assert len(framed["connections"]) == 3
+    assert [graph["id"] for graph in freed["graphs"]] == ["counting"]
+    assert {node["id"]: node["graph_id"] for node in freed["nodes"]}["two"] is None
+    assert [(node["x"], node["y"]) for node in freed["nodes"]] == [
+        (node["x"], node["y"]) for node in framed["nodes"]
+    ]
+
+
+def test_removing_a_graph_takes_its_contents_and_nothing_else(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-remove-graph.sqlite3") as stage:
+        token = stage.editor_token
+        project_id, _ = _build_counting_graph(stage, token)
+        _ = stage.ok(
+            "add_nodes",
+            {
+                "project_id": project_id,
+                "nodes": [{"id": "loose", "operator_id": "sequence.count"}],
+            },
+            token=token,
+        )
+
+        _ = stage.ok(
+            "remove_graph",
+            {"project_id": project_id, "graph_id": "counting"},
+            token=token,
+        )
+        canvas = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+
+    assert canvas["graphs"] == []
+    assert [node["id"] for node in canvas["nodes"]] == ["loose"]
+    assert canvas["cards"] == []
+    assert canvas["connections"] == []
+
+
+def test_a_graph_a_call_node_runs_cannot_be_taken_away(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-called-graph.sqlite3") as stage:
+        token = stage.editor_token
+        project_id, _ = _build_counting_graph(stage, token)
+        _ = stage.ok(
+            "add_call_node",
+            {
+                "project_id": project_id,
+                "callee_graph_id": "counting",
+                "node_id": "again",
+            },
+            token=token,
+        )
+
+        removed = stage.tool(
+            "remove_graph",
+            {"project_id": project_id, "graph_id": "counting"},
+            token=token,
+        )
+        dissolved = stage.tool(
+            "dissolve_graph",
+            {"project_id": project_id, "graph_id": "counting"},
+            token=token,
+        )
+        canvas = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+
+    assert removed["isError"] is True
+    assert dissolved["isError"] is True
+    assert [graph["id"] for graph in canvas["graphs"]] == ["counting"]
+
+
+def test_moving_a_graph_moves_everything_in_it(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-move-graph.sqlite3") as stage:
+        token = stage.editor_token
+        project_id, _ = _build_counting_graph(stage, token)
+        _ = stage.ok(
+            "add_note", {"project_id": project_id, "text": "Stays"}, token=token
+        )
+        before = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+
+        _ = stage.ok(
+            "move_items",
+            {
+                "project_id": project_id,
+                "moves": [{"id": "counting", "dx": 500, "dy": -50}],
+            },
+            token=token,
+        )
+        after = stage.ok("get_canvas", {"project_id": project_id}, token=token)
+
+    for kind in ("nodes", "cards"):
+        assert [(item["x"], item["y"]) for item in after[kind]] == [
+            (item["x"] + 500, item["y"] - 50) for item in before[kind]
+        ]
+    assert after["notes"] == before["notes"]
+
+
+def test_arrange_canvas_lays_nodes_out_by_data_flow(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-canvas-arrange.sqlite3") as stage:
         token = stage.editor_token
         project_id, _ = _build_counting_graph(stage, token)
@@ -470,7 +561,6 @@ def test_arrange_graph_lays_nodes_out_by_data_flow(tmp_path: Path) -> None:
             "move_items",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "moves": [
                     {"id": node_id, "x": 100, "y": 100}
                     for node_id in ("two", "three", "collect", "count")
@@ -481,8 +571,8 @@ def test_arrange_graph_lays_nodes_out_by_data_flow(tmp_path: Path) -> None:
         arranged = cast(
             dict[str, Any],
             stage.ok(
-                "arrange_graph",
-                {"project_id": project_id, "graph_id": "main"},
+                "arrange_canvas",
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -490,7 +580,7 @@ def test_arrange_graph_lays_nodes_out_by_data_flow(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -514,14 +604,14 @@ def test_restore_checkpoint_undoes_an_edit(tmp_path: Path) -> None:
         revision = int(checkpoint["checkpoint_revision"])
         _ = stage.ok(
             "remove_items",
-            {"project_id": project_id, "graph_id": "main", "ids": ["count"]},
+            {"project_id": project_id, "ids": ["count"]},
             token=token,
         )
         removed_canvas = cast(
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -541,7 +631,7 @@ def test_restore_checkpoint_undoes_an_edit(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=token,
             ),
         )
@@ -626,7 +716,6 @@ def test_reader_token_cannot_edit_the_canvas(tmp_path: Path) -> None:
             "move_items",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "moves": [{"id": "two", "x": 10, "y": 20}],
             },
             token=stage.reader_token,
@@ -635,7 +724,7 @@ def test_reader_token_cannot_edit_the_canvas(tmp_path: Path) -> None:
             dict[str, Any],
             stage.ok(
                 "get_canvas",
-                {"project_id": project_id, "graph_id": "main"},
+                {"project_id": project_id},
                 token=stage.reader_token,
             ),
         )

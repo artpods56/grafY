@@ -1,18 +1,11 @@
-"""Projects and the Graphs inside them: create, find, rename, file, and move between
+"""Projects: create, find, rename, file, and move between
 deployments."""
 
-from typing import Annotated, Any, Final, cast
+from typing import Annotated, Any, Final
 from uuid import UUID
 
-from fastmcp.exceptions import ToolError
 from grafy_client import ProjectHead
-from grafy_core.domain.collaboration import (
-    AddGraphCommand,
-    ProjectCommand,
-    RemoveGraphCommand,
-    RenameGraphCommand,
-    RenameProjectCommand,
-)
+from grafy_core.domain.collaboration import RenameProjectCommand
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import (
@@ -22,7 +15,6 @@ from grafy_api.adapters.mcp.context import (
     READ,
     dump,
     grafy,
-    graph_of,
     tool,
 )
 
@@ -38,86 +30,36 @@ def _head_summary(head: ProjectHead) -> dict[str, Any]:
     }
 
 
-async def _submit(project_id: UUID, *commands: ProjectCommand) -> dict[str, Any]:
-    async with grafy() as (client, workspace_id):
-        submitted = await client.projects.apply(workspace_id, project_id, commands)
-    return _head_summary(submitted.head)
-
-
 async def list_projects() -> list[dict[str, Any]]:
     """Projects in the Workspace, with counts describing their live heads."""
     async with grafy() as (client, workspace_id):
         return [dump(item) for item in await client.projects.list(workspace_id)]
 
 
-async def create_project(
-    name: str,
-    graph_id: str = "main",
-    graph_name: str = "Main",
-) -> dict[str, Any]:
-    """Create a Project holding one empty Graph."""
+async def create_project(name: str) -> dict[str, Any]:
+    """Create a Project: one empty canvas."""
     async with grafy() as (client, workspace_id):
-        project = await client.projects.create(
-            workspace_id, name=name, graph_id=graph_id, graph_name=graph_name
-        )
+        project = await client.projects.create(workspace_id, name=name)
         return dump(project)
 
 
-async def get_project(
-    project_id: UUID,
-    graph_id: Annotated[
-        str | None, Field(description="Return only this Graph's document")
-    ] = None,
-) -> dict[str, Any]:
-    """The live head of a Project: sequences, checkpoint revision, Graph documents.
+async def get_project(project_id: UUID) -> dict[str, Any]:
+    """The live head of a Project: sequences, checkpoint revision, canvas document.
 
-    For a compact view of one Graph's canvas (positions, wiring, cards) use
-    `get_canvas` instead.
+    For a compact view of the canvas (positions, wiring, cards) or of one Graph on
+    it use `get_canvas` instead.
     """
     async with grafy() as (client, workspace_id):
-        head = dump(await client.projects.head(workspace_id, project_id))
-    if graph_id is not None:
-        document = cast(dict[str, Any], head["document"])
-        graphs = cast(list[dict[str, Any]], document["graphs"])
-        document["graphs"] = [graph for graph in graphs if graph["id"] == graph_id]
-        if not document["graphs"]:
-            raise ToolError(f"Project has no graph {graph_id!r}")
-    return head
+        return dump(await client.projects.head(workspace_id, project_id))
 
 
 async def rename_project(project_id: UUID, name: str) -> dict[str, Any]:
     """Give a Project a new name."""
     async with grafy() as (client, workspace_id):
         project = await client.projects.get(workspace_id, project_id)
-    return await _submit(
-        project_id, RenameProjectCommand(name=name, expected_name=project.name)
-    )
-
-
-async def add_graph(project_id: UUID, graph_id: str, name: str) -> dict[str, Any]:
-    """Add an empty Graph to a Project. Any Graph can be called from another as a
-    node (`add_call_node`), the way a function is: the inputs nothing feeds and
-    the outputs nothing reads are that node's ports."""
-    return await _submit(project_id, AddGraphCommand(graph_id=graph_id, name=name))
-
-
-async def rename_graph(project_id: UUID, graph_id: str, name: str) -> dict[str, Any]:
-    """Give one Graph of a Project a new name; its id stays."""
-    async with grafy() as (client, workspace_id):
-        head = await client.projects.head(workspace_id, project_id)
-    current = graph_of(head, graph_id)
-    return await _submit(
-        project_id,
-        RenameGraphCommand(graph_id=graph_id, name=name, expected_name=current.name),
-    )
-
-
-async def remove_graph(project_id: UUID, graph_id: str) -> dict[str, Any]:
-    """Remove a Graph from a Project. Refused while another Graph calls it.
-
-    A checkpoint restore brings it back.
-    """
-    return await _submit(project_id, RemoveGraphCommand(graph_id=graph_id))
+        command = RenameProjectCommand(name=name, expected_name=project.name)
+        submitted = await client.projects.apply(workspace_id, project_id, [command])
+    return _head_summary(submitted.head)
 
 
 async def export_project(
@@ -260,9 +202,6 @@ TOOLS: Final = (
     tool(create_project, EDIT, tags={"projects"}),
     tool(get_project, READ, tags={"projects"}),
     tool(rename_project, IDEMPOTENT_EDIT, tags={"projects"}),
-    tool(add_graph, EDIT, tags={"projects"}),
-    tool(rename_graph, IDEMPOTENT_EDIT, tags={"projects"}),
-    tool(remove_graph, DESTRUCTIVE, tags={"projects"}),
     tool(export_project, READ, tags={"projects"}),
     tool(import_project, EDIT, tags={"projects"}),
     tool(copy_project, EDIT, tags={"projects"}),

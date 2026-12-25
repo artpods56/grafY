@@ -57,7 +57,7 @@ def _wire_review(
     candidates: dict[str, Any] | None = None,
     config_overrides: dict[str, Any] | None = None,
 ) -> None:
-    graph = {"project_id": project_id, "graph_id": "main"}
+    project = {"project_id": project_id}
     config = {
         "key_column": "seat_id",
         "label_column": "name",
@@ -68,7 +68,7 @@ def _wire_review(
     stage.ok(
         "add_nodes",
         {
-            **graph,
+            **project,
             "nodes": [
                 {
                     "id": "review",
@@ -81,20 +81,16 @@ def _wire_review(
     )
     commands: list[dict[str, Any]] = [
         {
-            "kind": "in_graph",
-            "graph_id": "main",
-            "command": {
-                "kind": "add_origin",
-                "origin": {
-                    "id": "items-review",
-                    "to_node": "review",
-                    "to_port": "items",
-                    "value": {
-                        "artifact_id": table["artifact_id"],
-                        "artifact_type": "table.data",
-                        "schema_version": 1,
-                        "content_hash": table["content_hash"],
-                    },
+            "kind": "add_origin",
+            "origin": {
+                "id": "items-review",
+                "to_node": "review",
+                "to_port": "items",
+                "value": {
+                    "artifact_id": table["artifact_id"],
+                    "artifact_type": "table.data",
+                    "schema_version": 1,
+                    "content_hash": table["content_hash"],
                 },
             },
         }
@@ -102,20 +98,16 @@ def _wire_review(
     if candidates is not None:
         commands.append(
             {
-                "kind": "in_graph",
-                "graph_id": "main",
-                "command": {
-                    "kind": "add_origin",
-                    "origin": {
-                        "id": "candidates-review",
-                        "to_node": "review",
-                        "to_port": "candidates",
-                        "value": {
-                            "artifact_id": candidates["artifact_id"],
-                            "artifact_type": "table.data",
-                            "schema_version": 1,
-                            "content_hash": candidates["content_hash"],
-                        },
+                "kind": "add_origin",
+                "origin": {
+                    "id": "candidates-review",
+                    "to_node": "review",
+                    "to_port": "candidates",
+                    "value": {
+                        "artifact_id": candidates["artifact_id"],
+                        "artifact_type": "table.data",
+                        "schema_version": 1,
+                        "content_hash": candidates["content_hash"],
                     },
                 },
             }
@@ -165,7 +157,7 @@ def _setup_review(
         candidates=candidates_table,
         config_overrides=config_overrides,
     )
-    address = {"project_id": project_id, "graph_id": "main", "node_id": "review"}
+    address = {"project_id": project_id, "node_id": "review"}
     return address, items_table, candidates_table
 
 
@@ -283,7 +275,6 @@ def test_mcp_review_proposals_list_and_handback(tmp_path: Path) -> None:
         _wire_review(stage, project_id, table, token)
         address = {
             "project_id": project_id,
-            "graph_id": "main",
             "node_id": "review",
         }
 
@@ -325,7 +316,6 @@ def test_mcp_review_proposals_list_and_handback(tmp_path: Path) -> None:
                 "record_key": "osada/50",
                 "note": "slash key",
                 "inspection_context": {
-                    "graph_id": "main",
                     "view_id": "source",
                     "panes": [
                         {
@@ -499,7 +489,6 @@ def test_inspect_review_items_separates_orphaned_saved_decisions(
             submitted = api.reviews.submit_review_decisions(
                 workspace_id=stage.workspace.id,
                 project_id=address["project_id"],
-                graph_id="main",
                 node_id="review",
                 headers={
                     "Origin": "http://testserver",
@@ -555,13 +544,9 @@ def test_inspect_review_items_separates_orphaned_saved_decisions(
                 "project_id": address["project_id"],
                 "commands": [
                     {
-                        "kind": "in_graph",
-                        "graph_id": "main",
-                        "command": {
-                            "kind": "update_origin",
-                            "origin": replacement_origin,
-                            "expected_origin": expected_origin,
-                        },
+                        "kind": "update_origin",
+                        "origin": replacement_origin,
+                        "expected_origin": expected_origin,
                     }
                 ],
             },
@@ -896,7 +881,7 @@ def test_human_submit_has_no_mcp_tool_and_a_pat_is_refused(tmp_path: Path) -> No
 
         response = stage.client.post(
             f"/v1/workspaces/{stage.workspace.id}/projects/{address['project_id']}"
-            "/graphs/main/reviews/review/decisions",
+            "/reviews/review/decisions",
             headers={"Authorization": f"Bearer {stage.editor_token}"},
             json={
                 "expected_decisions_artifact_id": None,
@@ -974,7 +959,7 @@ def test_patch_diff_inspect_propose_browser_accept_and_apply(tmp_path: Path) -> 
             },
             token,
         )
-        address = {"project_id": project_id, "graph_id": "main", "node_id": "review"}
+        address = {"project_id": project_id, "node_id": "review"}
         inspected = cast(
             dict[str, Any],
             stage.ok(
@@ -1016,7 +1001,7 @@ def test_patch_diff_inspect_propose_browser_accept_and_apply(tmp_path: Path) -> 
         try:
             accepted = stage.client.post(
                 f"/v1/workspaces/{stage.workspace.id}/projects/{project_id}"
-                "/graphs/main/reviews/review/decisions",
+                "/reviews/review/decisions",
                 headers={
                     "Origin": "http://testserver",
                     "X-CSRF-Token": stage.csrf_value,
@@ -1039,9 +1024,7 @@ def test_patch_diff_inspect_propose_browser_accept_and_apply(tmp_path: Path) -> 
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["decisions"][0]["decision_status"] == "edited"
 
-        run = stage.ok(
-            "start_run", {"project_id": project_id, "graph_id": "main"}, token=token
-        )
+        run = stage.ok("start_run", {"project_id": project_id}, token=token)
         finished = stage.ok(
             "wait_for_run",
             {
@@ -1057,7 +1040,7 @@ def test_patch_diff_inspect_propose_browser_accept_and_apply(tmp_path: Path) -> 
             dict[str, Any],
             stage.ok(
                 "get_instance_result",
-                {"project_id": project_id, "graph_id": "main", "node_id": "review"},
+                {"project_id": project_id, "node_id": "review"},
                 token=token,
             ),
         )

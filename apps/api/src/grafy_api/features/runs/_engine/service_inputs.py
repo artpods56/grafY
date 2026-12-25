@@ -112,7 +112,7 @@ class ServiceInputBuilder:
                     actor_user_id=request.actor_user_id,
                     workspace_id=self._workspace_id,
                     project_id=self._project_id,
-                    graph_id=source.key.graph_id,
+                    graph_id=source.node.graph_id,
                     node_id=source.key.node_id,
                     call_path=source.key.call_path,
                     fingerprint=request.upstream_fingerprints.get(source.key),

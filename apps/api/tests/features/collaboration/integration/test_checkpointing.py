@@ -51,7 +51,7 @@ def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
             assert response.status_code == 200, response.text
             frame = {
                 "type": "project.checkpointed",
-                "protocol_version": 2,
+                "protocol_version": 3,
                 "room_epoch": head["room_epoch"],
                 "checkpoint_sequence": accepted["sequence"],
                 "checkpoint_revision": 2,

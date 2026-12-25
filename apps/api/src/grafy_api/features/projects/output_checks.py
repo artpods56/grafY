@@ -37,7 +37,6 @@ async def list_output_checks(
     uow_factory: IdentityUnitOfWorkFactoryDependency,
     project_access: ViewProjectAccess,
     runs_access: ViewRunsAccess,
-    graph_id: Annotated[str, Query(min_length=1, max_length=255)],
     node_id: Annotated[str, Query(min_length=1, max_length=255)],
     port: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> OutputCheckListResponse:
@@ -53,7 +52,6 @@ async def list_output_checks(
         OutputPortRef(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=graph_id,
             node_id=node_id,
             port=port,
         )
@@ -111,7 +109,6 @@ async def put_output_checks(
         OutputPortRef(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=body.graph_id,
             node_id=body.node_id,
             port=body.port,
         ),

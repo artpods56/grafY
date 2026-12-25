@@ -19,7 +19,6 @@ import pytest
 from grafy_client import wire
 from grafy_testkit.api.mcp import call_mcp_tool
 from grafy_testkit.api.runs import (
-    FLOW_GRAPH_ID,
     RoomHarness,
 )
 
@@ -56,7 +55,6 @@ def _saved_view_id(harness: RoomHarness, token: str) -> str:
         "save_view",
         {
             "project_id": project_id,
-            "graph_id": FLOW_GRAPH_ID,
             "view": {
                 "title": "Places",
                 "panes": [
@@ -107,9 +105,7 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
     reader = reader_response.data.token
     view_id = _saved_view_id(project_room, agent)
 
-    request = wire.ViewSessionCreateRequest(
-        graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-    )
+    request = wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p")
     headers = project_room.bearer(agent)
 
     created = api.view_sessions.open_view_session(
@@ -160,7 +156,7 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
 
     browser_open = api.raw.post(
         _sessions_path(project_room),
-        json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id},
+        json={"view_id": view_id},
     )
     browser_patch = api.raw.patch(
         _session_path(project_room, first.session_id),
@@ -221,9 +217,7 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
         workspace_id=project_room.workspace_id,
         project_id=project_room.project_id,
         headers=project_room.bearer(agent),
-        body=wire.ViewSessionCreateRequest(
-            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-        ),
+        body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
     )
     assert opened_response.status_code == 201, opened_response.text
     opened = opened_response.data
@@ -360,9 +354,7 @@ def test_close_emits_presence_leave_and_subsequent_reads_are_404(
             workspace_id=project_room.workspace_id,
             project_id=project_room.project_id,
             headers=project_room.bearer(agent),
-            body=wire.ViewSessionCreateRequest(
-                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-            ),
+            body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
         )
         assert opened_response.status_code == 201, opened_response.text
         opened = opened_response.data
@@ -429,9 +421,7 @@ def test_revoking_the_pat_drops_the_session_and_announces_the_leave(
             workspace_id=project_room.workspace_id,
             project_id=project_room.project_id,
             headers=project_room.bearer(agent),
-            body=wire.ViewSessionCreateRequest(
-                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-            ),
+            body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
         )
         assert opened_response.status_code == 201, opened_response.text
         opened = opened_response.data
@@ -480,9 +470,7 @@ def test_an_expired_session_is_dropped_on_the_next_read(
             workspace_id=project_room.workspace_id,
             project_id=project_room.project_id,
             headers=project_room.bearer(agent),
-            body=wire.ViewSessionCreateRequest(
-                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-            ),
+            body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
         )
         assert opened_response.status_code == 201, opened_response.text
         opened = opened_response.data
@@ -527,7 +515,6 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
         "describe_view",
         {
             "project_id": project_id,
-            "graph_id": FLOW_GRAPH_ID,
             "view_id": view_id,
         },
     )["version"]
@@ -536,9 +523,7 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
         workspace_id=project_room.workspace_id,
         project_id=project_room.project_id,
         headers=project_room.bearer(agent),
-        body=wire.ViewSessionCreateRequest(
-            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-        ),
+        body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
     )
     assert edited_response.status_code == 201, edited_response.text
     edited = edited_response.data
@@ -559,7 +544,6 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
         "revise_view",
         {
             "project_id": project_id,
-            "graph_id": FLOW_GRAPH_ID,
             "view_id": view_id,
             "expected_version": version,
             "operations": [{"op": "set_title", "title": "Renamed"}],
@@ -596,16 +580,13 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
         workspace_id=project_room.workspace_id,
         project_id=project_room.project_id,
         headers=project_room.bearer(agent),
-        body=wire.ViewSessionCreateRequest(
-            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
-        ),
+        body=wire.ViewSessionCreateRequest(view_id=view_id, active_pane_id="p"),
     )
     assert removed_response.status_code == 201, removed_response.text
     removed = removed_response.data
     removed_id = str(removed.session_id)
     target: dict[str, object] = {
         "project_id": project_id,
-        "graph_id": FLOW_GRAPH_ID,
         "view_id": view_id,
     }
     current = _successful_tool_result(project_room, agent, "describe_view", target)

@@ -52,19 +52,18 @@ from grafy_core.contracts.table import (
     TableValueType,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphPoint,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
@@ -348,14 +347,14 @@ class RecordingNodeSecrets(NodeSecretResolverPort):
         return f"revision-{node_id}"
 
 
-OCR_READER = GraphNode(
+OCR_READER = CanvasNode(
     kind="builtin",
     id="ocr",
     operator_id="ocr.read_document",
     operator_version=1,
     position=GraphPoint(x=0, y=0),
 )
-PROVIDER_TO_OCR = GraphEdge(
+PROVIDER_TO_OCR = CanvasEdge(
     id="provider-engine-ocr-engine",
     from_node="provider",
     from_port="engine",
@@ -365,19 +364,17 @@ PROVIDER_TO_OCR = GraphEdge(
 
 
 def _expand(
-    *nodes: GraphNode,
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    *nodes: CanvasNode,
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
 ) -> ExpandedGraph:
-    document = GraphDocument(
+    document = CanvasDocument(
         nodes=tuple(nodes),
         edges=tuple(edges),
         origins=tuple(origins),
     )
-    project = ProjectDocument(
-        graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=document),),
-    )
-    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY)
+    project = document
+    return expand_canvas(project, project_id=PROJECT_KEY)
 
 
 def _png() -> bytes:
@@ -567,7 +564,7 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
     secrets.keys["right-provider"] = "key-right"
     raster = await _write_raster(values)
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="left-provider",
             operator_id="test.full_ocr_provider",
@@ -575,7 +572,7 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
             config={"label": "shared"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="right-provider",
             operator_id="test.full_ocr_provider",
@@ -583,14 +580,14 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
             config={"label": "shared"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="left",
             operator_id="ocr.read_document",
             operator_version=1,
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="right",
             operator_id="ocr.read_document",
@@ -598,14 +595,14 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
             position=GraphPoint(x=0, y=0),
         ),
         edges=(
-            GraphEdge(
+            CanvasEdge(
                 id="left-provider-engine-left-engine",
                 from_node="left-provider",
                 from_port="engine",
                 to_node="left",
                 to_port="engine",
             ),
-            GraphEdge(
+            CanvasEdge(
                 id="right-provider-engine-right-engine",
                 from_node="right-provider",
                 from_port="engine",
@@ -614,13 +611,13 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
             ),
         ),
         origins=(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o-left",
                 to_node="left",
                 to_port="document",
                 value=raster,
             ),
-            GraphOrigin(
+            CanvasOrigin(
                 id="o-right",
                 to_node="right",
                 to_port="document",
@@ -666,7 +663,7 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(
     secrets.keys["provider"] = "key"
     raster = await _write_raster(values)
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="provider",
             operator_id="test.blocks_ocr_provider",
@@ -674,7 +671,7 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(
             position=GraphPoint(x=0, y=0),
         ),
         OCR_READER,
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="draw",
             operator_id="test.draw_boxes",
@@ -683,7 +680,7 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(
         ),
         edges=(
             PROVIDER_TO_OCR,
-            GraphEdge(
+            CanvasEdge(
                 id="ocr-regions-draw-regions",
                 from_node="ocr",
                 from_port="regions",
@@ -692,7 +689,7 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(
             ),
         ),
         origins=(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o-doc",
                 to_node="ocr",
                 to_port="document",
@@ -756,7 +753,7 @@ async def test_an_unfed_reader_plug_is_refused(harness: Harness) -> None:
     graph = _expand(
         OCR_READER,
         origins=(
-            GraphOrigin(
+            CanvasOrigin(
                 id="o-doc",
                 to_node="ocr",
                 to_port="document",
@@ -799,7 +796,7 @@ async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
     )
     for label, document in (("scan", raster), ("pdf", pdf)):
         graph = _expand(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="provider",
                 operator_id="test.full_ocr_provider",
@@ -810,7 +807,7 @@ async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
             OCR_READER,
             edges=(PROVIDER_TO_OCR,),
             origins=(
-                GraphOrigin(
+                CanvasOrigin(
                     id=f"o-{label}",
                     to_node="ocr",
                     to_port="document",
@@ -879,34 +876,26 @@ async def test_run_service_marks_ocr_stale_when_the_provider_changes(
         return stores.setdefault(workspace_id, InMemoryResultStore())
 
     raster = await _write_raster(values)
-    project = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id=GRAPH_ID,
-                name="Main",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="provider",
-                            operator_id="test.full_ocr_provider",
-                            operator_version=1,
-                            position=GraphPoint(x=0, y=0),
-                        ),
-                        OCR_READER,
-                    ),
-                    edges=(PROVIDER_TO_OCR,),
-                    origins=(
-                        GraphOrigin(
-                            id="o-doc",
-                            to_node="ocr",
-                            to_port="document",
-                            value=raster,
-                        ),
-                    ),
-                ),
+    project = CanvasDocument(
+        nodes=(
+            CanvasNode(
+                kind="builtin",
+                id="provider",
+                operator_id="test.full_ocr_provider",
+                operator_version=1,
+                position=GraphPoint(x=0, y=0),
             ),
-        )
+            OCR_READER,
+        ),
+        edges=(PROVIDER_TO_OCR,),
+        origins=(
+            CanvasOrigin(
+                id="o-doc",
+                to_node="ocr",
+                to_port="document",
+                value=raster,
+            ),
+        ),
     )
     documents = FakeProjectDocumentSource(project)
     events = FakeRunEvents()
@@ -934,65 +923,56 @@ async def test_run_service_marks_ocr_stale_when_the_provider_changes(
         concurrency=2,
         service_operators=registry.service_operators,
     )
-    run = await service.start(
+    started = await service.start(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         targets=[RunTarget(node_id="ocr")],
         started_by_user_id=USER_ID,
     )
-    finished = await events.until("run_finished", run_id=run.id)
+    finished = await events.until("run_finished", run_id=started.run.id)
     assert finished.run is not None
     assert finished.run.status is RunStatus.SUCCEEDED
 
     states = await service.instance_states(
-        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, graph_id=GRAPH_ID
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
     ocr_state = next(s for s in states if s.key.node_id == "ocr")
     assert ocr_state.state is InstanceState.FRESH
     first_fp = ocr_state.fingerprint
 
     documents.edit(
-        ProjectDocument(
-            graphs=(
-                GraphDefinition(
-                    id=GRAPH_ID,
-                    name="Main",
-                    document=GraphDocument(
-                        nodes=(
-                            GraphNode(
-                                kind="builtin",
-                                id="other",
-                                operator_id="test.blocks_ocr_provider",
-                                operator_version=1,
-                                position=GraphPoint(x=0, y=0),
-                            ),
-                            OCR_READER,
-                        ),
-                        edges=(
-                            GraphEdge(
-                                id="other-engine-ocr-engine",
-                                from_node="other",
-                                from_port="engine",
-                                to_node="ocr",
-                                to_port="engine",
-                            ),
-                        ),
-                        origins=(
-                            GraphOrigin(
-                                id="o-doc",
-                                to_node="ocr",
-                                to_port="document",
-                                value=raster,
-                            ),
-                        ),
-                    ),
+        CanvasDocument(
+            nodes=(
+                CanvasNode(
+                    kind="builtin",
+                    id="other",
+                    operator_id="test.blocks_ocr_provider",
+                    operator_version=1,
+                    position=GraphPoint(x=0, y=0),
                 ),
-            )
+                OCR_READER,
+            ),
+            edges=(
+                CanvasEdge(
+                    id="other-engine-ocr-engine",
+                    from_node="other",
+                    from_port="engine",
+                    to_node="ocr",
+                    to_port="engine",
+                ),
+            ),
+            origins=(
+                CanvasOrigin(
+                    id="o-doc",
+                    to_node="ocr",
+                    to_port="document",
+                    value=raster,
+                ),
+            ),
         )
     )
     states = await service.instance_states(
-        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, graph_id=GRAPH_ID
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
     ocr_state = next(s for s in states if s.key.node_id == "ocr")
     assert ocr_state.state is InstanceState.STALE
@@ -1068,7 +1048,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
     client = httpx.AsyncClient(transport=httpx.MockTransport(craft))
     window = {"page": 1, "col": 11, "row": 13, "width": 2, "height": 2}
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="select",
             operator_id="image.select_tiff_window",
@@ -1076,14 +1056,14 @@ async def test_craft_provider_persists_source_pixel_polygons(
             config={**window, "scope": "Selected area"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="craft",
             operator_id="ocr.craft_provider",
             operator_version=1,
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="detect",
             operator_id="ocr.detect_tiff_text",
@@ -1092,14 +1072,14 @@ async def test_craft_provider_persists_source_pixel_polygons(
             position=GraphPoint(x=0, y=0),
         ),
         edges=(
-            GraphEdge(
+            CanvasEdge(
                 id="selected-area",
                 from_node="select",
                 from_port="window",
                 to_node="detect",
                 to_port="window",
             ),
-            GraphEdge(
+            CanvasEdge(
                 id="craft-detector-detect-detector",
                 from_node="craft",
                 from_port="detector",
@@ -1108,7 +1088,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
             ),
         ),
         origins=(
-            GraphOrigin(
+            CanvasOrigin(
                 id="scan",
                 to_node="select",
                 to_port="tiff",

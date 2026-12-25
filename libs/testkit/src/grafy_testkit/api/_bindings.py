@@ -278,7 +278,7 @@ class RunsCalls:
         self.get_instance_result = portal.bind(resources.runs.get_instance_result)
         self.get_instance_results = portal.bind(resources.runs.get_instance_results)
         self.get_run = portal.bind(resources.runs.get_run)
-        self.list_graph_instances = portal.bind(resources.runs.list_graph_instances)
+        self.list_instances = portal.bind(resources.runs.list_instances)
         self.list_runs = portal.bind(resources.runs.list_runs)
         self.start_run = portal.bind(resources.runs.start_run)
         self.stream_node_preview = portal.bind(resources.runs.stream_node_preview)

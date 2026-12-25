@@ -9,11 +9,11 @@ from uuid import uuid4
 
 import pytest
 from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
+from grafy_core.nodes import bind_active_node, emit_node_preview
 from grafy_core.nodes.context import (
     MAX_NODE_PREVIEW_BYTES,
     NodeExecutionContext,
 )
-from grafy_core.nodes import bind_active_node, emit_node_preview
 
 
 def _parse_sse_chunk(chunk: str) -> tuple[str, dict[str, object]]:
@@ -37,7 +37,6 @@ async def test_ring_buffer_caps_frames_and_resets_on_new_computation() -> None:
         hub.publish(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id="root",
             node_id="read_text",
             computation_id="comp-1",
             sequence=seq,
@@ -47,10 +46,7 @@ async def test_ring_buffer_caps_frames_and_resets_on_new_computation() -> None:
         )
 
     buffered = hub.snapshot(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id="root",
-        node_id="read_text",
+        workspace_id=workspace_id, project_id=project_id, node_id="read_text"
     )
     assert [frame.sequence for frame in buffered] == [3, 4, 5]
     assert buffered[0].data_url is not None
@@ -61,7 +57,6 @@ async def test_ring_buffer_caps_frames_and_resets_on_new_computation() -> None:
     hub.publish(
         workspace_id=workspace_id,
         project_id=project_id,
-        graph_id="root",
         node_id="read_text",
         computation_id="comp-2",
         sequence=1,
@@ -70,10 +65,7 @@ async def test_ring_buffer_caps_frames_and_resets_on_new_computation() -> None:
         data=b'{"model":"gpt-4.1-mini"}',
     )
     refreshed = hub.snapshot(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id="root",
-        node_id="read_text",
+        workspace_id=workspace_id, project_id=project_id, node_id="read_text"
     )
     assert len(refreshed) == 1
     assert refreshed[0].computation_id == "comp-2"
@@ -91,7 +83,6 @@ async def test_lru_eviction_caps_buffered_nodes() -> None:
         hub.publish(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id="root",
             node_id=node_id,
             computation_id="c1",
             sequence=1,
@@ -101,33 +92,18 @@ async def test_lru_eviction_caps_buffered_nodes() -> None:
         )
 
     assert (
-        hub.snapshot(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id="root",
-            node_id="n1",
-        )
+        hub.snapshot(workspace_id=workspace_id, project_id=project_id, node_id="n1")
         == []
     )
     assert (
         len(
-            hub.snapshot(
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph_id="root",
-                node_id="n2",
-            )
+            hub.snapshot(workspace_id=workspace_id, project_id=project_id, node_id="n2")
         )
         == 1
     )
     assert (
         len(
-            hub.snapshot(
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph_id="root",
-                node_id="n3",
-            )
+            hub.snapshot(workspace_id=workspace_id, project_id=project_id, node_id="n3")
         )
         == 1
     )
@@ -162,10 +138,7 @@ async def test_sse_replays_buffered_frames_and_streams_live_updates() -> None:
 
     async def consume() -> None:
         async for chunk in hub.subscribe(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id="root",
-            node_id="node-1",
+            workspace_id=workspace_id, project_id=project_id, node_id="node-1"
         ):
             parsed = _parse_sse_chunk(chunk)
             received.append(parsed)
@@ -185,6 +158,26 @@ async def test_sse_replays_buffered_frames_and_streams_live_updates() -> None:
     assert received[0][0] == "ready"
     assert [item[1]["label"] for item in received[1:]] == ["Sheet 1", "Sheet 2"]
     assert received[2][1]["detail"] == "gpt-4.1-mini"
+
+
+async def test_a_step_outside_every_graph_shows_a_preview() -> None:
+    hub = NodePreviewHub(max_nodes=4, max_frames_per_node=8)
+    loose = NodeExecutionContext(
+        workspace_id=uuid4(),
+        project_id=uuid4(),
+        graph_id=None,
+        node_id="loose",
+        preview_reporter=ProjectNodePreview(hub, interval=0),
+    )
+
+    async with bind_active_node(loose):
+        await emit_node_preview(loose, "Sheet 1", data=b"png")
+
+    assert loose.workspace_id is not None and loose.project_id is not None
+    frames = hub.snapshot(
+        workspace_id=loose.workspace_id, project_id=loose.project_id, node_id="loose"
+    )
+    assert [frame.label for frame in frames] == ["Sheet 1"]
 
 
 @pytest.mark.asyncio
@@ -245,11 +238,7 @@ async def test_preview_samples_bursts_without_subscribers_and_flushes_on_finish(
         preview_reporter=reporter,
     )
     snapshot = partial(
-        hub.snapshot,
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id="g",
-        node_id="ocr",
+        hub.snapshot, workspace_id=workspace_id, project_id=project_id, node_id="ocr"
     )
 
     for i in range(500):
@@ -273,17 +262,12 @@ async def test_image_encoding_is_lazy_and_shared_across_readers_and_reconnect() 
     hub = NodePreviewHub()
     workspace_id, project_id = uuid4(), uuid4()
     subscribe = partial(
-        hub.subscribe,
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id="g",
-        node_id="ocr",
+        hub.subscribe, workspace_id=workspace_id, project_id=project_id, node_id="ocr"
     )
     with patch("base64.b64encode", wraps=base64.b64encode) as encode:
         hub.publish(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id="g",
             node_id="ocr",
             computation_id="c",
             sequence=7,
@@ -300,10 +284,7 @@ async def test_image_encoding_is_lazy_and_shared_across_readers_and_reconnect() 
         frame = await anext(first)
         other = await anext(second)
         snapshot = hub.snapshot(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id="g",
-            node_id="ocr",
+            workspace_id=workspace_id, project_id=project_id, node_id="ocr"
         )
         reconnect = subscribe()
         again = await anext(reconnect)
@@ -322,7 +303,7 @@ async def test_slow_subscriber_drops_frames_evicted_by_node_byte_limit() -> None
     hub = NodePreviewHub(max_bytes_per_node=5)
     workspace_id, project_id = uuid4(), uuid4()
     stream = hub.subscribe(
-        workspace_id=workspace_id, project_id=project_id, graph_id="g", node_id="ocr"
+        workspace_id=workspace_id, project_id=project_id, node_id="ocr"
     )
     ready = await anext(stream)
     assert ready.startswith("event: ready")
@@ -331,7 +312,6 @@ async def test_slow_subscriber_drops_frames_evicted_by_node_byte_limit() -> None
         hub.publish(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id="g",
             node_id="ocr",
             computation_id="c",
             sequence=sequence,
@@ -340,7 +320,7 @@ async def test_slow_subscriber_drops_frames_evicted_by_node_byte_limit() -> None
             data=data,
         )
     frames = hub.snapshot(
-        workspace_id=workspace_id, project_id=project_id, graph_id="g", node_id="ocr"
+        workspace_id=workspace_id, project_id=project_id, node_id="ocr"
     )
     live = await anext(stream), await anext(stream)
     await hub.shutdown()
@@ -352,9 +332,7 @@ async def test_slow_subscriber_drops_frames_evicted_by_node_byte_limit() -> None
 def test_total_byte_limit_evicts_lru_node_and_releases_replaced_bytes() -> None:
     hub = NodePreviewHub(max_total_bytes=6)
     workspace_id, project_id = uuid4(), uuid4()
-    snapshot = partial(
-        hub.snapshot, workspace_id=workspace_id, project_id=project_id, graph_id="g"
-    )
+    snapshot = partial(hub.snapshot, workspace_id=workspace_id, project_id=project_id)
 
     for node, computation, data in (
         ("a", "old", b"1234"),
@@ -365,7 +343,6 @@ def test_total_byte_limit_evicts_lru_node_and_releases_replaced_bytes() -> None:
         hub.publish(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id="g",
             node_id=node,
             computation_id=computation,
             sequence=1,
@@ -380,7 +357,6 @@ def test_total_byte_limit_evicts_lru_node_and_releases_replaced_bytes() -> None:
     hub.publish(
         workspace_id=workspace_id,
         project_id=project_id,
-        graph_id="g",
         node_id="d",
         computation_id="c",
         sequence=1,
@@ -411,11 +387,7 @@ async def test_materialized_preview_keeps_its_byte_charge_and_drops_do_not_skip_
         preview_reporter=ProjectNodePreview(hub, interval=0),
     )
     snapshot = partial(
-        hub.snapshot,
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id="g",
-        node_id="ocr",
+        hub.snapshot, workspace_id=workspace_id, project_id=project_id, node_id="ocr"
     )
     await context.preview("Page 1", data=b"123")
     first = snapshot()

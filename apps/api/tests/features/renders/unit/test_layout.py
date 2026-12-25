@@ -3,12 +3,12 @@
 from grafy_api.features.renders import layout
 from grafy_api.features.renders.models import RenderRect
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
 )
+from grafy_core.kernel.project import CanvasDocument
 
-from apps.api.tests.features.renders.render_documents import make_document
+from apps.api.tests.features.renders.render_documents import GRAPH_ID, make_document
 
 
 def test_split_tree_row_and_col_exact_geometry() -> None:
@@ -65,28 +65,43 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
     assert clamped["b"] == RenderRect(x=0, y=404, width=800, height=500 - 400 - 4)
 
 
-def test_canvas_world_bounds_covers_nodes_cards_and_annotations() -> None:
-    document = make_document()
-    bounds = layout.canvas_world_bounds(document)
-    # Annotation zone spans -100..1700 x -100..900, cards reach 1700 x 800.
-    assert bounds.min_x == -100.0 - layout.WORLD_BOUNDS_PADDING
-    assert bounds.min_y == -100.0 - layout.WORLD_BOUNDS_PADDING
-    assert bounds.max_x == 1700.0 + layout.WORLD_BOUNDS_PADDING
-    assert bounds.max_y == 900.0 + layout.WORLD_BOUNDS_PADDING
+def test_canvas_world_bounds_covers_frames_nodes_cards_and_notes() -> None:
+    bounds = layout.canvas_world_bounds(layout.whole_canvas(make_document()))
+
+    # The frame pads its members by 50 and has a header of 25. The note reaches 880.
+    assert bounds.min_x == -50.0 - layout.WORLD_BOUNDS_PADDING
+    assert bounds.min_y == -75.0 - layout.WORLD_BOUNDS_PADDING
+    assert bounds.max_x == 1750.0 + layout.WORLD_BOUNDS_PADDING
+    assert bounds.max_y == 880.0 + layout.WORLD_BOUNDS_PADDING
 
 
-def test_canvas_world_bounds_empty_graph_and_focus() -> None:
-    empty = layout.canvas_world_bounds(GraphDocument())
+def test_canvas_world_bounds_of_an_empty_canvas() -> None:
+    empty = layout.canvas_world_bounds(layout.whole_canvas(CanvasDocument()))
+
     assert (empty.min_x, empty.min_y, empty.max_x, empty.max_y) == (
         -48.0,
         -48.0,
         848.0,
         548.0,
     )
-    focused = layout.canvas_world_bounds(make_document(), focus_node_ids=["a"])
-    # Node a is 0,0 320x280; no cards are linked from it in the focus set... the
-    # plain card is linked from "a", so it counts too.
+
+
+def test_world_bounds_around_a_node_include_the_cards_it_feeds() -> None:
+    part = layout.around_nodes(make_document(), ["a"])
+
+    focused = layout.canvas_world_bounds(part)
+
+    # Node a is 320x280 at 0,0. The plain card shows its output: 300x320 at 1400,500.
     assert focused.min_x == 0.0 - layout.WORLD_BOUNDS_PADDING
     assert focused.max_x == 1700.0 + layout.WORLD_BOUNDS_PADDING
-    # The plain card linked from "a" sits at (1400, 500) and is 300x320.
     assert focused.max_y == 820.0 + layout.WORLD_BOUNDS_PADDING
+
+
+def test_world_bounds_of_one_graph_are_its_frame() -> None:
+    part = layout.one_graph(make_document(), GRAPH_ID)
+
+    bounds = layout.canvas_world_bounds(part)
+
+    assert bounds.min_x == -50.0 - layout.WORLD_BOUNDS_PADDING
+    assert bounds.max_x == 1750.0 + layout.WORLD_BOUNDS_PADDING
+    assert bounds.max_y == 870.0 + layout.WORLD_BOUNDS_PADDING

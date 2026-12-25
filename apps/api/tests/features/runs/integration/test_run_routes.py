@@ -25,13 +25,13 @@ import pytest
 from grafy_client import wire
 from grafy_client.errors import error_body
 from grafy_core.domain.collaboration import (
-    AddGraphCommand,
-    InGraphCommand,
+    AddNodeCommand,
+    CreateGraphCommand,
     RemoveGraphCommand,
     RemoveNodesCommand,
     UpdateNodeConfigurationCommand,
 )
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import CanvasNodeDraft
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     OPERATOR_ID,
@@ -79,7 +79,7 @@ def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
     assert started.status_code == 201, started.text
     run = started.data
     assert run.status == "running"
-    assert run.graph_id == FLOW_GRAPH_ID
+    assert run.scope_graph_id == FLOW_GRAPH_ID
     assert run.project_id == project_id
     assert run.workspace_id == project_room.workspace_id
     assert run.started_by_user_id == project_room.cast.owner.id
@@ -114,7 +114,7 @@ def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
         ready = websocket.expect("room.ready")
         assert [item["run_id"] for item in ready["active_runs"]] == [str(run.id)]
         summary = ready["active_runs"][0]
-        assert summary["graph_id"] == FLOW_GRAPH_ID
+        assert summary["scope_graph_id"] == FLOW_GRAPH_ID
         assert summary["targets"] == [{"node_id": FIRST, "call_path": []}]
         assert summary["starter"]["actor_id"] == str(project_room.cast.owner.id)
 
@@ -148,7 +148,7 @@ def test_start_run_with_no_targets_demands_the_whole_graph(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+        body=wire.StartRunRequest(targets=[]),
     )
     first_started = project_room.runner.started(FIRST).wait(10)
     second_started = project_room.runner.started(SECOND).wait(10)
@@ -156,6 +156,38 @@ def test_start_run_with_no_targets_demands_the_whole_graph(
     assert started.status_code == 201
     assert first_started
     assert second_started
+    assert sorted(project_room.runner.calls) == [FIRST, SECOND]
+
+
+def test_a_whole_canvas_run_names_the_template_steps_it_leaves_out(
+    project_room: RoomHarness,
+) -> None:
+    """A step that waits for a value a call would bring cannot run where it stands."""
+    api = project_room.api
+    template = CanvasNodeDraft(
+        kind="builtin",
+        id="count",
+        graph_id=FLOW_GRAPH_ID,
+        operator_id="sequence.count",
+        operator_version=1,
+    )
+    with project_room.open_room(project_room.project_id) as room:
+        ready = room.expect("room.ready")
+        room.send(command_batch(ready, [AddNodeCommand(node=template)]))
+        room.expect("project.command.accepted")
+
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        body=wire.StartRunRequest(),
+    )
+    first_started = project_room.runner.started(FIRST).wait(10)
+    second_started = project_room.runner.started(SECOND).wait(10)
+
+    assert started.status_code == 201, started.text
+    assert started.data.scope_graph_id is None
+    assert started.data.skipped_node_ids == ["count"]
+    assert first_started and second_started
     assert sorted(project_room.runner.calls) == [FIRST, SECOND]
 
 
@@ -201,16 +233,12 @@ def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
     first = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
     second = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
     assert first.id != second.id
 
@@ -260,11 +288,8 @@ def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
 
     assert project_room.runner.cancelled == []
     assert project_room.runner.released == [FIRST]
-    instances_response = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=None,
+    instances_response = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )
     assert instances_response.status_code == 200, instances_response.text
     instances = {item.key.node_id: item for item in instances_response.data.instances}
@@ -281,10 +306,8 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     api = project_room.api
     project_id = project_room.project_id
 
-    initial = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
+    initial = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id
     )
     assert initial.status_code == 200, initial.text
     before = {item.key.node_id: item for item in initial.data.instances}
@@ -299,7 +322,6 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     )
     assert first_key == {
         "project_id": str(project_id),
-        "graph_id": FLOW_GRAPH_ID,
         "call_path": [],
         "node_id": FIRST,
         "map_index": None,
@@ -308,19 +330,14 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
 
     run_started = project_room.runner.started(FIRST).wait(10)
 
     assert run_started
-    running_response = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=None,
+    running_response = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )
     assert running_response.status_code == 200, running_response.text
     running = {item.key.node_id: item for item in running_response.data.instances}
@@ -337,11 +354,8 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
 
         assert outcome == "succeeded"
 
-    after_response = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=None,
+    after_response = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )
     assert after_response.status_code == 200, after_response.text
     after = {item.key.node_id: item for item in after_response.data.instances}
@@ -351,7 +365,6 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     result = api.runs.get_instance_result(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
         node_id=FIRST,
         call_path=[],
     )
@@ -360,15 +373,12 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     batch = api.runs.get_instance_results(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.InstanceResultsRequest(
-            graph_id=FLOW_GRAPH_ID, node_ids=[SECOND, FIRST, FIRST]
-        ),
+        body=wire.InstanceResultsRequest(node_ids=[SECOND, FIRST, FIRST]),
     )
     assert batch.status_code == 200, batch.text
     second = api.runs.get_instance_result(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
         node_id=SECOND,
         call_path=[],
     )
@@ -396,19 +406,13 @@ def test_restoring_a_project_keeps_its_run_result(project_room: RoomHarness) -> 
         started = api.runs.start_run(
             workspace_id=workspace_id,
             project_id=project_id,
-            body=wire.StartRunRequest(
-                graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-            ),
+            body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
         ).data
         project_room.runner.release(FIRST)
         outcome = wait_for_finished(websocket, started.id)
         assert outcome == "succeeded"
     before = api.runs.get_instance_result(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        node_id=FIRST,
-        call_path=[],
+        workspace_id=workspace_id, project_id=project_id, node_id=FIRST, call_path=[]
     ).data
     head = api.projects.get_project_head(
         workspace_id=workspace_id, project_id=project_id
@@ -424,11 +428,7 @@ def test_restoring_a_project_keeps_its_run_result(project_room: RoomHarness) -> 
         workspace_id=workspace_id, project_id=project_id
     )
     after = api.runs.get_instance_result(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        node_id=FIRST,
-        call_path=[],
+        workspace_id=workspace_id, project_id=project_id, node_id=FIRST, call_path=[]
     ).data
 
     assert after == before
@@ -444,9 +444,7 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
 
     run_started = project_room.runner.started(FIRST).wait(10)
@@ -455,11 +453,8 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
 
     with project_room.open_room(project_id) as websocket:
         websocket.expect("room.ready")
-        stored_fingerprint_response = api.runs.list_graph_instances(
-            workspace_id=project_room.workspace_id,
-            project_id=project_id,
-            graph_id=FLOW_GRAPH_ID,
-            headers=None,
+        stored_fingerprint_response = api.runs.list_instances(
+            workspace_id=project_room.workspace_id, project_id=project_id, headers=None
         )
         assert stored_fingerprint_response.status_code == 200, (
             stored_fingerprint_response.text
@@ -477,7 +472,6 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     stored = api.runs.get_instance_result(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
         node_id=FIRST,
         call_path=[],
     ).data
@@ -489,14 +483,11 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
             command_batch(
                 ready,
                 [
-                    InGraphCommand(
-                        graph_id=FLOW_GRAPH_ID,
-                        command=UpdateNodeConfigurationCommand(
-                            node_id=FIRST,
-                            field="value",
-                            value=99,
-                            expected_value=1,
-                        ),
+                    UpdateNodeConfigurationCommand(
+                        node_id=FIRST,
+                        field="value",
+                        value=99,
+                        expected_value=1,
                     )
                 ],
             )
@@ -504,11 +495,8 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
         websocket.until("project.command.accepted")
         websocket.until("instances.changed")
 
-    after_response = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=None,
+    after_response = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )
     assert after_response.status_code == 200, after_response.text
     after = {item.key.node_id: item for item in after_response.data.instances}[FIRST]
@@ -518,7 +506,6 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     single = api.runs.get_instance_result(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
         node_id=FIRST,
         call_path=[],
     )
@@ -526,7 +513,7 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     batch = api.runs.get_instance_results(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.InstanceResultsRequest(graph_id=FLOW_GRAPH_ID, node_ids=[FIRST]),
+        body=wire.InstanceResultsRequest(node_ids=[FIRST]),
     )
     assert batch.response.json() == [single.response.json()]
     assert reread.instance.state == "stale"
@@ -542,13 +529,13 @@ def test_reads_name_the_reason_they_refused(project_room: RoomHarness) -> None:
     for ids in ([], [FIRST] * 101, [FIRST, "ghost"]):
         batch = api.raw.post(
             f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-results",
-            json={"graph_id": FLOW_GRAPH_ID, "node_ids": ids},
+            json={"node_ids": ids},
         )
         assert batch.status_code == 422, batch.text
 
     refused = api.raw.get(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
-        f"?graph_id={FLOW_GRAPH_ID}&node_id=ghost"
+        f"?node_id=ghost"
     )
     assert refused.status_code == 422, refused.text
     body = error_body(refused)
@@ -557,20 +544,12 @@ def test_reads_name_the_reason_they_refused(project_room: RoomHarness) -> None:
 
     refused_call_path = api.raw.get(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
-        f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}&call_path=caller"
+        f"?node_id={FIRST}&call_path=caller"
     )
     assert refused_call_path.status_code == 422, refused_call_path.text
     body = error_body(refused_call_path)
     assert body.model_extra is not None
     assert body.model_extra["rejection_code"] == "unknown_target"
-
-    # A Graph this Project does not hold has no instances, which is the same answer
-    # an empty Graph gives: state is derived from instances that exist.
-    empty = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id, project_id=project_id, graph_id="absent"
-    )
-    assert empty.status_code == 200, empty.text
-    assert empty.data.instances == []
 
     missing_run = api.raw.get(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs/{UUID(int=9)}"
@@ -619,8 +598,7 @@ def test_a_project_is_only_ever_the_project_of_its_own_workspace(
             f"/runs/{UUID(int=1)}/cancel"
         )
         missing_instances = api.raw.get(
-            f"/v1/workspaces/{workspace_id}/projects/{project_id}"
-            f"/graphs/{FLOW_GRAPH_ID}/instances"
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/instances"
         )
 
         assert missing_runs.status_code == 404
@@ -630,7 +608,7 @@ def test_a_project_is_only_ever_the_project_of_its_own_workspace(
         assert missing_instances.status_code == 404
         refused = api.raw.get(
             f"/v1/workspaces/{workspace_id}/projects/{project_id}/instance-result"
-            f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}"
+            f"?node_id={FIRST}"
         )
         assert refused.status_code == 404, refused.text
 
@@ -651,9 +629,7 @@ def test_a_viewer_reads_runs_and_cannot_start_or_cancel(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
 
     run_started = project_room.runner.started(FIRST).wait(10)
@@ -665,18 +641,14 @@ def test_a_viewer_reads_runs_and_cannot_start_or_cancel(
         workspace_id=project_room.workspace_id, project_id=project_id
     )
     assert listed.status_code == 200
-    instances_response = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=None,
+    instances_response = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )
     assert instances_response.status_code == 200, instances_response.text
     instances = {item.key.node_id: item for item in instances_response.data.instances}
     result = api.runs.get_instance_result(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
         node_id=FIRST,
         call_path=[],
     )
@@ -686,10 +658,7 @@ def test_a_viewer_reads_runs_and_cannot_start_or_cancel(
 
     denied_start = api.raw.post(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs",
-        json={
-            "graph_id": FLOW_GRAPH_ID,
-            "targets": [{"node_id": SECOND}],
-        },
+        json={"targets": [{"node_id": SECOND}]},
     )
     assert denied_start.status_code == 403, denied_start.text
     assert error_body(denied_start).code == "identity.capability_denied"
@@ -733,8 +702,7 @@ def test_a_token_scope_without_view_runs_is_refused_the_run_reads(
     )
     assert denied_active.status_code == 403, denied_active.text
     denied_instances = api.raw.get(
-        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}"
-        f"/graphs/{FLOW_GRAPH_ID}/instances",
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instances",
         headers=headers,
     )
     assert denied_instances.status_code == 403, denied_instances.text
@@ -761,11 +729,8 @@ def test_a_token_scope_without_view_artifacts_is_refused_the_instance_result(
         project_id=project_id,
         headers=headers,
     )
-    allowed_instances = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id,
-        project_id=project_id,
-        graph_id=FLOW_GRAPH_ID,
-        headers=headers,
+    allowed_instances = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, headers=headers
     )
 
     assert allowed_runs.status_code == 200
@@ -773,14 +738,14 @@ def test_a_token_scope_without_view_artifacts_is_refused_the_instance_result(
 
     batch = api.raw.post(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-results",
-        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [FIRST]},
+        json={"node_ids": [FIRST]},
         headers=headers,
     )
     assert batch.status_code == 403, batch.text
 
     denied = api.raw.get(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
-        f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}",
+        f"?node_id={FIRST}",
         headers=headers,
     )
     assert denied.status_code == 403, denied.text
@@ -815,10 +780,7 @@ def test_a_token_scope_without_run_capabilities_is_refused_start_and_cancel(
     admitted = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID,
-            targets=[wire.RunTargetRequest(node_id=FIRST)],
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
         headers=start_only,
     )
     refused = api.raw.post(
@@ -853,7 +815,7 @@ def test_a_token_scope_without_run_capabilities_is_refused_start_and_cancel(
 # --- Instances follow the document -------------------------------------------
 
 
-def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
+def test_an_added_step_adds_an_instance_and_its_removal_removes_it(
     project_room: RoomHarness,
 ) -> None:
     """The way in is the way out: an instance that stops existing is removed."""
@@ -871,22 +833,17 @@ def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
             command_batch(
                 ready,
                 [
-                    AddGraphCommand(
-                        graph_id="extra",
-                        name="Graph extra",
-                        document=GraphDocument(
-                            nodes=(
-                                GraphNode(
-                                    kind="builtin",
-                                    id="only",
-                                    operator_id=OPERATOR_ID,
-                                    operator_version=OPERATOR_VERSION,
-                                    config={"value": 1},
-                                    position=GraphPoint(x=0.0, y=0.0),
-                                ),
-                            )
-                        ),
-                    )
+                    CreateGraphCommand(graph_id="extra", name="Graph extra"),
+                    AddNodeCommand(
+                        node=CanvasNodeDraft(
+                            kind="builtin",
+                            id="only",
+                            graph_id="extra",
+                            operator_id=OPERATOR_ID,
+                            operator_version=OPERATOR_VERSION,
+                            config={"value": 1},
+                        )
+                    ),
                 ],
             )
         )
@@ -899,22 +856,13 @@ def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
             SECOND,
             "only",
         }
-        assert {item["graph_id"] for item in changed["changed"]} == {
-            FLOW_GRAPH_ID,
-            "extra",
-        }
         assert all(item["state"] == "stale" for item in changed["changed"])
         assert changed["removed"] == []
 
         websocket.send(
             command_batch(
                 accepted_head(added),
-                [
-                    InGraphCommand(
-                        graph_id="extra",
-                        command=RemoveNodesCommand(node_ids=("only",)),
-                    )
-                ],
+                [RemoveNodesCommand(node_ids=("only",))],
             )
         )
         removed_batch = websocket.until("project.command.accepted")
@@ -927,16 +875,16 @@ def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
         websocket.send(
             command_batch(
                 accepted_head(removed_batch),
-                [RemoveGraphCommand(graph_id="extra")],
+                [RemoveGraphCommand(graph_id="extra", expected_member_ids=())],
             )
         )
         websocket.until("project.command.accepted")
 
-    emptied = api.runs.list_graph_instances(
-        workspace_id=project_room.workspace_id, project_id=project_id, graph_id="extra"
+    left = api.runs.list_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id
     )
-    assert emptied.status_code == 200, emptied.text
-    assert emptied.data.instances == []
+    assert left.status_code == 200, left.text
+    assert sorted(item.key.node_id for item in left.data.instances) == [FIRST, SECOND]
 
 
 # --- The harness cannot outlive its own gates --------------------------------
@@ -963,9 +911,7 @@ def test_a_computation_dispatched_after_the_release_sweep_still_finishes(
         started = api.runs.start_run(
             workspace_id=project_room.workspace_id,
             project_id=project_id,
-            body=wire.StartRunRequest(
-                graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-            ),
+            body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
         )
         assert started.status_code == 201, started.text
         run_id = started.data.id
@@ -1005,7 +951,7 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+        body=wire.StartRunRequest(targets=[]),
     )
     assert started.status_code == 201, started.text
 
@@ -1082,7 +1028,7 @@ def test_a_transition_announced_while_closing_asks_for_no_publish(
     started = api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+        body=wire.StartRunRequest(targets=[]),
     )
     assert started.status_code == 201, started.text
 

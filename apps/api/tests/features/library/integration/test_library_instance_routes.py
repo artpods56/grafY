@@ -18,7 +18,10 @@ from grafy_client import GrafyClient, wire
 from grafy_core.artifacts import ArtifactObject, ArtifactRefSequence
 from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.domain.collaboration import ProjectHead
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
@@ -28,8 +31,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
+    CanvasDocument,
 )
 from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.plugins import PluginRegistry
@@ -37,6 +39,7 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.sdk import asgi_client
+from grafy_testkit.kernel.builders import make_graph
 from grafy_workbench.value.plugin import VALUE
 
 WORKSPACE = UUID(int=401)
@@ -92,25 +95,27 @@ async def library(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
         checkpoint_sequence=0,
         checkpoint_revision=1,
         name="Project title",
-        document=ProjectDocument(
-            graphs=(
-                GraphDefinition(
-                    id="main",
-                    name="Main",
-                    document=GraphDocument(
-                        nodes=(
-                            GraphNode(
-                                id="value",
-                                kind="builtin",
-                                operator_id="value.integer",
-                                operator_version=1,
-                                config={"value": 999},
-                                position=GraphPoint(x=0, y=0),
-                            ),
-                        )
-                    ),
+        document=CanvasDocument(
+            graphs=(make_graph("main", name="Main"),),
+            nodes=(
+                CanvasNode(
+                    id="value",
+                    graph_id="main",
+                    kind="builtin",
+                    operator_id="value.integer",
+                    operator_version=1,
+                    config={"value": 999},
+                    position=GraphPoint(x=0, y=0),
                 ),
-            )
+                CanvasNode(
+                    id="loose",
+                    kind="builtin",
+                    operator_id="value.integer",
+                    operator_version=1,
+                    config={"value": 999},
+                    position=GraphPoint(x=0, y=400),
+                ),
+            ),
         ),
     )
     async with uow as uow:
@@ -156,7 +161,6 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
             workspace_id=WORKSPACE,
             body=wire.SaveInstanceArtifactRequest(
                 project_id=PROJECT,
-                graph_id="main",
                 node_id="value",
                 result_fingerprint=FINGERPRINT,
                 output_port="value",
@@ -176,6 +180,7 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
     assert item.provenance.result_fingerprint == FINGERPRINT
     assert item.provenance.project_id == PROJECT
     assert item.provenance.graph_id == "main"
+    assert item.provenance.graph_title == "Main"
     assert response.response.json()["provenance"]["call_path"] == []
     assert item.provenance.output_port == "value"
     assert result is not None
@@ -184,19 +189,43 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
     assert stored.inline_payload == {"value": 7}
 
 
+async def test_a_saved_result_of_a_loose_step_names_no_graph(
+    library: LibrarySetup,
+) -> None:
+    response = (
+        await library.client.endpoints.library.save_library_artifact_from_instance(
+            workspace_id=WORKSPACE,
+            body=wire.SaveInstanceArtifactRequest(
+                project_id=PROJECT,
+                node_id="loose",
+                result_fingerprint=FINGERPRINT,
+                output_port="value",
+                name="Saved loose value",
+            ),
+        )
+    )
+
+    assert response.status_code == 200, response.text
+    provenance = response.response.json()["provenance"]
+    assert provenance["project_title"] == "Project title"
+    assert provenance["graph_id"] is None
+    assert provenance["graph_title"] is None
+
+
 async def test_saves_the_result_of_a_step_reached_through_a_call_node(
     library: LibrarySetup,
 ) -> None:
     project_id = UUID(int=405)
-    step = GraphNode(
+    step = CanvasNode(
         id="value",
+        graph_id="template",
         kind="builtin",
         operator_id="value.integer",
         operator_version=1,
         config={"value": 7},
         position=GraphPoint(x=0, y=0),
     )
-    call = GraphNode(
+    call = CanvasNode(
         id="place",
         kind=CALL_NODE_KIND,
         operator_id="template",
@@ -213,19 +242,8 @@ async def test_saves_the_result_of_a_step_reached_through_a_call_node(
                 checkpoint_sequence=0,
                 checkpoint_revision=1,
                 name="Project that calls",
-                document=ProjectDocument(
-                    graphs=(
-                        GraphDefinition(
-                            id="main",
-                            name="Main",
-                            document=GraphDocument(nodes=(call,)),
-                        ),
-                        GraphDefinition(
-                            id="template",
-                            name="Template",
-                            document=GraphDocument(nodes=(step,)),
-                        ),
-                    )
+                document=CanvasDocument(
+                    graphs=(make_graph("template"),), nodes=(call, step)
                 ),
             )
         )
@@ -236,7 +254,6 @@ async def test_saves_the_result_of_a_step_reached_through_a_call_node(
             workspace_id=WORKSPACE,
             body=wire.SaveInstanceArtifactRequest(
                 project_id=project_id,
-                graph_id="template",
                 call_path=["place"],
                 node_id="value",
                 result_fingerprint=FINGERPRINT,
@@ -255,7 +272,6 @@ async def test_saves_the_result_of_a_step_reached_through_a_call_node(
     "overrides",
     [
         dict(project_id=str(UUID(int=999))),
-        dict(graph_id="missing"),
         dict(node_id="missing"),
         dict(call_path=["missing"]),
         dict(result_fingerprint="b" * 64),
@@ -268,7 +284,6 @@ async def test_unknown_or_unscoped_source_is_not_found(
         f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
         json={
             "project_id": str(PROJECT),
-            "graph_id": "main",
             "node_id": "value",
             "result_fingerprint": FINGERPRINT,
             "output_port": "value",
@@ -285,7 +300,6 @@ async def test_cannot_save_another_workspace_result(library: LibrarySetup) -> No
         f"/v1/workspaces/{UUID(int=999)}/library/artifacts/from-instance",
         json={
             "project_id": str(PROJECT),
-            "graph_id": "main",
             "node_id": "value",
             "result_fingerprint": FINGERPRINT,
             "output_port": "value",
@@ -303,7 +317,6 @@ async def test_library_write_capability_is_required(library: LibrarySetup) -> No
         f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
         json={
             "project_id": str(PROJECT),
-            "graph_id": "main",
             "node_id": "value",
             "result_fingerprint": FINGERPRINT,
             "output_port": "value",
@@ -336,7 +349,6 @@ async def test_selects_sequence_item_on_server_and_rejects_invalid_selection(
             workspace_id=WORKSPACE,
             body=wire.SaveInstanceArtifactRequest(
                 project_id=PROJECT,
-                graph_id="main",
                 node_id="value",
                 result_fingerprint=sequence_fingerprint,
                 output_port="value",
@@ -353,7 +365,6 @@ async def test_selects_sequence_item_on_server_and_rejects_invalid_selection(
             f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
             json={
                 "project_id": str(PROJECT),
-                "graph_id": "main",
                 "node_id": "value",
                 "result_fingerprint": sequence_fingerprint,
                 "output_port": "value",

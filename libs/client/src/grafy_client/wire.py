@@ -15,18 +15,15 @@ def _non_null(value: object) -> object:
     return value
 
 
-class AddCallNodeCommand(BaseModel):
+class AddCardCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    callee_graph_id: Annotated[str, Field(min_length=1, max_length=255)]
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["add_call_node"] = "add_call_node"
-    node_id: Annotated[str, Field(min_length=1, max_length=255)]
-    position: GraphPoint
+    card: CanvasCardDraft
+    kind: Literal["add_card"] = "add_card"
 
 
 class AddEdgeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    edge: GraphEdge
+    edge: CanvasEdge
     kind: Literal["add_edge"] = "add_edge"
 
 
@@ -40,24 +37,22 @@ class AddFeatureOp(BaseModel):
     )
 
 
-class AddGraphCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    document: Annotated[GraphDocument | None, BeforeValidator(_non_null)] = None
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["add_graph"] = "add_graph"
-    name: Annotated[str, Field(min_length=1, max_length=160)]
-
-
 class AddNodeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["add_node"] = "add_node"
-    node: GraphNode
+    node: CanvasNodeDraft
+
+
+class AddNoteCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["add_note"] = "add_note"
+    note: CanvasNote_Input
 
 
 class AddOriginCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["add_origin"] = "add_origin"
-    origin: GraphOrigin
+    origin: CanvasOrigin
 
 
 class AddRegionOp(BaseModel):
@@ -113,26 +108,6 @@ class AdminUserResponse(BaseModel):
     email: str | None
     id: UUID
     updated_at: datetime
-
-
-class AgentContextLink(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    card_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["node_output", "card", "library_item"]
-    library_item_id: UUID | None = None
-    node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    port: Annotated[str, Field(min_length=1, max_length=128)] | None = None
-
-
-class AgentToolLink(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    description: Annotated[str, Field(max_length=2000)] = ""
-    filled_ports: list[Annotated[str, Field(min_length=1, max_length=128)]] = []
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    name: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,47}$")]
-    node_id: Annotated[str, Field(min_length=1, max_length=255)]
-    returned_ports: list[Annotated[str, Field(min_length=1, max_length=128)]] = []
 
 
 class ApiUploadTargetResponse(BaseModel):
@@ -267,6 +242,13 @@ class AssignProjectFolderRequest(BaseModel):
     folder_id: UUID | None
 
 
+class AssignToGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assignments: Annotated[list[GraphMemberAssignment], Field(min_length=1)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None
+    kind: Literal["assign_to_graph"] = "assign_to_graph"
+
+
 class Body_submit_feedback_v1_feedback_post(BaseModel):
     report: str
     screenshot: str | None = None
@@ -300,6 +282,192 @@ class CallNodeToolResponse(BaseModel):
     fingerprint: str
     output_fingerprints: dict[str, str] | None = None
     outputs: dict[str, ArtifactOutputValue]
+
+
+class CanvasCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphPresentationCardLayout | None = None
+    mode: Annotated[str, Field(max_length=255)] | None = None
+    position: GraphPoint
+    source: (
+        Annotated[CardSourceOutput | CardSourceArtifact, Field(discriminator="kind")]
+        | None
+    ) = None
+    title: Annotated[str, Field(max_length=160)] | None = None
+
+
+class CanvasCardDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphPresentationCardLayout | None = None
+    mode: Annotated[str, Field(max_length=255)] | None = None
+    position: GraphPoint | None = None
+    source: (
+        Annotated[CardSourceOutput | CardSourceArtifact, Field(discriminator="kind")]
+        | None
+    ) = None
+    title: Annotated[str, Field(max_length=160)] | None = None
+
+
+class CanvasCardPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    layout: GraphPresentationCardLayout | None = None
+    mode: Annotated[str, Field(max_length=255)] | None = None
+    source: (
+        Annotated[CardSourceOutput | CardSourceArtifact, Field(discriminator="kind")]
+        | None
+    ) = None
+    title: Annotated[str, Field(max_length=160)] | None = None
+
+
+class CanvasDocument_Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bindings: list[GraphPresentationBinding] = []
+    cards: list[CanvasCard] = []
+    edges: list[CanvasEdge] = []
+    graphs: list[CanvasGraph_Input] = []
+    nodes: list[CanvasNode] = []
+    notes: list[CanvasNote_Input] = []
+    origins: list[CanvasOrigin] = []
+    schema_version: Literal[8] = 8
+    views: Annotated[list[ProjectView], Field(max_length=100)] = []
+
+
+class CanvasDocument_Output(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bindings: list[GraphPresentationBinding] = []
+    cards: list[CanvasCard] = []
+    edges: list[CanvasEdge] = []
+    graphs: list[CanvasGraph_Output] = []
+    nodes: list[CanvasNode] = []
+    notes: list[CanvasNote_Output] = []
+    origins: list[CanvasOrigin] = []
+    schema_version: Literal[8] = 8
+    views: Annotated[list[ProjectView], Field(max_length=100)] = []
+
+
+class CanvasEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    enabled: bool = True
+    from_node: Annotated[str, Field(min_length=1, max_length=255)]
+    from_port: Annotated[str, Field(min_length=1, max_length=255)]
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    projection: GraphProjection | None = None
+    route_offset: GraphPoint | None = None
+    to_node: Annotated[str, Field(min_length=1, max_length=255)]
+    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    to_port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class CanvasGraph_Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str = "#475569"
+    empty_position: GraphPoint | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class CanvasGraph_Output(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9A-F]{6}$")] = "#475569"
+    empty_position: GraphPoint | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+type CanvasMemberKind = Literal["node", "card", "note"]
+
+
+class CanvasNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type_bindings: list[GraphArtifactTypeBinding] = []
+    config: dict[str, JsonValue] = Field(default_factory=dict)
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    input_plugs: list[GraphInputPlug] = []
+    kind: Literal["builtin", "module", "call"]
+    layout: GraphNodeLayout | None = None
+    operator_id: Annotated[str, Field(min_length=1, max_length=255)]
+    operator_version: Annotated[int, Field(ge=1.0)]
+    position: GraphPoint
+    refresh_generation: Annotated[int, Field(ge=0.0)] = 0
+
+
+class CanvasNodeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type_bindings: list[GraphArtifactTypeBinding] = []
+    config: dict[str, JsonValue] = Field(default_factory=dict)
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    input_plugs: list[GraphInputPlug] = []
+    kind: Literal["builtin", "module", "call"]
+    layout: GraphNodeLayout | None = None
+    operator_id: Annotated[str, Field(min_length=1, max_length=255)]
+    operator_version: Annotated[int, Field(ge=1.0)]
+    position: GraphPoint | None = None
+    refresh_generation: Annotated[int, Field(ge=0.0)] = 0
+
+
+class CanvasNote_Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str = "#475569"
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphAnnotationLayout
+    position: GraphPoint
+    text: Annotated[str, Field(max_length=8000)] = ""
+
+
+class CanvasNote_Output(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9A-F]{6}$")] = "#475569"
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphAnnotationLayout
+    position: GraphPoint
+    text: Annotated[str, Field(max_length=8000)] = ""
+
+
+class CanvasNotePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str | None = None
+    layout: GraphAnnotationLayout | None = None
+    text: Annotated[str, Field(max_length=8000)] | None = None
+
+
+class CanvasOrigin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    role: Literal["constant", "example"] = "constant"
+    source_card_ids: (
+        list[Annotated[str, Field(min_length=1, max_length=255)] | None] | None
+    ) = None
+    to_node: Annotated[str, Field(min_length=1, max_length=255)]
+    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    to_port: Annotated[str, Field(min_length=1, max_length=255)]
+    value: ArtifactRef | ArtifactRefSequence
+
+
+class CardSourceArtifact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_ref: ArtifactRef | ArtifactRefSequence
+    kind: Literal["artifact"] = "artifact"
+
+
+class CardSourceOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["output"] = "output"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    port: Annotated[str, Field(min_length=1, max_length=255)]
+    projection: GraphProjection | None = None
+    route_offset: GraphPoint | None = None
 
 
 type CatalogArea = Literal[
@@ -418,6 +586,16 @@ class CreateCredentialRequest(BaseModel):
     verify_config: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class CreateGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str = "#475569"
+    empty_position: GraphPoint | None = None
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["create_graph"] = "create_graph"
+    member_assignments: list[GraphMemberAssignment] = []
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
 class CreateLibraryFolderRequest(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=160)]
     parent_id: UUID | None
@@ -426,9 +604,7 @@ class CreateLibraryFolderRequest(BaseModel):
 class CreateProjectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command_id: UUID | None = None
-    graph_document: GraphDocument | None = None
-    graph_id: Annotated[str, Field(min_length=1)] = "main"
-    graph_name: Annotated[str, Field(min_length=1)] = "Main"
+    document: CanvasDocument_Input | None = None
     name: Annotated[str, Field(min_length=1, max_length=160)]
     project_id: UUID | None = None
 
@@ -485,14 +661,6 @@ type CredentialVerificationStatus = Literal[
     "unverified", "valid", "invalid", "unreachable", "egress_blocked", "unsupported"
 ]
 
-
-class CustomAgentModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    endpoint: Annotated[str, Field(min_length=1, max_length=2048)]
-    kind: Literal["custom"] = "custom"
-    model: Annotated[str, Field(min_length=1, max_length=255)]
-
-
 type DecisionStatus = Literal[
     "approved", "picked", "manual_pin", "edited", "rejected", "proposed", "handback"
 ]
@@ -522,11 +690,6 @@ class DeleteTableRowOp(BaseModel):
     op: Literal["delete_row"]
     reason: Annotated[str, Field(min_length=1, max_length=500)] | None = None
     row_index: Annotated[int, Field(ge=0.0)]
-
-
-class DeploymentAgentModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["deployment"] = "deployment"
 
 
 class DiffAddedRegion(BaseModel):
@@ -561,11 +724,17 @@ class DiffModifiedRegion(BaseModel):
     text_changed: bool
 
 
-class DuplicateNodeCommand(BaseModel):
+class DissolveGraphCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["duplicate_node"] = "duplicate_node"
-    node: GraphNode
-    source_node_id: str
+    expected_member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["dissolve_graph"] = "dissolve_graph"
+
+
+class DuplicateNodesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    duplicates: Annotated[list[NodeDuplicate], Field(min_length=1)]
+    kind: Literal["duplicate_nodes"] = "duplicate_nodes"
 
 
 class EvidenceSource(BaseModel):
@@ -932,23 +1101,6 @@ class GpkgLayersResponse(BaseModel):
     layers: list[GpkgLayerSummary]
 
 
-class GraphAgent(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    context: list[AgentContextLink] = []
-    height: Annotated[float, Field(ge=96.0, le=16384.0)] = 480
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    instructions: Annotated[str, Field(max_length=100000)] = ""
-    model: Annotated[
-        Annotated[DeploymentAgentModel | CustomAgentModel, Field(discriminator="kind")]
-        | None,
-        BeforeValidator(_non_null),
-    ] = None
-    name: Annotated[str, Field(min_length=1, max_length=255)]
-    position: Annotated[GraphPoint | None, BeforeValidator(_non_null)] = None
-    tools: list[AgentToolLink] = []
-    width: Annotated[float, Field(ge=260.0, le=16384.0)] = 360
-
-
 class GraphAnnotationLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
     height: Annotated[float, Field(ge=24.0, le=16384.0)]
@@ -967,68 +1119,17 @@ class GraphConversion(BaseModel):
     version: Annotated[int, Field(ge=1.0)]
 
 
-class GraphDefinition_Input(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    document: GraphDocument
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    name: Annotated[str, Field(min_length=1, max_length=160)]
-    refresh_generations: dict[str, Annotated[int, Field(ge=0.0)]] = Field(
-        default_factory=dict
-    )
-
-
-class GraphDefinition_Output(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    document: GraphDocument
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    name: Annotated[str, Field(min_length=1, max_length=160)]
-    refresh_generations: dict[str, int] = Field(default_factory=dict)
-
-
-class GraphDocument(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agents: list[GraphAgent] = []
-    edges: list[GraphEdge] = []
-    nodes: list[GraphNode] = []
-    origins: list[GraphOrigin] = []
-    presentation: Annotated[
-        GraphPresentationDocument | None, BeforeValidator(_non_null)
-    ] = None
-    schema_version: Literal[7] = 7
-
-
-class GraphEdge(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    collection_mode: Literal["direct", "map"] = "direct"
-    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
-    enabled: bool = True
-    from_node: Annotated[str, Field(min_length=1, max_length=255)]
-    from_port: Annotated[str, Field(min_length=1, max_length=255)]
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    projection: GraphProjection | None = None
-    route_offset: GraphPoint | None = None
-    to_node: Annotated[str, Field(min_length=1, max_length=255)]
-    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    to_port: Annotated[str, Field(min_length=1, max_length=255)]
-
-
 class GraphInputPlug(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: Annotated[str, Field(min_length=1, max_length=255)]
     port: Annotated[str, Field(min_length=1, max_length=255)]
 
 
-class GraphNode(BaseModel):
+class GraphMemberAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    artifact_type_bindings: list[GraphArtifactTypeBinding] = []
-    config: dict[str, JsonValue] = Field(default_factory=dict)
+    expected_graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None
     id: Annotated[str, Field(min_length=1, max_length=255)]
-    input_plugs: list[GraphInputPlug] = []
-    kind: Literal["builtin", "module", "call"]
-    layout: GraphNodeLayout | None = None
-    operator_id: Annotated[str, Field(min_length=1, max_length=255)]
-    operator_version: Annotated[int, Field(ge=1.0)]
-    position: GraphPoint
+    kind: CanvasMemberKind
 
 
 class GraphNodeLayout(BaseModel):
@@ -1038,36 +1139,10 @@ class GraphNodeLayout(BaseModel):
     width: Annotated[float, Field(ge=260.0, le=16384.0)] | None = None
 
 
-class GraphOrigin(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    collection_mode: Literal["direct", "map"] = "direct"
-    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    source_card_ids: (
-        list[Annotated[str, Field(min_length=1, max_length=255)] | None] | None
-    ) = None
-    to_node: Annotated[str, Field(min_length=1, max_length=255)]
-    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    to_port: Annotated[str, Field(min_length=1, max_length=255)]
-    value: ArtifactRef | ArtifactRefSequence
-
-
 class GraphPoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
     x: float
     y: float
-
-
-class GraphPresentationAnnotation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    color: Annotated[str, Field(pattern="^#[0-9A-Fa-f]{6}$")] = "#475569"
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["text", "section"]
-    layout: GraphAnnotationLayout
-    member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
-    position: GraphPoint
-    text: Annotated[str, Field(max_length=8000)] = ""
-    title: Annotated[str, Field(max_length=200)] = ""
 
 
 class GraphPresentationBinding(BaseModel):
@@ -1088,56 +1163,11 @@ class GraphPresentationBindingMapping(BaseModel):
     target_field: Annotated[str, Field(min_length=1, max_length=255)]
 
 
-class GraphPresentationCard(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    layout: GraphPresentationCardLayout | None = None
-    mode: Annotated[str, Field(max_length=255)] | None = None
-    position: GraphPoint
-    title: Annotated[str, Field(max_length=160)] | None = None
-
-
 class GraphPresentationCardLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
     appendix_height: Annotated[float, Field(ge=120.0, le=16384.0)] | None = None
     body_height: Annotated[float, Field(ge=75.0, le=16384.0)] | None = None
     width: Annotated[float, Field(ge=150.0, le=16384.0)] | None = None
-
-
-class GraphPresentationDocument(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    annotations: list[GraphPresentationAnnotation] = []
-    bindings: list[GraphPresentationBinding] = []
-    cards: list[GraphPresentationCard] = []
-    links: list[GraphPresentationLink] = []
-    views: Annotated[list[GraphPresentationView], Field(max_length=20)] = []
-
-
-class GraphPresentationLink(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    projection: GraphProjection | None = None
-    route_offset: GraphPoint | None = None
-    source_node_id: Annotated[str, Field(min_length=1, max_length=255)]
-    source_port_name: Annotated[str, Field(min_length=1, max_length=255)]
-    target_card_id: Annotated[str, Field(min_length=1, max_length=255)]
-
-
-class GraphPresentationView(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    coordinator_kind: Literal["none", "sequence-review", "decision-queue"] = "none"
-    coordinator_node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = (
-        None
-    )
-    coordinator_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    id: Annotated[str, Field(min_length=1, max_length=255)]
-    panes: Annotated[list[GraphPresentationViewPane], Field(min_length=1, max_length=8)]
-    root: Annotated[
-        GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
-        Field(discriminator="kind"),
-    ]
-    title: Annotated[str, Field(min_length=1, max_length=120)]
 
 
 class GraphPresentationViewPane(BaseModel):
@@ -1297,9 +1327,9 @@ class ImageUploadItemResponse(BaseModel):
 class ImportProjectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command_id: UUID | None = None
-    document: ProjectDocument_Input
+    document: CanvasDocument_Input
     format: Literal["grafy.project"]
-    format_version: Literal[3]
+    format_version: Literal[4]
     name: Annotated[str, Field(min_length=1, max_length=160)]
     project_id: UUID | None = None
 
@@ -1308,35 +1338,6 @@ class ImportProjectResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project: ProjectResponse
     warnings: list[ProjectImportWarning] = Field(default_factory=list)
-
-
-class InGraphCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    command: Annotated[
-        AddNodeCommand
-        | DuplicateNodeCommand
-        | RemoveNodesCommand
-        | MoveNodesCommand
-        | UpdateNodeConfigurationCommand
-        | UpdateNodeLayoutCommand
-        | SetNodeInputPlugsCommand
-        | UpdateNodeConfigurationAndInputPlugsCommand
-        | SetNodeArtifactTypeBindingCommand
-        | ClearNodeArtifactTypeBindingCommand
-        | AddEdgeCommand
-        | UpdateEdgeCommand
-        | RemoveEdgesCommand
-        | AddOriginCommand
-        | UpdateOriginCommand
-        | RemoveOriginsCommand
-        | ReplaceDocumentCommand
-        | ReplacePresentationCommand
-        | MoveCardsCommand
-        | MoveAnnotationsCommand,
-        Field(discriminator="kind"),
-    ]
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["in_graph"] = "in_graph"
 
 
 class InlineToolArgument(BaseModel):
@@ -1379,7 +1380,7 @@ class InspectionContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active_pane_id: Annotated[str, Field(max_length=255)] | None = None
     captured_at: Annotated[str, Field(max_length=64)] | None = None
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     panes: Annotated[list[ViewSessionPane], Field(max_length=8)] = []
     view_id: Annotated[str, Field(min_length=1, max_length=255)]
     view_title: Annotated[str, Field(max_length=255)] | None = None
@@ -1406,7 +1407,6 @@ class InstanceHistoryResponse(BaseModel):
 class InstanceKeyResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     call_path: list[str]
-    graph_id: str
     map_index: Annotated[int, Field(ge=0.0)] | None = None
     node_id: str
     project_id: UUID
@@ -1422,7 +1422,6 @@ class InstanceResultResponse(BaseModel):
 
 class InstanceResultsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
     node_ids: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=255)]],
         Field(min_length=1, max_length=100),
@@ -1518,19 +1517,6 @@ class MergeRegionsOp(BaseModel):
     text: Annotated[str, Field(max_length=1024)] | None = None
 
 
-class MoveAnnotationPosition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    annotation_id: str
-    x: float
-    y: float
-
-
-class MoveAnnotationsCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["move_annotations"] = "move_annotations"
-    positions: Annotated[list[MoveAnnotationPosition], Field(min_length=1)]
-
-
 class MoveCardPosition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     card_id: str
@@ -1542,6 +1528,13 @@ class MoveCardsCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["move_cards"] = "move_cards"
     positions: Annotated[list[MoveCardPosition], Field(min_length=1)]
+
+
+class MoveEmptyGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["move_empty_graph"] = "move_empty_graph"
+    position: GraphPoint
 
 
 class MoveLibraryArtifactsRequest(BaseModel):
@@ -1566,12 +1559,31 @@ class MoveNodesCommand(BaseModel):
     positions: Annotated[list[MoveNodePosition], Field(min_length=1)]
 
 
+class MoveNotePosition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note_id: str
+    x: float
+    y: float
+
+
+class MoveNotesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["move_notes"] = "move_notes"
+    positions: Annotated[list[MoveNotePosition], Field(min_length=1)]
+
+
 class MovePointOp(BaseModel):
     model_config = ConfigDict(extra="forbid")
     index: Annotated[int, Field(ge=0.0)]
     lat: Annotated[float, Field(ge=-90.0, le=90.0)]
     lon: Annotated[float, Field(ge=-180.0, le=180.0)]
     op: Literal["move_point"]
+
+
+class NodeDuplicate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node: CanvasNodeDraft
+    source_node_id: Annotated[str, Field(min_length=1, max_length=255)]
 
 
 class NodeFieldOptionResponse(BaseModel):
@@ -1849,15 +1861,6 @@ class PortResponse(BaseModel):
 type PortShape = Literal["one", "many"]
 
 
-class PresentationReplacement(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    annotations: list[GraphPresentationAnnotation] = []
-    bindings: list[GraphPresentationBinding] = []
-    cards: list[GraphPresentationCard] = []
-    links: list[GraphPresentationLink] = []
-    views: Annotated[list[GraphPresentationView], Field(max_length=20)]
-
-
 class ProblemDetails(BaseModel):
     code: str
     detail: str
@@ -1920,7 +1923,7 @@ class ProjectCheckpointListResponse(BaseModel):
 class ProjectCheckpointResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     created_at: datetime
-    document: ProjectDocument_Output
+    document: CanvasDocument_Output
     name: str
     revision: int
 
@@ -1941,21 +1944,11 @@ class ProjectCommandReceiptResponse(BaseModel):
     room_epoch: UUID
 
 
-class ProjectDocument_Input(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    graphs: list[GraphDefinition_Input] = []
-
-
-class ProjectDocument_Output(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    graphs: list[GraphDefinition_Output] = []
-
-
 class ProjectExportResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    document: ProjectDocument_Output
+    document: CanvasDocument_Output
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[3] = 3
+    format_version: Literal[4] = 4
     name: str
 
 
@@ -1982,7 +1975,7 @@ class ProjectHeadResponse(BaseModel):
     checkpoint_revision: int
     checkpoint_sequence: int
     collaboration_sequence: int
-    document: ProjectDocument_Output
+    document: CanvasDocument_Output
     name: str
     project_id: UUID
     room_epoch: UUID
@@ -2013,7 +2006,6 @@ class ProjectListResponse(BaseModel):
 
 class ProjectNodeSecretsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph_id: str
     head_sequence: int
     project_id: UUID
     secrets: list[NodeSecretStatusResponse]
@@ -2048,6 +2040,22 @@ class ProjectSummaryResponse(BaseModel):
     updated_at: datetime
 
 
+class ProjectView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    coordinator_kind: Literal["none", "sequence-review", "decision-queue"] = "none"
+    coordinator_node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = (
+        None
+    )
+    coordinator_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    panes: Annotated[list[GraphPresentationViewPane], Field(min_length=1, max_length=8)]
+    root: Annotated[
+        GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
+        Field(discriminator="kind"),
+    ]
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+
+
 class ProposalEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confidence: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
@@ -2071,7 +2079,6 @@ class ProposeReviewDecisionsResponse(BaseModel):
 
 class PutOutputChecksRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
     items: Annotated[list[OutputCheckWriteItem], Field(min_length=1, max_length=500)]
     node_id: Annotated[str, Field(min_length=1, max_length=255)]
     port: Annotated[str, Field(min_length=1, max_length=255)]
@@ -2080,7 +2087,6 @@ class PutOutputChecksRequest(BaseModel):
 class RefreshNodeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_generation: Annotated[int, Field(ge=0.0)]
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
     kind: Literal["refresh_node"] = "refresh_node"
     node_id: Annotated[str, Field(min_length=1, max_length=255)]
 
@@ -2109,6 +2115,18 @@ class RelatedLineageResponse(BaseModel):
     related: list[RelatedLineageArtifactResponse]
 
 
+class RemoveBindingsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    binding_ids: Annotated[list[str], Field(min_length=1)]
+    kind: Literal["remove_bindings"] = "remove_bindings"
+
+
+class RemoveCardsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    card_ids: Annotated[list[str], Field(min_length=1)]
+    kind: Literal["remove_cards"] = "remove_cards"
+
+
 class RemoveEdgesCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     edge_ids: Annotated[list[str], Field(min_length=1)]
@@ -2117,6 +2135,7 @@ class RemoveEdgesCommand(BaseModel):
 
 class RemoveGraphCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    expected_member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]]
     graph_id: Annotated[str, Field(min_length=1, max_length=255)]
     kind: Literal["remove_graph"] = "remove_graph"
 
@@ -2127,10 +2146,22 @@ class RemoveNodesCommand(BaseModel):
     node_ids: Annotated[list[str], Field(min_length=1)]
 
 
+class RemoveNotesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remove_notes"] = "remove_notes"
+    note_ids: Annotated[list[str], Field(min_length=1)]
+
+
 class RemoveOriginsCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["remove_origins"] = "remove_origins"
     origin_ids: Annotated[list[str], Field(min_length=1)]
+
+
+class RemoveViewCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remove_view"] = "remove_view"
+    view_id: str
 
 
 class RenameGraphCommand(BaseModel):
@@ -2164,16 +2195,10 @@ class RenameTableColumnOp(BaseModel):
     op: Literal["rename_column"]
 
 
-class ReplaceDocumentCommand(BaseModel):
+class ReplaceCanvasCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    document: GraphDocument
-    kind: Literal["replace_document"] = "replace_document"
-
-
-class ReplacePresentationCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["replace_presentation"] = "replace_presentation"
-    presentation: PresentationReplacement
+    document: CanvasDocument_Input
+    kind: Literal["replace_canvas"] = "replace_canvas"
 
 
 class RequiresServiceFeatureResponse(BaseModel):
@@ -2253,7 +2278,6 @@ class ReviewDecisionsResponse(BaseModel):
     decisions: list[ReviewDecisionRecord]
     decisions_artifact_id: UUID | None
     evidence_hashes: dict[str, ReviewEvidenceHashes]
-    graph_id: str
     group_candidate_ids: list[str]
     item_keys: list[str]
     items_artifact_id: UUID | None
@@ -2326,9 +2350,9 @@ class RunResponse(BaseModel):
     error_code: FailureCode | None
     error_detail: dict[str, JsonValue] | None
     finished_at: datetime | None
-    graph_id: str
     id: UUID
     project_id: UUID
+    scope_graph_id: str | None
     started_by: RunStarterResponse | None
     started_by_user_id: UUID | None
     status: RunStatus
@@ -2358,7 +2382,6 @@ class SaveArtifactRequest(BaseModel):
 
 class SaveInstanceArtifactRequest(BaseModel):
     call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
     item_index: Annotated[int, Field(ge=0.0)] | None = None
     map_index: Annotated[int, Field(ge=0.0)] | None = None
     name: Annotated[str, Field(min_length=1, max_length=160)]
@@ -2509,8 +2532,26 @@ class SplitRegionOp(BaseModel):
 
 class StartRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     targets: list[RunTargetRequest] = []
+
+
+class StartedRunResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    error: str | None
+    error_code: FailureCode | None
+    error_detail: dict[str, JsonValue] | None
+    finished_at: datetime | None
+    id: UUID
+    project_id: UUID
+    scope_graph_id: str | None
+    skipped_node_ids: list[str]
+    started_by: RunStarterResponse | None
+    started_by_user_id: UUID | None
+    status: RunStatus
+    targets: list[RunTargetRequest]
+    workspace_id: UUID
 
 
 type StatusFilter = Literal[
@@ -2542,12 +2583,43 @@ class SubmitProjectCommandRequest(BaseModel):
         list[
             Annotated[
                 RenameProjectCommand
-                | AddGraphCommand
+                | CreateGraphCommand
                 | RenameGraphCommand
+                | UpdateGraphStyleCommand
+                | MoveEmptyGraphCommand
+                | AssignToGraphCommand
+                | DissolveGraphCommand
                 | RemoveGraphCommand
+                | AddNodeCommand
+                | DuplicateNodesCommand
+                | RemoveNodesCommand
+                | MoveNodesCommand
+                | UpdateNodeConfigurationCommand
+                | UpdateNodeLayoutCommand
+                | SetNodeInputPlugsCommand
+                | UpdateNodeConfigurationAndInputPlugsCommand
+                | SetNodeArtifactTypeBindingCommand
+                | ClearNodeArtifactTypeBindingCommand
                 | RefreshNodeCommand
-                | AddCallNodeCommand
-                | InGraphCommand,
+                | AddEdgeCommand
+                | UpdateEdgeCommand
+                | RemoveEdgesCommand
+                | AddOriginCommand
+                | UpdateOriginCommand
+                | RemoveOriginsCommand
+                | AddCardCommand
+                | UpdateCardCommand
+                | MoveCardsCommand
+                | RemoveCardsCommand
+                | UpsertBindingCommand
+                | RemoveBindingsCommand
+                | AddNoteCommand
+                | UpdateNoteCommand
+                | MoveNotesCommand
+                | RemoveNotesCommand
+                | UpsertViewCommand
+                | RemoveViewCommand
+                | ReplaceCanvasCommand,
                 Field(discriminator="kind"),
             ]
         ],
@@ -2882,6 +2954,14 @@ class TiffRegionTile(BaseModel):
     y: int
 
 
+class UpdateCardCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    card_id: str
+    expected: CanvasCardPatch
+    kind: Literal["update_card"] = "update_card"
+    patch: CanvasCardPatch
+
+
 class UpdateCredentialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field_option_filters: FieldOptionFilters | None = None
@@ -2894,9 +2974,17 @@ class UpdateCredentialRequest(BaseModel):
 
 class UpdateEdgeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    edge: GraphEdge
-    expected_edge: GraphEdge
+    edge: CanvasEdge
+    expected_edge: CanvasEdge
     kind: Literal["update_edge"] = "update_edge"
+
+
+class UpdateGraphStyleCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str
+    expected_color: str
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["update_graph_style"] = "update_graph_style"
 
 
 class UpdateNodeConfigurationAndInputPlugsCommand(BaseModel):
@@ -2928,11 +3016,19 @@ class UpdateNodeLayoutCommand(BaseModel):
     node_id: str
 
 
+class UpdateNoteCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected: CanvasNotePatch
+    kind: Literal["update_note"] = "update_note"
+    note_id: str
+    patch: CanvasNotePatch
+
+
 class UpdateOriginCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    expected_origin: GraphOrigin
+    expected_origin: CanvasOrigin
     kind: Literal["update_origin"] = "update_origin"
-    origin: GraphOrigin
+    origin: CanvasOrigin
 
 
 class UpdateTableRowOp(BaseModel):
@@ -2945,6 +3041,20 @@ class UpdateTableRowOp(BaseModel):
 type UploadTargetResponse = Annotated[
     ApiUploadTargetResponse | StorageUploadTargetResponse, Field(discriminator="kind")
 ]
+
+
+class UpsertBindingCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    binding: GraphPresentationBinding
+    expected_binding: GraphPresentationBinding | None = None
+    kind: Literal["upsert_binding"] = "upsert_binding"
+
+
+class UpsertViewCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_view: ProjectView | None = None
+    kind: Literal["upsert_view"] = "upsert_view"
+    view: ProjectView
 
 
 class UserProjectStateResponse(BaseModel):
@@ -3008,7 +3118,6 @@ class ViewSessionCandidates(BaseModel):
 class ViewSessionCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active_pane_id: Identifier | None = None
-    graph_id: Identifier
     view_id: Identifier
 
 
@@ -3073,7 +3182,6 @@ class ViewSessionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active_pane_id: str | None
     expires_at: datetime
-    graph_id: str
     panes: list[ViewSessionPane]
     revision: int
     session_id: UUID

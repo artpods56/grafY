@@ -14,9 +14,10 @@ from grafy_api.adapters.mcp.context import (
     ToolModel,
     dump,
     grafy,
-    graph_of,
     tool,
 )
+
+from grafy_api.adapters.mcp.tools.canvas.editing import node_or_raise
 
 _RUN_POLL_SECONDS: Final = 0.5
 _MAX_WAIT_SECONDS: Final = 300.0
@@ -29,13 +30,19 @@ class RunTargetSpec(ToolModel):
 
 async def start_run(
     project_id: UUID,
-    graph_id: str,
+    graph_id: Annotated[
+        str | None, Field(description="Run only this Graph; default the whole canvas")
+    ] = None,
     targets: Annotated[
         list[RunTargetSpec] | None,
-        Field(description="Nodes to make fresh; default every node of the Graph"),
+        Field(description="Nodes to make fresh; default every node in scope"),
     ] = None,
 ) -> dict[str, Any]:
-    """Start a Run; only the stale part of the targets' upstream is computed."""
+    """Start a Run; only the stale part of the targets' upstream is computed.
+
+    A Run of the whole canvas leaves out the steps of a Graph that miss a required
+    input, such as one drawn only to be called, and lists them in
+    `skipped_node_ids`."""
     async with grafy() as (client, workspace_id):
         run = await client.runs.start(
             workspace_id,
@@ -58,10 +65,15 @@ async def get_run(project_id: UUID, run_id: UUID) -> dict[str, Any]:
 async def list_runs(
     project_id: UUID,
     active: Annotated[bool, Field(description="Only Runs still in flight")] = False,
+    graph_id: Annotated[
+        str | None, Field(description="Only Runs started for this Graph")
+    ] = None,
 ) -> list[dict[str, Any]]:
     """Runs of a Project, newest first."""
     async with grafy() as (client, workspace_id):
-        runs = await client.runs.list(workspace_id, project_id, active=active)
+        runs = await client.runs.list(
+            workspace_id, project_id, active=active, graph_id=graph_id
+        )
     return [dump(run) for run in runs]
 
 
@@ -91,16 +103,15 @@ async def cancel_run(project_id: UUID, run_id: UUID) -> dict[str, Any]:
         return dump(await client.runs.cancel(workspace_id, project_id, run_id))
 
 
-async def list_instances(project_id: UUID, graph_id: str) -> list[dict[str, Any]]:
-    """Every node instance of a Graph with its state: fresh, stale, running..."""
+async def list_instances(project_id: UUID) -> list[dict[str, Any]]:
+    """Every node instance on the canvas with its state: fresh, stale, running..."""
     async with grafy() as (client, workspace_id):
-        states = await client.runs.instances(workspace_id, project_id, graph_id)
+        states = await client.runs.instances(workspace_id, project_id)
     return [dump(state) for state in states]
 
 
 async def get_instance_result(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     call_path: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -109,14 +120,13 @@ async def get_instance_result(
         result = await client.runs.instance_result(
             workspace_id,
             project_id,
-            graph_id=graph_id,
             node_id=node_id,
             call_path=call_path or [],
         )
     return dump(result)
 
 
-async def refresh_node(project_id: UUID, graph_id: str, node_id: str) -> dict[str, Any]:
+async def refresh_node(project_id: UUID, node_id: str) -> dict[str, Any]:
     """Mark a non-deterministic node (an LLM call, a live fetch) stale on purpose.
 
     The Workbench's refresh button: the node's next Run computes it again even
@@ -124,17 +134,13 @@ async def refresh_node(project_id: UUID, graph_id: str, node_id: str) -> dict[st
     """
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
-        generation = graph_of(head, graph_id).refresh_generations.get(node_id, 0)
+        generation = node_or_raise(head.document, node_id).refresh_generation
         submitted = await client.projects.submit_commands(
             workspace_id,
             project_id,
             head=head,
             commands=[
-                RefreshNodeCommand(
-                    graph_id=graph_id,
-                    node_id=node_id,
-                    expected_generation=generation,
-                )
+                RefreshNodeCommand(node_id=node_id, expected_generation=generation)
             ],
         )
     return {

@@ -35,10 +35,9 @@ from grafy_api.features.runs.http import rejected
 router = APIRouter()
 
 
-@router.get("/projects/{project_id}/graphs/{graph_id}/instances")
-async def list_graph_instances(
+@router.get("/projects/{project_id}/instances")
+async def list_instances(
     project_id: UUID,
-    graph_id: str,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     access: Annotated[
@@ -46,7 +45,7 @@ async def list_graph_instances(
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
     ],
 ) -> InstanceStateListResponse:
-    """Derived state for every instance of one Graph: fresh, queued, running,
+    """Derived state for every instance on the canvas: fresh, queued, running,
     failed or stale. Nothing here is stored; it is read off the document, the
     result store and what this API owner has in flight."""
 
@@ -54,7 +53,6 @@ async def list_graph_instances(
         snapshots = await runs.instance_states(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=graph_id,
         )
     except RunRejectedError as exc:
         raise rejected(exc) from exc
@@ -85,7 +83,6 @@ async def get_instance_results(
     keys = [
         InstanceKey(
             project_id=str(project.id),
-            graph_id=body.graph_id,
             call_path=(),
             node_id=node_id,
         )
@@ -113,14 +110,13 @@ async def get_instance_result(
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
     ],
-    graph_id: Annotated[str, Query(min_length=1)],
     node_id: Annotated[str, Query(min_length=1)],
     call_path: Annotated[
         tuple[str, ...],
         Query(
             description=(
                 "The call path of the callee, one repeated parameter per call node, "
-                "in call order. Empty for an instance of the root Graph."
+                "in call order. Empty for a step on the canvas."
             )
         ),
     ] = (),
@@ -138,7 +134,6 @@ async def get_instance_result(
     del runs_access, artifacts_access
     key = InstanceKey(
         project_id=str(project.id),
-        graph_id=graph_id,
         call_path=tuple(call_path),
         node_id=node_id,
     )
@@ -167,14 +162,13 @@ async def get_instance_history(
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
     ],
-    graph_id: Annotated[str, Query(min_length=1)],
     node_id: Annotated[str, Query(min_length=1)],
     call_path: Annotated[
         tuple[str, ...],
         Query(
             description=(
                 "The call path of the callee, one repeated parameter per call node, "
-                "in call order. Empty for an instance of the root Graph."
+                "in call order. Empty for a step on the canvas."
             )
         ),
     ] = (),
@@ -195,7 +189,6 @@ async def get_instance_history(
     del runs_access, artifacts_access
     key = InstanceKey(
         project_id=str(project.id),
-        graph_id=graph_id,
         call_path=tuple(call_path),
         node_id=node_id,
     )
@@ -237,10 +230,9 @@ async def get_instance_history(
     )
 
 
-@router.get("/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream")
+@router.get("/projects/{project_id}/nodes/{node_id}/preview-stream")
 async def stream_node_preview(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     project: ProjectScopeDependency,
     previews: NodePreviewHubDependency,
@@ -266,7 +258,6 @@ async def stream_node_preview(
         previews.subscribe(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=graph_id,
             node_id=node_id,
         ),
         media_type="text/event-stream",

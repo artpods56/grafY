@@ -35,8 +35,6 @@ from grafy_testkit.kernel.builders import (
     FakeFacts,
     make_edge,
     make_node,
-)
-from libs.core.tests.unit.kernel.canvas_builders import (
     expand_document,
 )
 

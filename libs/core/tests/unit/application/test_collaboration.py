@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from grafy_testkit.kernel.builders import FakePorts, make_call, make_origin
 from grafy_testkit.fakes.projects import (
     IdentityDirectory,
     ProjectStore,
@@ -570,6 +571,78 @@ async def test_compare_and_set_conflict_names_the_field_that_moved(
 
     assert raised.value.error_code == "field_conflict"
     assert harness.store.head_for(workspace.id, project.id).name == "Field survey"
+
+
+def uncallable_canvas() -> CanvasDocument:
+    """The Graph ``read``, whose setting comes from an example value."""
+    return CanvasDocument(
+        graphs=(CanvasGraph(id="read", name="Read"),),
+        nodes=(node("step", graph_id="read"),),
+        origins=(
+            make_origin("example", "step", to_port="config.limit").model_copy(
+                update={"role": "example"}
+            ),
+        ),
+    )
+
+
+async def test_a_new_call_of_a_graph_that_cannot_be_called_is_refused(
+    harness: Harness,
+) -> None:
+    workspace, owner = harness.workspace(name="Owner", slug="owner")
+    service = CollaborationService(
+        harness.factory,
+        command_hmac_key=HMAC_KEY,
+        command_hmac_key_version=HMAC_KEY_VERSION,
+        ports=FakePorts({}),
+    )
+    project, head, _ = await harness.create(
+        owner, workspace, document=uncallable_canvas()
+    )
+
+    with pytest.raises(CollaborationCommandRejectedError) as raised:
+        await service.submit_commands(
+            actor=owner,
+            workspace_id=workspace.id,
+            project_id=project.id,
+            command_id=uuid4(),
+            observed_sequence=head.collaboration_sequence,
+            observed_room_epoch=head.room_epoch,
+            commands=[AddNodeCommand(node=make_call("call", "read"))],
+        )
+
+    assert raised.value.error_code == "uninvocable_graph"
+    committed = harness.store.head_for(workspace.id, project.id)
+    assert committed.document == uncallable_canvas()
+
+
+async def test_a_call_that_is_already_there_survives_its_graph_becoming_uncallable(
+    harness: Harness,
+) -> None:
+    workspace, owner = harness.workspace(name="Owner", slug="owner")
+    service = CollaborationService(
+        harness.factory,
+        command_hmac_key=HMAC_KEY,
+        command_hmac_key_version=HMAC_KEY_VERSION,
+        ports=FakePorts({}),
+    )
+    callable_canvas = uncallable_canvas().with_changes(
+        nodes=(node("step", graph_id="read"), make_call("call", "read")), origins=()
+    )
+    project, head, _ = await harness.create(owner, workspace, document=callable_canvas)
+
+    submission = await service.submit_commands(
+        actor=owner,
+        workspace_id=workspace.id,
+        project_id=project.id,
+        command_id=uuid4(),
+        observed_sequence=head.collaboration_sequence,
+        observed_room_epoch=head.room_epoch,
+        commands=[AddOriginCommand(origin=uncallable_canvas().origins[0])],
+    )
+
+    assert submission.receipt.outcome is CommandReceiptOutcome.ACCEPTED
+    assert submission.head.document.get_node("call") is not None
 
 
 async def test_empty_batch_is_refused_without_opening_a_transaction(

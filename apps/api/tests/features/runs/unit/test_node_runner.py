@@ -51,25 +51,23 @@ from grafy_core.contracts.files import PNG_FILE, TXT_FILE
 from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphArtifactTypeBinding,
     GraphConversion,
-    GraphDocument,
-    GraphEdge,
     GraphInputPlug,
-    GraphNode,
-    GraphOrigin,
     GraphPoint,
     GraphProjection,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
+    CanvasDocument,
 )
 from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
@@ -100,6 +98,7 @@ from grafy_core.runtime.persistence import (
     OutputPersister,
 )
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.kernel.builders import in_graph, make_graph
 from grafy_workbench.schema.plugin import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.sequence.plugin import SEQUENCES
@@ -513,8 +512,8 @@ def _node(
     config: Mapping[str, object] | None = None,
     plugs: Sequence[tuple[str, str]] = (),
     bindings: Sequence[tuple[str, ArtifactTypeKey]] = (),
-) -> GraphNode:
-    return GraphNode(
+) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
         operator_id=operator_id,
@@ -542,8 +541,8 @@ def _edge(
     collection_mode: str = "direct",
     projection: Sequence[str] | None = None,
     conversions: Sequence[tuple[str, int]] = (),
-) -> GraphEdge:
-    return GraphEdge(
+) -> CanvasEdge:
+    return CanvasEdge(
         id=edge_id or f"{from_node}-{to_node}",
         from_node=from_node,
         from_port=from_port,
@@ -569,8 +568,8 @@ def _origin(
     origin_id: str | None = None,
     collection_mode: str = "direct",
     conversions: Sequence[tuple[str, int]] = (),
-) -> GraphOrigin:
-    return GraphOrigin(
+) -> CanvasOrigin:
+    return CanvasOrigin(
         id=origin_id or f"origin-{to_node}",
         to_node=to_node,
         to_port=to_port,
@@ -584,50 +583,40 @@ def _origin(
 
 
 def _expand(
-    *nodes: GraphNode,
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    *nodes: CanvasNode,
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
 ) -> ExpandedGraph:
-    document = GraphDocument(
-        nodes=tuple(nodes),
+    canvas = CanvasDocument(
+        graphs=(make_graph(GRAPH_ID),),
+        nodes=in_graph(GRAPH_ID, *nodes),
         edges=tuple(edges),
         origins=tuple(origins),
     )
-    project = ProjectDocument(
-        graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=document),),
-    )
-    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY)
+    return expand_canvas(canvas, project_id=PROJECT_KEY)
 
 
 def _expand_call(
     ports: RegistryPortResolver,
-    *template: GraphNode,
-    template_edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    *template: CanvasNode,
+    template_edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
 ) -> ExpandedGraph:
     """``main`` placing the call node ``place`` of a Graph made of ``template``."""
-    place = GraphNode(
+    place = CanvasNode(
         kind=CALL_NODE_KIND,
         id="place",
         operator_id="template",
         operator_version=1,
         position=GraphPoint(x=0, y=0),
     )
-    project = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id=GRAPH_ID,
-                name="Main",
-                document=GraphDocument(nodes=(place,), origins=tuple(origins)),
-            ),
-            GraphDefinition(
-                id="template",
-                name="Template",
-                document=GraphDocument(nodes=template, edges=tuple(template_edges)),
-            ),
-        ),
+    canvas = CanvasDocument(
+        graphs=(make_graph(GRAPH_ID), make_graph("template")),
+        nodes=(*in_graph(GRAPH_ID, place), *in_graph("template", *template)),
+        edges=tuple(template_edges),
+        origins=tuple(origins),
     )
-    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY, ports=ports)
+    return expand_canvas(canvas, project_id=PROJECT_KEY, ports=ports)
 
 
 def _field(field_id: str, name: str, kind: str) -> dict[str, object]:
@@ -1581,7 +1570,6 @@ async def test_computation_flushes_reporters_unless_cancelled(
         active_instances=(
             InstanceStateEntry(
                 project_id=PROJECT_ID,
-                graph_id=GRAPH_ID,
                 node_id="number",
                 state="running",
                 fingerprint="fingerprint-number",
@@ -1589,10 +1577,7 @@ async def test_computation_flushes_reporters_unless_cancelled(
         ),
     )
     images = previews.snapshot(
-        workspace_id=WORKSPACE_ID,
-        project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
-        node_id="number",
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, node_id="number"
     )
 
     expected = ["first"] if outcome == "cancel" else ["first", "latest"]

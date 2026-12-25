@@ -258,10 +258,7 @@ async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     history: History,
 ) -> None:
     response = await history.client.endpoints.runs.get_instance_history(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read"
     )
 
     assert response.status_code == 200, response.text
@@ -286,12 +283,7 @@ async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     assert oldest.current is False
     assert history.runs.asked == [
         (
-            InstanceKey(
-                project_id=str(PROJECT.id),
-                graph_id="main",
-                call_path=(),
-                node_id="read",
-            ),
+            InstanceKey(project_id=str(PROJECT.id), call_path=(), node_id="read"),
             20,
         )
     ]
@@ -304,10 +296,7 @@ async def test_current_follows_the_output_shown_not_the_newest_entry(
     history.runs.shown = OLD
 
     response = await history.client.endpoints.runs.get_instance_history(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read"
     )
 
     newest, oldest = response.data.entries
@@ -321,7 +310,6 @@ async def test_a_callee_instance_and_a_limit_reach_the_service(
     response = await history.client.endpoints.runs.get_instance_history(
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
-        graph_id="main",
         node_id="read",
         call_path=["call-1", "call-2"],
         limit=5,
@@ -332,7 +320,6 @@ async def test_a_callee_instance_and_a_limit_reach_the_service(
         (
             InstanceKey(
                 project_id=str(PROJECT.id),
-                graph_id="main",
                 call_path=("call-1", "call-2"),
                 node_id="read",
             ),
@@ -380,10 +367,7 @@ async def test_a_viewer_reads_the_history(history: History) -> None:
     history.identity.role = WorkspaceRole.VIEWER
 
     allowed = await history.client.endpoints.runs.get_instance_history(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read"
     )
 
     assert allowed.status_code == 200
@@ -419,10 +403,7 @@ async def test_a_token_needs_both_view_runs_and_view_artifacts(
     )
 
     allowed = await history.client.endpoints.runs.get_instance_history(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read"
     )
 
     assert allowed.status_code == 200

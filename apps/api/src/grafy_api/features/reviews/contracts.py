@@ -13,7 +13,7 @@ from uuid import UUID
 
 from grafy_core.application.collaboration.outcomes import CommandSubmission
 from grafy_core.artifacts import ArtifactObject, JsonObject
-from grafy_core.domain.collaboration import InGraphCommand
+from grafy_core.application.collaboration.review import ReviewOriginCommand
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -75,7 +75,8 @@ class InspectionContext(ReviewModel):
     exact panes, selection, filters, viewports and candidates locally.
     """
 
-    graph_id: str = Field(min_length=1, max_length=255)
+    # Only on snapshots stored before a Project had one canvas (ADR 0041).
+    graph_id: str | None = Field(default=None, min_length=1, max_length=255)
     view_id: str = Field(min_length=1, max_length=255)
     view_version: str | None = Field(default=None, max_length=128)
     view_title: str | None = Field(default=None, max_length=255)
@@ -140,7 +141,6 @@ class ReviewDecisionsResponse(ReviewModel):
     candidates_artifact_id: UUID | None
     evidence_hashes: dict[str, ReviewEvidenceHashes]
     project_id: UUID
-    graph_id: str
     node_id: str
     decisions_artifact_id: UUID | None
     counts: ReviewQueueCountsResponse
@@ -209,7 +209,7 @@ class AcceptedReviewWrite[ResponseT]:
     """A committed review write plus the batch peers still have to hear about."""
 
     response: ResponseT
-    commands: tuple[InGraphCommand, ...]
+    commands: tuple[ReviewOriginCommand, ...]
     submission: CommandSubmission
 
 

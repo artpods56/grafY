@@ -6,6 +6,7 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.graph_documents import CanvasCard
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
 
@@ -34,6 +35,14 @@ def first_ref(value: ArtifactOutputValue | None) -> ArtifactRef | None:
         return value
     # ArtifactRefSequence
     return value.item_refs[0] if value.item_refs else None
+
+
+def stored_ref(card: CanvasCard) -> ArtifactRef | None:
+    """The first artifact a card itself holds; one that shows a step holds none."""
+    source = card.source
+    if source is None or source.kind != "artifact":
+        return None
+    return first_ref(source.artifact_ref)
 
 
 @dataclass(frozen=True, slots=True)

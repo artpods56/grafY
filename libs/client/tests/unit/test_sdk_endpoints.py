@@ -94,27 +94,27 @@ async def test_redact_credential_input_and_validate_request_constraints(
 async def test_segments_and_repeated_query_arguments_are_encoded_once(
     client: GrafyClient, transport: FakeTransport
 ) -> None:
-    transport.replies.append(httpx.Response(200, content=b"png"))
+    transport.replies.extend(httpx.Response(200, content=b"png") for _ in range(2))
 
-    result = await client.endpoints.renders.render_canvas(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT,
-        graph_id="a b/c?",
-        node_ids=["one", "two"],
+    view = await client.endpoints.renders.render_view(
+        workspace_id=WORKSPACE, project_id=PROJECT, view_id="a b/c?"
+    )
+    canvas = await client.endpoints.renders.render_canvas(
+        workspace_id=WORKSPACE, project_id=PROJECT, node_ids=["one", "two"]
     )
 
-    (request,) = transport.calls
-    assert b"/graphs/a%20b%2Fc%3F/render" in request.url.raw_path
-    assert request.url.params.get_list("node_ids") == ["one", "two"]
-    assert "height" not in request.url.params
-    assert result.data == b"png"
+    view_request, canvas_request = transport.calls
+    assert b"/views/a%20b%2Fc%3F/render" in view_request.url.raw_path
+    assert canvas_request.url.params.get_list("node_ids") == ["one", "two"]
+    assert "height" not in canvas_request.url.params
+    assert (view.data, canvas.data) == (b"png", b"png")
 
     with pytest.raises(ValueError):
-        await client.endpoints.renders.render_canvas(
-            workspace_id=WORKSPACE, project_id=PROJECT, graph_id=".."
+        await client.endpoints.renders.render_view(
+            workspace_id=WORKSPACE, project_id=PROJECT, view_id=".."
         )
 
-    assert len(transport.calls) == 1
+    assert len(transport.calls) == 2
 
 
 async def test_json_lists_are_parsed(

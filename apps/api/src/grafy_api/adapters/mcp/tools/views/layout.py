@@ -6,7 +6,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from grafy_core.domain.graph_documents import (
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
     GraphPresentationViewSplitNode,
@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from grafy_api.adapters.mcp.tools.views.models import Layout, Split, ViewSpec
 
 
-def view_version(view: GraphPresentationView) -> str:
+def view_version(view: ProjectView) -> str:
     """A short digest of the whole view; any change to it changes the version."""
     canonical = json.dumps(
         view.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
@@ -91,12 +91,12 @@ def validation_message(exc: ValidationError) -> str:
 def make_view(
     view_id: str,
     spec: ViewSpec,
-) -> GraphPresentationView:
+) -> ProjectView:
     pane_ids = [pane.id for pane in spec.panes]
     layout = spec.layout if spec.layout is not None else _balanced(pane_ids)
     coordinator = spec.coordinator
     try:
-        return GraphPresentationView(
+        return ProjectView(
             id=view_id,
             title=spec.title,
             root=build_root(layout, set(pane_ids)),
@@ -109,19 +109,19 @@ def make_view(
         raise ToolError(f"That view is invalid: {validation_message(exc)}") from exc
 
 
-def revalidated(view: GraphPresentationView, **changes: Any) -> GraphPresentationView:
+def revalidated(view: ProjectView, **changes: Any) -> ProjectView:
     """The view with the changes, run through the model's own validation."""
     fields = {**{name: getattr(view, name) for name in type(view).model_fields}}
     fields.update(changes)
     try:
-        return GraphPresentationView(**fields)
+        return ProjectView(**fields)
     except ValidationError as exc:
         raise ToolError(
             f"That revision leaves view {view.id} invalid: {validation_message(exc)}"
         ) from exc
 
 
-def coordinator_json(view: GraphPresentationView) -> dict[str, Any] | None:
+def coordinator_json(view: ProjectView) -> dict[str, Any] | None:
     if view.coordinator_kind == "none":
         return None
     return {
@@ -131,7 +131,7 @@ def coordinator_json(view: GraphPresentationView) -> dict[str, Any] | None:
     }
 
 
-def render_view(view: GraphPresentationView) -> dict[str, Any]:
+def render_view(view: ProjectView) -> dict[str, Any]:
     """A view in the shape save_view accepts back, plus its version."""
     return {
         "id": view.id,

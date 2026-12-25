@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from grafy_core.artifacts import ArtifactRefSequence
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.graph_documents import CanvasOrigin
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.features.artifacts.errors import InvalidArtifactPayloadError
@@ -51,9 +51,6 @@ def _tool_failed(exc: ToolCallFailedError) -> HTTPException:
     )
 
 
-_MISSING_CALL_TARGET = frozenset({"unknown_graph", "unknown_target"})
-
-
 def _artifact_ids(arguments: tuple[CallNodeToolArgument, ...]) -> tuple[UUID, ...]:
     """Every artifact id an argument carries, including each item of a sequence."""
 
@@ -73,7 +70,7 @@ async def _origins(
     arguments: tuple[CallNodeToolArgument, ...],
     artifacts: ArgumentArtifacts,
     authoring: ArgumentAuthoring,
-) -> tuple[GraphOrigin, ...]:
+) -> tuple[CanvasOrigin, ...]:
     ids = tuple(dict.fromkeys(_artifact_ids(arguments)))
     if ids:
         found = await artifacts.get_many(workspace_id, ids)
@@ -82,7 +79,7 @@ async def _origins(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Artifact not found",
             )
-    origins: list[GraphOrigin] = []
+    origins: list[CanvasOrigin] = []
     for index, argument in enumerate(arguments):
         value = argument.value
         if value is None:
@@ -102,7 +99,7 @@ async def _origins(
                     )
                 ) from exc
         origins.append(
-            GraphOrigin(
+            CanvasOrigin(
                 id=f"tool-arg-{index}",
                 to_node=target_id,
                 to_port=argument.to_port,
@@ -132,7 +129,13 @@ async def call_graph_tool(
         require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
     ],
 ) -> CallNodeToolResponse:
-    """Compute a Graph's exposed outputs without a Run or a placed call node."""
+    """Compute a Graph's exposed outputs without a Run or a placed call node.
+
+    The Graph runs as a call would run it: a value held as an example and a wire
+    from outside are not read, so an argument left out is a missing input. Only an
+    engine borrowed from the canvas comes along. A Graph that cannot be called is
+    refused as ``uninvocable_graph``.
+    """
     del project_id, view_access, run_access
     arguments = await _origins(
         project.workspace_id, graph_id, payload.arguments, artifacts, authoring
@@ -158,10 +161,9 @@ async def call_graph_tool(
     )
 
 
-@router.post("/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call")
+@router.post("/projects/{project_id}/nodes/{node_id}/call")
 async def call_node_tool(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     payload: CallNodeToolRequest,
     project: ProjectScopeDependency,
@@ -192,7 +194,6 @@ async def call_node_tool(
         result = await runs.call_tool(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=graph_id,
             call_path=payload.call_path,
             node_id=node_id,
             arguments=arguments,
@@ -200,7 +201,7 @@ async def call_node_tool(
             outputs=payload.outputs,
         )
     except RunRejectedError as exc:
-        if exc.code in _MISSING_CALL_TARGET:
+        if exc.code == "unknown_target":
             raise _missing_call_target(exc) from exc
         raise rejected(exc) from exc
     except ToolCallFailedError as exc:

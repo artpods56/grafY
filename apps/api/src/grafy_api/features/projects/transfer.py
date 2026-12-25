@@ -9,7 +9,7 @@ from grafy_core.domain.collaboration import (
     sanitize_project_for_portable_export,
     sanitize_project_for_portable_transfer,
 )
-from grafy_core.kernel.project import CALL_NODE_KIND, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument, is_call_node
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
 from grafy_api.features.projects.dependencies import (
@@ -66,7 +66,7 @@ async def copy_exact_head(
 
 def _collect_import_warnings(
     *,
-    document: ProjectDocument,
+    document: CanvasDocument,
     sanitization: PortableSanitizationSummary,
     registry: PluginRegistry,
 ) -> list[ProjectImportWarning]:
@@ -121,44 +121,44 @@ def _collect_import_warnings(
             )
         )
 
-    for graph in document.graphs:
-        for node in graph.document.nodes:
-            if node.kind == CALL_NODE_KIND:
-                continue
-            try:
-                registration = registry.node_registration(
-                    node.operator_id, node.operator_version
+    names = {graph.id: graph.name for graph in document.graphs}
+    for node in document.nodes:
+        if is_call_node(node):
+            continue
+        where = "" if node.graph_id is None else f" in graph '{names[node.graph_id]}'"
+        try:
+            registration = registry.node_registration(
+                node.operator_id, node.operator_version
+            )
+        except UnknownOperatorError:
+            warnings.append(
+                ProjectImportWarning(
+                    code="unknown_operator",
+                    graph_id=node.graph_id,
+                    node_id=node.id,
+                    operator_id=node.operator_id,
+                    operator_version=node.operator_version,
+                    message=(
+                        f"Operator {node.operator_id}@{node.operator_version}{where} "
+                        "is not installed in this deployment."
+                    ),
                 )
-            except UnknownOperatorError:
-                warnings.append(
-                    ProjectImportWarning(
-                        code="unknown_operator",
-                        graph_id=graph.id,
-                        node_id=node.id,
-                        operator_id=node.operator_id,
-                        operator_version=node.operator_version,
-                        message=(
-                            f"Operator {node.operator_id}@{node.operator_version} "
-                            f"in graph '{graph.name}' is not installed in this "
-                            "deployment."
-                        ),
-                    )
+            )
+            continue
+        if registration.secret_inputs:
+            warnings.append(
+                ProjectImportWarning(
+                    code="credentials_required",
+                    graph_id=node.graph_id,
+                    node_id=node.id,
+                    operator_id=node.operator_id,
+                    operator_version=node.operator_version,
+                    message=(
+                        f"{registration.title}{where} requires credentials to be "
+                        "configured in this workspace."
+                    ),
                 )
-                continue
-            if registration.secret_inputs:
-                warnings.append(
-                    ProjectImportWarning(
-                        code="credentials_required",
-                        graph_id=graph.id,
-                        node_id=node.id,
-                        operator_id=node.operator_id,
-                        operator_version=node.operator_version,
-                        message=(
-                            f"{registration.title} in graph '{graph.name}' requires "
-                            "credentials to be configured in this workspace."
-                        ),
-                    )
-                )
+            )
     return warnings
 
 

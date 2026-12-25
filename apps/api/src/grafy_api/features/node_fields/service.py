@@ -1,4 +1,4 @@
-"""Dynamic choices for one node config field, resolved against the live Graph.
+"""Dynamic choices for one node config field, resolved against the live canvas.
 
 The node family decides what a field's choices are. This owner only decides who
 may ask, hands the provider the node's own config and secrets over the same
@@ -45,7 +45,6 @@ class NodeFieldOptionsService:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         field_name: str,
         actor_user_id: UUID,
@@ -54,7 +53,6 @@ class NodeFieldOptionsService:
         bundle = await self._node_secrets.resolve_node_secrets(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
         )
         registration = bundle.registration

@@ -44,7 +44,6 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -69,7 +68,12 @@ from grafy_testkit.api.run_harness import (
     secret_node,
 )
 from grafy_testkit.api.sdk import asgi_client
-from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
+from grafy_testkit.kernel.builders import (
+    join_canvases,
+    make_edge,
+    make_node,
+    make_origin,
+)
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import JsonValue, SecretStr
 
@@ -129,11 +133,8 @@ class WorkspaceArtifacts:
         }
 
 
-def _call_url(graph_id: str, node_id: str) -> str:
-    return (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-        f"/graphs/{graph_id}/nodes/{node_id}/call"
-    )
+def _call_url(node_id: str) -> str:
+    return f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/nodes/{node_id}/call"
 
 
 def _ref(artifact_id: UUID, *, content_hash: str = "hash-one") -> dict[str, object]:
@@ -185,7 +186,7 @@ async def setup(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(graph("main", [live_node("detect")]),)),
+        project=graph("main", [live_node("detect")]),
         registers=(LIVE_OPERATOR,),
     )
     async for item in _client_for(service):
@@ -199,12 +200,7 @@ async def calls(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                caller_graph("call-a"),
-                child_graph(),
-            )
-        ),
+        project=join_canvases(caller_graph("call-a"), child_graph()),
     )
     async for item in _client_for(service):
         yield item
@@ -230,12 +226,10 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     await service.running("detect")
     service.release("detect")
     await service.finished(run.id)
-    key = InstanceKey(
-        project_id=str(PROJECT_ID), graph_id="main", call_path=(), node_id="detect"
-    )
+    key = InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id="detect")
     pointer = await service.store.get_pointer(key)
     assert pointer is not None
-    saved = service.documents.document.graphs[0].document.nodes[0].config_dict()
+    saved = service.documents.document.nodes[0].config_dict()
 
     body = {
         "arguments": [_argument(content_hash="hash-tool")],
@@ -244,21 +238,18 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     first = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="detect",
         body=wire.CallNodeToolRequest.model_validate(body),
     )
     second = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="detect",
         body=wire.CallNodeToolRequest.model_validate(body),
     )
     other = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="detect",
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -284,7 +275,7 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     current_pointer = await service.store.get_pointer(key)
 
     assert current_pointer == pointer
-    assert service.documents.document.graphs[0].document.nodes[0].config_dict() == saved
+    assert service.documents.document.nodes[0].config_dict() == saved
     listed = await service.service.list_runs(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
@@ -306,7 +297,7 @@ async def test_an_override_outside_config_inputs_is_rejected(
     value: object = "many" if field_name == "pages" else "https://elsewhere.test"
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"config_overrides": {field_name: value}},
     )
 
@@ -325,7 +316,7 @@ async def test_an_override_the_config_model_rejects_is_422(
     client, service, _app_ = setup
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"config_overrides": {"page": page}},
     )
 
@@ -343,7 +334,7 @@ async def test_an_artifact_from_another_workspace_is_not_found(
     client, service, _app_ = setup
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"arguments": [_argument(artifact_id)]},
     )
 
@@ -362,7 +353,7 @@ async def test_a_foreign_artifact_inside_a_sequence_is_not_found(
     app.dependency_overrides[artifact_content_service] = lambda: artifacts
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={
             "arguments": [
                 {
@@ -394,7 +385,7 @@ async def test_a_viewer_cannot_call_a_node(setup: RouteSetup) -> None:
     app.dependency_overrides[identity_service] = lambda: Identity(WorkspaceRole.VIEWER)
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"config_overrides": {"page": 2}},
     )
 
@@ -421,7 +412,7 @@ async def test_a_token_missing_either_capability_cannot_call(
     )
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"config_overrides": {"page": 2}},
     )
 
@@ -435,7 +426,7 @@ async def test_a_failing_call_is_422(setup: RouteSetup) -> None:
     _service.release("detect")
 
     response = await client.raw.post(
-        _call_url("main", "detect"),
+        _call_url("detect"),
         json={"config_overrides": {"page": 2}},
     )
 
@@ -451,7 +442,6 @@ async def test_cancelling_the_request_withdraws_the_call(setup: RouteSetup) -> N
         client.endpoints.runs.call_node_tool(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id="main",
             node_id="detect",
             body=wire.CallNodeToolRequest.model_validate(
                 {"config_overrides": {"page": 2}}
@@ -469,15 +459,17 @@ async def test_cancelling_the_request_withdraws_the_call(setup: RouteSetup) -> N
 
 
 @pytest.mark.parametrize(
-    ("graph_id", "node_id", "code"),
-    [("missing", "detect", "unknown_graph"), ("main", "ghost", "unknown_target")],
+    ("callee", "code"),
+    [("graphs/missing", "unknown_graph"), ("nodes/ghost", "unknown_target")],
 )
 async def test_a_missing_graph_or_node_is_404(
-    setup: RouteSetup, graph_id: str, node_id: str, code: str
+    setup: RouteSetup, callee: str, code: str
 ) -> None:
     client, service, _app_ = setup
 
-    response = await client.raw.post(_call_url(graph_id, node_id), json={})
+    response = await client.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/{callee}/call", json={}
+    )
 
     assert response.status_code == 404
     assert _detail(response)["code"] == code
@@ -488,7 +480,7 @@ async def test_a_call_node_rejects_config_overrides(calls: RouteSetup) -> None:
     client, service, _app_ = calls
 
     response = await client.raw.post(
-        _call_url("main", "call-a"),
+        _call_url("call-a"),
         json={"config_overrides": {"page": 2}},
     )
 
@@ -508,12 +500,7 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     await service.running("f")
     service.release("f")
     await service.complete("seen-by-call-a", run_id=run.id)
-    key = InstanceKey(
-        project_id=str(PROJECT_ID),
-        graph_id="child",
-        call_path=("call-a",),
-        node_id="f",
-    )
+    key = InstanceKey(project_id=str(PROJECT_ID), call_path=("call-a",), node_id="f")
     pointer = await service.store.get_pointer(key)
     assert pointer is not None
 
@@ -521,7 +508,6 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     first = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="call-a",
         body=wire.CallNodeToolRequest.model_validate(body),
     )
@@ -529,7 +515,6 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     second = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="call-a",
         body=wire.CallNodeToolRequest.model_validate(body),
     )
@@ -555,12 +540,13 @@ async def test_a_call_node_with_a_connection_its_graph_lost_is_422(
 ) -> None:
     client, service, _app_ = calls
     service.documents.edit(
-        service.documents.document.replace_graph_document(
-            "child", graph("child", [secret_node("f"), secret_node("g")]).document
+        join_canvases(
+            caller_graph("call-a"),
+            graph("child", [secret_node("f"), secret_node("g")]),
         )
     )
 
-    response = await client.raw.post(_call_url("main", "call-a"), json={})
+    response = await client.raw.post(_call_url("call-a"), json={})
 
     assert response.status_code == 422
     detail = _detail(response)
@@ -576,7 +562,7 @@ async def test_a_call_node_refuses_an_output_its_graph_does_not_expose(
     client, service, _app_ = calls
 
     response = await client.raw.post(
-        _call_url("main", "call-a"),
+        _call_url("call-a"),
         json={"outputs": ["r"]},
     )
 
@@ -754,7 +740,7 @@ async def tiff_route(
         ],
     )
     service = RunService(
-        documents=FakeProjectDocumentSource(ProjectDocument(graphs=(definition,))),
+        documents=FakeProjectDocumentSource(definition),
         uow_factory=FakeUnitOfWorkFactory(),
         result_store_factory=FakeResultStoreFactory(),
         facts=ApplicationFactsFactory(
@@ -788,7 +774,6 @@ async def test_window_edges_through_the_runner(
     response = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id=target,
         body=wire.CallNodeToolRequest(),
     )
@@ -842,7 +827,6 @@ async def test_live_inline_then_stored_window(tiff_route: TiffRoute) -> None:
     split = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id="split",
         body=wire.CallNodeToolRequest(
             arguments=[wire.CallNodeToolArgument(to_port="window", inline=inline)]
@@ -860,7 +844,6 @@ async def test_live_inline_then_stored_window(tiff_route: TiffRoute) -> None:
         detected = await client.endpoints.runs.call_node_tool(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id="main",
             node_id="detect",
             body=wire.CallNodeToolRequest(arguments=[argument]),
         )
@@ -888,7 +871,6 @@ async def test_live_scan_defaults_to_full_first_page(
     response = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
         node_id=target,
         body=wire.CallNodeToolRequest(arguments=[argument]),
     )

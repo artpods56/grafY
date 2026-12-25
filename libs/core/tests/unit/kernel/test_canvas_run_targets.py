@@ -13,8 +13,6 @@ from grafy_testkit.kernel.builders import (
     make_edge,
     make_node,
     make_origin,
-)
-from libs.core.tests.unit.kernel.canvas_builders import (
     in_graph,
     make_call,
     make_graph,

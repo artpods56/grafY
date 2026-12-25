@@ -1,4 +1,4 @@
-"""Place and bind artifact cards, and author canvas annotations."""
+"""Place and bind artifact cards, and write notes on the canvas."""
 
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -6,11 +6,12 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 from grafy_client import CardHandle, GraphBuilder, place_new_items
 from grafy_core.domain.graph_documents import (
+    DEFAULT_ANNOTATION_COLOR,
+    CanvasNote,
     GraphAnnotationLayout,
-    GraphDocument,
     GraphPoint,
-    GraphPresentationAnnotation,
 )
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import grafy, graph_of
@@ -19,7 +20,6 @@ from grafy_api.adapters.mcp.tools.authoring import (
     PortRef,
     artifact_value,
     needs_library_hashes,
-    point,
 )
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
@@ -30,7 +30,6 @@ from grafy_api.adapters.mcp.tools.canvas.editing import (
 
 async def add_card(
     project_id: UUID,
-    graph_id: str,
     follows: Annotated[
         PortRef | None,
         Field(description="Show what this node output produces, across Runs"),
@@ -44,26 +43,32 @@ async def add_card(
         Field(description="Output card only: the nested field path it previews"),
     ] = None,
     card_id: str | None = None,
-    x: float | None = None,
-    y: float | None = None,
+    graph_id: Annotated[
+        str | None,
+        Field(
+            description="Put a card of stored artifacts into this Graph's frame. An "
+            "output card always joins the Graph of the node it follows"
+        ),
+    ] = None,
 ) -> dict[str, Any]:
     """Put an artifact card on the canvas: a preview of a node output (table,
     map, image, text...) or of stored artifacts. Give exactly one of `follows`
-    or `artifacts`. Without x/y an output card takes the free canvas nearest to the
-    right of its node, and nothing else moves."""
+    or `artifacts`. An output card takes the free canvas nearest to the right of its
+    node, and nothing else moves."""
     if (follows is None) == (not artifacts):
         raise ToolError("Give exactly one of follows or artifacts")
+    if follows is not None and graph_id is not None:
+        raise ToolError("An output card joins its node's Graph; leave graph_id out")
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)
-        before = graph_of(head, graph_id).document
-        builder = GraphBuilder.from_document(catalog, before)
-        position = point(x, y)
+        if graph_id is not None:
+            _ = graph_of(head.document, graph_id)
+        builder = GraphBuilder.from_document(catalog, head.document)
         handle: CardHandle
         if follows is not None:
             handle = builder.add_output_card(
                 builder.node(follows.node).output(follows.port),
-                position=position,
                 projection=projection or [],
                 card_id=card_id,
             )
@@ -75,28 +80,18 @@ async def add_card(
                     hashes[item.artifact.artifact_id] = item.artifact.sha256
             handle = builder.add_artifact_card(
                 artifact_value(specs, hashes, as_sequence=False),
-                position=position,
                 card_id=card_id,
+                graph_id=graph_id,
             )
-        after = builder.build(require_complete=False)
-        if position is None:
-            after = place_new_items(
-                after, [handle.card_id], catalog, project=head.document
-            )
-        result = await commit(
-            client,
-            workspace_id,
-            project_id,
-            graph_id,
-            head,
-            after,
+        after = place_new_items(
+            builder.build(require_complete=False), [handle.card_id], catalog
         )
+        result = await commit(client, workspace_id, project_id, head, after)
     return {**result, "card_id": handle.card_id}
 
 
 async def bind_cards(
     project_id: UUID,
-    graph_id: str,
     source_card: str,
     target_card: str,
     fields: Annotated[
@@ -113,7 +108,7 @@ async def bind_cards(
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)
-        builder = GraphBuilder.from_document(catalog, graph_of(head, graph_id).document)
+        builder = GraphBuilder.from_document(catalog, head.document)
         binding_id = builder.bind_cards(
             builder.card(source_card),
             builder.card(target_card),
@@ -124,96 +119,71 @@ async def bind_cards(
             client,
             workspace_id,
             project_id,
-            graph_id,
             head,
             builder.build(require_complete=False),
         )
     return {**result, "binding_id": binding_id}
 
 
-async def add_annotation(
+async def add_note(
     project_id: UUID,
-    graph_id: str,
-    kind: Literal["text", "section"] = "text",
-    text: Annotated[str, Field(max_length=8_000)] = "",
-    title: Annotated[str, Field(max_length=200)] = "",
-    x: float | None = None,
-    y: float | None = None,
+    text: Annotated[str, Field(max_length=8_000)],
+    graph_id: Annotated[
+        str | None, Field(description="Put the note into this Graph's frame")
+    ] = None,
     width: Annotated[float, Field(ge=24)] = 240.0,
     height: Annotated[float, Field(ge=24)] = 96.0,
     color: Annotated[
         str, Field(pattern=r"^#[0-9A-Fa-f]{6}$", description="Hex colour")
-    ] = "#475569",
+    ] = DEFAULT_ANNOTATION_COLOR,
 ) -> dict[str, Any]:
-    """Draw a note or a named section on the canvas to document the
-    Graph. A `text` note carries `text`; a `section` carries a `title` and is
-    drawn behind nodes to name a region, so size it to fit every node it should
-    show. Drawing it around nodes does not make them its members: only a section
-    with members is arranged around them."""
+    """Write a note on the canvas, on free space. To frame and name a group of nodes
+    use create_graph instead."""
     created: list[str] = []
-    position = point(x, y)
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        presentation = document.presentation
-        taken = {annotation.id for annotation in presentation.annotations}
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        if graph_id is not None:
+            _ = graph_of(canvas, graph_id)
+        taken = {note.id for note in canvas.notes}
         number = len(taken) + 1
-        while f"annotation-{number:04d}" in taken:
+        while f"note-{number:04d}" in taken:
             number += 1
-        annotation = GraphPresentationAnnotation(
-            id=f"annotation-{number:04d}",
-            kind=kind,
-            position=position or GraphPoint(x=0, y=0),
+        note = CanvasNote(
+            id=f"note-{number:04d}",
+            graph_id=graph_id,
+            position=GraphPoint(x=0, y=0),
             layout=GraphAnnotationLayout(width=width, height=height),
             text=text,
-            title=title,
             color=color,
         )
-        created.append(annotation.id)
-        return document.with_topology(
-            presentation=presentation.model_copy(
-                update={"annotations": (*presentation.annotations, annotation)}
-            )
-        )
+        created.append(note.id)
+        return canvas.with_changes(notes=(*canvas.notes, note))
 
-    result = await edit(
-        project_id, graph_id, transform, place=created if position is None else ()
-    )
-    return {**result, "annotation_id": created[0]}
+    result = await edit(project_id, transform, place=created)
+    return {**result, "note_id": created[0]}
 
 
-async def edit_annotation(
+async def edit_note(
     project_id: UUID,
-    graph_id: str,
-    annotation_id: str,
+    note_id: str,
     text: Annotated[str | None, Field(max_length=8_000)] = None,
-    title: Annotated[str | None, Field(max_length=200)] = None,
     color: Annotated[str | None, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] = None,
 ) -> dict[str, Any]:
-    """Change a note's text, a section's title, or an annotation's colour (move
-    and resize have their own tools)."""
+    """Change a note's text or colour (move and resize have their own tools)."""
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        presentation = document.presentation
-        changed = False
-        annotations: list[GraphPresentationAnnotation] = []
-        for annotation in presentation.annotations:
-            if annotation.id == annotation_id:
-                changed = True
-                annotation = GraphPresentationAnnotation.model_validate(
-                    {
-                        **annotation.model_dump(),
-                        **({} if text is None else {"text": text}),
-                        **({} if title is None else {"title": title}),
-                        **({} if color is None else {"color": color}),
-                    }
-                )
-            annotations.append(annotation)
-        if not changed:
-            raise ToolError(f"No annotation {annotation_id!r}; see get_canvas")
-        return document.with_topology(
-            presentation=presentation.model_copy(
-                update={"annotations": tuple(annotations)}
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        changes: dict[str, Any] = {}
+        if text is not None:
+            changes["text"] = text
+        if color is not None:
+            changes["color"] = color.upper()
+        if all(note.id != note_id for note in canvas.notes):
+            raise ToolError(f"No note {note_id!r}; see get_canvas")
+        return canvas.with_changes(
+            notes=tuple(
+                note.model_copy(update=changes) if note.id == note_id else note
+                for note in canvas.notes
             )
         )
 
-    return await edit(project_id, graph_id, transform)
+    return await edit(project_id, transform)

@@ -770,6 +770,50 @@ def apply_project_commands(
     return current_name, current
 
 
+def commands_as_applied(
+    commands: Sequence[ProjectCommand], document: CanvasDocument
+) -> tuple[ProjectCommand, ...]:
+    """An accepted batch with the places the server chose filled in.
+
+    ``document`` is the canvas the batch left behind. Peers replay the batch on their
+    own copy, and only the server knows where it put what came without a position.
+    What the batch added and then removed again has no place left; any will do.
+    """
+    nowhere = GraphPoint(x=0, y=0)
+    nodes = {node.id: node.position for node in document.nodes}
+    cards = {card.id: card.position for card in document.cards}
+    corners = {graph.id: graph.empty_position for graph in document.graphs}
+
+    def placed(node: CanvasNodeDraft) -> CanvasNodeDraft:
+        if node.position is not None:
+            return node
+        return node.model_copy(update={"position": nodes.get(node.id, nowhere)})
+
+    applied: list[ProjectCommand] = []
+    for command in commands:
+        if isinstance(command, AddNodeCommand):
+            command = command.model_copy(update={"node": placed(command.node)})
+        elif isinstance(command, DuplicateNodesCommand):
+            duplicates = tuple(
+                item.model_copy(update={"node": placed(item.node)})
+                for item in command.duplicates
+            )
+            command = command.model_copy(update={"duplicates": duplicates})
+        elif isinstance(command, AddCardCommand) and command.card.position is None:
+            position = cards.get(command.card.id, nowhere)
+            card = command.card.model_copy(update={"position": position})
+            command = command.model_copy(update={"card": card})
+        elif (
+            isinstance(command, CreateGraphCommand)
+            and command.empty_position is None
+            and not command.member_assignments
+        ):
+            corner = corners.get(command.graph_id) or nowhere
+            command = command.model_copy(update={"empty_position": corner})
+        applied.append(command)
+    return tuple(applied)
+
+
 def _at_index(
     index: int, rejection: CollaborationCommandRejectedError
 ) -> CollaborationCommandRejectedError:
@@ -1700,6 +1744,7 @@ __all__ = [
     "canonical_batch_payload",
     "command_hmac_digest",
     "command_requires_exact_sequence",
+    "commands_as_applied",
     "empty_canvas_document",
     "sanitize_project_for_cross_workspace_copy",
     "sanitize_project_for_portable_export",

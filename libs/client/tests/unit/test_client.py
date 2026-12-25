@@ -16,7 +16,11 @@ from grafy_client import (
 )
 from grafy_client.errors import error_body
 from grafy_core.domain.collaboration import RenameProjectCommand
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_testkit.http.transport import FakeTransport
 from pydantic import SecretStr, ValidationError
 
@@ -305,7 +309,7 @@ def _head_payload(sequence: int = 0) -> dict[str, object]:
         "checkpoint_revision": 1,
         "name": "Vision E2E",
         "updated_at": "2026-09-01T10:00:00Z",
-        "document": {"graphs": []},
+        "document": {"schema_version": 8},
     }
 
 
@@ -314,7 +318,7 @@ def _run_payload(status: str) -> dict[str, object]:
         "id": str(RUN_ID),
         "workspace_id": str(WORKSPACE_ID),
         "project_id": str(PROJECT_ID),
-        "graph_id": "main",
+        "scope_graph_id": None,
         "targets": [{"node_id": "text", "call_path": []}],
         "started_by_user_id": None,
         "started_by": None,
@@ -423,11 +427,7 @@ async def test_project_create_and_commands_use_the_project_contract(
     create, read, submit = transport.calls
     assert create.method == "POST"
     assert create.url.path == base
-    assert json.loads(create.content) == {
-        "name": "Vision E2E",
-        "graph_id": "main",
-        "graph_name": "Main",
-    }
+    assert json.loads(create.content) == {"name": "Vision E2E"}
     assert read.method == "GET"
     assert read.url.path == f"{base}/{PROJECT_ID}/head"
     assert submit.method == "POST"
@@ -590,15 +590,35 @@ async def test_a_token_resolves_its_one_workspace(
     assert current.capabilities == ("view_project",)
 
 
-def _head_with_graph(sequence: int, document: dict[str, object]) -> dict[str, object]:
+def _head_with_graph(
+    sequence: int, *, name: str, nodes: list[dict[str, object]]
+) -> dict[str, object]:
+    """A canvas with the Graph ``main`` around ``nodes`` and a loose step beside it."""
+    loose = _text_node("loose", graph_id=None, x=900)
     return {
         **_head_payload(sequence),
-        "document": {"graphs": [{"id": "main", "name": "Main", "document": document}]},
+        "document": {
+            "schema_version": 8,
+            "graphs": [{"id": "main", "name": name}],
+            "nodes": [*nodes, loose],
+        },
+    }
+
+
+def _text_node(node_id: str, *, graph_id: str | None, x: int = 0) -> dict[str, object]:
+    return {
+        "kind": "builtin",
+        "id": node_id,
+        "graph_id": graph_id,
+        "operator_id": "text.input",
+        "operator_version": 1,
+        "config": {"text": "x"},
+        "position": {"x": x, "y": 0},
     }
 
 
 @pytest.mark.asyncio
-async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
+async def test_upsert_graph_replaces_its_contents_and_checkpoints(
     client: GrafyClient, transport: FakeTransport
 ) -> None:
     base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
@@ -608,7 +628,7 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
         return httpx.Response(
             200,
             json={
-                "head": _head_with_graph(1, {"nodes": []}),
+                "head": after,
                 "receipt": {
                     "command_id": body["command_id"],
                     "outcome": "accepted",
@@ -619,18 +639,23 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
             },
         )
 
-    checkpointed = {**_head_with_graph(1, {}), "checkpoint_sequence": 1}
+    before = _head_with_graph(
+        0, name="Main", nodes=[_text_node("old", graph_id="main")]
+    )
+    after = _head_with_graph(
+        1, name="Renamed", nodes=[_text_node("text", graph_id="main")]
+    )
     transport.replies.extend(
         [
-            httpx.Response(200, json=_head_with_graph(0, {})),
+            httpx.Response(200, json=before),
             accept,
-            httpx.Response(200, json={"head": checkpointed}),
+            httpx.Response(200, json={"head": {**after, "checkpoint_sequence": 1}}),
         ]
     )
 
-    document = GraphDocument(
+    contents = CanvasDocument(
         nodes=(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="text",
                 operator_id="text.input",
@@ -645,7 +670,7 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
         WORKSPACE_ID,
         PROJECT_ID,
         graph_id="main",
-        document=document,
+        contents=contents,
         name="Renamed",
     )
 
@@ -655,14 +680,20 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
     assert checkpoint.url.path == f"{base}/checkpoints"
     assert json.loads(checkpoint.content)["expected_sequence"] == 1
     commands = json.loads(submit.content)["commands"]
-    assert [command["kind"] for command in commands] == ["in_graph", "rename_graph"]
-    assert commands[0]["command"]["kind"] == "replace_document"
+    assert [command["kind"] for command in commands] == [
+        "remove_nodes",
+        "rename_graph",
+        "add_node",
+    ]
+    assert commands[0]["node_ids"] == ["old"]
     assert commands[1] == {
         "kind": "rename_graph",
         "graph_id": "main",
         "name": "Renamed",
         "expected_name": "Main",
     }
+    assert commands[2]["node"]["id"] == "text"
+    assert commands[2]["node"]["graph_id"] == "main"
     assert head.checkpoint_sequence == 1
 
 
@@ -783,7 +814,6 @@ async def test_secret_verification_error_keeps_context_and_redacts_secrets(
         await client.projects.verify_secret(
             WORKSPACE_ID,
             PROJECT_ID,
-            graph_id="main",
             node_id="llm",
             secret_name="api_key",
             value=SecretStr("sk-test-sensitive"),
@@ -792,7 +822,7 @@ async def test_secret_verification_error_keeps_context_and_redacts_secrets(
     (request,) = transport.calls
     assert request.method == "POST"
     assert request.url.path == (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/main/"
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/"
         "nodes/llm/secrets/api_key/verify"
     )
     assert json.loads(request.content) == {
@@ -817,17 +847,16 @@ async def test_run_start_wait_and_cancel(
 
     transport.replies.extend(
         [
-            httpx.Response(201, json=_run_payload("running")),
+            httpx.Response(
+                201, json={**_run_payload("running"), "skipped_node_ids": ["spare"]}
+            ),
             httpx.Response(200, json=_run_payload("running")),
             httpx.Response(200, json=_run_payload("succeeded")),
         ]
     )
 
     run = await client.runs.start(
-        WORKSPACE_ID,
-        PROJECT_ID,
-        graph_id="main",
-        targets=[RunTarget(node_id="text")],
+        WORKSPACE_ID, PROJECT_ID, targets=[RunTarget(node_id="text")]
     )
     finished = await client.runs.wait(
         WORKSPACE_ID, PROJECT_ID, run.id, timeout=5, poll_interval=0
@@ -837,13 +866,14 @@ async def test_run_start_wait_and_cancel(
     assert start.method == "POST"
     assert start.url.path == runs
     assert json.loads(start.content) == {
-        "graph_id": "main",
+        "graph_id": None,
         "targets": [{"node_id": "text", "call_path": []}],
     }
     for poll in (first_poll, second_poll):
         assert poll.method == "GET"
         assert poll.url.path == f"{runs}/{RUN_ID}"
     assert not run.terminal
+    assert run.skipped_node_ids == ("spare",)
     assert finished.status == "succeeded"
     assert finished.terminal
 
@@ -883,7 +913,6 @@ async def test_run_cancel_and_instance_states(
                         {
                             "key": {
                                 "project_id": str(PROJECT_ID),
-                                "graph_id": "main",
                                 "call_path": [],
                                 "node_id": "text",
                                 "map_index": None,
@@ -902,12 +931,12 @@ async def test_run_cancel_and_instance_states(
     )
 
     cancelled = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
-    states = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
+    states = await client.runs.instances(WORKSPACE_ID, PROJECT_ID)
 
     cancel, instances = transport.calls
     assert cancel.method == "POST"
     assert cancel.url.path == f"{base}/runs/{RUN_ID}/cancel"
-    assert instances.url.path == f"{base}/graphs/main/instances"
+    assert instances.url.path == f"{base}/instances"
     assert cancelled.status == "cancelled"
     assert [(state.key.node_id, state.state) for state in states] == [("text", "stale")]
 
@@ -938,7 +967,6 @@ async def test_failed_runs_and_instances_say_why(
                         {
                             "key": {
                                 "project_id": str(PROJECT_ID),
-                                "graph_id": "main",
                                 "call_path": [],
                                 "node_id": "text",
                                 "map_index": None,
@@ -957,12 +985,12 @@ async def test_failed_runs_and_instances_say_why(
     )
 
     run = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
-    (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
+    (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID)
 
     cancel, instances = transport.calls
     assert cancel.method == "POST"
     assert cancel.url.path == f"{base}/runs/{RUN_ID}/cancel"
-    assert instances.url.path == f"{base}/graphs/main/instances"
+    assert instances.url.path == f"{base}/instances"
     assert run.error_code == "missing_key"
     assert run.error_detail == {**detail, "failed_steps": 1}
     assert state.error_code == "missing_key"
@@ -1125,30 +1153,9 @@ async def test_project_export_and_import_client_methods(
                 200,
                 json={
                     "format": "grafy.project",
-                    "format_version": 3,
+                    "format_version": 4,
                     "name": "Dev Project",
-                    "document": {
-                        "graphs": [
-                            {
-                                "id": "main",
-                                "name": "Main",
-                                "document": {
-                                    "schema_version": 7,
-                                    "agents": [],
-                                    "nodes": [],
-                                    "edges": [],
-                                    "origins": [],
-                                    "presentation": {
-                                        "cards": [],
-                                        "links": [],
-                                        "bindings": [],
-                                        "annotations": [],
-                                    },
-                                },
-                                "refresh_generations": {},
-                            }
-                        ]
-                    },
+                    "document": {"schema_version": 8},
                 },
             ),
             httpx.Response(
@@ -1187,7 +1194,7 @@ async def test_project_export_and_import_client_methods(
     )
 
     assert exported.format == "grafy.project"
-    assert exported.format_version == 3
+    assert exported.format_version == 4
     assert exported.name == "Dev Project"
     assert imported.project.id == imported_id
     assert imported.project.name == "Prod Project"

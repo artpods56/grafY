@@ -6,17 +6,15 @@ record set, and move the Lulińce example into the third slot. Only the multimod
 """
 
 import json
-from io import BytesIO
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import ClassVar, final, override
 from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
-from PIL import Image
-
 from grafy_api.bootstrap.families import APPLICATION_FAMILIES
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.artifacts.dependencies import artifact_lineage_service
@@ -38,8 +36,6 @@ from grafy_core.artifacts import (
 from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
 from grafy_core.artifacts.documents import FILE_ARTIFACTS, PngFile, RasterImage
 from grafy_core.artifacts.lineage import load_record_lineage
-from grafy_core.contracts.files import PNG_FILE
-from grafy_core.providers.cache import ProviderCache, InMemoryCacheStore
 from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.contracts.extract import (
     ExtractionRequest,
@@ -47,29 +43,30 @@ from grafy_core.contracts.extract import (
     StructuredExtractor,
     StructuredExtractorFeature,
 )
+from grafy_core.contracts.files import PNG_FILE
 from grafy_core.contracts.schema import JsonData
 from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_core.contracts.table import Table, TableValueType
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
+    CanvasOrigin,
     GraphConversion,
-    GraphDocument,
-    GraphOrigin,
 )
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import (
-    GraphDefinition,
-    ProjectDocument,
+    CanvasDocument,
 )
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import Plugin
 from grafy_core.ports.node_secrets import UnavailableNodeSecretResolver
+from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_plugin_ai.llm.structured_extractor_sdk import normalize_strict_schema
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.app import create_db_url, db, seed_shared_workspace
 from grafy_testkit.api.pixel_tiler import png_bytes
@@ -84,8 +81,7 @@ from grafy_testkit.api.run_harness import (
 )
 from grafy_testkit.api.sdk import asgi_client
 from grafy_testkit.identity import ActorSwitcher
-from grafy_testkit.kernel.builders import FakeFacts, make_edge, make_node
-from grafy_plugin_ai.llm.structured_extractor_sdk import normalize_strict_schema
+from grafy_testkit.kernel.builders import FakeFacts, framed, make_edge, make_node
 from grafy_workbench.catalog import build_builtin_registry
 from grafy_workbench.schema.nodes import (
     JsonSchemaBuilderConfig,
@@ -97,7 +93,7 @@ from grafy_workbench.table.from_structured import (
     MakeTableInput,
     MakeTableNode,
 )
-
+from PIL import Image
 
 FIXTURES = Path(__file__).parent / "fixtures" / "chwalewik"
 SCHEMA = (FIXTURES / "schema.json").read_text()
@@ -315,7 +311,7 @@ def _provider(extractor: PageExtractor) -> Plugin:
 
 def _project(
     images: list[ArtifactRef], texts: list[ArtifactRef], schema_operator: str
-) -> ProjectDocument:
+) -> CanvasDocument:
     nodes = (
         make_node(
             "schema",
@@ -408,7 +404,7 @@ def _project(
         make_edge("items", "split", "review", from_port="table", to_port="items"),
     )
     origins = (
-        GraphOrigin(
+        CanvasOrigin(
             id="scans",
             to_node="extract",
             to_port="documents",
@@ -419,19 +415,17 @@ def _project(
                 ),
             ),
         ),
-        GraphOrigin(
+        CanvasOrigin(
             id="ocr",
             to_node="extract",
             to_port="page_texts",
             value=ArtifactRefSequence.from_key(key=TEXT_VALUE.key, item_refs=texts),
         ),
     )
-    main = GraphDefinition(
-        id="main",
-        name="Main",
-        document=GraphDocument(nodes=nodes, edges=edges, origins=origins),
+    main = framed(
+        "main", CanvasDocument(nodes=nodes, edges=edges, origins=origins), name="Main"
     )
-    return ProjectDocument(graphs=(main,))
+    return main
 
 
 def _png(shade: int) -> bytes:
@@ -447,16 +441,15 @@ class Pipeline:
     extractor: PageExtractor
     lineage: ArtifactLineageService
 
-    async def run(self, document: ProjectDocument) -> Run:
+    async def run(self, document: CanvasDocument) -> Run:
         self.documents.edit(document)
         started = await self.service.start(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id="main",
             targets=[RunTarget("review")],
             started_by_user_id=USER_ID,
         )
-        event = await self.events.until("run_finished", run_id=started.id)
+        event = await self.events.until("run_finished", run_id=started.run.id)
         assert event.run is not None
         return event.run
 
@@ -464,7 +457,7 @@ class Pipeline:
         snapshot, result = await self.service.instance_result(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            key=InstanceKey(str(PROJECT_ID), "main", (), node),
+            key=InstanceKey(str(PROJECT_ID), (), node),
         )
         assert result is not None, snapshot.error
         return result.outputs[port]

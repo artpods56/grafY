@@ -41,7 +41,6 @@ def test_saving_from_an_unknown_instance_result_is_not_found(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
         json={
             "project_id": str(uuid4()),
-            "graph_id": "main",
             "node_id": "resize-1",
             "result_fingerprint": "a" * 64,
             "output_port": "image",
@@ -57,7 +56,6 @@ def test_an_instance_save_must_name_a_node(builtin_sdk: TestSDK) -> None:
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
         json={
             "project_id": str(uuid4()),
-            "graph_id": "main",
             "node_id": "",
             "result_fingerprint": "a" * 64,
             "output_port": "image",
@@ -73,7 +71,6 @@ def test_an_instance_save_needs_a_bounded_name_and_a_fingerprint(
 ) -> None:
     source = {
         "project_id": str(uuid4()),
-        "graph_id": "main",
         "node_id": "resize-1",
         "result_fingerprint": "a" * 64,
         "output_port": "image",
@@ -124,19 +121,17 @@ def _project_showing_artifact(
     )
     assert head_response.status_code == 200, head_response.text
     head = head_response.data
-    presentation = {
-        "cards": [
-            {
-                "id": "card-result",
-                "position": {"x": 0.0, "y": 0.0},
-                "artifact_ref": {
-                    "artifact_id": str(artifact_id),
-                    "artifact_type": "file.csv",
-                    "schema_version": 1,
-                },
-            }
-        ],
-        "views": [],
+    card = {
+        "id": "card-result",
+        "position": {"x": 0.0, "y": 0.0},
+        "source": {
+            "kind": "artifact",
+            "artifact_ref": {
+                "artifact_id": str(artifact_id),
+                "artifact_type": "file.csv",
+                "schema_version": 1,
+            },
+        },
     }
     submitted = api.projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
@@ -146,16 +141,7 @@ def _project_showing_artifact(
                 "command_id": str(uuid4()),
                 "room_epoch": str(head.room_epoch),
                 "observed_sequence": head.collaboration_sequence,
-                "commands": [
-                    {
-                        "kind": "in_graph",
-                        "graph_id": "main",
-                        "command": {
-                            "kind": "replace_presentation",
-                            "presentation": presentation,
-                        },
-                    }
-                ],
+                "commands": [{"kind": "add_card", "card": card}],
             }
         ),
     )

@@ -8,7 +8,6 @@ from grafy_client import wire
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.domain.collaboration import (
-    InGraphCommand,
     UpdateNodeConfigurationCommand,
     UpdateOriginCommand,
 )
@@ -29,7 +28,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
     REVIEW_NODE,
     ReviewTarget,
     app,
-    graph,
+    canvas,
     portal,
     project_with_review_node,
 )
@@ -42,7 +41,6 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
     accepted = builtin_sdk.reviews.submit_review_decisions(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id="main",
         node_id=REVIEW_NODE,
         body=wire.SubmitReviewDecisionsRequest(
             expected_decisions_artifact_id=None,
@@ -93,7 +91,6 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
                 actor=browser_actor_override(),
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
-                graph_id="main",
                 node_id=node,
                 observed_room_epoch=epoch,
                 observed_sequence=sequence,
@@ -171,7 +168,6 @@ def test_receipt_failure_rolls_back_table_and_head_before_publication(
         _ = builtin_sdk.reviews.propose_review_decisions(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id="main",
             node_id=REVIEW_NODE,
             body=wire.ProposeReviewDecisionsRequest.model_validate(
                 {"proposals": [{"record_key": "a"}]}
@@ -196,10 +192,7 @@ def test_proposal_retries_against_the_new_items_and_policy(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     initial = (
         builtin_sdk.reviews.list_review_decisions(**target)
@@ -227,7 +220,7 @@ def test_proposal_retries_against_the_new_items_and_policy(
     )
     assert head_response.status_code == 200, head_response.text
     head = head_response.data
-    origin = graph(head).origins[0]
+    origin = canvas(head).origins[0]
     collaboration = get_resources(app(builtin_sdk)).collaboration
     submit = collaboration.submit_commands
     attempts = 0
@@ -244,26 +237,20 @@ def test_proposal_retries_against_the_new_items_and_policy(
                 observed_sequence=head.collaboration_sequence,
                 observed_room_epoch=head.room_epoch,
                 commands=[
-                    InGraphCommand(
-                        graph_id="main",
-                        command=UpdateOriginCommand(
-                            expected_origin=origin,
-                            origin=origin.model_copy(
-                                update={
-                                    "value": ArtifactRef.from_key(
-                                        artifact_id=replacement, key=TABLE_DATA.key
-                                    )
-                                }
-                            ),
+                    UpdateOriginCommand(
+                        expected_origin=origin,
+                        origin=origin.model_copy(
+                            update={
+                                "value": ArtifactRef.from_key(
+                                    artifact_id=replacement, key=TABLE_DATA.key
+                                )
+                            }
                         ),
                     ),
-                    InGraphCommand(
-                        graph_id="main",
-                        command=UpdateNodeConfigurationCommand(
-                            node_id=REVIEW_NODE,
-                            field="ignored_item_columns",
-                            value=["name"],
-                        ),
+                    UpdateNodeConfigurationCommand(
+                        node_id=REVIEW_NODE,
+                        field="ignored_item_columns",
+                        value=["name"],
                     ),
                 ],
             )

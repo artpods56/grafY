@@ -12,15 +12,14 @@ from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.application.project_creation import MAIN_GRAPH_ID
-from grafy_core.domain.collaboration import InGraphCommand, ReplaceDocumentCommand
+from grafy_core.domain.collaboration import ReplaceCanvasCommand
 from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.errors import CollaborationHeadConflictError
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
+    CanvasNode,
     GraphPoint,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import JsonValue, NodeSecretUnavailableError
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -71,7 +70,7 @@ async def _replace_main_graph(
     database: Database,
     project_id: UUID,
     *,
-    document: GraphDocument,
+    document: CanvasDocument,
     expected_sequence: int,
 ) -> int:
     """Move the head with one whole-document replace, and say what sequence it is on.
@@ -97,12 +96,7 @@ async def _replace_main_graph(
         command_id=uuid4(),
         observed_sequence=head_before.collaboration_sequence,
         observed_room_epoch=head_before.room_epoch,
-        commands=(
-            InGraphCommand(
-                graph_id=MAIN_GRAPH_ID,
-                command=ReplaceDocumentCommand(document=document),
-            ),
-        ),
+        commands=(ReplaceCanvasCommand(document=document),),
     )
     assert submission.head.collaboration_sequence == expected_sequence + 1
     return submission.head.collaboration_sequence
@@ -129,7 +123,6 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
     configured = await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -137,11 +130,10 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    status = await service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    status = await service.status(WORKSPACE_ID, project_id)
     resolved = await service.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={"base_url": "https://llm.example/v1"},
@@ -156,7 +148,6 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
     visitor_resolved = await visitor_service.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={"base_url": "https://llm.example/v1"},
@@ -176,7 +167,6 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
         await service.resolve_secret(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             dependencies={"base_url": "https://other.example/v1"},
@@ -192,7 +182,6 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -204,7 +193,6 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     first = await service.cache_revision(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies=dependencies,
@@ -212,7 +200,6 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     repeated = await service.cache_revision(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies=dependencies,
@@ -221,7 +208,6 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -234,7 +220,6 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     replaced = await service.cache_revision(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies=dependencies,
@@ -258,7 +243,6 @@ async def test_unrelated_edits_retain_and_resolve_secret(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -278,11 +262,10 @@ async def test_unrelated_edits_retain_and_resolve_secret(
         expected_sequence=0,
     )
 
-    status = await service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    status = await service.status(WORKSPACE_ID, project_id)
     resolved = await service.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={"base_url": "https://llm.example/v1"},
@@ -306,7 +289,6 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
     await supported_secrets.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -327,7 +309,7 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
         expected_sequence=0,
     )
 
-    status = await unavailable_secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    status = await unavailable_secrets.status(WORKSPACE_ID, project_id)
     assert status.secrets == ()
     assert status.unresolved_nodes != ()
 
@@ -338,19 +320,15 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
         await unavailable_secrets.resolve_secret(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             dependencies={"base_url": "https://llm.example/v1"},
         )
 
-    restored_status = await supported_secrets.status(
-        WORKSPACE_ID, project_id, MAIN_GRAPH_ID
-    )
+    restored_status = await supported_secrets.status(WORKSPACE_ID, project_id)
     restored = await supported_secrets.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={"base_url": "https://llm.example/v1"},
@@ -371,7 +349,6 @@ async def test_secret_survives_a_head_move_because_only_writes_are_gated(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -389,7 +366,6 @@ async def test_secret_survives_a_head_move_because_only_writes_are_gated(
     resolved = await service.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={"base_url": "https://llm.example/v1"},
@@ -406,7 +382,6 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -419,7 +394,6 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
         await service.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             mode="none",
@@ -435,7 +409,6 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode="none",
@@ -443,7 +416,7 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    status = await service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    status = await service.status(WORKSPACE_ID, project_id)
 
     after_unbinding = await _binding_count(database, project_id)
 
@@ -453,7 +426,6 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
         await service.resolve_secret(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             dependencies={"base_url": "https://llm.example/v1"},
@@ -470,7 +442,6 @@ async def test_configure_rejects_stale_head_and_undeclared_slot(
         await service.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             mode="none",
@@ -482,7 +453,6 @@ async def test_configure_rejects_stale_head_and_undeclared_slot(
         await service.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="admin_token",
             mode="none",
@@ -500,7 +470,6 @@ async def test_status_is_false_and_resolution_fails_with_different_server_key(
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -510,14 +479,13 @@ async def test_status_is_false_and_resolution_fails_with_different_server_key(
     )
     wrong_key_service = secret_service(database, registry, key=encryption_key(b"z"))
 
-    status = await wrong_key_service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    status = await wrong_key_service.status(WORKSPACE_ID, project_id)
 
     assert status.secrets[0].configured is False
     with pytest.raises(NodeSecretUnavailableError, match="cannot be decrypted"):
         await wrong_key_service.resolve_secret(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             dependencies={"base_url": "https://llm.example/v1"},
@@ -526,7 +494,6 @@ async def test_status_is_false_and_resolution_fails_with_different_server_key(
         await wrong_key_service.cache_revision(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             dependencies={"base_url": "https://llm.example/v1"},
@@ -551,10 +518,10 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
         await seed_shared_workspace(database)
         project_id = await secret_project(
             database,
-            document=GraphDocument(
+            document=CanvasDocument(
                 nodes=(
                     *secret_document().nodes,
-                    GraphNode(
+                    CanvasNode(
                         kind="builtin",
                         id="invalid-text",
                         operator_id="text.input",
@@ -600,7 +567,6 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             configured_response = api.node_secrets.set_shared_binding(
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
-                graph_id=MAIN_GRAPH_ID,
                 node_id="llm",
                 name="api_key",
                 body=wire.SharedCredentialBindingRequest(
@@ -615,7 +581,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
 
             legacy_path = (
                 f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}"
-                f"/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
+                f"/nodes/llm/secrets/api_key"
             )
 
             legacy_write = api.raw.put(legacy_path)
@@ -640,7 +606,6 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 key: value for key, value in payload.items() if key != "secrets"
             } == {
                 "project_id": str(project_id),
-                "graph_id": MAIN_GRAPH_ID,
                 "head_sequence": 0,
                 "unresolved_nodes": [
                     {
@@ -676,7 +641,6 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             unbound_response = api.node_secrets.set_shared_binding(
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
-                graph_id=MAIN_GRAPH_ID,
                 node_id="llm",
                 name="api_key",
                 body=wire.SharedCredentialBindingRequest(
@@ -698,7 +662,6 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
 class _ResolutionArgs(TypedDict):
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     name: str
     dependencies: dict[str, JsonValue]
@@ -715,9 +678,9 @@ async def test_deployment_default_requires_binding(
     registry.freeze()
     project_id = await secret_project(
         database,
-        document=GraphDocument(
+        document=CanvasDocument(
             nodes=(
-                GraphNode(
+                CanvasNode(
                     kind="builtin",
                     id="llm",
                     operator_id="llm.structured_extractor.provider",
@@ -746,13 +709,12 @@ async def test_deployment_default_requires_binding(
     args = _ResolutionArgs(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         dependencies={},
     )
 
-    initial_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    initial_status = await current.status(WORKSPACE_ID, project_id)
 
     assert not initial_status.secrets[0].configured
     with pytest.raises(NodeSecretUnavailableError):
@@ -760,7 +722,6 @@ async def test_deployment_default_requires_binding(
     await current.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.DEPLOYMENT_DEFAULT,
@@ -769,7 +730,7 @@ async def test_deployment_default_requires_binding(
         expected_head_sequence=0,
     )
 
-    configured_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+    configured_status = await current.status(WORKSPACE_ID, project_id)
 
     assert configured_status.secrets[0].configured
     resolved = await current.resolve_secret_with_config(**args)
@@ -789,7 +750,6 @@ async def test_deployment_default_requires_binding(
     await current.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         mode="none",
@@ -797,7 +757,7 @@ async def test_deployment_default_requires_binding(
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    status = (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)).secrets[0]
+    status = (await current.status(WORKSPACE_ID, project_id)).secrets[0]
     assert status.deployment_default_available and not status.configured
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await current.resolve_secret(**args)

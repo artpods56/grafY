@@ -223,18 +223,20 @@ while another remains and nothing calls it, or called by a sibling.
 
 ### Graph
 
-A connected component of unnamed steps is an **anonymous graph**. A lone
-unassigned step stays loose. A **named graph** has an explicit set of members
-and a stable id on the Canvas. Connecting two named graphs preserves both
-boundaries. Running one requests its steps through the usual dependency rules.
+A named part of a Project's canvas, drawn as a frame around its members and callable
+as a step where it stands (ADR 0041). Every node, card and note names its Graph in
+`graph_id`, or stands **loose** beside them all. A node's Graph decides what the Graph
+computes; a card's or note's only decides which frame it moves and folds with.
+Naming loose steps, moving one to another Graph or dissolving a Graph loses no result.
+Graph names are unique in a Project, ignoring case. The frame follows its members and
+has no stored size.
 
-The API also uses `GraphDefinition` for the stored definitions inside a
-Project. These have Project-unique ids, nodes, edges and origins, and their
-ports are derived: every input nothing feeds and every output nothing reads is
-a port of the Graph (see Exposed port). A definition can be run directly,
-called by a sibling or used by a View via its exposed outputs. Giving a graph
-a name on the Canvas only changes presentation.
-_Avoid_: workflow, module
+Its ports are derived from its own nodes and the wires between them (see Exposed
+port). A Graph can be run where it stands, called by a Call node or used by a View.
+An **example** value or a wire from outside lets it run on the canvas and is left out
+of a call; a **constant** goes along. A Graph that would mean something else once
+called is refused as a step, with the reason.
+_Avoid_: workflow, module, section
 
 ### Data
 
@@ -245,7 +247,7 @@ shows the Workspace's resources. Saving a version to the Library is explicit.
 
 ### Call node
 
-A node that places a sibling Graph of the same Project. Its ports are that Graph's
+A node that runs a Graph of the same Project as one step. Its ports are that Graph's
 exposed ports, derived from what the callee's steps leave open. The reference is
 live: caller and callee are checkpointed together, so there is no release or pin.
 The call relation is acyclic and a Graph that still has callers cannot be removed.
@@ -256,9 +258,9 @@ View reference is presentation only and never counts as a caller.
 
 ### Exposed port
 
-A port of a stored Graph definition that a caller can wire to. An input port is
-exposed when no enabled edge and no origin feeds it; an output port is exposed
-when no enabled edge leaves it. Config ports are never exposed, and a held value
+A port of a Graph that a caller can wire to. An input port is exposed when no enabled
+edge from inside the Graph and no constant feeds it; an output port is exposed when no
+enabled edge inside the Graph leaves it. Wires to the rest of the canvas do not count. Config ports are never exposed, and a held value
 (an origin) hides the port rather than defaulting it. When a name collides with
 another exposed port in the same direction, every colliding port is exposed as
 `port@node_id` instead of bare. A call node's ports are its callee's exposed
@@ -266,19 +268,17 @@ ports, so a port left open at every level reaches the outermost caller. Exposed
 names are looked up in the derived interface and never parsed (ADR 0040).
 _Avoid_: boundary port, graph input, graph output
 
-### Canvas annotation
+### Note
 
-A note or a named graph's visual boundary. The stored `section` annotation id
-is the graph id. Its `member_ids` list is the whole membership and determines the
-frame, which moves its members when dragged. A card crossing a frame keeps its
-membership, and an empty list is an empty graph (see the
-[canvas decision](docs/design/adr-domain-simplification.md)). Membership
-affects presentation only and grants no permissions.
+Text pinned to the canvas. It may belong to a Graph, which only makes it move and fold
+with that frame.
 
 ### Node instance
 
-`(project, graph, call path, node id[, map index])`: the unit that owns a
-fingerprint and a derived state. A node called twice has two instances.
+`(project, call path, node id[, map index])`: the unit that owns a fingerprint and a
+derived state. The call path is empty for a step on the canvas and names the call nodes
+on the way there for a step inside a call, so a node called twice has an instance per
+call beside its own. The Graph is not part of it.
 
 ### Fingerprint
 
@@ -411,9 +411,9 @@ shows. An "agent" in Project presence is unrelated: a PAT or MCP client.
 
 A configured Node or a callable Graph computed on temporary arguments
 (ADR 0032). A View binds the tool without changing how a Run treats the Node.
-Under `/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}`,
-`POST /nodes/{node_id}/call` invokes the Node and `POST /call` invokes the
-Graph directly on its exposed ports. Both require `view_project` and `start_run`.
+Under `/v1/workspaces/{workspace_id}/projects/{project_id}`,
+`POST /nodes/{node_id}/call` invokes the Node and `POST /graphs/{graph_id}/call`
+invokes the Graph directly on its exposed ports. Both require `view_project` and `start_run`.
 Each argument becomes a temporary Origin from a Workspace Artifact reference,
 a sequence or a validated inline JSON value. The server derives inline Artifact
 ids from Workspace, versioned type and content so revisiting a record can
@@ -762,9 +762,8 @@ _Avoid_: plugin bundle, plugin marketplace, artifact bundle contract
 The node registry describes every installed operator by id and version. The
 catalog lists every registered node from the builtin families and Plugins
 installed in this deployment, grouped for browsing by Area and Task over the
-Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes
-whose ports are each Graph's derived exposed ports.
-Named graphs derive their ports from edges crossing their boundaries.
+Workspace's subscribed Packs, plus client-synthesized call nodes whose ports are each
+Graph's derived exposed ports.
 Saved Graphs resolve their nodes against that registry, including steps
 hidden from Add node. Every registered node remains present in the Workspace
 catalog response even when hidden by deployment configuration or Pack
@@ -1013,9 +1012,10 @@ projections and conversions, and cycles before any node executes. Edge value
 handling has one fixed order: optional field projection, zero or more stored
 artifact conversions, then `direct` or `map` collection handling.
 
-### Graph document
+### Canvas document
 
-The durable content of one Graph: a workflow graph plus user-authored canvas layout. It stores configured node identities, positions, semantic edge
+The durable content of one Project: flat lists of Graphs, nodes, edges, origins, cards,
+bindings, notes and Views, with ids unique in the Project. It stores configured node identities, positions, semantic edge
 endpoints, origins, ordered instance input plugs, node artifact-type bindings,
 projections, conversion paths, collection modes, and edge routing offsets. A generic binding
 survives even when its incident edges are temporarily removed; users reset it
@@ -1026,9 +1026,9 @@ Results are durable records keyed by fingerprint in the result store, not
 fields inside the document. Drafts may be saved before they are executable.
 
 Artifacts render directly on the canvas as node-less artifact cards, either
-carrying artifact references or following a node output. A Graph stores these
-cards in `presentation.cards`. Producer links identify the target card and
-interaction bindings identify both source and target cards. Cards present
+carrying artifact references or following a node output. A card's `source` says which:
+an artifact, an output, or nothing once the node it followed is gone. Interaction
+bindings identify both source and target cards. Cards present
 artifacts and execute nothing. Separate cards may reference the same
 artifact. New input connections record one source card identity per artifact reference, with cardless Library contributions marked separately, so editing
 or removing one copy does not change another copy’s connections. Older saved
@@ -1079,7 +1079,7 @@ _Avoid_: hidden lineage columns, frontend topology guessing
 A stored presentation binding between two artifact cards: rows or features
 selected in the source card are shown in the target card. A link names up to
 eight field pairs and its effects (`focus`, `filter`, `highlight`) and lives in
-the graph document's presentation beside the cards it joins; removing either
+the canvas document beside the cards it joins; removing either
 card removes it. Matching is exact: a target row or feature matches when every
 paired field equals the selected value, so both sides need a shared key. The
 selection itself is per session and never saved. A preview takes part by
@@ -1089,17 +1089,15 @@ creates, edits and removes it.
 
 ### Named view
 
-A Project's saved split layout of up to eight panes. Each layout stays in its
-owning definition's `GraphPresentationDocument.views` to preserve old documents,
-checkpoints and tool addresses. The Project lists them together. A link names
-both the definition and the View. A View id alone must be unique in the Project.
+A Project's saved split layout of up to eight panes. It belongs to the
+Project and not to a Graph, and its id is unique there.
 Edit lets authors arrange and save panes. Use opens the saved data and review
 panes without authoring controls or tool invocations. It grants no additional
 access. A pane shows a Node output, artifact card, Node,
 decision queue, review slot, live tool or interactive data-flow tile (`flow`).
 A recursive split tree places the panes. A view may name a decision-queue or
-sequence-review coordinator. A live tool can bind a local Node, a sibling
-Graph's Node or that Graph's exposed ports in the same Project. Stage keeps
+sequence-review coordinator. A live tool can bind a Node
+or a whole Graph on its exposed ports. Stage keeps
 a person's current selection, requests, previews, hover and map overlays local.
 An external agent can open a temporary View session against a particular saved
 layout. A participant can follow its inspection or take over a local copy.
@@ -1109,8 +1107,8 @@ Only explicit promotion carries a result into shared work.
 An MCP client authors the same views with `save_view`, `revise_view` and
 `delete_view`, computes a bound live tool with `call_view_tool`, and sees a saved
 layout through `render_view` or `render_pane` with no connected person. Each write
-replaces the Graph's presentation at the head sequence it read, changing only
-`views`, and replacing or deleting a view needs the `version` the client read.
+is one `upsert_view` or `remove_view`, and replacing or deleting a view needs the
+`version` the client read.
 
 An output with one unambiguous, named, directly connected result card can bind
 to that card's id. Rebuilding the producer leaves the card and the View intact.
@@ -1118,8 +1116,7 @@ Reconnecting the card restores its data. Removing an unbound Node, card or
 referenced Graph drops dependent panes and collapses their splits. Removing a
 coordinator releases the independent panes and drops its review slots. A View
 goes with its last pane. Removed map targets leave the remaining list explicit,
-even when empty. A presentation replacement that
-omits views keeps them. Portable transfer keeps step references and drops
+even when empty. Portable transfer keeps step references and drops
 panes pointing at Workspace-local artifact-ref cards.
 _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
 

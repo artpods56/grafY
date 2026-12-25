@@ -90,7 +90,6 @@ class LibraryClient:
         workspace_id: UUID,
         *,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         result_fingerprint: str,
         output_port: str,
@@ -105,7 +104,6 @@ class LibraryClient:
             path=f"/v1/workspaces/{workspace_id}/library/artifacts/from-instance",
             json_payload={
                 "project_id": str(project_id),
-                "graph_id": graph_id,
                 "node_id": node_id,
                 "call_path": list(call_path),
                 "map_index": map_index,

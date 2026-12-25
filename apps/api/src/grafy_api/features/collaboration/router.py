@@ -375,7 +375,7 @@ async def _instances(
     workspace_id: UUID,
     project_id: UUID,
 ) -> tuple[InstanceStateEntry, ...]:
-    """Instance state for every Graph of the head the joiner is about to load.
+    """Instance state for the canvas the joiner is about to load.
 
     A document this build cannot compute fingerprints for — it names an operator this
     deployment does not register — must not lock a participant out of the room that is

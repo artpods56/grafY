@@ -1,16 +1,15 @@
-from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from pathlib import Path
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
-
-from grafy_api.features.catalog.snapshot import CatalogSnapshot
-from grafy_api.features.catalog.packs import CatalogPolicy
-from grafy_shared.config.catalog import CatalogOverrides
 from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.catalog.schemas import NodeRegistryResponse
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
+from grafy_core.kernel.project import CanvasDocument
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_shared.config.catalog import CatalogOverrides
+from pydantic import ValidationError
 
 WORKSPACE_ID = UUID(int=7)
 
@@ -86,4 +85,4 @@ def test_stored_checkpoint_rejects_plugin_node_identity(
     node: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError):
-        GraphDocument.model_validate({"schema_version": 7, "nodes": [node]})
+        CanvasDocument.model_validate({"schema_version": 7, "nodes": [node]})

@@ -77,7 +77,6 @@ def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
             "move_items",
             {
                 "project_id": str(harness.project_id),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
             },
         )
@@ -92,7 +91,6 @@ def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
     # Same person as the owner's tab, told apart by source and by its own id.
     assert update["actor"] == ready["actor"]
     assert update["project_room_session_id"] != ready["project_room_session_id"]
-    assert update["graph_id"] == FLOW_GRAPH_ID
     assert update["selected_node_ids"] == ["first"]
     assert update["activity"] == "moving_nodes"
     assert update["activity_target_ids"] == ["first"]
@@ -125,7 +123,6 @@ def test_the_agent_clears_its_focus_and_leaves_on_its_own(
             "move_items",
             {
                 "project_id": str(harness.project_id),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
             },
         )
@@ -141,7 +138,6 @@ def test_the_agent_clears_its_focus_and_leaves_on_its_own(
         assert cleared["project_room_session_id"] == agent_id
         assert cleared["selected_node_ids"] == []
         assert cleared["activity"] is None
-        assert cleared["graph_id"] == FLOW_GRAPH_ID
 
         leave = owner_room.until("presence.leave")
         assert leave["project_room_session_id"] == agent_id
@@ -169,7 +165,6 @@ def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
             "move_items",
             {
                 "project_id": str(harness.project_id),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "second", "x": 40.0, "y": 80.0}],
             },
         )
@@ -211,7 +206,6 @@ def test_a_token_without_edit_scope_shows_nobody(harness: RoomHarness) -> None:
             "move_items",
             {
                 "project_id": str(harness.project_id),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
             },
         )
@@ -246,12 +240,8 @@ def test_a_browser_command_by_the_same_owner_is_not_an_agent(
                     "observed_sequence": ready["head"]["collaboration_sequence"],
                     "commands": [
                         {
-                            "kind": "in_graph",
-                            "graph_id": FLOW_GRAPH_ID,
-                            "command": {
-                                "kind": "move_nodes",
-                                "positions": [{"node_id": "first", "x": 5.0, "y": 6.0}],
-                            },
+                            "kind": "move_nodes",
+                            "positions": [{"node_id": "first", "x": 5.0, "y": 6.0}],
                         }
                     ],
                 }
@@ -293,7 +283,6 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
                 "move_items",
                 {
                     "project_id": str(harness.project_id),
-                    "graph_id": FLOW_GRAPH_ID,
                     "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
                 },
             )
@@ -309,7 +298,6 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
             "move_items",
             {
                 "project_id": str(foreign),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "first", "x": 1.0, "y": 1.0}],
             },
         )
@@ -344,7 +332,6 @@ def test_revoking_the_token_removes_its_agent_at_once(harness: RoomHarness) -> N
             "move_items",
             {
                 "project_id": str(harness.project_id),
-                "graph_id": FLOW_GRAPH_ID,
                 "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
             },
         )

@@ -1,34 +1,14 @@
 """The single-canvas preflight against synthetic Projects in a temporary database."""
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from grafy_core.artifacts import ArtifactRef
-from grafy_core.domain.graph_documents import (
-    GraphAnnotationLayout,
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
-    GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationCard,
-    GraphPresentationDocument,
-    GraphPresentationView,
-    GraphPresentationViewPane,
-    GraphPresentationViewPaneSourceFlow,
-    GraphPresentationViewPaneSourceLiveTool,
-    GraphPresentationViewSplitLeaf,
-)
-from grafy_core.kernel.project import CALL_NODE_KIND, GraphDefinition, ProjectDocument
-from grafy_persistence.orm import metadata
-from grafy_testkit.kernel.builders import make_edge, make_node
 from scripts import preflight_single_canvas
 from scripts.preflight_single_canvas import (
     FindingKind,
@@ -37,78 +17,159 @@ from scripts.preflight_single_canvas import (
     inspect_database,
 )
 
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000001")
-ORIGIN = GraphPoint(x=0, y=0)
-FRAME = GraphAnnotationLayout(width=200, height=200)
+
+#: Stored JSON of schema version 7, which today's document models no longer describe.
+type Stored = Mapping[str, object]
+
+V7 = sa.MetaData()
+
+
+def _project_table(name: str, *columns: sa.Column[Any]) -> sa.Table:
+    return sa.Table(
+        name,
+        V7,
+        sa.Column("workspace_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        *columns,
+    )
+
+
+# The columns the preflight reads, as the database holds them before the migration.
+sa.Table(
+    "projects",
+    V7,
+    sa.Column("workspace_id", sa.Uuid(), nullable=False),
+    sa.Column("id", sa.Uuid(), primary_key=True),
+)
+_project_table("project_heads", sa.Column("document", sa.JSON(), nullable=False))
+_project_table(
+    "project_checkpoints",
+    sa.Column("revision", sa.Integer(), nullable=False),
+    sa.Column("document", sa.JSON(), nullable=False),
+)
+_project_table(
+    "instance_pointers",
+    sa.Column("instance_digest", sa.String(), nullable=False),
+    sa.Column("graph_id", sa.String(), nullable=False),
+    sa.Column("call_path", sa.JSON(), nullable=False),
+    sa.Column("node_id", sa.String(), nullable=False),
+)
+_project_table(
+    "instance_result_history", sa.Column("instance_digest", sa.String(), nullable=False)
+)
+_project_table(
+    "project_runs",
+    sa.Column("graph_id", sa.String(), nullable=False),
+    sa.Column("targets", sa.JSON(), nullable=False),
+)
+for _name in ("output_checks", "node_shared_credential_bindings"):
+    _project_table(
+        _name,
+        sa.Column("graph_id", sa.String(), nullable=False),
+        sa.Column("node_id", sa.String(), nullable=False),
+    )
+for _name in ("agent_conversations", "agent_turns", "agent_keys", "feedback_reports"):
+    sa.Table(_name, V7, sa.Column("id", sa.Uuid(), primary_key=True))
 
 
 def graph(
     graph_id: str,
     *,
-    nodes: Sequence[GraphNode] = (),
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
-    cards: Sequence[GraphPresentationCard] = (),
-    annotations: Sequence[GraphPresentationAnnotation] = (),
-    views: Sequence[GraphPresentationView] = (),
-) -> GraphDefinition:
-    return GraphDefinition(
-        id=graph_id,
-        name=f"Graph {graph_id}",
-        document=GraphDocument(
-            nodes=tuple(nodes),
-            edges=tuple(edges),
-            origins=tuple(origins),
-            presentation=GraphPresentationDocument(
-                cards=tuple(cards), annotations=tuple(annotations), views=tuple(views)
-            ),
-        ),
-    )
+    nodes: Sequence[Stored] = (),
+    edges: Sequence[Stored] = (),
+    origins: Sequence[Stored] = (),
+    cards: Sequence[Stored] = (),
+    annotations: Sequence[Stored] = (),
+    views: Sequence[Stored] = (),
+) -> Stored:
+    return {
+        "id": graph_id,
+        "name": f"Graph {graph_id}",
+        "document": {
+            "schema_version": 7,
+            "nodes": list(nodes),
+            "edges": list(edges),
+            "origins": list(origins),
+            "presentation": {
+                "cards": list(cards),
+                "annotations": list(annotations),
+                "views": list(views),
+            },
+        },
+    }
 
 
-def project(*graphs: GraphDefinition) -> ProjectDocument:
-    return ProjectDocument(graphs=graphs)
+def project(*graphs: Stored) -> Stored:
+    return {"graphs": list(graphs)}
 
 
-def call(node_id: str, callee: str) -> GraphNode:
-    return make_node(node_id, kind=CALL_NODE_KIND, operator_id=callee)
+def node(node_id: str) -> Stored:
+    return {"id": node_id, "kind": "builtin", "operator_id": "value.integer"}
 
 
-def section(
-    section_id: str, title: str, members: Sequence[str] = ()
-) -> GraphPresentationAnnotation:
-    return GraphPresentationAnnotation(
-        id=section_id,
-        kind="section",
-        position=ORIGIN,
-        layout=FRAME,
-        title=title,
-        member_ids=tuple(members),
-    )
+def call(node_id: str, callee: str) -> Stored:
+    return {"id": node_id, "kind": "call", "operator_id": callee}
 
 
-def view(
-    view_id: str, source: GraphPresentationViewPaneSourceLiveTool | None = None
-) -> GraphPresentationView:
-    return GraphPresentationView(
-        id=view_id,
-        title=view_id,
-        root=GraphPresentationViewSplitLeaf(pane_id="pane"),
-        panes=(
-            GraphPresentationViewPane(
-                id="pane", source=source or GraphPresentationViewPaneSourceFlow()
-            ),
-        ),
-    )
+def edge(
+    edge_id: str,
+    from_node: str,
+    to_node: str,
+    *,
+    to_plug: str | None = None,
+    enabled: bool = True,
+) -> Stored:
+    return {
+        "id": edge_id,
+        "from_node": from_node,
+        "from_port": "result",
+        "to_node": to_node,
+        "to_port": "value",
+        "to_plug": to_plug,
+        "enabled": enabled,
+    }
+
+
+def origin(
+    origin_id: str, node_id: str, cards: Sequence[str | None] | None = None
+) -> Stored:
+    return {
+        "id": origin_id,
+        "to_node": node_id,
+        "to_port": "value",
+        "source_card_ids": cards,
+    }
+
+
+def note(note_id: str) -> Stored:
+    return {"id": note_id, "kind": "text"}
+
+
+def section(section_id: str, title: str, members: Sequence[str] = ()) -> Stored:
+    return {
+        "id": section_id,
+        "kind": "section",
+        "title": title,
+        "member_ids": list(members),
+    }
+
+
+def live_tool(graph_id: str, node_id: str | None = None) -> Stored:
+    return {"kind": "live-tool", "graph_id": graph_id, "node_id": node_id}
+
+
+def view(view_id: str, source: Stored | None = None) -> Stored:
+    return {
+        "id": view_id,
+        "title": view_id,
+        "panes": [{"id": "pane", "source": source or {"kind": "flow"}}],
+    }
 
 
 @dataclass(frozen=True)
 class Store:
-    """A SQLite file with the current schema, filled row by row.
-
-    Foreign keys stay unchecked, so a test writes only the rows it is about.
-    """
+    """A SQLite file as it was before the migration, filled row by row."""
 
     path: Path
     engine: sa.Engine
@@ -119,42 +180,25 @@ class Store:
 
     def insert(self, table: str, **values: object) -> None:
         with self.engine.begin() as connection:
-            connection.execute(sa.insert(metadata.tables[table]).values(**values))
+            connection.execute(sa.insert(V7.tables[table]).values(**values))
 
-    def add_project(
-        self, head: ProjectDocument, checkpoints: Sequence[ProjectDocument] = ()
-    ) -> UUID:
+    def add_project(self, head: Stored, checkpoints: Sequence[Stored] = ()) -> UUID:
         """A Project with its head and its older checkpoints, oldest first."""
         project_id = uuid4()
-        self.insert(
-            "projects",
-            id=project_id,
-            workspace_id=WORKSPACE_ID,
-            name="Project",
-            created_at=NOW,
-            updated_at=NOW,
-        )
+        self.insert("projects", id=project_id, workspace_id=WORKSPACE_ID)
         for revision, document in enumerate(checkpoints, start=1):
             self.insert(
                 "project_checkpoints",
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
                 revision=revision,
-                name="Project",
                 document=document,
-                created_at=NOW,
             )
         self.insert(
             "project_heads",
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            room_epoch=uuid4(),
-            collaboration_sequence=0,
-            checkpoint_sequence=0,
-            checkpoint_revision=1,
-            name="Project",
             document=head,
-            updated_at=NOW,
         )
         return project_id
 
@@ -179,12 +223,9 @@ class Store:
     def add_history(self, project_id: UUID, digest: str) -> None:
         self.insert(
             "instance_result_history",
-            id=uuid4(),
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
             instance_digest=digest,
-            fingerprint="f" * 64,
-            recorded_at=NOW,
         )
 
 
@@ -192,7 +233,7 @@ class Store:
 def store(tmp_path: Path) -> Iterator[Store]:
     path = tmp_path / "grafy.sqlite3"
     engine = sa.create_engine(f"sqlite:///{path}")
-    metadata.create_all(engine)
+    V7.create_all(engine)
     yield Store(path, engine)
     engine.dispose()
 
@@ -203,7 +244,7 @@ def store(tmp_path: Path) -> Iterator[Store]:
 async def test_a_project_of_one_plain_graph_needs_nothing_special(
     store: Store,
 ) -> None:
-    plain = project(graph("main", nodes=[make_node("a")], views=[view("view-1")]))
+    plain = project(graph("main", nodes=[node("a")], views=[view("view-1")]))
     project_id = store.add_project(plain, [plain])
 
     report = await inspect_database(store.url)
@@ -233,19 +274,15 @@ async def test_graphs_and_views_are_counted_per_document(store: Store) -> None:
 
 
 async def test_an_id_two_graphs_share_is_a_collision(store: Store) -> None:
-    card = GraphPresentationCard(id="card-1", position=ORIGIN)
-    note = GraphPresentationAnnotation(
-        id="annotation-1", kind="text", position=ORIGIN, layout=FRAME
-    )
     head = project(
         *(
             graph(
                 graph_id,
-                nodes=[make_node("a"), make_node("b")],
-                edges=[make_edge("e", "a", "b")],
-                origins=[_origin("o", "a")],
-                cards=[card],
-                annotations=[note],
+                nodes=[node("a"), node("b")],
+                edges=[edge("e", "a", "b")],
+                origins=[origin("o", "a")],
+                cards=[{"id": "card-1"}],
+                annotations=[note("annotation-1")],
                 views=[view("view-1")],
             )
             for graph_id in ("main", "other")
@@ -271,8 +308,8 @@ async def test_an_id_two_graphs_share_is_a_collision(store: Store) -> None:
 async def test_ids_collide_across_the_head_a_checkpoint_and_the_tables(
     store: Store,
 ) -> None:
-    head = project(graph("main", nodes=[make_node("old"), make_node("checked")]))
-    older = project(graph("main"), graph("dropped", nodes=[make_node("old")]))
+    head = project(graph("main", nodes=[node("old"), node("checked")]))
+    older = project(graph("main"), graph("dropped", nodes=[node("old")]))
     project_id = store.add_project(head, [older])
     store.insert(
         "output_checks",
@@ -280,10 +317,6 @@ async def test_ids_collide_across_the_head_a_checkpoint_and_the_tables(
         project_id=project_id,
         graph_id="forgotten",
         node_id="checked",
-        port="result",
-        item_key="k",
-        seen_artifact_id=uuid4(),
-        checked_at=NOW,
     )
 
     report = await inspect_database(store.url)
@@ -311,19 +344,15 @@ async def test_a_run_target_inside_a_call_names_the_call_node_of_its_graph(
 ) -> None:
     head = project(
         graph("main", nodes=[call("c", "inner")]),
-        graph("inner", nodes=[make_node("n")]),
+        graph("inner", nodes=[node("n")]),
     )
     project_id = store.add_project(head)
     store.insert(
         "project_runs",
-        id=uuid4(),
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         graph_id="main",
         targets=[{"node_id": "n", "call_path": ["c"]}],
-        status="succeeded",
-        created_at=NOW,
-        finished_at=NOW,
     )
 
     report = await inspect_database(store.url)
@@ -332,8 +361,8 @@ async def test_a_run_target_inside_a_call_names_the_call_node_of_its_graph(
 
 
 async def test_projects_do_not_collide_with_each_other(store: Store) -> None:
-    store.add_project(project(graph("one", nodes=[make_node("a")])))
-    store.add_project(project(graph("two", nodes=[make_node("a")])))
+    store.add_project(project(graph("one", nodes=[node("a")])))
+    store.add_project(project(graph("two", nodes=[node("a")])))
 
     report = await inspect_database(store.url)
 
@@ -342,22 +371,6 @@ async def test_projects_do_not_collide_with_each_other(store: Store) -> None:
 
 
 # Special cases of a document
-
-
-def _origin(
-    origin_id: str, node_id: str, cards: tuple[str | None, ...] | None = None
-) -> GraphOrigin:
-    return GraphOrigin(
-        id=origin_id,
-        to_node=node_id,
-        to_port="value",
-        value=ArtifactRef(
-            artifact_id=UUID("00000000-0000-0000-0000-000000000401"),
-            artifact_type="scalar.integer",
-            schema_version=1,
-        ),
-        source_card_ids=cards,
-    )
 
 
 @pytest.mark.parametrize(
@@ -377,7 +390,7 @@ def _origin(
                     views=[
                         view(
                             "view-1",
-                            GraphPresentationViewPaneSourceLiveTool(graph_id="main"),
+                            live_tool("main"),
                         )
                     ],
                 ),
@@ -393,7 +406,7 @@ def _origin(
                     views=[
                         view(
                             "view-1",
-                            GraphPresentationViewPaneSourceLiveTool(graph_id="gone"),
+                            live_tool("gone"),
                         )
                     ],
                 )
@@ -449,7 +462,7 @@ def _origin(
             project(
                 graph(
                     "main",
-                    cards=[GraphPresentationCard(id="card-1", position=ORIGIN)],
+                    cards=[{"id": "card-1"}],
                     annotations=[section("annotation-1", "Clean up", ["card-1"])],
                 )
             ),
@@ -463,12 +476,7 @@ def _origin(
                     "main",
                     annotations=[
                         section("annotation-1", "Clean up", ["annotation-2"]),
-                        GraphPresentationAnnotation(
-                            id="annotation-2",
-                            kind="text",
-                            position=ORIGIN,
-                            layout=FRAME,
-                        ),
+                        note("annotation-2"),
                     ],
                 )
             ),
@@ -480,8 +488,8 @@ def _origin(
             project(
                 graph(
                     "main",
-                    nodes=[make_node("a"), make_node("b")],
-                    edges=[make_edge("e1", "a", "b"), make_edge("e2", "a", "b")],
+                    nodes=[node("a"), node("b")],
+                    edges=[edge("e1", "a", "b"), edge("e2", "a", "b")],
                 )
             ),
             "several_edges_on_one_port",
@@ -492,8 +500,8 @@ def _origin(
             project(
                 graph(
                     "main",
-                    nodes=[make_node("a")],
-                    origins=[_origin("o", "a", ("card-gone",))],
+                    nodes=[node("a")],
+                    origins=[origin("o", "a", ("card-gone",))],
                 )
             ),
             "origin_with_missing_card",
@@ -503,7 +511,7 @@ def _origin(
     ],
 )
 async def test_a_special_case_is_reported_where_it_is(
-    store: Store, document: ProjectDocument, kind: FindingKind, subject: str
+    store: Store, document: Stored, kind: FindingKind, subject: str
 ) -> None:
     store.add_project(document)
 
@@ -515,11 +523,11 @@ async def test_a_special_case_is_reported_where_it_is(
 
 
 async def test_a_live_tool_aimed_at_a_missing_node_is_orphaned(store: Store) -> None:
-    tool = GraphPresentationViewPaneSourceLiveTool(graph_id="other", node_id="gone")
+    tool = live_tool("other", "gone")
     store.add_project(
         project(
             graph("main", views=[view("view-1", tool)]),
-            graph("other", nodes=[make_node("a")]),
+            graph("other", nodes=[node("a")]),
         )
     )
 
@@ -531,18 +539,18 @@ async def test_a_live_tool_aimed_at_a_missing_node_is_orphaned(store: Store) -> 
 
 
 async def test_legal_wiring_is_not_reported(store: Store) -> None:
-    plugged = make_node("b", plugs=[("p1", "value"), ("p2", "value")])
+    plugged = node("b")
     document = project(
         graph(
             "main",
-            nodes=[make_node("a"), plugged, make_node("c")],
+            nodes=[node("a"), plugged, node("c")],
             edges=[
-                make_edge("e1", "a", "b", to_plug="p1"),
-                make_edge("e2", "a", "b", to_plug="p2"),
-                make_edge("e3", "a", "c"),
-                make_edge("e4", "b", "c", enabled=False),
+                edge("e1", "a", "b", to_plug="p1"),
+                edge("e2", "a", "b", to_plug="p2"),
+                edge("e3", "a", "c"),
+                edge("e4", "b", "c", enabled=False),
             ],
-            origins=[_origin("o", "a", (None,))],
+            origins=[origin("o", "a", (None,))],
         )
     )
     store.add_project(document)
@@ -606,7 +614,7 @@ async def test_a_pointer_is_found_through_nested_calls(store: Store) -> None:
     document = project(
         graph("main", nodes=[call("c", "middle")]),
         graph("middle", nodes=[call("inner", "leaf")]),
-        graph("leaf", nodes=[make_node("n")]),
+        graph("leaf", nodes=[node("n")]),
     )
     project_id = store.add_project(document)
     store.add_pointer(project_id, "d1", "leaf", "n", ["c", "inner"])
@@ -622,7 +630,7 @@ async def test_a_call_path_two_graphs_could_start_is_ambiguous(store: Store) -> 
     document = project(
         graph("main", nodes=[call("c", "leaf")]),
         graph("other", nodes=[call("c", "leaf")]),
-        graph("leaf", nodes=[make_node("n")]),
+        graph("leaf", nodes=[node("n")]),
     )
     project_id = store.add_project(document)
     store.add_pointer(project_id, "d1", "leaf", "n", ["c"])
@@ -638,9 +646,9 @@ async def test_a_call_path_two_graphs_could_start_is_ambiguous(store: Store) -> 
 async def test_a_pointer_is_looked_for_in_the_checkpoints_before_it_is_an_orphan(
     store: Store,
 ) -> None:
-    head = project(graph("main", nodes=[make_node("a")]))
+    head = project(graph("main", nodes=[node("a")]))
     older = project(
-        graph("main", nodes=[call("c", "leaf")]), graph("leaf", nodes=[make_node("n")])
+        graph("main", nodes=[call("c", "leaf")]), graph("leaf", nodes=[node("n")])
     )
     project_id = store.add_project(head, [older])
     store.add_pointer(project_id, "now", "main", "a")
@@ -656,7 +664,7 @@ async def test_a_pointer_is_looked_for_in_the_checkpoints_before_it_is_an_orphan
 
 
 async def test_history_without_a_pointer_is_counted_per_project(store: Store) -> None:
-    project_id = store.add_project(project(graph("main", nodes=[make_node("a")])))
+    project_id = store.add_project(project(graph("main", nodes=[node("a")])))
     store.add_pointer(project_id, "kept", "main", "a")
     store.add_history(project_id, "kept")
     store.add_history(project_id, "lost")
@@ -671,7 +679,7 @@ async def test_history_without_a_pointer_is_counted_per_project(store: Store) ->
 
 
 async def test_tables_are_counted_and_a_missing_one_is_named(store: Store) -> None:
-    project_id = store.add_project(project(graph("main", nodes=[make_node("a")])))
+    project_id = store.add_project(project(graph("main", nodes=[node("a")])))
     store.add_pointer(project_id, "d1", "main", "a")
     with store.engine.begin() as connection:
         connection.execute(sa.text("DROP TABLE agent_keys"))

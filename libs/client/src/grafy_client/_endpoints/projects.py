@@ -239,7 +239,6 @@ class ProjectsEndpoints(BaseEndpoints):
         *,
         project_id: UUID | str,
         workspace_id: UUID | str,
-        graph_id: str,
         node_id: str,
         port: str,
         headers: Mapping[str, str] | None = None,
@@ -249,7 +248,7 @@ class ProjectsEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/output-checks",
             wire.OutputCheckListResponse,
-            params={"graph_id": graph_id, "node_id": node_id, "port": port},
+            params={"node_id": node_id, "port": port},
             headers=headers,
         )
 

@@ -21,6 +21,8 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.domain.graph_documents import (
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphConversion,
     GraphPoint,
 )
@@ -299,30 +301,29 @@ def test_builder_adds_typed_builtin_node_without_a_plugin_pin() -> None:
 
     assert text.node_id == "node-0001-text-input"
     assert document.model_dump(mode="json") == {
-        "schema_version": 7,
+        "schema_version": 8,
+        "graphs": [],
         "nodes": [
             {
                 "kind": "builtin",
                 "id": "node-0001-text-input",
                 "operator_id": "text.input",
                 "operator_version": 1,
+                "graph_id": None,
                 "config": {"text": "hello"},
                 "position": {"x": 0.0, "y": 0.0},
                 "layout": None,
                 "input_plugs": [],
                 "artifact_type_bindings": [],
+                "refresh_generation": 0,
             }
         ],
         "edges": [],
         "origins": [],
-        "agents": [],
-        "presentation": {
-            "cards": [],
-            "links": [],
-            "bindings": [],
-            "annotations": [],
-            "views": [],
-        },
+        "cards": [],
+        "bindings": [],
+        "notes": [],
+        "views": [],
     }
 
 
@@ -567,7 +568,7 @@ def test_builder_rejects_cycles_before_serialization() -> None:
     graph.connect(first.output("text"), second.input("text"))
     graph.connect(second.output("text"), first.input("text"))
 
-    with pytest.raises(GraphBuilderError, match="Graph contains a cycle"):
+    with pytest.raises(GraphBuilderError, match="The canvas contains a cycle"):
         graph.build()
 
 
@@ -583,7 +584,7 @@ def test_builder_keeps_an_explicit_node_id_and_refuses_a_duplicate() -> None:
     graph = GraphBuilder(_catalog())
     text = graph.add(TextNode, TextConfig(text="x"), node_id="title")
 
-    with pytest.raises(GraphBuilderError, match="already in this graph"):
+    with pytest.raises(GraphBuilderError, match="already on this canvas"):
         _ = graph.add(TextNode, TextConfig(text="y"), node_id="title")
 
     assert text.node_id == "title"
@@ -602,7 +603,7 @@ def test_a_library_card_placed_on_an_input_owns_the_origin() -> None:
     assert origin.value == TEXT_REF
     assert origin.to_plug == "plug-0001"
     assert origin.source_card_ids == (card.card_id,)
-    assert document.presentation.cards[0].artifact_ref == TEXT_REF
+    assert document.cards[0].source == CardSourceArtifact(artifact_ref=TEXT_REF)
     assert document.nodes[0].artifact_type_binding_map() == {"T": TEXT}
 
 
@@ -646,20 +647,15 @@ def test_output_cards_follow_a_node_and_bind_to_each_other() -> None:
     library = graph.add_artifact_card(TEXT_REF, card_id="card-library")
 
     binding_id = graph.bind_cards(shown, library, {"site": "site_id"})
-    presentation = graph.build().presentation
+    document = graph.build()
 
-    assert [card.id for card in presentation.cards] == [
+    assert [card.id for card in document.cards] == [
         shown.card_id,
         "card-library",
     ]
-    assert presentation.cards[0].mode == "artifact"
-    link = presentation.links[0]
-    assert (link.source_node_id, link.source_port_name, link.target_card_id) == (
-        "text",
-        "text",
-        shown.card_id,
-    )
-    binding = presentation.bindings[0]
+    assert document.cards[0].mode == "artifact"
+    assert document.cards[0].source == CardSourceOutput(node_id="text", port="text")
+    binding = document.bindings[0]
     assert binding.id == binding_id
     assert binding.effects == ("highlight", "focus")
     assert [(item.source_field, item.target_field) for item in binding.mappings] == [
@@ -676,7 +672,7 @@ def test_cards_refuse_unknown_outputs_and_self_bindings() -> None:
         _ = graph.add_output_card(text.output("missing"))
     with pytest.raises(GraphBuilderError, match="cannot target its source"):
         _ = graph.bind_cards(card, card, {"a": "b"})
-    with pytest.raises(GraphBuilderError, match="follows a node output"):
+    with pytest.raises(GraphBuilderError, match="shows a node output"):
         graph.place(
             graph.add(CollectNode, NoConfig()).input("items"),
             graph.add_output_card(text.output("text")),
@@ -760,3 +756,28 @@ def test_unpinned_catalog_node_requires_an_unambiguous_version(visible: bool) ->
 
     with pytest.raises(GraphBuilderError, match="exactly one"):
         builder.add_catalog_node("text.input", {"text": "hello"})
+
+
+def test_steps_and_cards_go_into_the_graph_they_name() -> None:
+    canvas = GraphBuilder(_catalog())
+    canvas.add_graph("read", name="Read")
+    text = canvas.add(TextNode, TextConfig(text="x"), node_id="text", graph_id="read")
+    canvas.add(TextNode, TextConfig(text="y"), node_id="loose")
+    canvas.add_output_card(text.output("text"))
+
+    document = canvas.build()
+
+    assert [(graph.id, graph.name) for graph in document.graphs] == [("read", "Read")]
+    assert {node.id: node.graph_id for node in document.nodes} == {
+        "text": "read",
+        "loose": None,
+    }
+    assert document.cards[0].graph_id == "read"
+
+
+def test_a_graph_id_is_used_once() -> None:
+    canvas = GraphBuilder(_catalog())
+    canvas.add_graph("read", name="Read")
+
+    with pytest.raises(GraphBuilderError, match="'read' is already in use"):
+        canvas.add_graph("read", name="Read again")

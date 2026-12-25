@@ -8,8 +8,8 @@ from typing import Any, cast
 
 import pytest
 from grafy_client import NodeCatalog, ProjectHead, estimate_canvas_sizes
-from grafy_core.domain.graph_documents import GraphDocument, GraphPoint
-from grafy_core.layout import CELL_SIZE
+from grafy_core.kernel.project import CanvasDocument
+from grafy_core.layout import CELL_SIZE, FRAME_HEADER_CELLS, FRAME_PADDING_CELLS
 from grafy_testkit.api.mcp import Stage, stage_for
 
 PDF = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
@@ -46,21 +46,17 @@ def _head(stage: Stage, graph: dict[str, str]) -> ProjectHead:
     return ProjectHead.model_validate_json(_get(stage, path))
 
 
-def _document(stage: Stage, graph: dict[str, str]) -> GraphDocument:
-    return _head(stage, graph).document.get_graph(graph["graph_id"]).document
+def _document(stage: Stage, graph: dict[str, str]) -> CanvasDocument:
+    return _head(stage, graph).document
 
 
 def _boxes(stage: Stage, graph: dict[str, str]) -> dict[str, Box]:
     """Every node, card and note at its real size, in pixels."""
-    project = _head(stage, graph).document
-    document = project.get_graph(graph["graph_id"]).document
+    document = _document(stage, graph)
     catalog = NodeCatalog.model_validate_json(_get(stage, "/nodes"))
-    sizes = estimate_canvas_sizes(document, catalog, project=project)
-    presentation = document.presentation
-    points: dict[str, GraphPoint] = {}
-    points |= {node.id: node.position for node in document.nodes}
-    points |= {card.id: card.position for card in presentation.cards}
-    points |= {note.id: note.position for note in presentation.annotations}
+    sizes = estimate_canvas_sizes(document, catalog)
+    items = (*document.nodes, *document.cards, *document.notes)
+    points = {item.id: item.position for item in items}
     return {
         item_id: (
             points[item_id].x,
@@ -84,17 +80,21 @@ def _overlaps(boxes: dict[str, Box]) -> list[tuple[str, str]]:
     ]
 
 
-def _frames(document: GraphDocument) -> dict[str, Box]:
-    return {
-        entry.id: (
-            entry.position.x,
-            entry.position.y,
-            entry.position.x + entry.layout.width,
-            entry.position.y + entry.layout.height,
-        )
-        for entry in document.presentation.annotations
-        if entry.kind == "section"
-    }
+def _frames(document: CanvasDocument, boxes: dict[str, Box]) -> dict[str, Box]:
+    """The frame each Graph draws around what it holds."""
+    padding = FRAME_PADDING_CELLS * CELL_SIZE
+    header = FRAME_HEADER_CELLS * CELL_SIZE
+    frames: dict[str, Box] = {}
+    for graph in document.graphs:
+        held = [boxes[item_id] for item_id in document.members_of(graph.id).ids]
+        if held:
+            frames[graph.id] = (
+                min(box[0] for box in held) - padding,
+                min(box[1] for box in held) - padding - header,
+                max(box[2] for box in held) + padding,
+                max(box[3] for box in held) + padding,
+            )
+    return frames
 
 
 def _upload(stage: Stage, filename: str, content: bytes) -> dict[str, Any]:
@@ -234,6 +234,11 @@ def test_cards_on_one_node_each_find_a_place(
     stage: Stage, graph: dict[str, str]
 ) -> None:
     _ = stage.ok(
+        "create_graph",
+        {**graph, "name": "Main"},
+        token=stage.editor_token,
+    )
+    _ = stage.ok(
         "add_nodes",
         {
             **graph,
@@ -249,7 +254,10 @@ def test_cards_on_one_node_each_find_a_place(
     for _ in range(3):
         _ = stage.ok(
             "add_card",
-            {**graph, "follows": {"node": "a", "port": "table"}},
+            {
+                "project_id": graph["project_id"],
+                "follows": {"node": "a", "port": "table"},
+            },
             token=stage.editor_token,
         )
 
@@ -270,7 +278,7 @@ def test_note_and_stored_card_take_free_canvas(
 
     _ = stage.ok("add_card", {**graph, "artifacts": [scan]}, token=stage.editor_token)
     _ = stage.ok(
-        "add_annotation",
+        "add_note",
         {**graph, "text": "Check page 2", "width": 400, "height": 200},
         token=stage.editor_token,
     )
@@ -280,13 +288,77 @@ def test_note_and_stored_card_take_free_canvas(
     assert _overlaps(boxes) == []
 
 
+def test_a_second_graph_lands_beside_the_first_and_moves_nothing(
+    stage: Stage, graph: dict[str, str]
+) -> None:
+    _ = stage.ok(
+        "author_graph", {**graph, **_reading_graph(stage)}, token=stage.editor_token
+    )
+    before = _boxes(stage, graph)
+
+    authored = stage.ok(
+        "author_graph",
+        {
+            "project_id": graph["project_id"],
+            "graph_name": "Two numbers",
+            "nodes": [
+                {"id": "one", "operator_id": "value.integer", "config": {"value": 1}},
+                {"id": "two", "operator_id": "value.integer", "config": {"value": 2}},
+                {"id": "both", "operator_id": "sequence.collect"},
+            ],
+            "connections": [
+                _wire("one.value", "both.items"),
+                _wire("two.value", "both.items"),
+            ],
+        },
+        token=stage.editor_token,
+    )
+
+    assert authored["graph_id"] == "two-numbers"
+    after = _boxes(stage, graph)
+    assert {item_id: after[item_id] for item_id in before} == before
+    first, second = _frames(_document(stage, graph), after).values()
+    assert not _touch(first, second)
+
+
+def test_replacing_a_graph_keeps_the_place_of_what_stays(
+    stage: Stage, graph: dict[str, str]
+) -> None:
+    number = {"id": "one", "operator_id": "value.integer", "config": {"value": 1}}
+    gone = {"id": "gone", "operator_id": "value.integer", "config": {"value": 2}}
+    _ = stage.ok(
+        "author_graph",
+        {**graph, "nodes": [number, gone]},
+        token=stage.editor_token,
+    )
+    before = _boxes(stage, graph)
+
+    _ = stage.ok(
+        "author_graph",
+        {
+            **graph,
+            "nodes": [
+                number | {"config": {"value": 5}},
+                {"id": "both", "operator_id": "sequence.collect"},
+            ],
+            "connections": [_wire("one.value", "both.items")],
+        },
+        token=stage.editor_token,
+    )
+
+    after = _boxes(stage, graph)
+    assert set(after) == {"one", "both"}
+    assert after["one"] == before["one"]
+    assert _overlaps(after) == []
+
+
 def test_call_node_takes_free_canvas(stage: Stage, graph: dict[str, str]) -> None:
     helper = {**graph, "graph_id": "helper"}
     _ = stage.ok(
         "author_graph",
         {
             **helper,
-            "nodes": [{"id": "concat", "operator_id": "table.concat"}],
+            "nodes": [{"id": "merge", "operator_id": "table.concat"}],
             "open_inputs": True,
         },
         token=stage.editor_token,
@@ -306,92 +378,88 @@ def test_call_node_takes_free_canvas(stage: Stage, graph: dict[str, str]) -> Non
     assert {item_id: after[item_id] for item_id in before} == before
 
 
-def _with_sections(stage: Stage, graph: dict[str, str]) -> None:
-    """Pile the Graph up, then put its halves and one note in named sections."""
+def _with_graphs(stage: Stage, graph: dict[str, str]) -> None:
+    """Pile everything up, then split it between four Graphs, one of them empty."""
     spec = _reading_graph(stage)
     piled = [*spec["nodes"], *spec["cards"]]
     for number, item in enumerate(piled):
         item |= {"x": 50 + 10 * number, "y": 80}
     _ = stage.ok("author_graph", {**graph, **spec}, token=stage.editor_token)
-    for section in (
-        {"kind": "section", "title": "Read", "x": 0, "y": 0},
-        {"kind": "section", "title": "Collect", "x": 90, "y": 40},
-        {"kind": "section", "title": "Later", "x": 30, "y": 70},
-        {"kind": "text", "text": "Scans from 1921", "x": 60, "y": 90},
-    ):
-        _ = stage.ok("add_annotation", {**graph, **section}, token=stage.editor_token)
-    presentation = _document(stage, graph).presentation
-    read, collect, later, note = presentation.annotations
-    members = {
-        read.id: ("read-1", "card-scan-1", "card-text", "engine", note.id),
-        collect.id: ("extract-1", "extract-2", "collect", "concat", "card-rows"),
-        later.id: (),
-        note.id: (),
-    }
-    replaced = presentation.model_copy(
-        update={
-            "annotations": tuple(
-                entry.model_copy(update={"member_ids": members[entry.id]})
-                for entry in presentation.annotations
-            )
-        }
+    note = stage.ok(
+        "add_note", {**graph, "text": "Scans from 1921"}, token=stage.editor_token
     )
-    _ = stage.ok(
-        "apply_project_commands",
-        {
-            "project_id": graph["project_id"],
-            "commands": [
-                {
-                    "kind": "in_graph",
-                    "graph_id": graph["graph_id"],
-                    "command": {
-                        "kind": "replace_presentation",
-                        "presentation": replaced.model_dump(mode="json"),
-                    },
-                }
-            ],
-        },
-        token=stage.editor_token,
-    )
+    reading = ["read-1", "card-scan-1", "card-text", "engine", note["note_id"]]
+    collecting = ["extract-1", "extract-2", "collect", "concat", "card-rows"]
+    for name, member_ids in (("Read", reading), ("Collect", collecting), ("Later", [])):
+        _ = stage.ok(
+            "create_graph",
+            {
+                "project_id": graph["project_id"],
+                "name": name,
+                "member_ids": member_ids,
+            },
+            token=stage.editor_token,
+        )
 
 
-def test_arrange_graph_wraps_every_section_around_its_members(
+def test_arrange_canvas_gives_every_graph_a_frame_of_its_own(
     stage: Stage, graph: dict[str, str]
 ) -> None:
-    _with_sections(stage, graph)
+    _with_graphs(stage, graph)
     assert _overlaps(_boxes(stage, graph)) != []
 
-    arranged = stage.ok("arrange_graph", graph, token=stage.editor_token)
+    arranged = stage.ok(
+        "arrange_canvas",
+        {"project_id": graph["project_id"]},
+        token=stage.editor_token,
+    )
 
     assert arranged["changed"] is True
     document = _document(stage, graph)
     boxes = _boxes(stage, graph)
-    frames = _frames(document)
+    frames = _frames(document, boxes)
     assert _overlaps(boxes) == []
-    for one, other in combinations(frames.values(), 2):
-        across = max(other[0] - one[2], one[0] - other[2])
-        down = max(other[1] - one[3], one[1] - other[3])
-        assert max(across, down) >= 150
-    for section in document.presentation.annotations:
-        if section.kind != "section":
-            continue
-        frame = frames[section.id]
+    assert _overlaps(frames) == []
+    assert set(frames) == {"main", "read", "collect"}
+    for graph_id, frame in frames.items():
         inside = {item_id for item_id, box in boxes.items() if _touch(frame, box)}
-        assert inside == set(section.member_ids)
-        for item_id in inside:
-            box = boxes[item_id]
-            assert frame[0] + 50 <= box[0]
-            assert frame[1] + 50 <= box[1]
-            assert box[2] + 50 <= frame[2]
-            assert box[3] + 50 <= frame[3]
+        assert inside == set(document.members_of(graph_id).ids)
 
 
-def test_arranging_a_tidy_graph_sends_nothing(
+def test_arranging_one_graph_leaves_the_others_as_they_are_inside(
     stage: Stage, graph: dict[str, str]
 ) -> None:
-    _with_sections(stage, graph)
-    _ = stage.ok("arrange_graph", graph, token=stage.editor_token)
+    _with_graphs(stage, graph)
+    project = {"project_id": graph["project_id"]}
+    _ = stage.ok("arrange_canvas", project, token=stage.editor_token)
+    _ = stage.ok(
+        "move_items",
+        {**project, "moves": [{"id": "engine", "dx": 900}]},
+        token=stage.editor_token,
+    )
+    before = _boxes(stage, graph)
 
-    again = stage.ok("arrange_graph", graph, token=stage.editor_token)
+    _ = stage.ok(
+        "arrange_canvas", {**project, "graph_id": "read"}, token=stage.editor_token
+    )
+
+    after = _boxes(stage, graph)
+    assert _overlaps(after) == []
+    collected = _document(stage, graph).members_of("collect").ids
+    shifts = {
+        (after[item_id][0] - before[item_id][0], after[item_id][1] - before[item_id][1])
+        for item_id in collected
+    }
+    assert len(shifts) == 1
+
+
+def test_arranging_a_tidy_canvas_sends_nothing(
+    stage: Stage, graph: dict[str, str]
+) -> None:
+    _with_graphs(stage, graph)
+    project = {"project_id": graph["project_id"]}
+    _ = stage.ok("arrange_canvas", project, token=stage.editor_token)
+
+    again = stage.ok("arrange_canvas", project, token=stage.editor_token)
 
     assert again["changed"] is False

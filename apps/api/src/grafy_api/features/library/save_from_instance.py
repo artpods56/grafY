@@ -8,10 +8,9 @@ from grafy_core.artifacts import (
     LibraryProvenance,
 )
 from grafy_core.domain.errors import NotFoundError
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.interface import PortResolver
-from grafy_core.kernel.project import ProjectDocumentError
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 
 from grafy_api.features.library.contracts import LibraryItemResponse
@@ -29,7 +28,6 @@ async def save_from_instance(
     ports: PortResolver | None,
     workspace_id: UUID,
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     result_fingerprint: str,
     output_port: str,
@@ -38,25 +36,25 @@ async def save_from_instance(
     map_index: int | None = None,
     item_index: int | None = None,
 ) -> LibraryItemResponse:
-    key = InstanceKey(str(project_id), graph_id, call_path, node_id, map_index)
+    key = InstanceKey(str(project_id), call_path, node_id, map_index)
     async with uow:
         head = await uow.collaboration.get_head(workspace_id, project_id)
         if head is None:
             raise NotFoundError("Project", str(project_id))
-        try:
-            graph = head.document.get_graph(graph_id)
-        except ProjectDocumentError as exc:
-            raise NotFoundError("Graph", graph_id) from exc
-        instance = None
-        for root in head.document.graphs:
-            expanded = expand_graph(
-                head.document, root.id, project_id=str(project_id), ports=ports
-            )
-            instance = expanded.instances.get(key)
-            if instance is not None:
-                break
+        # What the canvas shows elsewhere may be broken; only this instance matters.
+        expanded = expand_canvas(
+            head.document,
+            project_id=str(project_id),
+            ports=ports,
+            targets=(key,),
+            tolerant=True,
+        )
+        instance = expanded.instances.get(key)
         if instance is None:
             raise NotFoundError("Node instance", node_id)
+        graph = None
+        if instance.node.graph_id is not None:
+            graph = head.document.get_graph(instance.node.graph_id)
         result = await uow.results.get_result(workspace_id, result_fingerprint)
         if result is None:
             raise NotFoundError("Node result", result_fingerprint)
@@ -80,8 +78,8 @@ async def save_from_instance(
             saved_at=datetime.now(UTC),
             project_id=project_id,
             project_title=head.name,
-            graph_id=graph_id,
-            graph_title=graph.name,
+            graph_id=None if graph is None else graph.id,
+            graph_title=None if graph is None else graph.name,
             node_id=node_id,
             node_title=instance.node.operator_id,
             call_path=call_path,

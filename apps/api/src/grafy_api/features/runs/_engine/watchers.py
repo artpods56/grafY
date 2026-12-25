@@ -271,7 +271,6 @@ def _run_failure(
     if computation is not None:
         key = computation.representative.key
         detail["step"] = {
-            "graph_id": key.graph_id,
             "node_id": key.node_id,
             "call_path": list(key.call_path),
         }

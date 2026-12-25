@@ -21,16 +21,12 @@ def test_list_decisions_on_a_fresh_node_is_an_empty_queue(builtin_sdk: TestSDK) 
     project_id, _ = project_with_review_node(builtin_sdk)
 
     response = builtin_sdk.reviews.list_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     assert response.status_code == 200, response.text
     body = response.data
     assert body.project_id == project_id
-    assert body.graph_id == "main"
     assert body.node_id == REVIEW_NODE
     assert body.decisions_artifact_id is None
     assert response.response.json()["counts"] == {
@@ -70,10 +66,7 @@ def test_list_decisions_falls_back_to_the_decisions_rows_without_items(
     )
     set_table_origin(builtin_sdk, project_id, artifact)
     body = builtin_sdk.reviews.list_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     ).data
     assert body.evidence_hashes == {}
     assert body.counts.total == 2
@@ -98,10 +91,7 @@ def test_stale_decisions_are_visible_but_no_longer_verified(
     assert project_response.status_code == 201, project_response.text
     project_id = project_response.data.id
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     items_response = builtin_sdk.artifacts.create_artifact(
         workspace_id=WORKSPACE_ID,
@@ -235,10 +225,7 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
     columns = [

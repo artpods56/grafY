@@ -25,7 +25,7 @@ from grafy_core.ports.node_secrets import (
 )
 from grafy_core.ports.projects import ProjectRepositoryPort
 
-type BindingKey = tuple[UUID, UUID, str, str, str]
+type BindingKey = tuple[UUID, UUID, str, str]
 
 
 class NodeSecretsUnitOfWork(
@@ -34,7 +34,7 @@ class NodeSecretsUnitOfWork(
     CredentialRepositoryPort,
     NodeCredentialSelectionRepositoryPort,
 ):
-    """In-memory credentials and graph bindings for one Project head."""
+    """In-memory credentials and node bindings for one Project head."""
 
     def __init__(self, head: ProjectHead) -> None:
         self.head = head
@@ -130,7 +130,6 @@ class NodeSecretsUnitOfWork(
             (
                 binding.workspace_id,
                 binding.project_id,
-                binding.graph_id,
                 binding.node_id,
                 binding.name,
             )
@@ -140,30 +139,28 @@ class NodeSecretsUnitOfWork(
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> NodeSharedCredentialBinding | None:
-        return self.records.get((workspace_id, project_id, graph_id, node_id, name))
+        return self.records.get((workspace_id, project_id, node_id, name))
 
-    async def list_shared_bindings_for_graph(
-        self, workspace_id: UUID, project_id: UUID, graph_id: str
+    async def list_shared_bindings_for_project(
+        self, workspace_id: UUID, project_id: UUID
     ) -> list[NodeSharedCredentialBinding]:
         return [
             secret
             for key, secret in self.records.items()
-            if key[:3] == (workspace_id, project_id, graph_id)
+            if key[:2] == (workspace_id, project_id)
         ]
 
     async def delete_shared_binding(
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> None:
-        self.records.pop((workspace_id, project_id, graph_id, node_id, name), None)
+        self.records.pop((workspace_id, project_id, node_id, name), None)
 
     async def list_shared(
         self, workspace_id: UUID, provider_kind: str | None = None

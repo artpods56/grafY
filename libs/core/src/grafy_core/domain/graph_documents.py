@@ -906,6 +906,3 @@ def prune_views(
 # digest covers the bytes of its module. Renaming the import there would forget every
 # stored result, so the name stays (ADR 0041).
 GraphNode = CanvasNode
-# ``grafy_testkit`` still builds with these names.
-GraphEdge = CanvasEdge
-GraphOrigin = CanvasOrigin

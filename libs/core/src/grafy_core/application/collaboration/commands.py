@@ -20,7 +20,9 @@ from grafy_core.application.collaboration.outcomes import (
 from grafy_core.application.collaboration.receipts import CommandSigner, replayed
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.collaboration import (
+    AddNodeCommand,
     AddOriginCommand,
+    DuplicateNodesCommand,
     ProjectCommand,
     ProjectHead,
     UpdateOriginCommand,
@@ -32,7 +34,11 @@ from grafy_core.domain.errors import (
     CollaborationIdempotencyMismatchError,
     MissingProjectHeadError,
 )
+from grafy_core.domain.graph_documents import CanvasNodeDraft
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
+from grafy_core.kernel.expansion import UninvocableGraphError
+from grafy_core.kernel.interface import CanvasInterfaces, PortResolver
+from grafy_core.kernel.project import CALL_NODE_KIND, CanvasDocument
 from grafy_core.ports.collaboration import (
     ArtifactCollaborationUnitOfWorkPort,
     CollaborationUnitOfWorkPort,
@@ -42,9 +48,15 @@ from grafy_core.ports.collaboration import (
 class CommandSubmitter:
     """Accepts client command batches under their signed promise."""
 
-    def __init__(self, guard: CollaborationGuard, signer: CommandSigner) -> None:
+    def __init__(
+        self,
+        guard: CollaborationGuard,
+        signer: CommandSigner,
+        ports: PortResolver | None = None,
+    ) -> None:
         self._guard = guard
         self._signer = signer
+        self._ports = ports
 
     async def submit(
         self,
@@ -164,6 +176,8 @@ class CommandSubmitter:
                 batch=batch,
                 digest=digest,
             )
+            if self._ports is not None:
+                _refuse_uninvocable_calls(batch, submission.head.document, self._ports)
             await stage_batch(
                 uow,
                 actor=actor,
@@ -205,6 +219,41 @@ def prepare_batch(
         accepted_sequence=head.collaboration_sequence,
     )
     return CommandSubmission(head=head, receipt=receipt)
+
+
+def _refuse_uninvocable_calls(
+    batch: tuple[ProjectCommand, ...],
+    document: CanvasDocument,
+    ports: PortResolver,
+) -> None:
+    """Refuse a new call of a Graph that runs on the canvas but not as one step.
+
+    The Graph is read as the whole batch leaves it, so a batch may draw a Graph and
+    call it. A call that is already there stays when its Graph stops being callable:
+    it reports the reason instead of running (ADR 0041).
+    """
+    added: list[CanvasNodeDraft] = []
+    for command in batch:
+        if isinstance(command, AddNodeCommand):
+            added.append(command.node)
+        elif isinstance(command, DuplicateNodesCommand):
+            added.extend(duplicate.node for duplicate in command.duplicates)
+    standing = {node.id for node in document.nodes}
+    callee_ids = [
+        node.operator_id
+        for node in added
+        if node.kind == CALL_NODE_KIND and node.id in standing
+    ]
+    if not callee_ids:
+        return
+    interfaces = CanvasInterfaces(document, ports)
+    for graph_id in dict.fromkeys(callee_ids):
+        issues = interfaces.issues(graph_id)
+        if issues:
+            raise CollaborationCommandRejectedError(
+                code="uninvocable_graph",
+                message=str(UninvocableGraphError(graph_id, issues)),
+            )
 
 
 def _supplied_artifacts(batch: tuple[ProjectCommand, ...]) -> list[ArtifactRef]:

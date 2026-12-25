@@ -7,7 +7,6 @@ import pytest
 from grafy_api.features.runs.contracts import RunNotFoundError
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     OTHER_WORKSPACE_ID,
     PROJECT_ID,
@@ -27,15 +26,11 @@ async def test_cancelling_one_run_keeps_the_computation_another_run_still_needs(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                graph(
-                    GRAPH,
-                    # Two nodes that compute different things: two Run demands over one
-                    # of them, and a second one only the first Run needs.
-                    [value_node("only_a", value=1), value_node("shared", value=2)],
-                ),
-            )
+        project=graph(
+            GRAPH,
+            # Two nodes that compute different things: two Run demands over one
+            # of them, and a second one only the first Run needs.
+            [value_node("only_a", value=1), value_node("shared", value=2)],
         ),
     )
 
@@ -68,9 +63,7 @@ async def test_cancelling_one_run_keeps_the_computation_another_run_still_needs(
     assert finished.id == shared_only.id
     assert finished.status is RunStatus.SUCCEEDED
     pointer = await service.store.get_pointer(
-        InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=GRAPH, call_path=(), node_id="shared"
-        )
+        InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id="shared")
     )
     assert pointer is not None
     assert pointer.last_result_fingerprint == fingerprint_of(service, "shared")
@@ -80,9 +73,7 @@ async def test_cancelling_one_run_keeps_the_computation_another_run_still_needs(
 async def test_cancelling_a_finished_run_changes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     run = await service.start(targets=[RunTarget("value")])
     await service.started()
     await service.complete("value")
@@ -102,9 +93,7 @@ async def test_cancelling_a_finished_run_changes_nothing(
 async def test_a_run_that_was_never_started_cannot_be_cancelled_or_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     for read in (
         service.service.get_run(
@@ -131,9 +120,7 @@ async def test_concurrent_cancels_finish_and_announce_the_run_once(
 ) -> None:
     import asyncio
 
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     run = await service.start()
     await service.running("value")
     saving = asyncio.Event()

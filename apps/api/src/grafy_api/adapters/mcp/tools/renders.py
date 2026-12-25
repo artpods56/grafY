@@ -26,7 +26,9 @@ type RenderHeight = Annotated[
 ]
 type NodeIds = Annotated[
     list[str] | None,
-    Field(max_length=64, description="Draw only these nodes; omit for the whole Graph"),
+    Field(
+        max_length=64, description="Draw only these nodes; omit for the whole canvas"
+    ),
 ]
 
 
@@ -43,15 +45,17 @@ def _picture(rendered: CanvasRender | ViewRender | PaneRender) -> ToolResult:
 
 async def render_canvas(
     project_id: UUID,
-    graph_id: str,
     width: RenderWidth = 1280,
     height: RenderHeight = 800,
+    graph_id: Annotated[
+        str | None, Field(description="Draw only this Graph; not with node_ids")
+    ] = None,
     node_ids: NodeIds = None,
 ) -> ToolResult:
-    """See a Graph's canvas as a picture, with no connected person.
+    """See the canvas, or one Graph of it, as a picture, with no connected person.
 
     Returns the PNG and its description: the world rectangle it covers, node,
-    card, edge and annotation counts, and the ids it drew. `world_bounds` maps
+    card, edge and note counts, and the ids it drew. `world_bounds` maps
     picture pixels to canvas coordinates, so an item's position can be read off
     the picture and used with move_items. Pass `node_ids` to look at part of a
     large canvas; `truncated` says the drawing left something out.
@@ -60,9 +64,9 @@ async def render_canvas(
         rendered: CanvasRender = await client.renders.canvas(
             workspace_id,
             project_id,
-            graph_id,
             width=width,
             height=height,
+            graph_id=graph_id,
             node_ids=node_ids,
         )
     return _picture(rendered)
@@ -70,7 +74,6 @@ async def render_canvas(
 
 async def render_view(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     width: RenderWidth = 1280,
     height: RenderHeight = 800,
@@ -88,7 +91,6 @@ async def render_view(
         rendered: ViewRender = await client.renders.view(
             workspace_id,
             project_id,
-            graph_id,
             view_id,
             width=width,
             height=height,
@@ -99,7 +101,6 @@ async def render_view(
 
 async def render_pane(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     pane_id: str,
     width: RenderWidth = 1024,
@@ -134,7 +135,6 @@ async def render_pane(
         rendered: PaneRender = await client.renders.pane(
             workspace_id,
             project_id,
-            graph_id,
             view_id,
             pane_id,
             width=width,

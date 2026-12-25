@@ -69,8 +69,7 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                 project_id=project_id,
                 workspace_id=project_room.workspace_id,
                 body=wire.StartRunRequest(
-                    graph_id=FLOW_GRAPH_ID,
-                    targets=[wire.RunTargetRequest(node_id=FIRST)],
+                    targets=[wire.RunTargetRequest(node_id=FIRST)]
                 ),
             )
             run = started.data
@@ -86,10 +85,8 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             assert editor_started["run"]["starter"]["actor_id"] == str(
                 project_room.cast.owner.id
             )
-            running = project_room.api.runs.list_graph_instances(
-                project_id=project_id,
-                workspace_id=project_room.workspace_id,
-                graph_id=FLOW_GRAPH_ID,
+            running = project_room.api.runs.list_instances(
+                project_id=project_id, workspace_id=project_room.workspace_id
             ).data.instances
             assert {item.key.node_id: item.state for item in running} == {
                 FIRST: "running",

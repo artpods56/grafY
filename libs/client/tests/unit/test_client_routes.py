@@ -53,7 +53,7 @@ def _head(sequence: int = 3) -> ProjectHead:
             "checkpoint_revision": 1,
             "name": "Project",
             "updated_at": STAMP,
-            "document": {"graphs": []},
+            "document": {"schema_version": 8},
         }
     )
 
@@ -129,13 +129,14 @@ CANVAS_RENDER = {
     "kind": "canvas",
     "project_id": str(PROJECT_ID),
     "graph_id": "main",
+    "graph_count": 1,
     "width": 640,
     "height": 400,
     "world_bounds": {"min_x": -100.0, "min_y": -50.0, "max_x": 900.0, "max_y": 750.0},
     "node_count": 2,
     "card_count": 1,
     "edge_count": 1,
-    "annotation_count": 0,
+    "note_count": 0,
     "visible_node_ids": ["n1", "n2"],
     "visible_card_ids": ["c1"],
     "truncated": False,
@@ -144,7 +145,6 @@ CANVAS_RENDER = {
 VIEW_RENDER = {
     "kind": "view",
     "project_id": str(PROJECT_ID),
-    "graph_id": "main",
     "view_id": "v1",
     "view_title": "Places",
     "width": 640,
@@ -234,7 +234,6 @@ REVIEW_COUNTS = {
 def _decisions_payload(record_key: str = "site-1") -> dict[str, Any]:
     return {
         "project_id": str(PROJECT_ID),
-        "graph_id": "main",
         "node_id": "lookup",
         "decisions_artifact_id": str(ARTIFACT_ID),
         "items_artifact_id": str(ARTIFACT_ID),
@@ -261,7 +260,6 @@ def _handback_payload(record_key: str = "site-1") -> dict[str, Any]:
 PANE_RENDER = {
     "kind": "pane",
     "project_id": str(PROJECT_ID),
-    "graph_id": "main",
     "view_id": "v1",
     "view_title": "Places",
     "pane_id": "p1",
@@ -443,7 +441,7 @@ class RouteCase:
 BASE = f"/v1/workspaces/{WORKSPACE_ID}"
 PROJECTS = f"{BASE}/projects"
 LIBRARY = f"{BASE}/library"
-REVIEWS = f"{PROJECTS}/{PROJECT_ID}/graphs/main/reviews/lookup"
+REVIEWS = f"{PROJECTS}/{PROJECT_ID}/reviews/lookup"
 
 
 ROUTE_CASES: tuple[RouteCase, ...] = (
@@ -600,7 +598,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             "revision": 2,
             "name": "Step 2",
             "created_at": STAMP,
-            "document": {"graphs": []},
+            "document": {"schema_version": 8},
         },
         assert_result=lambda r: (
             assert_eq(r.revision, 2),
@@ -631,15 +629,11 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     # Node secrets
     RouteCase(
         name="projects.secret_status",
-        call=lambda c: c.projects.secret_status(
-            WORKSPACE_ID, PROJECT_ID, graph_id="sub"
-        ),
+        call=lambda c: c.projects.secret_status(WORKSPACE_ID, PROJECT_ID),
         expected_method="GET",
         expected_path=f"{PROJECTS}/{PROJECT_ID}/node-secrets",
-        expected_query={"graph_id": ["sub"]},
         response_json={
             "project_id": str(PROJECT_ID),
-            "graph_id": "sub",
             "head_sequence": 3,
             "secrets": [_node_secret_detail_payload(shared_mode="credential")],
             "unresolved_nodes": [
@@ -651,7 +645,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             ],
         },
         assert_result=lambda r: (
-            assert_eq(r.graph_id, "sub"),
+            assert_eq(r.project_id, PROJECT_ID),
             assert_eq(r.secrets[0].effective_credential_id, CREDENTIAL_ID),
             assert_eq(r.unresolved_nodes[0].reason, "contract_unavailable"),
         ),
@@ -661,7 +655,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.projects.set_secret_shared_binding(
             WORKSPACE_ID,
             PROJECT_ID,
-            graph_id="main",
             node_id="llm",
             secret_name="api_key",
             mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -670,8 +663,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         ),
         expected_method="PUT",
         expected_path=(
-            f"{PROJECTS}/{PROJECT_ID}/graphs/main/nodes/llm/secrets/api_key"
-            "/shared-binding"
+            f"{PROJECTS}/{PROJECT_ID}/nodes/llm/secrets/api_key/shared-binding"
         ),
         expected_json={
             "mode": "credential",
@@ -684,16 +676,10 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     RouteCase(
         name="projects.verify_secret.saved",
         call=lambda c: c.projects.verify_secret(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            node_id="llm",
-            secret_name="api_key",
+            WORKSPACE_ID, PROJECT_ID, node_id="llm", secret_name="api_key"
         ),
         expected_method="POST",
-        expected_path=(
-            f"{PROJECTS}/{PROJECT_ID}/graphs/main/nodes/llm/secrets/api_key/verify"
-        ),
+        expected_path=(f"{PROJECTS}/{PROJECT_ID}/nodes/llm/secrets/api_key/verify"),
         expect_empty_body=True,
         response_json={
             "status": "valid",
@@ -707,15 +693,12 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.projects.verify_secret(
             WORKSPACE_ID,
             PROJECT_ID,
-            graph_id="main",
             node_id="llm",
             secret_name="api_key",
             value=SecretStr("sk-candidate"),
         ),
         expected_method="POST",
-        expected_path=(
-            f"{PROJECTS}/{PROJECT_ID}/graphs/main/nodes/llm/secrets/api_key/verify"
-        ),
+        expected_path=(f"{PROJECTS}/{PROJECT_ID}/nodes/llm/secrets/api_key/verify"),
         expected_json={"value": "sk-candidate"},
         response_json={
             "status": "valid",
@@ -1040,13 +1023,12 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.renders.canvas(
             WORKSPACE_ID,
             PROJECT_ID,
-            "main",
             width=640,
             height=400,
             node_ids=["n1", "n2"],
         ),
         expected_method="GET",
-        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/render",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/render",
         expected_query={"width": ["640"], "height": ["400"], "node_ids": ["n1", "n2"]},
         response_content=b"\x89PNG-canvas",
         response_headers={
@@ -1065,14 +1047,13 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.renders.view(
             WORKSPACE_ID,
             PROJECT_ID,
-            "main",
             "v1",
             width=640,
             height=400,
             session_id=ROOM_EPOCH,
         ),
         expected_method="GET",
-        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/render",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/views/v1/render",
         expected_query={
             "width": ["640"],
             "height": ["400"],
@@ -1093,10 +1074,10 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     RouteCase(
         name="renders.pane",
         call=lambda c: c.renders.pane(
-            WORKSPACE_ID, PROJECT_ID, "main", "v1", "p1", session_id=ROOM_EPOCH
+            WORKSPACE_ID, PROJECT_ID, "v1", "p1", session_id=ROOM_EPOCH
         ),
         expected_method="GET",
-        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/panes/p1/render",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/views/v1/panes/p1/render",
         expected_query={
             "width": ["1024"],
             "height": ["768"],
@@ -1119,13 +1100,12 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.renders.pane(
             WORKSPACE_ID,
             PROJECT_ID,
-            "main",
             "v1",
             "p1",
             label_features="index",
         ),
         expected_method="GET",
-        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/panes/p1/render",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/views/v1/panes/p1/render",
         expected_query={
             "width": ["1024"],
             "height": ["768"],
@@ -1142,7 +1122,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     RouteCase(
         name="reviews.list_decisions",
         call=lambda c: c.reviews.list_decisions(
-            WORKSPACE_ID, PROJECT_ID, "main", "lookup", status="proposed"
+            WORKSPACE_ID, PROJECT_ID, "lookup", status="proposed"
         ),
         expected_method="GET",
         expected_path=f"{REVIEWS}/decisions",
@@ -1168,7 +1148,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.reviews.propose(
             WORKSPACE_ID,
             PROJECT_ID,
-            "main",
             "lookup",
             [
                 ReviewProposalItem(
@@ -1231,7 +1210,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         call=lambda c: c.reviews.handback(
             WORKSPACE_ID,
             PROJECT_ID,
-            "main",
             "lookup",
             "site-1",
             note="Two plates disagree.",
@@ -1261,7 +1239,6 @@ async def test_handback_sends_a_slash_key_in_the_body(
     result = await client.reviews.handback(
         WORKSPACE_ID,
         PROJECT_ID,
-        "main",
         "lookup",
         "Site A / plan 3",
         note="Needs a paleographer.",
@@ -1272,7 +1249,7 @@ async def test_handback_sends_a_slash_key_in_the_body(
         request.url.raw_path
         == (
             f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-            "/graphs/main/reviews/lookup/decisions/handback"
+            "/reviews/lookup/decisions/handback"
         ).encode()
     )
     assert b"Site A / plan 3" in request.content
@@ -1335,7 +1312,6 @@ async def test_review_proposal_keeps_explicit_nulls_in_a_view_session(
     await client.reviews.propose(
         WORKSPACE_ID,
         PROJECT_ID,
-        "main",
         "lookup",
         [
             ReviewProposalItem(record_key="a", field_overrides={"name": None}),
@@ -1381,7 +1357,6 @@ async def test_verify_secret_redacts_candidate_secret_on_error(
         await client.projects.verify_secret(
             WORKSPACE_ID,
             PROJECT_ID,
-            graph_id="main",
             node_id="llm",
             secret_name="api_key",
             value=SecretStr("sk-candidate-secret"),
@@ -1399,7 +1374,6 @@ async def test_client_guards_reject_empty_inputs_before_request(
         await client.projects.verify_secret(
             WORKSPACE_ID,
             PROJECT_ID,
-            graph_id="main",
             node_id="llm",
             secret_name="api_key",
             value=SecretStr(""),
@@ -1535,7 +1509,7 @@ async def test_render_without_a_valid_description_is_an_error(
     )
 
     with pytest.raises(GrafyClientError, match="without a valid description"):
-        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID)
 
 
 @pytest.mark.asyncio
@@ -1567,7 +1541,6 @@ async def test_render_pane_sends_label_features_only_when_not_none(
     await client.renders.pane(
         WORKSPACE_ID,
         PROJECT_ID,
-        "main",
         "v1",
         "p1",
         label_features=label_features,  # pyright: ignore[reportArgumentType]
@@ -1597,7 +1570,7 @@ async def test_render_that_is_not_a_png_is_an_error(
     )
 
     with pytest.raises(GrafyClientError, match="not a PNG"):
-        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID)
 
 
 @pytest.mark.asyncio
@@ -1633,7 +1606,6 @@ async def test_live_calls_post_to_the_node_and_graph_routes(
     node = await client.runs.call_node(
         WORKSPACE_ID,
         PROJECT_ID,
-        graph_id="lookup",
         node_id="geonames",
         arguments=[inline],
         config_overrides={"limit": 3},
@@ -1648,7 +1620,7 @@ async def test_live_calls_post_to_the_node_and_graph_routes(
     )
 
     node_request, graph_request = transport.calls
-    assert node_request.url.path == f"{base}/graphs/lookup/nodes/geonames/call"
+    assert node_request.url.path == f"{base}/nodes/geonames/call"
     assert graph_request.url.path == f"{base}/graphs/lookup/call"
     arguments = [
         {
@@ -1686,7 +1658,6 @@ async def test_view_sessions_patch_only_the_supplied_fields(
     session = f"{base}/{ROOM_EPOCH}"
     payload: dict[str, object] = {
         "session_id": str(ROOM_EPOCH),
-        "graph_id": "g",
         "view_id": "v",
         "view_title": "Places",
         "revision": 1,
@@ -1714,7 +1685,7 @@ async def test_view_sessions_patch_only_the_supplied_fields(
 
     sessions = client.view_sessions
     opened = await sessions.open(
-        WORKSPACE_ID, PROJECT_ID, graph_id="g", view_id="v", active_pane_id="p"
+        WORKSPACE_ID, PROJECT_ID, view_id="v", active_pane_id="p"
     )
     current = await sessions.get(WORKSPACE_ID, PROJECT_ID, opened.session_id)
 
@@ -1738,7 +1709,7 @@ async def test_view_sessions_patch_only_the_supplied_fields(
         for request in transport.calls
     ]
     assert seen == [
-        ("POST", base, {"graph_id": "g", "view_id": "v", "active_pane_id": "p"}),
+        ("POST", base, {"view_id": "v", "active_pane_id": "p"}),
         ("GET", session, None),
         (
             "PATCH",

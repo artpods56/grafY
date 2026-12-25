@@ -58,14 +58,15 @@ class CanvasRenderMeta(ClientModel):
 
     kind: Literal["canvas"] = "canvas"
     project_id: UUID
-    graph_id: str
+    graph_id: str | None = None
     width: int
     height: int
     world_bounds: WorldBounds
     node_count: int
     card_count: int
     edge_count: int
-    annotation_count: int
+    graph_count: int
+    note_count: int
     visible_node_ids: tuple[str, ...]
     visible_card_ids: tuple[str, ...]
     truncated: bool = False
@@ -76,7 +77,6 @@ class ViewRenderMeta(ClientModel):
 
     kind: Literal["view"] = "view"
     project_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     width: int
@@ -93,7 +93,6 @@ class PaneRenderMeta(ClientModel):
 
     kind: Literal["pane"] = "pane"
     project_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     pane_id: str
@@ -134,7 +133,7 @@ class PaneRender(RenderedImage[PaneRenderMeta]):
 
 
 class RendersClient:
-    """Draw a Graph's canvas, a saved View or one pane the way the Workbench does.
+    """Draw the canvas, a saved View or one pane the way the Workbench does.
 
     Every call answers ``image/png`` plus an ``X-Grafy-Render`` description; a
     missing, malformed or non-PNG answer is a ``GrafyClientError``, never a
@@ -148,35 +147,33 @@ class RendersClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         suffix: str = "",
     ) -> str:
-        return (
-            f"/v1/workspaces/{workspace_id}/projects/{project_id}"
-            f"/graphs/{graph_id}{suffix}"
-        )
+        return f"/v1/workspaces/{workspace_id}/projects/{project_id}{suffix}"
 
     async def canvas(
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         *,
         width: int = 1280,
         height: int = 800,
+        graph_id: str | None = None,
         node_ids: Sequence[str] | None = None,
     ) -> CanvasRender:
-        """The whole canvas (or the named nodes and their cards) as one PNG.
+        """The whole canvas, one Graph's frame, or a few nodes as one PNG.
 
-        ``node_ids`` restricts the picture to those nodes; without it every node,
-        card, edge and annotation of the Graph is drawn.
+        ``graph_id`` shows the frame of one Graph and what is in it. ``node_ids``
+        shows those nodes and the cards that show their outputs. Give at most one.
         """
         params: dict[str, str | int | list[str]] = {"width": width, "height": height}
+        if graph_id is not None:
+            params["graph_id"] = graph_id
         if node_ids is not None:
             params["node_ids"] = list(node_ids)
         png, meta = await self._render(
             "render canvas",
-            self._path(workspace_id, project_id, graph_id, "/render"),
+            self._path(workspace_id, project_id, "/render"),
             params,
             CanvasRenderMeta,
         )
@@ -186,7 +183,6 @@ class RendersClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         view_id: str,
         *,
         width: int = 1280,
@@ -204,7 +200,7 @@ class RendersClient:
             params["session_id"] = str(session_id)
         png, meta = await self._render(
             "render view",
-            self._path(workspace_id, project_id, graph_id, f"/views/{view_id}/render"),
+            self._path(workspace_id, project_id, f"/views/{view_id}/render"),
             params,
             ViewRenderMeta,
         )
@@ -214,7 +210,6 @@ class RendersClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         view_id: str,
         pane_id: str,
         *,
@@ -240,7 +235,6 @@ class RendersClient:
             self._path(
                 workspace_id,
                 project_id,
-                graph_id,
                 f"/views/{view_id}/panes/{pane_id}/render",
             ),
             params,

@@ -13,17 +13,16 @@ from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.contracts.services import implements_service_contract
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
+    CanvasEdge,
+    CanvasNode,
     GraphPoint,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import (
     Node,
@@ -250,14 +249,14 @@ type ServiceHarness = tuple[
 ]
 
 
-LEFT_CONSUMER = GraphNode(
+LEFT_CONSUMER = CanvasNode(
     kind="builtin",
     id="left",
     operator_id="test.reader_consumer",
     operator_version=1,
     position=GraphPoint(x=0, y=0),
 )
-ALPHA_TO_LEFT = GraphEdge(
+ALPHA_TO_LEFT = CanvasEdge(
     id="alpha-left",
     from_node="alpha",
     from_port="reader",
@@ -267,14 +266,12 @@ ALPHA_TO_LEFT = GraphEdge(
 
 
 def _expand(
-    *nodes: GraphNode,
-    edges: Sequence[GraphEdge] = (),
+    *nodes: CanvasNode,
+    edges: Sequence[CanvasEdge] = (),
 ) -> ExpandedGraph:
-    document = GraphDocument(nodes=tuple(nodes), edges=tuple(edges), origins=())
-    project = ProjectDocument(
-        graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=document),),
-    )
-    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY)
+    document = CanvasDocument(nodes=tuple(nodes), edges=tuple(edges), origins=())
+    project = document
+    return expand_canvas(project, project_id=PROJECT_KEY)
 
 
 @pytest.fixture(autouse=True)
@@ -351,7 +348,7 @@ async def test_two_providers_each_supply_their_own_secret(
     secrets.keys["alpha"] = "key-alpha"
     secrets.keys["beta"] = "key-beta"
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="alpha",
             operator_id="test.alpha_provider",
@@ -359,7 +356,7 @@ async def test_two_providers_each_supply_their_own_secret(
             config={"label": "shared"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="beta",
             operator_id="test.beta_provider",
@@ -368,7 +365,7 @@ async def test_two_providers_each_supply_their_own_secret(
             position=GraphPoint(x=0, y=0),
         ),
         LEFT_CONSUMER,
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="right",
             operator_id="test.reader_consumer",
@@ -377,7 +374,7 @@ async def test_two_providers_each_supply_their_own_secret(
         ),
         edges=(
             ALPHA_TO_LEFT,
-            GraphEdge(
+            CanvasEdge(
                 id="beta-right",
                 from_node="beta",
                 from_port="reader",
@@ -401,7 +398,7 @@ async def test_consumer_metadata_records_the_provider_without_the_secret(
     runner, secrets, uow, _values = harness
     secrets.keys["alpha"] = "secret-value"
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="alpha",
             operator_id="test.alpha_provider",
@@ -457,7 +454,7 @@ async def test_an_engine_without_its_key_is_missing_key_and_names_the_engine(
 ) -> None:
     runner, _secrets, _uow, _values = harness
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="alpha",
             operator_id="test.alpha_provider",
@@ -486,7 +483,7 @@ async def test_an_engine_setting_it_rejects_is_invalid_setting_on_the_engine(
     runner, secrets, _uow, _values = harness
     secrets.keys["alpha"] = "key-alpha"
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="alpha",
             operator_id="test.alpha_provider",

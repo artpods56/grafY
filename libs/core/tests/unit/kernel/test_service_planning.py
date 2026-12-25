@@ -19,8 +19,6 @@ from grafy_testkit.kernel.builders import (
     FakeFacts,
     make_node,
     make_origin,
-)
-from libs.core.tests.unit.kernel.canvas_builders import (
     ExpandedGraphBuilder,
 )
 

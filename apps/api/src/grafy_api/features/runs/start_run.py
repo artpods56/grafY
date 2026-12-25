@@ -4,24 +4,40 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.domain.runs import Run, RunTarget
 from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
     map_item_base_fingerprints,
 )
 from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, InstanceKey
-from grafy_core.kernel.planning import plan_run
+from grafy_core.kernel.interface import PortResolver, ResolvedPorts
+from grafy_core.kernel.planning import (
+    CanvasRunTargets,
+    canvas_run_targets,
+    plan_run,
+)
+from grafy_core.kernel.project import CanvasDocument, UnknownGraphError
 from grafy_core.kernel.results import SuccessContext
 
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
-    expand_document,
+    document_rejection,
+    expand_targets,
     reject_broken_connections,
 )
 from grafy_api.features.runs._engine.public_config import step_settings
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.watchers import RunWatchers
-from grafy_api.features.runs.contracts import RunRejectedError
+from grafy_api.features.runs.contracts import RunRejectedError, StartedRun
+
+
+class _NoPorts(PortResolver):
+    """Stands in where there is no node registry: no operator is known."""
+
+    def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
+        del node
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,22 +51,23 @@ class StartRun:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
+        scope_graph_id: str | None,
         targets: Sequence[RunTarget],
         started_by_user_id: UUID | None,
-    ) -> Run:
+    ) -> StartedRun:
         """Record a demand for ``targets`` to become fresh, and start satisfying it.
+
+        Without targets the Run asks for every step of ``scope_graph_id``, or of the
+        whole canvas when that is ``None`` too.
 
         The Run is planned against the document as it is at this moment: a later
         edit does not change what this Run asked for, and its computations store
         what they produce under the fingerprints they started with.
         """
         document = await self.planning.documents.head_document(workspace_id, project_id)
-        expanded = expand_document(
-            document,
-            graph_id=graph_id,
-            project_id=project_id,
-            ports=self.planning.ports,
+        asked = self._asked(document, project_id, scope_graph_id, targets)
+        expanded = expand_targets(
+            document, asked.targets, project_id=project_id, ports=self.planning.ports
         )
         facts = await self.planning.facts.for_project(
             workspace_id=workspace_id,
@@ -61,30 +78,33 @@ class StartRun:
         # Only here are the facts at hand: a mapped step's items are remembered
         # under a base derived from the same facts as its fingerprint.
         map_bases = map_item_base_fingerprints(expanded, fingerprints, facts)
-        keys = _resolve_targets(
-            expanded,
-            targets,
-            service_operators=self.planning.service_operators,
-        )
-        asked = list(keys)
-        if not targets:
-            # A whole Graph includes its call nodes, even one that exposes nothing.
-            asked.extend(call for call in expanded.calls if not call.call_path)
-        reject_broken_connections(expanded, asked)
+        service_operators = self.planning.service_operators
+        if targets:
+            keys = _named_steps(
+                expanded, asked.targets, service_operators=service_operators
+            )
+            reject_broken_connections(expanded, keys)
+        else:
+            keys = _asked_steps(
+                expanded, asked.targets, service_operators=service_operators
+            )
+            # A call that exposes nothing is asked for too, though it adds no key.
+            calls = [key for key in asked.targets if key in expanded.calls]
+            reject_broken_connections(expanded, [*keys, *calls])
         runtime = self.projects.for_project(workspace_id, project_id)
         plan = await plan_run(
             graph=expanded,
             fingerprints=fingerprints,
             targets=keys,
             store=runtime.store,
-            service_operators=self.planning.service_operators,
+            service_operators=service_operators,
             actor_user_id=started_by_user_id,
             map_base_fingerprints=map_bases,
         )
         run = Run(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
+            scope_graph_id=scope_graph_id,
             targets=tuple(targets),
             started_by_user_id=started_by_user_id,
         )
@@ -108,7 +128,34 @@ class StartRun:
                         ),
                     ),
                 )
-        return await self.watchers.start(run, runtime, plan)
+        started = await self.watchers.start(run, runtime, plan)
+        return StartedRun(started, asked.skipped_node_ids)
+
+    def _asked(
+        self,
+        document: CanvasDocument,
+        project_id: UUID,
+        scope_graph_id: str | None,
+        targets: Sequence[RunTarget],
+    ) -> CanvasRunTargets:
+        """The instances and call nodes a request stands for on this canvas."""
+        try:
+            if not targets:
+                return canvas_run_targets(
+                    document,
+                    project_id=str(project_id),
+                    ports=self.planning.ports or _NoPorts(),
+                    scope_graph_id=scope_graph_id,
+                )
+            if scope_graph_id is not None:
+                document.get_graph(scope_graph_id)
+        except UnknownGraphError as exc:
+            raise document_rejection(exc) from exc
+        named = tuple(
+            InstanceKey(str(project_id), target.call_path, target.node_id)
+            for target in targets
+        )
+        return CanvasRunTargets(targets=named, skipped_node_ids=())
 
     def _service_sources(
         self, graph: ExpandedGraph, instance: ExpandedInstance
@@ -123,54 +170,56 @@ class StartRun:
         return sources
 
 
-def _resolve_targets(
+def _asked_steps(
     expanded: ExpandedGraph,
-    targets: Sequence[RunTarget],
+    asked: Collection[InstanceKey],
+    *,
+    service_operators: Collection[tuple[str, int]],
+) -> list[InstanceKey]:
+    """What a Run of the canvas, or of one Graph on it, computes.
+
+    A call node asks for the instances behind its exposed artifact outputs. An
+    engine has nothing to compute, so it is passed over; when that leaves no
+    target, the Run is refused.
+    """
+    wanted = set(asked)
+    keys: list[InstanceKey] = []
+    for key in expanded.order:
+        node = expanded.instances[key].node
+        if (node.operator_id, node.operator_version) in service_operators:
+            continue
+        if key in wanted:
+            keys.append(key)
+    for call, behind in expanded.calls.items():
+        if call in wanted:
+            keys.extend(behind)
+    if not keys:
+        raise RunRejectedError(
+            "nothing_to_compute",
+            "no step here can compute a result: add one, or connect the inputs "
+            "of those a Graph leaves open",
+        )
+    return keys
+
+
+def _named_steps(
+    expanded: ExpandedGraph,
+    targets: Sequence[InstanceKey],
     *,
     service_operators: Collection[tuple[str, int]] = (),
 ) -> list[InstanceKey]:
     """Turn a Run's target list into keys of this expansion.
 
-    No targets means every step of the root Graph itself: its own instances, and
-    what each of its call nodes exposes. A callee's other instances are reached
-    through those, so the set is never the union of everything inlined. A target
-    that names neither an instance nor a call node is a request nobody can
+    A target that names neither an instance nor a call node is a request nobody can
     satisfy, and the Run that made it is rejected rather than quietly narrowed to
-    what does exist.
-
-    A call node is no instance. Naming one asks for the instances behind its
-    exposed artifact outputs, and one that exposes none is refused.
-
-    A service node has nothing to compute. An explicit target that names one is
-    refused. An empty target list skips service nodes among the root instances;
-    when that leaves no targets, the Run is refused the same way.
+    what does exist. Naming a call node asks for the instances behind its exposed
+    artifact outputs. One that exposes none, and an engine, have nothing to compute
+    and are refused.
     """
-    service_keys = frozenset(service_operators)
-    if not targets:
-        keys = [
-            key
-            for key in expanded.order
-            if not key.call_path
-            and (
-                expanded.instances[key].node.operator_id,
-                expanded.instances[key].node.operator_version,
-            )
-            not in service_keys
-        ]
-        for call, behind in expanded.calls.items():
-            if not call.call_path:
-                keys.extend(behind)
-        if not keys:
-            raise RunRejectedError(
-                "nothing_to_compute",
-                "this Graph has no node with a stored result to compute",
-            )
-        return keys
     keys: list[InstanceKey] = []
     for target in targets:
-        call = _named_key(expanded.calls, target)
-        if call is not None:
-            behind = expanded.calls[call]
+        behind = expanded.calls.get(target)
+        if behind is not None:
             if not behind:
                 raise RunRejectedError(
                     "nothing_to_compute",
@@ -180,34 +229,22 @@ def _resolve_targets(
                 )
             keys.extend(behind)
             continue
-        key = _named_key(expanded.order, target)
-        if key is None:
+        instance = expanded.instances.get(target)
+        if instance is None:
             raise RunRejectedError(
                 "unknown_target",
                 f"target node={target.node_id!r} "
-                f"call_path={'/'.join(target.call_path) or '(root)'} is not an "
-                f"instance of graph {expanded.graph_id!r}",
+                f"call_path={'/'.join(target.call_path) or '(root)'} is not on "
+                "the canvas",
                 node_id=target.node_id,
             )
-        node = expanded.instances[key].node
-        if (node.operator_id, node.operator_version) in service_keys:
+        node = instance.node
+        if (node.operator_id, node.operator_version) in service_operators:
             raise RunRejectedError(
                 "nothing_to_compute",
                 f"target node={target.node_id!r} is a service node; "
                 "there is nothing to compute",
                 node_id=target.node_id,
             )
-        keys.append(key)
+        keys.append(target)
     return keys
-
-
-def _named_key(keys: Collection[InstanceKey], target: RunTarget) -> InstanceKey | None:
-    """The one key at the address ``target`` names."""
-    matches = [
-        key
-        for key in keys
-        if key.node_id == target.node_id and key.call_path == target.call_path
-    ]
-    if len(matches) != 1:
-        return None
-    return matches[0]

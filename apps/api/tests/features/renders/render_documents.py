@@ -4,19 +4,18 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.graph_documents import (
+    CanvasCard,
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasNote,
+    CardSourceArtifact,
+    CardSourceOutput,
     GraphAnnotationLayout,
-    GraphDocument,
-    GraphEdge,
     GraphInputPlug,
-    GraphNode,
     GraphNodeLayout,
     GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationCard,
     GraphPresentationCardLayout,
-    GraphPresentationDocument,
-    GraphPresentationLink,
-    GraphPresentationView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewPaneSourceFlow,
@@ -24,6 +23,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSourceOutput,
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
+    ProjectView,
 )
 from grafy_core.domain.identity import (
     ActorContext,
@@ -31,6 +31,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
+from grafy_core.kernel.project import CanvasDocument
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a1")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a2")
@@ -52,7 +53,7 @@ TABLE_REF = ArtifactRef(
 )
 
 
-def _main_view() -> GraphPresentationView:
+def _main_view() -> ProjectView:
     """table-pane and tool-pane stacked left, map-pane right (row 0.5 / col 0.5)."""
     panes = (
         GraphPresentationViewPane(
@@ -85,15 +86,15 @@ def _main_view() -> GraphPresentationView:
         ),
         second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="map-pane"),
     )
-    return GraphPresentationView(id="view-main", title="Places", root=root, panes=panes)
+    return ProjectView(id="view-main", title="Places", root=root, panes=panes)
 
 
-def image_view() -> GraphPresentationView:
+def image_view() -> ProjectView:
     pane = GraphPresentationViewPane(
         id="img-pane",
         source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-3"),
     )
-    return GraphPresentationView(
+    return ProjectView(
         id="view-img",
         title="Scan",
         root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="img-pane"),
@@ -101,14 +102,14 @@ def image_view() -> GraphPresentationView:
     )
 
 
-def _output_view() -> GraphPresentationView:
+def _output_view() -> ProjectView:
     pane = GraphPresentationViewPane(
         id="out-pane",
         source=GraphPresentationViewPaneSourceOutput(
             kind="output", node_id="a", port="out"
         ),
     )
-    return GraphPresentationView(
+    return ProjectView(
         id="view-out",
         title="Output",
         root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="out-pane"),
@@ -116,11 +117,11 @@ def _output_view() -> GraphPresentationView:
     )
 
 
-def _flow_view() -> GraphPresentationView:
+def _flow_view() -> ProjectView:
     pane = GraphPresentationViewPane(
         id="flow-pane", source=GraphPresentationViewPaneSourceFlow(kind="flow")
     )
-    return GraphPresentationView(
+    return ProjectView(
         id="view-flow",
         title="Flow",
         root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="flow-pane"),
@@ -128,12 +129,15 @@ def _flow_view() -> GraphPresentationView:
     )
 
 
-def make_document() -> GraphDocument:
-    return GraphDocument(
+def make_document() -> CanvasDocument:
+    """Graph ``main`` holds node ``a`` and the card that shows its output."""
+    return CanvasDocument(
+        graphs=(CanvasGraph(id=GRAPH_ID, name="Zone", color="#4A7DFF"),),
         nodes=(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="a",
+                graph_id=GRAPH_ID,
                 operator_id="value.integer",
                 operator_version=1,
                 position=GraphPoint(x=0.0, y=0.0),
@@ -142,7 +146,7 @@ def make_document() -> GraphDocument:
                 ),
                 input_plugs=(GraphInputPlug(id="a-plug-in", port="in"),),
             ),
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="b",
                 operator_id="value.integer",
@@ -155,7 +159,7 @@ def make_document() -> GraphDocument:
             ),
         ),
         edges=(
-            GraphEdge(
+            CanvasEdge(
                 id="e1",
                 from_node="a",
                 from_port="out",
@@ -163,69 +167,56 @@ def make_document() -> GraphDocument:
                 to_port="in",
             ),
         ),
-        presentation=GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-1",
-                    position=GraphPoint(x=900.0, y=0.0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
-                    artifact_ref=TABLE_REF,
-                ),
-                GraphPresentationCard(
-                    id="card-2",
-                    position=GraphPoint(x=900.0, y=500.0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
+        cards=(
+            CanvasCard(
+                id="card-1",
+                position=GraphPoint(x=900.0, y=0.0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(artifact_ref=TABLE_REF),
+            ),
+            CanvasCard(
+                id="card-2",
+                position=GraphPoint(x=900.0, y=500.0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(
                     artifact_ref=ArtifactRef(
                         artifact_id=GEO_ID,
                         artifact_type="geo.feature_collection",
                         schema_version=1,
-                    ),
+                    )
                 ),
-                GraphPresentationCard(
-                    id="card-3",
-                    position=GraphPoint(x=1400.0, y=0.0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
+            ),
+            CanvasCard(
+                id="card-3",
+                position=GraphPoint(x=1400.0, y=0.0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceArtifact(
                     artifact_ref=ArtifactRef(
                         artifact_id=IMAGE_ID, artifact_type="file.png", schema_version=1
-                    ),
-                ),
-                GraphPresentationCard(
-                    id="card-plain",
-                    position=GraphPoint(x=1400.0, y=500.0),
-                    layout=CARD_LAYOUT,
-                    title="Card",
-                    artifact_ref=None,
+                    )
                 ),
             ),
-            links=(
-                GraphPresentationLink(
-                    id="card-link-1",
-                    source_node_id="a",
-                    source_port_name="out",
-                    target_card_id="card-plain",
-                ),
+            CanvasCard(
+                id="card-plain",
+                graph_id=GRAPH_ID,
+                position=GraphPoint(x=1400.0, y=500.0),
+                layout=CARD_LAYOUT,
+                title="Card",
+                source=CardSourceOutput(node_id="a", port="out"),
             ),
-            annotations=(
-                GraphPresentationAnnotation(
-                    id="annotation-zone",
-                    kind="section",
-                    position=GraphPoint(x=-100.0, y=-100.0),
-                    layout=GraphAnnotationLayout(width=1800.0, height=1000.0),
-                    title="Zone",
-                ),
-                GraphPresentationAnnotation(
-                    id="annotation-note",
-                    kind="text",
-                    position=GraphPoint(x=600.0, y=800.0),
-                    layout=GraphAnnotationLayout(width=200.0, height=80.0),
-                    text="a note",
-                ),
-            ),
-            views=(_main_view(), image_view(), _output_view(), _flow_view()),
         ),
+        notes=(
+            CanvasNote(
+                id="note-1",
+                position=GraphPoint(x=600.0, y=800.0),
+                layout=GraphAnnotationLayout(width=200.0, height=80.0),
+                text="a note",
+            ),
+        ),
+        views=(_main_view(), image_view(), _output_view(), _flow_view()),
     )
 
 

@@ -97,7 +97,8 @@ class InspectionContext(ReviewModel):
     viewport and candidates the agent saw can be reopened.
     """
 
-    graph_id: str
+    # Only on snapshots stored before a Project had one canvas (ADR 0041).
+    graph_id: str | None = None
     view_id: str
     view_version: str | None = None
     view_title: str | None = None
@@ -164,7 +165,6 @@ class ReviewDecisionsResponse(ReviewModel):
     """The whole decision queue of one review node, plus its artifact and counts."""
 
     project_id: UUID
-    graph_id: str
     node_id: str
     decisions_artifact_id: UUID | None
     items_artifact_id: UUID | None
@@ -223,13 +223,11 @@ class ReviewHandbackResponse(ReviewModel):
 def _reviews_path(
     workspace_id: UUID,
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     suffix: str = "",
 ) -> str:
     return (
-        f"/v1/workspaces/{workspace_id}/projects/{project_id}"
-        f"/graphs/{graph_id}/reviews/{node_id}{suffix}"
+        f"/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}{suffix}"
     )
 
 
@@ -248,7 +246,6 @@ class ReviewsClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         *,
         status: ReviewStatusFilter | None = None,
@@ -263,9 +260,7 @@ class ReviewsClient:
         payload = await self._transport.request_json(
             operation="list review decisions",
             method="GET",
-            path=_reviews_path(
-                workspace_id, project_id, graph_id, node_id, "/decisions"
-            ),
+            path=_reviews_path(workspace_id, project_id, node_id, "/decisions"),
             params=params or None,
         )
         return ReviewDecisionsResponse.model_validate(payload)
@@ -274,7 +269,6 @@ class ReviewsClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         proposals: Sequence[ReviewProposalItem],
         *,
@@ -298,9 +292,7 @@ class ReviewsClient:
         payload = await self._transport.request_json(
             operation="propose review decisions",
             method="POST",
-            path=_reviews_path(
-                workspace_id, project_id, graph_id, node_id, "/proposals"
-            ),
+            path=_reviews_path(workspace_id, project_id, node_id, "/proposals"),
             json_payload=body,
         )
         return ProposeReviewDecisionsResponse.model_validate(payload)
@@ -309,7 +301,6 @@ class ReviewsClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         record_key: str,
         *,
@@ -322,7 +313,6 @@ class ReviewsClient:
             path=_reviews_path(
                 workspace_id,
                 project_id,
-                graph_id,
                 node_id,
                 "/decisions/handback",
             ),

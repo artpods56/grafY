@@ -5,12 +5,10 @@ from uuid import uuid4
 
 import pytest
 from grafy_core.domain.collaboration import (
-    InGraphCommand,
     RenameProjectCommand,
     UpdateNodeConfigurationCommand,
 )
 from grafy_testkit.api.runs import (
-    FLOW_GRAPH_ID,
     Room,
     RoomHarness,
     command_batch,
@@ -97,14 +95,11 @@ def test_a_command_the_document_refuses_is_answered_without_closing_the_room(
             command_batch(
                 ready,
                 [
-                    InGraphCommand(
-                        graph_id=FLOW_GRAPH_ID,
-                        command=UpdateNodeConfigurationCommand(
-                            node_id="absent",
-                            field="value",
-                            value=2,
-                            expected_value=1,
-                        ),
+                    UpdateNodeConfigurationCommand(
+                        node_id="absent",
+                        field="value",
+                        value=2,
+                        expected_value=1,
                     )
                 ],
             )
@@ -140,16 +135,9 @@ def test_a_batch_the_server_cannot_read_is_rejected_without_closing_the_room(
         ready = room.expect("room.ready")
         frame = command_batch(
             ready,
-            [
-                InGraphCommand(
-                    graph_id=FLOW_GRAPH_ID,
-                    command=UpdateNodeConfigurationCommand(
-                        node_id="first", field="value", value=2
-                    ),
-                )
-            ],
+            [UpdateNodeConfigurationCommand(node_id="first", field="value", value=2)],
         )
-        del frame["commands"][0]["command"]["value"]
+        del frame["commands"][0]["value"]
         room.send(frame)
 
         rejected = room.expect("project.command.rejected")

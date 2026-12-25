@@ -15,7 +15,7 @@ from grafy_api.features.node_secrets.state import (
 
 if TYPE_CHECKING:
     from grafy_api.features.node_secrets.state import (
-        GraphNodeSecretState,
+        ProjectNodeSecretState,
         NodeSecretResolutionState,
         NodeSecretState,
     )
@@ -75,10 +75,9 @@ class NodeSecretResolutionResponse(NodeSecretApiModel):
 
 
 class ProjectNodeSecretsResponse(NodeSecretApiModel):
-    """Secret status for one Graph of a Project's live head."""
+    """Secret status of every node on a Project's live canvas."""
 
     project_id: UUID
-    graph_id: str
     head_sequence: int
     secrets: list[NodeSecretStatusResponse]
     unresolved_nodes: list[NodeSecretResolutionResponse]
@@ -86,11 +85,10 @@ class ProjectNodeSecretsResponse(NodeSecretApiModel):
     @classmethod
     def from_state(
         cls,
-        state: "GraphNodeSecretState",
+        state: "ProjectNodeSecretState",
     ) -> "ProjectNodeSecretsResponse":
         return cls(
             project_id=state.project_id,
-            graph_id=state.graph_id,
             head_sequence=state.head_sequence,
             secrets=[
                 NodeSecretStatusResponse.from_state(secret) for secret in state.secrets

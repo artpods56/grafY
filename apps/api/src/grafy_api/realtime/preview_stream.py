@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from grafy_core.nodes.context import NodeExecutionContext
 from pydantic import BaseModel, ConfigDict
 
-type NodePreviewKey = tuple[UUID, UUID, str, str]
+type NodePreviewKey = tuple[UUID, UUID, str]
 
 
 class NodePreviewFrame(BaseModel):
@@ -177,7 +177,6 @@ class NodePreviewHub:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         computation_id: str,
         sequence: int,
@@ -189,7 +188,7 @@ class NodePreviewHub:
         if self._closed or len(data) > self._max_bytes_per_node:
             return False
 
-        key: NodePreviewKey = (workspace_id, project_id, graph_id, node_id)
+        key: NodePreviewKey = (workspace_id, project_id, node_id)
         bucket = self._get_or_create_bucket(key)
         if bucket.computation_id != computation_id:
             bucket.computation_id = computation_id
@@ -227,10 +226,9 @@ class NodePreviewHub:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
     ) -> list[NodePreviewFrame]:
-        key: NodePreviewKey = (workspace_id, project_id, graph_id, node_id)
+        key: NodePreviewKey = (workspace_id, project_id, node_id)
         bucket = self._buckets.get(key)
         if bucket is None:
             return []
@@ -241,13 +239,12 @@ class NodePreviewHub:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
     ) -> AsyncIterator[str]:
         if self._closed:
             return
 
-        key: NodePreviewKey = (workspace_id, project_id, graph_id, node_id)
+        key: NodePreviewKey = (workspace_id, project_id, node_id)
         bucket = self._get_or_create_bucket(key)
         queue: asyncio.Queue[_PreviewRef | None] = asyncio.Queue(
             maxsize=self._subscriber_queue_size
@@ -325,12 +322,7 @@ class ProjectNodePreview:
         data: bytes,
         detail: str | None = None,
     ) -> None:
-        if (
-            self._stopped
-            or context.project_id is None
-            or context.graph_id is None
-            or context.node_id is None
-        ):
+        if self._stopped or context.project_id is None or context.node_id is None:
             return
         # No await between sampling and publishing. All mapped invocations
         # share this slot, even when nobody is currently watching the node.
@@ -338,7 +330,6 @@ class ProjectNodePreview:
             self._hub.publish,
             workspace_id=context.workspace_id,
             project_id=context.project_id,
-            graph_id=context.graph_id,
             node_id=context.node_id,
             computation_id=self._computation_id,
             label=label,

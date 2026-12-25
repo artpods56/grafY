@@ -2,20 +2,21 @@
 
 Every route reads the Project in its Workspace before using the Run service.
 
-* ``POST /projects/{project_id}/runs`` starts a Run for a Graph and its targets.
+* ``POST /projects/{project_id}/runs`` starts a Run of steps, of one Graph or of
+  the whole canvas, and names the steps it left out.
 * ``GET  /projects/{project_id}/runs`` lists Runs, ``?active=true`` for the ones
   still running, which is also what the room carries in ``room.ready``;
-  ``?graph_id=`` keeps one Graph's and ``?before=`` pages back from a Run.
+  ``?graph_id=`` keeps those started for one Graph and ``?before=`` pages back from a Run.
 * ``GET  /projects/{project_id}/runs/{run_id}`` reads one Run.
 * ``POST /projects/{project_id}/runs/{run_id}/cancel`` withdraws one Run's demand.
-* ``GET  /projects/{project_id}/graphs/{graph_id}/instances`` reads derived state.
+* ``GET  /projects/{project_id}/instances`` reads derived state.
 * ``GET  /projects/{project_id}/instance-result`` reads what one instance last
   produced, which may be older than the document — that is what keeps a stale node
   showing something.
 * ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
   had, newest first, each with the Run, person and settings that produced it.
 * ``POST /projects/{project_id}/graphs/{graph_id}/call`` computes the Graph's exposed outputs.
-* ``POST /projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`` computes
+* ``POST /projects/{project_id}/nodes/{node_id}/call`` computes
   one node as a tool: arguments and scalar config overrides, no Run, no pointer move.
 
 There is no "the active execution" here: any number of Runs are active in one
@@ -36,6 +37,7 @@ from grafy_api.features.runs.http import run_response, run_responses
 from grafy_api.features.runs.schemas import (
     RunListResponse,
     RunResponse,
+    StartedRunResponse,
     StartRunRequest,
 )
 from grafy_api.shared.auth_dependencies import (
@@ -61,20 +63,22 @@ async def start_run(
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
     ],
-) -> RunResponse:
-    """Ask for a Graph's targets to become fresh, and start satisfying the demand."""
+) -> StartedRunResponse:
+    """Ask for steps to become fresh, and start satisfying the demand."""
 
     try:
-        run = await runs.start(
+        started = await runs.start(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            graph_id=payload.graph_id,
+            scope_graph_id=payload.graph_id,
             targets=tuple(target.to_target() for target in payload.targets),
             started_by_user_id=access.actor.user_id,
         )
     except RunRejectedError as exc:
         raise rejected(exc) from exc
-    return await run_response(identity, run)
+    return StartedRunResponse.from_started(
+        await run_response(identity, started.run), started.skipped_node_ids
+    )
 
 
 @router.get("/projects/{project_id}/runs")
@@ -92,7 +96,7 @@ async def list_runs(
     ] = False,
     graph_id: Annotated[
         str | None,
-        Query(min_length=1, description="Only the Runs of this Graph."),
+        Query(min_length=1, description="Only the Runs started for this Graph."),
     ] = None,
     before: Annotated[
         UUID | None,
@@ -108,7 +112,7 @@ async def list_runs(
         workspace_id=project.workspace_id,
         project_id=project.id,
         active_only=active,
-        graph_id=graph_id,
+        scope_graph_id=graph_id,
         before=before,
     )
     return RunListResponse(

@@ -40,23 +40,26 @@ from grafy_api.adapters.mcp.tools import (
 )
 
 INSTRUCTIONS: Final = """\
-Grafy is a typed artifact-graph workbench. A Workspace holds Projects; a Project holds
-named Graphs of nodes wired output -> input, plus cards and annotations on the
-canvas, and the results its nodes produced. Your token is bound to one Workspace;
+Grafy is a typed artifact-graph workbench. A Workspace holds Projects; a Project is
+one canvas of nodes wired output -> input, plus cards and notes, and the results its
+nodes produced. A Graph is a named frame around some of them. Nodes may also stand
+loose, and wires may run between Graphs. Every id is unique on the canvas. Your token is bound to one Workspace;
 every tool acts there, with that token's permissions.
 
 Find things: get_workspace, list_projects, list_nodes, describe_node.
-Build a whole Graph at once: author_graph. Edit an existing canvas the way a person
+Build a whole Graph at once: author_graph (it lands on free canvas). Edit an existing canvas the way a person
 does: get_canvas (ids and positions), then add_nodes, connect, configure_node,
-place_artifacts, add_card, move_items, resize_item, remove_items, arrange_graph,
-add_annotation. Every edit is validated and applied as the Workbench's own
+place_artifacts, add_card, move_items, resize_item, remove_items, arrange_canvas,
+add_note. Frame and name a part with create_graph, assign_to_graph, rename_graph;
+dissolve_graph keeps the contents, remove_graph drops them. Any Graph can run again as
+one step, like a function: add_call_node. Every edit is validated and applied as the Workbench's own
 commands, live for anyone watching the canvas. Leave out x and y unless the place
 matters: new items then land on free canvas, clear of everything else.
 Run and read: start_run -> wait_for_run -> get_instance_result -> read_table_page /
 get_geo_render / read_artifact_text. Files: upload_file, list_library.
 Saved split layouts (Named views): list_views, describe_view, then save_view or
 revise_view to build one, delete_view to remove it; call_view_tool computes a view's
-bound live tool (a node or sibling Graph) on temporary arguments, with no Run.
+bound live tool (a node or a whole Graph) on temporary arguments, with no Run.
 Inspect a saved View with open_view_session, get_view_session, update_view_session
 and close_view_session. Collaborators can follow your inspection. Include session_id
 and expected_revision in call_view_tool to share temporary candidates in that pane.
@@ -74,7 +77,7 @@ base indices and stores a new artifact; render_pane(label_features="index") draw
 Edit tables: patch_table applies one atomic batch using zero-based base row indices
 and exact column ids (never titles), then stores a new artifact; diff_table compares
 it with its parent, origin or an explicit table. Continue from the returned artifact_id.
-Look without a connected person: render_canvas (the whole Graph), render_view (a saved
+Look without a connected person: render_canvas (the whole canvas or one Graph), render_view (a saved
 layout, panes described per rectangle) and render_pane (one pane full-size) each return
 a PNG plus its description; pass session_id to render what a view session shows now.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
@@ -108,11 +111,12 @@ async def node_catalog() -> str:
     return json.dumps(await discovery.list_nodes())
 
 
-async def graph_canvas(project_id: str, graph_id: str) -> str:
-    """One Graph's canvas, as get_canvas returns it."""
+async def project_canvas(project_id: str) -> str:
+    """A Project's canvas, as get_canvas returns it."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, UUID(project_id))
-    return json.dumps(canvas_view(head, graph_id))
+        catalog = await client.catalog.get(workspace_id)
+    return json.dumps(canvas_view(head, catalog))
 
 
 def build_graph_prompt(goal: str) -> list[Message]:
@@ -122,12 +126,12 @@ def build_graph_prompt(goal: str) -> list[Message]:
             f"Build a Grafy Graph for this goal: {goal}\n\n"
             "1. list_nodes (filter by keywords) and describe_node for the ones you "
             "need; check that port types line up.\n"
-            "2. create_project, then author_graph with every node, connection and "
-            "an output card on each result you want to see.\n"
+            "2. create_project, then author_graph with a graph_name, every node, "
+            "connection and an output card on each result you want to see.\n"
             "3. start_run and wait_for_run; on failure read the instance error with "
             "list_instances, fix it with configure_node or connect, and run again.\n"
             "4. Read the results (get_instance_result, read_table_page, ...), "
-            "arrange_graph for a tidy canvas, and checkpoint_project."
+            "arrange_canvas for a tidy canvas, and checkpoint_project."
         )
     ]
 
@@ -148,10 +152,10 @@ def build_mcp_server() -> FastMCP:
         "grafy://catalog", name="node-catalog", mime_type="application/json"
     )(node_catalog)
     _ = server.resource(
-        "grafy://projects/{project_id}/graphs/{graph_id}/canvas",
-        name="graph-canvas",
+        "grafy://projects/{project_id}/canvas",
+        name="project-canvas",
         mime_type="application/json",
-    )(graph_canvas)
+    )(project_canvas)
     _ = server.prompt(name="build-graph")(build_graph_prompt)
     return server
 

@@ -178,7 +178,6 @@ def _plan_item(queue: ReviewDecisionsResponse, key: str) -> _ItemPlan:
 
 async def inspect_review_items(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     record_key: str | None = None,
     status: ReviewStatusFilter | None = "pending",
@@ -212,9 +211,7 @@ async def inspect_review_items(
     remain browser-only.
     """
     async with grafy() as (client, workspace_id):
-        queue = await client.reviews.list_decisions(
-            workspace_id, project_id, graph_id, node_id
-        )
+        queue = await client.reviews.list_decisions(workspace_id, project_id, node_id)
         records = {record.record_key: record for record in queue.decisions}
         live_keys = list(dict.fromkeys(queue.item_keys))
         live_key_set = set(live_keys)
@@ -387,7 +384,6 @@ async def inspect_review_items(
 
 async def list_review_decisions(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     status: ReviewStatusFilter | None = None,
     record_key: str | None = None,
@@ -402,7 +398,6 @@ async def list_review_decisions(
             await client.reviews.list_decisions(
                 workspace_id,
                 project_id,
-                graph_id,
                 node_id,
                 status=status,
                 record_key=record_key,
@@ -412,7 +407,6 @@ async def list_review_decisions(
 
 async def propose_review_decisions(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     proposals: Annotated[list[ReviewProposalItem], Field(min_length=1, max_length=50)],
     session_id: UUID | None = None,
@@ -436,7 +430,6 @@ async def propose_review_decisions(
             await client.reviews.propose(
                 workspace_id,
                 project_id,
-                graph_id,
                 node_id,
                 proposals,
                 session_id=session_id,
@@ -446,7 +439,6 @@ async def propose_review_decisions(
 
 async def handback_review_decision(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     record_key: str,
     note: Annotated[str, Field(min_length=1, max_length=4000)],
@@ -460,7 +452,6 @@ async def handback_review_decision(
             await client.reviews.handback(
                 workspace_id,
                 project_id,
-                graph_id,
                 node_id,
                 record_key,
                 note=note,

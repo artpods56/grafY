@@ -81,6 +81,25 @@ async def test_project_progress_publishes_normal_and_mapped_nodes() -> None:
     assert second.model_dump(mode="json")["invocation_path"] == [1]
 
 
+async def test_a_step_outside_every_graph_reports_progress() -> None:
+    hub = RecordingHub()
+    progress = ProjectNodeProgress(hub, interval=0)
+    loose = NodeExecutionContext(
+        workspace_id=uuid4(),
+        project_id=uuid4(),
+        graph_id=None,
+        node_id="loose",
+        fingerprint="fp-1",
+    )
+
+    await progress.report_progress(loose, "Reading", current=1, total=3)
+
+    (message,) = hub.messages
+    assert message.instance.project_id == loose.project_id
+    assert (message.instance.node_id, message.instance.call_path) == ("loose", ())
+    assert (message.current, message.total) == (1, 3)
+
+
 def test_progress_rejects_negative_interval() -> None:
     with pytest.raises(ValueError, match="interval"):
         ProjectNodeProgress(RecordingHub(), interval=-1)

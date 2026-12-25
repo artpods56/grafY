@@ -10,19 +10,16 @@ from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    GraphAgent,
-    GraphDocument,
-    GraphNode,
-    GraphOrigin,
+    CanvasCard,
+    CanvasNode,
+    CanvasOrigin,
+    CardSourceArtifact,
     GraphPoint,
-    GraphPresentationCard,
-    GraphPresentationDocument,
 )
 from grafy_core.domain.identity import Workspace, WorkspaceKind, WorkspaceRole
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
+    CanvasDocument,
 )
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
@@ -39,13 +36,7 @@ from grafy_testkit.identity import WORKSPACE_ID
 from pydantic import SecretStr
 
 
-def _graph(
-    document: wire.ProjectDocument_Output, graph_id: str
-) -> wire.GraphDefinition_Output:
-    return next(graph for graph in document.graphs if graph.id == graph_id)
-
-
-def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
+def test_export_and_import_round_trip_with_a_graph_and_loose_steps(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
@@ -56,8 +47,9 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
 
-    # Checkpoint 1 has only the empty "main" graph. Now add a second graph, a call
-    # node, a text node, and a workspace origin, then checkpoint as revision 2.
+    # Checkpoint 1 is an empty canvas. Now add a Graph with one step, a loose text
+    # step, a loose call of the Graph and a workspace origin, then checkpoint as
+    # revision 2.
     ref = wire.ArtifactRef(
         artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
     )
@@ -69,56 +61,49 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
             room_epoch=head.room_epoch,
             observed_sequence=head.collaboration_sequence,
             commands=[
-                wire.AddGraphCommand(
-                    kind="add_graph",
-                    graph_id="helper",
-                    name="Helper",
-                    document=wire.GraphDocument(
-                        nodes=[
-                            wire.GraphNode(
-                                kind="builtin",
-                                id="transliterate",
-                                operator_id="text.transliterate_cyrillic",
-                                operator_version=1,
-                                config={},
-                                position=wire.GraphPoint(x=0, y=0),
-                            ),
-                        ]
+                wire.CreateGraphCommand(
+                    kind="create_graph", graph_id="helper", name="Helper"
+                ),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="builtin",
+                        id="transliterate",
+                        graph_id="helper",
+                        operator_id="text.transliterate_cyrillic",
+                        operator_version=1,
+                        config={},
+                        position=wire.GraphPoint(x=0, y=0),
                     ),
                 ),
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="main",
-                    command=wire.AddNodeCommand(
-                        kind="add_node",
-                        node=wire.GraphNode(
-                            kind="builtin",
-                            id="n1",
-                            operator_id="text.input",
-                            operator_version=1,
-                            config={"text": "draft"},
-                            position=wire.GraphPoint(x=0, y=0),
-                        ),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="builtin",
+                        id="n1",
+                        operator_id="text.input",
+                        operator_version=1,
+                        config={"text": "draft"},
+                        position=wire.GraphPoint(x=0, y=0),
                     ),
                 ),
-                wire.AddCallNodeCommand(
-                    kind="add_call_node",
-                    graph_id="main",
-                    node_id="call-helper",
-                    callee_graph_id="helper",
-                    position=wire.GraphPoint(x=150, y=50),
+                wire.AddNodeCommand(
+                    kind="add_node",
+                    node=wire.CanvasNodeDraft(
+                        kind="call",
+                        id="call-helper",
+                        operator_id="helper",
+                        operator_version=1,
+                        position=wire.GraphPoint(x=150, y=50),
+                    ),
                 ),
-                wire.InGraphCommand(
-                    kind="in_graph",
-                    graph_id="main",
-                    command=wire.AddOriginCommand(
-                        kind="add_origin",
-                        origin=wire.GraphOrigin(
-                            id="origin-1",
-                            to_node="call-helper",
-                            to_port="text",
-                            value=ref,
-                        ),
+                wire.AddOriginCommand(
+                    kind="add_origin",
+                    origin=wire.CanvasOrigin(
+                        id="origin-1",
+                        to_node="call-helper",
+                        to_port="text",
+                        value=ref,
                     ),
                 ),
             ],
@@ -156,23 +141,21 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     live_export = live_res.data
     exported = live_res.response.json()
     assert exported["format"] == "grafy.project"
-    assert exported["format_version"] == 3
+    assert exported["format_version"] == 4
     assert live_export.name == "Dev pipeline v3"
-    assert [g.id for g in live_export.document.graphs] == ["main", "helper"]
+    assert [g.id for g in live_export.document.graphs] == ["helper"]
     # Origins are stripped on export.
-    main = exported["document"]["graphs"][0]
-    assert main["document"]["origins"] == []
-    assert main["refresh_generations"] == {}
+    assert exported["document"]["origins"] == []
 
-    # Export checkpoint revision 1 (original empty single-graph project).
+    # Export checkpoint revision 1, the empty canvas.
     rev1_res = projects.export_project(
         workspace_id=WORKSPACE_ID, project_id=created.id, revision=1
     )
     assert rev1_res.status_code == 200
     rev1_export = rev1_res.data
     assert rev1_export.name == "Dev pipeline"
-    assert [g.id for g in rev1_export.document.graphs] == ["main"]
-    assert rev1_res.response.json()["document"]["graphs"][0]["document"]["nodes"] == []
+    assert rev1_export.document.graphs == []
+    assert rev1_export.document.nodes == []
 
     # Import the exported live head as a brand new Project.
     import_payload = {**exported, "name": "Prod pipeline"}
@@ -189,12 +172,8 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     imported_head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=imported.project.id
     ).data
-    assert [g.id for g in imported_head.document.graphs] == ["main", "helper"]
-    call_nodes = [
-        n
-        for n in _graph(imported_head.document, "main").document.nodes
-        if n.kind == CALL_NODE_KIND
-    ]
+    assert [g.id for g in imported_head.document.graphs] == ["helper"]
+    call_nodes = [n for n in imported_head.document.nodes if n.kind == CALL_NODE_KIND]
     assert len(call_nodes) == 1
     assert call_nodes[0].operator_id == "helper"
 
@@ -207,51 +186,40 @@ def test_import_emits_warnings_for_unknown_operators_credentials_and_sanitizatio
         artifact_id=uuid4(),
         key=ArtifactTypeKey("scalar.text", 1),
     )
-    doc = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="main",
-                name="Main",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="missing-op",
-                            operator_id="custom.not_installed",
-                            operator_version=9,
-                            config={"upload_key": "stale-upload"},
-                            position=GraphPoint(x=0, y=0),
-                        ),
-                        GraphNode(
-                            kind="builtin",
-                            id="secret-op",
-                            operator_id="mistral.ocr.provider",
-                            operator_version=1,
-                            config={},
-                            position=GraphPoint(x=100, y=0),
-                        ),
-                    ),
-                    origins=(
-                        GraphOrigin(
-                            id="origin-1",
-                            to_node="missing-op",
-                            to_port="value",
-                            value=ref,
-                        ),
-                    ),
-                    presentation=GraphPresentationDocument(
-                        cards=(
-                            GraphPresentationCard(
-                                id="card-result",
-                                position=GraphPoint(x=10, y=10),
-                                artifact_ref=ref,
-                            ),
-                        )
-                    ),
-                    agents=(GraphAgent(id="agent-retired", name="Researcher"),),
-                ),
+    doc = CanvasDocument(
+        nodes=(
+            CanvasNode(
+                kind="builtin",
+                id="missing-op",
+                operator_id="custom.not_installed",
+                operator_version=9,
+                config={"upload_key": "stale-upload"},
+                position=GraphPoint(x=0, y=0),
             ),
-        )
+            CanvasNode(
+                kind="builtin",
+                id="secret-op",
+                operator_id="mistral.ocr.provider",
+                operator_version=1,
+                config={},
+                position=GraphPoint(x=100, y=0),
+            ),
+        ),
+        origins=(
+            CanvasOrigin(
+                id="origin-1",
+                to_node="missing-op",
+                to_port="value",
+                value=ref,
+            ),
+        ),
+        cards=(
+            CanvasCard(
+                id="card-result",
+                position=GraphPoint(x=10, y=10),
+                source=CardSourceArtifact(artifact_ref=ref),
+            ),
+        ),
     )
 
     response = projects.import_project(
@@ -259,7 +227,7 @@ def test_import_emits_warnings_for_unknown_operators_credentials_and_sanitizatio
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 3,
+                "format_version": 4,
                 "name": "With warnings",
                 "document": doc.model_dump(mode="json"),
             }
@@ -289,12 +257,10 @@ def test_import_emits_warnings_for_unknown_operators_credentials_and_sanitizatio
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=imported.project.id
     )
-    graphs = head.response.json()["document"]["graphs"]
-    main_doc = next(graph["document"] for graph in graphs if graph["id"] == "main")
-    assert main_doc["origins"] == []
-    assert main_doc["presentation"]["cards"] == []
-    assert main_doc["agents"] == []
-    assert "upload_key" not in main_doc["nodes"][0]["config"]
+    canvas = head.response.json()["document"]
+    assert canvas["origins"] == []
+    assert canvas["cards"] == []
+    assert "upload_key" not in canvas["nodes"][0]["config"]
 
 
 def test_import_reports_the_corrections_it_removed(
@@ -303,40 +269,30 @@ def test_import_reports_the_corrections_it_removed(
     projects = builtin_sdk.projects
     text = ArtifactTypeKey("scalar.text", 1)
     corrected = [ArtifactRef.from_key(artifact_id=uuid4(), key=text) for _ in range(2)]
-    doc = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="main",
-                name="Main",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="corrections",
-                            operator_id="sequence.apply_corrections",
-                            operator_version=1,
-                            config={
-                                "entries": [
-                                    {"source_id": f"scan-{index}", "based_on": "r"}
-                                    for index in range(2)
-                                ]
-                            },
-                            position=GraphPoint(x=0, y=0),
-                        ),
-                    ),
-                    origins=(
-                        GraphOrigin(
-                            id="corrections-corrected",
-                            to_node="corrections",
-                            to_port="corrected",
-                            value=ArtifactRefSequence.from_key(
-                                key=text, item_refs=corrected
-                            ),
-                        ),
-                    ),
-                ),
+    doc = CanvasDocument(
+        nodes=(
+            CanvasNode(
+                kind="builtin",
+                id="corrections",
+                operator_id="sequence.apply_corrections",
+                operator_version=1,
+                config={
+                    "entries": [
+                        {"source_id": f"scan-{index}", "based_on": "r"}
+                        for index in range(2)
+                    ]
+                },
+                position=GraphPoint(x=0, y=0),
             ),
-        )
+        ),
+        origins=(
+            CanvasOrigin(
+                id="corrections-corrected",
+                to_node="corrections",
+                to_port="corrected",
+                value=ArtifactRefSequence.from_key(key=text, item_refs=corrected),
+            ),
+        ),
     )
 
     response = projects.import_project(
@@ -344,7 +300,7 @@ def test_import_reports_the_corrections_it_removed(
         body=wire.ImportProjectRequest.model_validate(
             {
                 "format": "grafy.project",
-                "format_version": 3,
+                "format_version": 4,
                 "name": "Corrected letters",
                 "document": doc.model_dump(mode="json"),
             }
@@ -359,29 +315,23 @@ def test_import_reports_the_corrections_it_removed(
         if warning.code == "stripped_corrections"
     ]
     assert removed.message.startswith("2 corrections removed.")
-    main_doc = _graph(
-        projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=imported.project.id
-        ).data.document,
-        "main",
-    )
-    assert main_doc.document.nodes[0].config == {"entries": []}
+    canvas = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=imported.project.id
+    ).data.document
+    assert canvas.nodes[0].config == {"entries": []}
 
     exported = projects.export_project(
         workspace_id=WORKSPACE_ID, project_id=imported.project.id
     )
     assert exported.status_code == 200, exported.text
-    export = exported.data
-    assert _graph(export.document, "main").document.nodes[0].config == {"entries": []}
+    assert exported.data.document.nodes[0].config == {"entries": []}
 
 
-@pytest.mark.parametrize("format_version", [1, 2])
+@pytest.mark.parametrize("format_version", [1, 2, 3])
 def test_import_refuses_an_export_in_an_earlier_format(
     builtin_sdk: TestSDK, format_version: int
 ) -> None:
-    document = ProjectDocument(
-        graphs=(GraphDefinition(id="main", name="Main", document=GraphDocument()),)
-    )
+    document = CanvasDocument()
 
     refused = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
@@ -394,7 +344,7 @@ def test_import_refuses_an_export_in_an_earlier_format(
     )
 
     assert refused.status_code == 422
-    assert "format_version" in refused.text
+    assert f"format {format_version}" in refused.text
 
 
 def test_import_refuses_a_graph_with_a_removed_boundary_node(
@@ -413,13 +363,9 @@ def test_import_refuses_a_graph_with_a_removed_boundary_node(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
         json={
             "format": "grafy.project",
-            "format_version": 3,
+            "format_version": 4,
             "name": "Old lookup",
-            "document": {
-                "graphs": [
-                    {"id": "main", "name": "Main", "document": {"nodes": [boundary]}}
-                ]
-            },
+            "document": {"nodes": [boundary]},
         },
     )
 
@@ -427,18 +373,23 @@ def test_import_refuses_a_graph_with_a_removed_boundary_node(
     assert "uses graph.input, which no longer exists" in refused.text
 
 
-def test_import_rejects_empty_graphs(builtin_sdk: TestSDK) -> None:
-    empty_graphs = builtin_sdk.raw.post(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
-        json={
-            "format": "grafy.project",
-            "format_version": 3,
-            "name": "Empty",
-            "document": {"graphs": []},
-        },
+def test_import_opens_an_empty_canvas(builtin_sdk: TestSDK) -> None:
+    """What a new Project exports is an empty canvas, so it must come back in."""
+    projects = builtin_sdk.projects
+    created = projects.create_project(
+        workspace_id=WORKSPACE_ID, body=wire.CreateProjectRequest(name="Empty")
+    ).data
+    exported = projects.export_project(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).response.json()
+
+    imported = projects.import_project(
+        workspace_id=WORKSPACE_ID,
+        body=wire.ImportProjectRequest.model_validate(exported),
     )
 
-    assert empty_graphs.status_code == 422
+    assert imported.status_code == 201, imported.text
+    assert imported.data.warnings == []
 
 
 def test_export_and_import_enforce_tenancy_and_pat_capabilities(

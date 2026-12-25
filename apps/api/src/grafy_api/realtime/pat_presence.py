@@ -38,7 +38,6 @@ _AGENT_SESSION_NAMESPACE = UUID("8f0c7a52-3b7e-4c1d-9d2e-5a6b1f4e7c90")
 class AgentActivity:
     """Where a PAT client just worked: what its accepted batch touched."""
 
-    graph_id: str | None = None
     node_ids: tuple[str, ...] = ()
     edge_ids: tuple[str, ...] = ()
     activity: PresenceActivityKind | None = None
@@ -179,7 +178,6 @@ class AgentPresence:
                 source="agent",
                 expires_in_seconds=lifetime,
                 actor=actor,
-                graph_id=activity.graph_id,
                 view_session=inspection_focus(inspection),
                 presence_sequence=sequence,
                 selected_node_ids=activity.node_ids,

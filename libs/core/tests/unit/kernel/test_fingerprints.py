@@ -42,8 +42,6 @@ from grafy_testkit.kernel.builders import (
     make_node,
     make_origin,
     make_plugs,
-)
-from libs.core.tests.unit.kernel.canvas_builders import (
     ExpandedGraphBuilder,
     expand_document,
 )

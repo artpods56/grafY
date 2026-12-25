@@ -1,4 +1,4 @@
-"""Inspect and bind provider credentials for Graph nodes."""
+"""Inspect and bind provider credentials for the nodes on a canvas."""
 
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
@@ -11,20 +11,15 @@ from pydantic import Field
 from grafy_api.adapters.mcp.context import IDEMPOTENT_EDIT, READ, dump, grafy, tool
 
 
-async def get_node_secrets(project_id: UUID, graph_id: str) -> dict[str, Any]:
-    """Which secrets each node of a Graph needs and how each is resolved
+async def get_node_secrets(project_id: UUID) -> dict[str, Any]:
+    """Which secrets each node on the canvas needs and how each is resolved
     (Workspace credential or deployment default)."""
     async with grafy() as (client, workspace_id):
-        return dump(
-            await client.projects.secret_status(
-                workspace_id, project_id, graph_id=graph_id
-            )
-        )
+        return dump(await client.projects.secret_status(workspace_id, project_id))
 
 
 async def bind_node_secret(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     secret_name: str,
     mode: Annotated[
@@ -44,7 +39,6 @@ async def bind_node_secret(
         detail = await client.projects.set_secret_shared_binding(
             workspace_id,
             project_id,
-            graph_id=graph_id,
             node_id=node_id,
             secret_name=secret_name,
             mode=mode,
@@ -56,7 +50,6 @@ async def bind_node_secret(
 
 async def verify_node_secret(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     secret_name: str,
 ) -> dict[str, Any]:
@@ -65,7 +58,6 @@ async def verify_node_secret(
         verification = await client.projects.verify_secret(
             workspace_id,
             project_id,
-            graph_id=graph_id,
             node_id=node_id,
             secret_name=secret_name,
         )
