@@ -1,10 +1,17 @@
 """Artifact identity, content kinds, and table/image/fallback content resolution."""
 
+import base64
 import json
 from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID
 
-from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey
+from grafy_core.contracts.ocr import (
+    TIFF_RECOGNIZED_TEXT,
+    TIFF_TEXT_REGIONS,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphPresentationViewPane,
@@ -13,9 +20,11 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.raster.transforms import VirtualRaster, is_virtual_raster_artifact
+from pydantic import ValidationError
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.regions.contracts import InspectTiffRegionsRequest
 from grafy_api.features.artifacts.source.contracts import (
     MAX_OUTPUT_EDGE,
     MAX_REGION_PIXELS,
@@ -32,6 +41,7 @@ from grafy_api.features.view_sessions.contracts import (
 
 from grafy_api.features.renders.contracts import (
     ArtifactContentService,
+    ArtifactRegionViewService,
     ArtifactSourceViewService,
     ArtifactTableService,
     ArtifactThumbnailService,
@@ -44,6 +54,35 @@ _GEO_ARTIFACT_TYPES = frozenset(
     {"geo.feature_collection", "geo.map_layer", "geo.map_document"}
 )
 _TABLE_ARTIFACT_TYPE = "table.data"
+_TIFF_TEXT_ARTIFACT_TYPES = frozenset(
+    {
+        TIFF_TEXT_REGIONS.spec.key.id,
+        TIFF_RECOGNIZED_TEXT.spec.key.id,
+    }
+)
+_MAX_TIFF_TEXT_HIGHLIGHTS = 50
+
+_TIFF_TEXT_PAYLOAD_TYPES: dict[
+    ArtifactTypeKey, type[TiffTextRegions] | type[TiffRecognizedText]
+] = {
+    TIFF_TEXT_REGIONS.spec.key: TiffTextRegions,
+    TIFF_RECOGNIZED_TEXT.spec.key: TiffRecognizedText,
+}
+
+
+def _parse_tiff_text_payload(
+    artifact: ArtifactObject,
+) -> TiffTextRegions | TiffRecognizedText:
+    key = ArtifactTypeKey(artifact.artifact_type, artifact.schema_version)
+    payload_type = _TIFF_TEXT_PAYLOAD_TYPES.get(key)
+    if payload_type is None:
+        raise ValueError(f"{key.id}@{key.schema_version} holds no TIFF text regions")
+    try:
+        return payload_type.model_validate(artifact.inline_payload)
+    except ValidationError as exc:
+        raise ValueError(
+            f"Artifact {artifact.id} has an invalid region payload"
+        ) from exc
 
 
 def content_kind_of(artifact: ArtifactObject | None) -> str:
@@ -54,6 +93,8 @@ def content_kind_of(artifact: ArtifactObject | None) -> str:
         return "table"
     if artifact.artifact_type in _GEO_ARTIFACT_TYPES:
         return "map"
+    if artifact.artifact_type in _TIFF_TEXT_ARTIFACT_TYPES:
+        return "tiff_text"
     if is_virtual_raster_artifact(artifact):
         return "tiff"
     media = artifact.content_type.partition(";")[0].strip().lower()
@@ -89,11 +130,13 @@ class ContentResolution:
         tables: ArtifactTableService,
         source_views: ArtifactSourceViewService,
         thumbnails: ArtifactThumbnailService,
+        artifact_regions: ArtifactRegionViewService,
     ) -> None:
         self._content = content
         self._tables = tables
         self._source_views = source_views
         self._thumbnails = thumbnails
+        self._artifact_regions = artifact_regions
 
     async def get_many(
         self,
@@ -397,6 +440,144 @@ class ContentResolution:
                 summary = "overview"
             except Exception:
                 png = None
+        spec = draw.ImagePaneSpec(
+            png=png,
+            source_width=info.width,
+            source_height=info.height,
+            page=info.page,
+            page_count=info.page_count,
+            region_labels=region_labels,
+            summary=summary,
+        )
+        return spec, False, summary
+
+    async def tiff_text_body(
+        self,
+        access: WorkspaceAccess,
+        artifact: ArtifactObject,
+        *,
+        viewport: ViewSessionImageViewport | ViewSessionMapViewport | None,
+        selection: ViewSessionSelection | None,
+        body_size: tuple[int, int],
+    ) -> tuple[draw.PaneBody, bool, str]:
+        try:
+            payload = _parse_tiff_text_payload(artifact)
+        except ValueError as exc:
+            return (
+                draw.FallbackPaneSpec(
+                    title="tiff_text",
+                    lines=(f"artifact {artifact.id}", str(exc)[:160]),
+                    notice="TIFF text regions could not be read",
+                ),
+                False,
+                "unavailable",
+            )
+
+        if payload.raster is not None:
+            image_ref = payload.raster
+            use_preprocessed_raster = True
+        else:
+            image_ref = payload.source
+            use_preprocessed_raster = False
+        page = payload.window.page
+        max_edge = max(256, min(1024, max(body_size)))
+
+        try:
+            info: SourceInfoResponse = await self._source_views.info(
+                access, image_ref.artifact_id, page=page
+            )
+        except Exception as exc:
+            return (
+                draw.FallbackPaneSpec(
+                    title="tiff_text",
+                    lines=(f"artifact {artifact.id}", str(exc)[:160]),
+                    notice="Source could not be read",
+                ),
+                False,
+                "unavailable",
+            )
+
+        highlight_indices: list[int] = []
+        if selection is not None and (
+            selection.artifact_id is None or selection.artifact_id == artifact.id
+        ):
+            for item in selection.items:
+                if item.kind != "region":
+                    continue
+                raw = item.id if item.id is not None else item.index
+                if raw is None:
+                    continue
+                try:
+                    index = int(raw)
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= index < len(payload.regions):
+                    highlight_indices.append(index)
+                if len(highlight_indices) >= _MAX_TIFF_TEXT_HIGHLIGHTS:
+                    break
+
+        x: int | None = None
+        y: int | None = None
+        width: int | None = None
+        height: int | None = None
+        viewport_note = ""
+        image_viewport = (
+            viewport if isinstance(viewport, ViewSessionImageViewport) else None
+        )
+        if image_viewport is not None:
+            if image_viewport.page != page:
+                viewport_note = f"; viewport page {image_viewport.page} ignored"
+            else:
+                rx = round(image_viewport.x * info.width)
+                ry = round(image_viewport.y * info.height)
+                rw = max(1, round(image_viewport.width * info.width))
+                rh = max(1, round(image_viewport.height * info.height))
+                rw = min(rw, info.width - rx)
+                rh = min(rh, info.height - ry)
+                if rw > 0 and rh > 0:
+                    x, y, width, height = rx, ry, rw, rh
+
+        request = InspectTiffRegionsRequest(
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            max_edge=max_edge,
+            use_preprocessed_raster=use_preprocessed_raster,
+            highlight_indices=highlight_indices,
+        )
+        try:
+            response = await self._artifact_regions.inspect(
+                access, artifact, request, allow_overview=True
+            )
+        except Exception as exc:
+            return (
+                draw.FallbackPaneSpec(
+                    title="tiff_text",
+                    lines=(f"artifact {artifact.id}", str(exc)[:160]),
+                    notice="TIFF text regions could not be rendered",
+                ),
+                False,
+                "unavailable",
+            )
+
+        png = base64.b64decode(response.png_base64)
+        inspection = response.inspection
+        crop = inspection.crop
+        if x is not None:
+            summary = f"region {crop.x},{crop.y} {crop.width}×{crop.height}"
+        else:
+            count = inspection.total_regions
+            summary = f"{count} region{'s' if count != 1 else ''}"
+        if inspection.drawn_on == "raster":
+            summary += " (raster)"
+        summary += viewport_note
+
+        region_labels = tuple(
+            f"region {region.index}"
+            for region in inspection.visible_regions
+            if region.index in highlight_indices
+        )
         spec = draw.ImagePaneSpec(
             png=png,
             source_width=info.width,

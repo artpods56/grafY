@@ -55,6 +55,32 @@ same egress check the browser's tiles pass.
   applied once, so tile edges do not show. Transparent pixels keep whatever is
   drawn underneath.
 
+## TIFF text regions
+
+A pane whose card holds an `ocr.tiff_text_regions` or `ocr.tiff_recognized_text`
+artifact draws with content kind `tiff_text`. The server delegates to the same
+region inspection service the browser's TIFF text renderer calls, so the overlay
+pixels — region outlines, labels, grid — are identical between the two.
+
+- **Raster-first default.** When the payload carries a preprocessed `raster` ref,
+  regions are drawn on the raster; otherwise on the `source` TIFF. This matches
+  the browser's `rasterRef ?? sourceRef` fallback.
+- **Selection highlight.** Region items in the session selection (matching the
+  pane's artifact, or with no artifact id) are passed as `highlight_indices` and
+  drawn in the highlight color. Selections targeting a different artifact are
+  ignored.
+- **Viewport cropping.** An image viewport on the payload's page is converted
+  from page fractions to a native pixel rectangle and passed as the inspection
+  crop. A viewport targeting another page is ignored and the summary notes it;
+  the artifact's own `window` is shown instead.
+- **Overview allowed.** The inspection runs with `allow_overview=True`, so a
+  zoomed-out viewport that exceeds the native decode cap still returns a picture
+  (cut from the page overview) rather than failing.
+- **Shared overlay rendering.** The returned PNG comes from
+  `ArtifactRegionService.inspect`, the same code path as the region inspection
+  REST endpoint. Failures — missing tiler, malformed payload, source errors —
+  degrade to a `FallbackPaneSpec` like any other content kind.
+
 ## The X-Grafy-Render header
 
 The media type is `image/png`; the description is JSON in `X-Grafy-Render`, as in

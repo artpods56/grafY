@@ -9,6 +9,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from grafy_api.adapters.tiler import HttpTiler
@@ -21,6 +22,7 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.renders.contracts import ArtifactRegionViewService
 from grafy_api.features.renders.resolution.wms import UnderlayLimits
 from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
@@ -574,6 +576,7 @@ def make_service(
     wms: WmsPort | None = None,
     tiler: TilerPort | None = None,
     underlay_limits: UnderlayLimits | None = None,
+    artifact_regions: ArtifactRegionViewService | None = None,
 ) -> Harness:
     tiler_config = TilerConfig.model_construct(
         tiler_url=None if tiler is None else HttpUrl("http://tiler"),
@@ -611,6 +614,7 @@ def make_service(
         geo_tiles=geo_tiles,
         source_views=source_views,
         thumbnails=thumbnails,
+        artifact_regions=artifact_regions if artifact_regions is not None else Mock(),
         concurrent_renders=concurrent_renders,
         acquire_timeout=acquire_timeout,
         timeout=timeout,

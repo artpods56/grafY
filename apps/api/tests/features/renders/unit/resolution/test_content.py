@@ -28,6 +28,23 @@ def test_content_kind_of_a_virtual_raster_is_tiff() -> None:
     assert content_kind_of(None) == "missing"
 
 
+def test_content_kind_of_tiff_text_artifacts_is_tiff_text() -> None:
+    regions = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="ocr.tiff_text_regions",
+        schema_version=1,
+        content_type="application/json",
+    )
+    recognized = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="ocr.tiff_recognized_text",
+        schema_version=1,
+        content_type="application/json",
+    )
+    assert content_kind_of(regions) == "tiff_text"
+    assert content_kind_of(recognized) == "tiff_text"
+
+
 async def test_unregistered_inline_result_retains_json_preview(tmp_path: Path) -> None:
     artifact = ArtifactObject(
         workspace_id=WS,
@@ -64,7 +81,11 @@ async def test_table_render_uses_saved_column_order_and_omits_hidden_fields() ->
         page=page, row_indices=[0], highlighted_row_indices=[]
     )
     resolver = ContentResolution(
-        content=Mock(), tables=tables, source_views=Mock(), thumbnails=Mock()
+        content=Mock(),
+        tables=tables,
+        source_views=Mock(),
+        thumbnails=Mock(),
+        artifact_regions=Mock(),
     )
 
     body, _, _ = await resolver.table_body(
@@ -99,7 +120,11 @@ async def test_table_render_falls_back_to_all_columns_when_every_saved_id_is_sta
         page=page, row_indices=[0], highlighted_row_indices=[]
     )
     resolver = ContentResolution(
-        content=Mock(), tables=tables, source_views=Mock(), thumbnails=Mock()
+        content=Mock(),
+        tables=tables,
+        source_views=Mock(),
+        thumbnails=Mock(),
+        artifact_regions=Mock(),
     )
 
     body, _, _ = await resolver.table_body(
@@ -134,7 +159,11 @@ async def test_table_render_deduplicates_saved_column_ids_preserving_first_order
         page=page, row_indices=[0], highlighted_row_indices=[]
     )
     resolver = ContentResolution(
-        content=Mock(), tables=tables, source_views=Mock(), thumbnails=Mock()
+        content=Mock(),
+        tables=tables,
+        source_views=Mock(),
+        thumbnails=Mock(),
+        artifact_regions=Mock(),
     )
 
     body, _, _ = await resolver.table_body(

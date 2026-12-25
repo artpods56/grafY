@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -731,6 +732,7 @@ async def test_a_masked_later_page_is_drawn_from_its_own_tiles() -> None:
         geo_tiles=harness.tiles,
         source_views=harness.views,
         thumbnails=harness.thumbnails,
+        artifact_regions=Mock(),
     )
     access = WorkspaceAccess(
         actor=ActorContext(user_id=USER),

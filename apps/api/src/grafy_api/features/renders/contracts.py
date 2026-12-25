@@ -14,6 +14,10 @@ from grafy_core.domain.identity import WorkspaceAccess
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.geo.contracts import GeoRenderResponse
 from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.regions.contracts import (
+    InspectTiffRegionsRequest,
+    InspectTiffRegionsResponse,
+)
 from grafy_api.features.artifacts.source.contracts import (
     SourceInfoResponse,
     SourceRegionResponse,
@@ -131,10 +135,22 @@ class ArtifactThumbnailService(Protocol):
     ) -> ImageRead: ...
 
 
+class ArtifactRegionViewService(Protocol):
+    async def inspect(
+        self,
+        access: WorkspaceAccess,
+        artifact: UUID | ArtifactObject,
+        request: InspectTiffRegionsRequest,
+        *,
+        allow_overview: bool = False,
+    ) -> InspectTiffRegionsResponse: ...
+
+
 __all__ = [
     "ArtifactContentService",
     "ArtifactGeoService",
     "ArtifactGeoTileService",
+    "ArtifactRegionViewService",
     "ArtifactSourceViewService",
     "ArtifactTableService",
     "ArtifactThumbnailService",

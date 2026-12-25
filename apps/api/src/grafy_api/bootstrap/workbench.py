@@ -293,6 +293,7 @@ def build_workbench_components(
             geo_tiles=artifact_geo_tiles,
             source_views=artifact_source_views,
             thumbnails=artifact_thumbnails,
+            artifact_regions=artifact_regions,
         ),
         reviews=ReviewService(
             storage=resolved_storage,
