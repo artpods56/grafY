@@ -49,7 +49,7 @@ GEO_FEATURE_COLLECTION = ArtifactTypeSpec(
 )
 
 
-def _feature_property_fields(
+def infer_feature_property_fields(
     features: list[JsonObject],
 ) -> list[GeoFeaturePropertyMetadata]:
     observed: dict[str, set[GeoPropertyValueType]] = {}
@@ -136,7 +136,7 @@ def feature_collection_artifact() -> Artifact[GeoFeatureCollection]:
     ) -> EncodedArtifact:
         logical_content = value.canonical_json_bytes()
         content_hash = sha256(logical_content).hexdigest()
-        property_fields = _feature_property_fields(value.features)
+        property_fields = infer_feature_property_fields(value.features)
         manifest_metadata = GeoStoredFeatureCollectionMetadata(
             source_name=value.source_name,
             bounds=value.bounds,
@@ -234,4 +234,5 @@ __all__ = [
     "FEATURE_COLLECTION_ARTIFACT",
     "GEO_FEATURE_COLLECTION",
     "feature_collection_artifact",
+    "infer_feature_property_fields",
 ]

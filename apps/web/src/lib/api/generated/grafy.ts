@@ -443,6 +443,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/gpkg/layers": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Get Gpkg Layers
+         * @description The vector layers of a stored GeoPackage, for choosing one to read.
+         */
+        readonly get: operations["get_gpkg_layers_v1_workspaces__workspace_id__artifacts__artifact_id__gpkg_layers_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/image/info": {
         readonly parameters: {
             readonly query?: never;
@@ -4381,6 +4401,26 @@ export interface components {
             readonly line: components["schemas"]["GeoLineStyle"];
             readonly outline: components["schemas"]["GeoLineStyle"];
             readonly point: components["schemas"]["GeoPointStyle"];
+        };
+        /** GpkgLayersResponse */
+        readonly GpkgLayersResponse: {
+            /** Layers */
+            readonly layers: readonly components["schemas"]["GpkgLayerSummary"][];
+        };
+        /** GpkgLayerSummary */
+        readonly GpkgLayerSummary: {
+            /** Crs */
+            readonly crs: string | null;
+            /** Feature Count */
+            readonly feature_count: number | null;
+            /** Geometry Type */
+            readonly geometry_type: string;
+            /** Name */
+            readonly name: string;
+            /** Readable */
+            readonly readable: boolean;
+            /** Title */
+            readonly title: string;
         };
         /** GraphAgent */
         readonly GraphAgent: {
@@ -9458,6 +9498,72 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly get_gpkg_layers_v1_workspaces__workspace_id__artifacts__artifact_id__gpkg_layers_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GpkgLayersResponse"];
+                };
+            };
+            /** @description Not a GeoPackage file */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description The GeoPackage is too large to inspect */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description The GeoPackage is unreadable */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact content is unavailable */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
             };
         };
     };

@@ -124,6 +124,10 @@ export interface CommandContext {
   readonly canEditProject: boolean;
   /** The one held step calls another Graph. */
   readonly selectedIsCall: boolean;
+  /** The one held step is a Compose map, which takes another layer. */
+  readonly selectedIsComposeMap?: boolean;
+  /** The catalog has the map layer steps: "Add map layer" is offered. */
+  readonly canAddGisLayer?: boolean;
   /** The open Graph was reached through a call step: the caller's name. */
   readonly callerName: string | null;
   /** Graphs can be switched now (every edit confirmed). */
@@ -279,6 +283,9 @@ function canvasCommandStates(
         ? shown(!addBlocker, addBlocker)
         : HIDDEN,
     "canvas.addFiles": shown(!edit, edit),
+    "canvas.addGisLayer": ctx.canAddGisLayer
+      ? shown(!addBlocker, addBlocker)
+      : HIDDEN,
     "canvas.addNote": shown(!edit, edit),
     "canvas.addSection": shown(!edit, edit),
     "canvas.writeValue": shown(!edit, edit),
@@ -531,6 +538,9 @@ export function selectionLayout(
     ids.filter((id): id is CommandId => isCommandId(id) && states[id].visible);
   let primary = visible(layout.primary);
   let more = visible(layout.more);
+  if (ctx.selectedIsComposeMap && kind === "step") {
+    more = [...visible(["canvas.addGisLayer"]), ...more];
+  }
   // A step that needs an engine shows Pick an engine where Review would be.
   if (kind === "step" && states["step.pickEngine"].visible) {
     const at = primary.indexOf("canvas.connect");

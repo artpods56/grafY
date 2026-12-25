@@ -32,6 +32,7 @@ describe("AddSheet", () => {
     expect(rows).toEqual([
       "Add step",
       "Add files",
+      "Add map layer",
       "Choose from Library",
       "Note",
       "Named graph",

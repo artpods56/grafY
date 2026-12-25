@@ -19,6 +19,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(["text", "markdown"] as const)(
+  "leaves GeoJSON files on the map queue for a %s surface",
+  (previewKind) => {
+    const swr: PreviewCache = { cache: new Map(), mutate };
+    const surface: ArtifactCardSurfaceData = {
+      kind: "artifact",
+      previewKind,
+      artifactTypeId: "file.geojson",
+      typeLabel: "GeoJSON",
+      workspaceId: "ws",
+      artifact: {
+        artifact_id: "upload",
+        artifact_type: "file.geojson",
+        schema_version: 1,
+      },
+    };
+
+    const load = platePreviewLoad(surface, 256, swr);
+
+    expect(load).toBeNull();
+  },
+);
+
 it("requires the schema and the matching first page to draw a cached table", () => {
   const swr: PreviewCache = { cache: new Map(), mutate };
   const schema: TableSchema = {

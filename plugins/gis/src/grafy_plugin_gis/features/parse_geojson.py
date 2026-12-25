@@ -1,10 +1,12 @@
 """Parse a persisted GeoJSON document into an exact WGS84 collection."""
 
+import asyncio
 from typing import Annotated, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import GeoJsonFile, JsonFile
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.plugins import NodeCachePolicy
 from grafy_core.spatial.contracts import GeoFeatureCollection
 from pydantic import Field
 
@@ -20,14 +22,14 @@ class GeoJsonParseError(UserFacingNodeError):
 class GeoJsonParseInput(NodeInput):
     file: Annotated[
         GeoJsonFile | JsonFile,
-        Field(description="GeoJSON document artifact to parse."),
+        Field(description="GeoJSON document to parse."),
     ]
 
 
 class GeoJsonParseOutput(NodeOutput):
     features: Annotated[
         GeoFeatureCollection,
-        Field(description="Validated exact WGS84 GeoJSON FeatureCollection."),
+        Field(description="Features in WGS84 longitude and latitude."),
     ]
 
 
@@ -35,6 +37,7 @@ class GeoJsonParseOutput(NodeOutput):
     operator_id="gis.geojson.parse",
     version=1,
     title="Parse GeoJSON",
+    cache_policy=NodeCachePolicy.EXACT,
 )
 @final
 class ParseGeoJsonNode(Node[NodeConfig, GeoJsonParseInput, GeoJsonParseOutput]):
@@ -52,7 +55,8 @@ class ParseGeoJsonNode(Node[NodeConfig, GeoJsonParseInput, GeoJsonParseOutput]):
         content = await inputs.file.read(max_bytes=_HANDLE_READ_LIMIT)
         source_name = inputs.file.filename or "this file"
         try:
-            features = GeoFeatureCollection.from_geojson_bytes(
+            features = await asyncio.to_thread(
+                GeoFeatureCollection.from_geojson_bytes,
                 content,
                 source_name,
             )

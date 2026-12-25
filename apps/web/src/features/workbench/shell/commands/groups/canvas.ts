@@ -4,6 +4,7 @@ import {
   FlaskConical,
   Frame,
   Hand,
+  Layers,
   LayoutGrid,
   Link,
   Maximize,
@@ -44,6 +45,13 @@ export const canvasCommands = [
     icon: Upload,
     shortcut: { key: "u" },
     surfaces: ["dock", "kbd"],
+    group: "canvas",
+  },
+  {
+    id: "canvas.addGisLayer",
+    labelKey: "canvas.addGisLayer",
+    icon: Layers,
+    surfaces: ["dock", "sel", "ctx"],
     group: "canvas",
   },
   {

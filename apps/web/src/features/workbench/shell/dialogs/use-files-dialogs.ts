@@ -4,8 +4,8 @@ import * as React from "react";
 
 import type {
   ArtifactRef,
+  LibraryItem,
   NodeRegistry,
-  PlacedLibraryItem,
   SavedGraphOrigin,
 } from "@/lib/api";
 
@@ -21,7 +21,7 @@ import type { UseInStepRequest } from "./UseInStepDialog";
 import type { UseInStepContext } from "./use-in-step-reducer";
 
 /** A Library item as the ref a card and an origin hold. */
-export function libraryItemRef(item: PlacedLibraryItem): ArtifactRef {
+export function libraryItemRef(item: LibraryItem): ArtifactRef {
   return {
     artifact_id: item.artifact.artifact_id,
     artifact_type: item.artifact.artifact_type,

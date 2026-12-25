@@ -32,6 +32,7 @@ dependencies = [
     "opentelemetry-util-http>=0.66b2,<1",
     "pillow",
     "pydantic",
+    "pyproj>=3.7.0",
     "structlog>=25.5.0",
     "truststore>=0.10.4",
     "uvicorn[standard]>=0.38.0",

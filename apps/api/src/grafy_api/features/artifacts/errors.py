@@ -61,6 +61,17 @@ class ArtifactResponseTooLargeError(WorkbenchOperationError):
         self.max_byte_size = max_byte_size
 
 
+class GeoPackageUnreadableError(WorkbenchOperationError):
+    """A stored GeoPackage cannot be opened or its layers cannot be listed."""
+
+    failure_spec = FailureSpec(
+        code="artifact.gpkg_unreadable",
+        kind=FailureKind.VALIDATION,
+        public_message="GeoPackage is unreadable",
+        title="GeoPackage unreadable",
+    )
+
+
 class InvalidArtifactPayloadError(GrafyCoreError):
     """The requested artifact does not satisfy an authorable contract."""
 
@@ -218,6 +229,7 @@ __all__ = [
     "ArtifactBudgetExceededError",
     "ArtifactResponseTooLargeError",
     "GeoContentConflictError",
+    "GeoPackageUnreadableError",
     "GeoPatchLimitExceededError",
     "GeoRasterTileNotFoundError",
     "GeoRasterUnavailableError",

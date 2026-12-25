@@ -27,6 +27,7 @@ from grafy_core.contracts.files import (
     BMP_FILE,
     CSV_FILE,
     GEOJSON_FILE,
+    GPKG_FILE,
     JPEG_FILE,
     JSON_FILE,
     PNG_FILE,
@@ -535,4 +536,5 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
         GEOJSON_FILE.key,
         JSON_FILE.key,
         TIFF_FILE.key,
+        GPKG_FILE.key,
     }

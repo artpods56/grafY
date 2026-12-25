@@ -16,6 +16,7 @@ from grafy_api.features.artifacts.geo.contracts import (
     GeoRasterTileJsonResponse,
     GeoRenderRequest,
     GeoRenderResponse,
+    GpkgLayersResponse,
 )
 from grafy_api.features.artifacts.geo.patch_contracts import (
     GeoPatchReceipt,
@@ -76,6 +77,35 @@ async def get_geo_render_descriptor(
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     return await service.load_geo_render(artifact, workspace_id=access.workspace_id)
+
+
+@router.get(
+    "/artifacts/{artifact_id}/gpkg/layers",
+    response_model=GpkgLayersResponse,
+    responses={
+        400: {"model": WorkbenchErrorResponse, "description": "Not a GeoPackage file"},
+        404: {"model": WorkbenchErrorResponse, "description": "Artifact not found"},
+        413: {
+            "model": WorkbenchErrorResponse,
+            "description": "The GeoPackage is too large to inspect",
+        },
+        422: {"description": "The GeoPackage is unreadable"},
+        500: {
+            "model": WorkbenchErrorResponse,
+            "description": "Artifact content is unavailable",
+        },
+    },
+)
+async def get_gpkg_layers(
+    artifact_id: UUID,
+    service: ArtifactGeoDependency,
+    access: ViewArtifacts,
+    response: Response,
+) -> GpkgLayersResponse:
+    """The vector layers of a stored GeoPackage, for choosing one to read."""
+    layers = await service.load_gpkg_layers(access.workspace_id, artifact_id)
+    response.headers["Cache-Control"] = "private, max-age=300"
+    return layers
 
 
 @router.post(

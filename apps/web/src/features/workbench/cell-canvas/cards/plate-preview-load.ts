@@ -6,6 +6,7 @@ import {
 import type { TableSchema, ThumbnailEdge } from "@/lib/api/contract";
 import { getImageInfo, imagePath, imageTileUrl } from "@/lib/api/images";
 
+import { isGeoJsonFileArtifact } from "../../artifacts/artifact-card";
 import {
   cardTextKey,
   cardTextLimit,
@@ -147,6 +148,7 @@ export function platePreviewLoad(
     case "text":
     case "markdown": {
       if (!workspaceId || !artifact || surface.previewText != null) return null;
+      if (isGeoJsonFileArtifact(artifact)) return null;
       const key = cardTextKey(
         workspaceId,
         artifact.artifact_id,

@@ -479,14 +479,17 @@ requires a version bump. A conversion changes the artifact representation;
 unlike a field projection, it does not select a nested value. Configurable,
 lossy, or domain-significant transformations remain visible nodes.
 
-`file.txt@1` to `scalar.text@1` and `file.{png,jpeg,webp,tiff,bmp}@1` to
-`image.raster@1` are the conversions that start at a File format artifact.
+`file.txt@1` to `scalar.text@1`, `file.{png,jpeg,webp,tiff,bmp}@1` to
+`image.raster@1`, and `file.geojson@1` to `geo.feature_collection@1` are the
+conversions that start at a File format artifact.
 `file.txt@1` reads the stored bytes and decodes them as UTF-8, dropping a
 leading byte-order mark, and the raster image conversions verify that the image
 container parses cleanly as its declared format, with no choices to make, so
 they need no node; corrupt or mismatched bytes fail the conversion step.
 Formats with parsing options, such as CSV or Excel tables, still go through a
-visible import node.
+visible import node. Uploaded `.gpkg` files stay raw `file.gpkg@1` and are read
+explicitly via `gis.gpkg.read@1` because a GeoPackage can hold multiple layers,
+so a silent conversion would hide that choice.
 
 `text.markdown@1` to `scalar.text@1` is the source text of the Markdown, byte
 for byte; attached images are left out. The `markdown` field of the same value

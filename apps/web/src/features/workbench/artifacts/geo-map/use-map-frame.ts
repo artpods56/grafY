@@ -9,6 +9,7 @@ import type { MapFrameRequest } from "./map-snapshot-queue-reducer";
 import {
   forgetMapFailure,
   readMapFrame,
+  readMapRejection,
   requestMapFrame,
   subscribeMapFrame,
 } from "./map-snapshot-store";
@@ -31,6 +32,20 @@ export function useMapFrame(
     artifactId === null ? undefined : readMapFrame(artifactId);
   return React.useSyncExternalStore(subscribe, read, noFrame);
 }
+
+/** Whether the server refused to draw the artifact as a map for good. */
+export function useMapRejected(artifactId: string | null): boolean {
+  const subscribe = React.useCallback(
+    (listener: () => void) =>
+      artifactId === null ? () => {} : subscribeMapFrame(artifactId, listener),
+    [artifactId],
+  );
+  const read = () =>
+    artifactId !== null && readMapRejection(artifactId) !== undefined;
+  return React.useSyncExternalStore(subscribe, read, notRejected);
+}
+
+const notRejected = () => false;
 
 export function mapFrameKey(artifactId: string): string {
   return `map:${artifactId}`;
@@ -100,7 +115,11 @@ function drawMapFrame(
       stop();
       if (frame === null) {
         // On a slow link its tiles time out, and are cached for the next try.
-        reject(new Error("The map could not be drawn."));
+        // A refusal keeps its status, so the preview queue does not retry it.
+        reject(
+          readMapRejection(artifactId) ??
+            new Error("The map could not be drawn."),
+        );
       } else resolve();
     };
     const unsubscribe = subscribeMapFrame(artifactId, settle);

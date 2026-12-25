@@ -38,6 +38,7 @@ from grafy_api.shared.failures import (
     WorkbenchOperationError,
 )
 
+GEOJSON_FILE_ARTIFACT_TYPE = "file.geojson"
 GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
 MAX_CONCURRENT_VIRTUAL_SOURCES = 4
 """How many virtual rasters of one mosaic are read or rendered at once."""

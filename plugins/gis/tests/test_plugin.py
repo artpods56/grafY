@@ -19,6 +19,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
         ("gis.features.to_table", 1),
         ("gis.table.to_features", 1),
         ("gis.geojson.parse", 1),
+        ("gis.gpkg.read", 1),
         ("gis.wfs.import", 1),
         ("gis.geonames.lookup", 1),
         ("gis.sgkp.lookup", 1),

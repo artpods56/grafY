@@ -47,6 +47,13 @@ def test_deployment_table_resolves_json_and_declares_document_confirmation() -> 
     assert _spec_for(snapshot, "file.json").confirmation_rule.rule == "json_document"
 
 
+def test_deployment_table_resolves_geopackage_and_declares_magic_confirmation() -> None:
+    snapshot = _snapshot()
+
+    assert snapshot.extension_claims["gpkg"] == ArtifactTypeKey("file.gpkg", 1)
+    assert _spec_for(snapshot, "file.gpkg").confirmation_rule.rule == "magic"
+
+
 def test_deployment_table_resolves_a_rule_less_format_by_extension() -> None:
     snapshot = _snapshot()
 
@@ -81,6 +88,7 @@ def test_catalog_artifact_types_declare_preview_kinds() -> None:
     assert kinds["file.bmp"] is ArtifactPreviewKind.IMAGE
     assert kinds["file.pdf"] is ArtifactPreviewKind.PDF
     assert kinds["file.xlsx"] is ArtifactPreviewKind.FILE
+    assert kinds["file.gpkg"] is ArtifactPreviewKind.FILE
     assert kinds["file.geojson"] is ArtifactPreviewKind.TEXT
     assert kinds["file.json"] is ArtifactPreviewKind.TEXT
     assert kinds["file.csv"] is ArtifactPreviewKind.FILE

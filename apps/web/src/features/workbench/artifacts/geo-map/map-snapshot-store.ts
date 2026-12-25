@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api/client";
+
 import { setPreviewCameraMoving } from "../preview-queue/preview-queue-store";
 import {
   initialMapSnapshotQueue,
@@ -24,6 +26,8 @@ const MAX_FRAMES = 64;
 const CAMERA_REST_MS = 250;
 
 const frames = new Map<string, string>();
+/** Failures the server will repeat: the artifact cannot be a map (400, 413). */
+const rejections = new Map<string, ApiError>();
 const listeners = new Map<string, Set<() => void>>();
 let queue = initialMapSnapshotQueue;
 let renderer: AbortController | null = null;
@@ -45,16 +49,23 @@ function dispatch(action: MapSnapshotQueueAction) {
 
 async function drawFrame(request: MapFrameRequest, signal: AbortSignal) {
   let frame: Blob | null = null;
+  let rejection: ApiError | null = null;
   try {
     const { renderMapFrame } = await import("./map-snapshot-render");
     signal.throwIfAborted();
     frame = await renderMapFrame(request, signal);
-  } catch {
-    frame = null;
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 400 || error.status === 413)
+    ) {
+      rejection = error;
+    }
   }
   renderer = null;
   // A live map may have handed over its own frame meanwhile. It wins.
   const superseded = signal.aborted || queue.framed.has(request.artifactId);
+  if (rejection && !superseded) rejections.set(request.artifactId, rejection);
   dispatch({
     type: "render_finished",
     artifactId: request.artifactId,
@@ -134,6 +145,11 @@ export function readMapFrame(artifactId: string): string | null | undefined {
   return queue.failed.has(artifactId) ? null : undefined;
 }
 
+/** The answer that says this artifact will never draw as a map, if one came. */
+export function readMapRejection(artifactId: string): ApiError | undefined {
+  return rejections.get(artifactId);
+}
+
 /** Calls `listener` whenever the artifact's frame arrives, changes or fails. */
 export function subscribeMapFrame(artifactId: string, listener: () => void) {
   let set = listeners.get(artifactId);
@@ -151,6 +167,7 @@ export function subscribeMapFrame(artifactId: string, listener: () => void) {
 /** Lets a map that could not be drawn be asked for again. */
 export function forgetMapFailure(artifactId: string) {
   if (!queue.failed.has(artifactId)) return;
+  rejections.delete(artifactId);
   dispatch({ type: "failure_forgotten", artifactId });
   notify(artifactId);
 }

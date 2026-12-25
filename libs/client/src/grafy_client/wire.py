@@ -1052,6 +1052,19 @@ class GeoVectorStyle(BaseModel):
     point: GeoPointStyle
 
 
+class GpkgLayerSummary(BaseModel):
+    crs: str | None
+    feature_count: int | None
+    geometry_type: str
+    name: str
+    readable: bool
+    title: str
+
+
+class GpkgLayersResponse(BaseModel):
+    layers: list[GpkgLayerSummary]
+
+
 class GraphAgent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     context: list[AgentContextLink] = []

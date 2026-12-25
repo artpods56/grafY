@@ -10,6 +10,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     ConfirmationRule,
 )
+from grafy_core.artifacts.documents import GpkgFile
 from grafy_core.contracts.files import (
     BUILTIN_FILE_FORMATS,
     ExtensionClaimCollisionError,
@@ -35,6 +36,7 @@ def test_builtin_table_maps_every_claim_to_its_format_type() -> None:
     assert table["tif"] == ArtifactTypeKey("file.tiff", 1)
     assert table["jpeg"] == ArtifactTypeKey("file.jpeg", 1)
     assert table["md"] == ArtifactTypeKey("file.txt", 1)
+    assert table["gpkg"] == ArtifactTypeKey("file.gpkg", 1)
     assert "blob" not in table
 
 
@@ -96,6 +98,55 @@ def test_magic_confirmation_matches_the_declared_signatures() -> None:
     assert not tiff.confirms(b"II\x2a\x01")
 
 
+def _sqlite_header(application_id: bytes) -> bytes:
+    # The application id sits at offset 68 of the 100 byte database header.
+    return b"SQLite format 3\x00" + bytes(52) + application_id + bytes(28)
+
+
+@pytest.mark.parametrize("application_id", [b"GPKG", b"GP10", b"GP11", bytes(4)])
+def test_geopackage_confirmation_accepts_its_application_ids(
+    application_id: bytes,
+) -> None:
+    header = _sqlite_header(application_id)
+
+    confirmed = _spec("file.gpkg").confirmation_rule.confirms(header)
+
+    assert confirmed
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(_sqlite_header(b"MPBX"), id="mbtiles"),
+        pytest.param(_sqlite_header(b"GPKG")[:70], id="cut inside the id"),
+        pytest.param(b"SQLite format 3\x00", id="magic only"),
+        pytest.param(bytes(68) + b"GPKG", id="not sqlite"),
+    ],
+)
+def test_geopackage_confirmation_refuses_other_files(content: bytes) -> None:
+    rule = _spec("file.gpkg").confirmation_rule
+
+    confirmed = rule.confirms(content)
+
+    assert not confirmed
+
+
+def test_a_geopackage_handle_requires_its_media_type() -> None:
+    content = _sqlite_header(b"GPKG")
+
+    handle = GpkgFile.from_content(
+        content,
+        content_type="application/geopackage+sqlite3",
+        filename="parcels.gpkg",
+    )
+
+    assert handle.content_type == GpkgFile.media_type
+    with pytest.raises(ValueError, match="content type must be"):
+        GpkgFile.from_content(
+            content, content_type="application/octet-stream", filename=None
+        )
+
+
 def test_extension_claim_validation_refuses_invalid_specs() -> None:
     with pytest.raises(ValueError, match="only file.* types claim extensions"):
         ArtifactTypeSpec(
@@ -150,6 +201,7 @@ def test_builtin_file_formats_cross_plugin_boundaries_as_bytes() -> None:
         ("file.bmp", ArtifactPreviewKind.IMAGE),
         ("file.pdf", ArtifactPreviewKind.PDF),
         ("file.xlsx", ArtifactPreviewKind.FILE),
+        ("file.gpkg", ArtifactPreviewKind.FILE),
         ("file.geojson", ArtifactPreviewKind.TEXT),
         ("file.json", ArtifactPreviewKind.TEXT),
         ("file.csv", ArtifactPreviewKind.FILE),

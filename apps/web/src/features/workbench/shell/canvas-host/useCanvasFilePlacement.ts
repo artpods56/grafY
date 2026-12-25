@@ -491,6 +491,8 @@ export function useCanvasFilePlacement({
 
   const dropArtifact = React.useCallback(
     (event: DragEvent | React.DragEvent<HTMLElement>) => {
+      // Something above the canvas, such as a dialog, already took this drop.
+      if (event.defaultPrevented) return;
       if (!event.dataTransfer) return;
       if (libraryDragKind(event.dataTransfer) === "upload") {
         if (

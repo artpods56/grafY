@@ -59,6 +59,7 @@ import { useCanvasCleanup } from "./useCanvasCleanup";
 import { useCanvasConnections } from "./useCanvasConnections";
 import { useCanvasDeletion } from "./useCanvasDeletion";
 import { useCanvasDiscovery } from "./useCanvasDiscovery";
+import { useGisLayerPlacement } from "./useGisLayerPlacement";
 import {
   useCanvasFilePlacement,
   type CanvasAddFilesRequest,
@@ -450,6 +451,20 @@ export function useCanvasController({
     visibleCanvasPoint,
   });
 
+  const { addGisLayer } = useGisLayerPlacement({
+    registry,
+    localAuthoringEnabledRef,
+    nodesRef,
+    edgesRef,
+    authoredDocumentRef,
+    cellScene,
+    applyAuthoringCommands,
+    commitCardLayer,
+    canvasSelection,
+    cellCanvasHandle,
+    visibleCanvasPoint,
+  });
+
   const discoveryObstacles = React.useMemo(
     () =>
       cellScene?.graph.cards.filter(
@@ -825,6 +840,7 @@ export function useCanvasController({
     placeFolderDropGroups,
     placeLibraryItems,
     putFilesInStep,
+    addGisLayer,
     addFilesFrom,
     pickServiceEngine,
     ungroupArtifactCard: cellScene ? ungroupArtifacts : undefined,

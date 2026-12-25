@@ -85,6 +85,22 @@ class GeoRenderResponse(ApiResponse):
     layers: list[GeoRenderLayerResponse]
 
 
+class GpkgLayerSummary(ApiResponse):
+    name: str
+    title: str
+    geometry_type: str
+    feature_count: int | None
+    """``None`` when the layer could not be counted, or not in time."""
+    crs: str | None
+    """For example ``EPSG:2180``; ``None`` when the layer has none."""
+    readable: bool
+    """``False`` when ``gis.gpkg.read`` would refuse the layer."""
+
+
+class GpkgLayersResponse(ApiResponse):
+    layers: list[GpkgLayerSummary]
+
+
 class GeoExactFeatureResponse(ApiResponse):
     source_artifact_id: UUID
     feature_index: int = Field(ge=0)

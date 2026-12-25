@@ -98,11 +98,12 @@ TASKS = (
     TaskDefinition(
         "import_geo_data",
         "Bring in geographic data",
-        "Load features from GeoJSON or a web service, and move between features and tables.",
+        "Load features from GeoJSON, a GeoPackage or a web service, and move between features and tables.",
         "maps",
         operators=(
             "gis.wfs.import",
             "gis.geojson.parse",
+            "gis.gpkg.read",
             "gis.table.to_features",
             "gis.features.to_table",
             "gis.geonames.lookup",

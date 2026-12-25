@@ -641,7 +641,7 @@ async def test_wfs_import_default_page_limit_rejects_oversized_response(
     ("max_features", "message"),
     [
         (None, "unbounded WFS imports are not supported"),
-        (WFS_IMPORT_MAX_FEATURES + 1, "first-release limit of 10000"),
+        (WFS_IMPORT_MAX_FEATURES + 1, "must not exceed 10000"),
     ],
 )
 def test_wfs_import_requires_a_bounded_total_feature_limit(

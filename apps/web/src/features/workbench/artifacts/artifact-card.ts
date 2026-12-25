@@ -226,6 +226,12 @@ const GEO_MAP_ARTIFACT_TYPES = new Set([
   "geo.map_document",
 ]);
 
+export function isGeoJsonFileArtifact(
+  ref: Pick<ArtifactRef, "artifact_type" | "schema_version">,
+): boolean {
+  return ref.schema_version === 1 && ref.artifact_type === "file.geojson";
+}
+
 export function isGeoMapArtifact(
   ref: Pick<ArtifactRef, "artifact_type" | "schema_version">,
 ): boolean {

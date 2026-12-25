@@ -2,7 +2,13 @@
 
 from grafy_plugin_gis.declaration import GIS as DECLARED
 from grafy_plugin_gis.evaluation import geo_distance_scorer, geo_points
-from grafy_plugin_gis.features import from_table, parse_geojson, to_table, wfs_import
+from grafy_plugin_gis.features import (
+    from_table,
+    parse_geojson,
+    read_gpkg,
+    to_table,
+    wfs_import,
+)
 from grafy_plugin_gis.join import spatial_join
 from grafy_plugin_gis.lookup import geonames, sgkp
 from grafy_plugin_gis.maps import (
@@ -22,6 +28,7 @@ GIS = DECLARED.with_operators(
     to_table,
     from_table,
     parse_geojson,
+    read_gpkg,
     wfs_import,
     vector_layer,
     raster_layer,

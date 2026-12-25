@@ -9,16 +9,36 @@ from pydantic import Field, StrictInt, StrictStr, field_validator, model_validat
 
 
 class CommonLayerConfig(NodeConfig):
-    title: StrictStr = Field(min_length=1, max_length=1_024)
-    visible: bool = Field(default=True, json_schema_extra=field_ui(widget="switch"))
+    title: StrictStr = Field(min_length=1, max_length=1_024, title="Title")
+    visible: bool = Field(
+        default=True,
+        title="Visible",
+        description="Whether the layer is drawn on the map.",
+        json_schema_extra=field_ui(widget="switch"),
+    )
     opacity: float = Field(
-        default=1.0, ge=0.0, le=1.0, json_schema_extra=field_ui(widget="slider")
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        title="Opacity",
+        description="Layer transparency, from 0 (invisible) to 1 (fully opaque).",
+        json_schema_extra=field_ui(widget="slider"),
     )
     min_zoom: StrictInt = Field(
-        default=0, ge=0, le=24, json_schema_extra=field_ui(advanced=True)
+        default=0,
+        ge=0,
+        le=24,
+        title="Minimum zoom",
+        description="Lowest zoom level at which the layer is drawn.",
+        json_schema_extra=field_ui(advanced=True),
     )
     max_zoom: StrictInt = Field(
-        default=22, ge=0, le=24, json_schema_extra=field_ui(advanced=True)
+        default=22,
+        ge=0,
+        le=24,
+        title="Maximum zoom",
+        description="Highest zoom level at which the layer is drawn.",
+        json_schema_extra=field_ui(advanced=True),
     )
 
     @model_validator(mode="after")
