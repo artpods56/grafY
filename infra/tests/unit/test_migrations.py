@@ -16,6 +16,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from grafy_api.shared.settings import get_settings
+from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.feedback import (
     FeedbackClient,
     FeedbackElement,
@@ -24,8 +25,12 @@ from grafy_core.domain.feedback import (
     FeedbackStatus,
 )
 from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.project import ProjectDocument
+from grafy_core.nodes import InputPortSpec, OutputPortSpec
 from grafy_persistence import schema
+from grafy_testkit.kernel.builders import FakeOperator, FakePorts
 from grafy_workbench.schema.nodes import JsonSchemaBuilderConfig
 from sqlalchemy import (
     JSON,
@@ -1792,13 +1797,14 @@ def _ports_graph(
 
 
 def _migrate_ports_project(project: dict[str, Any]) -> dict[str, Any]:
-    """Run 0015 over one Project document; the live model must read the result."""
+    """Run 0015 over one Project document; the kernel must read every Graph of it."""
     migration = _ports_migration()
     migrated = deepcopy(project)
     assert migration._upgrade_document(PORTS_PROJECT_ID, migrated)
     # A second run changes nothing: no boundary nodes are left to remove.
     assert not migration._upgrade_document(PORTS_PROJECT_ID, migrated)
-    ProjectDocument.model_validate(migrated)
+    for graph in ProjectDocument.model_validate(migrated).graphs:
+        _expand_ports(migrated, graph.id)
     return migrated
 
 
@@ -2594,31 +2600,1003 @@ def test_ports_migration_rewrites_references_at_every_call_depth() -> None:
     assert migrated["graphs"][1]["document"]["edges"][0]["to_port"] == "items"
 
 
-def test_ports_migration_leaves_disabled_caller_edges_untouched() -> None:
-    callee = _ports_graph(
-        "callee",
+# What the migrated documents mean: the same reading a Run gives them (ADR 0040).
+
+PORTS_NUMBER = ArtifactTypeKey(id="scalar.integer", schema_version=1)
+
+
+def _fake_input(name: str, **options: Any) -> InputPortSpec:
+    return InputPortSpec(name=name, accepts=PORTS_NUMBER, required=False, **options)
+
+
+def _fake_output(name: str) -> OutputPortSpec:
+    return OutputPortSpec(name=name, produces=PORTS_NUMBER)
+
+
+PORTS_CATALOG = FakePorts(
+    {
+        "test.source": FakeOperator("Source", outputs=(_fake_output("result"),)),
+        "test.step": FakeOperator(
+            "Step",
+            inputs=(_fake_input("rows"), _fake_input("extra")),
+            outputs=(_fake_output("table"),),
+        ),
+        "test.collect": FakeOperator(
+            "Collect",
+            inputs=(_fake_input("items", variadic=True, instance_plugs=True),),
+            outputs=(_fake_output("list"),),
+        ),
+        "gis.geonames.lookup": FakeOperator(
+            "GeoNames",
+            inputs=(_fake_input("name"), _fake_input("near")),
+            outputs=(_fake_output("candidates"),),
+        ),
+    }
+)
+
+
+def _expand_ports(migrated: dict[str, Any], graph_id: str) -> ExpandedGraph:
+    return expand_graph(
+        ProjectDocument.model_validate(migrated),
+        graph_id,
+        project_id=PORTS_PROJECT_ID,
+        ports=PORTS_CATALOG,
+    )
+
+
+def _values_at(
+    expanded: ExpandedGraph, graph_id: str, node_id: str, *call_path: str
+) -> list[tuple[str, str]]:
+    """What reaches one step as ``(port, source)``, lists in the order they are read.
+
+    A source is the id of the step an edge reads, or of the origin held there.
+    """
+    key = InstanceKey(PORTS_PROJECT_ID, graph_id, call_path, node_id)
+    instance = expanded.instances[key]
+    plugs = [plug.id for plug in instance.node.input_plugs]
+    values = [
+        (connection.edge.to_port, connection.edge.to_plug, connection.source.node_id)
+        for connection in instance.connections
+    ]
+    values += [
+        (origin.to_port, origin.to_plug, origin.id) for origin in instance.origins
+    ]
+    values.sort(key=lambda item: (item[0], plugs.index(item[1]) if item[1] else -1))
+    return [(port, source) for port, _plug, source in values]
+
+
+def _conversions(*ids: str) -> list[dict[str, Any]]:
+    return [{"id": step, "version": 1} for step in ids]
+
+
+def _ports_view(
+    *sources: dict[str, Any], coordinator: tuple[str, str] | None = None
+) -> dict[str, Any]:
+    """A View with one pane per source, ``pane-0`` first."""
+    panes = [
+        {"id": f"pane-{index}", "source": source}
+        for index, source in enumerate(sources)
+    ]
+    root: dict[str, Any] = {"kind": "leaf", "pane_id": "pane-0"}
+    for index in range(1, len(panes)):
+        root = {
+            "kind": "split",
+            "id": f"split-{index}",
+            "axis": "row",
+            "first": root,
+            "second": {"kind": "leaf", "pane_id": f"pane-{index}"},
+        }
+    view: dict[str, Any] = {
+        "id": "view-1",
+        "title": "View",
+        "root": root,
+        "panes": panes,
+    }
+    if coordinator is not None:
+        view["coordinator_kind"] = "sequence-review"
+        view["coordinator_node_id"], view["coordinator_port"] = coordinator
+    return view
+
+
+def _ports_presentation(
+    *,
+    views: list[dict[str, Any]] | None = None,
+    links: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    links = links or []
+    return {
+        "cards": [
+            {"id": link["target_card_id"], "position": {"x": 0, "y": 0}}
+            for link in links
+        ],
+        "links": links,
+        "bindings": [],
+        "annotations": [],
+        "views": views or [],
+    }
+
+
+def _pane_sources(migrated: dict[str, Any], index: int = 0) -> list[dict[str, Any]]:
+    document = migrated["graphs"][index]["document"]
+    return [pane["source"] for pane in document["presentation"]["views"][0]["panes"]]
+
+
+def _collect_graph(*, origins: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """A Graph that lists its ``first`` input before its ``second``."""
+    return _ports_graph(
+        "lib",
         nodes=[
-            _boundary_input("in", "table"),
-            _ports_node("load", "table.load"),
-            _ports_node("merge", "table.merge"),
+            _boundary_input("in-1", "first", required=False),
+            _boundary_input("in-2", "second", required=False),
+            _ports_node(
+                "collect",
+                "test.collect",
+                plugs=[{"id": "a", "port": "items"}, {"id": "b", "port": "items"}],
+            ),
         ],
         edges=[
-            _ports_edge("e1", "in", "value", "load", "table"),
-            _ports_edge("e2", "in", "value", "merge", "table"),
+            _ports_edge("l1", "in-1", "value", "collect", "items", to_plug="a"),
+            _ports_edge("l2", "in-2", "value", "collect", "items", to_plug="b"),
+        ],
+        origins=origins,
+    )
+
+
+def test_ports_migration_keeps_list_order_when_the_caller_stored_edges_reversed() -> (
+    None
+):
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _ports_node("y", "test.source"),
+            _call_node("k", "lib"),
+        ],
+        edges=[
+            _ports_edge("e2", "y", "result", "k", "second"),
+            _ports_edge("e1", "x", "result", "k", "first"),
+        ],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, _collect_graph()]})
+
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "collect", "k") == [
+        ("items", "x"),
+        ("items", "y"),
+    ]
+
+
+def test_ports_migration_keeps_list_order_when_an_origin_comes_before_an_edge() -> None:
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("y", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e2", "y", "result", "k", "second")],
+        origins=[_ports_origin("held-x", "k", "first")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, _collect_graph()]})
+
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "collect", "k") == [
+        ("items", "held-x"),
+        ("items", "y"),
+    ]
+
+
+def test_ports_migration_puts_a_default_in_its_place_in_the_callers_list() -> None:
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("y", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e2", "y", "result", "k", "second")],
+    )
+    lib = _collect_graph(origins=[_ports_origin("default", "in-1", "value")])
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "collect", "k") == [
+        ("items", "default"),
+        ("items", "y"),
+    ]
+
+
+def _step_graph(
+    graph_id: str = "lib",
+    *,
+    origins: list[dict[str, Any]] | None = None,
+    **transport: Any,
+) -> dict[str, Any]:
+    """A Graph whose ``p`` input feeds ``step.rows`` and ``res`` publishes its table."""
+    return _ports_graph(
+        graph_id,
+        nodes=[
+            _boundary_input("in", "p", required=False),
+            _ports_node("step", "test.step"),
+            _boundary_output("out", "res"),
+        ],
+        edges=[
+            _ports_edge("l-in", "in", "value", "step", "rows", **transport),
+            _ports_edge("l-out", "step", "table", "out", "value"),
+        ],
+        origins=origins,
+    )
+
+
+def _feeding_and_open_callers() -> dict[str, Any]:
+    """``k1`` feeds ``p`` and ``k2`` leaves it to the default."""
+    return _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _call_node("k1", "lib"),
+            _call_node("k2", "lib"),
+        ],
+        edges=[_ports_edge("e1", "x", "result", "k1", "p")],
+    )
+
+
+def test_ports_migration_gives_a_default_only_to_callers_that_leave_it_open() -> None:
+    default = _ports_origin("default", "in", "value")
+    default["source_card_ids"] = ["card-of-lib"]
+    lib = _step_graph(
+        origins=[default],
+        conversion_path=_conversions("to-table"),
+        collection_mode="map",
+    )
+
+    migrated = _migrate_ports_project({"graphs": [_feeding_and_open_callers(), lib]})
+
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "step", "k1") == [("rows", "x")]
+    assert _values_at(expanded, "lib", "step", "k2") == [("rows", "default")]
+    # The boundary's own edge is gone, so the held copy carries what it did.
+    held = migrated["graphs"][0]["document"]["origins"][0]
+    assert held["value"] == PORTS_ARTIFACT_REF
+    assert held["conversion_path"] == _conversions("to-table")
+    assert held["collection_mode"] == "map"
+    # The card is on the callee's canvas, so it owns nothing here.
+    assert held["source_card_ids"] == [None]
+
+
+def test_ports_migration_keeps_a_standalone_default_with_its_transport() -> None:
+    default = _ports_origin("default", "in", "value")
+    default["conversion_path"] = _conversions("to-csv")
+    lib = _step_graph(
+        origins=[default],
+        conversion_path=_conversions("to-table"),
+        collection_mode="map",
+    )
+
+    migrated = _migrate_ports_project({"graphs": [lib]})
+
+    expanded = _expand_ports(migrated, "lib")
+    assert _values_at(expanded, "lib", "step") == [("rows", "default")]
+    held = migrated["graphs"][0]["document"]["origins"][0]
+    assert held["conversion_path"] == _conversions("to-csv", "to-table")
+    assert held["collection_mode"] == "map"
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [
+        {"projection": {"path": ["rows"]}},
+        {"conversion_path": _conversions(*(f"c{index}" for index in range(8)))},
+    ],
+    ids=["projection", "too-many-conversions"],
+)
+def test_ports_migration_logs_a_standalone_default_it_cannot_place(
+    transport: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    default = _ports_origin("default", "in", "value")
+    default["conversion_path"] = _conversions("to-csv")
+    lib = _step_graph(origins=[default], **transport)
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project({"graphs": [lib]})
+
+    assert migrated["graphs"][0]["document"]["origins"] == []
+    artifact_id = PORTS_ARTIFACT_REF["artifact_id"]
+    assert f"held value default (artifact {artifact_id}) on input p" in caplog.text
+
+
+def test_ports_migration_keeps_an_unplaceable_default_visible_at_the_call(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lib = _step_graph(
+        origins=[_ports_origin("default", "in", "value")],
+        projection={"path": ["rows"]},
+    )
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project(
+            {"graphs": [_feeding_and_open_callers(), lib]}
+        )
+
+    # An origin has no projection. The edge into k1 does, and still works.
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "step", "k1") == [("rows", "x")]
+    held = migrated["graphs"][0]["document"]["origins"][0]
+    assert (held["to_node"], held["to_port"]) == ("k2", "p@in")
+    assert held["value"] == PORTS_ARTIFACT_REF
+    assert "held value default" in caplog.text
+
+
+def test_ports_migration_logs_a_default_every_caller_overrides(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e1", "x", "result", "k", "p")],
+    )
+    lib = _step_graph(origins=[_ports_origin("default", "in", "value")])
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    assert _values_at(_expand_ports(migrated, "main"), "lib", "step", "k") == [
+        ("rows", "x")
+    ]
+    assert "graph lib: held value default" in caplog.text
+
+
+def test_ports_migration_unresolves_a_conversion_path_over_the_stored_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caller_path = _conversions(*(f"caller-{index}" for index in range(5)))
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _call_node("k", "lib"),
+            _ports_node("sink", "test.step"),
+        ],
+        edges=[
+            _ports_edge("e-in", "x", "result", "k", "p", conversion_path=caller_path),
+            _ports_edge("e-out", "k", "res", "sink", "rows"),
+        ],
+    )
+    lib = _step_graph(
+        conversion_path=_conversions(*(f"inner-{index}" for index in range(5)))
+    )
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    edges = {edge["id"]: edge for edge in migrated["graphs"][0]["document"]["edges"]}
+    assert edges["e-in"]["to_port"] == "p@in"
+    assert edges["e-in"]["conversion_path"] == caller_path
+    assert edges["e-out"]["from_port"] == "table"
+    assert "graph lib: 1 reference(s)" in caplog.text
+
+
+def test_ports_migration_keeps_an_agent_port_within_its_shorter_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    long_id = "n" * 150
+    lib = _ports_graph(
+        "lib",
+        nodes=[
+            _ports_node(long_id, "test.step"),
+            _ports_node("other", "test.step"),
+            _boundary_output("o" * 150, "res"),
+            _boundary_output("out-2", "res_2"),
+        ],
+        edges=[
+            _ports_edge("l1", long_id, "table", "o" * 150, "value"),
+            _ports_edge("l2", "other", "table", "out-2", "value"),
+        ],
+    )
+    context = [
+        {"id": f"ctx-{port}", "kind": "node_output", "node_id": "k", "port": port}
+        for port in ("res", "res_2")
+    ]
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("k", "lib"), _ports_node("sink", "test.step")],
+        edges=[_ports_edge("e1", "k", "res", "sink", "rows")],
+        agents=[{"id": "agent-1", "name": "Reader", "context": context, "tools": []}],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    document = migrated["graphs"][0]["document"]
+    lost, kept = (link["port"] for link in document["agents"][0]["context"])
+    assert kept == "table@other"
+    assert len(lost) <= 128
+    assert lost.startswith("res@")
+    # An edge holds the longer name, so the same output still resolves there.
+    assert document["edges"][0]["from_port"] == f"table@{long_id}"
+    assert "graph lib: 1 reference(s)" in caplog.text
+
+
+def test_ports_migration_shortens_an_unresolved_name_over_the_stored_limit() -> None:
+    long_id = "b" * 255
+    lib = _ports_graph(
+        "lib",
+        nodes=[_boundary_input(long_id, "p"), _boundary_output("out", "res")],
+        edges=[_ports_edge("l1", long_id, "value", "out", "value")],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e1", "x", "result", "k", "p")],
+    )
+
+    first = _migrate_ports_project({"graphs": [main, lib]})
+    second = _migrate_ports_project({"graphs": [main, lib]})
+
+    port = first["graphs"][0]["document"]["edges"][0]["to_port"]
+    assert port.startswith("p@")
+    assert len(port) <= 255
+    assert second == first
+
+
+def test_ports_migration_unresolves_a_derived_name_too_long_to_expose() -> None:
+    long_id = "n" * 252
+    lib = _ports_graph(
+        "lib",
+        nodes=[
+            _boundary_input("in", "p"),
+            _ports_node(long_id, "test.step"),
+            _ports_node("short", "test.step"),
+        ],
+        edges=[
+            _ports_edge("l1", "in", "value", long_id, "rows"),
+            _ports_edge("l2", "in", "value", "short", "rows"),
         ],
     )
     main = _ports_graph(
         "main",
-        nodes=[_ports_node("source", "scalar.text"), _call_node("call", "callee")],
-        edges=[_ports_edge("x-off", "source", "value", "call", "table", enabled=False)],
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e1", "x", "result", "k", "p")],
     )
 
-    migrated = _migrate_ports_project({"graphs": [main, callee]})
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
 
-    # Disabled edges neither satisfy nor report a port in either release.
+    assert migrated["graphs"][0]["document"]["edges"][0]["to_port"] == "p@in"
+
+
+def test_ports_migration_keeps_ids_of_copies_within_the_stored_limit() -> None:
+    lib = _ports_graph(
+        "lib",
+        nodes=[
+            _boundary_input("in", "p"),
+            _ports_node("one", "test.step"),
+            _ports_node("two", "test.step"),
+        ],
+        edges=[
+            _ports_edge("l1", "in", "value", "one", "rows"),
+            _ports_edge("l2", "in", "value", "two", "rows"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e" * 255, "x", "result", "k", "p")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    edge_ids = [edge["id"] for edge in migrated["graphs"][0]["document"]["edges"]]
+    assert edge_ids == ["e" * 255, "e" * 253 + "#2"]
+
+
+def test_ports_migration_survives_an_edge_and_an_origin_meeting_at_one_input() -> None:
+    lib = _ports_graph(
+        "lib",
+        nodes=[
+            _boundary_input("in-1", "p"),
+            _boundary_input("in-2", "q"),
+            _ports_node("step", "test.step"),
+        ],
+        edges=[
+            _ports_edge("l1", "in-1", "value", "step", "rows"),
+            _ports_edge("l2", "in-2", "value", "step", "rows"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e1", "x", "result", "k", "p")],
+        origins=[_ports_origin("held", "k", "q")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    # The document refuses an origin on an input an edge already satisfies.
+    document = migrated["graphs"][0]["document"]
+    assert document["edges"][0]["to_port"] == "rows"
+    assert document["origins"][0]["to_port"] == "q@in-2"
+
+
+def _nested_project(graph_order: tuple[str, ...]) -> dict[str, Any]:
+    """``a`` calls ``b``, whose boundaries are all wired to a call of ``lib``."""
+    lib = _collect_graph()
+    lib["document"]["nodes"].append(_boundary_output("lib-out", "listed"))
+    lib["document"]["edges"].append(
+        _ports_edge(
+            "l3",
+            "collect",
+            "list",
+            "lib-out",
+            "value",
+            conversion_path=_conversions("lib-out"),
+        )
+    )
+    lib["document"]["edges"][0]["conversion_path"] = _conversions("lib-in")
+    b = _ports_graph(
+        "b",
+        nodes=[
+            _boundary_input("bi-2", "beta", required=False),
+            _boundary_input("bi-1", "alpha", required=False),
+            _call_node("c", "lib"),
+            _boundary_output("bo", "res"),
+        ],
+        edges=[
+            _ports_edge("b2", "bi-2", "value", "c", "second"),
+            _ports_edge(
+                "b1",
+                "bi-1",
+                "value",
+                "c",
+                "first",
+                conversion_path=_conversions("b-in"),
+            ),
+            _ports_edge(
+                "b3",
+                "c",
+                "listed",
+                "bo",
+                "value",
+                conversion_path=_conversions("b-out"),
+            ),
+        ],
+    )
+    a = _ports_graph(
+        "a",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _ports_node("y", "test.source"),
+            _call_node("m", "b"),
+            _ports_node("sink", "test.step"),
+        ],
+        edges=[
+            _ports_edge("a2", "y", "result", "m", "beta"),
+            _ports_edge(
+                "a1", "x", "result", "m", "alpha", conversion_path=_conversions("a-in")
+            ),
+            _ports_edge("a3", "m", "res", "sink", "rows"),
+        ],
+    )
+    graphs = {"a": a, "b": b, "lib": lib}
+    return {"graphs": [graphs[graph_id] for graph_id in graph_order]}
+
+
+@pytest.mark.parametrize("order", [("a", "b", "lib"), ("lib", "b", "a")])
+def test_ports_migration_resolves_boundaries_wired_to_a_call(
+    order: tuple[str, ...], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project(_nested_project(order))
+
+    expanded = _expand_ports(migrated, "a")
+    assert _values_at(expanded, "lib", "collect", "m", "c") == [
+        ("items", "x"),
+        ("items", "y"),
+    ]
+    assert _values_at(expanded, "a", "sink") == [("rows", "collect")]
+    assert expanded.broken == ()
+    assert caplog.text == ""
+    a = migrated["graphs"][order.index("a")]["document"]
+    paths = {edge["id"]: edge["conversion_path"] for edge in a["edges"]}
+    assert paths == {
+        "a1": _conversions("a-in", "b-in", "lib-in"),
+        "a2": [],
+        "a3": _conversions("lib-out", "b-out"),
+    }
+
+
+def test_ports_migration_passes_a_nested_default_up_to_the_outer_call() -> None:
+    lib = _step_graph()
+    b = _ports_graph(
+        "b",
+        nodes=[_boundary_input("bi", "q", required=False), _call_node("c", "lib")],
+        edges=[_ports_edge("b1", "bi", "value", "c", "p")],
+        origins=[_ports_origin("default", "bi", "value")],
+    )
+    a = _ports_graph(
+        "a",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _call_node("m1", "b"),
+            _call_node("m2", "b"),
+        ],
+        edges=[_ports_edge("a1", "x", "result", "m1", "q")],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [a, b, lib]})
+
+    expanded = _expand_ports(migrated, "a")
+    assert _values_at(expanded, "lib", "step", "m1", "c") == [("rows", "x")]
+    assert _values_at(expanded, "lib", "step", "m2", "c") == [("rows", "default")]
+
+
+def test_ports_migration_gives_a_callees_default_to_a_call_inside_a_template() -> None:
+    lib = _step_graph(origins=[_ports_origin("default", "in", "value")])
+    b = _ports_graph(
+        "b",
+        nodes=[_call_node("c", "lib"), _boundary_output("bo", "res")],
+        edges=[_ports_edge("b1", "c", "res", "bo", "value")],
+    )
+    a = _ports_graph("a", nodes=[_call_node("m", "b")])
+
+    migrated = _migrate_ports_project({"graphs": [a, b, lib]})
+
+    expanded = _expand_ports(migrated, "a")
+    assert _values_at(expanded, "lib", "step", "m", "c") == [("rows", "default")]
+
+
+def test_ports_migration_ends_on_graphs_that_call_each_other() -> None:
+    project = {
+        "graphs": [
+            _ports_graph(
+                graph_id,
+                nodes=[_boundary_input("in", "p"), _call_node("c", callee)],
+                edges=[_ports_edge("e", "in", "value", "c", "p")],
+            )
+            for graph_id, callee in (("a", "b"), ("b", "a"))
+        ]
+    }
+
+    changed = _ports_migration()._upgrade_document(PORTS_PROJECT_ID, project)
+
+    # No valid document holds a cycle; the migration still has to come back.
+    assert changed
+    assert [len(graph["document"]["nodes"]) for graph in project["graphs"]] == [1, 1]
+
+
+def test_ports_migration_rewrites_every_view_reference_to_a_call_node() -> None:
+    lib = _ports_graph(
+        "lib",
+        nodes=[
+            _ports_node("step", "test.step"),
+            _ports_node("collect", "test.collect"),
+            _boundary_output("out-1", "res"),
+            _boundary_output("out-2", "all"),
+        ],
+        edges=[
+            _ports_edge("l1", "step", "table", "out-1", "value"),
+            _ports_edge("l2", "collect", "list", "out-2", "value"),
+        ],
+    )
+    view = _ports_view(
+        {"kind": "output", "node_id": "k", "port": "res"},
+        {"kind": "live-tool", "node_id": "k", "output_port": "all"},
+        {"kind": "live-tool", "node_id": "k"},
+        {"kind": "live-tool", "graph_id": "main", "node_id": "k", "output_port": "all"},
+        {"kind": "output", "node_id": "step", "port": "res"},
+        coordinator=("k", "all"),
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("k", "lib"), _ports_node("step", "test.step")],
+        presentation=_ports_presentation(views=[view]),
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    sources = _pane_sources(migrated)
+    assert sources[0]["port"] == "table"
+    assert [source["output_port"] for source in sources[1:4]] == [
+        "list",
+        "table",
+        "list",
+    ]
+    # A step that is no call keeps the port it names.
+    assert sources[4]["port"] == "res"
+    migrated_view = migrated["graphs"][0]["document"]["presentation"]["views"][0]
+    assert migrated_view["coordinator_port"] == "list"
+
+
+def test_ports_migration_unresolves_view_references_to_an_output_read_inside(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lib = _step_graph()
+    lib["document"]["nodes"].append(_ports_node("reader", "test.step"))
+    lib["document"]["edges"].append(
+        _ports_edge("l-use", "step", "table", "reader", "rows")
+    )
+    view = _ports_view(
+        {"kind": "output", "node_id": "k", "port": "res"},
+        {"kind": "live-tool", "node_id": "k"},
+        coordinator=("k", "res"),
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("k", "lib")],
+        presentation=_ports_presentation(views=[view]),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    sources = _pane_sources(migrated)
+    assert sources[0]["port"] == "res@out"
+    assert sources[1]["output_port"] == "res@out"
+    migrated_view = migrated["graphs"][0]["document"]["presentation"]["views"][0]
+    assert migrated_view["coordinator_port"] == "res@out"
+    assert "graph lib: 3 reference(s)" in caplog.text
+
+
+def test_ports_migration_unresolves_a_pane_on_an_output_the_boundary_converted() -> (
+    None
+):
+    lib = _step_graph()
+    lib["document"]["edges"][1]["conversion_path"] = _conversions("to-text")
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("k", "lib"), _ports_node("sink", "test.step")],
+        edges=[_ports_edge("e1", "k", "res", "sink", "rows")],
+        presentation=_ports_presentation(
+            views=[_ports_view({"kind": "output", "node_id": "k", "port": "res"})]
+        ),
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    # The edge carries the conversion. A pane cannot, and would show another value.
     edge = migrated["graphs"][0]["document"]["edges"][0]
-    assert edge["to_port"] == "table"
-    assert edge["enabled"] is False
+    assert edge["from_port"] == "table"
+    assert edge["conversion_path"] == _conversions("to-text")
+    assert _pane_sources(migrated)[0]["port"] == "res@out"
+
+
+def _config_project(*, feed: bool) -> dict[str, Any]:
+    lib = _ports_graph(
+        "lib",
+        nodes=[_boundary_input("in", "limit"), _ports_node("step", "test.step")],
+        edges=[_ports_edge("l1", "in", "value", "step", "config.limit")],
+        origins=[] if feed else [_ports_origin("default", "in", "value")],
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[_ports_node("x", "test.source"), _call_node("k", "lib")],
+        edges=[_ports_edge("e1", "x", "result", "k", "limit")] if feed else [],
+    )
+    return {"graphs": [main, lib]}
+
+
+def test_ports_migration_unresolves_an_input_that_set_a_config_field(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    project = _config_project(feed=True)
+
+    with caplog.at_level(logging.WARNING):
+        migrated = _migrate_ports_project(project)
+
+    assert migrated["graphs"][0]["document"]["edges"][0]["to_port"] == "limit@in"
+    assert "graph lib: 1 reference(s)" in caplog.text
+
+
+def test_ports_migration_keeps_a_default_for_a_config_field_inside() -> None:
+    migrated = _migrate_ports_project(_config_project(feed=False))
+
+    # No call can reach a setting, so the value stays where it was read.
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "step", "k") == [("config.limit", "default")]
+
+
+def test_ports_migration_rewrites_disabled_caller_edges() -> None:
+    lib = _step_graph()
+    lib["document"]["nodes"] += [
+        _boundary_input("in-2", "through"),
+        _boundary_output("out-2", "passed"),
+    ]
+    lib["document"]["edges"].append(
+        _ports_edge("l-pass", "in-2", "value", "out-2", "value")
+    )
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _call_node("k", "lib"),
+            _ports_node("sink", "test.step"),
+        ],
+        edges=[
+            _ports_edge("e-in", "x", "result", "k", "p", enabled=False),
+            _ports_edge("e-out", "k", "res", "sink", "rows", enabled=False),
+            _ports_edge("e-lost", "x", "result", "k", "through", enabled=False),
+        ],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    edges = {edge["id"]: edge for edge in migrated["graphs"][0]["document"]["edges"]}
+    assert not any(edge["enabled"] for edge in edges.values())
+    assert edges["e-in"]["to_port"] == "rows"
+    assert edges["e-out"]["from_port"] == "table"
+    assert edges["e-lost"]["to_port"] == "through@in-2"
+
+    # Enabling them again reads what they read before.
+    for edge_id in ("e-in", "e-out"):
+        edges[edge_id]["enabled"] = True
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "step", "k") == [("rows", "x")]
+    assert _values_at(expanded, "main", "sink") == [("rows", "step")]
+
+
+def test_ports_migration_adds_no_list_slot_for_a_disabled_second_feed() -> None:
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _ports_node("y", "test.source"),
+            _call_node("k", "lib"),
+        ],
+        edges=[
+            _ports_edge("e-off", "y", "result", "k", "first", enabled=False),
+            _ports_edge("e-on", "x", "result", "k", "first"),
+        ],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, _collect_graph()]})
+
+    # A list slot nothing feeds blocks the Run on some steps.
+    document = migrated["graphs"][0]["document"]
+    call = next(node for node in document["nodes"] if node["id"] == "k")
+    assert call["input_plugs"] == [{"id": "a", "port": "items"}]
+    assert [edge["to_plug"] for edge in document["edges"]] == [None, "a"]
+
+
+def test_ports_migration_never_binds_a_name_the_graph_did_not_have() -> None:
+    main = _ports_graph(
+        "main",
+        nodes=[
+            _ports_node("x", "test.source"),
+            _call_node("k", "lib"),
+            _ports_node("sink", "test.step"),
+        ],
+        edges=[
+            _ports_edge("e-in", "x", "result", "k", "rows"),
+            _ports_edge("e-out", "k", "table", "sink", "rows"),
+        ],
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, _step_graph()]})
+
+    # Both edges were dead: ``rows`` and ``table`` were never public names.
+    edges = migrated["graphs"][0]["document"]["edges"]
+    assert (edges[0]["to_port"], edges[1]["from_port"]) == ("rows@", "table@")
+    expanded = _expand_ports(migrated, "main")
+    assert _values_at(expanded, "lib", "step", "k") == []
+    assert _values_at(expanded, "main", "sink") == []
+
+
+@pytest.mark.parametrize(
+    ("inner", "stored", "port", "projection"),
+    [
+        ({"projection": {"path": ["name"]}}, None, "table", {"path": ["name"]}),
+        ({}, {"path": ["name"]}, "table", {"path": ["name"]}),
+        (
+            {"projection": {"path": ["name"]}},
+            {"path": ["first"]},
+            "res@out",
+            {"path": ["first"]},
+        ),
+        ({"conversion_path": _conversions("to-text")}, None, "res@out", None),
+        ({"collection_mode": "map"}, None, "res@out", None),
+    ],
+    ids=["inner", "link", "both", "conversion", "map"],
+)
+def test_ports_migration_keeps_what_a_card_link_showed(
+    inner: dict[str, Any],
+    stored: dict[str, Any] | None,
+    port: str,
+    projection: dict[str, Any] | None,
+) -> None:
+    lib = _step_graph()
+    lib["document"]["edges"][1].update(inner)
+    link = {
+        "id": "card-link-1",
+        "source_node_id": "k",
+        "source_port_name": "res",
+        "target_card_id": "card-1",
+        "projection": stored,
+    }
+    main = _ports_graph(
+        "main",
+        nodes=[_call_node("k", "lib")],
+        presentation=_ports_presentation(links=[link]),
+    )
+
+    migrated = _migrate_ports_project({"graphs": [main, lib]})
+
+    migrated_link = migrated["graphs"][0]["document"]["presentation"]["links"][0]
+    assert migrated_link["source_port_name"] == port
+    assert migrated_link["projection"] == projection
+
+
+def _place_lookup(*, with_near: bool) -> dict[str, Any]:
+    """The Graph the Web generated for a GeoNames lookup, with or without a point."""
+    nodes = [
+        _boundary_input("input-name", "name", required=True),
+        _ports_node("geonames-lookup", "gis.geonames.lookup"),
+        _boundary_output("output-candidates", "candidates"),
+    ]
+    edges = [
+        _ports_edge("edge-name", "input-name", "value", "geonames-lookup", "name"),
+        _ports_edge(
+            "edge-candidates",
+            "geonames-lookup",
+            "candidates",
+            "output-candidates",
+            "value",
+        ),
+    ]
+    if with_near:
+        nodes.append(_boundary_input("input-near", "near", required=False))
+        edges.append(
+            _ports_edge("edge-near", "input-near", "value", "geonames-lookup", "near")
+        )
+    return _ports_graph("lookup", nodes=nodes, edges=edges)
+
+
+@pytest.mark.parametrize(
+    ("with_near", "columns", "ignored"),
+    [
+        (False, {}, True),
+        (True, {}, False),
+        (False, {"query_lon_column": "lon", "query_lat_column": "lat"}, False),
+    ],
+    ids=["name-only", "with-near", "chosen-columns"],
+)
+def test_ports_migration_keeps_a_name_only_lookup_pane_name_only(
+    with_near: bool, columns: dict[str, str], ignored: bool
+) -> None:
+    source = {"kind": "live-tool", "graph_id": "lookup", **columns}
+    main = _ports_graph(
+        "main", presentation=_ports_presentation(views=[_ports_view(source)])
+    )
+
+    migrated = _migrate_ports_project(
+        {"graphs": [main, _place_lookup(with_near=with_near)]}
+    )
+
+    pane = _pane_sources(migrated)[0]
+    assert pane["output_port"] == "candidates"
+    assert pane.get("query_ignore_coordinates", False) is ignored
+
+
+def test_ports_migration_keeps_a_wrapped_name_only_lookup_name_only() -> None:
+    wrapper = _ports_graph(
+        "wrapper",
+        nodes=[
+            _boundary_input("in", "place"),
+            _call_node("c", "lookup"),
+            _boundary_output("out", "found"),
+        ],
+        edges=[
+            _ports_edge("w1", "in", "value", "c", "name"),
+            _ports_edge("w2", "c", "candidates", "out", "value"),
+        ],
+    )
+    main = _ports_graph(
+        "main",
+        presentation=_ports_presentation(
+            views=[_ports_view({"kind": "live-tool", "graph_id": "wrapper"})]
+        ),
+    )
+
+    migrated = _migrate_ports_project(
+        {"graphs": [main, wrapper, _place_lookup(with_near=False)]}
+    )
+
+    pane = _pane_sources(migrated)[0]
+    assert pane["output_port"] == "candidates"
+    assert pane["query_ignore_coordinates"] is True
 
 
 def test_ports_migration_leaves_projects_without_boundary_nodes_untouched() -> None:
