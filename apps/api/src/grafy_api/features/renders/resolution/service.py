@@ -17,6 +17,7 @@ from grafy_api.features.renders.contracts import (
     ArtifactContentService,
     ArtifactGeoService,
     ArtifactGeoTileService,
+    ArtifactRegionViewService,
     ArtifactSourceViewService,
     ArtifactTableService,
     ArtifactThumbnailService,
@@ -46,6 +47,7 @@ class RenderResolution:
         geo_tiles: ArtifactGeoTileService,
         source_views: ArtifactSourceViewService,
         thumbnails: ArtifactThumbnailService,
+        artifact_regions: ArtifactRegionViewService,
         underlay_limits: UnderlayLimits,
     ) -> None:
         self._content_resolution = ContentResolution(
@@ -53,6 +55,7 @@ class RenderResolution:
             tables=tables,
             source_views=source_views,
             thumbnails=thumbnails,
+            artifact_regions=artifact_regions,
         )
         self._canvas_resolution = CanvasResolution(content=self._content_resolution)
         self._geo_resolution = GeoResolution(

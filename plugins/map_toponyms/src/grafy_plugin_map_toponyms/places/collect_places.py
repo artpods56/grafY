@@ -3,11 +3,11 @@ from uuid import UUID
 
 from grafy_core.artifacts import NoConfig, NodeInput
 from grafy_core.artifacts.lineage import PortExplicitLineage
+from grafy_core.contracts.ocr import TiffRecognizedText
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.places.contracts import PlacesTableOutput
 from grafy_plugin_map_toponyms.places.table_builder import places_table_with_indices

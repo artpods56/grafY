@@ -4,7 +4,11 @@ import pytest
 from grafy_core.artifacts import ArtifactTypeKey, NoConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE, MarkdownValue
-from grafy_core.contracts.ocr import TextReading
+from grafy_core.contracts.ocr import (
+    TextReading,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+)
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_core.nodes import Node
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
@@ -15,10 +19,6 @@ from grafy_core.nodes.ports import (
     RequiresInput,
 )
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-)
 from grafy_plugin_map_toponyms.transliteration import (
     TransliterateConfig,
     TransliterateCyrillicNode,

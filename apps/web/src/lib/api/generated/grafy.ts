@@ -511,6 +511,40 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/inspect": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Inspect Tiff Regions */
+        readonly post: operations["inspect_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_inspect_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/patch": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Patch Tiff Regions */
+        readonly post: operations["patch_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_patch_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/source/info": {
         readonly parameters: {
             readonly query?: never;
@@ -2463,6 +2497,85 @@ export interface components {
             readonly origin: components["schemas"]["GraphOrigin"];
         };
         /**
+         * AddRegionOp
+         * @description Add a region from a polygon, or from an ``(x1, y1, x2, y2)`` box.
+         *
+         *     ``angle_deg`` turns the box clockwise on screen about its center.
+         */
+        readonly AddRegionOp: {
+            /**
+             * Angle Deg
+             * @default 0
+             */
+            readonly angle_deg: number;
+            /** Box */
+            readonly box?: readonly [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "add";
+            readonly polygon?: components["schemas"]["PixelPolygon"] | null;
+            /** Text */
+            readonly text?: string | null;
+        };
+        /**
+         * AdjustRegionBoxOp
+         * @description Resize, rotate and move a region in its own reading frame.
+         *
+         *     Left and right follow the reading direction, top and bottom are perpendicular
+         *     to it. Positive ``rotate_deg`` turns clockwise on screen.
+         */
+        readonly AdjustRegionBoxOp: {
+            /**
+             * Dx
+             * @default 0
+             */
+            readonly dx: number;
+            /**
+             * Dy
+             * @default 0
+             */
+            readonly dy: number;
+            /**
+             * Expand Bottom
+             * @default 0
+             */
+            readonly expand_bottom: number;
+            /**
+             * Expand Left
+             * @default 0
+             */
+            readonly expand_left: number;
+            /**
+             * Expand Right
+             * @default 0
+             */
+            readonly expand_right: number;
+            /**
+             * Expand Top
+             * @default 0
+             */
+            readonly expand_top: number;
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "adjust";
+            /**
+             * Rotate Deg
+             * @default 0
+             */
+            readonly rotate_deg: number;
+        };
+        /**
          * AdminOperatorStatusResponse
          * @description Whether the signed-in user may use the operator surfaces.
          */
@@ -3391,6 +3504,18 @@ export interface components {
         };
         /** @enum {string} */
         readonly DecisionStatus: "approved" | "picked" | "manual_pin" | "edited" | "rejected" | "proposed" | "handback";
+        /** DeleteRegionOp */
+        readonly DeleteRegionOp: {
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "delete";
+            /** Reason */
+            readonly reason?: string | null;
+        };
         /** DeploymentAgentModel */
         readonly DeploymentAgentModel: {
             /**
@@ -4717,6 +4842,58 @@ export interface components {
             readonly view_version?: string | null;
         };
         /**
+         * InspectTiffRegionsRequest
+         * @description Pick a rectangle, some regions to focus on, or neither for the whole window.
+         */
+        readonly InspectTiffRegionsRequest: {
+            /**
+             * Focus Padding Px
+             * @default 120
+             */
+            readonly focus_padding_px: number;
+            /** Focus Region Indices */
+            readonly focus_region_indices?: readonly number[] | null;
+            /** Grid Step Px */
+            readonly grid_step_px?: number | null;
+            /** Height */
+            readonly height?: number | null;
+            /** Highlight Indices */
+            readonly highlight_indices?: readonly number[];
+            /**
+             * Max Edge
+             * @default 1024
+             */
+            readonly max_edge: number;
+            /**
+             * Show Grid
+             * @default true
+             */
+            readonly show_grid: boolean;
+            /**
+             * Show Labels
+             * @default index
+             * @enum {string}
+             */
+            readonly show_labels: "index" | "index_and_text" | "none";
+            /**
+             * Use Preprocessed Raster
+             * @default false
+             */
+            readonly use_preprocessed_raster: boolean;
+            /** Width */
+            readonly width?: number | null;
+            /** X */
+            readonly x?: number | null;
+            /** Y */
+            readonly y?: number | null;
+        };
+        /** InspectTiffRegionsResponse */
+        readonly InspectTiffRegionsResponse: {
+            readonly inspection: components["schemas"]["TiffRegionInspection"];
+            /** Png Base64 */
+            readonly png_base64: string;
+        };
+        /**
          * InstanceHistoryEntryResponse
          * @description One output an instance had, what produced it, and whether it shows now.
          */
@@ -4945,6 +5122,18 @@ export interface components {
             readonly offset: number;
             /** Value */
             readonly value: string;
+        };
+        /** MergeRegionsOp */
+        readonly MergeRegionsOp: {
+            /** Indices */
+            readonly indices: readonly number[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "merge";
+            /** Text */
+            readonly text?: string | null;
         };
         /** MoveAnnotationPosition */
         readonly MoveAnnotationPosition: {
@@ -5269,6 +5458,25 @@ export interface components {
             /** Source Sequence Id */
             readonly source_sequence_id?: string | null;
         };
+        /** PatchTiffRegionsRequest */
+        readonly PatchTiffRegionsRequest: {
+            /** Expected Content Hash */
+            readonly expected_content_hash?: string | null;
+            /** Note */
+            readonly note?: string | null;
+            /** Ops */
+            readonly ops: readonly (components["schemas"]["DeleteRegionOp"] | components["schemas"]["SetRegionTextOp"] | components["schemas"]["AdjustRegionBoxOp"] | components["schemas"]["SetRegionPolygonOp"] | components["schemas"]["MergeRegionsOp"] | components["schemas"]["SplitRegionOp"] | components["schemas"]["AddRegionOp"])[];
+            readonly preview_crop?: components["schemas"]["InspectTiffRegionsRequest"] | null;
+            /** Title */
+            readonly title?: string | null;
+        };
+        /** PatchTiffRegionsResponse */
+        readonly PatchTiffRegionsResponse: {
+            readonly preview?: components["schemas"]["InspectTiffRegionsResponse"] | null;
+            /** Preview Error */
+            readonly preview_error?: string | null;
+            readonly receipt: components["schemas"]["TiffRegionPatchReceipt"];
+        };
         /** PdfInfoResponse */
         readonly PdfInfoResponse: {
             /** Page Count */
@@ -5363,6 +5571,12 @@ export interface components {
          * @enum {string}
          */
         readonly PersonalAccessTokenScope: "view_project" | "view_artifacts" | "view_runs" | "create_project" | "edit_project" | "checkpoint_project" | "start_run" | "cancel_run" | "manage_secrets";
+        readonly PixelCoordinate: number;
+        readonly PixelPoint: readonly [
+            components["schemas"]["PixelCoordinate"],
+            components["schemas"]["PixelCoordinate"]
+        ];
+        readonly PixelPolygon: readonly components["schemas"]["PixelPoint"][];
         /** PluginSpecResponse */
         readonly PluginSpecResponse: {
             /**
@@ -6574,6 +6788,32 @@ export interface components {
             /** Subscribed */
             readonly subscribed: boolean;
         };
+        /** SetRegionPolygonOp */
+        readonly SetRegionPolygonOp: {
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "set_polygon";
+            readonly polygon: components["schemas"]["PixelPolygon"];
+        };
+        /**
+         * SetRegionTextOp
+         * @description Replace a region's text, or send null to clear it.
+         */
+        readonly SetRegionTextOp: {
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "set_text";
+            /** Text */
+            readonly text: string | null;
+        };
         /**
          * SharedCredentialBindingMode
          * @enum {string}
@@ -6621,6 +6861,35 @@ export interface components {
         };
         /** @enum {string} */
         readonly SourceKind: "tiff" | "raster" | "pdf";
+        /**
+         * SplitRegionOp
+         * @description Cut a region in two across its reading axis (major) or along it (minor).
+         */
+        readonly SplitRegionOp: {
+            /**
+             * Axis
+             * @default major
+             * @enum {string}
+             */
+            readonly axis: "major" | "minor";
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "split";
+            /**
+             * Ratio
+             * @default 0.5
+             */
+            readonly ratio: number;
+            /** Texts */
+            readonly texts?: readonly [
+                string | null,
+                string | null
+            ] | null;
+        };
         /** StartAgentConversationRequest */
         readonly StartAgentConversationRequest: {
             /**
@@ -6894,6 +7163,125 @@ export interface components {
          * @enum {string}
          */
         readonly TableValueType: "text" | "integer" | "number" | "decimal" | "boolean" | "date" | "datetime" | "json" | "binary" | "unknown" | "mixed";
+        /** TiffPixelWindow */
+        readonly TiffPixelWindow: {
+            /** Col */
+            readonly col: number;
+            /** Height */
+            readonly height: number;
+            /** Page */
+            readonly page: number;
+            /** Row */
+            readonly row: number;
+            /** Width */
+            readonly width: number;
+        };
+        /**
+         * TiffRegionCrop
+         * @description The native rectangle a picture shows, and the size it was drawn at.
+         */
+        readonly TiffRegionCrop: {
+            /** Height */
+            readonly height: number;
+            /** Output Height */
+            readonly output_height: number;
+            /** Output Width */
+            readonly output_width: number;
+            /** Scale */
+            readonly scale: number;
+            /** Width */
+            readonly width: number;
+            /** X */
+            readonly x: number;
+            /** Y */
+            readonly y: number;
+        };
+        /** TiffRegionInspection */
+        readonly TiffRegionInspection: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Content Hash */
+            readonly content_hash: string | null;
+            readonly crop: components["schemas"]["TiffRegionCrop"];
+            /**
+             * Detail
+             * @enum {string}
+             */
+            readonly detail: "native" | "overview";
+            /**
+             * Drawn On
+             * @enum {string}
+             */
+            readonly drawn_on: "source" | "raster";
+            /** Suggested Tiles */
+            readonly suggested_tiles: readonly components["schemas"]["TiffRegionTile"][];
+            /** Tiles Truncated */
+            readonly tiles_truncated: boolean;
+            /** Total Regions */
+            readonly total_regions: number;
+            /** Visible Regions */
+            readonly visible_regions: readonly components["schemas"]["VisibleTiffRegion"][];
+            /** Visible Truncated */
+            readonly visible_truncated: boolean;
+            readonly window: components["schemas"]["TiffPixelWindow"];
+        };
+        /**
+         * TiffRegionPatchReceipt
+         * @description What a patch produced. ``index_map[i]`` is where base region ``i`` went.
+         */
+        readonly TiffRegionPatchReceipt: {
+            /** Added Indices */
+            readonly added_indices: readonly number[];
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Content Hash */
+            readonly content_hash: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /** Deleted Base Indices */
+            readonly deleted_base_indices: readonly number[];
+            /**
+             * Derived From Artifact Id
+             * Format: uuid
+             */
+            readonly derived_from_artifact_id: string;
+            /** Index Map */
+            readonly index_map: readonly (number | null)[];
+            /** Modified Indices */
+            readonly modified_indices: readonly number[];
+            /** Op Counts */
+            readonly op_counts: {
+                readonly [key: string]: number;
+            };
+            /** Total Regions */
+            readonly total_regions: number;
+        };
+        /** TiffRegionTile */
+        readonly TiffRegionTile: {
+            /** Height */
+            readonly height: number;
+            /** Region Count */
+            readonly region_count: number;
+            /** Width */
+            readonly width: number;
+            /** X */
+            readonly x: number;
+            /** Y */
+            readonly y: number;
+        };
         /**
          * ToolCallPayload
          * @description The model asked to call one of the Agent's tools (ADR 0021).
@@ -7324,6 +7712,31 @@ export interface components {
             readonly artifact_id?: string | null;
             /** Items */
             readonly items: readonly components["schemas"]["ViewSessionItem"][];
+        };
+        /** VisibleTiffRegion */
+        readonly VisibleTiffRegion: {
+            /** Bbox */
+            readonly bbox: readonly [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Clipped */
+            readonly clipped: boolean;
+            /** Index */
+            readonly index: number;
+            readonly polygon: components["schemas"]["PixelPolygon"];
+            /** Reading Confidence */
+            readonly reading_confidence: number | null;
+            /** Reading Model */
+            readonly reading_model: string | null;
+            /** Reading Text */
+            readonly reading_text: string | null;
+            /** Score */
+            readonly score: number | null;
+            /** Text */
+            readonly text: string | null;
         };
         /** WorkbenchErrorResponse */
         readonly WorkbenchErrorResponse: {
@@ -8870,6 +9283,195 @@ export interface operations {
             };
             /** @description Unreadable PDF or no stored source */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly inspect_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_inspect_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                /** @description An ocr.tiff_text_regions or ocr.tiff_recognized_text */
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["InspectTiffRegionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["InspectTiffRegionsResponse"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact, source image or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Crop or patched regions exceed the size limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The regions' source is not a supported image */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a TIFF text region artifact, or the regions, operations or crop asked for do not fit it */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly patch_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_patch_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                /** @description An ocr.tiff_text_regions or ocr.tiff_recognized_text */
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PatchTiffRegionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PatchTiffRegionsResponse"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Edit project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact, source image or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The artifact's content hash is not the expected one */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Crop or patched regions exceed the size limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The regions' source is not a supported image */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a TIFF text region artifact, or the regions, operations or crop asked for do not fit it */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

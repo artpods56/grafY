@@ -14,6 +14,7 @@ from grafy_core.contracts.ocr import (
     TextReading,
     TextRegion,
     TiffPage,
+    TiffTextRegions,
 )
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
@@ -25,7 +26,6 @@ from grafy_plugin_ai.litellm_ocr.paddle_recognizer import (
     PaddleCyrillicRecognizer,
 )
 from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.recognition.label_crop import NATIVE_CROP_PIXEL_LIMIT
 from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,

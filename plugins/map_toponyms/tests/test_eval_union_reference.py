@@ -4,15 +4,16 @@ from uuid import uuid4
 import pytest
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.ocr import TextReading, TextRegion
-from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
-from grafy_core.nodes.ports import Ref
-from grafy_core.raster.windows import TiffPixelWindow
-from grafy_plugin_map_toponyms.contracts import (
+from grafy_core.contracts.ocr import (
+    TextReading,
+    TextRegion,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
 )
+from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.evaluation.cyrillic_place_scorer import (
     CyrillicPlaceConfig,
     CyrillicPlaceTextScorer,

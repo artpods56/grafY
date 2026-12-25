@@ -1,5 +1,6 @@
 import pytest
 from grafy_api.bootstrap.families import build_application_registry
+from grafy_core.contracts.ocr import TiffTextRegions
 from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
@@ -12,7 +13,6 @@ from grafy_workbench.extract.nodes import ExtractFromTableConfig
 from grafy_workbench.extract.sequence_config import ExtractSequenceConfig
 from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
 from grafy_workbench.table.import_file import TableImportConfig
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
 from grafy_workbench.table.expand_abbreviations import ExpandAbbreviationsConfig

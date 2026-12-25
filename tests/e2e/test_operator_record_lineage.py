@@ -21,7 +21,11 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     NoConfig,
 )
-from grafy_core.contracts.ocr import TextReading
+from grafy_core.contracts.ocr import (
+    TextReading,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+)
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.artifacts.lineage import (
     ExplicitLineageMapping,
@@ -58,6 +62,7 @@ from grafy_core.contracts.table import (
     TableColumn,
     TableValueType,
 )
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_storage import LocalFileObjectStore
 
 from grafy_plugin_gis.artifacts import GEO_FEATURE_COLLECTION
@@ -74,11 +79,6 @@ from grafy_plugin_gis.features.to_table import (
     geo_features_to_table,
 )
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_map_toponyms.contracts import (
-    TiffPixelWindow,
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-)
 from grafy_plugin_map_toponyms.places.collect_places import (
     CollectMapPlacesInput,
     CollectMapPlacesNode,

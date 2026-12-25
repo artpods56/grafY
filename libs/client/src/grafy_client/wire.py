@@ -64,6 +64,31 @@ class AddOriginCommand(BaseModel):
     origin: GraphOrigin
 
 
+class AddRegionOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    angle_deg: Annotated[float, Field(ge=-90.0, le=90.0)] = 0.0
+    box: (
+        Annotated[tuple[float, float, float, float], Field(min_length=4, max_length=4)]
+        | None
+    ) = None
+    op: Literal["add"]
+    polygon: PixelPolygon | None = None
+    text: Annotated[str, Field(max_length=1024)] | None = None
+
+
+class AdjustRegionBoxOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dx: Annotated[float, Field(ge=-500.0, le=500.0)] = 0.0
+    dy: Annotated[float, Field(ge=-500.0, le=500.0)] = 0.0
+    expand_bottom: Annotated[float, Field(ge=-200.0, le=500.0)] = 0.0
+    expand_left: Annotated[float, Field(ge=-200.0, le=500.0)] = 0.0
+    expand_right: Annotated[float, Field(ge=-200.0, le=500.0)] = 0.0
+    expand_top: Annotated[float, Field(ge=-200.0, le=500.0)] = 0.0
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["adjust"]
+    rotate_deg: Annotated[float, Field(ge=-45.0, le=45.0)] = 0.0
+
+
 class AdminOperatorStatusResponse(BaseModel):
     is_operator: bool
 
@@ -569,6 +594,13 @@ class CustomAgentModel(BaseModel):
 type DecisionStatus = Literal[
     "approved", "picked", "manual_pin", "edited", "rejected", "proposed", "handback"
 ]
+
+
+class DeleteRegionOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["delete"]
+    reason: Annotated[str, Field(max_length=255)] | None = None
 
 
 class DeploymentAgentModel(BaseModel):
@@ -1335,6 +1367,35 @@ class InlineToolArgument(BaseModel):
     schema_version: int = 1
 
 
+class InspectTiffRegionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    focus_padding_px: Annotated[int, Field(ge=16.0, le=512.0)] = 120
+    focus_region_indices: (
+        Annotated[
+            list[Annotated[int, Field(ge=0.0)]], Field(min_length=1, max_length=20)
+        ]
+        | None
+    ) = None
+    grid_step_px: Annotated[int, Field(ge=25.0, le=500.0)] | None = None
+    height: Annotated[int, Field(ge=1.0)] | None = None
+    highlight_indices: Annotated[
+        list[Annotated[int, Field(ge=0.0)]], Field(max_length=50)
+    ] = Field(default_factory=list)
+    max_edge: Annotated[int, Field(ge=256.0, le=1024.0)] = 1024
+    show_grid: bool = True
+    show_labels: Literal["index", "index_and_text", "none"] = "index"
+    use_preprocessed_raster: bool = False
+    width: Annotated[int, Field(ge=1.0)] | None = None
+    x: Annotated[int, Field(ge=0.0)] | None = None
+    y: Annotated[int, Field(ge=0.0)] | None = None
+
+
+class InspectTiffRegionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inspection: TiffRegionInspection
+    png_base64: str
+
+
 class InspectionContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active_pane_id: Annotated[str, Field(max_length=255)] | None = None
@@ -1467,6 +1528,15 @@ class LineageItemLocatorModel(BaseModel):
 class MagicSegmentResponse(BaseModel):
     offset: int
     value: str
+
+
+class MergeRegionsOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    indices: Annotated[
+        list[Annotated[int, Field(ge=0.0)]], Field(min_length=2, max_length=8)
+    ]
+    op: Literal["merge"]
+    text: Annotated[str, Field(max_length=1024)] | None = None
 
 
 class MoveAnnotationPosition(BaseModel):
@@ -1638,6 +1708,36 @@ class OutputCheckWriteItem(BaseModel):
     source_sequence_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
 
 
+class PatchTiffRegionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_content_hash: str | None = None
+    note: Annotated[str, Field(max_length=1000)] | None = None
+    ops: Annotated[
+        list[
+            Annotated[
+                DeleteRegionOp
+                | SetRegionTextOp
+                | AdjustRegionBoxOp
+                | SetRegionPolygonOp
+                | MergeRegionsOp
+                | SplitRegionOp
+                | AddRegionOp,
+                Field(discriminator="op"),
+            ]
+        ],
+        Field(min_length=1, max_length=100),
+    ]
+    preview_crop: InspectTiffRegionsRequest | None = None
+    title: Annotated[str, Field(max_length=255)] | None = None
+
+
+class PatchTiffRegionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preview: InspectTiffRegionsResponse | None = None
+    preview_error: str | None = None
+    receipt: TiffRegionPatchReceipt
+
+
 class PdfInfoResponse(BaseModel):
     page_count: Annotated[int, Field(ge=1.0, le=1024.0)]
 
@@ -1685,6 +1785,14 @@ type PersonalAccessTokenScope = Literal[
     "cancel_run",
     "manage_secrets",
 ]
+
+type PixelCoordinate = Annotated[float, Field(ge=0.0)]
+
+type PixelPoint = Annotated[
+    tuple[PixelCoordinate, PixelCoordinate], Field(min_length=2, max_length=2)
+]
+
+type PixelPolygon = Annotated[list[PixelPoint], Field(min_length=3)]
 
 
 class PluginSpecResponse(BaseModel):
@@ -2305,6 +2413,20 @@ class SetPackSubscriptionRequest(BaseModel):
     subscribed: bool
 
 
+class SetRegionPolygonOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["set_polygon"]
+    polygon: PixelPolygon
+
+
+class SetRegionTextOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["set_text"]
+    text: Annotated[str, Field(max_length=1024)] | None
+
+
 type SharedCredentialBindingMode = Literal["credential", "deployment_default"]
 
 
@@ -2329,6 +2451,24 @@ class SourceInfoResponse(BaseModel):
 
 
 type SourceKind = Literal["tiff", "raster", "pdf"]
+
+
+class SplitRegionOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    axis: Literal["major", "minor"] = "major"
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["split"]
+    ratio: Annotated[float, Field(gt=0.1, lt=0.9)] = 0.5
+    texts: (
+        Annotated[
+            tuple[
+                Annotated[str, Field(max_length=1024)] | None,
+                Annotated[str, Field(max_length=1024)] | None,
+            ],
+            Field(min_length=2, max_length=2),
+        ]
+        | None
+    ) = None
 
 
 class StartAgentConversationRequest(BaseModel):
@@ -2527,6 +2667,66 @@ type TableValueType = Literal[
     "unknown",
     "mixed",
 ]
+
+
+class TiffPixelWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    col: Annotated[int, Field(ge=0.0)]
+    height: Annotated[int, Field(gt=0.0)]
+    page: Annotated[int, Field(ge=0.0)]
+    row: Annotated[int, Field(ge=0.0)]
+    width: Annotated[int, Field(gt=0.0)]
+
+
+class TiffRegionCrop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: Annotated[int, Field(ge=1.0)]
+    output_height: Annotated[int, Field(ge=1.0)]
+    output_width: Annotated[int, Field(ge=1.0)]
+    scale: float
+    width: Annotated[int, Field(ge=1.0)]
+    x: int
+    y: int
+
+
+class TiffRegionInspection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID
+    artifact_type: str
+    content_hash: str | None
+    crop: TiffRegionCrop
+    detail: Literal["native", "overview"]
+    drawn_on: Literal["source", "raster"]
+    suggested_tiles: list[TiffRegionTile]
+    tiles_truncated: bool
+    total_regions: int
+    visible_regions: list[VisibleTiffRegion]
+    visible_truncated: bool
+    window: TiffPixelWindow
+
+
+class TiffRegionPatchReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_indices: list[int]
+    artifact_id: UUID
+    artifact_type: str
+    content_hash: str | None
+    created_at: datetime
+    deleted_base_indices: list[int]
+    derived_from_artifact_id: UUID
+    index_map: list[int | None]
+    modified_indices: list[int]
+    op_counts: dict[str, int]
+    total_regions: int
+
+
+class TiffRegionTile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: int
+    region_count: int
+    width: int
+    x: int
+    y: int
 
 
 class ToolCallPayload(BaseModel):
@@ -2781,6 +2981,21 @@ class ViewSessionSelection(BaseModel):
 type Viewport = Annotated[
     ViewSessionMapViewport | ViewSessionImageViewport, Field(discriminator="kind")
 ]
+
+
+class VisibleTiffRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bbox: Annotated[
+        tuple[float, float, float, float], Field(min_length=4, max_length=4)
+    ]
+    clipped: bool
+    index: int
+    polygon: PixelPolygon
+    reading_confidence: float | None
+    reading_model: str | None
+    reading_text: str | None
+    score: float | None
+    text: str | None
 
 
 class WorkbenchErrorResponse(BaseModel):

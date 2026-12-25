@@ -43,6 +43,7 @@ from grafy_core.contracts.ocr import (
     DocumentOcrResult,
     TiffPage,
     TiffPageOpener,
+    TiffTextRegions,
 )
 from grafy_core.contracts.table import (
     TABLE_DATA,
@@ -86,7 +87,6 @@ from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
 from grafy_plugin_ai.litellm_ocr.craft import CRAFT_MODEL
 from grafy_plugin_ai.litellm_ocr.plugin import LITELLM_OCR
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.run_harness import (

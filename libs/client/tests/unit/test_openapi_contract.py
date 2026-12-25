@@ -306,6 +306,20 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "GeoFeatureQueryResponse",
         ),
         (
+            artifacts + "/regions/inspect",
+            "post",
+            ("application/json", "InspectTiffRegionsRequest"),
+            "200",
+            "InspectTiffRegionsResponse",
+        ),
+        (
+            artifacts + "/regions/patch",
+            "post",
+            ("application/json", "PatchTiffRegionsRequest"),
+            "201",
+            "PatchTiffRegionsResponse",
+        ),
+        (
             library_base + "/artifacts",
             "get",
             None,
@@ -583,6 +597,17 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "StartRunRequest",
             {"graph_id": ("string", None), "targets": ("array", ("object",))},
             frozenset({"graph_id"}),
+        ),
+        # ``text`` is required but nullable: an explicit null clears the region
+        # text, so the SDK must never drop the key from the payload.
+        (
+            "SetRegionTextOp",
+            {
+                "op": ("string", None),
+                "index": ("integer",),
+                "text": ("union", ("null",), ("string", None)),
+            },
+            frozenset({"op", "index", "text"}),
         ),
     )
     for model_name, expected_properties, expected_required in request_models:

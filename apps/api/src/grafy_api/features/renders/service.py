@@ -18,6 +18,7 @@ from grafy_api.features.renders.contracts import (
     ArtifactContentService,
     ArtifactGeoService,
     ArtifactGeoTileService,
+    ArtifactRegionViewService,
     ArtifactSourceViewService,
     ArtifactTableService,
     ArtifactThumbnailService,
@@ -47,6 +48,7 @@ class HeadlessRenderService:
         geo_tiles: ArtifactGeoTileService,
         source_views: ArtifactSourceViewService,
         thumbnails: ArtifactThumbnailService,
+        artifact_regions: ArtifactRegionViewService,
         concurrent_renders: int = MAX_CONCURRENT_RENDERS,
         acquire_timeout: float = ACQUIRE_TIMEOUT_SECONDS,
         timeout: float = RENDER_TIMEOUT_SECONDS,
@@ -68,6 +70,7 @@ class HeadlessRenderService:
             geo_tiles=geo_tiles,
             source_views=source_views,
             thumbnails=thumbnails,
+            artifact_regions=artifact_regions,
             underlay_limits=underlay_limits,
         )
         self._canvas = RenderCanvas(

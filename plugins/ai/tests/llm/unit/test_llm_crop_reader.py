@@ -12,7 +12,7 @@ from grafy_api.features.catalog.definitions import PACKS
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.node_secrets.resolution import NodeSecretDeploymentDefaults
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
+from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage, TiffTextRegions
 from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
@@ -28,6 +28,7 @@ from grafy_core.ports.node_secrets import (
 )
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.providers.egress import EgressPolicy
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_ai.llm.crop_reader import (
     VisionLlmCropReaderConfig,
     VisionLlmCropReaderError,
@@ -49,7 +50,6 @@ from grafy_plugin_ai.llm.openai_client import (
 )
 from grafy_plugin_ai.llm.plugin import LLM as LOADED_LLM
 from grafy_plugin_ai.llm.reasoning import ReasoningEffortChoice, ReasoningEffortLevel
-from grafy_plugin_map_toponyms.contracts import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.recognition.recognize import (
     ReadTiffTextNode,
     RecognizeConfig,

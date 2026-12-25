@@ -12,17 +12,17 @@ from grafy_core.contracts.metrics import (
     PrCountsAggregable,
     RatioAggregable,
 )
-from grafy_core.contracts.ocr import TextRegion
+from grafy_core.contracts.ocr import (
+    TextRegion,
+    TiffRecognizedRegion,
+    TiffRecognizedText,
+    TiffTextRegions,
+)
 from grafy_core.contracts.table import Table, TableValue, TableValueType
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.config_ui import field_ui
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import (
-    TiffRecognizedRegion,
-    TiffRecognizedText,
-    TiffTextRegions,
-)
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.evaluation.region_overlap import (
     optimal_assignment,

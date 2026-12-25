@@ -2,7 +2,7 @@ from typing import Literal, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.contracts.ocr import TextBoxDetector, TiffPageOpener
+from grafy_core.contracts.ocr import TextBoxDetector, TiffPageOpener, TiffTextRegions
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.nodes.ports import Ref
@@ -11,7 +11,6 @@ from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver
 from pydantic import Field
 
-from grafy_plugin_map_toponyms.contracts import TiffTextRegions
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
 from grafy_plugin_map_toponyms.detection.window_input import resolve_window_input

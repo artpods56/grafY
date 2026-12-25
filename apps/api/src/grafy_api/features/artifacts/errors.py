@@ -91,6 +91,47 @@ class ArtifactBudgetExceededError(GrafyCoreError):
         return str(self)
 
 
+class InvalidRegionRequestError(GrafyCoreError):
+    """The regions, operations or crop asked for do not fit the artifact."""
+
+    failure_spec = FailureSpec(
+        code="artifact.invalid_region_request",
+        kind=FailureKind.VALIDATION,
+        public_message="Region request is invalid",
+        title="Invalid region request",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
+class RegionContentConflictError(GrafyCoreError):
+    """The caller prepared a patch against different region content."""
+
+    failure_spec = FailureSpec(
+        code="artifact.region_content_conflict",
+        kind=FailureKind.CONFLICT,
+        public_message="The artifact's content hash is not the expected one",
+        title="Region content conflict",
+    )
+
+
+class RegionLimitExceededError(GrafyCoreError):
+    """A crop or a patched payload is larger than one request may handle."""
+
+    failure_spec = FailureSpec(
+        code="artifact.region_limit_exceeded",
+        kind=FailureKind.PAYLOAD_TOO_LARGE,
+        public_message="Region request exceeds the size limit",
+        title="Region limit exceeded",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
 __all__ = [
     "ArtifactBudgetExceededError",
     "ArtifactResponseTooLargeError",
@@ -98,4 +139,7 @@ __all__ = [
     "GeoRasterUnavailableError",
     "GeoRenderArtifactNotFoundError",
     "InvalidArtifactPayloadError",
+    "InvalidRegionRequestError",
+    "RegionContentConflictError",
+    "RegionLimitExceededError",
 ]

@@ -5,7 +5,12 @@ from typing import final, override
 
 from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
-from grafy_core.contracts.ocr import PixelAffine, PixelPoint, TiffPageOpener
+from grafy_core.contracts.ocr import (
+    PixelAffine,
+    PixelPoint,
+    TiffPageOpener,
+    TiffRecognizedText,
+)
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.context import UserFacingNodeError
@@ -17,7 +22,6 @@ from shapely import (
     make_valid,  # pyright: ignore[reportUnknownVariableType]
 )
 
-from grafy_plugin_map_toponyms.contracts import TiffRecognizedText
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 
 _COLUMNS = [

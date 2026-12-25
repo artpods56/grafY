@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.renders.draw.panes import ImagePaneSpec
@@ -39,6 +41,7 @@ async def test_window_pane_keeps_native_page_dimensions_for_a_cropped_picture() 
         tables=ArtifactTableService(harness.uow, harness.storage),
         source_views=harness.views,
         thumbnails=harness.thumbnails,
+        artifact_regions=Mock(),
     )
 
     pane, truncated, summary = await content.image_body(

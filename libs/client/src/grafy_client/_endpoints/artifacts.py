@@ -308,6 +308,40 @@ class ArtifactsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def inspect_tiff_regions(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        body: wire.InspectTiffRegionsRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.InspectTiffRegionsResponse]:
+        return await self._request(
+            "inspect_tiff_regions",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/regions/inspect",
+            wire.InspectTiffRegionsResponse,
+            body=body,
+            headers=headers,
+        )
+
+    async def patch_tiff_regions(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        body: wire.PatchTiffRegionsRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.PatchTiffRegionsResponse]:
+        return await self._request(
+            "patch_tiff_regions",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/regions/patch",
+            wire.PatchTiffRegionsResponse,
+            body=body,
+            headers=headers,
+        )
+
     async def pdf_info(
         self,
         *,

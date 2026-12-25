@@ -135,6 +135,14 @@ class PaneResolution:
             body, truncated, summary = await self._content.image_body(
                 access, artifact, viewport=viewport, selection=selection
             )
+        elif content_kind == "tiff_text" and artifact is not None:
+            body, truncated, summary = await self._content.tiff_text_body(
+                access,
+                artifact,
+                viewport=viewport,
+                selection=selection,
+                body_size=pane_body_size(rect),
+            )
         else:
             body, truncated, summary = self._content.fallback_body(
                 source, document, artifact, content_kind

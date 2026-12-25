@@ -9,6 +9,57 @@ are tools over REST like every other MCP tool (ADR 0023): the MCP layer calls
 the Workspace scoping of the artifact lookup live in the route and its service
 (`grafy_api.artifacts.source_views`), once.
 
+## TIFF text regions: inspect and patch
+
+`inspect_tiff_regions` (READ) and `patch_tiff_regions` (EDIT) let an agent see and
+fix the text regions of an `ocr.tiff_text_regions` or `ocr.tiff_recognized_text`
+artifact. They are thin MCP wrappers over
+`/v1/workspaces/{ws}/artifacts/{id}/regions/{inspect,patch}`, so capability checks
+and Workspace scoping live in the route, once.
+
+**Inspection** returns a PNG of a native page-pixel rectangle with the regions
+drawn on a coordinate grid, plus JSON metadata: `visible_regions` (each region's
+base `index`, `bbox`, `polygon`, detector `text`/`score`, and
+`reading_text`/`reading_confidence`/`reading_model`), `suggested_tiles`
+(1000x1000-ish windows covering the regions of the artifact's window, at most 64,
+with `tiles_truncated` set when more exist), and `crop` (with `scale` mapping
+picture pixels back to page pixels: `x = crop.x + u / scale`). The picture is at
+most 1024 on its longer side.
+
+**Native or overview.** `detail: "native"` means the picture was read from the
+page's own pixels, possibly shrunk to `max_edge`. A native read holds at most
+1,000,000 source pixels. An explicit rectangle over that is refused; the whole
+window or a focus on distant regions is cut from the page overview instead, usually
+enlarged, and says `detail: "overview"`. It shows where regions are but is too soft
+to read text from.
+
+**Base-index semantics.** Region indices are immutable `0..N-1` against the
+artifact that was inspected. A patch never mutates its base; it stores a new
+artifact whose indices may shift (deletions, merges, splits, adds). The receipt's
+`index_map[i]` says where base region `i` went (null when deleted). Chained
+patches must continue from the returned `artifact_id`, not the old one.
+
+**Patch ops.** Each op carries an `op` discriminator: `delete`, `set_text`
+(`text: null` clears `text` and `score` on `TiffTextRegions`; on
+`TiffRecognizedText` it clears `reading` and keeps the detector `text` and `score`),
+`adjust` (relative to the region's OBB reading axis; for vertical text taller
+than wide the major axis points downward), `set_polygon`, `merge`, `split` (both
+pieces lose the region's text unless `texts` is supplied), and `add` (with
+`polygon` XOR `box`+`angle_deg`). A polygon holds at most 512 vertices.
+`expected_content_hash` guards against patching a stale base (409 on mismatch).
+
+**Closed visual loop.** Passing `preview_crop` (same shape as the inspect
+arguments) renders the committed artifact and returns the picture alongside the
+receipt. Region indices in `preview_crop` address the patched artifact. The patch
+is committed before the preview is attempted, so a rendering failure, or a preview
+that takes more than 10 seconds, returns `receipt` plus `preview_error` without
+duplicating the artifact.
+
+**Transport.** The PNG travels as MCP image content; its description travels as
+JSON in a text block and in `structured_content`. Base64 never appears in either
+— the `grafy_client` decodes the wire `png_base64` into bytes before the MCP
+layer sees it.
+
 ## One pixel space per page
 
 Coordinates are zero-based from the top-left, x right, y down, and a rectangle is
