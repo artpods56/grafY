@@ -34,6 +34,11 @@ class AuthConfig(BaseSettings):
     oidc_allowed_signing_algorithms: tuple[str, ...] = ("RS256",)
     oidc_auth_wrapping_key: SecretStr | None = None
     oidc_auth_wrapping_key_version: int = Field(default=1, ge=1)
+    # How long past its five-minute freshness the last validated discovery
+    # document and signing keys may serve while the provider is unreachable.
+    # 0 fails closed as soon as the copy expires.
+    oidc_discovery_stale_if_error_seconds: int = Field(default=86400, ge=0, le=604800)
+    oidc_jwks_stale_if_error_seconds: int = Field(default=3600, ge=0, le=86400)
     oidc_login_transaction_ttl_seconds: int = Field(default=300, ge=30, le=900)
     auth_session_idle_seconds: int = Field(default=1800, ge=60)
     auth_session_absolute_seconds: int = Field(default=28800, ge=300)

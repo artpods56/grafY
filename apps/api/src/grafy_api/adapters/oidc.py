@@ -1,56 +1,206 @@
 """OpenID Connect discovery, key fetch, and ID token validation.
 
-An unexpired cache is returned before any network call. A failed refresh does
-not serve that cache: the caller already returned it while it was fresh, and a
-provider outage after expiry fails closed.
+Discovery metadata and signing keys are cached in process once validated, and
+are returned without a network call for five minutes. After that, a provider that
+cannot be reached (DNS, connection, timeout, HTTP 408, 429 or 5xx) leaves the
+last validated copy serving for a configured stale-if-error window. Any other
+answer is a verdict rather than an outage: it drops the cached copy and fails
+closed. A forced key refresh, made for an unknown signing key, never settles for
+the copy it is replacing.
 """
 
-from datetime import UTC, datetime, timedelta
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 import hmac
 import math
+import time
 from typing import Any, cast
 
 from authlib.jose import JsonWebToken, JoseError
 import httpx
+import structlog
 
 from grafy_shared.config import AuthConfig
 
 from grafy_api.ports.oidc import (
     ProviderMetadata,
     OidcProtocolError,
+    OidcProviderUnavailableError,
     require_config_value,
 )
 from grafy_api.shared.secret_digest import digest_secret
+
+logger = structlog.get_logger(__name__)
+
+_FRESH_SECONDS = 300.0
+# The request never got a whole answer. A malformed or refused request is not
+# listed: httpx raises those as other TransportError subclasses.
+_TRANSPORT_OUTAGES = (
+    httpx.NetworkError,
+    httpx.TimeoutException,
+    httpx.RemoteProtocolError,
+    httpx.ProxyError,
+)
+
+
+def _is_outage_status(status_code: int) -> bool:
+    return status_code >= 500 or status_code in (408, 429)
+
+
+class _ProviderOutage(OidcProviderUnavailableError):
+    """The provider did not answer, so the last validated copy may still serve."""
+
+    def __init__(self, code: str, *, reason: str) -> None:
+        self.reason = reason
+        super().__init__(code)
+
+
+async def _fetch_json(url: str, *, unavailable_code: str) -> object:
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(url)
+        response.raise_for_status()
+        return response.json()
+    except _TRANSPORT_OUTAGES as exc:
+        raise _ProviderOutage(unavailable_code, reason=type(exc).__name__) from exc
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        if _is_outage_status(status_code):
+            raise _ProviderOutage(
+                unavailable_code, reason=f"http_{status_code}"
+            ) from exc
+        raise OidcProviderUnavailableError(unavailable_code) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise OidcProviderUnavailableError(unavailable_code) from exc
+
+
+def _is_key_set(payload: object) -> bool:
+    """True for a JWK Set, or a bare key list, holding at least one typed key."""
+
+    if isinstance(payload, dict):
+        payload = cast(dict[str, object], payload).get("keys")
+    if not isinstance(payload, list):
+        return False
+    keys = cast(list[object], payload)
+    for key in keys:
+        if not isinstance(key, dict):
+            return False
+        if not isinstance(cast(dict[str, object], key).get("kty"), str):
+            return False
+    return bool(keys)
+
+
+class _ValidatedCache[Document]:
+    """The last validated copy of one provider document.
+
+    Callers that arrive while a fetch is in flight share its outcome, so a slow or
+    unreachable provider is asked once, not once by every waiting request.
+    """
+
+    def __init__(
+        self,
+        *,
+        fetch: Callable[[], Awaitable[Document]],
+        stale_if_error_seconds: int,
+        stale_event: str,
+        clock: Callable[[], float],
+    ) -> None:
+        self._fetch = fetch
+        self._stale_if_error_seconds = stale_if_error_seconds
+        self._stale_event = stale_event
+        self._clock = clock
+        self._document: Document | None = None
+        self._fetched_at = 0.0
+        self._failure: OidcProtocolError | None = None
+        self._finished_fetches = 0
+        self._lock = asyncio.Lock()
+
+    async def get(self, *, force_refresh: bool = False) -> Document:
+        if (
+            not force_refresh
+            and self._document is not None
+            and self._clock() - self._fetched_at < _FRESH_SECONDS
+        ):
+            return self._document
+        finished_on_arrival = self._finished_fetches
+        async with self._lock:
+            if self._finished_fetches == finished_on_arrival:
+                await self._refresh()
+            document = self._document
+            failure = self._failure
+        if failure is None:
+            return cast(Document, document)
+        if (
+            isinstance(failure, _ProviderOutage)
+            and not force_refresh
+            and document is not None
+        ):
+            age = self._clock() - self._fetched_at
+            if age < _FRESH_SECONDS + self._stale_if_error_seconds:
+                logger.warning(
+                    self._stale_event,
+                    age_seconds=int(age),
+                    reason=failure.reason,
+                )
+                return document
+        raise failure.with_traceback(None)
+
+    async def _refresh(self) -> None:
+        try:
+            document = await self._fetch()
+        except _ProviderOutage as error:
+            self._failure = error
+        except OidcProtocolError as error:
+            # The provider answered and was refused; nothing older vouches for it.
+            self._document = None
+            self._failure = error
+        else:
+            self._document = document
+            self._fetched_at = self._clock()
+            self._failure = None
+        self._finished_fetches += 1
 
 
 class OidcProvider:
     """The configured issuer's discovery document, JWKS, and token endpoint."""
 
-    def __init__(self, auth: AuthConfig, *, callback_url: str) -> None:
+    def __init__(
+        self,
+        auth: AuthConfig,
+        *,
+        callback_url: str,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._auth = auth
         self._callback_url = callback_url
-        self._metadata: ProviderMetadata | None = None
-        self._metadata_expires_at: datetime | None = None
-        self._jwks: dict[str, object] | list[object] | None = None
-        self._jwks_expires_at: datetime | None = None
+        self._metadata = _ValidatedCache(
+            fetch=self._fetch_metadata,
+            stale_if_error_seconds=auth.oidc_discovery_stale_if_error_seconds,
+            stale_event="oidc_discovery_stale",
+            clock=clock,
+        )
+        self._signing_keys = _ValidatedCache(
+            fetch=self._fetch_keys,
+            stale_if_error_seconds=auth.oidc_jwks_stale_if_error_seconds,
+            stale_event="oidc_jwks_stale",
+            clock=clock,
+        )
 
     async def discover(self) -> ProviderMetadata:
-        now = datetime.now(UTC)
-        if (
-            self._metadata is not None
-            and self._metadata_expires_at is not None
-            and self._metadata_expires_at > now
-        ):
-            return self._metadata
+        return await self._metadata.get()
+
+    async def keys(
+        self, *, force_refresh: bool = False
+    ) -> dict[str, object] | list[object]:
+        return await self._signing_keys.get(force_refresh=force_refresh)
+
+    async def _fetch_metadata(self) -> ProviderMetadata:
         issuer = require_config_value(self._auth.oidc_issuer)
-        discovery_url = f"{issuer}/.well-known/openid-configuration"
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(discovery_url)
-            response.raise_for_status()
-            raw_payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise OidcProtocolError("provider_discovery_unavailable") from exc
+        raw_payload = await _fetch_json(
+            f"{issuer}/.well-known/openid-configuration",
+            unavailable_code="provider_discovery_unavailable",
+        )
         if not isinstance(raw_payload, dict):
             raise OidcProtocolError("invalid_provider_metadata")
         payload = cast(dict[str, object], raw_payload)
@@ -64,41 +214,21 @@ class OidcProvider:
             for value in (authorization_endpoint, token_endpoint, jwks_uri)
         ):
             raise OidcProtocolError("invalid_provider_metadata")
-        metadata = ProviderMetadata(
+        return ProviderMetadata(
             issuer=issuer,
             authorization_endpoint=cast(str, authorization_endpoint),
             token_endpoint=cast(str, token_endpoint),
             jwks_uri=cast(str, jwks_uri),
         )
-        self._metadata = metadata
-        self._metadata_expires_at = now + timedelta(minutes=5)
-        return metadata
 
-    async def keys(
-        self, *, force_refresh: bool = False
-    ) -> dict[str, object] | list[object]:
-        now = datetime.now(UTC)
-        if (
-            not force_refresh
-            and self._jwks is not None
-            and self._jwks_expires_at is not None
-            and self._jwks_expires_at > now
-        ):
-            return self._jwks
+    async def _fetch_keys(self) -> dict[str, object] | list[object]:
         metadata = await self.discover()
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(metadata.jwks_uri)
-            response.raise_for_status()
-            raw_payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise OidcProtocolError("provider_keys_unavailable") from exc
-        if not isinstance(raw_payload, (dict, list)):
+        payload = await _fetch_json(
+            metadata.jwks_uri, unavailable_code="provider_keys_unavailable"
+        )
+        if not _is_key_set(payload):
             raise OidcProtocolError("invalid_provider_keys")
-        payload = cast(dict[str, object] | list[object], raw_payload)
-        self._jwks = payload
-        self._jwks_expires_at = now + timedelta(minutes=5)
-        return payload
+        return cast(dict[str, object] | list[object], payload)
 
     async def exchange_code(
         self,
@@ -117,8 +247,15 @@ class OidcProvider:
         }
         if self._auth.oidc_client_secret is not None:
             data["client_secret"] = self._auth.oidc_client_secret.get_secret_value()
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.post(metadata.token_endpoint, data=data)
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.post(metadata.token_endpoint, data=data)
+        except _TRANSPORT_OUTAGES as exc:
+            raise OidcProviderUnavailableError(
+                "provider_token_endpoint_unavailable"
+            ) from exc
+        if _is_outage_status(response.status_code):
+            raise OidcProviderUnavailableError("provider_token_endpoint_unavailable")
         if response.status_code != 200:
             raise OidcProtocolError("provider_token_exchange_failed")
         try:
@@ -147,6 +284,8 @@ class OidcProvider:
             try:
                 refreshed_jwks = await self.keys(force_refresh=True)
                 claims = decoder.decode(encoded, cast(Any, refreshed_jwks))
+            except OidcProviderUnavailableError:
+                raise
             except (JoseError, OidcProtocolError, ValueError, TypeError) as refresh_exc:
                 raise OidcProtocolError("invalid_id_token") from refresh_exc
         try:

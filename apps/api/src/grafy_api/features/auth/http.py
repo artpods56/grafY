@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from typing import cast
 
 from fastapi import HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse
 from grafy_core.domain.identity import AuthSession
 
 from grafy_api.features.auth.contracts import (
@@ -16,7 +17,7 @@ from grafy_api.features.auth.contracts import (
     BrowserAbuseKeys,
     IssuedSession,
 )
-from grafy_api.ports.oidc import OidcProtocolError
+from grafy_api.ports.oidc import OidcProtocolError, OidcProviderUnavailableError
 from grafy_api.shared.auth_dependencies import require_browser_origin
 from grafy_api.shared.secret_digest import digest_secret
 
@@ -93,12 +94,50 @@ def check_cookie_request(
         raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
-def bounded_oidc_failure(_error: OidcProtocolError) -> HTTPException:
-    """The callback's public body stays generic; callers audit ``_error.code``."""
+_SIGN_IN_UNAVAILABLE = "Sign-in is temporarily unavailable."
 
+
+def bounded_oidc_failure(error: OidcProtocolError) -> HTTPException:
+    """The public body stays generic; callers audit ``error.code``."""
+
+    if isinstance(error, OidcProviderUnavailableError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_SIGN_IN_UNAVAILABLE,
+        )
     return HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="OIDC callback failed",
+    )
+
+
+def is_browser_navigation(request: Request) -> bool:
+    """True when a person's browser was sent here, not an API client."""
+
+    return "text/html" in request.headers.get("accept", "")
+
+
+def sign_in_unavailable_page(*, link_href: str, link_label: str) -> HTMLResponse:
+    """The 503 for a browser, which would otherwise show the problem JSON.
+
+    Both arguments go into the markup unescaped, so pass only literals.
+    """
+
+    return HTMLResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        headers={"Cache-Control": "no-store"},
+        content=(
+            '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="color-scheme" content="light dark">'
+            f"<title>{_SIGN_IN_UNAVAILABLE}</title>"
+            "<style>body{font-family:system-ui,sans-serif;max-width:32rem;"
+            "margin:20vh auto;padding:0 1.5rem;line-height:1.5}</style></head>"
+            f"<body><h1>{_SIGN_IN_UNAVAILABLE}</h1>"
+            "<p>Grafy could not reach the identity provider. "
+            "Try again in a few minutes.</p>"
+            f'<p><a href="{link_href}">{link_label}</a></p></body></html>'
+        ),
     )
 
 

@@ -159,6 +159,19 @@ def test_agent_defaults_are_omitted_unless_the_host_set_them() -> None:
             assert line.lstrip().startswith("#"), line
 
 
+def test_oidc_stale_if_error_windows_are_forwarded_with_defaults() -> None:
+    environment = cast(
+        dict[str, object], _load("infra/docker/compose.yaml")["x-api-environment"]
+    )
+
+    assert environment["GRAFY_OIDC_DISCOVERY_STALE_IF_ERROR_SECONDS"] == (
+        "${GRAFY_OIDC_DISCOVERY_STALE_IF_ERROR_SECONDS:-86400}"
+    )
+    assert environment["GRAFY_OIDC_JWKS_STALE_IF_ERROR_SECONDS"] == (
+        "${GRAFY_OIDC_JWKS_STALE_IF_ERROR_SECONDS:-3600}"
+    )
+
+
 def test_deploy_guide_matches_the_gateway_and_the_script() -> None:
     guide = (REPOSITORY / "docs/how-to-deploy-production.md").read_text()
     script = SCRIPT.read_text()
