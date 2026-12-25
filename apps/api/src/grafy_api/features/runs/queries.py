@@ -234,7 +234,10 @@ class RunQueries:
         requested: set[str] = set()
         for graph in document.graphs:
             expanded = expand_document(
-                document, graph_id=graph.id, project_id=project_id
+                document,
+                graph_id=graph.id,
+                project_id=project_id,
+                ports=self.planning.ports,
             )
             fingerprints = compute_fingerprints(expanded, facts)
             expansions.append((expanded, fingerprints))

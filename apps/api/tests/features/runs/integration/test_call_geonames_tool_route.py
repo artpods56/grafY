@@ -82,7 +82,7 @@ from grafy_testkit.api.run_harness import (
     graph,
 )
 from grafy_testkit.api.sdk import asgi_client
-from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
+from grafy_testkit.kernel.builders import make_node, make_origin
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import SecretStr
 
@@ -955,34 +955,18 @@ def _inline(
     }
 
 
-def _lookup_interface(*, multiple: bool = False) -> ProjectDocument:
-    nodes = [
-        make_node("query", operator_id="graph.input", config={"public_name": "place"}),
-        make_node(
-            "point",
-            operator_id="graph.input",
-            config={"public_name": "pin", "required": False},
-        ),
-        lookup_node(),
-        make_node(
-            "result", operator_id="graph.output", config={"public_name": "matches"}
-        ),
-    ]
-    edges = [
-        make_edge("name", "query", NODE_ID, from_port="value", to_port="name"),
-        make_edge("near", "point", NODE_ID, from_port="value", to_port="near"),
-        make_edge("places", NODE_ID, "result", from_port="candidates"),
-    ]
-    if multiple:
-        nodes.append(
-            make_node(
-                "echo", operator_id="graph.output", config={"public_name": "query"}
-            )
-        )
-        edges.append(make_edge("original", "query", "echo", from_port="value"))
+def _lookup_template(*, with_note: bool = False) -> ProjectDocument:
+    """The lookup step as a Graph of its own, and ``caller`` placing it.
+
+    ``with_note`` adds a step that nothing connects to the lookup, so the Graph
+    exposes a second output, ``text``, that needs no input at all.
+    """
+    nodes = [lookup_node()]
+    if with_note:
+        nodes.append(make_node("note", operator_id="text.input", config={"text": NAME}))
     return ProjectDocument(
         graphs=(
-            graph(GRAPH_ID, nodes, edges),
+            graph(GRAPH_ID, nodes),
             graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
         )
     )
@@ -1055,13 +1039,13 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
     route: ToolCallRoute, graph_id: str, node_id: str | None
 ) -> None:
     _restrict_to_calls(route)
-    route.documents.edit(_lookup_interface())
-    place = _inline("place", "scalar.text", {"value": NAME})
-    pin = _inline("pin", "geo.point", dict(NEAR))
-    reordered = _inline("pin", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]})
+    route.documents.edit(_lookup_template())
+    name = _inline("name", "scalar.text", {"value": NAME})
+    pin = _inline("near", "geo.point", dict(NEAR))
+    reordered = _inline("near", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]})
     responses: list[ApiResponse[wire.CallNodeToolResponse]] = []
 
-    for arguments in ([place], [place, pin], [place, reordered]):
+    for arguments in ([name], [name, pin], [name, reordered]):
         if node_id is None:
             response = await route.client.endpoints.runs.call_graph_tool(
                 workspace_id=WORKSPACE_ID,
@@ -1079,31 +1063,30 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
             )
         responses.append(response)
     without, pinned, again = responses
-    unpinned = await route.table_of(route.candidates_ref(without, port="matches"))
-    ranked = await route.table_of(route.candidates_ref(pinned, port="matches"))
+    unpinned = await route.table_of(route.candidates_ref(without))
+    ranked = await route.table_of(route.candidates_ref(pinned))
 
     assert [row["distance_km"] for row in unpinned.rows] == [None] * 3
-    assert without.data.output_fingerprints == {"matches": without.data.fingerprint}
+    assert without.data.output_fingerprints == {"candidates": without.data.fingerprint}
     assert ranked.rows == ANSWER_AT_THE_PIN
     assert without.data.fingerprint != pinned.data.fingerprint
     assert again.response.json() == pinned.response.json()
     assert route.geonames.paths == [SEARCH_PATH, SEARCH_PATH, NEARBY_PATH]
     assert route.run_rows == []
     path = () if node_id is None else (node_id,)
-    for node in ("query", "point", NODE_ID, "result"):
-        pointer = await route.store.get_pointer(
-            InstanceKey(str(PROJECT_ID), GRAPH_ID, path, node)
-        )
+    pointer = await route.store.get_pointer(
+        InstanceKey(str(PROJECT_ID), GRAPH_ID, path, NODE_ID)
+    )
 
-        assert pointer is None
+    assert pointer is None
 
 
 async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     route: ToolCallRoute,
 ) -> None:
-    project = _lookup_interface(multiple=True)
+    project = _lookup_template(with_note=True)
     route.documents.edit(project)
-    body = {"arguments": [_inline("place", "scalar.text", {"value": NAME})]}
+    body = {"arguments": [_inline("name", "scalar.text", {"value": NAME})]}
     first = await route.client.endpoints.runs.call_graph_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
@@ -1114,7 +1097,7 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     result = first.data
     fingerprints = result.output_fingerprints
     assert fingerprints is not None
-    assert set(fingerprints) == set(result.outputs) == {"matches", "query"}
+    assert set(fingerprints) == set(result.outputs) == {"candidates", "text"}
     assert result.fingerprint not in fingerprints.values()
     for fingerprint in fingerprints.values():
         stored_result = await route.store.get_result(fingerprint)
@@ -1139,37 +1122,175 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
         body=wire.CallGraphToolRequest.model_validate(
             {
                 "arguments": [
-                    _inline("place", "scalar.text", {"value": NAME}),
-                    _inline("pin", "geo.point", dict(NEAR)),
+                    _inline("name", "scalar.text", {"value": NAME}),
+                    _inline("near", "geo.point", dict(NEAR)),
                 ]
             }
         ),
     )
     pinned_fingerprints = pinned.data.output_fingerprints
     assert pinned_fingerprints is not None
-    assert pinned_fingerprints["query"] == fingerprints["query"]
+    assert pinned_fingerprints["text"] == fingerprints["text"]
     assert pinned.data.fingerprint != result.fingerprint
 
 
-async def test_graph_call_rejects_missing_or_unknown_inputs_and_no_outputs(
-    route: ToolCallRoute,
-) -> None:
-    empty = await route.client.raw.post(_GRAPH_URL, json={})
-    assert empty.status_code == 422
-    assert _detail(empty)["code"] == "nothing_to_compute"
-    route.documents.edit(_lookup_interface())
-    missing = await route.client.raw.post(_GRAPH_URL, json={})
-    assert missing.status_code == 422
-    assert _detail(missing)["code"] == "missing_input"
-    assert _detail(missing)["field"] == "place"
-    unknown = await route.client.raw.post(
+@pytest.mark.parametrize(
+    "url",
+    [
         _GRAPH_URL,
-        json={"arguments": [_inline("name", "scalar.text", {"value": NAME})]},
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+        "/graphs/caller/nodes/placed/call",
+    ],
+    ids=["direct", "placed"],
+)
+@pytest.mark.parametrize(
+    "arguments",
+    [[], [_inline("name", "scalar.text", {"value": NAME})]],
+    ids=["lookup-unfed", "lookup-fed"],
+)
+async def test_only_the_steps_behind_requested_outputs_run(
+    route: ToolCallRoute, url: str, arguments: list[dict[str, object]]
+) -> None:
+    """A required input of a step no requested output needs does not block."""
+    route.documents.edit(_lookup_template(with_note=True))
+
+    response = await route.client.raw.post(
+        url, json={"arguments": arguments, "outputs": ["text"]}
     )
-    assert unknown.status_code == 422
-    assert _detail(unknown)["code"] == "unknown_target"
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body["outputs"]) == {"text"}
+    assert body["output_fingerprints"] == {"text": body["fingerprint"]}
+    assert route.geonames.paths == []
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "field"),
+    [
+        ({}, "missing_input", "name"),
+        (
+            {"arguments": [_inline("place", "scalar.text", {"value": NAME})]},
+            "unknown_target",
+            None,
+        ),
+        (
+            {
+                "arguments": [_inline("name", "scalar.text", {"value": NAME})],
+                "outputs": ["matches"],
+            },
+            "unknown_target",
+            None,
+        ),
+    ],
+    ids=["missing-input", "unknown-argument", "unknown-output"],
+)
+async def test_graph_call_rejects_a_missing_or_unknown_name(
+    route: ToolCallRoute,
+    body: dict[str, object],
+    code: str,
+    field: str | None,
+) -> None:
+    response = await route.client.raw.post(_GRAPH_URL, json=body)
+
+    assert response.status_code == 422
+    assert _detail(response)["code"] == code
+    assert _detail(response).get("field") == field
     assert route.geonames.paths == []
     assert route.secrets.lookups == []
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [[], [make_node("scorer", operator_id="eval.scorer.text_exact")]],
+    ids=["no-output", "service-output-only"],
+)
+async def test_graph_call_with_no_artifact_output_has_nothing_to_compute(
+    route: ToolCallRoute, nodes: list[GraphNode]
+) -> None:
+    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, nodes),)))
+
+    response = await route.client.raw.post(_GRAPH_URL, json={})
+
+    assert response.status_code == 422
+    assert _detail(response)["code"] == "nothing_to_compute"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "code"),
+    [
+        ([_inline("scorer", "scalar.text", {"value": NAME})], "invalid_argument"),
+        ([_inline("predicted", "scalar.text", {"value": NAME})], "missing_engine"),
+    ],
+    ids=["artifact-on-engine-socket", "engine-unfed"],
+)
+async def test_graph_call_keeps_engine_sockets_for_engines(
+    route: ToolCallRoute, arguments: list[dict[str, object]], code: str
+) -> None:
+    route.documents.edit(
+        ProjectDocument(
+            graphs=(graph(GRAPH_ID, [make_node("score", operator_id="eval.text")]),)
+        )
+    )
+
+    response = await route.client.raw.post(_GRAPH_URL, json={"arguments": arguments})
+
+    assert response.status_code == 422
+    assert _detail(response)["code"] == code
+    assert _detail(response)["field"] == "scorer"
+
+
+def _merge_project() -> ProjectDocument:
+    """One step that produces two tables from one computation."""
+    merge = make_node(
+        "merge", operator_id="table.merge_by_key", config={"key_column": "key"}
+    )
+    return ProjectDocument(graphs=(graph(GRAPH_ID, [merge]),))
+
+
+@pytest.mark.parametrize(
+    ("outputs", "returned"),
+    [([], {"table", "issues"}), (["issues"], {"issues"})],
+)
+async def test_a_node_call_returns_the_outputs_asked_for(
+    route: ToolCallRoute, outputs: list[str], returned: set[str]
+) -> None:
+    route.documents.edit(_merge_project())
+    url = route.url.replace(f"/nodes/{NODE_ID}/", "/nodes/merge/")
+    fragments = await route.author(
+        "table.data",
+        {
+            "columns": [{"id": "key", "title": "Key", "value_type": "text"}],
+            "rows": [{"key": "a"}, {"key": "a"}],
+        },
+    )
+
+    response = await route.client.raw.post(
+        url,
+        json={
+            "arguments": [
+                {"to_port": "table", "value": fragments.model_dump(mode="json")}
+            ],
+            "outputs": outputs,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert set(response.json()["outputs"]) == returned
+
+
+async def test_a_node_call_refuses_an_output_the_node_does_not_have(
+    route: ToolCallRoute,
+) -> None:
+    name = _inline("name", "scalar.text", {"value": NAME})
+
+    response = await route.client.raw.post(
+        route.url, json={"arguments": [name], "outputs": ["places"]}
+    )
+
+    assert response.status_code == 404
+    assert _detail(response)["code"] == "unknown_target"
+    assert route.geonames.paths == []
 
 
 @pytest.mark.parametrize(
@@ -1203,47 +1324,80 @@ async def test_invalid_tool_arguments_are_rejected(
 async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity(
     route: ToolCallRoute,
 ) -> None:
-    route.documents.edit(
-        ProjectDocument(
-            graphs=(
-                graph(
-                    GRAPH_ID,
-                    [
-                        make_node(
-                            "input",
-                            operator_id="graph.input",
-                            config={"public_name": "data"},
-                        ),
-                        make_node(
-                            "output",
-                            operator_id="graph.output",
-                            config={"public_name": "echo"},
-                        ),
-                    ],
-                    [make_edge("pass", "input", "output", from_port="value")],
-                ),
-            )
-        )
+    collect = make_node(
+        "collect",
+        operator_id="sequence.collect",
+        bindings=(("T", "json.data", 1),),
     )
+    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, [collect]),)))
     payload = {"z": [1, False], "a": NAME}
+
     response = await route.client.endpoints.runs.call_graph_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         body=wire.CallGraphToolRequest.model_validate(
-            {"arguments": [_inline("data", "json.data", payload)]}
+            {"arguments": [_inline("items", "json.data", payload)]}
         ),
     )
-    ref = route.candidates_ref(response, port="echo")
+
+    assert response.status_code == 200, response.text
+    collected = response.data.outputs["items"]
+    assert isinstance(collected, wire.ArtifactRefSequence)
+    (ref,) = collected.item_refs
     digest = sha256(('{"a":"' + NAME + '","z":[1,false]}').encode()).hexdigest()
     assert ref.content_hash == digest
     assert ref.artifact_id == uuid5(
         ARGUMENT_ARTIFACT_NAMESPACE, f"{WORKSPACE_ID}:json.data@1:{digest}"
     )
-
-    stored_payload = await route.payload_of(ref)
-
+    stored_payload = await route.payload_of(
+        ArtifactRef(
+            artifact_id=ref.artifact_id,
+            artifact_type=ref.artifact_type,
+            schema_version=ref.schema_version,
+        )
+    )
     assert stored_payload == payload
+
+
+async def test_list_arguments_become_items_in_request_order(
+    route: ToolCallRoute,
+) -> None:
+    collect = make_node(
+        "collect",
+        operator_id="sequence.collect",
+        bindings=(("T", "scalar.text", 1),),
+    )
+    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, [collect]),)))
+
+    response = await route.client.endpoints.runs.call_graph_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        body=wire.CallGraphToolRequest.model_validate(
+            {
+                "arguments": [
+                    _inline("items", "scalar.text", {"value": "second"}),
+                    _inline("items", "scalar.text", {"value": "first"}),
+                ]
+            }
+        ),
+    )
+
+    assert response.status_code == 200, response.text
+    collected = response.data.outputs["items"]
+    assert isinstance(collected, wire.ArtifactRefSequence)
+    values = [
+        await route.payload_of(
+            ArtifactRef(
+                artifact_id=item.artifact_id,
+                artifact_type=item.artifact_type,
+                schema_version=item.schema_version,
+            )
+        )
+        for item in collected.item_refs
+    ]
+    assert values == [{"value": "second"}, {"value": "first"}]
 
 
 @pytest.mark.parametrize(
@@ -1253,7 +1407,7 @@ async def test_direct_call_requires_both_scopes_before_materialization(
     route: ToolCallRoute,
     only: WorkspaceCapability,
 ) -> None:
-    route.documents.edit(_lookup_interface())
+    route.documents.edit(_lookup_template())
     route.app.dependency_overrides[workspace_actor] = lambda: WorkspacePatPrincipal(
         actor=ActorContext(user_id=USER_ID),
         workspace_id=WORKSPACE_ID,
@@ -1262,39 +1416,8 @@ async def test_direct_call_requires_both_scopes_before_materialization(
     )
     response = await route.client.raw.post(
         _GRAPH_URL,
-        json={"arguments": [_inline("place", "scalar.text", {"value": NAME})]},
+        json={"arguments": [_inline("name", "scalar.text", {"value": NAME})]},
     )
     assert response.status_code == 403
     assert route.geonames.paths == []
     assert route.documents.reads == 0
-
-
-async def test_an_omitted_optional_input_does_not_make_an_output_optional(
-    route: ToolCallRoute,
-) -> None:
-    route.documents.edit(
-        ProjectDocument(
-            graphs=(
-                graph(
-                    GRAPH_ID,
-                    [
-                        make_node(
-                            "input",
-                            operator_id="graph.input",
-                            config={"public_name": "data", "required": False},
-                        ),
-                        make_node(
-                            "output",
-                            operator_id="graph.output",
-                            config={"public_name": "echo"},
-                        ),
-                    ],
-                    [make_edge("pass", "input", "output", from_port="value")],
-                ),
-            )
-        )
-    )
-    response = await route.client.raw.post(_GRAPH_URL, json={})
-    assert response.status_code == 422
-    assert _detail(response)["code"] == "tool_call_failed"
-    assert "output" in str(_detail(response)["message"])

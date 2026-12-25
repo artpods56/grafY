@@ -10,6 +10,7 @@ from grafy_core.artifacts import (
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.interface import PortResolver
 from grafy_core.kernel.project import ProjectDocumentError
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 
@@ -25,6 +26,7 @@ async def save_from_instance(
     uow: LibraryUnitOfWorkPort,
     *,
     record: RecordLibraryArtifact,
+    ports: PortResolver | None,
     workspace_id: UUID,
     project_id: UUID,
     graph_id: str,
@@ -47,7 +49,9 @@ async def save_from_instance(
             raise NotFoundError("Graph", graph_id) from exc
         instance = None
         for root in head.document.graphs:
-            expanded = expand_graph(head.document, root.id, project_id=str(project_id))
+            expanded = expand_graph(
+                head.document, root.id, project_id=str(project_id), ports=ports
+            )
             instance = expanded.instances.get(key)
             if instance is not None:
                 break

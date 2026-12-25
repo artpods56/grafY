@@ -28,7 +28,6 @@ from uuid import UUID
 from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import GRAPH_BOUNDARY_PORT
 from grafy_core.kernel.results import ResultStore
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import (
@@ -42,7 +41,7 @@ from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime
 
-from grafy_api.features.runs._engine.contract import NodeContractBinder, is_boundary
+from grafy_api.features.runs._engine.contract import NodeContractBinder
 from grafy_api.features.runs._engine.edge_values import EdgeValueResolver
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
@@ -162,24 +161,6 @@ class NodeComputationRunner:
         context: NodeExecutionContext,
     ) -> Mapping[str, ArtifactOutputValue]:
         instance = request.instance
-        if is_boundary(instance):
-            # A Graph's own input or output is no operator: the one value that
-            # reaches it is what the interface port carries. A projection or
-            # conversion on that edge still writes, because the next graph
-            # reads a stored ref.
-            slot = self._binder.boundary_input(instance, upstream)
-            if slot is None:
-                return {}
-            value, transform = self._edge_values.describe(slot)
-            if transform.rewrites:
-                value = await self._edge_values.store(
-                    value,
-                    transform,
-                    context,
-                    port_name=slot.to_port,
-                )
-            return {GRAPH_BOUNDARY_PORT: value}
-
         unsupported, gated = await self._omitted_outputs(upstream)
         bound = self._binder.bind(
             instance,

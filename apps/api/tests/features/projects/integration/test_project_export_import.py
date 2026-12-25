@@ -23,9 +23,6 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import Workspace, WorkspaceKind, WorkspaceRole
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GRAPH_BOUNDARY_OPERATOR_VERSION,
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
     GraphDefinition,
     ProjectDocument,
 )
@@ -82,19 +79,11 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
                         nodes=[
                             wire.GraphNode(
                                 kind="builtin",
-                                id="in-1",
-                                operator_id=GRAPH_INPUT_OPERATOR_ID,
-                                operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
-                                config={"public_name": "prompt"},
+                                id="transliterate",
+                                operator_id="text.transliterate_cyrillic",
+                                operator_version=1,
+                                config={},
                                 position=wire.GraphPoint(x=0, y=0),
-                            ),
-                            wire.GraphNode(
-                                kind="builtin",
-                                id="out-1",
-                                operator_id=GRAPH_OUTPUT_OPERATOR_ID,
-                                operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
-                                config={"public_name": "result"},
-                                position=wire.GraphPoint(x=200, y=0),
                             ),
                         ]
                     ),
@@ -129,7 +118,7 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
                         origin=wire.GraphOrigin(
                             id="origin-1",
                             to_node="call-helper",
-                            to_port="prompt",
+                            to_port="text",
                             value=ref,
                         ),
                     ),
@@ -432,6 +421,36 @@ def test_import_refuses_an_export_in_an_earlier_format(
 
     assert refused.status_code == 422
     assert "format_version" in refused.text
+
+
+def test_import_refuses_a_graph_with_a_removed_boundary_node(
+    builtin_sdk: TestSDK,
+) -> None:
+    boundary = {
+        "kind": "builtin",
+        "id": "in-1",
+        "operator_id": "graph.input",
+        "operator_version": 1,
+        "config": {"public_name": "prompt"},
+        "position": {"x": 0, "y": 0},
+    }
+
+    refused = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
+        json={
+            "format": "grafy.project",
+            "format_version": 3,
+            "name": "Old lookup",
+            "document": {
+                "graphs": [
+                    {"id": "main", "name": "Main", "document": {"nodes": [boundary]}}
+                ]
+            },
+        },
+    )
+
+    assert refused.status_code == 422
+    assert "uses graph.input, which no longer exists" in refused.text
 
 
 def test_import_rejects_empty_graphs(builtin_sdk: TestSDK) -> None:

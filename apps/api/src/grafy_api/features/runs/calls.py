@@ -132,7 +132,7 @@ async def call_graph_tool(
         require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
     ],
 ) -> CallNodeToolResponse:
-    """Compute a Graph's public outputs without a Run or a placed call node."""
+    """Compute a Graph's exposed outputs without a Run or a placed call node."""
     del project_id, view_access, run_access
     arguments = await _origins(
         project.workspace_id, graph_id, payload.arguments, artifacts, authoring
@@ -143,6 +143,7 @@ async def call_graph_tool(
             project_id=project.id,
             graph_id=graph_id,
             arguments=arguments,
+            outputs=payload.outputs,
         )
     except RunRejectedError as exc:
         if exc.code == "unknown_graph":
@@ -196,6 +197,7 @@ async def call_node_tool(
             node_id=node_id,
             arguments=arguments,
             config_overrides=payload.config_overrides,
+            outputs=payload.outputs,
         )
     except RunRejectedError as exc:
         if exc.code in _MISSING_CALL_TARGET:

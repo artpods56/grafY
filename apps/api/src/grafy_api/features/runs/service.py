@@ -27,6 +27,7 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.runs import Run, RunTarget
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.kernel.results import (
     INSTANCE_HISTORY_LIMIT,
     InstanceHistoryEntry,
@@ -77,7 +78,12 @@ class RunService:
         if concurrency < 1:
             raise ValueError(f"concurrency must be at least 1, got {concurrency}")
 
-        planning = RunPlanning(documents, facts, frozenset(service_operators))
+        planning = RunPlanning(
+            documents,
+            facts,
+            frozenset(service_operators),
+            None if registry is None else RegistryPortResolver(registry),
+        )
         self._projects = ProjectRuntimes(result_store_factory)
         self._queries = RunQueries(uow_factory, planning, self._projects)
         self._publisher = InstancePublisher(self._projects, self._queries, events)
@@ -129,12 +135,14 @@ class RunService:
         project_id: UUID,
         graph_id: str,
         arguments: Sequence[GraphOrigin],
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         return await self._call_graph.run(
             workspace_id=workspace_id,
             project_id=project_id,
             graph_id=graph_id,
             arguments=arguments,
+            outputs=outputs,
         )
 
     async def call_tool(
@@ -147,6 +155,7 @@ class RunService:
         node_id: str,
         arguments: Sequence[GraphOrigin],
         config_overrides: Mapping[str, object] | None = None,
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         return await self._call_tool.run(
             workspace_id=workspace_id,
@@ -156,6 +165,7 @@ class RunService:
             node_id=node_id,
             arguments=arguments,
             config_overrides=config_overrides,
+            outputs=outputs,
         )
 
     async def cancel(

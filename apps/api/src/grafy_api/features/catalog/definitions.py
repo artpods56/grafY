@@ -276,7 +276,7 @@ TASKS = (
     TaskDefinition(
         "reuse_graphs",
         "Reuse graphs and values",
-        "Give a graph inputs and outputs, call it from another, and insert constants.",
+        "Call another graph as a step, and insert constants.",
         "graph",
         operators=("text.input", "value.integer"),
         includes_project_graphs=True,
@@ -334,7 +334,7 @@ PACKS = (
     PackDefinition(
         "subgraphs",
         "Sub-graphs & Constants",
-        "Define graph inputs and outputs, call sibling graphs, and insert constants.",
+        "Call another graph as a step, and insert constants.",
         tasks=("reuse_graphs",),
     ),
     PackDefinition(

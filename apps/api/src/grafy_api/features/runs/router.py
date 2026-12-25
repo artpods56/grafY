@@ -14,7 +14,7 @@ Every route reads the Project in its Workspace before using the Run service.
   showing something.
 * ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
   had, newest first, each with the Run, person and settings that produced it.
-* ``POST /projects/{project_id}/graphs/{graph_id}/call`` invokes the public interface.
+* ``POST /projects/{project_id}/graphs/{graph_id}/call`` computes the Graph's exposed outputs.
 * ``POST /projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`` computes
   one node as a tool: arguments and scalar config overrides, no Run, no pointer move.
 

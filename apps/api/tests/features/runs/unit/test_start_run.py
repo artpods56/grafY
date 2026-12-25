@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -14,15 +14,14 @@ from grafy_testkit.api.run_harness import (
     VALUE_OPERATOR,
     WORKSPACE_ID,
     FakeSecretRevisionResolver,
+    call_node,
     caller_graph,
     child_graph,
-    edge,
     graph,
     harness,
-    input_node,
     main_graph,
     never_node,
-    output_node,
+    origin,
     side_graph,
     value_node,
 )
@@ -30,13 +29,9 @@ from grafy_testkit.api.run_harness import (
 from apps.api.tests.features.runs.unit.run_support import GRAPH
 
 
-def graph_of(*, refresh: dict[str, int] | None = None, value: int = 1):
-    return graph(
-        GRAPH,
-        [input_node("in", "x"), never_node("keep"), output_node("out", "r")],
-        [edge("in", "keep"), edge("keep", "out")],
-        refresh=refresh,
-    )
+def unread_call_graph() -> GraphDefinition:
+    """``main`` placing ``child`` once, with nothing reading what the call exposes."""
+    return graph(GRAPH, [call_node("call", "child")], origins=[origin("call")])
 
 
 async def test_a_run_is_recorded_announced_and_waits_for_its_own_computation(
@@ -299,45 +294,69 @@ async def test_an_operator_this_build_does_not_register_rejects_the_run(
     await service.close()
 
 
-async def test_a_boundary_node_is_reusable_where_a_registered_node_is_not(
+async def test_no_targets_includes_what_an_unread_call_node_exposes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ADR half that says a Graph boundary passes its input straight through.
-
-    ``EXACT`` is what that claim has to mean for a boundary, and the way to see it
-    is an explicit refresh: a node whose result is reused does not move.
-    """
     service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(graph_of(),))
+        tmp_path,
+        monkeypatch,
+        project=ProjectDocument(graphs=(unread_call_graph(), child_graph())),
     )
 
     run = await service.start()
-    await service.started()
-    await service.running("in")
-    # The non-reusing node waits for the input that reaches it, and the output that
-    # reads the non-reusing node waits for that.
-    assert service.runner.calls == ["in"]
-    service.release("in")
-    await service.running("keep")
-    service.release("keep")
-    assert (await service.complete("out", run_id=run.id)).status is RunStatus.SUCCEEDED
-    assert service.runner.calls == ["in", "keep", "out"]
+    await service.running("f")
+    finished = await service.complete("f", run_id=run.id)
 
-    # An explicit refresh is a document command, so it reaches a Run as an edit of
-    # the generations. Only what does not reuse its result moves with it.
-    service.documents.edit(
-        ProjectDocument(graphs=(graph_of(refresh={"in": 1, "keep": 1}),))
-    )
-    service.reset_runner()
-    refreshed = await service.start()
-    await service.running("keep")
-
-    assert refreshed.status is RunStatus.RUNNING
-    assert service.runner.calls == ["keep"]
-    service.release("keep")
-    await service.running("out")
-    finished = await service.complete("out", run_id=refreshed.id)
     assert finished.status is RunStatus.SUCCEEDED
+    assert finished.targets == ()
+    assert [request.instance.key.call_path for request in service.runner.requests] == [
+        ("call",)
+    ]
+    await service.close()
+
+
+async def test_a_call_node_target_computes_the_steps_behind_its_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=ProjectDocument(graphs=(unread_call_graph(), child_graph())),
+    )
+
+    run = await service.start(targets=[RunTarget("call")])
+    await service.running("f")
+    finished = await service.complete("f", run_id=run.id)
+
+    assert finished.status is RunStatus.SUCCEEDED
+    # The Run keeps what was asked for, not the steps it resolved to.
+    assert finished.targets == (RunTarget("call"),)
+    assert [request.instance.key.call_path for request in service.runner.requests] == [
+        ("call",)
+    ]
+    await service.close()
+
+
+async def test_a_call_node_of_a_graph_with_no_output_is_nothing_to_compute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=ProjectDocument(
+            graphs=(
+                graph(GRAPH, [call_node("call", "child")]),
+                graph("child", []),
+            )
+        ),
+    )
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=[RunTarget("call")])
+
+    assert raised.value.code == "nothing_to_compute"
+    assert raised.value.node_id == "call"
+    assert service.rows.added == []
     await service.close()
 
 
@@ -359,13 +378,11 @@ async def test_two_calls_of_one_graph_with_one_value_compute_once(
 
     run = await service.start()
     await service.started()
-    await service.running("in")
-    service.release("in")
     await service.running("f")
     service.release("f")
-    await service.complete("out", "seen-by-call-a")
+    await service.complete("seen-by-call-a")
 
-    assert service.runner.calls == ["in", "f", "out", "seen-by-call-a"]
+    assert service.runner.calls == ["f", "seen-by-call-a"]
     # One node, one secret revision and one value reached by two call paths is one
     # computation, whose single result serves both instances.
     # Both call paths read the same secret under one identity, and that is the only

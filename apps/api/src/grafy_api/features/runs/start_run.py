@@ -42,7 +42,12 @@ class StartRun:
         what they produce under the fingerprints they started with.
         """
         document = await self.planning.documents.head_document(workspace_id, project_id)
-        expanded = expand_document(document, graph_id=graph_id, project_id=project_id)
+        expanded = expand_document(
+            document,
+            graph_id=graph_id,
+            project_id=project_id,
+            ports=self.planning.ports,
+        )
         facts = await self.planning.facts.for_project(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -117,11 +122,15 @@ def _resolve_targets(
 ) -> list[InstanceKey]:
     """Turn a Run's target list into keys of this expansion.
 
-    No targets means every instance of the root Graph itself: a callee's instances
-    are reached through the call nodes that place them, so the root's own set is
-    the whole Graph and never the union of everything inlined into it. A target
-    that names no instance is a request nobody can satisfy, and the Run that made
-    it is rejected rather than quietly narrowed to what does exist.
+    No targets means every step of the root Graph itself: its own instances, and
+    what each of its call nodes exposes. A callee's other instances are reached
+    through those, so the set is never the union of everything inlined. A target
+    that names neither an instance nor a call node is a request nobody can
+    satisfy, and the Run that made it is rejected rather than quietly narrowed to
+    what does exist.
+
+    A call node is no instance. Naming one asks for the instances behind its
+    exposed artifact outputs, and one that exposes none is refused.
 
     A service node has nothing to compute. An explicit target that names one is
     refused. An empty target list skips service nodes among the root instances;
@@ -139,6 +148,9 @@ def _resolve_targets(
             )
             not in service_keys
         ]
+        for call, behind in expanded.calls.items():
+            if not call.call_path:
+                keys.extend(behind)
         if not keys:
             raise RunRejectedError(
                 "nothing_to_compute",
@@ -147,12 +159,20 @@ def _resolve_targets(
         return keys
     keys: list[InstanceKey] = []
     for target in targets:
-        matches = [
-            key
-            for key in expanded.order
-            if key.node_id == target.node_id and key.call_path == target.call_path
-        ]
-        if len(matches) != 1:
+        call = _named_key(expanded.calls, target)
+        if call is not None:
+            behind = expanded.calls[call]
+            if not behind:
+                raise RunRejectedError(
+                    "nothing_to_compute",
+                    f"target node={target.node_id!r} calls a Graph that exposes "
+                    "no artifact output",
+                    node_id=target.node_id,
+                )
+            keys.extend(behind)
+            continue
+        key = _named_key(expanded.order, target)
+        if key is None:
             raise RunRejectedError(
                 "unknown_target",
                 f"target node={target.node_id!r} "
@@ -160,7 +180,6 @@ def _resolve_targets(
                 f"instance of graph {expanded.graph_id!r}",
                 node_id=target.node_id,
             )
-        key = matches[0]
         node = expanded.instances[key].node
         if (node.operator_id, node.operator_version) in service_keys:
             raise RunRejectedError(
@@ -171,3 +190,15 @@ def _resolve_targets(
             )
         keys.append(key)
     return keys
+
+
+def _named_key(keys: Collection[InstanceKey], target: RunTarget) -> InstanceKey | None:
+    """The one key at the address ``target`` names."""
+    matches = [
+        key
+        for key in keys
+        if key.node_id == target.node_id and key.call_path == target.call_path
+    ]
+    if len(matches) != 1:
+        return None
+    return matches[0]

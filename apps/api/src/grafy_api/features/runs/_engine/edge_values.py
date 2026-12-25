@@ -4,9 +4,8 @@ The values themselves arrive from the result store: an ``InputSlot`` holds the
 artifact reference an upstream instance produced together with the field
 projection and the conversion path its connection declared. The resolver keeps
 that reference. It also returns an ``EdgeTransform`` the materializer applies
-when it loads the value. A port typed as a ref, and an edge that crosses a
-Graph boundary, still write the converted artifact. Ports collect their slots
-the way their contract says: one value, a list per incoming connection, or a
+when it loads the value. A port typed as a ref still writes the converted
+artifact. Ports collect their slots the way their contract says: one value, a list per incoming connection, or a
 list in the node's own input-plug order.
 
 A slot aimed at a setting (``config.<field>``) is not handed to the operator as an
@@ -29,7 +28,6 @@ from grafy_core.runtime.edge_transform import (
     EdgeTransformError,
     apply_edge_transform,
 )
-from grafy_core.runtime.materialization import write_transformed_output
 
 from grafy_api.features.runs._engine.contract_types import InputPortPlan, InputSlot
 from grafy_api.features.runs.errors import NodeComputationError
@@ -55,24 +53,6 @@ class EdgeValueResolver:
 
     def describe(self, slot: InputSlot) -> tuple[ArtifactOutputValue, EdgeTransform]:
         return slot.value, _transform(slot)
-
-    async def store(
-        self,
-        value: ArtifactOutputValue,
-        transform: EdgeTransform,
-        context: NodeExecutionContext,
-        *,
-        port_name: str,
-    ) -> ArtifactOutputValue:
-        if not transform.rewrites:
-            return value
-        return await write_transformed_output(
-            self._values,
-            value,
-            transform,
-            context,
-            port_name=port_name,
-        )
 
     async def resolve_config(
         self,

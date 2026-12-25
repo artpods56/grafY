@@ -504,26 +504,19 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
 ) -> None:
     client, service, _app_ = calls
     run = await service.start()
-    await service.running("in")
-    service.release("in")
     await service.running("f")
     service.release("f")
-    await service.running("out")
-    service.release("out")
     await service.complete("seen-by-call-a", run_id=run.id)
-    keys = [
-        InstanceKey(
-            project_id=str(PROJECT_ID),
-            graph_id="child",
-            call_path=("call-a",),
-            node_id=node_id,
-        )
-        for node_id in ("in", "f", "out")
-    ]
-    pointers = [await service.store.get_pointer(key) for key in keys]
-    assert all(pointer is not None for pointer in pointers)
+    key = InstanceKey(
+        project_id=str(PROJECT_ID),
+        graph_id="child",
+        call_path=("call-a",),
+        node_id="f",
+    )
+    pointer = await service.store.get_pointer(key)
+    assert pointer is not None
 
-    body = {"arguments": [_argument(port="x", content_hash="hash-tool")]}
+    body = {"arguments": [_argument(content_hash="hash-tool")]}
     first = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
@@ -543,18 +536,34 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     assert first.status_code == 200
     assert second.status_code == 200
     assert second.data.fingerprint == first.data.fingerprint
-    # The fake runner stores the boundary output under ``result``, not ``value``.
+    # The fake runner stores its output under ``result``, not ``value``.
     assert first.data.outputs == {}
     assert service.runner.calls == calls_after
-    assert calls_after.count("in") == 2
-    assert "seen-by-call-a" in calls_after
+    assert calls_after.count("f") == 2
     assert calls_after.count("seen-by-call-a") == 1
 
-    updated_pointers = [await service.store.get_pointer(key) for key in keys]
+    updated_pointer = await service.store.get_pointer(key)
     stored_result = await service.store.get_result(first.data.fingerprint)
 
-    assert updated_pointers == pointers
+    assert updated_pointer == pointer
     assert stored_result is not None
+
+
+async def test_a_call_node_refuses_an_output_its_graph_does_not_expose(
+    calls: RouteSetup,
+) -> None:
+    client, service, _app_ = calls
+
+    response = await client.raw.post(
+        _call_url("main", "call-a"),
+        json={"outputs": ["r"]},
+    )
+
+    assert response.status_code == 404
+    detail = _detail(response)
+    assert detail["code"] == "unknown_target"
+    assert detail["node_id"] == "call-a"
+    assert service.runner.calls == []
 
 
 type TiffRoute = tuple[GrafyClient, InMemoryUnitOfWork, ArtifactObject, ArtifactObject]

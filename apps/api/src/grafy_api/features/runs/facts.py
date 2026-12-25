@@ -7,24 +7,17 @@ moment: :meth:`ApplicationFactsFactory.for_project` does the asynchronous part
 (reading secret revisions) once and hands back a frozen, synchronous
 ``FingerprintFacts`` the kernel can call for every instance.
 
-Two rules from ADR 0020 shape the answers:
-
-* **A Graph boundary runs no family code.** ``graph.input`` and ``graph.output``
-  are host-owned pass-throughs, so their implementation identity is the operator
-  id, its version and the execution epoch alone, and what comes out is exactly
-  what went in: cache policy ``EXACT``.
-* **A node this build cannot describe is an error, never a default.** A missing
-  implementation digest or registration raises
-  :class:`~grafy_api.features.runs.contracts.RunRejectedError` with code ``unknown_operator``.
-  A placeholder digest or a silent ``NEVER`` would hand a wrong result back as
-  fresh, which is the one failure this design cannot take back.
+One rule from ADR 0020 shapes the answers: **a node this build cannot describe is
+an error, never a default.** A missing implementation digest or registration raises
+:class:`~grafy_api.features.runs.contracts.RunRejectedError` with code
+``unknown_operator``. A placeholder digest or a silent ``NEVER`` would hand a wrong
+result back as fresh, which is the one failure this design cannot take back.
 
 Secret revisions are resolved by ``(project, graph, node)``, never by call path:
 a secret belongs to the node, and a Graph called twice runs under one
 credential, so both calls must fingerprint the same way.
 """
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -34,17 +27,9 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.kernel.facts import FingerprintFacts
-from grafy_core.kernel.implementation_digests import (
-    EXECUTION_EPOCH,
-    ImplementationDigests,
-)
+from grafy_core.kernel.implementation_digests import ImplementationDigests
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
-    ProjectDocument,
-)
+from grafy_core.kernel.project import CALL_NODE_KIND, ProjectDocument
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeRegistration,
@@ -61,25 +46,11 @@ from grafy_api.features.runs.contracts import RunRejectedError
 #: one moves the fingerprint without any secret value entering it.
 UNAVAILABLE_SECRET_REVISION = "unavailable"
 
-_BOUNDARY_OPERATORS: frozenset[str] = frozenset(
-    {GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID}
-)
 _NO_SECRETS: Mapping[str, str] = MappingProxyType({})
-
-
-def _is_boundary(node: GraphNode) -> bool:
-    """Is this node one of the host-owned Graph interface pass-throughs?"""
-    return node.operator_id in _BOUNDARY_OPERATORS
 
 
 def _operator_named(node: GraphNode) -> str:
     return f"{node.operator_id}@{node.operator_version}"
-
-
-def _boundary_digest(node: GraphNode) -> str:
-    """Implementation identity of a boundary operator: nothing but its own name."""
-    identity = f"{node.operator_id}@{node.operator_version}|{EXECUTION_EPOCH}"
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _catalog_registration(
@@ -173,8 +144,6 @@ class ApplicationFacts:
     secrets: Mapping[tuple[str, str], Mapping[str, str]]
 
     def implementation_digest(self, node: GraphNode) -> str:
-        if _is_boundary(node):
-            return _boundary_digest(node)
         try:
             return self.digests.implementation_digest(node)
         except KeyError:
@@ -185,8 +154,6 @@ class ApplicationFacts:
             ) from None
 
     def cache_policy(self, node: GraphNode) -> NodeCachePolicy:
-        if _is_boundary(node):
-            return NodeCachePolicy.EXACT
         return _catalog_registration(self.registry, node).cache_policy
 
     def secret_revisions(self, key: InstanceKey) -> Mapping[str, str]:
@@ -252,7 +219,7 @@ class ApplicationFactsFactory:
         resolved: dict[tuple[str, str], Mapping[str, str]] = {}
         for graph in document.graphs:
             for node in graph.document.nodes:
-                if node.kind == CALL_NODE_KIND or _is_boundary(node):
+                if node.kind == CALL_NODE_KIND:
                     continue
                 registration = _catalog_registration(self._registry, node)
                 if not registration.secret_inputs:

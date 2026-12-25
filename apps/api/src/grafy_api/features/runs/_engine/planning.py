@@ -5,6 +5,7 @@ from uuid import UUID
 
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
+from grafy_core.kernel.interface import PortResolver
 from grafy_core.kernel.project import (
     ProjectDocument,
     ProjectDocumentError,
@@ -23,6 +24,8 @@ class RunPlanning:
     documents: ProjectDocumentSource
     facts: FingerprintFactsFactory
     service_operators: frozenset[tuple[str, int]]
+    ports: PortResolver | None
+    """What ports the operators have; ``None`` when there is no node registry."""
 
 
 def expand_document(
@@ -30,9 +33,10 @@ def expand_document(
     *,
     graph_id: str,
     project_id: UUID,
+    ports: PortResolver | None,
 ) -> ExpandedGraph:
     try:
-        return expand_graph(document, graph_id, project_id=str(project_id))
+        return expand_graph(document, graph_id, project_id=str(project_id), ports=ports)
     except UnknownGraphError as exc:
         raise RunRejectedError("unknown_graph", str(exc)) from exc
     except ProjectDocumentError as exc:

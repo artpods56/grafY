@@ -13,7 +13,9 @@ waits for admission and reads the durable outcome even on a cache hit.
 
 1. `start` reads the live head document, expands the root Graph (call nodes inlined),
    fingerprints every instance, and plans only the stale part of the targets' upstream
-   closure. A target set that is already fresh finishes the Run immediately.
+   closure. A target set that is already fresh finishes the Run immediately. A call
+   node is no instance: targeting one, or running the whole Graph, demands the steps
+   behind the callee's exposed artifact outputs (ADR 0040).
 2. The Run row is persisted as `running`, the plan is submitted to the Project's
    scheduler, and the room hears `run.started`.
 3. Computations are single-flight per fingerprint across the Project's Runs. The
@@ -57,8 +59,7 @@ arguments must belong to that Workspace.
 - Secret revisions resolve by `(project, graph, node)` secret state, never by call path,
   and are opaque digests, never the secret.
 - An operator the build does not register rejects the Run (`unknown_operator`). Nothing
-  defaults to the `NEVER` cache policy. Boundary nodes (`graph.input`, `graph.output`)
-  are pass-through and `EXACT`.
+  defaults to the `NEVER` cache policy.
 - In-flight state lives in the single API owner. On startup every `running` Run, in
   every Workspace, is marked `interrupted`; stored results stay fresh, so a rerun
   resumes from the fresh frontier.

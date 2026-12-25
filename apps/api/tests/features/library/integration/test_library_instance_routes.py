@@ -26,11 +26,18 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import (
+    CALL_NODE_KIND,
+    GraphDefinition,
+    ProjectDocument,
+)
+from grafy_core.kernel.registry_ports import RegistryPortResolver
+from grafy_core.plugins import PluginRegistry
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.sdk import asgi_client
+from grafy_workbench.value.plugin import VALUE
 
 WORKSPACE = UUID(int=401)
 PROJECT = UUID(int=402)
@@ -118,11 +125,14 @@ async def library(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
         await uow.commit()
     storage = LocalFileObjectStore(tmp_path)
     specs = {(TEXT_VALUE.key.id, TEXT_VALUE.key.schema_version): TEXT_VALUE}
+    registry = PluginRegistry()
+    registry.install(VALUE)
     service = LibraryService(
         uow,
         ArtifactContentService(uow, storage, specs),
         specs,
         artifact_removal=ArtifactMutations(),
+        ports=RegistryPortResolver(registry),
     )
     identity = Identity()
     app = FastAPI()
@@ -172,6 +182,73 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
     assert result.outputs["value"] == library.artifact.ref()
     assert stored is not None
     assert stored.inline_payload == {"value": 7}
+
+
+async def test_saves_the_result_of_a_step_reached_through_a_call_node(
+    library: LibrarySetup,
+) -> None:
+    project_id = UUID(int=405)
+    step = GraphNode(
+        id="value",
+        kind="builtin",
+        operator_id="value.integer",
+        operator_version=1,
+        config={"value": 7},
+        position=GraphPoint(x=0, y=0),
+    )
+    call = GraphNode(
+        id="place",
+        kind=CALL_NODE_KIND,
+        operator_id="template",
+        operator_version=1,
+        position=GraphPoint(x=0, y=0),
+    )
+    async with library.uow as uow:
+        await uow.collaboration.add_head(
+            ProjectHead(
+                workspace_id=WORKSPACE,
+                project_id=project_id,
+                room_epoch=UUID(int=406),
+                collaboration_sequence=1,
+                checkpoint_sequence=0,
+                checkpoint_revision=1,
+                name="Project that calls",
+                document=ProjectDocument(
+                    graphs=(
+                        GraphDefinition(
+                            id="main",
+                            name="Main",
+                            document=GraphDocument(nodes=(call,)),
+                        ),
+                        GraphDefinition(
+                            id="template",
+                            name="Template",
+                            document=GraphDocument(nodes=(step,)),
+                        ),
+                    )
+                ),
+            )
+        )
+        await uow.commit()
+
+    response = (
+        await library.client.endpoints.library.save_library_artifact_from_instance(
+            workspace_id=WORKSPACE,
+            body=wire.SaveInstanceArtifactRequest(
+                project_id=project_id,
+                graph_id="template",
+                call_path=["place"],
+                node_id="value",
+                result_fingerprint=FINGERPRINT,
+                output_port="value",
+                name="Saved through a call",
+            ),
+        )
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.data.provenance.graph_id == "template"
+    assert response.data.provenance.call_path == ["place"]
 
 
 @pytest.mark.parametrize(

@@ -7,6 +7,7 @@ from pathlib import Path
 from grafy_core.artifacts.documents import FILE_ARTIFACTS
 from grafy_core.providers.egress import EgressPolicy, default_egress_policy
 from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
+from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.nodes.context import NodePreviewReporter, NodeProgressReporter
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
 from grafy_core.ports.library import LibraryUnitOfWorkPort
@@ -242,6 +243,7 @@ def build_workbench_components(
         artifact_removal=ArtifactMutations(),
         artifact_types=artifact_types,
         storage=resolved_storage,
+        ports=RegistryPortResolver(plugin_registry),
     )
     library_folders = LibraryFoldersService(uow)
     runtime = NodeRuntime(
