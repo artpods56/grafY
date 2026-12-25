@@ -1,6 +1,7 @@
 """Public render resolution facade composed from focused resolvers."""
 
 from collections.abc import Mapping, Sequence
+from typing import Literal
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
@@ -109,6 +110,7 @@ class RenderResolution:
         instance_results: InstanceResultReader | None,
         card_artifacts: Mapping[UUID, ArtifactObject] | None = None,
         underlay_deadline: float | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> "ResolvedPane":
         return await self._pane_resolution.resolve_pane(
             access,
@@ -122,6 +124,7 @@ class RenderResolution:
             instance_results=instance_results,
             card_artifacts=card_artifacts,
             underlay_deadline=underlay_deadline,
+            label_features=label_features,
         )
 
 

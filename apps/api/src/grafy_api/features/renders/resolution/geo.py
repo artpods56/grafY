@@ -1,5 +1,7 @@
 """Geo descriptor, raster, selection, and candidate resolution."""
 
+from typing import Literal
+
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
     GraphPresentationView,
@@ -90,6 +92,7 @@ class GeoResolution:
         session_pane: ViewSessionPane | None,
         body_size: tuple[int, int],
         underlay_deadline: float | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> tuple[PaneBody, bool, str]:
         try:
             descriptor: GeoRenderResponse = await self._geo.load_geo_render(
@@ -254,6 +257,7 @@ class GeoResolution:
             feature_count=total_features,
             truncated=truncated,
             bounds_text=bounds_text,
+            label_features=label_features,
         )
         return spec, truncated, f"{total_features} features"
 

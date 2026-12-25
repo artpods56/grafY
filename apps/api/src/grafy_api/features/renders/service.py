@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from typing import Literal
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import (
@@ -146,6 +147,7 @@ class HeadlessRenderService:
         height: int,
         inspection: ViewInspection | None = None,
         instance_results: InstanceResultReader | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> HeadlessRender:
         return await self._pane.render(
             access=access,
@@ -158,4 +160,5 @@ class HeadlessRenderService:
             height=height,
             inspection=inspection,
             instance_results=instance_results,
+            label_features=label_features,
         )

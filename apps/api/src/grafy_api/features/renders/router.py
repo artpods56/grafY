@@ -15,7 +15,7 @@ session (a foreign one is a 404), and a session whose saved View changed or
 was removed is a 409.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
@@ -269,6 +269,7 @@ async def render_pane(
     width: Edge = DEFAULT_PANE_WIDTH,
     height: Edge = DEFAULT_PANE_HEIGHT,
     session_id: Annotated[UUID | None, Query()] = None,
+    label_features: Annotated[Literal["none", "index", "id"], Query()] = "none",
 ) -> Response:
     """One pane of a saved View as one PNG, session state included."""
     del artifacts_access
@@ -292,6 +293,7 @@ async def render_pane(
             height=height,
             inspection=inspection,
             instance_results=runs,
+            label_features=label_features,
         )
     except RenderError as exc:
         raise _http_error(exc) from exc

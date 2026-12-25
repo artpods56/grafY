@@ -1,6 +1,7 @@
 """Pane source and session-state orchestration."""
 
 from collections.abc import Mapping
+from typing import Literal
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
@@ -49,6 +50,7 @@ class PaneResolution:
         instance_results: InstanceResultReader | None,
         card_artifacts: Mapping[UUID, ArtifactObject] | None = None,
         underlay_deadline: float | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> "ResolvedPane":
         source = pane.source
         session_pane = get_session_pane(inspection, pane.id)
@@ -130,6 +132,7 @@ class PaneResolution:
                 session_pane=session_pane,
                 body_size=pane_body_size(rect),
                 underlay_deadline=underlay_deadline,
+                label_features=label_features,
             )
         elif content_kind in {"image", "tiff", "pdf"} and artifact is not None:
             body, truncated, summary = await self._content.image_body(
