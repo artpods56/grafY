@@ -2,13 +2,16 @@
 
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.contracts.table import (
     Table,
+    TableColumn,
     TableValue,
+    TableValueType,
 )
 from grafy_workbench.table.decisions import ReviewEvidence
 
@@ -75,6 +78,76 @@ def note_only(previous: ReviewDecisionRecord, change: ReviewDecisionChange) -> b
     )
 
 
+def _editable_columns(
+    columns: Sequence[TableColumn], key_column: str
+) -> dict[str, TableColumn]:
+    reserved = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
+    return {
+        column.id: column
+        for column in columns
+        if column.id != key_column and column.id not in reserved
+    }
+
+
+def _validate_correction(
+    point: tuple[float | None, float | None],
+    overrides: dict[str, Any],
+    *,
+    editable: Mapping[str, TableColumn],
+    lon_column: str | None,
+    lat_column: str | None,
+) -> None:
+    """Refuse a point or field correction that could not be applied.
+
+    Coordinates are stored once: a complete point, or cells in ``overrides``.
+    """
+    lon, lat = point
+    if lon is None and lat is not None:
+        raise ReviewInvalidError(
+            "Both coordinates are required for a point; the longitude is missing"
+        )
+    if lat is None and lon is not None:
+        raise ReviewInvalidError(
+            "Both coordinates are required for a point; the latitude is missing"
+        )
+    if lon is not None and (
+        (lon_column is not None and lon_column not in editable)
+        or (lat_column is not None and lat_column not in editable)
+        or (lon_column is not None and lon_column == lat_column)
+    ):
+        raise ReviewInvalidError("The configured coordinates cannot be corrected")
+    if not overrides.keys() <= editable.keys():
+        raise ReviewInvalidError("Only editable item columns may be corrected")
+    if overrides:
+        try:
+            json.dumps(overrides, allow_nan=False)
+            Table(columns=[editable[key] for key in overrides], rows=[overrides])
+        except ValueError as exc:
+            raise ReviewInvalidError(
+                "The correction does not match the column type"
+            ) from exc
+    for column, value, limit in ((lon_column, lon, 180), (lat_column, lat, 90)):
+        if value is not None and not -limit <= value <= limit:
+            raise ReviewInvalidError("The point is out of range")
+        if column is None:
+            continue
+        if value is not None:
+            if column in overrides:
+                raise ReviewInvalidError(
+                    f"Send a point or a correction of column {column!r}, not both"
+                )
+            whole_only = editable[column].value_type is TableValueType.INTEGER
+            if whole_only and not float(value).is_integer():
+                raise ReviewInvalidError(
+                    f"Column {column!r} holds integers; the point must be a "
+                    "whole number there"
+                )
+        if overrides.get(column) is not None:
+            number = _number_or_none(overrides[column])
+            if number is None or abs(number) > limit:
+                raise ReviewInvalidError("The coordinate correction is out of range")
+
+
 def validate_human_changes(
     changes: list[ReviewDecisionChange],
     items: Table,
@@ -82,32 +155,19 @@ def validate_human_changes(
 ) -> None:
     lon = evidence.lon_column
     lat = evidence.lat_column
-    reserved = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
-    editable = {
-        column.id: column
-        for column in items.columns
-        if column.id != evidence.key_column and column.id not in reserved
-    }
+    editable = _editable_columns(items.columns, evidence.key_column)
     for change in changes:
         status = change.decision_status
         if status == "proposed":
             raise ReviewInvalidError("A reviewer cannot create a proposal")
         if status == "handback" and not (change.decision_note or "").strip():
             raise ReviewInvalidError("A handback requires a note")
-        if (change.decision_lon is None) != (change.decision_lat is None):
-            raise ReviewInvalidError("Both coordinates are required for a point")
         if status == "manual_pin" and (
             change.decision_lon is None or not lon or not lat
         ):
             raise ReviewInvalidError(
                 "A manual point requires two configured coordinates"
             )
-        if change.decision_lon is not None and (
-            (lon is not None and lon not in editable)
-            or (lat is not None and lat not in editable)
-            or (lon is not None and lon == lat)
-        ):
-            raise ReviewInvalidError("The configured coordinates cannot be corrected")
         picked = change.picked_candidate
         if status == "picked" and not picked:
             raise ReviewInvalidError("A picked decision requires a candidate")
@@ -115,25 +175,13 @@ def validate_human_changes(
             raise ReviewConflictError(
                 "The source changed. Review the current item and retry."
             )
-        overrides = change.field_overrides
-        if not overrides.keys() <= editable.keys():
-            raise ReviewInvalidError("Only editable item columns may be corrected")
-        if overrides:
-            try:
-                json.dumps(overrides, allow_nan=False)
-                Table(columns=[editable[key] for key in overrides], rows=[overrides])
-            except ValueError as exc:
-                raise ReviewInvalidError(
-                    "The correction does not match the column type"
-                ) from exc
-            for column, limit in ((lon, 180), (lat, 90)):
-                if column is None or overrides.get(column) is None:
-                    continue
-                value = _number_or_none(overrides[column])
-                if value is None or abs(value) > limit:
-                    raise ReviewInvalidError(
-                        "The coordinate correction is out of range"
-                    )
+        _validate_correction(
+            (change.decision_lon, change.decision_lat),
+            change.field_overrides,
+            editable=editable,
+            lon_column=lon,
+            lat_column=lat,
+        )
 
 
 def guard_human_decisions(
@@ -159,10 +207,19 @@ def merged_proposals(
 ) -> dict[str, ReviewDecisionRecord]:
     merged = dict(records)
     now = datetime.now(UTC).isoformat()
+    editable = _editable_columns(evidence.item_columns, evidence.key_column)
     for item in proposals:
         based_on = current_hash(evidence, item)
         if item.based_on_hash is not None and item.based_on_hash != based_on:
             raise ReviewConflictError("The proposed evidence has changed")
+        # A proposal a person could not accept must not be stored.
+        _validate_correction(
+            (item.lon, item.lat),
+            item.field_overrides,
+            editable=editable,
+            lon_column=evidence.lon_column,
+            lat_column=evidence.lat_column,
+        )
         merged[item.record_key] = ReviewDecisionRecord(
             record_key=item.record_key,
             decision_status="proposed",

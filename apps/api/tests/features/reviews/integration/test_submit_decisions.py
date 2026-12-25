@@ -1,4 +1,6 @@
+import pytest
 from grafy_client import wire
+from grafy_client.errors import error_body
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,
@@ -837,3 +839,147 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
         },
     )
     assert rejected.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"longitude": 30.0}, {"latitude": None}],
+    ids=["longitude", "cleared_latitude"],
+)
+def test_submit_decisions_refuses_a_point_with_a_coordinate_correction(
+    builtin_sdk: TestSDK, overrides: dict[str, float | None]
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+
+    response = builtin_sdk.raw.post(
+        f"{review_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [
+                {
+                    "record_key": "a",
+                    "decision_status": "edited",
+                    "based_on_hash": ITEM_HASHES["a"],
+                    "decision_lon": 30.0,
+                    "decision_lat": 54.0,
+                    "field_overrides": overrides,
+                }
+            ],
+            "reset_keys": [],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert "not both" in detail
+    remaining = builtin_sdk.reviews.list_review_decisions(**target)
+    assert remaining.data.decisions == []
+
+
+@pytest.mark.parametrize("column", ["longitude", "latitude"])
+def test_submit_decisions_refuses_a_fractional_point_for_an_integer_column(
+    builtin_sdk: TestSDK, column: str
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    table_response = builtin_sdk.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TABLE_DATA.key.id,
+                "schema_version": TABLE_DATA.key.schema_version,
+                "payload": {
+                    "columns": [
+                        {"id": "seat_id", "title": "Seat", "value_type": "text"},
+                        {"id": "longitude", "title": "Lon", "value_type": "integer"},
+                        {"id": "latitude", "title": "Lat", "value_type": "integer"},
+                    ],
+                    "rows": [{"seat_id": "a", "longitude": 1, "latitude": 2}],
+                },
+                "title": "A table",
+            }
+        ),
+    )
+    assert table_response.status_code == 201, table_response.text
+    set_table_origin(
+        builtin_sdk, project_id, table_response.data.artifact_id, port="items"
+    )
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+    point = {"longitude": 30.0, "latitude": 54.0, column: 30.5}
+
+    response = builtin_sdk.raw.post(
+        f"{review_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [
+                {
+                    "record_key": "a",
+                    "decision_status": "manual_pin",
+                    "based_on_hash": queue.evidence_hashes["a"].item,
+                    "decision_lon": point["longitude"],
+                    "decision_lat": point["latitude"],
+                }
+            ],
+            "reset_keys": [],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert f"'{column}' holds integers" in detail
+    remaining = builtin_sdk.reviews.list_review_decisions(**target)
+    assert remaining.data.decisions == []
+
+
+def test_submit_decisions_saves_a_note_on_an_old_record_with_both_coordinate_forms(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    old = {
+        "record_key": "a",
+        "decision_status": "edited",
+        "based_on_hash": ITEM_HASHES["a"],
+        "decision_lon": 30.0,
+        "decision_lat": 54.0,
+        "field_overrides": {"longitude": 99.0},
+    }
+    prior = human_decisions_artifact(builtin_sdk, [old])
+    set_table_origin(builtin_sdk, project_id, prior)
+
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=prior,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(
+                    {**old, "decision_note": "Check the map"}
+                )
+            ],
+            reset_keys=[],
+        ),
+    )
+
+    assert saved.status_code == 200, saved.text
+    [record] = saved.data.decisions
+    assert record.decision_note == "Check the map"
+    assert (record.decision_lon, record.decision_lat) == (30.0, 54.0)
+    assert record.field_overrides == {"longitude": 99}

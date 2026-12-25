@@ -1,6 +1,16 @@
+from uuid import UUID
+
 from grafy_client import wire
+from grafy_core.contracts.table import TABLE_DATA, Table, TableValue
+from grafy_core.nodes.context import NodeExecutionContext
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
+from grafy_workbench.table.decisions import (
+    ApplyTableDecisionsConfig,
+    ApplyTableDecisionsInput,
+    ApplyTableDecisionsNode,
+    ApplyTableDecisionsOutput,
+)
 
 from apps.api.tests.features.reviews.integration.review_support import (
     EVIDENCE,
@@ -8,8 +18,10 @@ from apps.api.tests.features.reviews.integration.review_support import (
     REVIEW_NODE,
     ReviewTarget,
     load_table,
+    portal,
     project_with_review_node,
     run_node,
+    set_table_origin,
 )
 
 
@@ -106,7 +118,7 @@ def test_promoted_rows_apply_once_a_human_verifies_them(builtin_sdk: TestSDK) ->
     proposal = builtin_sdk.reviews.propose_review_decisions(
         **target,
         body=wire.ProposeReviewDecisionsRequest.model_validate(
-            {"proposals": [{"record_key": "a", "lon": 91.0}]}
+            {"proposals": [{"record_key": "a", "lon": 91.0, "lat": 82.0}]}
         ),
     )
     assert proposal.status_code == 200
@@ -147,3 +159,227 @@ def test_promoted_rows_apply_once_a_human_verifies_them(builtin_sdk: TestSDK) ->
     assert resolved["a"]["name"] == "Verified name"
     assert resolved["a"]["longitude"] == 21.0
     assert resolved["a"]["decision_status"] == "edited"
+
+
+def _wire_table(
+    client: TestSDK,
+    project_id: UUID,
+    *,
+    port: str,
+    column_types: dict[str, str],
+    row: dict[str, TableValue],
+) -> UUID:
+    response = client.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TABLE_DATA.key.id,
+                "schema_version": TABLE_DATA.key.schema_version,
+                "payload": {
+                    "columns": [
+                        {"id": column, "title": column, "value_type": value_type}
+                        for column, value_type in column_types.items()
+                    ],
+                    "rows": [row],
+                },
+                "title": "A table",
+            }
+        ),
+    )
+    assert response.status_code == 201, response.text
+    set_table_origin(client, project_id, response.data.artifact_id, port=port)
+    return response.data.artifact_id
+
+
+def _run_with_candidates(
+    client: TestSDK, items: Table, candidates: Table, decisions: Table
+) -> ApplyTableDecisionsOutput:
+    async def run() -> ApplyTableDecisionsOutput:
+        return await ApplyTableDecisionsNode().run(
+            NodeExecutionContext(workspace_id=WORKSPACE_ID),
+            ApplyTableDecisionsConfig(
+                key_column="seat_id", lon_column="longitude", lat_column="latitude"
+            ),
+            ApplyTableDecisionsInput(
+                items=items, candidates=candidates, decisions=decisions
+            ),
+        )
+
+    return portal(client).call(run)
+
+
+def test_cell_edit_after_a_related_pick_applies_the_typed_cells(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    columns = {
+        "seat_id": "text",
+        "name": "text",
+        "longitude": "decimal",
+        "latitude": "decimal",
+    }
+    items_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="items",
+        column_types=columns,
+        row={"seat_id": "a", "name": "Alpha", "longitude": "1", "latitude": "2"},
+    )
+    candidates_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="candidates",
+        column_types={**columns, "candidate_id": "text"},
+        row={
+            "seat_id": "a",
+            "name": "Found",
+            "longitude": "31",
+            "latitude": "55",
+            "candidate_id": "c1",
+        },
+    )
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[
+                wire.ReviewDecisionChange(
+                    record_key="a",
+                    decision_status="picked",
+                    based_on_hash=queue.evidence_hashes["a"].related["c1"],
+                    picked_candidate="c1",
+                    picked_candidate_source="related",
+                    decision_lon=None,
+                    decision_lat=None,
+                    field_overrides={"longitude": "30.50", "latitude": "54.25"},
+                )
+            ],
+            reset_keys=[],
+        ),
+    )
+    assert saved.status_code == 200, saved.text
+    output = _run_with_candidates(
+        builtin_sdk,
+        load_table(builtin_sdk, items_id),
+        load_table(builtin_sdk, candidates_id),
+        load_table(builtin_sdk, saved.data.decisions_artifact_id),
+    )
+
+    [row] = output.decisions.rows
+    assert row["name"] == "Found"
+    assert (row["longitude"], row["latitude"]) == ("30.50", "54.25")
+
+
+def test_map_drag_applies_integer_and_decimal_coordinates(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    items_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="items",
+        column_types={
+            "seat_id": "text",
+            "longitude": "integer",
+            "latitude": "decimal",
+        },
+        row={"seat_id": "a", "longitude": 1, "latitude": "2.00"},
+    )
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[
+                wire.ReviewDecisionChange(
+                    record_key="a",
+                    decision_status="manual_pin",
+                    based_on_hash=queue.evidence_hashes["a"].item,
+                    decision_lon=30.0,
+                    decision_lat=54.25,
+                )
+            ],
+            reset_keys=[],
+        ),
+    )
+    assert saved.status_code == 200, saved.text
+    output = run_node(
+        builtin_sdk,
+        load_table(builtin_sdk, items_id),
+        load_table(builtin_sdk, saved.data.decisions_artifact_id),
+    )
+
+    [row] = output.decisions.rows
+    assert (row["longitude"], row["latitude"]) == (30, "54.25")
+    assert type(row["longitude"]) is int
+    assert type(row["latitude"]) is str
+
+
+def test_partial_related_candidate_leaves_the_missing_coordinate_empty(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, items_id = project_with_review_node(builtin_sdk)
+    assert items_id is not None
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    candidates_id = _wire_table(
+        builtin_sdk,
+        project_id,
+        port="candidates",
+        column_types={
+            "seat_id": "text",
+            "longitude": "number",
+            "candidate_id": "text",
+        },
+        row={"seat_id": "a", "longitude": 30.25, "candidate_id": "c1"},
+    )
+    queue = builtin_sdk.reviews.list_review_decisions(**target).data
+
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **target,
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[
+                wire.ReviewDecisionChange(
+                    record_key="a",
+                    decision_status="picked",
+                    based_on_hash=queue.evidence_hashes["a"].related["c1"],
+                    picked_candidate="c1",
+                    picked_candidate_source="related",
+                    decision_lon=None,
+                    decision_lat=None,
+                )
+            ],
+            reset_keys=[],
+        ),
+    )
+    assert saved.status_code == 200, saved.text
+    output = _run_with_candidates(
+        builtin_sdk,
+        load_table(builtin_sdk, items_id),
+        load_table(builtin_sdk, candidates_id),
+        load_table(builtin_sdk, saved.data.decisions_artifact_id),
+    )
+
+    [row] = output.decisions.rows
+    assert row["longitude"] == 30.25
+    assert row["latitude"] is None

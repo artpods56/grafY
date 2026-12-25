@@ -344,3 +344,84 @@ def test_proposals_use_the_selected_related_candidate_and_verify_read_hash(
     assert record.based_on_hash == hashes.related[candidate_id]
     assert record.picked_candidate == candidate_id
     assert record.picked_candidate_source == "related"
+
+
+@pytest.mark.parametrize(
+    ("correction", "message"),
+    [
+        ({"lon": 30.0}, "latitude is missing"),
+        ({"lat": 54.0}, "longitude is missing"),
+        ({"field_overrides": {"unknown": "x"}}, "Only editable item columns"),
+        ({"field_overrides": {"seat_id": "b"}}, "Only editable item columns"),
+        ({"field_overrides": {"name": 5}}, "does not match the column type"),
+        ({"field_overrides": {"longitude": 30.5}}, "does not match the column type"),
+        ({"field_overrides": {"latitude": 91}}, "correction is out of range"),
+        (
+            {"lon": 30.0, "lat": 54.0, "field_overrides": {"latitude": 55}},
+            "not both",
+        ),
+        ({"lon": 30.5, "lat": 54.0}, "'longitude' holds integers"),
+        ({"lon": 30.0, "lat": 54.5}, "'latitude' holds integers"),
+    ],
+    ids=[
+        "lon_only",
+        "lat_only",
+        "unknown_column",
+        "protected_column",
+        "wrong_type",
+        "fractional_cell",
+        "cell_out_of_range",
+        "point_and_cell",
+        "fractional_lon",
+        "fractional_lat",
+    ],
+)
+def test_an_unacceptable_proposal_is_a_422_and_stores_nothing(
+    builtin_sdk: TestSDK, correction: dict[str, object], message: str
+) -> None:
+    project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
+    target = ReviewTarget(
+        workspace_id=WORKSPACE_ID,
+        project_id=project_id,
+        graph_id="main",
+        node_id=REVIEW_NODE,
+    )
+    table_response = builtin_sdk.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TABLE_DATA.key.id,
+                "schema_version": TABLE_DATA.key.schema_version,
+                "payload": {
+                    "columns": [
+                        {"id": "seat_id", "title": "Seat", "value_type": "text"},
+                        {"id": "name", "title": "Name", "value_type": "text"},
+                        {"id": "longitude", "title": "Lon", "value_type": "integer"},
+                        {"id": "latitude", "title": "Lat", "value_type": "integer"},
+                    ],
+                    "rows": [
+                        {"seat_id": key, "name": key, "longitude": 1, "latitude": 2}
+                        for key in ("a", "b")
+                    ],
+                },
+                "title": "A table",
+            }
+        ),
+    )
+    assert table_response.status_code == 201, table_response.text
+    set_table_origin(
+        builtin_sdk, project_id, table_response.data.artifact_id, port="items"
+    )
+    before = builtin_sdk.reviews.list_review_decisions(**target).response.json()
+
+    response = builtin_sdk.raw.post(
+        f"{base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "a"}, {"record_key": "b", **correction}]},
+    )
+
+    assert response.status_code == 422, response.text
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert message in detail
+    after = builtin_sdk.reviews.list_review_decisions(**target).response.json()
+    assert after == before

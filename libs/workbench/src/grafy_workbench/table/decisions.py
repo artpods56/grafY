@@ -12,8 +12,10 @@ an agent writes ``proposed`` and ``handback``, which are never verified
 and never applied to the source row.
 """
 
+import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, cast, final, override
 
 from pydantic import Field, StringConstraints, ValidationError
@@ -287,6 +289,7 @@ class ReviewEvidence:
         except TableColumnLookupError as exc:
             raise UserFacingNodeError(str(exc)) from exc
 
+        self.item_columns = tuple(items.columns)
         self.key_column = self.policy.key_column
         self.lon_column = self.policy.lon_column
         self.lat_column = self.policy.lat_column
@@ -426,10 +429,14 @@ def _related_fields(
     row: dict[str, TableValue], policy: EvidencePolicy
 ) -> dict[str, TableValue]:
     fields = dict(row)
-    if policy.candidate_lon_column and policy.lon_column:
-        fields[policy.lon_column] = row[policy.candidate_lon_column]
-    if policy.candidate_lat_column and policy.lat_column:
-        fields[policy.lat_column] = row[policy.candidate_lat_column]
+    # Always written, so the item's own coordinate never stands in for one the
+    # candidate lacks.
+    if policy.lon_column:
+        source = policy.candidate_lon_column or policy.lon_column
+        fields[policy.lon_column] = row.get(source)
+    if policy.lat_column:
+        source = policy.candidate_lat_column or policy.lat_column
+        fields[policy.lat_column] = row.get(source)
     fields.pop(policy.key_column, None)
     if policy.candidate_key_column:
         fields.pop(policy.candidate_key_column, None)
@@ -505,10 +512,11 @@ def _override_column_id(raw: str) -> str:
 
 def _apply_overrides(
     row: dict[str, TableValue], decision: dict[str, TableValue]
-) -> None:
+) -> set[str]:
+    """Write the reviewer's cells and name the columns they cover."""
     overrides = decision.get(DECISION_PATCH_COL)
     if overrides is None:
-        return
+        return set()
     if not isinstance(overrides, dict):
         raise UserFacingNodeError(
             "Field overrides must be a JSON object of column ids to values."
@@ -516,21 +524,85 @@ def _apply_overrides(
     typed = cast(dict[str, TableValue], overrides)
     for column_id, value in typed.items():
         row[_override_column_id(column_id)] = value
+    return set(typed)
+
+
+def _is_same_number(cell: str, number: int | float) -> bool:
+    if isinstance(number, float) and not math.isfinite(number):
+        return False
+    try:
+        parsed = Decimal(cell)
+    except InvalidOperation:
+        return False
+    if not parsed.is_finite():
+        return False
+    return parsed == Decimal(repr(number))
+
+
+def _unfit_coordinate(column: TableColumn, key: str) -> UserFacingNodeError:
+    return UserFacingNodeError(
+        _bounded(
+            f"The {column.value_type.value} column {column.id!r} cannot hold "
+            f"the coordinate of record {key!r}."
+        )
+    )
+
+
+def _coordinate_cell(
+    value: TableValue,
+    column: TableColumn,
+    key: str,
+    *,
+    replaced: TableValue = None,
+) -> TableValue:
+    """Write a point or candidate coordinate as its item column stores it.
+
+    Nothing is rounded. A ``decimal`` or ``text`` cell that already spells the
+    same number is kept, so ``5.00`` keeps its scale. Whole numbers format
+    without a trailing ``.0`` so the server and browser produce the same text.
+    """
+    if value is None:
+        return None
+    if column.value_type is TableValueType.INTEGER:
+        if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            return int(value)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        raise _unfit_coordinate(column, key)
+    if column.value_type not in (TableValueType.DECIMAL, TableValueType.TEXT):
+        return value
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise _unfit_coordinate(column, key)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise _unfit_coordinate(column, key)
+    if isinstance(replaced, str) and _is_same_number(replaced, value):
+        return replaced
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return format(Decimal(repr(value)), "f")
 
 
 def _apply_decision_to_row(
     base_row: dict[str, TableValue],
     decision: dict[str, TableValue],
     status: str,
-    lon_column: str | None,
-    lat_column: str | None,
+    key: str,
+    coordinates: Sequence[tuple[TableColumn, str]],
+    *,
+    from_candidate: bool,
 ) -> dict[str, TableValue]:
     row = dict(base_row)
-    _apply_overrides(row, decision)
-    if lon_column is not None and decision.get(DECISION_LON_COL) is not None:
-        row[lon_column] = decision[DECISION_LON_COL]
-    if lat_column is not None and decision.get(DECISION_LAT_COL) is not None:
-        row[lat_column] = decision[DECISION_LAT_COL]
+    overridden = _apply_overrides(row, decision)
+    for column, point_column in coordinates:
+        point = decision.get(point_column)
+        if point is not None:
+            row[column.id] = _coordinate_cell(
+                point, column, key, replaced=row[column.id]
+            )
+        elif from_candidate and column.id not in overridden:
+            row[column.id] = _coordinate_cell(row[column.id], column, key)
     note = decision.get(DECISION_NOTE_COL)
     if note is not None and not isinstance(note, str):
         raise UserFacingNodeError("Decision note must be text.")
@@ -638,6 +710,12 @@ def _align_row(
     return {column_id: row.get(column_id) for column_id in column_ids}
 
 
+def _bounded(text: str) -> str:
+    if len(text) > MAX_NODE_ERROR_MESSAGE_LENGTH:
+        return text[: MAX_NODE_ERROR_MESSAGE_LENGTH - 3] + "..."
+    return text
+
+
 def _validation_message(exc: ValidationError) -> str:
     text = "The resolved table is not valid."
     errors = exc.errors()
@@ -645,9 +723,7 @@ def _validation_message(exc: ValidationError) -> str:
         raw = errors[0]["msg"]
         if raw.strip():
             text = raw.removeprefix("Value error, ").strip()
-    if len(text) > MAX_NODE_ERROR_MESSAGE_LENGTH:
-        text = text[: MAX_NODE_ERROR_MESSAGE_LENGTH - 3] + "..."
-    return text
+    return _bounded(text)
 
 
 def _table_or_error(
@@ -693,8 +769,15 @@ class ApplyTableDecisionsNode(
     ) -> ApplyTableDecisionsOutput:
         decisions_by_key, decision_indices = _index_decisions(inputs.decisions)
         evidence = ReviewEvidence(config, inputs.items, inputs.candidates)
-        lon_column = evidence.lon_column
-        lat_column = evidence.lat_column
+        items_by_id = {column.id: column for column in inputs.items.columns}
+        coordinates = tuple(
+            (items_by_id[column_id], point_column)
+            for column_id, point_column in (
+                (evidence.lon_column, DECISION_LON_COL),
+                (evidence.lat_column, DECISION_LAT_COL),
+            )
+            if column_id is not None
+        )
         group_indices = evidence.group_indices
         output_columns = list(inputs.items.columns)
         if inputs.candidates is not None:
@@ -756,7 +839,12 @@ class ApplyTableDecisionsNode(
                 row_out = _unverified_row(base, decision, status)
             else:
                 row_out = _apply_decision_to_row(
-                    base, decision, status, lon_column, lat_column
+                    base,
+                    decision,
+                    status,
+                    key,
+                    coordinates,
+                    from_candidate=related_idx is not None,
                 )
             keep_resolved = not (status == "rejected" and config.drop_rejected)
             keep_verified = status in VERIFIED_DECISION_STATUSES
