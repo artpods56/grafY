@@ -379,3 +379,78 @@ def test_a_stale_content_hash_is_a_conflict(regions: RegionStage) -> None:
         token=regions.stage.editor_token,
     )
     assert "409" in error_text(result)
+
+
+def test_the_patch_schema_lists_every_operation(regions: RegionStage) -> None:
+    listed = regions.stage.rpc("tools/list", {}, token=regions.stage.reader_token)
+
+    tools = {tool["name"]: tool for tool in listed.json()["result"]["tools"]}
+    schema = tools["patch_tiff_regions"]["inputSchema"]
+    definitions = schema.get("$defs", {})
+
+    def resolved(node: dict[str, Any]) -> dict[str, Any]:
+        while "$ref" in node:
+            node = definitions[node["$ref"].rpartition("/")[2]]
+        return node
+
+    union = resolved(schema["properties"]["ops"]["items"])
+    shapes = [resolved(shape) for shape in union["oneOf"]]
+    assert [shape["properties"]["op"]["const"] for shape in shapes] == [
+        "delete",
+        "set_text",
+        "adjust",
+        "set_polygon",
+        "merge",
+        "split",
+        "add",
+    ]
+    assert all(shape["additionalProperties"] is False for shape in shapes)
+    preview = schema["properties"]["preview_crop"]["anyOf"][0]
+    assert "focus_region_indices" in resolved(preview)["properties"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "fragments"),
+    [
+        pytest.param(
+            {"ops": [{"op": "rotate", "index": 0}]},
+            ["ops.0", "rotate", "set_polygon"],
+            id="unknown-op",
+        ),
+        pytest.param(
+            {"ops": [{"op": "set_text", "index": 0}]},
+            ["ops.0.set_text.text", "Field required"],
+            id="missing-text",
+        ),
+        pytest.param(
+            {"ops": [{"op": "adjust", "index": 0, "dx": 900}]},
+            ["ops.0.adjust.dx", "less than or equal to 500"],
+            id="dx-out-of-range",
+        ),
+        pytest.param(
+            {
+                "ops": [{"op": "delete", "index": 0}],
+                "preview_crop": {"zoom": 2},
+            },
+            ["preview_crop", "zoom", "Extra inputs are not permitted"],
+            id="unknown-preview-key",
+        ),
+        pytest.param(
+            {"ops": [{"op": "add"}]},
+            ["polygon or box"],
+            id="add-without-a-shape",
+        ),
+    ],
+)
+def test_a_malformed_patch_says_what_is_wrong(
+    regions: RegionStage, arguments: dict[str, Any], fragments: list[str]
+) -> None:
+    result = regions.stage.tool(
+        "patch_tiff_regions",
+        {"artifact_id": str(regions.base_id), **arguments},
+        token=regions.stage.editor_token,
+    )
+
+    message = error_text(result)
+    for fragment in fragments:
+        assert fragment in message

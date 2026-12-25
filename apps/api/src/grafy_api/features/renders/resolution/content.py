@@ -504,7 +504,8 @@ class ContentResolution:
             for item in selection.items:
                 if item.kind != "region":
                     continue
-                raw = item.id if item.id is not None else item.index
+                # ``id`` is free text; a set ``index`` already names the region.
+                raw = item.index if item.index is not None else item.id
                 if raw is None:
                     continue
                 try:
@@ -528,14 +529,13 @@ class ContentResolution:
             if image_viewport.page != page:
                 viewport_note = f"; viewport page {image_viewport.page} ignored"
             else:
-                rx = round(image_viewport.x * info.width)
-                ry = round(image_viewport.y * info.height)
-                rw = max(1, round(image_viewport.width * info.width))
-                rh = max(1, round(image_viewport.height * info.height))
-                rw = min(rw, info.width - rx)
-                rh = min(rh, info.height - ry)
-                if rw > 0 and rh > 0:
-                    x, y, width, height = rx, ry, rw, rh
+                # A fraction next to 1.0 rounds to the far edge; keep one pixel.
+                x = min(round(image_viewport.x * info.width), info.width - 1)
+                y = min(round(image_viewport.y * info.height), info.height - 1)
+                width = max(1, round(image_viewport.width * info.width))
+                height = max(1, round(image_viewport.height * info.height))
+                width = min(width, info.width - x)
+                height = min(height, info.height - y)
 
         request = InspectTiffRegionsRequest(
             x=x,

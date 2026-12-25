@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
@@ -195,8 +196,12 @@ class ArtifactAuthoringService:
         payload: JsonObject,
     ) -> ArtifactRef:
         """Validate like JSON authoring, but only admit bounded inline values."""
-        spec, refs = self._validate_payload(
-            artifact_type, schema_version, payload, inline_tool=True
+        spec, refs = await asyncio.to_thread(
+            self._validate_payload,
+            artifact_type,
+            schema_version,
+            payload,
+            inline_tool=True,
         )
         artifact = ArtifactObject(
             workspace_id=workspace_id,
@@ -265,7 +270,10 @@ class ArtifactAuthoringService:
         before encoding, so a payload naming a missing artifact stores nothing.
         """
         payload = deepcopy(payload)
-        spec, refs = self._validate_payload(artifact_type, schema_version, payload)
+        # Schema validation of a large document would stall the event loop.
+        spec, refs = await asyncio.to_thread(
+            self._validate_payload, artifact_type, schema_version, payload
+        )
         if refs or derived_from_artifact_id is not None:
             async with self._uow as uow:
                 await _check_references(

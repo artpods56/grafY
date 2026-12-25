@@ -37,6 +37,18 @@ _MAX_EDGE_DESCRIPTION: Final = (
 )
 
 type MaxEdge = Annotated[int, Field(ge=256, le=1024, description=_MAX_EDGE_DESCRIPTION)]
+# The wire models type the arguments, so the published schema lists every op, and a
+# malformed one is refused with its location instead of failing inside the tool.
+type RegionPatchOp = Annotated[
+    wire.DeleteRegionOp
+    | wire.SetRegionTextOp
+    | wire.AdjustRegionBoxOp
+    | wire.SetRegionPolygonOp
+    | wire.MergeRegionsOp
+    | wire.SplitRegionOp
+    | wire.AddRegionOp,
+    Field(discriminator="op"),
+]
 type ShowLabels = Annotated[
     Literal["index", "index_and_text", "none"],
     Field(
@@ -115,9 +127,17 @@ async def inspect_tiff_regions(
     Returns the PNG and its description. ``visible_regions`` lists each region's
     base ``index``, ``bbox``, ``polygon``, detector ``text``/``score`` and
     ``reading_text``/``reading_confidence``/``reading_model``. ``suggested_tiles``
-    are 1000x1000-ish windows that cover all regions for systematic inspection.
+    are 1000x1000-ish windows over the artifact's window that hold regions, for
+    systematic inspection; at most 64, with ``tiles_truncated`` set when more exist.
     ``crop.scale`` maps picture pixels back to page pixels: page x = crop.x + u /
     scale. Use the indices with ``patch_tiff_regions``.
+
+    ``detail`` is ``"native"`` when the picture was read from the page's own pixels
+    (possibly shrunk to ``max_edge``). It is ``"overview"`` when the rectangle is
+    over 1,000,000 pixels and was cut from the page overview, usually enlarged: do
+    not read text from it, ask for a smaller rectangle. An explicit rectangle that
+    large is refused, so this happens with ``focus_region_indices`` or the whole
+    window.
     """
     request = wire.InspectTiffRegionsRequest(
         x=x,
@@ -143,7 +163,7 @@ async def inspect_tiff_regions(
 async def patch_tiff_regions(
     artifact_id: UUID,
     ops: Annotated[
-        list[dict[str, Any]],
+        list[RegionPatchOp],
         Field(
             min_length=1,
             max_length=100,
@@ -163,10 +183,11 @@ async def patch_tiff_regions(
         str | None, Field(max_length=255, description="Title for the new artifact")
     ] = None,
     preview_crop: Annotated[
-        dict[str, Any] | None,
+        wire.InspectTiffRegionsRequest | None,
         Field(
-            description="An InspectTiffRegionsRequest-shaped object; when set, the "
-            "patched artifact is rendered and returned as a picture"
+            description="The arguments of inspect_tiff_regions without artifact_id; "
+            "when set, the patched artifact is rendered and returned as a picture. "
+            "Region indices in it address the patched artifact"
         ),
     ] = None,
 ) -> ToolResult:
@@ -196,7 +217,8 @@ async def patch_tiff_regions(
     - ``{"op": "merge", "indices": [int, ...], "text": str | null}`` combines 2-8
       regions into one.
     - ``{"op": "split", "index": int, "axis": "major" | "minor", "ratio": float,
-      "texts": [str | null, str | null] | null}`` cuts a region in two.
+      "texts": [str | null, str | null] | null}`` cuts a region in two. The
+      region's text is dropped: both pieces are empty unless ``texts`` is given.
     - ``{"op": "add", "polygon": [[x, y], ...] | null, "box": [x1, y1, x2, y2] |
       null, "angle_deg": float, "text": str | null}`` adds a region from exactly
       one of ``polygon`` or ``box``; ``angle_deg`` rotates a box clockwise about
@@ -205,20 +227,19 @@ async def patch_tiff_regions(
     Pass ``expected_content_hash`` (from a prior inspection) to avoid patching a
     stale base. Pass ``preview_crop`` (same shape as ``inspect_tiff_regions``
     arguments) to close the visual loop: the committed artifact is rendered and
-    returned as a picture. If rendering fails after the commit, the result
-    carries ``receipt`` plus ``preview_error`` and no picture; the artifact is
-    not duplicated.
+    returned as a picture. Indices in ``preview_crop`` (``focus_region_indices``,
+    ``highlight_indices``) address the **patched** artifact, not the base, so
+    account for deletions, merges, splits and adds. ``preview.detail`` is
+    ``"native"`` or ``"overview"``, as in ``inspect_tiff_regions``. If rendering
+    fails or takes too long after the commit, the result carries ``receipt`` plus
+    ``preview_error`` and no picture; the artifact is not duplicated.
     """
     request = wire.PatchTiffRegionsRequest(
-        ops=ops,  # pyright: ignore[reportArgumentType]
+        ops=ops,
         expected_content_hash=expected_content_hash,
         note=note,
         title=title,
-        preview_crop=(
-            wire.InspectTiffRegionsRequest.model_validate(preview_crop)
-            if preview_crop is not None
-            else None
-        ),
+        preview_crop=preview_crop,
     )
     async with grafy() as (client, workspace_id):
         result = await client.artifacts.patch_tiff_regions(

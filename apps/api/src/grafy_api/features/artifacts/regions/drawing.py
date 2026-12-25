@@ -2,6 +2,10 @@
 
 Everything is drawn inside the picture, so a pixel ``u`` across always shows native
 column ``crop.x + u / scale``.
+
+The picture's sides are rounded separately, so shapes are placed with one scale per
+axis: ``output_width / crop.width`` and ``output_height / crop.height``.
+``crop.scale`` is the longer side's scale, the one a reader converts back with.
 """
 
 from collections.abc import Sequence
@@ -174,12 +178,12 @@ def _draw_tick_labels(
         _draw_badge(draw, size, (u, 0), str(tick), font, _TICK_BACKING)
         free_from = u + width + 2
 
-    # The top row belongs to the column numbers.
-    free_from = row_height + 1.0
+    # The top row belongs to the column numbers, so a number that falls in it
+    # moves just below.
+    below_columns = row_height + 1.0
+    free_from = below_columns
     for tick in _ticks(crop.y, crop.height, step):
-        v = (tick - crop.y) * crop.output_height / crop.height + 1
-        if tick == crop.y:
-            v = free_from
+        v = max((tick - crop.y) * crop.output_height / crop.height + 1, below_columns)
         if v < free_from or v + row_height > crop.output_height:
             continue
         _draw_badge(draw, size, (0, v), str(tick), font, _TICK_BACKING)

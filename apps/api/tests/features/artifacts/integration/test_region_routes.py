@@ -5,6 +5,7 @@ paths call the typed ``GrafyClient`` endpoints; ``.raw`` stays for invalid paylo
 and expected HTTP errors.
 """
 
+import asyncio
 import base64
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from uuid import UUID
 import httpx
 import pytest
 from grafy_api.bootstrap.resources import get_resources
+from grafy_api.features.artifacts.regions import service as region_service
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
@@ -223,6 +225,7 @@ def test_an_agent_patch_is_signed_and_keeps_its_provenance(
         "added_indices": [2],
         "modified_indices": [0],
         "deleted_base_indices": [],
+        "delete_reasons": {},
         "note": "Checked against the scan",
     }
     assert created.inline_payload is not None
@@ -371,6 +374,15 @@ def test_an_explicit_crop_over_one_megapixel_is_too_large(
             ),
             "there is no region 1",
         ),
+        (
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")],
+                preview_crop=wire.InspectTiffRegionsRequest(
+                    x=1190, y=0, width=20, height=10
+                ),
+            ),
+            "outside the page",
+        ),
     ],
 )
 def test_a_patch_that_does_not_fit_explains_why(
@@ -423,3 +435,28 @@ def test_a_malformed_operation_is_refused_by_the_schema(regions: RegionStage) ->
 
     assert response.status_code == 422
     assert error_body(response).code == "request.validation_failed"
+
+
+def test_a_hung_preview_still_returns_the_receipt(
+    regions: RegionStage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views = get_resources(regions.stage.client.app).workbench.artifact_source_views  # pyright: ignore[reportArgumentType]
+
+    async def hang(*args: object, **kwargs: object) -> None:
+        _ = await asyncio.Event().wait()
+
+    monkeypatch.setattr(views, "region", hang)
+    monkeypatch.setattr(region_service, "PREVIEW_TIMEOUT_SECONDS", 0.05)
+    request = wire.PatchTiffRegionsRequest(
+        ops=[wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")],
+        preview_crop=wire.InspectTiffRegionsRequest(),
+    )
+
+    result = regions.patch(request, token=regions.stage.editor_token)
+
+    assert result.status_code == 201
+    assert result.data.preview is None
+    assert result.data.preview_error == "The preview could not be rendered"
+    assert regions.stored(result.data.receipt.artifact_id).sha256 == (
+        result.data.receipt.content_hash
+    )

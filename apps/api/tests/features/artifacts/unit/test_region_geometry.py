@@ -1,7 +1,11 @@
-from math import cos, inf, nan, radians, sin
+from collections.abc import Callable
+from math import cos, hypot, inf, nan, pi, radians, sin
+from random import Random
+from time import perf_counter
 
 import pytest
 from grafy_api.features.artifacts.regions.geometry import (
+    MAX_POLYGON_VERTICES,
     RegionGeometryError,
     adjust_polygon,
     box_to_polygon,
@@ -377,3 +381,122 @@ def test_tiles_larger_than_the_native_window_limit_are_refused() -> None:
 
     with pytest.raises(ValueError, match="must not exceed"):
         suggest_tiles(window, [], tile_size=1001)
+
+
+def ellipse(vertices: int) -> Points:
+    """A convex polygon whose every vertex is on its hull."""
+    return [
+        (
+            1000 + 300 * cos(2 * pi * i / vertices),
+            800 + 90 * sin(2 * pi * i / vertices),
+        )
+        for i in range(vertices)
+    ]
+
+
+def smallest_area_by_every_edge(points: Points) -> float:
+    hull = convex_hull(points)
+    areas: list[float] = []
+    for (x1, y1), (x2, y2) in zip(hull, [*hull[1:], hull[0]], strict=True):
+        length = hypot(x2 - x1, y2 - y1)
+        c, s = (x2 - x1) / length, (y2 - y1) / length
+        along = [x * c + y * s for x, y in hull]
+        across = [y * c - x * s for x, y in hull]
+        areas.append((max(along) - min(along)) * (max(across) - min(across)))
+    return min(areas)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_smallest_rectangle_matches_a_search_of_every_hull_edge(seed: int) -> None:
+    random = Random(seed)
+    # Coarse coordinates give parallel and collinear edges, fine ones none.
+    step = 10 if seed % 2 else 0.001
+    points = [
+        (random.randrange(0, 100) * step, random.randrange(0, 100) * step)
+        for _ in range(3 + seed)
+    ]
+
+    box = minimum_rotated_rectangle(points)
+
+    area = 4 * box.half_major * box.half_minor
+    assert area == pytest.approx(  # pyright: ignore[reportUnknownMemberType]
+        smallest_area_by_every_edge(points), rel=1e-9
+    )
+
+
+def test_the_largest_allowed_hull_is_measured_in_milliseconds() -> None:
+    polygon = ellipse(MAX_POLYGON_VERTICES)
+
+    started = perf_counter()
+    box = minimum_rotated_rectangle(polygon)
+    elapsed = perf_counter() - started
+
+    assert (box.half_major, box.half_minor) == pytest.approx(  # pyright: ignore[reportUnknownMemberType]
+        (300, 90), abs=0.01
+    )
+    # A scan of the whole hull for each edge takes several times this.
+    assert elapsed < 0.1
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param(minimum_rotated_rectangle, id="measure"),
+        pytest.param(
+            lambda polygon: clamp_polygon(polygon, page_width=PAGE, page_height=PAGE),
+            id="clamp",
+        ),
+        pytest.param(lambda polygon: adjust(polygon, dx=1), id="adjust"),
+        pytest.param(
+            lambda polygon: merge_polygons(
+                [polygon, ellipse(4)], page_width=PAGE, page_height=PAGE
+            ),
+            id="merge",
+        ),
+        pytest.param(
+            lambda polygon: split_polygon(
+                polygon, axis="major", ratio=0.5, page_width=PAGE, page_height=PAGE
+            ),
+            id="split",
+        ),
+    ],
+)
+def test_a_polygon_over_the_vertex_limit_is_refused(
+    operation: Callable[[Points], object],
+) -> None:
+    polygon = ellipse(MAX_POLYGON_VERTICES + 1)
+
+    with pytest.raises(RegionGeometryError, match="at most 512 vertices"):
+        _ = operation(polygon)
+
+
+def test_the_vertex_limit_counts_each_merged_polygon_alone() -> None:
+    polygons = [ellipse(MAX_POLYGON_VERTICES), ellipse(MAX_POLYGON_VERTICES)]
+
+    _, order = merge_polygons(polygons, page_width=PAGE, page_height=PAGE)
+
+    assert order == [0, 1]
+
+
+def test_clamping_into_a_page_corner_leaves_no_repeated_vertex() -> None:
+    diamond = [(-50.0, 0.0), (0.0, -50.0), (50.0, 0.0), (0.0, 50.0)]
+
+    result = clamp_polygon(diamond, page_width=100, page_height=100)
+
+    assert result == [(0.0, 0.0), (50.0, 0.0), (0.0, 50.0)]
+
+
+def test_clamping_drops_a_last_vertex_that_lands_on_the_first() -> None:
+    diamond = [(0.0, -50.0), (50.0, 0.0), (0.0, 50.0), (-50.0, 0.0)]
+
+    result = clamp_polygon(diamond, page_width=100, page_height=100)
+
+    assert result == [(0.0, 0.0), (50.0, 0.0), (0.0, 50.0)]
+
+
+def test_a_vertical_region_reads_downward_with_its_text_top_on_the_right() -> None:
+    polygon = [(100.0, 100.0), (130.0, 100.0), (130.0, 300.0), (100.0, 300.0)]
+
+    result = adjust(polygon, left=10, right=20, top=5, bottom=2)
+
+    assert polygon_bbox(result) == near((98, 90, 135, 320))

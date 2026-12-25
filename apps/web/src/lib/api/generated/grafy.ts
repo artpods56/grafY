@@ -7209,6 +7209,11 @@ export interface components {
             readonly content_hash: string | null;
             readonly crop: components["schemas"]["TiffRegionCrop"];
             /**
+             * Detail
+             * @enum {string}
+             */
+            readonly detail: "native" | "overview";
+            /**
              * Drawn On
              * @enum {string}
              */

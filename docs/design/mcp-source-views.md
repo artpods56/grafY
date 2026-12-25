@@ -21,9 +21,17 @@ and Workspace scoping live in the route, once.
 drawn on a coordinate grid, plus JSON metadata: `visible_regions` (each region's
 base `index`, `bbox`, `polygon`, detector `text`/`score`, and
 `reading_text`/`reading_confidence`/`reading_model`), `suggested_tiles`
-(1000x1000-ish windows covering all regions), and `crop` (with `scale` mapping
-picture pixels back to page pixels: `x = crop.x + u / scale`). A crop holds at
-most 1,000,000 source pixels; the picture is at most 1024 on its longer side.
+(1000x1000-ish windows covering the regions of the artifact's window, at most 64,
+with `tiles_truncated` set when more exist), and `crop` (with `scale` mapping
+picture pixels back to page pixels: `x = crop.x + u / scale`). The picture is at
+most 1024 on its longer side.
+
+**Native or overview.** `detail: "native"` means the picture was read from the
+page's own pixels, possibly shrunk to `max_edge`. A native read holds at most
+1,000,000 source pixels. An explicit rectangle over that is refused; the whole
+window or a focus on distant regions is cut from the page overview instead, usually
+enlarged, and says `detail: "overview"`. It shows where regions are but is too soft
+to read text from.
 
 **Base-index semantics.** Region indices are immutable `0..N-1` against the
 artifact that was inspected. A patch never mutates its base; it stores a new
@@ -32,16 +40,20 @@ artifact whose indices may shift (deletions, merges, splits, adds). The receipt'
 patches must continue from the returned `artifact_id`, not the old one.
 
 **Patch ops.** Each op carries an `op` discriminator: `delete`, `set_text`
-(`text: null` clears the reading while keeping the detector `text`),
+(`text: null` clears `text` and `score` on `TiffTextRegions`; on
+`TiffRecognizedText` it clears `reading` and keeps the detector `text` and `score`),
 `adjust` (relative to the region's OBB reading axis; for vertical text taller
-than wide the major axis points downward), `set_polygon`, `merge`, `split`, and
-`add` (with `polygon` XOR `box`+`angle_deg`). `expected_content_hash` guards
-against patching a stale base (409 on mismatch).
+than wide the major axis points downward), `set_polygon`, `merge`, `split` (both
+pieces lose the region's text unless `texts` is supplied), and `add` (with
+`polygon` XOR `box`+`angle_deg`). A polygon holds at most 512 vertices.
+`expected_content_hash` guards against patching a stale base (409 on mismatch).
 
 **Closed visual loop.** Passing `preview_crop` (same shape as the inspect
 arguments) renders the committed artifact and returns the picture alongside the
-receipt. The patch is committed before the preview is attempted, so a rendering
-failure returns `receipt` plus `preview_error` without duplicating the artifact.
+receipt. Region indices in `preview_crop` address the patched artifact. The patch
+is committed before the preview is attempted, so a rendering failure, or a preview
+that takes more than 10 seconds, returns `receipt` plus `preview_error` without
+duplicating the artifact.
 
 **Transport.** The PNG travels as MCP image content; its description travels as
 JSON in a text block and in `structured_content`. Base64 never appears in either

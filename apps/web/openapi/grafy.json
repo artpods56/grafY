@@ -12719,14 +12719,17 @@
         "description": "The native rectangle a picture shows, and the size it was drawn at.",
         "properties": {
           "height": {
+            "minimum": 1.0,
             "title": "Height",
             "type": "integer"
           },
           "output_height": {
+            "minimum": 1.0,
             "title": "Output Height",
             "type": "integer"
           },
           "output_width": {
+            "minimum": 1.0,
             "title": "Output Width",
             "type": "integer"
           },
@@ -12735,6 +12738,7 @@
             "type": "number"
           },
           "width": {
+            "minimum": 1.0,
             "title": "Width",
             "type": "integer"
           },
@@ -12785,6 +12789,14 @@
           "crop": {
             "$ref": "#/components/schemas/TiffRegionCrop"
           },
+          "detail": {
+            "enum": [
+              "native",
+              "overview"
+            ],
+            "title": "Detail",
+            "type": "string"
+          },
           "drawn_on": {
             "enum": [
               "source",
@@ -12831,6 +12843,7 @@
           "window",
           "crop",
           "drawn_on",
+          "detail",
           "visible_regions",
           "visible_truncated",
           "suggested_tiles",

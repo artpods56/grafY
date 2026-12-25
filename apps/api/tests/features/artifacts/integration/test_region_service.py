@@ -21,6 +21,7 @@ from grafy_api.features.artifacts.regions.contracts import (
     InspectTiffRegionsResponse,
     MergeRegionsOp,
     PatchTiffRegionsRequest,
+    SetRegionPolygonOp,
     SetRegionTextOp,
 )
 from grafy_api.features.artifacts.regions.drawing import (
@@ -253,6 +254,7 @@ async def test_inspect_draws_regions_over_the_native_pixels(tmp_path: Path) -> N
     assert inspection.total_regions == 4
     assert inspection.content_hash == artifact.sha256
     assert inspection.drawn_on == "source"
+    assert inspection.detail == "native"
     assert not inspection.visible_truncated
     assert harness.tiler.windows[0][:4] == (200, 100, 200, 200)
 
@@ -330,6 +332,7 @@ async def test_a_large_default_window_is_cut_out_of_the_overview(
     assert (crop.x, crop.y, crop.width, crop.height) == (1000, 500, 2400, 2000)
     assert image.size == (crop.output_width, crop.output_height) == (1024, 853)
     assert crop.scale == pytest.approx(1024 / 2400)  # pyright: ignore[reportUnknownMemberType]
+    assert response.inspection.detail == "overview"
 
     def native(x: int, y: int) -> tuple[int, int, int]:
         return rgb(image, int((x - 1000) * crop.scale), int((y - 500) * crop.scale))
@@ -630,6 +633,7 @@ async def test_a_text_patch_needs_no_tiler(tmp_path: Path) -> None:
             "added_indices": [],
             "modified_indices": [0, 1],
             "deleted_base_indices": [1],
+            "delete_reasons": {},
             "note": "Checked against the scan",
         },
     }
@@ -920,3 +924,192 @@ async def test_a_viewer_cannot_patch(tmp_path: Path) -> None:
             PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)]),
             authored_by="user",
         )
+
+
+async def test_delete_reasons_are_kept_with_the_patched_artifact(
+    tmp_path: Path,
+) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    base = await store(
+        harness.uow,
+        TiffTextRegions(
+            source=tiff_ref(harness),
+            window=window(0, 0, 300, 200),
+            regions=[TextRegion(polygon=polygon(10, 10, 60, 30))] * 3,
+        ),
+    )
+
+    response = await region_service(harness, tmp_path).patch(
+        access(),
+        base.id,
+        PatchTiffRegionsRequest(
+            ops=[
+                DeleteRegionOp(op="delete", index=0, reason="fold in the paper"),
+                DeleteRegionOp(op="delete", index=1, reason=""),
+                DeleteRegionOp(op="delete", index=2),
+            ]
+        ),
+        authored_by="agent",
+    )
+
+    created = await stored(harness.uow, response.receipt.artifact_id)
+    region_patch = cast(JsonObject, created.metadata["region_patch"])
+    assert region_patch["delete_reasons"] == {"0": "fold in the paper"}
+
+
+async def test_a_text_patch_refuses_a_preview_off_the_page_before_the_commit(
+    tmp_path: Path,
+) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    base = await store(
+        harness.uow,
+        TiffTextRegions(
+            source=tiff_ref(harness),
+            window=window(0, 0, 300, 200),
+            regions=[TextRegion(polygon=polygon(10, 10, 60, 30))],
+        ),
+    )
+
+    with pytest.raises(InvalidRegionRequestError, match="outside the page"):
+        await region_service(harness, tmp_path).patch(
+            access(),
+            base.id,
+            PatchTiffRegionsRequest(
+                ops=[SetRegionTextOp(op="set_text", index=0, text="Wola")],
+                preview_crop=InspectTiffRegionsRequest(x=290, y=0, width=20, height=10),
+            ),
+            authored_by="user",
+        )
+
+    assert await count_text_regions(harness.uow) == 1
+
+
+async def test_a_text_patch_with_a_preview_rectangle_needs_no_tiler(
+    tmp_path: Path,
+) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    base = await store(
+        harness.uow,
+        TiffTextRegions(
+            source=tiff_ref(harness),
+            window=window(0, 0, 300, 200),
+            regions=[TextRegion(polygon=polygon(10, 10, 60, 30))],
+        ),
+    )
+    service = region_service(
+        harness, tmp_path, views=views_without_tiler(harness, tmp_path)
+    )
+
+    response = await service.patch(
+        access(),
+        base.id,
+        PatchTiffRegionsRequest(
+            ops=[SetRegionTextOp(op="set_text", index=0, text="Wola")],
+            preview_crop=InspectTiffRegionsRequest(x=0, y=0, width=80, height=40),
+        ),
+        authored_by="user",
+    )
+
+    assert response.preview is None
+    assert response.preview_error is not None
+    assert await count_text_regions(harness.uow) == 2
+
+
+async def test_a_polygon_over_the_vertex_limit_commits_nothing(tmp_path: Path) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    base = await store(
+        harness.uow,
+        TiffTextRegions(
+            source=tiff_ref(harness),
+            window=window(0, 0, 300, 200),
+            regions=[TextRegion(polygon=polygon(10, 10, 60, 30))],
+        ),
+    )
+    outline = [(10 + i % 100, 10 + i // 100) for i in range(513)]
+
+    with pytest.raises(InvalidRegionRequestError, match="at most 512 vertices"):
+        await region_service(harness, tmp_path).patch(
+            access(),
+            base.id,
+            PatchTiffRegionsRequest(
+                ops=[SetRegionPolygonOp(op="set_polygon", index=0, polygon=outline)]
+            ),
+            authored_by="user",
+        )
+
+    assert await count_text_regions(harness.uow) == 1
+
+
+async def artifact_naming_a_foreign_source(harness: Harness) -> ArtifactObject:
+    """Regions in this Workspace whose source TIFF belongs to another one."""
+    foreign = ArtifactObject(
+        workspace_id=UUID(int=2),
+        artifact_type=harness.tiff.artifact_type,
+        schema_version=harness.tiff.schema_version,
+        storage_backend=harness.tiff.storage_backend,
+        content_type=harness.tiff.content_type,
+        bucket=harness.tiff.bucket,
+        object_key=harness.tiff.object_key,
+        byte_size=harness.tiff.byte_size,
+        sha256=harness.tiff.sha256,
+    )
+    async with harness.uow as uow:
+        await uow.artifacts.add(foreign)
+        await uow.commit()
+    return await store(
+        harness.uow,
+        TiffTextRegions(
+            source=Ref[TiffFile].model_validate(foreign.ref().model_dump()),
+            window=window(0, 0, 300, 200),
+            regions=[TextRegion(polygon=polygon(10, 10, 60, 30))],
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        pytest.param(None, id="inspect"),
+        pytest.param(AdjustRegionBoxOp(op="adjust", index=0, dx=1), id="shape-patch"),
+    ],
+)
+async def test_a_source_of_another_workspace_is_never_read(
+    tmp_path: Path, op: AdjustRegionBoxOp | None
+) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    artifact = await artifact_naming_a_foreign_source(harness)
+    service = region_service(harness, tmp_path)
+
+    with pytest.raises(ImageProxyError) as refused:
+        if op is None:
+            await service.inspect(access(), artifact.id, InspectTiffRegionsRequest())
+        else:
+            await service.patch(
+                access(),
+                artifact.id,
+                PatchTiffRegionsRequest(ops=[op]),
+                authored_by="user",
+            )
+
+    assert refused.value.status == 404
+    assert harness.tiler.info_pages == []
+    assert await count_text_regions(harness.uow) == 1
+
+
+async def test_a_text_patch_cannot_carry_a_foreign_source_into_a_new_artifact(
+    tmp_path: Path,
+) -> None:
+    harness = await make(Image.new("RGB", (300, 200), PAPER), [], max_level=0)
+    artifact = await artifact_naming_a_foreign_source(harness)
+
+    with pytest.raises(NotFoundError):
+        await region_service(harness, tmp_path).patch(
+            access(),
+            artifact.id,
+            PatchTiffRegionsRequest(
+                ops=[SetRegionTextOp(op="set_text", index=0, text="Wola")]
+            ),
+            authored_by="user",
+        )
+
+    assert await count_text_regions(harness.uow) == 1

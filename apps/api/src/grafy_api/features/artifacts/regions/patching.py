@@ -66,6 +66,8 @@ class PatchSummary:
     deleted_base_indices: list[int]
     op_counts: dict[str, int]
     total_regions: int
+    delete_reasons: dict[str, str]
+    """Why regions were deleted, by base index. Only given reasons are listed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +112,11 @@ class _DetectedText(_RegionText[TextRegion]):
 
 
 class _RecognizedText(_RegionText[TiffRecognizedRegion]):
-    """Edits only ever write ``reading``. ``text`` and ``score`` are the detector's."""
+    """Text edits write only ``reading``; ``text`` and ``score`` stay the detector's.
+
+    A merged region has no detector ``text`` of its own, so it drops the members'
+    and keeps their highest ``score``. Added regions and split pieces have neither.
+    """
 
     def __init__(self, model: str) -> None:
         self._model = model
@@ -251,6 +257,7 @@ def _apply[R: TextRegion](
     edited = list(base)
     modified_base: set[int] = set()
     deleted: set[int] = set()
+    delete_reasons: dict[str, str] = {}
     merged: dict[int, R] = {}
     lowest_member: dict[int, int] = {}
     pieces: dict[int, tuple[R, R]] = {}
@@ -261,6 +268,8 @@ def _apply[R: TextRegion](
             match op:
                 case DeleteRegionOp():
                     deleted.add(op.index)
+                    if op.reason:
+                        delete_reasons[str(op.index)] = op.reason
                 case SetRegionTextOp():
                     edited[op.index] = text_rules.with_text(edited[op.index], op.text)
                     modified_base.add(op.index)
@@ -323,6 +332,7 @@ def _apply[R: TextRegion](
         deleted_base_indices=sorted(deleted),
         op_counts=dict(Counter(op.op for op in ops)),
         total_regions=len(regions),
+        delete_reasons=delete_reasons,
     )
 
 

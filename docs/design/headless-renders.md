@@ -58,13 +58,15 @@ same egress check the browser's tiles pass.
 ## TIFF text regions
 
 A pane whose card holds an `ocr.tiff_text_regions` or `ocr.tiff_recognized_text`
-artifact draws with content kind `tiff_text`. The server delegates to the same
-region inspection service the browser's TIFF text renderer calls, so the overlay
-pixels — region outlines, labels, grid — are identical between the two.
+artifact draws with content kind `tiff_text`. The server draws it with the region
+inspection service that also answers `regions/inspect` for agents. The browser's
+TIFF text renderer draws its own overlay and does not call that service, so the
+two are not pixel-identical.
 
 - **Raster-first default.** When the payload carries a preprocessed `raster` ref,
-  regions are drawn on the raster; otherwise on the `source` TIFF. This matches
-  the browser's `rasterRef ?? sourceRef` fallback.
+  regions are drawn on the raster; otherwise on the `source` TIFF. This
+  preference is the part that matches the browser's `rasterRef ?? sourceRef`
+  fallback.
 - **Selection highlight.** Region items in the session selection (matching the
   pane's artifact, or with no artifact id) are passed as `highlight_indices` and
   drawn in the highlight color. Selections targeting a different artifact are

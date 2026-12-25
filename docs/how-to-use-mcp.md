@@ -92,6 +92,7 @@ Workbench never authorizes MCP.
 | independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
 | rendered layouts | `render_canvas`, `render_view`, `render_pane` |
 | source images | `get_source_info`, `view_source_image`, `view_source_region` |
+| TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions` |
 | review | `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |

@@ -24,6 +24,8 @@ type Point = tuple[float, float]
 type BBox = tuple[float, float, float, float]
 
 MIN_POLYGON_AREA: Final = 1.0
+# Far more than a text outline needs. It bounds the work one region can cost.
+MAX_POLYGON_VERTICES: Final = 512
 _EPSILON: Final = 1e-9
 _MIN_SPAN: Final = 1e-6
 
@@ -192,28 +194,71 @@ def _box_along(hull: Sequence[Point], axis: Point) -> OrientedBox:
     )
 
 
-def minimum_rotated_rectangle(points: Sequence[Point]) -> OrientedBox:
-    """The smallest rectangle around ``points``. One of its sides lies on the hull."""
+def _require_vertex_limit(polygon: Sequence[Point]) -> None:
+    if len(polygon) > MAX_POLYGON_VERTICES:
+        raise RegionGeometryError(
+            f"A polygon holds at most {MAX_POLYGON_VERTICES} vertices; "
+            f"this one holds {len(polygon)}"
+        )
+
+
+def _smallest_side(hull: Sequence[Point]) -> Point:
+    """The direction of the hull edge whose enclosing rectangle is smallest.
+
+    Rotating calipers: the vertex farthest ahead, farthest behind and farthest from
+    an edge only ever move forward as the edge turns, so this is linear in the hull.
+    ``hull`` is convex and counterclockwise in ``x, y``, as ``convex_hull`` returns it.
+    """
+    count = len(hull)
+
+    def farthest(index: int, axis: Point) -> int:
+        following = (index + 1) % count
+        while _dot(hull[following], axis) > _dot(hull[index], axis):
+            index, following = following, (following + 1) % count
+        return index
+
+    ahead = behind = opposite = 0
+    best_axis: Point = (1.0, 0.0)
+    best_area: float | None = None
+    for position, start in enumerate(hull):
+        end = hull[(position + 1) % count]
+        length = hypot(end[0] - start[0], end[1] - start[1])
+        axis = ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
+        back = (-axis[0], -axis[1])
+        inward = (-axis[1], axis[0])
+        if position == 0:
+            ahead = max(range(count), key=lambda index: _dot(hull[index], axis))
+            behind = max(range(count), key=lambda index: _dot(hull[index], back))
+            opposite = max(range(count), key=lambda index: _dot(hull[index], inward))
+        else:
+            ahead = farthest(ahead, axis)
+            behind = farthest(behind, back)
+            opposite = farthest(opposite, inward)
+        width = _dot(hull[ahead], axis) - _dot(hull[behind], axis)
+        height = _dot(hull[opposite], inward) - _dot(start, inward)
+        area = width * height
+        # Equal rectangles differ only by rounding. Keep the first one found.
+        if best_area is None or area < best_area * (1.0 - _EPSILON):
+            best_axis = axis
+            best_area = area
+    return best_axis
+
+
+def _enclosing_box(points: Sequence[Point]) -> OrientedBox:
     _require_finite(points)
     hull = convex_hull(points)
     if len(hull) < 3:
         raise RegionGeometryError("Region has no area")
-
-    best: OrientedBox | None = None
-    best_area = 0.0
-    for start, end in zip(hull, [*hull[1:], hull[0]], strict=True):
-        dx = end[0] - start[0]
-        dy = end[1] - start[1]
-        length = hypot(dx, dy)
-        box = _box_along(hull, (dx / length, dy / length))
-        area = box.half_major * box.half_minor
-        # Equal rectangles differ only by rounding. Keep the first one found.
-        if best is None or area < best_area * (1.0 - _EPSILON):
-            best = box
-            best_area = area
-    if best is None or min(best.half_major, best.half_minor) * 2.0 <= _MIN_SPAN:
+    box = _box_along(hull, _smallest_side(hull))
+    if min(box.half_major, box.half_minor) * 2.0 <= _MIN_SPAN:
         raise RegionGeometryError("Region has no area")
-    return best
+    return box
+
+
+def minimum_rotated_rectangle(points: Sequence[Point]) -> OrientedBox:
+    """The smallest rectangle around one polygon. One of its sides lies on the hull."""
+    _require_vertex_limit(points)
+    return _enclosing_box(points)
 
 
 def _require_finite(points: Sequence[Point]) -> None:
@@ -258,6 +303,7 @@ def clamp_polygon(
 
     ``polygon`` may still hold negative coordinates. The result never does.
     """
+    _require_vertex_limit(polygon)
     _require_finite(polygon)
     # Clamping can turn a shape past a page corner into a real triangle on the page,
     # so measure the overlap before moving any vertex.
@@ -267,9 +313,17 @@ def clamp_polygon(
         (min(max(0.0, x), float(page_width)), min(max(0.0, y), float(page_height)))
         for x, y in polygon
     ]
-    if len(set(clamped)) < 3 or polygon_area(clamped) < MIN_POLYGON_AREA:
+    # Vertices pushed against the same edge or corner can land on each other.
+    distinct = [
+        point
+        for index, point in enumerate(clamped)
+        if index == 0 or point != clamped[index - 1]
+    ]
+    if len(distinct) > 1 and distinct[0] == distinct[-1]:
+        _ = distinct.pop()
+    if len(distinct) < 3 or polygon_area(distinct) < MIN_POLYGON_AREA:
         raise RegionGeometryError("Region collapses at the page edge")
-    return clamped
+    return distinct
 
 
 def adjust_polygon(
@@ -318,8 +372,10 @@ def merge_polygons(
     polygons: Sequence[PixelPolygon], *, page_width: int, page_height: int
 ) -> tuple[PixelPolygon, list[int]]:
     """The rectangle around all polygons, and their positions in reading order."""
-    points = [point for polygon in polygons for point in polygon]
-    box = minimum_rotated_rectangle(points)
+    for polygon in polygons:
+        _require_vertex_limit(polygon)
+    # The limit is per polygon, and together the members may hold more.
+    box = _enclosing_box([point for polygon in polygons for point in polygon])
 
     def reading_position(index: int) -> tuple[float, float, int]:
         u, v = box.to_local(_centroid(polygons[index]))

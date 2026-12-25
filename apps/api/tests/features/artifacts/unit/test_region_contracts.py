@@ -3,6 +3,7 @@ from grafy_api.features.artifacts.regions.contracts import (
     AddRegionOp,
     InspectTiffRegionsRequest,
     PatchTiffRegionsRequest,
+    TiffRegionCrop,
 )
 from pydantic import ValidationError
 
@@ -78,3 +79,20 @@ def test_patch_picks_the_operation_from_its_op() -> None:
     request = PatchTiffRegionsRequest.model_validate(payload)
 
     assert request.ops == [AddRegionOp(op="add", box=(0, 0, 20, 10), angle_deg=15)]
+
+
+@pytest.mark.parametrize("side", ["width", "height", "output_width", "output_height"])
+def test_a_crop_has_no_empty_side(side: str) -> None:
+    payload = {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "output_width": 10,
+        "output_height": 10,
+        "scale": 1.0,
+        side: 0,
+    }
+
+    with pytest.raises(ValidationError):
+        TiffRegionCrop.model_validate(payload)

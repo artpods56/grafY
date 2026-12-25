@@ -874,12 +874,18 @@ promoted Core types. Agents inspect and patch regions through the MCP tools
 `inspect_tiff_regions` (READ) and `patch_tiff_regions` (EDIT), thin wrappers over
 the REST routes `/v1/workspaces/{ws}/artifacts/{id}/regions/{inspect,patch}`.
 Inspection returns a PNG of a native-pixel rectangle with regions drawn on a
-grid, plus `visible_regions` (base indices `0..N-1`) and `suggested_tiles`.
+grid, plus `visible_regions` (base indices `0..N-1`) and `suggested_tiles`, which
+cover the artifact's window with at most 64 tiles that hold regions
+(`tiles_truncated` says when more exist). `detail` is `native` when the picture was
+read from the page's own pixels and `overview` when a rectangle over the native
+limit was cut from the page overview.
 Patching applies a batch of ops (`delete`, `set_text`, `adjust`, `set_polygon`,
 `merge`, `split`, `add`) addressed by those base indices and stores a new
 immutable artifact; the receipt's `index_map` says where each base region went,
 so chained patches continue from the returned `artifact_id`. `set_text` with
-`text: null` clears the reading while keeping the detector `text`. A
+`text: null` clears `text` and `score` on `TiffTextRegions`; on
+`TiffRecognizedText` it clears `reading` and keeps the detector `text` and `score`.
+`split` drops the region's text unless `texts` is supplied. A
 `preview_crop` closes the visual loop: the committed artifact is rendered and
 returned as a picture; a rendering failure after commit returns `receipt` plus
 `preview_error` without duplicating the artifact. Base64 never appears in MCP

@@ -334,6 +334,7 @@ REGION_INSPECTION = {
         "scale": 1.0,
     },
     "drawn_on": "source",
+    "detail": "native",
     "visible_regions": [
         {
             "index": 0,

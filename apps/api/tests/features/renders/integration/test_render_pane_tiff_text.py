@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID
 
+import pytest
 from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.features.artifacts.availability import ArtifactAvailability
@@ -11,6 +12,10 @@ from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
 from grafy_api.features.artifacts.regions.service import ArtifactRegionService
+from grafy_api.features.artifacts.regions.contracts import (
+    InspectTiffRegionsRequest,
+    InspectTiffRegionsResponse,
+)
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.renders.models import PaneRenderMeta
 from grafy_api.features.renders.service import HeadlessRenderService
@@ -681,3 +686,90 @@ async def test_tiff_text_with_malformed_payload_falls_back_cleanly(
     assert meta.content_kind == "tiff_text"
     assert meta.summary == "unavailable"
     assert non_uniform(decode(render.png))
+
+
+def record_inspections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[InspectTiffRegionsRequest]:
+    """The inspections the renderer asks for, which still run."""
+    requests: list[InspectTiffRegionsRequest] = []
+    inspect = ArtifactRegionService.inspect
+
+    async def recording(
+        self: ArtifactRegionService,
+        access: WorkspaceAccess,
+        artifact: UUID | ArtifactObject,
+        request: InspectTiffRegionsRequest,
+        *,
+        allow_overview: bool = False,
+    ) -> InspectTiffRegionsResponse:
+        requests.append(request)
+        return await inspect(
+            self, access, artifact, request, allow_overview=allow_overview
+        )
+
+    monkeypatch.setattr(ArtifactRegionService, "inspect", recording)
+    return requests
+
+
+async def render_with_patch(
+    tmp_path: Path, patch: ViewSessionPanePatch
+) -> PaneRenderMeta:
+    harness = await make(Image.new("RGB", (1200, 900), PAPER), [], max_level=0)
+    artifact = await store_regions(
+        harness,
+        TiffTextRegions(
+            source=tiff_ref(harness),
+            window=window(0, 0, 1200, 900),
+            regions=[TextRegion(polygon=polygon(220, 120, 280, 160))] * 4,
+        ),
+    )
+    service = make_tiff_text_service(harness, tmp_path)
+    document = make_tiff_text_document(artifact.id, "ocr.tiff_text_regions")
+    view = view_of(document, "view-tiff-text")
+    render = await service.render_pane(
+        access=access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=document,
+        view=view,
+        pane=pane_of(view, "tiff-text-pane"),
+        width=640,
+        height=480,
+        inspection=make_inspection(view, patches=(patch,)),
+    )
+    return cast(PaneRenderMeta, render.meta)
+
+
+@pytest.mark.parametrize("item_id", ["region-3", "1"])
+async def test_a_selected_index_outranks_the_item_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, item_id: str
+) -> None:
+    requests = record_inspections(monkeypatch)
+    patch = ViewSessionPanePatch(
+        pane_id="tiff-text-pane",
+        selection=ViewSessionSelection(
+            items=(ViewSessionItem(kind="region", index=3, id=item_id),)
+        ),
+    )
+
+    _ = await render_with_patch(tmp_path, patch)
+
+    assert [request.highlight_indices for request in requests] == [[3]]
+
+
+async def test_a_viewport_at_the_far_edge_shows_the_last_pixel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = record_inspections(monkeypatch)
+    patch = ViewSessionPanePatch(
+        pane_id="tiff-text-pane",
+        viewport=ViewSessionImageViewport(
+            kind="image", page=0, x=0.9999, y=0.9999, width=0.0001, height=0.0001
+        ),
+    )
+
+    meta = await render_with_patch(tmp_path, patch)
+
+    assert [(r.x, r.y, r.width, r.height) for r in requests] == [(1199, 899, 1, 1)]
+    assert meta.summary == "region 1199,899 1×1"

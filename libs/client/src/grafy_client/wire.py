@@ -2680,11 +2680,11 @@ class TiffPixelWindow(BaseModel):
 
 class TiffRegionCrop(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    height: int
-    output_height: int
-    output_width: int
+    height: Annotated[int, Field(ge=1.0)]
+    output_height: Annotated[int, Field(ge=1.0)]
+    output_width: Annotated[int, Field(ge=1.0)]
     scale: float
-    width: int
+    width: Annotated[int, Field(ge=1.0)]
     x: int
     y: int
 
@@ -2695,6 +2695,7 @@ class TiffRegionInspection(BaseModel):
     artifact_type: str
     content_hash: str | None
     crop: TiffRegionCrop
+    detail: Literal["native", "overview"]
     drawn_on: Literal["source", "raster"]
     suggested_tiles: list[TiffRegionTile]
     tiles_truncated: bool

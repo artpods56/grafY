@@ -564,3 +564,69 @@ def test_an_added_recognized_region_carries_its_text_as_a_reading(
     assert patched.regions == [TiffRecognizedRegion(polygon=row(0), reading=expected)]
     assert summary.added_indices == [0]
     assert summary.index_map == []
+
+
+def test_a_batch_of_splits_merges_and_deletes_maps_every_base_region() -> None:
+    base = detected(
+        *(TextRegion(polygon=row(i), text=f"t{i}", score=None) for i in range(8))
+    )
+
+    patched, summary = apply_region_patch(
+        base,
+        [
+            MergeRegionsOp(op="merge", indices=[6, 4]),
+            SplitRegionOp(op="split", index=5),
+            DeleteRegionOp(op="delete", index=7),
+            SplitRegionOp(op="split", index=0, texts=("a", "b")),
+            DeleteRegionOp(op="delete", index=2, reason="smudge"),
+            MergeRegionsOp(op="merge", indices=[1, 3]),
+        ],
+        page_width=1000,
+        page_height=1000,
+        reading_model="manual",
+    )
+
+    assert [region.text for region in patched.regions] == [
+        "a",
+        "b",
+        "t1 t3",
+        "t4 t6",
+        None,
+        None,
+    ]
+    assert summary.index_map == [0, 2, None, 2, 3, 4, 3, None]
+    assert summary.added_indices == [1, 5]
+    assert summary.modified_indices == [0, 2, 3, 4]
+    assert summary.deleted_base_indices == [2, 7]
+    assert summary.delete_reasons == {"2": "smudge"}
+    assert summary.total_regions == 6
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("", TextReading(text="", confidence=None, model="manual")),
+        (None, None),
+    ],
+)
+def test_an_empty_reading_is_kept_apart_from_a_cleared_one(
+    text: str | None, expected: TextReading | None
+) -> None:
+    base = recognized(
+        TiffRecognizedRegion(
+            polygon=row(0), text="N0wa", score=0.5, reading=reading("Nowa")
+        )
+    )
+
+    patched, _ = apply_region_patch(
+        base,
+        [SetRegionTextOp(op="set_text", index=0, text=text)],
+        page_width=None,
+        page_height=None,
+        reading_model="manual",
+    )
+
+    assert isinstance(patched, TiffRecognizedText)
+    region = patched.regions[0]
+    assert region.reading == expected
+    assert (region.text, region.score) == ("N0wa", 0.5)

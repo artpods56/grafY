@@ -4,7 +4,8 @@ An inspection is a bounded picture of a native page rectangle with its regions d
 on top. A rectangle within ``MAX_REGION_PIXELS`` is read at native resolution. A
 larger one is cut out of the page overview, which shows where regions are but is too
 soft to read. An explicit rectangle that large is refused unless the caller allows
-the overview. Both pictures have the same size for the same rectangle.
+the overview. Both pictures have the same size for the same rectangle, and
+``detail`` says which one was made.
 
 A patch never changes its base artifact. It is checked completely, committed as a new
 artifact, and only then previewed, so a failed preview cannot undo or hide the commit.
@@ -78,6 +79,8 @@ logger = logging.getLogger(__name__)
 
 MAX_VISIBLE_REGIONS: Final = 200
 MAX_PATCHED_PAYLOAD_BYTES: Final = 4 * 1024 * 1024
+# How long a patch waits on the tiler for something it can do without.
+PREVIEW_TIMEOUT_SECONDS: Final = 10.0
 # The limits of InspectTiffRegionsRequest, which a derived preview must keep.
 _MAX_HIGHLIGHTS: Final = 50
 _MAX_FOCUS_REGIONS: Final = 20
@@ -98,6 +101,7 @@ class _Picture:
 
     png: bytes
     crop: TiffRegionCrop
+    detail: Literal["native", "overview"]
 
 
 class ArtifactRegionService:
@@ -124,7 +128,7 @@ class ArtifactRegionService:
     ) -> InspectTiffRegionsResponse:
         access.require(WorkspaceCapability.VIEW_ARTIFACTS)
         artifact = await self._artifact(access, artifact)
-        payload = _region_payload(artifact)
+        payload = await asyncio.to_thread(_region_payload, artifact)
         _check_inspection(
             request,
             region_count=len(payload.regions),
@@ -144,7 +148,7 @@ class ArtifactRegionService:
             payload.window.row + payload.window.height,
             info,
         )
-        bboxes = [polygon_bbox(region.polygon) for region in payload.regions]
+        bboxes = await asyncio.to_thread(_region_bboxes, payload.regions)
         rectangle = _rectangle(request, info, bboxes, default=window)
         picture = await self._picture(
             access,
@@ -154,13 +158,15 @@ class ArtifactRegionService:
             max_edge=request.max_edge,
         )
 
-        visible, visible_truncated = _visible_regions(
+        visible, visible_truncated = await asyncio.to_thread(
+            _visible_regions,
             payload.regions,
             bboxes,
             rectangle,
             prefer={*request.highlight_indices, *(request.focus_region_indices or ())},
         )
-        tiles, tiles_truncated = suggest_tiles(
+        tiles, tiles_truncated = await asyncio.to_thread(
+            suggest_tiles,
             TiffPixelWindow(
                 page=page,
                 col=window.x,
@@ -190,6 +196,7 @@ class ArtifactRegionService:
                 window=payload.window,
                 crop=picture.crop,
                 drawn_on="raster" if request.use_preprocessed_raster else "source",
+                detail=picture.detail,
                 visible_regions=visible,
                 visible_truncated=visible_truncated,
                 suggested_tiles=tiles,
@@ -208,7 +215,7 @@ class ArtifactRegionService:
         access.require(WorkspaceCapability.EDIT_PROJECT)
         access.require(WorkspaceCapability.VIEW_ARTIFACTS)
         base = await self._artifact(access, artifact_id)
-        payload = _region_payload(base)
+        payload = await asyncio.to_thread(_region_payload, base)
         if request.expected_content_hash not in (None, base.sha256):
             raise RegionContentConflictError(
                 f"Artifact {base.id} has content hash {base.sha256}, "
@@ -229,9 +236,7 @@ class ArtifactRegionService:
             page_height=info.height if info else None,
             reading_model="agent-patch" if authored_by == "agent" else "manual",
         )
-        # ``reading`` is required even when null, so nothing may be left out here.
-        content = cast(JsonObject, patched.model_dump(mode="json"))
-        byte_size = encode_inline_payload(content).byte_size
+        content, byte_size = await asyncio.to_thread(_serialized, patched)
         if byte_size > MAX_PATCHED_PAYLOAD_BYTES:
             raise RegionLimitExceededError(
                 f"The patched regions take {byte_size} bytes; "
@@ -244,8 +249,9 @@ class ArtifactRegionService:
                 has_raster=patched.raster is not None,
                 allow_overview=False,
             )
-            if info is not None:
-                _ = _explicit_rectangle(request.preview_crop, info)
+            await self._check_preview_on_page(
+                access, payload, request.preview_crop, info
+            )
 
         created, created_at = await self._authoring.create(
             access.workspace_id,
@@ -263,6 +269,7 @@ class ArtifactRegionService:
                     "added_indices": summary.added_indices,
                     "modified_indices": summary.modified_indices,
                     "deleted_base_indices": summary.deleted_base_indices,
+                    "delete_reasons": dict(summary.delete_reasons),
                     "note": request.note,
                 }
             },
@@ -284,9 +291,11 @@ class ArtifactRegionService:
             return PatchTiffRegionsResponse(receipt=receipt)
 
         try:
-            preview = await self.inspect(
-                access, created, _preview_request(request.preview_crop, summary)
-            )
+            # A hung tiler must not cost the caller the receipt.
+            async with asyncio.timeout(PREVIEW_TIMEOUT_SECONDS):
+                preview = await self.inspect(
+                    access, created, _preview_request(request.preview_crop, summary)
+                )
         except (GrafyCoreError, ImageProxyError) as exc:
             return PatchTiffRegionsResponse(receipt=receipt, preview_error=str(exc))
         except Exception:
@@ -297,6 +306,30 @@ class ArtifactRegionService:
                 receipt=receipt, preview_error="The preview could not be rendered"
             )
         return PatchTiffRegionsResponse(receipt=receipt, preview=preview)
+
+    async def _check_preview_on_page(
+        self,
+        access: WorkspaceAccess,
+        payload: RegionPayload,
+        preview: InspectTiffRegionsRequest,
+        info: SourceInfoResponse | None,
+    ) -> None:
+        """Refuse a preview rectangle outside the page while nothing is stored.
+
+        ``info`` is the page size if the operations needed it. Without a tiler the
+        check is skipped, and the preview after the commit reports the failure.
+        """
+        if preview.x is None:
+            return
+        if info is None:
+            try:
+                async with asyncio.timeout(PREVIEW_TIMEOUT_SECONDS):
+                    info = await self._source_views.info(
+                        access, payload.source.artifact_id, page=payload.window.page
+                    )
+            except (ImageProxyError, TimeoutError):
+                return
+        _ = _explicit_rectangle(preview, info)
 
     async def _artifact(
         self, access: WorkspaceAccess, artifact: UUID | ArtifactObject
@@ -329,7 +362,7 @@ class ArtifactRegionService:
                 max_edge=max_edge,
             )
             size = (view.meta.output_width, view.meta.output_height)
-            return _Picture(view.png, _crop(rectangle, size))
+            return _Picture(view.png, _crop(rectangle, size), "native")
         overview = await self._source_views.overview(
             access, image_id, page=info.page, max_edge=MAX_OUTPUT_EDGE
         )
@@ -351,6 +384,17 @@ def _region_payload(artifact: ArtifactObject) -> RegionPayload:
         raise InvalidRegionRequestError(
             f"Artifact {artifact.id} has an invalid region payload"
         ) from exc
+
+
+def _region_bboxes(regions: Sequence[TextRegion]) -> list[BBox]:
+    return [polygon_bbox(region.polygon) for region in regions]
+
+
+def _serialized(payload: RegionPayload) -> tuple[JsonObject, int]:
+    """The payload as stored JSON, and its size in bytes."""
+    # ``reading`` is required even when null, so nothing may be left out here.
+    content = cast(JsonObject, payload.model_dump(mode="json"))
+    return content, encode_inline_payload(content).byte_size
 
 
 def _check_inspection(
@@ -480,7 +524,7 @@ def _cut_overview(
         )
     buffer = BytesIO()
     cut.save(buffer, format="PNG")
-    return _Picture(buffer.getvalue(), _crop(rectangle, size))
+    return _Picture(buffer.getvalue(), _crop(rectangle, size), "overview")
 
 
 def _visible_regions(

@@ -72,10 +72,10 @@ class TiffRegionCrop(BaseModel):
 
     x: int
     y: int
-    width: int
-    height: int
-    output_width: int
-    output_height: int
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    output_width: int = Field(ge=1)
+    output_height: int = Field(ge=1)
     scale: float
 
 
@@ -99,6 +99,9 @@ class TiffRegionInspection(BaseModel):
     window: TiffPixelWindow
     crop: TiffRegionCrop
     drawn_on: Literal["source", "raster"]
+    # "native": read from the page's own pixels, then shrunk to fit ``max_edge``.
+    # "overview": cut from the page overview and usually enlarged, too soft to read.
+    detail: Literal["native", "overview"]
     visible_regions: list[VisibleTiffRegion]
     visible_truncated: bool
     suggested_tiles: list[TiffRegionTile]
