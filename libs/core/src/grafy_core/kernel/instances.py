@@ -2,9 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Literal
 
 from grafy_core.domain.graph_documents import (
     GraphEdge,
+    GraphInputPlug,
     GraphNode,
     GraphOrigin,
 )
@@ -48,7 +51,6 @@ class Connection:
 
     source: InstanceKey
     edge: GraphEdge
-    optional_graph_input: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,16 +71,70 @@ class ExpandedInstance:
 
 
 @dataclass(frozen=True, slots=True)
+class InstanceInput:
+    """One input of one instance, down to the plug a connection lands on."""
+
+    key: InstanceKey
+    port: str
+    plug: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class BrokenConnection:
+    """One enabled edge or origin that names a port a call node no longer has.
+
+    ``call`` is the call node that lacks ``port`` and ``callee_id`` the Graph it
+    calls. ``target`` is the node the value was meant for: ``call`` itself for a
+    lost input, the reader for a lost output. When only the source end is lost,
+    ``slot`` is the input left without its value.
+    """
+
+    call: InstanceKey
+    callee_id: str
+    direction: Literal["input", "output"]
+    port: str
+    target: InstanceKey
+    slot: InstanceInput | None
+
+
+@dataclass(frozen=True, slots=True)
 class ExpandedGraph:
     """Every instance of one target Graph, call nodes inlined.
 
     ``order`` is a deterministic topological order over ``connections``.
-    Call nodes do not appear: the caller's edges into a call connect to the
-    callee's input boundary instances and the callee's output boundary
-    instances connect to the call's consumers.
+    Call nodes are not instances: an edge into a call connects straight to the
+    inner node that holds the port open, and an edge out of one reads straight
+    from the inner node that produces it. ``calls`` keeps the address of every
+    placed call node with the distinct instances behind its exposed artifact
+    outputs, so a Run can target a call.
+
+    ``broken`` lists the connections expansion could not place. The instances are
+    wired as if those did not exist, so nothing that depends on one may run
+    (``broken_connections`` in ``kernel/expansion.py``).
     """
 
     project_id: str
     graph_id: str
     instances: Mapping[InstanceKey, ExpandedInstance]
     order: tuple[InstanceKey, ...]
+    calls: Mapping[InstanceKey, tuple[InstanceKey, ...]] = MappingProxyType({})
+    broken: tuple[BrokenConnection, ...] = ()
+
+
+def numbered_plug_id(port: str, position: int) -> str:
+    """The id of the ``position``-th plug (from 1) a caller supplies for ``port``.
+
+    A caller's own plug ids mean nothing on the inner node and may clash there.
+    Counting them also gives two callers with equal lists equal fingerprints.
+    """
+    return f"{port}#{position}"
+
+
+def with_numbered_plugs(node: GraphNode, port: str, count: int) -> GraphNode:
+    """``node`` with ``count`` numbered plugs in place of its own on ``port``."""
+    kept = tuple(plug for plug in node.input_plugs if plug.port != port)
+    supplied = tuple(
+        GraphInputPlug(id=numbered_plug_id(port, position), port=port)
+        for position in range(1, count + 1)
+    )
+    return node.model_copy(update={"input_plugs": (*kept, *supplied)})

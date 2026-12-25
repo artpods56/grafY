@@ -24,9 +24,8 @@ import {
   type GraphCommand,
 } from "../authoring/graph-document";
 import {
-  callableGraphs,
-  graphInterface,
   nextDuplicateGraphName,
+  projectCatalogKey,
 } from "../authoring/project-graphs";
 import { createUuid } from "../authoring/uuid";
 import {
@@ -653,29 +652,18 @@ export function useWorkbenchSyncReducer({
   }, [lifecycle.openGraphId, projectRoom.head]);
 
   const projectGraphs = projectRoom.head?.document.graphs ?? NO_GRAPHS;
-  const projectCatalogKey = React.useMemo(
-    () =>
-      JSON.stringify([
-        openGraphId,
-        projectGraphs.map((graph) => [
-          graph.id,
-          graph.name,
-          graphInterface(graph),
-        ]),
-        openGraphId === null
-          ? []
-          : callableGraphs(projectGraphs, openGraphId).map((graph) => graph.id),
-      ]),
-    [openGraphId, projectGraphs],
+  const catalogKey = React.useMemo(
+    () => projectCatalogKey(projectGraphs, openGraphId, registry),
+    [openGraphId, projectGraphs, registry],
   );
   const [projectCatalog, setProjectCatalog] = React.useState<{
     key: string;
     graphs: readonly GraphDefinition[];
     openGraphId: string | null;
   }>({ key: "", graphs: [], openGraphId: null });
-  if (projectCatalog.key !== projectCatalogKey) {
+  if (projectCatalog.key !== catalogKey) {
     setProjectCatalog({
-      key: projectCatalogKey,
+      key: catalogKey,
       graphs: projectGraphs,
       openGraphId,
     });

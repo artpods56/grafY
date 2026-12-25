@@ -60,14 +60,6 @@ const s = stylex.create({
     fill: tokens.colorSurface,
     stroke: tokens.colorBorderStrong,
   },
-  inputShape: {
-    fill: tokens.colorSurface,
-    stroke: tokens.colorMuted,
-  },
-  outputShape: {
-    fill: tokens.colorMuted,
-    stroke: tokens.colorMuted,
-  },
   workingRing: {
     fill: "none",
     stroke: tokens.colorInfo,
@@ -104,17 +96,10 @@ export function FlowMark({
   /** Accessible label when the mark stands alone without adjacent status text. */
   readonly label?: string;
 }) {
-  const toneStyle =
-    kind === "input"
-      ? s.inputShape
-      : kind === "output"
-        ? s.outputShape
-        : s[STATE_STYLE[state]];
-  const dashed = kind !== "input" && kind !== "output" && state === "waiting";
-  const showFailedHalo =
-    kind !== "input" && kind !== "output" && state === "failed";
-  const showWorkingRing =
-    kind !== "input" && kind !== "output" && state === "working";
+  const toneStyle = s[STATE_STYLE[state]];
+  const dashed = state === "waiting";
+  const showFailedHalo = state === "failed";
+  const showWorkingRing = state === "working";
 
   return (
     <span
@@ -152,17 +137,6 @@ export function FlowMark({
             strokeWidth="1.5"
             strokeLinejoin="round"
             strokeDasharray={dashed ? "2 2" : undefined}
-            vectorEffect="non-scaling-stroke"
-            {...stylex.props(toneStyle)}
-          />
-        ) : kind === "input" || kind === "output" ? (
-          <rect
-            x="4.5"
-            y="4.5"
-            width="7"
-            height="7"
-            rx="1.75"
-            strokeWidth="1.5"
             vectorEffect="non-scaling-stroke"
             {...stylex.props(toneStyle)}
           />

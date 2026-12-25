@@ -2,9 +2,9 @@
 
 A conversion is one artifact per item, so what the metadata says about each
 index -- which source item it came from -- still holds for the written sequence.
-Both places that write a converted sequence keep it: the graph-boundary edge
-(``write_transformed_output``) and a ref-sequence port fed through a converting
-connection (the materializer's stored edge).
+Both places that write a converted sequence keep it: an edge whose value needs a
+stored artifact (``write_transformed_output``) and a ref-sequence port fed through
+a converting connection (the materializer's stored edge).
 """
 
 from pathlib import Path
@@ -84,7 +84,7 @@ async def _numbers(values: ArtifactValues) -> ArtifactRefSequence:
     return sequence.model_copy(update={"ordered": False, "index_key": "page"})
 
 
-async def test_a_graph_boundary_conversion_keeps_the_metadata(
+async def test_a_written_edge_conversion_keeps_the_metadata(
     values: ArtifactValues,
 ) -> None:
     numbers = await _numbers(values)

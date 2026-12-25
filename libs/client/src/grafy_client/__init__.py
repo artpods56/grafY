@@ -13,6 +13,7 @@ from grafy_client.graph_builder import (
     OutputHandle,
 )
 from grafy_client.graph_diff import graph_commands
+from grafy_client.graph_ports import CatalogPortResolver, graph_interface
 from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
 from grafy_client.models import (
     ActiveAgentTurn,
@@ -175,6 +176,8 @@ __all__ = [
     "SourceRegion",
     "SourceViewMeta",
     "graph_commands",
+    "CatalogPortResolver",
+    "graph_interface",
     "ActiveAgentTurn",
     "AgentClient",
     "AgentConversation",

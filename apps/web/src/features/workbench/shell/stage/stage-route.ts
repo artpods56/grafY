@@ -282,7 +282,8 @@ function encodePaneSource(source: PaneSource): string {
 /**
  * `live-tool:<nodeId>` for a local node with nothing else set, else
  * `live-tool:v2:` and a tuple. The four result-column overrides are appended
- * only when one is set, so a link without them stays the 8-element tuple.
+ * only when one is set, so a link without them stays the 8-element tuple. A
+ * name-only lookup appends those four and then `true`.
  */
 function encodeLiveTool(source: LiveToolSource): string {
   const outputColumns = [
@@ -300,6 +301,7 @@ function encodeLiveTool(source: LiveToolSource): string {
     !source.queryNameColumn &&
     !source.queryLonColumn &&
     !source.queryLatColumn &&
+    !source.queryIgnoreCoordinates &&
     !source.outputPort &&
     !namesOutputColumn
   ) {
@@ -315,7 +317,10 @@ function encodeLiveTool(source: LiveToolSource): string {
     source.outputPort,
     source.targetMapPaneIds,
   ];
-  if (namesOutputColumn) tuple.push(...outputColumns);
+  if (namesOutputColumn || source.queryIgnoreCoordinates) {
+    tuple.push(...outputColumns);
+  }
+  if (source.queryIgnoreCoordinates) tuple.push(true);
   return `live-tool:v2:${encodePart(JSON.stringify(tuple))}`;
 }
 
@@ -331,7 +336,7 @@ function decodeLiveTool(encoded: string): LiveToolSource | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(value) || (value.length !== 8 && value.length !== 12)) {
+  if (!Array.isArray(value) || ![8, 12, 13].includes(value.length)) {
     return null;
   }
   const [
@@ -343,8 +348,11 @@ function decodeLiveTool(encoded: string): LiveToolSource | null {
     queryLatColumn,
     outputPort,
     targetMapPaneIds,
-    ...outputColumns
+    ...rest
   ] = value;
+  const outputColumns = rest.slice(0, 4);
+  const ignoresCoordinates = rest.length === 5;
+  if (ignoresCoordinates && rest[4] !== true) return null;
   if (!graphId && !nodeId) return null;
   const names = [
     graphId,
@@ -373,6 +381,7 @@ function decodeLiveTool(encoded: string): LiveToolSource | null {
     queryLatColumn,
     outputPort,
     targetMapPaneIds,
+    ...(ignoresCoordinates ? { queryIgnoreCoordinates: true } : {}),
   };
   if (outputColumns.length === 0) return source;
   const [outputIdColumn, outputLabelColumn, outputLonColumn, outputLatColumn] =

@@ -25,6 +25,8 @@ export interface CanvasGraphsControls {
   readonly onToggleCollapsed: (group: CanvasGraphGroup) => void;
   readonly onToggleIsolate: (group: CanvasGraphGroup) => void;
   readonly onDissolve: (group: CanvasGraphGroup) => void;
+  /** Copies a named graph into a Graph others can call. Absent: no room. */
+  readonly onReuseAsStep?: (group: CanvasGraphGroup) => void;
   readonly onChangeMembers: (
     group: CanvasGraphGroup,
     action: "add" | "remove",

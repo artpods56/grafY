@@ -19,7 +19,6 @@ export type SelectionKind =
 export interface SelectedCardFacts {
   readonly kind:
     "step" | "engine" | "file" | "list" | "output" | "note" | "other";
-  readonly canDuplicate: boolean;
   readonly hasPorts: boolean;
   readonly hasOutput: boolean;
   /** A step with an empty required engine input. */
@@ -31,7 +30,6 @@ export interface SelectedCardFacts {
 
 export interface SelectionFacts {
   readonly kind: SelectionKind;
-  readonly canDuplicate: boolean;
   readonly cardCount: number;
   readonly pipeCount: number;
   /** Held steps that can run (not engines). */
@@ -50,7 +48,6 @@ export function classifySelection(
   if (cards.length === 0) {
     return {
       kind: pipeCount === 1 ? "pipe" : pipeCount > 1 ? "many" : "none",
-      canDuplicate: false,
       cardCount: 0,
       pipeCount,
       stepCount,
@@ -60,7 +57,6 @@ export function classifySelection(
   if (cards.length === 1 && only && pipeCount === 0) {
     return {
       kind: only.kind === "other" ? "note" : only.kind,
-      canDuplicate: only.canDuplicate,
       cardCount: 1,
       pipeCount,
       stepCount,
@@ -69,7 +65,6 @@ export function classifySelection(
   }
   return {
     kind: "many",
-    canDuplicate: cards.every((card) => card.canDuplicate),
     cardCount: cards.length,
     pipeCount,
     stepCount,
@@ -385,7 +380,7 @@ function canvasCommandStates(
     "files.move": ctx.canEditProject ? SHOWN : HIDDEN,
     "files.delete": ctx.canEditProject ? SHOWN : HIDDEN,
     "canvas.comment": held && sel.kind !== "note" ? shown(!edit, edit) : HIDDEN,
-    "canvas.duplicate": held && sel.canDuplicate ? shown(!edit, edit) : HIDDEN,
+    "canvas.duplicate": held ? shown(!edit, edit) : HIDDEN,
     "canvas.editConnection": sel.kind === "pipe" ? shown(!edit, edit) : HIDDEN,
     "canvas.removeConnection":
       sel.kind === "pipe" ? shown(!edit, edit) : HIDDEN,

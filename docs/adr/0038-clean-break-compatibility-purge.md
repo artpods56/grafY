@@ -3,7 +3,9 @@
 Accepted. Amends ADR [0017](0017-plugins-are-application-code-in-process.md),
 [0030](0030-unified-tiling-stage-and-pane-shell.md),
 [0032](0032-live-invocation-from-views.md) and
-[0036](0036-tiff-windows-are-artifacts.md).
+[0036](0036-tiff-windows-are-artifacts.md). Amended by
+ADR [0040](0040-graph-ports-are-derived.md), which removes `graph.input` and
+`graph.output` and adds `0015_derived_graph_ports` as a third one-time rewrite.
 
 Every deployment runs one API and one web client, released together. Code that
 read older documents, accepted older clients or kept older addresses alive had no
@@ -44,11 +46,11 @@ to test. We migrate the stored data once and delete the readers.
 
 ## Checkpoints are rewritten once
 
-Checkpoints are append-only. Two migrations make a one-time exception and
+Checkpoints are append-only. Three migrations make a one-time exception and
 rewrite `project_heads.document` and `project_checkpoints.document` in place.
 
 Dropping the restore points would lose people's history, and keeping them as they
-were would keep the old readers. Neither rewrite adds a revision.
+were would keep the old readers. No rewrite adds a revision.
 `0013_explicit_document_fields` writes the nullability that an unset field stood for and
 removes the ignored `base_url`. A section without a member list becomes an empty
 named graph (`member_ids: []`) in its old place, because the migration does not
@@ -81,6 +83,18 @@ Project room protocol is version 2, so a tab from the previous release stops and
 asks for a reload. A bookmarked Stage address (`?pane=card:<id>`) with a card ID
 from before 0014 no longer resolves, because no migration reaches a URL.
 
+`0015_derived_graph_ports` removes the `graph.input` and `graph.output` boundary
+nodes that declared a callable Graph's interface by hand (ADR 0040) and rewrites
+every reference to their public names to the derived name of the inner port that
+replaces it. The naming rule is frozen in the migration, which works on raw JSON
+and imports no live model. Where no inner port replaces a public name — a
+pass-through, an output also read inside, a partly fed list — the reference is
+kept under `name@boundary-node-id`; that node no longer exists, so the name
+matches no real port and the call site reports it instead of reading another
+port. Downgrading changes nothing in the documents: a document without boundary
+nodes is valid in the previous release, though its callable Graphs have no ports
+there. Only the backup restores the originals.
+
 ## What stays
 
 These look like compatibility code and are not removed:
@@ -93,8 +107,9 @@ These look like compatibility code and are not removed:
 - **`raster_scan` and `GeoFeatureCollectionPayload`.** The first names the source
   of a raster map layer in stored `geo.map_layer` payloads. The second is the base
   that current feature collections are read through.
-- **`graph.input` and `graph.output`.** Callable Graphs declare their interface
-  with them. Replacing that needs its own ADR.
+- **`graph.input` and `graph.output`.** Removed by ADR 0040: a Graph's ports are
+  the ports its steps leave open, and `0015_derived_graph_ports` rewrites stored
+  documents once.
 - **`@2` operator versions.** They are never renumbered to `@1`: a version names
   one contract forever, and saved Graphs and results already record it.
 - **`SHARED_COLUMNS`.** A View session shares candidates as plain rows without a

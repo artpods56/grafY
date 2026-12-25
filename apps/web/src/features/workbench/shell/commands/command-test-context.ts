@@ -10,7 +10,6 @@ export function cardFacts(
 ): SelectedCardFacts {
   return {
     kind: "step",
-    canDuplicate: true,
     hasPorts: true,
     hasOutput: true,
     needsEngine: false,

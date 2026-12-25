@@ -211,6 +211,14 @@ async def author_graph(
     card_bindings: list[CardBindingSpec] | None = None,
     graph_name: str | None = None,
     checkpoint: bool = True,
+    open_inputs: Annotated[
+        bool,
+        Field(
+            description=(
+                "Leave required inputs unconnected; they become this Graph's inputs"
+            )
+        ),
+    ] = False,
 ) -> dict[str, Any]:
     """Create or replace one whole Graph from a spec, validated against the catalog.
 
@@ -220,6 +228,9 @@ async def author_graph(
     checkpointed. Cards show artifacts on the canvas: give `artifacts` for a
     standalone card or `follows` for a card that shows a node output. To change part
     of an existing Graph, use the canvas tools instead (add_node, connect, ...).
+
+    For a reusable Graph, set `open_inputs`: whatever it leaves unconnected becomes
+    its ports when another Graph calls it (`add_call_node`).
     """
     all_artifacts = [
         artifact
@@ -286,7 +297,7 @@ async def author_graph(
             workspace_id,
             project_id,
             graph_id=graph_id,
-            document=builder.build(),
+            document=builder.build(open_inputs=open_inputs),
             name=graph_name,
             checkpoint=checkpoint,
         )

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactTypeSpec, LibraryProvenance
 from grafy_core.domain.errors import NotFoundError
+from grafy_core.kernel.interface import PortResolver
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
@@ -37,12 +38,15 @@ class LibraryService:
         storage: FileStoragePort | None = None,
         *,
         artifact_removal: ArtifactRemoval,
+        ports: PortResolver | None = None,
     ) -> None:
         self._uow = uow
         self._artifacts = artifacts
         self._artifact_types = artifact_types
         self._storage = storage
         self._artifact_removal = artifact_removal
+        # Needed to find a saved step's instance in a Project that calls Graphs.
+        self._ports = ports
 
     async def list_items(self, workspace_id: UUID) -> list[LibraryItemResponse]:
         async with self._uow as uow:
@@ -79,6 +83,7 @@ class LibraryService:
         return await save_from_instance_workflow(
             self._uow,
             record=self._record,
+            ports=self._ports,
             workspace_id=workspace_id,
             project_id=project_id,
             graph_id=graph_id,

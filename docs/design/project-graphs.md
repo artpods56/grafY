@@ -1,18 +1,20 @@
 # Project Graphs on the canvas
 
 - **Status:** Accepted; implemented (issue #197, epic #193)
-- **Audience:** Engineers changing the Graph switcher, boundary or call nodes, or
-  how the canvas opens a Graph of a Project
+- **Audience:** Engineers changing the Graph switcher, call nodes or derived
+  ports, or how the canvas opens a Graph of a Project
 - **Related:** [ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md),
   [Workbench realtime collaboration](workbench-realtime-collaboration.md),
   [Node discovery interaction](node-discovery-interaction.md),
-  [CONTEXT.md](../../CONTEXT.md) (Project, Graph, Call node, Node instance)
+  [CONTEXT.md](../../CONTEXT.md) (Project, Graph, Call node, Exposed port, Node instance)
 
 This note holds what the code does not say on its own. The rules a Project
-enforces (acyclic calls, refused delete, typed interface) live in
-`libs/core/src/grafy_core/kernel/project.py`; the canvas mirrors them in
-`apps/web/src/features/workbench/authoring/project-graphs.ts` so it can offer only
-what the server will accept and say why when it cannot.
+enforces (acyclic calls, refused delete, derived ports) live in
+`libs/core/src/grafy_core/kernel/project.py` and
+`libs/core/src/grafy_core/kernel/interface.py`; the canvas mirrors them in
+`apps/web/src/features/workbench/authoring/project-graphs.ts` and
+`graph-interface.ts` so it can offer only what the server will accept and say
+why when it cannot.
 
 ## Opening a Project
 
@@ -40,8 +42,14 @@ writing any of these view choices to the document.
 
 An explicit **New callable subgraph** asks for a name and submits one
 `add_graph`. A copy carries the source document, including its local ids.
-Provider key selections are keyed by definition id, so the copy asks for a
-key on first use. Definition names are unique in the Project ignoring case.
+**Reuse as a step** (`graph-from-section.ts`) copies a named graph's members
+into a new definition of the same name; edges that cross the frame are not
+copied, so a port they fed is open in the copy. Two cannot be: a list that
+steps inside the frame still partly feed stays internal, and a cut `config.*`
+setting cannot be an input, so the copy keeps its typed value. Both are shown
+in a notice, and Agents, saved Views and provider keys stay behind. Provider key
+selections are keyed by definition id, so the copy asks for a key on first use.
+Definition names are unique in the Project ignoring case.
 
 A caller can open its callee. The breadcrumb menu can also switch directly
 to any definition, including older ones that have no callers. This projects
@@ -50,20 +58,17 @@ Active Runs continue in the background while you edit or switch definitions
 (ADR 0020). If a peer removes the open definition, the next sync falls back
 to the first one. The menu protects the main Canvas from deletion.
 
-## Boundary and call nodes are not registered operators
+## Call nodes are not registered operators
 
-`graph.input`, `graph.output` and the call nodes of sibling Graphs run no family
-code, so the API's node registry does not list them. The web extends the registry
-it hydrates against (`registryWithProjectGraphs`) with:
-
-- two deprecated boundary specs for saved callable interfaces. They retain
-  `public_name` (unique per direction), `required` on inputs, `description`,
-  and the artifact type from the node's `T` binding.
-- one call spec per other Graph, whose ports are that Graph's interface in
-  document order. A port the Graph left untyped takes any artifact, and each such
-  port is its own type variable (named after the port), because a port with
-  neither a type nor a variable cannot be encoded as a handle and crashes the
-  canvas.
+Call nodes run no family code, so the API's node registry does not list them.
+The web extends the registry it hydrates against (`registryWithProjectGraphs`)
+with one call spec per other Graph, whose ports are that Graph's derived
+interface in document order (`graph-interface.ts`). An input fed in `map` mode
+runs its step once per item, so that step's exposed artifact outputs widen to
+`many` — per inner step for a call, where only the callee steps that own a
+mapped input repeat; a service output never widens. A port with neither a type
+nor a variable cannot be encoded as a handle and crashes the canvas, so an
+untyped exposed port becomes its own type variable, named after the port.
 
 A call node is saved as `kind: "call"`, `operator_id` = the callee Graph's id,
 `operator_version` 1. The picker places it with an ordinary `add_node`;
@@ -73,23 +78,32 @@ registry with `catalog_visible: false` so an existing call node still finds its
 ports. Callable siblings appear at the bottom of All in multi-Graph Projects
 and under the reuse Task when the Workspace subscribes to Sub-graphs & Constants.
 
-The two legacy boundary steps stay hidden in every Pack. Opening, running or
-restoring an older Graph preserves its interface. A named graph on the canvas
-gets its ports from connections crossing its boundary. Collapsing or expanding
-it never inserts a boundary node into the saved document.
+A named graph on the canvas is presentation: its folded capsule draws sockets
+for connections crossing the frame, and collapsing or expanding it never inserts
+anything into the saved document. Making it callable means **Reuse as a step**,
+which copies members into a new definition rather than wiring the frame itself.
 
-The extended registry is held in state keyed by what the catalog depends on (each
-Graph's name and interface, which Graphs the open one may call), not recomputed
-per accepted command; otherwise every collaborator's keystroke would rehydrate
-the canvas.
+The extended registry is held in state keyed by what the catalog depends on
+(`projectCatalogKey`: the call specs of the Graphs the open one may call), not
+recomputed per accepted command; otherwise every collaborator's keystroke would
+rehydrate the canvas. The open Graph and its callers are left out of the key on
+purpose: their ports move with every wire drawn, and a key that included them
+would rehydrate the canvas on ordinary edits.
 
 ## An interface change is an issue at the call site, not a refusal
 
-Editing a Graph's boundary nodes is always accepted. A call node whose saved
-connections name a port its callee no longer declares hydrates as an **invalid**
-node that keeps its edges and lists each missing port. The kernel reports the
-same cases as `call_site_issues`. A required input left unconnected is the
-existing run-time requirement, not a hydration error.
+Editing a Graph is always accepted; no edit is refused because a caller might
+break. A call node whose saved connections name a port its callee no longer
+exposes, or whose shape or list mode the callee changed, hydrates as an
+**invalid** node that keeps its edges and lists each missing or changed port.
+The kernel reports the same cases as `call_site_issues`. Wiring an
+exposed port inside the template makes it disappear, and the caller's edge is
+kept and reported; undoing the edit heals it. A required input left unconnected
+is the existing run-time requirement, not a hydration error. Opening stays safe,
+but running is not: a Run or call whose targets depend on a broken enabled
+connection is rejected (`ExpandedGraph.broken`, `invalid_document`) rather than
+running as if the connection did not exist. A disabled connection carries
+nothing and breaks nothing.
 
 ## Deleting a Graph
 
@@ -114,7 +128,12 @@ and does not depend on the canvas.
 
 ## Traps
 
-- Boundary names must be unique per direction, or the whole command is rejected.
+- Never parse an exposed port name. Look it up in the derived interface
+  (`interface.py`, `graph-interface.ts`); splitting one on `@` anywhere else is
+  a defect.
+- Keep the open Graph and its callers out of the Web catalog key
+  (`projectCatalogKey`). Their ports move with every wire drawn on the canvas,
+  and a key that included them would rehydrate the canvas on ordinary edits.
 - Floating chrome on a phone sits under the Project frame's compact bar, whose
   height `--grafy-mobile-overlay-top` holds (52px, 44px on a phone on its
   side). Core contextual discovery reads it with `Number.parseFloat`, so it

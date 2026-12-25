@@ -348,6 +348,26 @@ describe("Graphs panel", () => {
     );
   }
 
+  it("reuses a named graph as a step from its actions", () => {
+    const onReuseAsStep = vi.fn();
+    mount({ onReuseAsStep });
+
+    actions();
+    click(menuItem("Reuse as a step"));
+
+    expect(onReuseAsStep).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "maps", kind: "named" }),
+    );
+  });
+
+  it("offers no reuse where the Project cannot take a new Graph", () => {
+    mount();
+
+    actions();
+
+    expect(() => menuItem("Reuse as a step")).toThrow("Missing menu item");
+  });
+
   it("discloses a group's list independently of its canvas capsule and preserves keyboard travel", () => {
     const graphs = mount({ collapsedIds: new Set(["maps"]) });
     const first = get('[aria-label^="Focus Maps"]');

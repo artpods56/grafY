@@ -32,6 +32,9 @@ from grafy_core.kernel.instances import (
     ExpandedInstance,
     InstanceKey,
 )
+from grafy_core.kernel.interface import PortResolver, ResolvedPorts
+from grafy_core.kernel.registry_ports import resolve_ports
+from grafy_core.nodes import InputPortSpec, OutputPortSpec
 from grafy_core.plugins import NodeCachePolicy
 
 DEFAULT_PROJECT_ID = "project-1"
@@ -368,8 +371,46 @@ class FakeFacts:
         return replace(self, secrets={**self.secrets, node_id: revisions})
 
 
-#: The fake is checked against the pinned protocol at import time.
+@dataclass(frozen=True, slots=True)
+class FakeOperator:
+    """The declared ports of one operator, without a node class behind them.
+
+    ``config_defaults`` matters only to a port with a ``shape_field``.
+    """
+
+    title: str
+    inputs: tuple[InputPortSpec, ...] = ()
+    outputs: tuple[OutputPortSpec, ...] = ()
+    config_defaults: Mapping[str, object] = MappingProxyType({})
+    version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class FakePorts:
+    """``PortResolver`` stand-in over operators keyed by operator id.
+
+    A node's own config and type bindings are applied by the same code as in the
+    registry resolver. An id or version it does not hold is an unknown operator.
+    """
+
+    operators: Mapping[str, FakeOperator]
+
+    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+        operator = self.operators.get(node.operator_id)
+        if operator is None or operator.version != node.operator_version:
+            return None
+        return resolve_ports(
+            node,
+            title=operator.title,
+            inputs=operator.inputs,
+            outputs=operator.outputs,
+            config_defaults=operator.config_defaults,
+        )
+
+
+#: The fakes are checked against the pinned protocols at import time.
 _FACTS_CONTRACT: FingerprintFacts = FakeFacts()
+_PORTS_CONTRACT: PortResolver = FakePorts({})
 
 __all__ = [
     "ARTIFACT_ID_ONE",
@@ -378,6 +419,8 @@ __all__ = [
     "DEFAULT_PROJECT_ID",
     "ExpandedGraphBuilder",
     "FakeFacts",
+    "FakeOperator",
+    "FakePorts",
     "CollectionMode",
     "expand_document",
     "incoming_order",

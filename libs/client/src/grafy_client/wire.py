@@ -385,6 +385,7 @@ class Body_submit_feedback_v1_feedback_post(BaseModel):
 class CallGraphToolRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     arguments: list[CallNodeToolArgument] = []
+    outputs: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
 
 
 class CallNodeToolArgument(BaseModel):
@@ -401,6 +402,7 @@ class CallNodeToolRequest(BaseModel):
     arguments: list[CallNodeToolArgument] = []
     call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
     config_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+    outputs: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
 
 
 class CallNodeToolResponse(BaseModel):
@@ -1327,6 +1329,7 @@ class GraphPresentationViewPaneSourceLiveTool(BaseModel):
     output_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     output_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     paused: Annotated[bool | None, BeforeValidator(_non_null)] = None
+    query_ignore_coordinates: Annotated[bool | None, BeforeValidator(_non_null)] = None
     query_lat_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     query_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
     query_name_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None

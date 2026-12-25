@@ -1646,7 +1646,7 @@
       },
       "CallGraphToolRequest": {
         "additionalProperties": false,
-        "description": "Arguments keyed by the public names of the Graph's input boundaries.",
+        "description": "Arguments keyed by the names of the Graph's exposed inputs.",
         "properties": {
           "arguments": {
             "default": [],
@@ -1654,6 +1654,17 @@
               "$ref": "#/components/schemas/CallNodeToolArgument"
             },
             "title": "Arguments",
+            "type": "array"
+          },
+          "outputs": {
+            "default": [],
+            "description": "Exposed artifact outputs to compute. Empty means every one of them. Only the steps these outputs depend on run.",
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Outputs",
             "type": "array"
           }
         },
@@ -1752,6 +1763,17 @@
             "description": "Scalar config fields the node publishes as config inputs. Secret dependencies, egress origins, shape fields and hidden settings are rejected.",
             "title": "Config Overrides",
             "type": "object"
+          },
+          "outputs": {
+            "default": [],
+            "description": "Outputs to return. Empty means every one of them. On a call node, only the steps these outputs depend on run.",
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "array"
           }
         },
         "title": "CallNodeToolRequest",
@@ -5113,7 +5135,7 @@
       },
       "GraphDefinition-Input": {
         "additionalProperties": false,
-        "description": "One Graph of a Project: its interface, its nodes, its layout.\n\nA call node is a ``GraphNode`` with ``kind == \"call\"``, ``operator_id``\nset to the callee Graph's id and ``operator_version == 1``. Boundary nodes\ndeclare the interface: a builtin running ``graph.input`` or ``graph.output``\nwhose config carries ``public_name`` and, for inputs only, ``required``.",
+        "description": "One Graph of a Project: its nodes, its connections, its layout.\n\nA call node is a ``GraphNode`` with ``kind == \"call\"``, ``operator_id``\nset to the callee Graph's id and ``operator_version == 1``. Any other Graph\nof the Project may call this one: its inputs and outputs are the ports its\nnodes leave open.",
         "properties": {
           "document": {
             "$ref": "#/components/schemas/GraphDocument"
@@ -5149,7 +5171,7 @@
       },
       "GraphDefinition-Output": {
         "additionalProperties": false,
-        "description": "One Graph of a Project: its interface, its nodes, its layout.\n\nA call node is a ``GraphNode`` with ``kind == \"call\"``, ``operator_id``\nset to the callee Graph's id and ``operator_version == 1``. Boundary nodes\ndeclare the interface: a builtin running ``graph.input`` or ``graph.output``\nwhose config carries ``public_name`` and, for inputs only, ``required``.",
+        "description": "One Graph of a Project: its nodes, its connections, its layout.\n\nA call node is a ``GraphNode`` with ``kind == \"call\"``, ``operator_id``\nset to the callee Graph's id and ``operator_version == 1``. Any other Graph\nof the Project may call this one: its inputs and outputs are the ports its\nnodes leave open.",
         "properties": {
           "document": {
             "$ref": "#/components/schemas/GraphDocument"
@@ -6302,6 +6324,10 @@
           },
           "paused": {
             "title": "Paused",
+            "type": "boolean"
+          },
+          "query_ignore_coordinates": {
+            "title": "Query Ignore Coordinates",
             "type": "boolean"
           },
           "query_lat_column": {
@@ -25018,7 +25044,7 @@
     },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/call": {
       "post": {
-        "description": "Compute a Graph's public outputs without a Run or a placed call node.",
+        "description": "Compute a Graph's exposed outputs without a Run or a placed call node.",
         "operationId": "call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post",
         "parameters": [
           {

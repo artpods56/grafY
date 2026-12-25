@@ -82,9 +82,8 @@ def rejection_detail(exc: RunRejectedError) -> dict[str, object]:
 def rejected(exc: RunRejectedError) -> HTTPException:
     """A rejected Run as 422, with the machine-readable code the service chose.
 
-    ``code`` is the stable half: ``unknown_graph``, ``unknown_target``,
-    ``unknown_operator``, ``invalid_document``, ``invalid_config_override``. The
-    message is for a human and may be reworded, so a client branches on the code
+    ``code`` is the stable half, one of the slugs :class:`RunRejectedError` lists.
+    The message is for a human and may be reworded, so a client branches on the code
     alone. When a rejection points at one node (and optionally one config field),
     ``node_id`` and ``field`` are included so the client can link directly to
     that step.

@@ -10,11 +10,7 @@ import { formatDate, t } from "@/lib/i18n";
 import type { ArtifactCardValue } from "../../../artifacts/artifact-card";
 import type { ArtifactCardNode } from "../../../artifacts/card-presentation";
 import type { GraphCommand } from "../../../authoring/graph-document";
-import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-  isProjectGraphCallSpec,
-} from "../../../authoring/project-graphs";
+import { isProjectGraphCallSpec } from "../../../authoring/project-graphs";
 import {
   isServiceProviderNode,
   type WorkflowEdge,
@@ -85,8 +81,6 @@ export interface StepsPanelInput {
 function nodeKind(node: WorkflowNode): StepNodeKind {
   const spec = node.data.spec;
   if (isServiceProviderNode(spec)) return "engine";
-  if (spec.operator_id === GRAPH_INPUT_OPERATOR_ID) return "input";
-  if (spec.operator_id === GRAPH_OUTPUT_OPERATOR_ID) return "output";
   if (isProjectGraphCallSpec(spec)) return "call";
   return "step";
 }

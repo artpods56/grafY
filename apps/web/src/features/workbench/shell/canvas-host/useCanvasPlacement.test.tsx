@@ -149,19 +149,21 @@ describe("useCanvasPlacement.newStepBeside", () => {
 });
 
 describe("useCanvasPlacement.addCatalogNode and addTaskAssembly", () => {
-  it.each(["graph.input", "graph.output"])(
-    "rejects a stale %s drop without changing the selection",
-    async (operator_id) => {
-      const { input, applyAuthoringCommands } = harness();
-      const rendered = await renderHook(useCanvasPlacement, input);
-      rendered.result.current.addCatalogNode(nodeSpecFixture({ operator_id }), {
-        x: 10,
-        y: 20,
-      });
-      expect(applyAuthoringCommands).not.toHaveBeenCalled();
-      expect(input.canvasSelection.selectOnly).not.toHaveBeenCalled();
-    },
-  );
+  it("rejects a stale drop of a hidden entry without changing the selection", async () => {
+    const { input, applyAuthoringCommands } = harness();
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.addCatalogNode(
+      nodeSpecFixture({
+        operator_id: "notes.draft",
+        catalog_visible: false,
+      }),
+      { x: 10, y: 20 },
+    );
+
+    expect(applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.canvasSelection.selectOnly).not.toHaveBeenCalled();
+  });
 
   it("commits a node where the library dropped it and hands it the selection", async () => {
     const { input, applyAuthoringCommands } = harness();

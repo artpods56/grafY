@@ -1,5 +1,4 @@
 import type {
-  ArtifactTypeKey,
   GraphDefinition,
   NodeRegistry,
   NodeSpec,
@@ -8,69 +7,35 @@ import type {
   SavedGraphNode,
 } from "@/lib/api";
 
+import {
+  graphInterfaces,
+  portStepKey,
+  type GraphInterface,
+  type InterfacePort,
+} from "./graph-interface";
+import type { CallNodeSpec } from "./types";
+
 /**
  * The rules a Project's Graphs follow among themselves (ADR 0020).
  *
- * A Graph declares its **interface** with boundary nodes and places a sibling
- * Graph on its canvas with a **call node** whose ports are that interface. The
- * call relation must stay acyclic and a Graph with callers cannot go away. This
- * module reads those rules out of the saved document and builds the catalog
- * entries the canvas needs to offer them; it holds no state of its own, so the
- * same functions answer for a head replayed from the room and for a draft.
+ * A Graph's **interface** is the ports its steps leave open (ADR 0040), and a
+ * sibling Graph places it on its canvas with a **call node** that has those
+ * ports. The call relation must stay acyclic and a Graph with callers cannot go
+ * away. This module reads those rules out of the saved document and builds the
+ * catalog entries the canvas needs to offer them; it holds no state of its own,
+ * so the same functions answer for a head replayed from the room and for a
+ * draft.
  */
 
-/** @deprecated Legacy callable definition input. Never offer as a new step. */
-export const GRAPH_INPUT_OPERATOR_ID = "graph.input";
-/** @deprecated Legacy callable definition output. Never offer as a new step. */
-export const GRAPH_OUTPUT_OPERATOR_ID = "graph.output";
-/** The only boundary operator version a document may name. */
-export const GRAPH_BOUNDARY_OPERATOR_VERSION = 1;
-/** The single port a boundary node reads or writes inside its own Graph. */
-export const GRAPH_BOUNDARY_PORT = "value";
-/** The artifact type binding variable that types a boundary node. */
-export const GRAPH_ARTIFACT_TYPE_VARIABLE = "T";
 /** The only operator version a call node may name; it is the callee Graph itself. */
 export const CALL_NODE_OPERATOR_VERSION = 1;
-/** Slug of the synthetic plugin entry that owns boundary and call node specs. */
+/** Slug of the synthetic plugin entry that owns call node specs. */
 export const PROJECT_GRAPHS_PLUGIN_SLUG = "project-graphs";
-
-/** One declared input or output of a Graph. */
-export interface InterfacePort {
-  /** How callers address it: the boundary node's `config.public_name`. */
-  readonly name: string;
-  /** The type bound to the boundary node, or null when it binds nothing. */
-  readonly artifactType: { id: string; schema_version: number } | null;
-  /** Inputs default to required; an output always is one. */
-  readonly required: boolean;
-  readonly description: string | null;
-}
-
-/** The ports a Graph offers its call sites, in document order. */
-export interface GraphInterface {
-  readonly inputs: readonly InterfacePort[];
-  readonly outputs: readonly InterfacePort[];
-}
 
 /** Where a call node sits: the Graph that holds it and the node itself. */
 export interface CallSite {
   readonly graphId: string;
   readonly nodeId: string;
-}
-
-function configText(
-  node: SavedGraphNode,
-  key: "public_name" | "description",
-): string | null {
-  const value = node.config?.[key];
-  return typeof value === "string" ? value : null;
-}
-
-/** Saved callable interfaces use these ids. Named graph ports come from edges. */
-export function isLegacyGraphBoundary(operatorId: string | undefined): boolean {
-  return (
-    operatorId === GRAPH_INPUT_OPERATOR_ID ||
-    operatorId === GRAPH_OUTPUT_OPERATOR_ID
-  );
 }
 
 /** A node that places a sibling Graph — whatever its callee id is. */
@@ -83,43 +48,11 @@ function isCallNode(node: SavedGraphNode): boolean {
  * sibling Graph places a call node, every other entry a builtin.
  */
 export function isProjectGraphCallSpec(spec: NodeSpec): boolean {
-  return (
-    spec.plugin_slug === PROJECT_GRAPHS_PLUGIN_SLUG &&
-    !isLegacyGraphBoundary(spec.operator_id)
-  );
+  return spec.plugin_slug === PROJECT_GRAPHS_PLUGIN_SLUG;
 }
 
 export function newNodeKind(spec: NodeSpec): "builtin" | "call" {
   return isProjectGraphCallSpec(spec) ? "call" : "builtin";
-}
-
-/** The interface a Graph's boundary nodes declare, in document order. */
-export function graphInterface(graph: GraphDefinition): GraphInterface {
-  const inputs: InterfacePort[] = [];
-  const outputs: InterfacePort[] = [];
-  for (const node of graph.document.nodes) {
-    if (!isLegacyGraphBoundary(node.operator_id)) continue;
-    let artifactType: ArtifactTypeKey | null = null;
-    for (const binding of node.artifact_type_bindings) {
-      if (binding.variable === GRAPH_ARTIFACT_TYPE_VARIABLE) {
-        artifactType = binding.artifact_type;
-      }
-    }
-    const description = configText(node, "description");
-    const name = configText(node, "public_name") ?? "";
-    if (node.operator_id === GRAPH_INPUT_OPERATOR_ID) {
-      const required = node.config?.required;
-      inputs.push({
-        name,
-        artifactType,
-        required: typeof required === "boolean" ? required : true,
-        description,
-      });
-    } else {
-      outputs.push({ name, artifactType, required: true, description });
-    }
-  }
-  return { inputs, outputs };
 }
 
 /** Every call node in `graphs` that calls `graphId`, in graph order then node order. */
@@ -258,123 +191,30 @@ export function nextDuplicateGraphName(
   return `${plain} ${suffix}`.slice(0, 160);
 }
 
-/** The single `value` port of a boundary node, typed by the config's binding. */
-function boundaryPort(direction: Port["direction"]): Port {
-  return {
-    name: GRAPH_BOUNDARY_PORT,
-    title: "Value",
-    description: null,
-    direction,
-    kind: "artifact",
-    artifact_type: null,
-    artifact_type_variable: GRAPH_ARTIFACT_TYPE_VARIABLE,
-    shape: "one",
-    accepted_shapes: ["one"],
-    instance_plugs: false,
-    variadic: false,
-    required: true,
-  };
+/** An artifact handle needs a type or a variable to take its colour from. */
+function handlePort({ port }: InterfacePort): Port {
+  if (
+    port.kind !== "artifact" ||
+    port.artifact_type ||
+    port.artifact_type_variable
+  )
+    return port;
+  return { ...port, artifact_type_variable: port.name };
 }
 
-/** The config a boundary node carries: its public name and its description. */
-function boundaryConfigSchema(
-  withRequired: boolean,
-): NodeSpec["config_schema"] {
-  const properties: Record<string, unknown> = {
-    public_name: {
-      type: "string",
-      title: "Name",
-      description: "How callers address this input.",
-      pattern: "^[a-z][a-z0-9_]*$",
-    },
-  };
-  if (withRequired) {
-    properties.required = { type: "boolean", title: "Required", default: true };
-  }
-  properties.description = { type: "string", title: "Description" };
-  return { type: "object", required: ["public_name"], properties };
-}
-
-/** @deprecated Hydration only. Keep the saved forms, bindings and ports runnable. */
-export function boundaryNodeSpecs(): NodeSpec[] {
-  return [
-    {
-      role: "operator",
-      operator_id: GRAPH_INPUT_OPERATOR_ID,
-      operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
-      plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
-      pack_slugs: [],
-      task_slugs: [],
-      origin: "builtin",
-      title: "Graph input",
-      description: "A value this Graph receives from whoever calls it.",
-      inputs: [],
-      outputs: [boundaryPort("output")],
-      config_schema: boundaryConfigSchema(true),
-      input_schema: {},
-      output_schema: {},
-      runnable: true,
-      catalog_visible: false,
-    },
-    {
-      role: "operator",
-      operator_id: GRAPH_OUTPUT_OPERATOR_ID,
-      operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
-      plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
-      pack_slugs: [],
-      task_slugs: [],
-      origin: "builtin",
-      title: "Graph output",
-      description: "A value this Graph hands back to whoever calls it.",
-      inputs: [boundaryPort("input")],
-      outputs: [],
-      config_schema: boundaryConfigSchema(false),
-      input_schema: {},
-      output_schema: {},
-      runnable: true,
-      catalog_visible: false,
-    },
-  ];
+/** The inner step of each exposed port, by the port's public name. */
+function stepsByName(ports: readonly InterfacePort[]): Record<string, string> {
+  return Object.fromEntries(
+    ports.map(({ port, source }) => [port.name, portStepKey(source)]),
+  );
 }
 
 /** The spec a call node to `graph` shows: its interface as ports. */
 export function callNodeSpec(
   graph: GraphDefinition,
+  face: GraphInterface,
   catalogVisible: boolean,
-): NodeSpec {
-  const face = graphInterface(graph);
-  const inputs: Port[] = face.inputs.map((port) => ({
-    name: port.name,
-    title: port.name,
-    description: port.description,
-    direction: "input",
-    kind: "artifact",
-    artifact_type: port.artifactType,
-    // A port the Graph left untyped takes any artifact; each such port is its
-    // own variable so two untyped ports do not have to agree.
-    artifact_type_variable: port.artifactType === null ? port.name : null,
-    shape: "one",
-    accepted_shapes: ["one"],
-    instance_plugs: false,
-    variadic: false,
-    required: port.required,
-  }));
-  const outputs: Port[] = face.outputs.map((port) => ({
-    name: port.name,
-    title: port.name,
-    description: port.description,
-    direction: "output",
-    kind: "artifact",
-    artifact_type: port.artifactType,
-    // A port the Graph left untyped takes any artifact; each such port is its
-    // own variable so two untyped ports do not have to agree.
-    artifact_type_variable: port.artifactType === null ? port.name : null,
-    shape: "one",
-    accepted_shapes: ["one"],
-    instance_plugs: false,
-    variadic: false,
-    required: true,
-  }));
+): CallNodeSpec {
   return {
     role: "operator",
     operator_id: graph.id,
@@ -390,16 +230,59 @@ export function callNodeSpec(
     output_schema: {},
     runnable: true,
     catalog_visible: catalogVisible,
-    inputs,
-    outputs,
+    inputs: face.inputs.map(handlePort),
+    outputs: face.outputs.map(handlePort),
+    port_steps: {
+      inputs: stepsByName(face.inputs),
+      outputs: stepsByName(face.outputs),
+    },
   };
+}
+
+/** The call node specs of `placed`, with ports derived through `graphs`. */
+export function callNodeSpecs(
+  graphs: readonly GraphDefinition[],
+  placed: readonly GraphDefinition[],
+  registry: Pick<NodeRegistry, "nodes">,
+  catalogVisible: (graphId: string) => boolean,
+): NodeSpec[] {
+  const faces = graphInterfaces(
+    graphs,
+    placed.map((graph) => graph.id),
+    registry,
+  );
+  return placed.map((graph) =>
+    callNodeSpec(
+      graph,
+      faces.get(graph.id) ?? { inputs: [], outputs: [] },
+      catalogVisible(graph.id),
+    ),
+  );
+}
+
+/**
+ * Changes only when the entries the open Graph can place do.
+ *
+ * The open Graph and its callers are left out on purpose: their ports move with
+ * every wire drawn on the canvas, and a new key rehydrates it.
+ */
+export function projectCatalogKey(
+  graphs: readonly GraphDefinition[],
+  openGraphId: string | null,
+  registry: Pick<NodeRegistry, "nodes"> | undefined,
+): string {
+  const callable =
+    openGraphId === null ? [] : callableGraphs(graphs, openGraphId);
+  return JSON.stringify([
+    openGraphId,
+    callNodeSpecs(graphs, callable, registry ?? { nodes: [] }, () => true),
+  ]);
 }
 
 /**
  * `registry` extended with the Graphs of this Project as catalog entries.
  *
- * Only sibling calls can be placed, subject to the cycle check. The hidden
- * boundary specs still describe the ports of nodes already in the Project.
+ * Only sibling calls can be placed, subject to the cycle check.
  */
 export function registryWithProjectGraphs(
   registry: NodeRegistry,
@@ -415,14 +298,15 @@ export function registryWithProjectGraphs(
   const graphTasks = registry.tasks
     .filter((task) => task.includes_project_graphs)
     .map((task) => task.slug);
-  const specs = boundaryNodeSpecs();
-  for (const graph of graphs) {
-    if (graph.id === openGraphId) continue;
-    specs.push({
-      ...callNodeSpec(graph, callable.has(graph.id)),
-      task_slugs: graphTasks,
-    });
-  }
+  const installedNodes = registry.nodes.filter(
+    (spec) => spec.plugin_slug !== PROJECT_GRAPHS_PLUGIN_SLUG,
+  );
+  const specs = callNodeSpecs(
+    graphs,
+    graphs.filter((graph) => graph.id !== openGraphId),
+    { nodes: installedNodes },
+    (graphId) => callable.has(graphId),
+  ).map((spec) => ({ ...spec, task_slugs: graphTasks }));
   const hasPlugin = registry.plugins.some(
     (plugin: PluginSpec) => plugin.slug === PROJECT_GRAPHS_PLUGIN_SLUG,
   );
@@ -437,8 +321,5 @@ export function registryWithProjectGraphs(
           title: "Project graphs",
         },
       ];
-  const installedNodes = registry.nodes.filter(
-    (spec) => spec.plugin_slug !== PROJECT_GRAPHS_PLUGIN_SLUG,
-  );
   return { ...registry, plugins, nodes: [...installedNodes, ...specs] };
 }

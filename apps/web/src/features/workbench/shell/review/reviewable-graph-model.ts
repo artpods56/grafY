@@ -3,10 +3,6 @@ import type { NodeSpec } from "@/lib/api/contract";
 import type { ArtifactTypeSpec } from "@/lib/api";
 
 import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-} from "../../authoring/project-graphs";
-import {
   isServiceProviderNode,
   resolvedPortArtifactType,
   type WorkflowEdge,
@@ -25,14 +21,7 @@ export function reviewableSteps(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
 ): ReviewableStep[] {
-  const steps = nodes.filter((node) => {
-    const spec = node.data.spec;
-    return (
-      !isServiceProviderNode(spec) &&
-      spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
-      spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
-    );
-  });
+  const steps = nodes.filter((node) => !isServiceProviderNode(node.data.spec));
   const ordered = topologicalOrder(
     steps.map((node) => ({
       id: node.id,

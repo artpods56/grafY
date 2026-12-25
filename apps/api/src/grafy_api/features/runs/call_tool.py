@@ -22,7 +22,11 @@ from grafy_core.kernel.tool_calls import (
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 from pydantic import ValidationError
 
-from grafy_api.features.runs._engine.planning import RunPlanning, expand_document
+from grafy_api.features.runs._engine.planning import (
+    RunPlanning,
+    expand_document,
+    reject_broken_connections,
+)
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.scheduling import RunScheduling
 from grafy_api.features.runs.call_graph import CallGraph
@@ -47,6 +51,7 @@ class CallTool:
         node_id: str,
         arguments: Sequence[GraphOrigin],
         config_overrides: Mapping[str, object] | None = None,
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         """Compute one node with ``arguments`` on its inputs, and record no instance.
 
@@ -61,12 +66,21 @@ class CallTool:
         fields the operator publishes as config inputs are accepted. A call node
         takes arguments (they land on the callee's inputs) and rejects an override.
 
+        ``outputs`` names what to return; empty means every output. One
+        computation yields all of a node's outputs, so this only filters them.
+        On a call node it also limits which of the callee's steps run.
+
         Cancelling the awaiting task withdraws the call's demand, as cancelling a
         Run does.
         """
         overrides = {} if config_overrides is None else dict(config_overrides)
         document = await self.planning.documents.head_document(workspace_id, project_id)
-        expanded = expand_document(document, graph_id=graph_id, project_id=project_id)
+        expanded = expand_document(
+            document,
+            graph_id=graph_id,
+            project_id=project_id,
+            ports=self.planning.ports,
+        )
         path = tuple(call_path)
         key = InstanceKey(
             project_id=str(project_id),
@@ -93,6 +107,7 @@ class CallTool:
                 callee=document.get_graph(placed.operator_id),
                 prefix=(*path, placed.id),
                 arguments=arguments,
+                outputs=outputs,
             )
         instance = expanded.instances.get(key)
         if instance is not None:
@@ -127,6 +142,8 @@ class CallTool:
                 f"node {node_id!r} is a service node; there is nothing to compute",
                 node_id=node_id,
             )
+        self._reject_unknown_outputs(called_node, outputs)
+        reject_broken_connections(called, [key])
         runtime = self.projects.for_project(workspace_id, project_id)
         plan = without_pointer(
             await plan_run(
@@ -144,7 +161,28 @@ class CallTool:
             fingerprint=fingerprint,
             key=key,
         )
-        return ToolCallResult(fingerprint=fingerprint, outputs=stored.outputs)
+        returned = stored.outputs
+        if outputs:
+            returned = {
+                name: value for name, value in returned.items() if name in outputs
+            }
+        return ToolCallResult(fingerprint=fingerprint, outputs=returned)
+
+    def _reject_unknown_outputs(self, node: GraphNode, outputs: Sequence[str]) -> None:
+        """Refuse a requested output the node does not have, before computing."""
+        if not outputs or self.planning.ports is None:
+            return
+        resolved = self.planning.ports.ports_of(node)
+        if resolved is None:
+            return
+        known = {port.name for port in resolved.outputs}
+        for name in outputs:
+            if name not in known:
+                raise RunRejectedError(
+                    "unknown_target",
+                    f"node {node.id!r} has no output {name!r}",
+                    node_id=node.id,
+                )
 
     def _reject_config_overrides(
         self,

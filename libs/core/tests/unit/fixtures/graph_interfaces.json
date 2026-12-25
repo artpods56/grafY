@@ -1,0 +1,1139 @@
+{
+  "description": [
+    "Which ports a Graph exposes, and under what names (ADR 0040). Core, the Python client and the Web each derive this from the same documents, so all three run this file.",
+    "catalog holds node specs in the shape the node catalog route returns. project is a whole ProjectDocument; each Graph's name says what it shows. interfaces maps every Graph id to its expected inputs and outputs, in order.",
+    "An expected port has the wire fields of a call node's port plus node_id (the node of this Graph that leaves it open) and source (the leaf that owns it).",
+    "The project holds one unknown operator on purpose: demo.uninstalled is not in the catalog."
+  ],
+  "catalog": [
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.load",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Load table",
+      "description": "Load table.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "description": "Rows as loaded.", "direction": "output", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.clean",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Clean table",
+      "description": "Clean table.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "table", "title": "Table", "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [{"id": "file.csv", "schema_version": 1}], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "description": null, "direction": "output", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.join",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Join tables",
+      "description": "Join tables.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "left", "title": "Table", "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null},
+        {"name": "right", "title": "Table", "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "description": null, "direction": "output", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.lookup",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Look up places",
+      "description": "Look up places.",
+      "config_schema": {"type": "object", "properties": {"language": {"type": "string", "default": "en"}}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "name", "title": null, "description": "The place to find.", "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null},
+        {"name": "search_near", "title": null, "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null},
+        {"name": "engine", "title": "Engine", "description": null, "direction": "input", "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "description": null, "direction": "output", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": [
+        {"name": "config.language", "title": "Language", "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null, "config_field": "language"}
+      ]
+    },
+    {
+      "origin": "builtin",
+      "role": "provider",
+      "operator_id": "demo.engine",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Geocoding engine",
+      "description": "Geocoding engine.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [],
+      "outputs": [
+        {"name": "engine", "title": "Engine", "description": null, "direction": "output", "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.choose",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Choose one source",
+      "description": "Choose one source.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "text", "title": null, "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source", "shape_field": null},
+        {"name": "image", "title": null, "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source", "shape_field": null},
+        {"name": "note", "title": null, "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [
+        {"name": "result", "title": null, "description": null, "direction": "output", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.collect",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Collect items",
+      "description": "Collect items.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "items", "title": "Items", "description": null, "direction": "input", "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T", "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "description": null, "direction": "output", "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T", "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.pages",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Read pages",
+      "description": "Read pages.",
+      "config_schema": {
+        "type": "object",
+        "properties": {"pages": {"type": "string", "enum": ["one", "many"], "default": "many"}}
+      },
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "scan", "title": null, "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": "pages"}
+      ],
+      "outputs": [
+        {"name": "text", "title": null, "description": null, "direction": "output", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": "pages"}
+      ],
+      "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.raw",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Read raw value",
+      "description": "Read raw value.",
+      "config_schema": {"type": "object", "properties": {}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "value@raw", "title": "Raw value", "description": null, "direction": "input", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [],
+      "config_input_ports": []
+    }
+  ],
+  "project": {
+    "graphs": [
+      {
+        "id": "empty",
+        "name": "Nothing placed",
+        "document": {"schema_version": 7, "nodes": [], "edges": [], "origins": []}
+      },
+      {
+        "id": "unfed",
+        "name": "Nothing feeds an input, required or optional",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "lookup", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "fed",
+        "name": "An enabled edge takes both of its ends",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-1", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "clean", "to_port": "table", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "fan-out",
+        "name": "Several enabled edges leave one output",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "join", "operator_id": "demo.join", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-2", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "join", "to_port": "left", "to_plug": null},
+            {"id": "edge-3", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "join", "to_port": "right", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "disabled",
+        "name": "A disabled edge takes neither end",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-4", "enabled": false, "from_node": "load", "from_port": "table", "to_node": "clean", "to_port": "table", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "fan-out-one-disabled",
+        "name": "One enabled edge is enough to hide an output",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "join", "operator_id": "demo.join", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-5", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "join", "to_port": "left", "to_plug": null},
+            {"id": "edge-6", "enabled": false, "from_node": "load", "from_port": "table", "to_node": "join", "to_port": "right", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "held",
+        "name": "A held value is fixed by the template",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "lookup", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-7", "to_node": "lookup", "to_port": "name", "to_plug": null, "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "engine-wired",
+        "name": "A wired engine closes the service socket",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "engine", "operator_id": "demo.engine", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "lookup", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-8", "enabled": true, "from_node": "engine", "from_port": "engine", "to_node": "lookup", "to_port": "engine", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "engine-open",
+        "name": "An unwired provider exposes its service output",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "engine", "operator_id": "demo.engine", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "group-open",
+        "name": "An exclusive group nobody fed",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "choose", "operator_id": "demo.choose", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "group-fed",
+        "name": "A fed member closes its exclusive group",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "choose", "operator_id": "demo.choose", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-9", "to_node": "choose", "to_port": "text", "to_plug": null, "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "config-port",
+        "name": "A config port is never exposed, bound or not",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "lookup", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-10", "to_node": "lookup", "to_port": "config.language", "to_plug": null, "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "unknown-operator",
+        "name": "An unknown operator has no ports but its edges still count",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "gone", "operator_id": "demo.uninstalled", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-11", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "gone", "to_port": "in", "to_plug": null},
+            {"id": "edge-12", "enabled": true, "from_node": "gone", "from_port": "out", "to_node": "clean", "to_port": "table", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "list-open",
+        "name": "A list no plug of which is fed is exposed once",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "collect", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [{"id": "p1", "port": "items"}, {"id": "p2", "port": "items"}], "artifact_type_bindings": [{"variable": "T", "artifact_type": {"id": "scalar.text", "schema_version": 1}}]}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "list-partly-fed",
+        "name": "A partly fed list is not exposed",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "collect", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [{"id": "p1", "port": "items"}, {"id": "p2", "port": "items"}], "artifact_type_bindings": [{"variable": "T", "artifact_type": {"id": "scalar.text", "schema_version": 1}}]}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-13", "to_node": "collect", "to_port": "items", "to_plug": "p1", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "unbound-type",
+        "name": "An unbound type variable is tied to its node",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "collect", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "two-unbound-types",
+        "name": "Type variables of two nodes stay apart",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "a", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "b", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "shape-default",
+        "name": "A config default chooses the shape",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "pages", "operator_id": "demo.pages", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "shape-configured",
+        "name": "A config value chooses the shape",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "pages", "operator_id": "demo.pages", "operator_version": 1, "config": {"pages": "one"}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "shape-invalid",
+        "name": "A config value that names no shape keeps the declared one",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "pages", "operator_id": "demo.pages", "operator_version": 1, "config": {"pages": "both"}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "collision",
+        "name": "Every colliding port is qualified, in document order",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "merge", "operator_id": "demo.join", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "lookup", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "escaped-ids",
+        "name": "Ids holding @, % and %40 stay distinct",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "a@b", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "a%40b", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "a%b", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "at-in-port-name",
+        "name": "A port name holding @ is always qualified",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "raw", "operator_id": "demo.raw", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "name-too-long",
+        "name": "A name over 255 code points is not exposed, and still counts as a collision",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested",
+        "name": "A callee's open ports are open on the call",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "find", "operator_id": "unfed", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-wired",
+        "name": "A caller's own wiring closes a call's ports",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "engine", "operator_id": "demo.engine", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "call", "id": "find", "operator_id": "unfed", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-14", "enabled": true, "from_node": "engine", "from_port": "engine", "to_node": "find", "to_port": "engine", "to_plug": null},
+            {"id": "edge-15", "enabled": true, "from_node": "find", "from_port": "candidates", "to_node": "clean", "to_port": "table", "to_plug": null}
+          ],
+          "origins": [
+            {"id": "origin-16", "to_node": "find", "to_port": "name", "to_plug": null, "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "nested-twice",
+        "name": "Two levels down, the source is still the leaf",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "outer", "operator_id": "nested-wired", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "same-callee-twice",
+        "name": "One Graph called twice collides with itself",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "first", "operator_id": "fed", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "call", "id": "second", "operator_id": "fed", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-collision",
+        "name": "A re-exposed qualified name is qualified again",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "summarise", "operator_id": "collision", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-group",
+        "name": "An exclusive group stays one group across a call",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "pick", "operator_id": "group-open", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-group-fed",
+        "name": "Feeding one member on the call closes the group",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "pick", "operator_id": "group-open", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-17", "to_node": "pick", "to_port": "image", "to_plug": null, "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "raster.image", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "nested-unbound-type",
+        "name": "An unbound type variable is qualified per level",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "gather", "operator_id": "unbound-type", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-bound-type",
+        "name": "A type bound on the call is concrete for its callers",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "gather", "operator_id": "unbound-type", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": [{"variable": "T@collect", "artifact_type": {"id": "scalar.text", "schema_version": 1}}]}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-list",
+        "name": "A list left open two levels down is exposed once",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "gather", "operator_id": "list-open", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [{"id": "c1", "port": "items"}], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "nested-list-fed",
+        "name": "One fed plug on the call closes the list",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "gather", "operator_id": "list-open", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [{"id": "c1", "port": "items"}, {"id": "c2", "port": "items"}], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-18", "to_node": "gather", "to_port": "items", "to_plug": "c1", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+          ]
+        }
+      },
+      {
+        "id": "lost-call-port",
+        "name": "An edge onto a port the callee lost still occupies its other end",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+            {"kind": "call", "id": "find", "operator_id": "unfed", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-19", "enabled": true, "from_node": "load", "from_port": "table", "to_node": "find", "to_port": "table", "to_plug": null}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "shown-on-card",
+        "name": "An output shown on a card is still open",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "load", "operator_id": "demo.load", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [],
+          "presentation": {
+            "cards": [{"id": "card-table", "position": {"x": 0, "y": 0}, "title": "Table"}],
+            "links": [
+              {"id": "card-link-table", "source_node_id": "load", "source_port_name": "table", "target_card_id": "card-table"}
+            ],
+            "bindings": [],
+            "annotations": [],
+            "views": []
+          }
+        }
+      },
+      {
+        "id": "mapped-edge",
+        "name": "A step that runs once per item exposes a list",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "collect", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": [{"variable": "T", "artifact_type": {"id": "table.data", "schema_version": 1}}]},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-20", "enabled": true, "from_node": "collect", "from_port": "list", "to_node": "clean", "to_port": "table", "to_plug": null, "collection_mode": "map"}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "mapped-disabled",
+        "name": "A disabled map edge leaves the output as declared",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "collect", "operator_id": "demo.collect", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": [{"variable": "T", "artifact_type": {"id": "table.data", "schema_version": 1}}]},
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [
+            {"id": "edge-21", "enabled": false, "from_node": "collect", "from_port": "list", "to_node": "clean", "to_port": "table", "to_plug": null, "collection_mode": "map"}
+          ],
+          "origins": []
+        }
+      },
+      {
+        "id": "mapped-origin",
+        "name": "A held list mapped over a step makes its output a list",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "builtin", "id": "clean", "operator_id": "demo.clean", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-22", "to_node": "clean", "to_port": "table", "to_plug": null, "value": {"sequence_id": "00000000-0000-0000-0000-000000000501", "artifact_type": "table.data", "schema_version": 1, "item_refs": [{"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "table.data", "schema_version": 1}]}, "collection_mode": "map"}
+          ]
+        }
+      },
+      {
+        "id": "nested-mapped",
+        "name": "A step mapped in the callee is a list for its callers",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "tidy", "operator_id": "mapped-origin", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": []
+        }
+      },
+      {
+        "id": "mapped-call",
+        "name": "A list mapped over a call widens only the step that takes it",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "both", "operator_id": "disabled", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-23", "to_node": "both", "to_port": "table", "to_plug": null, "value": {"sequence_id": "00000000-0000-0000-0000-000000000501", "artifact_type": "table.data", "schema_version": 1, "item_refs": [{"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "table.data", "schema_version": 1}]}, "collection_mode": "map"}
+          ]
+        }
+      },
+      {
+        "id": "mapped-call-twice",
+        "name": "A list mapped over a call reaches the leaf two levels down",
+        "document": {
+          "schema_version": 7,
+          "nodes": [
+            {"kind": "call", "id": "find", "operator_id": "nested", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+          ],
+          "edges": [],
+          "origins": [
+            {"id": "origin-24", "to_node": "find", "to_port": "name", "to_plug": null, "value": {"sequence_id": "00000000-0000-0000-0000-000000000501", "artifact_type": "scalar.text", "schema_version": 1, "item_refs": [{"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}]}, "collection_mode": "map"}
+          ]
+        }
+      }
+    ]
+  },
+  "interfaces": {
+    "empty": {"inputs": [], "outputs": []},
+    "unfed": {
+      "inputs": [
+        {"name": "name", "title": "Name", "node_id": "lookup", "source": {"call_path": [], "graph_id": "unfed", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "lookup", "source": {"call_path": [], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "lookup", "source": {"call_path": [], "graph_id": "unfed", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "lookup", "source": {"call_path": [], "graph_id": "unfed", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "fed": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "fed", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "fan-out": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "join", "source": {"call_path": [], "graph_id": "fan-out", "node_id": "join", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "disabled": {
+      "inputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "disabled", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [{"id": "file.csv", "schema_version": 1}], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table@load", "title": "Table (Load table)", "node_id": "load", "source": {"call_path": [], "graph_id": "disabled", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@clean", "title": "Table (Clean table)", "node_id": "clean", "source": {"call_path": [], "graph_id": "disabled", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "fan-out-one-disabled": {
+      "inputs": [
+        {"name": "right", "title": "Table", "node_id": "join", "source": {"call_path": [], "graph_id": "fan-out-one-disabled", "node_id": "join", "port": "right"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "join", "source": {"call_path": [], "graph_id": "fan-out-one-disabled", "node_id": "join", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "held": {
+      "inputs": [
+        {"name": "search_near", "title": "Search near", "node_id": "lookup", "source": {"call_path": [], "graph_id": "held", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "lookup", "source": {"call_path": [], "graph_id": "held", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "lookup", "source": {"call_path": [], "graph_id": "held", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "engine-wired": {
+      "inputs": [
+        {"name": "name", "title": "Name", "node_id": "lookup", "source": {"call_path": [], "graph_id": "engine-wired", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "lookup", "source": {"call_path": [], "graph_id": "engine-wired", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "lookup", "source": {"call_path": [], "graph_id": "engine-wired", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "engine-open": {
+      "inputs": [],
+      "outputs": [
+        {"name": "engine", "title": "Engine", "node_id": "engine", "source": {"call_path": [], "graph_id": "engine-open", "node_id": "engine", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "group-open": {
+      "inputs": [
+        {"name": "text", "title": "Text", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-open", "node_id": "choose", "port": "text"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source@choose"},
+        {"name": "image", "title": "Image", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-open", "node_id": "choose", "port": "image"}, "description": null, "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source@choose"},
+        {"name": "note", "title": "Note", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-open", "node_id": "choose", "port": "note"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "result", "title": "Result", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-open", "node_id": "choose", "port": "result"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "group-fed": {
+      "inputs": [
+        {"name": "note", "title": "Note", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-fed", "node_id": "choose", "port": "note"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "result", "title": "Result", "node_id": "choose", "source": {"call_path": [], "graph_id": "group-fed", "node_id": "choose", "port": "result"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "config-port": {
+      "inputs": [
+        {"name": "name", "title": "Name", "node_id": "lookup", "source": {"call_path": [], "graph_id": "config-port", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "lookup", "source": {"call_path": [], "graph_id": "config-port", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "lookup", "source": {"call_path": [], "graph_id": "config-port", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "lookup", "source": {"call_path": [], "graph_id": "config-port", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "unknown-operator": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "unknown-operator", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "list-open": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "collect", "source": {"call_path": [], "graph_id": "list-open", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "collect", "source": {"call_path": [], "graph_id": "list-open", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "list-partly-fed": {
+      "inputs": [],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "collect", "source": {"call_path": [], "graph_id": "list-partly-fed", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "unbound-type": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "collect", "source": {"call_path": [], "graph_id": "unbound-type", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@collect", "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "collect", "source": {"call_path": [], "graph_id": "unbound-type", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@collect", "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "two-unbound-types": {
+      "inputs": [
+        {"name": "items@a", "title": "Items (Collect items)", "node_id": "a", "source": {"call_path": [], "graph_id": "two-unbound-types", "node_id": "a", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@a", "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null},
+        {"name": "items@b", "title": "Items (Collect items 2)", "node_id": "b", "source": {"call_path": [], "graph_id": "two-unbound-types", "node_id": "b", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@b", "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list@a", "title": "List (Collect items)", "node_id": "a", "source": {"call_path": [], "graph_id": "two-unbound-types", "node_id": "a", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@a", "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "list@b", "title": "List (Collect items 2)", "node_id": "b", "source": {"call_path": [], "graph_id": "two-unbound-types", "node_id": "b", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@b", "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "shape-default": {
+      "inputs": [
+        {"name": "scan", "title": "Scan", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-default", "node_id": "pages", "port": "scan"}, "description": null, "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "text", "title": "Text", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-default", "node_id": "pages", "port": "text"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "shape-configured": {
+      "inputs": [
+        {"name": "scan", "title": "Scan", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-configured", "node_id": "pages", "port": "scan"}, "description": null, "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "text", "title": "Text", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-configured", "node_id": "pages", "port": "text"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "shape-invalid": {
+      "inputs": [
+        {"name": "scan", "title": "Scan", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-invalid", "node_id": "pages", "port": "scan"}, "description": null, "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "text", "title": "Text", "node_id": "pages", "source": {"call_path": [], "graph_id": "shape-invalid", "node_id": "pages", "port": "text"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "collision": {
+      "inputs": [
+        {"name": "left", "title": "Table", "node_id": "merge", "source": {"call_path": [], "graph_id": "collision", "node_id": "merge", "port": "left"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "right", "title": "Table (2)", "node_id": "merge", "source": {"call_path": [], "graph_id": "collision", "node_id": "merge", "port": "right"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "name", "title": "Name", "node_id": "lookup", "source": {"call_path": [], "graph_id": "collision", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "lookup", "source": {"call_path": [], "graph_id": "collision", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "lookup", "source": {"call_path": [], "graph_id": "collision", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table@load", "title": "Table (Load table)", "node_id": "load", "source": {"call_path": [], "graph_id": "collision", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@merge", "title": "Table (Join tables)", "node_id": "merge", "source": {"call_path": [], "graph_id": "collision", "node_id": "merge", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "candidates", "title": "Candidates", "node_id": "lookup", "source": {"call_path": [], "graph_id": "collision", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "escaped-ids": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table@a%40b", "title": "Table (Load table)", "node_id": "a@b", "source": {"call_path": [], "graph_id": "escaped-ids", "node_id": "a@b", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@a%2540b", "title": "Table (Load table 2)", "node_id": "a%40b", "source": {"call_path": [], "graph_id": "escaped-ids", "node_id": "a%40b", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@a%25b", "title": "Table (Load table 3)", "node_id": "a%b", "source": {"call_path": [], "graph_id": "escaped-ids", "node_id": "a%b", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "at-in-port-name": {
+      "inputs": [
+        {"name": "value@raw@raw", "title": "Raw value (Read raw value)", "node_id": "raw", "source": {"call_path": [], "graph_id": "at-in-port-name", "node_id": "raw", "port": "value@raw"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": []
+    },
+    "name-too-long": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table@\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38", "title": "Table (Load table)", "node_id": "\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38", "source": {"call_path": [], "graph_id": "name-too-long", "node_id": "\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38\ud835\udd38", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@load", "title": "Table (Load table 2)", "node_id": "load", "source": {"call_path": [], "graph_id": "name-too-long", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested": {
+      "inputs": [
+        {"name": "name", "title": "Name", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-wired": {
+      "inputs": [
+        {"name": "search_near", "title": "Search near", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "nested-wired", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-twice": {
+      "inputs": [
+        {"name": "search_near", "title": "Search near", "node_id": "outer", "source": {"call_path": ["outer", "find"], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "outer", "source": {"call_path": ["outer"], "graph_id": "nested-wired", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "same-callee-twice": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table@first", "title": "Table (An enabled edge takes both of its ends)", "node_id": "first", "source": {"call_path": ["first"], "graph_id": "fed", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@second", "title": "Table (An enabled edge takes both of its ends 2)", "node_id": "second", "source": {"call_path": ["second"], "graph_id": "fed", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-collision": {
+      "inputs": [
+        {"name": "left", "title": "Table", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "merge", "port": "left"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "right", "title": "Table (2)", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "merge", "port": "right"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "name", "title": "Name", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table@load@summarise", "title": "Table (Load table) (Every colliding port is qualified, in document order)", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@merge@summarise", "title": "Table (Join tables) (Every colliding port is qualified, in document order)", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "merge", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "candidates", "title": "Candidates", "node_id": "summarise", "source": {"call_path": ["summarise"], "graph_id": "collision", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table", "title": "Table", "node_id": "load", "source": {"call_path": [], "graph_id": "nested-collision", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-group": {
+      "inputs": [
+        {"name": "text", "title": "Text", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "text"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source@choose@pick"},
+        {"name": "image", "title": "Image", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "image"}, "description": null, "kind": "artifact", "artifact_type": {"id": "raster.image", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": "source@choose@pick"},
+        {"name": "note", "title": "Note", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "note"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "result", "title": "Result", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "result"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-group-fed": {
+      "inputs": [
+        {"name": "note", "title": "Note", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "note"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "result", "title": "Result", "node_id": "pick", "source": {"call_path": ["pick"], "graph_id": "group-open", "node_id": "choose", "port": "result"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-unbound-type": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "unbound-type", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@collect@gather", "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "unbound-type", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": null, "artifact_type_variable": "T@collect@gather", "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-bound-type": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "unbound-type", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "unbound-type", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-list": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "list-open", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "list-open", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-list-fed": {
+      "inputs": [],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "gather", "source": {"call_path": ["gather"], "graph_id": "list-open", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "lost-call-port": {
+      "inputs": [
+        {"name": "name", "title": "Name", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "name"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "search_near", "title": "Search near", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "find", "source": {"call_path": ["find"], "graph_id": "unfed", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "shown-on-card": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "load", "source": {"call_path": [], "graph_id": "shown-on-card", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "mapped-edge": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "collect", "source": {"call_path": [], "graph_id": "mapped-edge", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "mapped-edge", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "mapped-disabled": {
+      "inputs": [
+        {"name": "items", "title": "Items", "node_id": "collect", "source": {"call_path": [], "graph_id": "mapped-disabled", "node_id": "collect", "port": "items"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": true, "instance_plugs": true, "exclusive_group": null},
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "mapped-disabled", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [{"id": "file.csv", "schema_version": 1}], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "list", "title": "List", "node_id": "collect", "source": {"call_path": [], "graph_id": "mapped-disabled", "node_id": "collect", "port": "list"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "mapped-disabled", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "mapped-origin": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "clean", "source": {"call_path": [], "graph_id": "mapped-origin", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "nested-mapped": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table", "title": "Table", "node_id": "tidy", "source": {"call_path": ["tidy"], "graph_id": "mapped-origin", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "mapped-call": {
+      "inputs": [],
+      "outputs": [
+        {"name": "table@load@both", "title": "Table (Load table) (A disabled edge takes neither end)", "node_id": "both", "source": {"call_path": ["both"], "graph_id": "disabled", "node_id": "load", "port": "table"}, "description": "Rows as loaded.", "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "table@clean@both", "title": "Table (Clean table) (A disabled edge takes neither end)", "node_id": "both", "source": {"call_path": ["both"], "graph_id": "disabled", "node_id": "clean", "port": "table"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "mapped-call-twice": {
+      "inputs": [
+        {"name": "search_near", "title": "Search near", "node_id": "find", "source": {"call_path": ["find", "find"], "graph_id": "unfed", "node_id": "lookup", "port": "search_near"}, "description": null, "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "engine", "title": "Engine", "node_id": "find", "source": {"call_path": ["find", "find"], "graph_id": "unfed", "node_id": "lookup", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "candidates", "title": "Candidates", "node_id": "find", "source": {"call_path": ["find", "find"], "graph_id": "unfed", "node_id": "lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    }
+  }
+}

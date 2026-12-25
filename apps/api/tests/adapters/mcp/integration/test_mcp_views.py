@@ -17,13 +17,6 @@ from grafy_client import (
 )
 from grafy_client.projects import ProjectClient
 from grafy_client.view_sessions import ViewSessionClient
-from grafy_core.domain.collaboration import AddGraphCommand
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphPoint,
-)
 from grafy_testkit.api.mcp import Stage, stage_for
 
 PLACES = {
@@ -46,7 +39,11 @@ def _error(result: dict[str, Any]) -> str:
 
 
 def _build_project(stage: Stage, token: str) -> str:
-    """A `main` Graph with a card and a note, and a `lookup` Graph that echoes its input."""
+    """A `main` Graph with a card and a note, and a one-step `lookup` Graph.
+
+    The step is left unwired, so its `table` input and its `table` and `issues`
+    outputs are the Graph's ports.
+    """
     project = cast(
         dict[str, Any], stage.ok("create_project", {"name": "Views"}, token=token)
     )
@@ -76,43 +73,24 @@ def _build_project(stage: Stage, token: str) -> str:
         {"project_id": project_id, "graph_id": "main", "text": "keep me"},
         token=token,
     )
-    # Boundary nodes are not catalog nodes, so the lookup Graph goes in whole.
-    lookup = AddGraphCommand(
-        graph_id="lookup",
-        name="Lookup",
-        document=GraphDocument(
-            nodes=(
-                GraphNode(
-                    kind="builtin",
-                    id="query",
-                    operator_id="graph.input",
-                    operator_version=1,
-                    position=GraphPoint(x=0, y=0),
-                    config={"public_name": "places"},
-                ),
-                GraphNode(
-                    kind="builtin",
-                    id="result",
-                    operator_id="graph.output",
-                    operator_version=1,
-                    position=GraphPoint(x=0, y=0),
-                    config={"public_name": "candidates"},
-                ),
-            ),
-            edges=(
-                GraphEdge(
-                    id="pass",
-                    from_node="query",
-                    from_port="value",
-                    to_node="result",
-                    to_port="value",
-                ),
-            ),
-        ),
+    _ = stage.ok(
+        "add_graph",
+        {"project_id": project_id, "graph_id": "lookup", "name": "Lookup"},
+        token=token,
     )
     _ = stage.ok(
-        "apply_project_commands",
-        {"project_id": project_id, "commands": [lookup.model_dump(mode="json")]},
+        "add_nodes",
+        {
+            "project_id": project_id,
+            "graph_id": "lookup",
+            "nodes": [
+                {
+                    "id": "merge",
+                    "operator_id": "table.merge_by_key",
+                    "config": {"key_column": "id"},
+                }
+            ],
+        },
         token=token,
     )
     return project_id
@@ -140,7 +118,7 @@ def _spec(card_id: str, **overrides: object) -> dict[str, Any]:
                 "source": {
                     "kind": "live-tool",
                     "graph_id": "lookup",
-                    "output_port": "candidates",
+                    "output_port": "table",
                     "output_label_column": "label",
                 },
             },
@@ -274,8 +252,8 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         tool = described["tools"]["lookup"]
         assert tool["has_http_egress"] is None
         assert tool["scope"] == "sibling"
-        assert tool["inputs"] == ["places: any"]
-        assert tool["outputs"] == ["candidates"]
+        assert tool["inputs"] == ["table: table.data@1"]
+        assert tool["outputs"] == ["table", "issues"]
         assert tool["problems"] == []
 
         # Everything the view does not own is exactly as it was.
@@ -290,7 +268,7 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             token=token,
         )
         argument = {
-            "port": "places",
+            "port": "table",
             "artifact": {
                 "artifact_id": table["artifact_id"],
                 "artifact_type": "table.data@1",
@@ -313,7 +291,8 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "graph_id": "lookup",
             "node_id": None,
         }
-        assert called["selected_output"] == "candidates"
+        assert called["selected_output"] == "table"
+        assert set(called["outputs"]) == {"table"}
         candidates = called["candidates"]
         assert [row["label"] for row in candidates["rows"]] == ["Kraków", "Krakowiec"]
         assert candidates["total_rows"] == 2
@@ -410,6 +389,48 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         assert final == before
 
 
+def test_a_live_tool_patch_sets_and_clears_ignoring_coordinates(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-views-ignore-coordinates.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        view = stage.ok(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": _spec(_card_id(stage, project_id, token)),
+            },
+            token=token,
+        )["view"]
+
+        shown: list[object] = []
+        for patch in (
+            {"query_ignore_coordinates": True},
+            {"paused": True},
+            {"query_ignore_coordinates": None},
+        ):
+            view = stage.ok(
+                "revise_view",
+                {
+                    "project_id": project_id,
+                    "graph_id": "main",
+                    "view_id": view["id"],
+                    "expected_version": view["version"],
+                    "operations": [
+                        {"op": "update_pane", "pane_id": "lookup", "tool": patch}
+                    ],
+                },
+                token=token,
+            )["view"]
+            pane = next(p for p in view["panes"] if p["id"] == "lookup")
+            shown.append(pane["source"].get("query_ignore_coordinates"))
+
+    # A patch that leaves the field out keeps it; null goes back to the default.
+    assert shown == [True, True, False]
+
+
 def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-views-nodes.sqlite3") as stage:
         token = stage.editor_token
@@ -425,7 +446,7 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
                     "source": {
                         "kind": "live-tool",
                         "graph_id": "lookup",
-                        "node_id": "query",
+                        "node_id": "merge",
                     },
                 },
             ],
@@ -498,6 +519,126 @@ def _leaves(layout: Any) -> list[str]:
     if isinstance(layout, str):
         return [layout]
     return [*_leaves(layout["first"]), *_leaves(layout["second"])]
+
+
+@pytest.mark.parametrize(
+    ("binding", "returned"),
+    [({}, {"table", "issues"}), ({"output_port": "issues"}, {"issues"})],
+    ids=["every-output", "bound-output"],
+)
+def test_a_graph_call_returns_the_output_the_pane_binds(
+    tmp_path: Path, binding: dict[str, str], returned: set[str]
+) -> None:
+    with stage_for(tmp_path, "mcp-views-outputs.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        source = {"kind": "live-tool", "graph_id": "lookup", **binding}
+        view = stage.ok(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": {
+                    "title": "Outputs",
+                    "panes": [{"id": "lookup", "source": source}],
+                },
+            },
+            token=token,
+        )["view"]
+        table = stage.ok(
+            "create_artifact",
+            {"artifact_type": "table.data", "payload": PLACES},
+            token=token,
+        )
+        argument = {
+            "port": "table",
+            "artifact": {
+                "artifact_id": table["artifact_id"],
+                "artifact_type": "table.data@1",
+                "content_hash": table["content_hash"],
+            },
+        }
+
+        called = stage.ok(
+            "call_view_tool",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view_id": view["id"],
+                "pane_id": "lookup",
+                "arguments": [argument],
+                "preview_rows": 0,
+            },
+            token=token,
+        )
+
+        assert set(called["outputs"]) == returned
+
+
+def test_a_graph_that_calls_another_exposes_the_ports_left_open(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-views-nested.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        _ = stage.ok(
+            "add_graph",
+            {"project_id": project_id, "graph_id": "outer", "name": "Outer"},
+            token=token,
+        )
+        _ = stage.ok(
+            "add_call_node",
+            {
+                "project_id": project_id,
+                "graph_id": "outer",
+                "callee_graph_id": "lookup",
+                "node_id": "step",
+            },
+            token=token,
+        )
+        source = {"kind": "live-tool", "graph_id": "outer", "output_port": "table"}
+        view = stage.ok(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": {
+                    "title": "Nested",
+                    "panes": [{"id": "outer", "source": source}],
+                },
+            },
+            token=token,
+        )["view"]
+        table = stage.ok(
+            "create_artifact",
+            {"artifact_type": "table.data", "payload": PLACES},
+            token=token,
+        )
+        argument = {
+            "port": "table",
+            "artifact": {
+                "artifact_id": table["artifact_id"],
+                "artifact_type": "table.data@1",
+                "content_hash": table["content_hash"],
+            },
+        }
+        address = {"project_id": project_id, "graph_id": "main", "view_id": view["id"]}
+
+        described = stage.ok("describe_view", address, token=token)
+        called = stage.ok(
+            "call_view_tool",
+            {**address, "pane_id": "outer", "arguments": [argument]},
+            token=token,
+        )
+
+        tool = described["tools"]["outer"]
+        assert tool["inputs"] == ["table: table.data@1"]
+        assert tool["outputs"] == ["table", "issues"]
+        assert tool["problems"] == []
+        assert [row["label"] for row in called["candidates"]["rows"]] == [
+            "Kraków",
+            "Krakowiec",
+        ]
 
 
 @pytest.mark.parametrize(
@@ -843,7 +984,7 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
                 "pane_id": "lookup",
                 "arguments": [
                     {
-                        "port": "places",
+                        "port": "table",
                         "artifact": {
                             "artifact_id": "00000000-0000-4000-8000-000000000001",
                             "artifact_type": "table.data@1",
@@ -924,7 +1065,7 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
             "pane_id": "lookup",
             "arguments": [
                 {
-                    "port": "places",
+                    "port": "table",
                     "artifact": {
                         "artifact_id": table["artifact_id"],
                         "artifact_type": "table.data@1",
@@ -955,7 +1096,7 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
         candidates = state["panes"][1]["candidates"]
         assert candidates["artifact_id"] == result["candidates"]["artifact_id"]
         assert candidates["revision"] == state["revision"]
-        assert candidates["output_port"] == "candidates"
+        assert candidates["output_port"] == "table"
         assert candidates["fingerprint"]
         assert [
             (row["id"], row["label"], row["lon"], row["lat"])
@@ -1020,7 +1161,7 @@ def test_a_result_landing_after_the_session_moved_on_is_a_409_and_never_attaches
             "pane_id": "lookup",
             "arguments": [
                 {
-                    "port": "places",
+                    "port": "table",
                     "artifact": {
                         "artifact_id": table["artifact_id"],
                         "artifact_type": "table.data@1",

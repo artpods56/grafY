@@ -1113,6 +1113,24 @@ def test_add_graph_command_rejects_a_document_the_project_cannot_hold() -> None:
     assert rejection.error_code == "missing_callee"
 
 
+@pytest.mark.parametrize("operator_id", ["graph.input", "graph.output"])
+def test_a_removed_port_operator_is_an_invalid_document(operator_id: str) -> None:
+    node = _node("port").model_copy(update={"operator_id": operator_id})
+    add_node = InGraphCommand(graph_id="main", command=AddNodeCommand(node=node))
+    add_graph = AddGraphCommand(
+        graph_id="prepare",
+        name="Prepare",
+        document=GraphDocument(nodes=(node,)),
+    )
+
+    node_rejection = _reject(document=_project("main"), commands=[add_node])
+    graph_rejection = _reject(document=_project("main"), commands=[add_graph])
+
+    for rejection in (node_rejection, graph_rejection):
+        assert rejection.error_code == "invalid_document"
+        assert f"uses {operator_id}, which no longer exists" in str(rejection)
+
+
 def test_rename_graph_command_moves_one_graph_name() -> None:
     _, updated = apply_project_commands(
         name="Nightly",

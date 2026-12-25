@@ -1,9 +1,10 @@
 /**
  * The sibling Graphs that look a place up — GeoNames and the historical SGKP
  * dictionary — built for a Review that wants place candidates without placing a
- * step on the Graph under review (ADR 0032). Each Graph is an ordinary callable
- * Graph: a `name` input, an optional `near` input, one lookup step, and a
- * `candidates` output. A live-tool pane calls it through its public interface.
+ * step on the Graph under review (ADR 0032). Each Graph is one lookup step with
+ * nothing wired to it, so the step's own ports are the Graph's (ADR 0040): a
+ * `name` input, an optional `near` input and a `candidates` output. A live-tool
+ * pane calls it through that interface.
  *
  * The output is `table.data@1`: one row per place, so table and GIS steps
  * compose with the result and a place with no coordinates keeps its row.
@@ -15,19 +16,11 @@ import type {
   GraphDefinition,
   NodeSpec,
   SavedGraphDocument,
-  SavedGraphEdge,
   SavedGraphNode,
 } from "@/lib/api";
 
 import { emptyGraphPresentation } from "../artifacts/card-presentation";
 import { nodeSecretInputs } from "./node-secrets";
-import {
-  GRAPH_ARTIFACT_TYPE_VARIABLE,
-  GRAPH_BOUNDARY_OPERATOR_VERSION,
-  GRAPH_BOUNDARY_PORT,
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-} from "./project-graphs";
 import { defaultNodeConfig } from "./types";
 
 export const GEONAMES_LOOKUP_OPERATOR_ID = "gis.geonames.lookup";
@@ -66,26 +59,11 @@ export type SgkpMatchMode = (typeof SGKP_MATCH_MODES)[number];
  */
 export const SGKP_MAX_RADIUS_KM = 1000;
 
-/** Node ids inside the generated Graph; each Graph's ids are its own. */
-export const PLACE_LOOKUP_NODE_IDS = {
-  name: "input-name",
-  near: "input-near",
-  lookup: "geonames-lookup",
-  candidates: "output-candidates",
-} as const;
+/** Node ids inside the generated Graph; credential bindings address them. */
+export const PLACE_LOOKUP_NODE_IDS = { lookup: "geonames-lookup" } as const;
 
-/** The SGKP Graph's node ids, laid out the same way as GeoNames'. */
-export const SGKP_NODE_IDS = {
-  name: "input-name",
-  near: "input-near",
-  lookup: "sgkp-lookup",
-  candidates: "output-candidates",
-} as const;
-
-const SCALAR_TEXT = { id: "scalar.text", schema_version: 1 } as const;
-const GEO_POINT = { id: "geo.point", schema_version: 1 } as const;
-/** A lookup's answer: a table of places, one row each. */
-const TABLE_DATA = { id: "table.data", schema_version: 1 } as const;
+/** The SGKP Graph's node id, beside GeoNames'. */
+export const SGKP_NODE_IDS = { lookup: "sgkp-lookup" } as const;
 
 /** True for the catalog entry this builder places. */
 export function isGeoNamesLookupSpec(spec: NodeSpec): boolean {
@@ -107,8 +85,6 @@ export interface GeoNamesToolGraphOptions {
   /** The installed spec, for its config defaults. Absent: the server fills them. */
   readonly spec?: NodeSpec | null;
   readonly radiusKm?: number;
-  /** False builds a name-only lookup with no `near` input. Default true. */
-  readonly withNear?: boolean;
 }
 
 export interface SgkpToolGraphOptions {
@@ -120,8 +96,6 @@ export interface SgkpToolGraphOptions {
   readonly radiusKm?: number | null;
   /** False asks only for entries the dictionary gives a point for. */
   readonly includeUnlocalized?: boolean;
-  /** False builds a name-only lookup with no `near` input. Default true. */
-  readonly withNear?: boolean;
 }
 
 /** A radius the source will answer with, or nothing when the value is not one. */
@@ -151,137 +125,46 @@ function sgkpRadiusKm(
   return picked === null ? null : Math.min(picked, SGKP_MAX_RADIUS_KM);
 }
 
-function boundaryNode(
-  id: string,
-  operatorId: string,
-  position: { x: number; y: number },
-  config: Record<string, unknown>,
-  artifactType: { id: string; schema_version: number },
-): SavedGraphNode {
-  return {
-    id,
-    kind: "builtin",
-    operator_id: operatorId,
-    operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
-    position,
-    config,
-    input_plugs: [],
-    artifact_type_bindings: [
-      { variable: GRAPH_ARTIFACT_TYPE_VARIABLE, artifact_type: artifactType },
-    ],
-  };
-}
-
-function edge(
-  id: string,
-  fromNode: string,
-  fromPort: string,
-  toNode: string,
-  toPort: string,
-): SavedGraphEdge {
-  return {
-    id,
-    from_node: fromNode,
-    from_port: fromPort,
-    to_node: toNode,
-    to_port: toPort,
-    enabled: true,
-    collection_mode: "direct",
-    conversion_path: [],
-  };
-}
-
-function lookupStep(options: {
+/** A Graph of one unwired step, whose ports are the Graph's. */
+function lookupDocument(options: {
   readonly id: string;
   readonly operatorId: string;
   readonly operatorVersion: number;
-  readonly position: { x: number; y: number };
   readonly config: Record<string, unknown>;
-}): SavedGraphNode {
-  return {
+}): SavedGraphDocument {
+  const step: SavedGraphNode = {
     id: options.id,
     kind: "builtin",
     operator_id: options.operatorId,
     operator_version: options.operatorVersion,
-    position: options.position,
+    position: { x: 0, y: 0 },
     config: options.config,
     input_plugs: [],
     artifact_type_bindings: [],
   };
-}
-
-/**
- * The document of a callable GeoNames lookup Graph, laid out left to right:
- * inputs, the lookup step, the output table.
- */
-export function buildGeoNamesToolGraphDocument(
-  options: GeoNamesToolGraphOptions = {},
-): SavedGraphDocument {
-  const withNear = options.withNear ?? true;
-  const ids = PLACE_LOOKUP_NODE_IDS;
-  const config = {
-    ...(options.spec ? defaultNodeConfig(options.spec) : {}),
-    radius_km: clampGeoNamesRadius(options.radiusKm),
-  };
-  const nodes: SavedGraphNode[] = [
-    boundaryNode(
-      ids.name,
-      GRAPH_INPUT_OPERATOR_ID,
-      { x: 0, y: 0 },
-      { public_name: "name", required: true },
-      SCALAR_TEXT,
-    ),
-  ];
-  const edges: SavedGraphEdge[] = [
-    edge("edge-name", ids.name, GRAPH_BOUNDARY_PORT, ids.lookup, "name"),
-  ];
-  if (withNear) {
-    nodes.push(
-      boundaryNode(
-        ids.near,
-        GRAPH_INPUT_OPERATOR_ID,
-        { x: 0, y: 240 },
-        { public_name: "near", required: false },
-        GEO_POINT,
-      ),
-    );
-    edges.push(
-      edge("edge-near", ids.near, GRAPH_BOUNDARY_PORT, ids.lookup, "near"),
-    );
-  }
-  nodes.push(
-    lookupStep({
-      id: ids.lookup,
-      operatorId: GEONAMES_LOOKUP_OPERATOR_ID,
-      operatorVersion: GEONAMES_LOOKUP_OPERATOR_VERSION,
-      position: { x: 380, y: 80 },
-      config,
-    }),
-    boundaryNode(
-      ids.candidates,
-      GRAPH_OUTPUT_OPERATOR_ID,
-      { x: 760, y: 120 },
-      { public_name: "candidates" },
-      TABLE_DATA,
-    ),
-  );
-  edges.push(
-    edge(
-      "edge-candidates",
-      ids.lookup,
-      "candidates",
-      ids.candidates,
-      GRAPH_BOUNDARY_PORT,
-    ),
-  );
   return {
     schema_version: 7,
-    nodes,
-    edges,
+    nodes: [step],
+    edges: [],
     origins: [],
     agents: [],
     presentation: emptyGraphPresentation(),
   };
+}
+
+/** The document of a callable GeoNames lookup Graph. */
+export function buildGeoNamesToolGraphDocument(
+  options: GeoNamesToolGraphOptions = {},
+): SavedGraphDocument {
+  return lookupDocument({
+    id: PLACE_LOOKUP_NODE_IDS.lookup,
+    operatorId: GEONAMES_LOOKUP_OPERATOR_ID,
+    operatorVersion: GEONAMES_LOOKUP_OPERATOR_VERSION,
+    config: {
+      ...(options.spec ? defaultNodeConfig(options.spec) : {}),
+      radius_km: clampGeoNamesRadius(options.radiusKm),
+    },
+  });
 }
 
 /**
@@ -293,8 +176,6 @@ export function buildGeoNamesToolGraphDocument(
 export function buildSgkpToolGraphDocument(
   options: SgkpToolGraphOptions = {},
 ): SavedGraphDocument {
-  const withNear = options.withNear ?? true;
-  const ids = SGKP_NODE_IDS;
   const specConfig: Record<string, unknown> = options.spec
     ? defaultNodeConfig(options.spec)
     : {};
@@ -307,66 +188,12 @@ export function buildSgkpToolGraphDocument(
   };
   if (options.scope !== undefined) config.scope = options.scope;
   if (options.matchMode !== undefined) config.match_mode = options.matchMode;
-
-  const nodes: SavedGraphNode[] = [
-    boundaryNode(
-      ids.name,
-      GRAPH_INPUT_OPERATOR_ID,
-      { x: 0, y: 0 },
-      { public_name: "name", required: true },
-      SCALAR_TEXT,
-    ),
-  ];
-  const edges: SavedGraphEdge[] = [
-    edge("edge-name", ids.name, GRAPH_BOUNDARY_PORT, ids.lookup, "name"),
-  ];
-  if (withNear) {
-    nodes.push(
-      boundaryNode(
-        ids.near,
-        GRAPH_INPUT_OPERATOR_ID,
-        { x: 0, y: 240 },
-        { public_name: "near", required: false },
-        GEO_POINT,
-      ),
-    );
-    edges.push(
-      edge("edge-near", ids.near, GRAPH_BOUNDARY_PORT, ids.lookup, "near"),
-    );
-  }
-  nodes.push(
-    lookupStep({
-      id: ids.lookup,
-      operatorId: SGKP_LOOKUP_OPERATOR_ID,
-      operatorVersion: SGKP_LOOKUP_OPERATOR_VERSION,
-      position: { x: 380, y: 80 },
-      config,
-    }),
-    boundaryNode(
-      ids.candidates,
-      GRAPH_OUTPUT_OPERATOR_ID,
-      { x: 760, y: 120 },
-      { public_name: "candidates" },
-      TABLE_DATA,
-    ),
-  );
-  edges.push(
-    edge(
-      "edge-candidates",
-      ids.lookup,
-      "candidates",
-      ids.candidates,
-      GRAPH_BOUNDARY_PORT,
-    ),
-  );
-  return {
-    schema_version: 7,
-    nodes,
-    edges,
-    origins: [],
-    agents: [],
-    presentation: emptyGraphPresentation(),
-  };
+  return lookupDocument({
+    id: SGKP_NODE_IDS.lookup,
+    operatorId: SGKP_LOOKUP_OPERATOR_ID,
+    operatorVersion: SGKP_LOOKUP_OPERATOR_VERSION,
+    config,
+  });
 }
 
 /**

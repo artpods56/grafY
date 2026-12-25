@@ -15,10 +15,6 @@ from grafy_core.nodes.config_ports import config_input_port_map, is_config_port_
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
-from grafy_core.kernel.project import (
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
-)
 from grafy_core.nodes import (
     Node,
     NodeContractResolutionError,
@@ -50,18 +46,6 @@ from grafy_api.features.runs._engine.contract_validation import (
 )
 from grafy_api.features.runs._engine.incoming_edges import IncomingEdgeResolver
 from grafy_api.features.runs.errors import NodeComputationError
-
-#: The boundary nodes are not registered operators: a Graph's own input and
-#: output pass their single value straight through (ADR 0020).
-BOUNDARY_OPERATOR_IDS: frozenset[str] = frozenset(
-    {GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID}
-)
-
-
-def is_boundary(instance: ExpandedInstance) -> bool:
-    """Whether this instance is a Graph's own input or output."""
-
-    return instance.node.operator_id in BOUNDARY_OPERATOR_IDS
 
 
 class NodeContractBinder:
@@ -301,39 +285,6 @@ class NodeContractBinder:
             )
         return tuple(feeds)
 
-    def boundary_input(
-        self,
-        instance: ExpandedInstance,
-        upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
-    ) -> InputSlot | None:
-        """Resolve the single value a Graph input or output passes on.
-
-        A boundary node is no registered operator and declares no contract, so
-        its one connection or origin keeps the artifact type it carries: the
-        Graph's interface is what typed that port when the document was written.
-        """
-
-        # No contract means no ports a connected provider could fail to produce:
-        # that refusal names a registered consumer, never a pass-through.
-        incoming = self._incoming_edges.resolve(instance, upstream, {}, {}, {})
-        if not incoming:
-            if (
-                instance.node.operator_id == GRAPH_INPUT_OPERATOR_ID
-                and instance.node.config.get("required") is False
-            ):
-                return None
-            raise NodeComputationError(
-                f"Boundary node {instance.key.node_id!r} of graph "
-                f"{instance.key.graph_id!r} has no incoming connection or origin"
-            )
-        if len(incoming) > 1:
-            raise NodeComputationError(
-                f"Boundary node {instance.key.node_id!r} of graph "
-                f"{instance.key.graph_id!r} is fed by {len(incoming)} connections; "
-                "one Graph interface port carries one value"
-            )
-        return self._incoming_edges.slot(next(iter(incoming)))
-
     def _build_node(
         self,
         graph_node: GraphNode,
@@ -367,4 +318,4 @@ class NodeContractBinder:
         return registration.factory(self._plugin_context), registration
 
 
-__all__: Sequence[str] = ["NodeContractBinder", "is_boundary"]
+__all__: Sequence[str] = ["NodeContractBinder"]

@@ -1815,7 +1815,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Call Graph Tool
-         * @description Compute a Graph's public outputs without a Run or a placed call node.
+         * @description Compute a Graph's exposed outputs without a Run or a placed call node.
          */
         readonly post: operations["call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post"];
         readonly delete?: never;
@@ -3202,7 +3202,7 @@ export interface components {
         };
         /**
          * CallGraphToolRequest
-         * @description Arguments keyed by the public names of the Graph's input boundaries.
+         * @description Arguments keyed by the names of the Graph's exposed inputs.
          */
         readonly CallGraphToolRequest: {
             /**
@@ -3210,6 +3210,12 @@ export interface components {
              * @default []
              */
             readonly arguments: readonly components["schemas"]["CallNodeToolArgument"][];
+            /**
+             * Outputs
+             * @description Exposed artifact outputs to compute. Empty means every one of them. Only the steps these outputs depend on run.
+             * @default []
+             */
+            readonly outputs: readonly string[];
         };
         /**
          * CallNodeToolArgument
@@ -3251,6 +3257,12 @@ export interface components {
             readonly config_overrides?: {
                 readonly [key: string]: components["schemas"]["JsonValue"];
             };
+            /**
+             * Outputs
+             * @description Outputs to return. Empty means every one of them. On a call node, only the steps these outputs depend on run.
+             * @default []
+             */
+            readonly outputs: readonly string[];
         };
         /**
          * CallNodeToolResponse
@@ -4482,12 +4494,12 @@ export interface components {
         };
         /**
          * GraphDefinition
-         * @description One Graph of a Project: its interface, its nodes, its layout.
+         * @description One Graph of a Project: its nodes, its connections, its layout.
          *
          *     A call node is a ``GraphNode`` with ``kind == "call"``, ``operator_id``
-         *     set to the callee Graph's id and ``operator_version == 1``. Boundary nodes
-         *     declare the interface: a builtin running ``graph.input`` or ``graph.output``
-         *     whose config carries ``public_name`` and, for inputs only, ``required``.
+         *     set to the callee Graph's id and ``operator_version == 1``. Any other Graph
+         *     of the Project may call this one: its inputs and outputs are the ports its
+         *     nodes leave open.
          */
         readonly "GraphDefinition-Input": {
             readonly document: components["schemas"]["GraphDocument"];
@@ -4502,12 +4514,12 @@ export interface components {
         };
         /**
          * GraphDefinition
-         * @description One Graph of a Project: its interface, its nodes, its layout.
+         * @description One Graph of a Project: its nodes, its connections, its layout.
          *
          *     A call node is a ``GraphNode`` with ``kind == "call"``, ``operator_id``
-         *     set to the callee Graph's id and ``operator_version == 1``. Boundary nodes
-         *     declare the interface: a builtin running ``graph.input`` or ``graph.output``
-         *     whose config carries ``public_name`` and, for inputs only, ``required``.
+         *     set to the callee Graph's id and ``operator_version == 1``. Any other Graph
+         *     of the Project may call this one: its inputs and outputs are the ports its
+         *     nodes leave open.
          */
         readonly "GraphDefinition-Output": {
             readonly document: components["schemas"]["GraphDocument"];
@@ -4880,6 +4892,8 @@ export interface components {
             readonly output_port?: string | null;
             /** Paused */
             readonly paused?: boolean;
+            /** Query Ignore Coordinates */
+            readonly query_ignore_coordinates?: boolean;
             /** Query Lat Column */
             readonly query_lat_column?: string | null;
             /** Query Lon Column */

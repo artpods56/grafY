@@ -2,10 +2,9 @@
 
 The kernel asks three questions per node — what does it run, may its result be
 reused, what credential state does it run under — and this module is where the
-document stops being the only source of the answers. The cases below pin the two
-rules that make a wrong answer dangerous: a Graph boundary has an identity of its
-own and is always reusable, and an operator this build cannot describe stops the
-Run instead of receiving a placeholder digest or a silent ``NEVER``.
+document stops being the only source of the answers. The cases below pin the rule
+that makes a wrong answer dangerous: an operator this build cannot describe stops
+the Run instead of receiving a placeholder digest or a silent ``NEVER``.
 
 The secret half is about identity rather than values: a revision is read by
 ``(project, graph, node)``, so a Graph called twice runs under one credential and
@@ -15,8 +14,7 @@ own instead of an absence. Real ``PluginRegistry``, real
 the questions; only the secret store is faked.
 """
 
-import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -25,15 +23,10 @@ from grafy_api.features.runs.facts import UNAVAILABLE_SECRET_REVISION, Applicati
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.implementation_digests import EXECUTION_EPOCH
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
-from grafy_core.kernel.project import (
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
-    GraphDefinition,
-    ProjectDocument,
-)
-from grafy_core.plugins import NodeCachePolicy, UnknownOperatorError
+from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.registry_ports import RegistryPortResolver
+from grafy_core.plugins import NodeCachePolicy
 from grafy_testkit.api.run_harness import (
     GHOST_OPERATOR,
     NEVER_OPERATOR,
@@ -46,13 +39,9 @@ from grafy_testkit.api.run_harness import (
     build_catalog,
     caller_graph,
     child_graph,
-    edge,
     facts_factory,
     graph,
-    input_node,
     main_graph,
-    never_node,
-    output_node,
     secret_node,
     value_node,
 )
@@ -72,8 +61,19 @@ async def facts_for(
     return facts
 
 
-def expanded(project: ProjectDocument, graph_id: str = "main") -> ExpandedGraph:
-    return expand_graph(project, graph_id, project_id=str(PROJECT_ID))
+def expanded(
+    project: ProjectDocument,
+    graph_id: str = "main",
+    *,
+    catalog: FakeCatalog | None = None,
+) -> ExpandedGraph:
+    """``catalog`` reads the ports of a Graph that calls another."""
+    return expand_graph(
+        project,
+        graph_id,
+        project_id=str(PROJECT_ID),
+        ports=None if catalog is None else RegistryPortResolver(catalog.registry),
+    )
 
 
 def instance(
@@ -85,91 +85,6 @@ def instance(
         key
         for key in view.instances
         if key.node_id == node_id and key.call_path == tuple(call_path)
-    )
-
-
-def boundary_digest(operator_id: str) -> str:
-    identity = f"{operator_id}@1|{EXECUTION_EPOCH}"
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
-
-
-# --- The Graph boundary ------------------------------------------------------
-
-
-async def test_a_boundary_node_has_an_identity_of_its_own(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    catalog = build_catalog(tmp_path, monkeypatch)
-    # The host owns the boundary and registers neither operator, so an answer here
-    # came from the boundary rule and not from a lookup someone else populated.
-    for operator_id in (GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID):
-        with pytest.raises(UnknownOperatorError):
-            catalog.registry.node_registration(operator_id, 1)
-
-    project = ProjectDocument(graphs=(child_graph(),))
-    facts = await facts_for(catalog, project)
-    boundary = expanded(project, "child").instances[
-        instance(expanded(project, "child"), "in")
-    ]
-
-    assert facts.implementation_digest(boundary.node) == boundary_digest(
-        GRAPH_INPUT_OPERATOR_ID
-    )
-    assert facts.cache_policy(boundary.node) is NodeCachePolicy.EXACT
-
-
-async def test_the_two_boundaries_are_distinguished_by_operator_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    catalog = build_catalog(tmp_path, monkeypatch)
-    project = ProjectDocument(graphs=(child_graph(),))
-
-    facts = await facts_for(catalog, project)
-    child = expanded(project, "child")
-    feed = child.instances[instance(child, "in")].node
-    publish = child.instances[instance(child, "out")].node
-
-    assert facts.implementation_digest(feed) != facts.implementation_digest(publish)
-    assert facts.implementation_digest(publish) == boundary_digest(
-        GRAPH_OUTPUT_OPERATOR_ID
-    )
-    assert facts.cache_policy(publish) is NodeCachePolicy.EXACT
-
-
-async def test_a_boundary_node_keeps_its_result_through_an_explicit_refresh(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    catalog = build_catalog(tmp_path, monkeypatch)
-    project = ProjectDocument(graphs=(boundary_and_never(),))
-
-    facts = await facts_for(catalog, project)
-    plain = expanded(project, "child")
-    refreshed = expanded(
-        ProjectDocument(graphs=(boundary_and_never(refresh={"in": 3, "keep": 3}),)),
-        "child",
-    )
-
-    # ``EXACT`` means the refresh generation never enters the digest: what the
-    # caller handed in stays valid until the caller hands in something else.
-    assert (
-        compute_fingerprints(plain, facts)[instance(plain, "in")]
-        == (compute_fingerprints(refreshed, facts)[instance(refreshed, "in")])
-    )
-    # A node that does not reuse its result moves when someone refreshes it, which
-    # is the only way it can be asked to run again without a document change.
-    assert (
-        compute_fingerprints(plain, facts)[instance(plain, "keep")]
-        != (compute_fingerprints(refreshed, facts)[instance(refreshed, "keep")])
-    )
-
-
-def boundary_and_never(*, refresh: Mapping[str, int] | None = None) -> GraphDefinition:
-    """A callee whose boundary feeds a node that never reuses its result."""
-    return graph(
-        "child",
-        [input_node("in", "x"), never_node("keep"), output_node("out", "r")],
-        [edge("in", "keep"), edge("keep", "out")],
-        refresh=refresh,
     )
 
 
@@ -205,7 +120,7 @@ async def test_two_instances_of_one_node_answer_the_same_wherever_they_sit(
         )
     )
     facts = await facts_for(catalog, project)
-    view = expanded(project, "main")
+    view = expanded(project, "main", catalog=catalog)
     first = view.instances[instance(view, "f", ("call-a",))].node
     second = view.instances[instance(view, "f", ("call-b",))].node
 
@@ -386,7 +301,7 @@ async def test_a_graph_called_twice_runs_under_one_secret_revision(
     )
 
     facts = await facts_for(catalog, project, secrets)
-    view = expanded(project, "main")
+    view = expanded(project, "main", catalog=catalog)
     first = facts.secret_revisions(instance(view, "f", ("call-a",)))
     second = facts.secret_revisions(instance(view, "f", ("call-b",)))
 
@@ -445,7 +360,7 @@ async def test_two_calls_of_one_value_run_under_one_secret_and_one_fingerprint(
         )
     )
     facts = await facts_for(catalog, same_value, secrets)
-    view = expanded(same_value, "main")
+    view = expanded(same_value, "main", catalog=catalog)
 
     # The only thing that could separate the two calls is which call node was used,
     # and neither the secret revision nor the fingerprint is allowed to know it.
@@ -508,4 +423,4 @@ def _unread(snapshots: Sequence[object]) -> None:
     del snapshots
 
 
-_UNUSED = (NEVER_OPERATOR, SECRET_OPERATOR, VALUE_OPERATOR, edge, _unread)
+_UNUSED = (NEVER_OPERATOR, SECRET_OPERATOR, VALUE_OPERATOR, _unread)

@@ -147,6 +147,8 @@ export interface PlaceLookupSetupDefaults {
     readonly nameColumn: string | null;
     readonly lonColumn: string | null;
     readonly latColumn: string | null;
+    /** The pane searches by name alone. */
+    readonly ignoreCoordinates?: boolean;
     readonly targetMapPaneIds: readonly string[] | null;
     readonly outputIdColumn?: string | null;
     readonly outputLabelColumn?: string | null;
@@ -191,7 +193,8 @@ export function initialPlaceLookupSetup(
   const toolKey = initialToolKey(defaults);
   const explicitNear = current?.lonColumn != null && current.latColumn != null;
   let near: PlaceLookupNear = hasPins ? "original" : "none";
-  if (explicitNear) near = "columns";
+  if (current?.ignoreCoordinates) near = "none";
+  else if (explicitNear) near = "columns";
   else if (!hasPins && !isNewPlaceLookupTool(toolKey)) near = "columns";
   return {
     toolKey,
@@ -398,7 +401,7 @@ export function PlaceLookupSetupForm({
       : columnOptions;
   const nearOptions: SelectOption[] = [
     ...(hasPins ? [{ value: "original", label: "Original coordinates" }] : []),
-    ...(creating ? [{ value: "none", label: "None (name only)" }] : []),
+    { value: "none", label: "None (name only)" },
     { value: "columns", label: "Longitude and latitude columns" },
   ];
   const near = nearOptions.some((option) => option.value === value.near)

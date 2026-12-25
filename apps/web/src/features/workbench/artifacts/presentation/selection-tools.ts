@@ -18,14 +18,18 @@ import type {
   NodeRegistry,
   NodeSpec,
   Port,
+  SavedGraphNode,
 } from "@/lib/api";
 
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
+  graphInterface,
+  type GraphInterface,
+  type PortSource,
+} from "../../authoring/graph-interface";
+import {
   callNodeSpec,
   isProjectGraphCallSpec,
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
 } from "../../authoring/project-graphs";
 import {
   createWorkflowNodeData,
@@ -378,6 +382,17 @@ function planForRegions(
   };
 }
 
+/** The output a place lookup reads: `candidates`, else the first that can answer. */
+function lookupOutput(
+  spec: NodeSpec,
+  bindings: WorkflowArtifactTypeBindings,
+): Port | undefined {
+  const answers = spec.outputs.filter((port) =>
+    isPlaceLookupOutputType(resolvedPortArtifactType(port, bindings)),
+  );
+  return answers.find((port) => port.name === "candidates") ?? answers[0];
+}
+
 /** Match either or both query fields, never guessing between competing ports. */
 function planForGeoQuery(
   selection: Extract<PaneSelection, { kind: "geo-query" }>,
@@ -387,11 +402,7 @@ function planForGeoQuery(
   }: Pick<WorkflowNode["data"], "spec" | "artifactTypeBindings">,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  const answers = spec.outputs.filter((port) =>
-    isPlaceLookupOutputType(resolvedPortArtifactType(port, bindings)),
-  );
-  const output =
-    answers.find((port) => port.name === "candidates") ?? answers[0];
+  const output = lookupOutput(spec, bindings);
   if (!output) return null;
   const outputType = resolvedPortArtifactType(output, bindings);
   if (!outputType) return null;
@@ -505,13 +516,6 @@ function invocationPlan(
   }
 }
 
-function isGraphBoundary(spec: NodeSpec): boolean {
-  return (
-    spec.operator_id === GRAPH_INPUT_OPERATOR_ID ||
-    spec.operator_id === GRAPH_OUTPUT_OPERATOR_ID
-  );
-}
-
 /** A required service input with no enabled edge cannot run. */
 function requiredServiceMissing(
   node: WorkflowNode,
@@ -560,8 +564,8 @@ function toolTitle(spec: NodeSpec): string {
  * Nodes in `nodes` whose ports and config can run `selection`.
  *
  * Conversions come from `registry.artifact_conversions`, the catalog's
- * canonical list. A service-provider node, a graph boundary node, and a node
- * whose required service input has no enabled edge are left out.
+ * canonical list. A service-provider node and a node whose required service
+ * input has no enabled edge are left out.
  */
 export function matchingGraphNodesForSelection(
   selection: PaneSelection,
@@ -573,7 +577,7 @@ export function matchingGraphNodesForSelection(
   const matched: (MatchedGraphTool & { nodeId: string })[] = [];
   for (const node of nodes) {
     const spec = node.data.spec;
-    if (isServiceProviderNode(spec) || isGraphBoundary(spec)) continue;
+    if (isServiceProviderNode(spec)) continue;
     if (requiredServiceMissing(node, edges)) continue;
     const binding = invocationPlan(selection, node, conversions);
     if (!binding) continue;
@@ -662,77 +666,203 @@ function siblingWorkflow(graph: GraphDefinition, registry: ToolRegistry) {
   return { nodes, edges };
 }
 
-/** Unknown operators, providers and nested calls stay manual (ADR 0032). */
-function executionContext(
+/** One step a tool call may compute, below any call nodes that hold it. */
+interface ToolStep {
+  readonly graphId: string;
+  /** The call nodes above the step, outermost first, then its own node id. */
+  readonly path: readonly string[];
+  readonly saved: SavedGraphNode | undefined;
+  readonly data: WorkflowNode["data"] | undefined;
+  /** The callee and bound types of each call node above the step. */
+  readonly calls: readonly unknown[];
+}
+
+/** A held value or an enabled connection into one step. */
+interface ToolFeed {
+  readonly from: string | null;
+  readonly to: string;
+  readonly revision: unknown;
+}
+
+/** The steps of one Graph with every call opened into its callee's steps. */
+interface ToolSteps {
+  readonly steps: Map<string, ToolStep>;
+  readonly feeds: ToolFeed[];
+}
+
+interface Expansion extends ToolSteps {
+  readonly projectGraphs: readonly GraphDefinition[];
+  readonly registry: ToolRegistry;
+  readonly secretStatusesByGraph: OpenToolGraph["secretStatusesByGraph"];
+}
+
+function toolStepKey(path: readonly string[]): string {
+  return JSON.stringify(path);
+}
+
+/** The step behind an exposed port of a Graph, addressed from `prefix`. */
+function sourceStepKey(
+  source: PortSource,
+  prefix: readonly string[] = [],
+): string {
+  return toolStepKey([...prefix, ...source.callPath, source.nodeId]);
+}
+
+function expandGraph(
+  expansion: Expansion,
+  graph: Pick<OpenToolGraph, "graphId" | "nodes" | "edges">,
+  definition: GraphDefinition | undefined,
+  path: readonly string[],
+  calls: readonly unknown[],
+  ancestors: ReadonlySet<string>,
+): void {
+  const savedNodes = new Map(definition?.document.nodes.map((n) => [n.id, n]));
+  const byId = new Map(graph.nodes.map((n) => [n.id, n.data]));
+  const faces = new Map<string, GraphInterface>();
+  for (const id of new Set([...savedNodes.keys(), ...byId.keys()])) {
+    const saved = savedNodes.get(id);
+    const data = byId.get(id);
+    const calleeId =
+      saved?.kind === "call"
+        ? saved.operator_id
+        : data && isProjectGraphCallSpec(data.spec)
+          ? data.spec.operator_id
+          : null;
+    const callee = expansion.projectGraphs.find((g) => g.id === calleeId);
+    if (!callee || ancestors.has(callee.id)) {
+      expansion.steps.set(toolStepKey([...path, id]), {
+        graphId: graph.graphId ?? "",
+        path: [...path, id],
+        saved,
+        data,
+        calls,
+      });
+      continue;
+    }
+    faces.set(
+      id,
+      graphInterface(expansion.projectGraphs, callee.id, {
+        nodes: expansion.registry.nodes ?? [],
+      }),
+    );
+    expandGraph(
+      expansion,
+      { graphId: callee.id, ...siblingWorkflow(callee, expansion.registry) },
+      callee,
+      [...path, id],
+      [...calls, [callee.id, data?.artifactTypeBindings]],
+      new Set([...ancestors, callee.id]),
+    );
+  }
+
+  /** The step behind one end of a connection, through a call node's port. */
+  const endOf = (
+    nodeId: string,
+    portName: string,
+    side: "inputs" | "outputs",
+  ): string | null => {
+    const face = faces.get(nodeId);
+    if (!face) return toolStepKey([...path, nodeId]);
+    const exposed = face[side].find(({ port }) => port.name === portName);
+    return exposed ? sourceStepKey(exposed.source, [...path, nodeId]) : null;
+  };
+  for (const e of graph.edges) {
+    if (e.data?.enabled === false) continue;
+    const from = endOf(e.source, e.sourcePort, "outputs");
+    const to = endOf(e.target, e.targetPort, "inputs");
+    if (!from || !to) continue;
+    expansion.feeds.push({
+      from,
+      to,
+      revision: [
+        e.source,
+        e.sourcePort,
+        e.target,
+        e.targetPort,
+        e.targetPlug,
+        e.data?.collectionMode,
+        e.data?.conversionPath,
+        e.data?.projection,
+      ],
+    });
+  }
+  for (const origin of definition?.document.origins ?? []) {
+    const to = endOf(origin.to_node, origin.to_port, "inputs");
+    if (to) expansion.feeds.push({ from: null, to, revision: origin });
+  }
+}
+
+function toolSteps(
   graph: OpenToolGraph,
   definition: GraphDefinition | undefined,
-  nodeId: string | null,
   projectGraphs: readonly GraphDefinition[] | undefined,
   registry: ToolRegistry,
-  visited = new Set<string>(),
+): ToolSteps {
+  const expansion: Expansion = {
+    steps: new Map(),
+    feeds: [],
+    projectGraphs: projectGraphs ?? [],
+    registry,
+    secretStatusesByGraph: graph.secretStatusesByGraph,
+  };
+  const ancestors = new Set(definition ? [definition.id] : []);
+  expandGraph(expansion, graph, definition, [], [], ancestors);
+  return expansion;
+}
+
+/** `targets` and every step that feeds one of them: what a call computes. */
+function upstreamSteps(
+  { feeds }: ToolSteps,
+  targets: Iterable<string>,
+): ReadonlySet<string> {
+  const upstream = new Map<string, string[]>();
+  for (const { from, to } of feeds) {
+    if (from === null) continue;
+    const sources = upstream.get(to) ?? [];
+    sources.push(from);
+    upstream.set(to, sources);
+  }
+  const needed = new Set(targets);
+  for (const key of needed) {
+    for (const source of upstream.get(key) ?? []) needed.add(source);
+  }
+  return needed;
+}
+
+/** What one node needs; a call node needs every step its ports come from. */
+function nodeSteps(tools: ToolSteps, nodeId: string): ReadonlySet<string> {
+  const own: string[] = [];
+  for (const [key, step] of tools.steps) {
+    if (step.path[0] === nodeId) own.push(key);
+  }
+  return upstreamSteps(tools, own);
+}
+
+/**
+ * Whether the needed steps may run unasked, and what their answer depends on.
+ * Unknown operators, providers and nested calls stay manual (ADR 0032). A step
+ * the call does not compute never blocks it.
+ */
+function executionContext(
+  tools: ToolSteps,
+  needed: ReadonlySet<string>,
+  secretStatusesByGraph: OpenToolGraph["secretStatusesByGraph"],
 ): Required<
   Pick<MatchedGraphTool, "automatic" | "credentialStatus" | "configRevision">
 > {
-  const dependencies = new Set(
-    nodeId == null ? definition?.document.nodes.map((n) => n.id) : [nodeId],
-  );
-  if (nodeId != null) {
-    const upstream = new Map<string, string[]>();
-    for (const edge of graph.edges) {
-      if (edge.data?.enabled === false) continue;
-      const inputs = upstream.get(edge.target) ?? [];
-      inputs.push(edge.source);
-      upstream.set(edge.target, inputs);
-    }
-    for (const id of dependencies) {
-      for (const source of upstream.get(id) ?? []) dependencies.add(source);
-    }
-  }
-  const savedNodes = new Map(definition?.document.nodes.map((n) => [n.id, n]));
-  const byId = new Map(graph.nodes.map((n) => [n.id, n.data]));
   let automatic = true;
   let credentialStatus: MatchedGraphTool["credentialStatus"] = "ready";
   const config: unknown[] = [];
-  for (const id of dependencies) {
-    const saved = savedNodes.get(id);
-    const data = byId.get(id);
-    // A placed call depends on the callee's configuration and credential bindings.
-    if (saved?.kind === "call" || (data && isProjectGraphCallSpec(data.spec))) {
-      automatic = false;
-      const calleeId = saved?.operator_id ?? data?.spec.operator_id;
-      const callee = projectGraphs?.find((g) => g.id === calleeId);
-      if (callee && !visited.has(callee.id)) {
-        visited.add(callee.id);
-        const nested = executionContext(
-          {
-            graphId: callee.id,
-            ...siblingWorkflow(callee, registry),
-            secretStatusesByGraph: graph.secretStatusesByGraph,
-          },
-          callee,
-          null,
-          projectGraphs,
-          registry,
-          visited,
-        );
-        config.push([callee.id, nested.configRevision]);
-        if (
-          credentialStatus === "ready" ||
-          nested.credentialStatus === "missing"
-        )
-          credentialStatus = nested.credentialStatus;
-      }
-    }
-    if (
-      saved?.operator_id === GRAPH_INPUT_OPERATOR_ID ||
-      saved?.operator_id === GRAPH_OUTPUT_OPERATOR_ID
-    ) {
-      config.push([id, saved.config, saved.artifact_type_bindings]);
-      continue;
-    }
+  for (const [key, step] of tools.steps) {
+    if (!needed.has(key)) continue;
+    const { saved, data, calls } = step;
+    const nodeId = step.path.at(-1) ?? "";
+    // A placed call depends on the callee's configuration and credentials.
+    if (calls.length > 0 || saved?.kind === "call") automatic = false;
     if (!data) {
       config.push([
-        id,
+        key,
+        calls,
         saved?.operator_id,
         saved?.operator_version,
         saved?.config,
@@ -749,7 +879,7 @@ function executionContext(
     ) {
       automatic = false;
     }
-    const statuses = graph.secretStatusesByGraph?.[graph.graphId ?? ""]?.[id];
+    const statuses = secretStatusesByGraph?.[step.graphId]?.[nodeId];
     for (const slot of nodeSecretInputs(spec)) {
       const state = statuses?.[slot.name]?.state;
       if (state === "unconfigured") credentialStatus = "missing";
@@ -757,7 +887,8 @@ function executionContext(
         credentialStatus = "unknown";
     }
     config.push([
-      id,
+      key,
+      calls,
       spec.operator_id,
       spec.operator_version,
       data.config,
@@ -766,26 +897,49 @@ function executionContext(
       statuses,
     ]);
   }
-  const edges = graph.edges
-    .filter((e) => dependencies.has(e.target) && e.data?.enabled !== false)
-    .map((e) => [
-      e.source,
-      e.sourcePort,
-      e.target,
-      e.targetPort,
-      e.targetPlug,
-      e.data?.collectionMode,
-      e.data?.conversionPath,
-      e.data?.projection,
-    ]);
-  const origins = definition?.document.origins.filter((o) =>
-    dependencies.has(o.to_node),
-  );
+  const feeds = tools.feeds
+    .filter((feed) => needed.has(feed.to))
+    .map((feed) => feed.revision);
   return {
     automatic: automatic && credentialStatus === "ready",
     credentialStatus,
-    configRevision: JSON.stringify([config, edges, origins]),
+    configRevision: JSON.stringify([config, feeds]),
   };
+}
+
+/**
+ * The lookup a whole sibling Graph can answer. Only the steps the chosen output
+ * depends on run, so only their open ports count: it is a lookup when the query
+ * fills all they require.
+ */
+function planForSiblingLookup(
+  selection: Extract<PaneSelection, { kind: "geo-query" }>,
+  spec: NodeSpec,
+  face: GraphInterface,
+  tools: ToolSteps,
+  conversions: readonly ArtifactConversionSpec[],
+): { plan: ToolInvocationPlan; needed: ReadonlySet<string> } | null {
+  const output = lookupOutput(spec, {});
+  const exposed = face.outputs.find(({ port }) => port.name === output?.name);
+  if (!exposed) return null;
+  const needed = upstreamSteps(tools, [sourceStepKey(exposed.source)]);
+  const read = new Set(
+    face.inputs
+      .filter(({ source }) => needed.has(sourceStepKey(source)))
+      .map(({ port }) => port.name),
+  );
+  const inputs = spec.inputs.filter((port) => read.has(port.name));
+  const plan = planForGeoQuery(
+    selection,
+    { spec: { ...spec, inputs }, artifactTypeBindings: {} },
+    conversions,
+  );
+  if (!plan) return null;
+  const filled = new Set(plan.ephemeralArtifacts.map((entry) => entry.toPort));
+  const unfilled = inputs.some(
+    (port) => port.required && !filled.has(port.name),
+  );
+  return unfilled ? null : { plan, needed };
 }
 
 /** Discover a sibling's public lookup once, hiding its implementation from menus.
@@ -804,6 +958,7 @@ export function matchingProjectToolsForSelection(
     sibling = false,
   ) {
     if (!graph.graphId) return;
+    const expanded = toolSteps(graph, definition, projectGraphs, registry);
     for (const match of matchingGraphNodesForSelection(
       selection,
       graph.nodes,
@@ -818,11 +973,9 @@ export function matchingProjectToolsForSelection(
         toolKey: toolKey(graph.graphId, match.nodeId),
         title: sibling ? `${match.title} (${definition?.name})` : match.title,
         ...executionContext(
-          graph,
-          definition,
-          match.nodeId,
-          projectGraphs,
-          registry,
+          expanded,
+          nodeSteps(expanded, match.nodeId),
+          graph.secretStatusesByGraph,
         ),
       });
     }
@@ -834,24 +987,31 @@ export function matchingProjectToolsForSelection(
     );
   }
   if (selection.kind !== "geo-query") return tools;
-  for (const sibling of projectGraphs ?? []) {
-    if (
-      sibling.id === openGraph.graphId ||
-      (target && sibling.id !== target.graphId)
-    )
-      continue;
+  const conversions = registry.artifact_conversions;
+  const siblings = (projectGraphs ?? []).filter(
+    (sibling) =>
+      sibling.id !== openGraph.graphId &&
+      (!target || sibling.id === target.graphId),
+  );
+  for (const sibling of siblings) {
+    const face = graphInterface(projectGraphs ?? [], sibling.id, {
+      nodes: registry.nodes ?? [],
+    });
+    const spec = callNodeSpec(sibling, face, false);
     const graph = {
       graphId: sibling.id,
       ...siblingWorkflow(sibling, registry),
       secretStatusesByGraph: openGraph.secretStatusesByGraph,
     };
-    const spec = callNodeSpec(sibling, false);
-    const binding = planForGeoQuery(
+    const expanded = toolSteps(graph, sibling, projectGraphs, registry);
+    const lookup = planForSiblingLookup(
       selection,
-      { spec, artifactTypeBindings: {} },
-      registry.artifact_conversions,
+      spec,
+      face,
+      expanded,
+      conversions,
     );
-    if (binding && target?.nodeId == null) {
+    if (lookup && target?.nodeId == null) {
       tools.push({
         targetKind: "graph",
         nodeId: null,
@@ -860,18 +1020,24 @@ export function matchingProjectToolsForSelection(
         title: sibling.name,
         operatorId: sibling.id,
         engineLabel: null,
-        binding,
-        ...executionContext(graph, sibling, null, projectGraphs, registry),
+        binding: lookup.plan,
+        ...executionContext(
+          expanded,
+          lookup.needed,
+          graph.secretStatusesByGraph,
+        ),
       });
     } else if (!target || target.nodeId != null) {
       // A missing point must not bypass a public lookup's required input.
       if (
         !target &&
         !selection.near &&
-        planForGeoQuery(
+        planForSiblingLookup(
           { ...selection, near: { lon: 0, lat: 0 } },
-          { spec, artifactTypeBindings: {} },
-          registry.artifact_conversions,
+          spec,
+          face,
+          expanded,
+          conversions,
         )
       )
         continue;

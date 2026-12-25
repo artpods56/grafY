@@ -49,9 +49,9 @@ export function workbenchPermissions(
 }
 
 /**
- * What the open Project adds to the node catalog: its boundary operators and
- * one call node per sibling Graph. `key` changes only when those entries do,
- * not on every accepted command.
+ * What the open Project adds to the node catalog: one call node per sibling
+ * Graph. `key` changes only when the entries the open Graph can place do, not
+ * on every accepted command (`projectCatalogKey`).
  */
 export interface ProjectCatalog {
   readonly key: string;

@@ -64,6 +64,7 @@ interface CanvasGraphsInput {
   readonly canRun: boolean;
   readonly ownRunsOnOpenGraph: readonly OwnRunState[];
   readonly runGraph: (target: CanvasRunTarget) => void;
+  readonly reuseAsStep?: ((sectionId: string) => void) | null;
 }
 
 const NO_SURFACES = {};
@@ -99,6 +100,7 @@ export function useCanvasGraphs({
   canRun,
   ownRunsOnOpenGraph,
   runGraph,
+  reuseAsStep,
 }: CanvasGraphsInput) {
   const { annotations } = presentation;
   const groups = React.useMemo(() => {
@@ -389,6 +391,13 @@ export function useCanvasGraphs({
     onRun,
     onToggleCollapsed,
     onToggleIsolate,
+    ...(canEdit && reuseAsStep
+      ? {
+          onReuseAsStep(group: CanvasGraphGroup) {
+            if (group.kind === "named") reuseAsStep(group.id);
+          },
+        }
+      : {}),
     onToggleHidden(group) {
       if (!hidden.has(group.id)) selectOnly({});
       update({ type: "hide", id: group.id });

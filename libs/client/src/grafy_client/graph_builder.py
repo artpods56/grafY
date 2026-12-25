@@ -955,15 +955,20 @@ class GraphBuilder:
         self._card_bindings.append(binding)
         return binding.id
 
-    def build(self, *, require_complete: bool = True) -> GraphDocument:
+    def build(
+        self, *, require_complete: bool = True, open_inputs: bool = False
+    ) -> GraphDocument:
         """The Graph document, checked for cycles and, by default, completeness.
 
         ``require_complete=False`` skips the missing-binding and required-input
         checks, for a Graph that is being edited and is not runnable yet, the state
         a canvas is in between two user gestures.
+
+        ``open_inputs=True`` skips only the required-input check, for a reusable
+        Graph whose unconnected inputs are the ports its callers fill.
         """
         if require_complete:
-            self._require_complete()
+            self._require_complete(open_inputs=open_inputs)
 
         node_ids = self._node_ids()
         incoming_count = {node_id: 0 for node_id in node_ids}
@@ -1040,7 +1045,7 @@ class GraphBuilder:
         except ValidationError as exc:
             raise GraphBuilderError(f"Graph document is invalid: {exc}") from exc
 
-    def _require_complete(self) -> None:
+    def _require_complete(self, *, open_inputs: bool) -> None:
         for authored in self._nodes:
             missing_bindings = sorted(
                 _artifact_type_variables(authored.catalog_node) - set(authored.bindings)
@@ -1051,6 +1056,8 @@ class GraphBuilder:
                     f"{authored.catalog_node.operator_version} is missing artifact "
                     "type binding " + ", ".join(missing_bindings)
                 )
+            if open_inputs:
+                continue
             for port in authored.catalog_node.inputs:
                 if not port.required:
                     continue

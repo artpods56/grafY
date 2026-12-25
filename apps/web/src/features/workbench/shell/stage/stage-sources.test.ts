@@ -1,4 +1,8 @@
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import {
+  lookupGraph,
+  lookupSpec,
+  withStep,
+} from "../../artifacts/presentation/live-tool-fixtures";
 import { describe, expect, it } from "vitest";
 
 import type { ArtifactTypeSpec } from "@/lib/api";
@@ -268,10 +272,19 @@ describe("stageSourceOptions", () => {
   it("marks a sibling Graph's lookup with the type it answers with", () => {
     const options = stageSourceOptions({
       graphId: "open",
-      projectGraphs: [lookupGraph("atlas", ["name"], false, "table.data")],
+      projectGraphs: [lookupGraph("atlas")],
       nodes: [],
       edges: [],
       cards: [],
+      registry: {
+        nodes: [lookupSpec()],
+        areas: [],
+        tasks: [],
+        packs: [],
+        plugins: [],
+        artifact_types: [],
+        artifact_conversions: [],
+      },
     });
     expect(
       options
@@ -918,21 +931,47 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
   const lookup = nodeSpecFixture({
     operator_id: "gis.geonames.lookup",
     title: "Lookup",
-    inputs: [port("name", "input", "scalar.text")],
+    inputs: [
+      port("name", "input", "scalar.text"),
+      { ...port("near", "input", "geo.point"), required: false },
+    ],
     outputs: [port("places", "output", "table.data")],
   });
+  // The lookup's point comes from a step that needs a table of its own.
+  const two = withStep(lookupGraph("two"), "again", "rows.read");
+  const fed = {
+    ...two,
+    document: {
+      ...two.document,
+      edges: [
+        {
+          id: "point",
+          from_node: "again",
+          from_port: "kept",
+          to_node: "lookup",
+          to_port: "near",
+          enabled: true,
+          collection_mode: "direct" as const,
+          conversion_path: [],
+        },
+      ],
+    },
+  };
   const options = stageSourceOptions({
     graphId: "open",
     nodes: [],
     edges: [],
     cards: [],
-    projectGraphs: [
-      lookupGraph("open"),
-      lookupGraph("one", ["name"]),
-      lookupGraph("two"),
-    ],
+    projectGraphs: [lookupGraph("open"), lookupGraph("one"), fed],
     registry: {
-      nodes: [lookup],
+      nodes: [
+        lookup,
+        nodeSpecFixture({
+          operator_id: "rows.read",
+          inputs: [port("rows", "input", "table.data")],
+          outputs: [port("kept", "output", "geo.point")],
+        }),
+      ],
       areas: [],
       tasks: [],
       packs: [],

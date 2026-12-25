@@ -137,31 +137,65 @@ class Node[
         """
 
 
-def _shape_from_config(
-    operator_id: str,
-    port_name: str,
-    shape_field: str,
-    raw_shape: object,
-) -> PortShape:
-    """The shape one config field names for a port.
+def _configured_shape(
+    port: InputPortSpec | OutputPortSpec,
+    config: Mapping[str, object],
+) -> PortShape | None:
+    """The shape ``config`` names for a port, or ``None`` when its value names none.
 
-    A ``shape_field`` carries the text of a :class:`PortShape`. Anything else is a
-    mistake about the node's own configuration, so it is refused here rather than
-    resolved to the port's declared default.
+    A port without a ``shape_field``, or whose field the config leaves out, keeps
+    the shape it declares.
     """
 
-    parsed_shape: PortShape | None = None
-    if isinstance(raw_shape, str):
-        try:
-            parsed_shape = PortShape(raw_shape)
-        except ValueError:
-            pass
-    if parsed_shape is None:
-        raise NodeContractResolutionError(
-            f"Node {operator_id!r} port {port_name!r} shape field "
-            f"{shape_field!r} must be 'one' or 'many', got {raw_shape!r}"
-        )
-    return parsed_shape
+    if port.shape_field is None or port.shape_field not in config:
+        return port.shape
+    raw_shape = config[port.shape_field]
+    if not isinstance(raw_shape, str):
+        return None
+    try:
+        return PortShape(raw_shape)
+    except ValueError:
+        return None
+
+
+def _bound_artifact_type(
+    contract: ArtifactTypeContract | None,
+    bindings: Mapping[str, ArtifactTypeKey],
+) -> ArtifactTypeContract | None:
+    if isinstance(contract, ArtifactTypeVariable):
+        return bindings.get(contract.name, contract)
+    return contract
+
+
+def resolve_input_port(
+    port: InputPortSpec,
+    bindings: Mapping[str, ArtifactTypeKey],
+    config: Mapping[str, object],
+) -> InputPortSpec:
+    """One input port as a configured node offers it, without judging the node.
+
+    An unbound type variable stays on the port, and a config value that names no
+    shape leaves the declared one. :func:`resolve_node_contracts` refuses both
+    before a node runs; a reader that only describes ports must not raise.
+    """
+
+    accepts = _bound_artifact_type(port.accepts, bindings)
+    if port.shape_field is None:
+        return replace(port, accepts=accepts)
+    shape = _configured_shape(port, config) or port.shape
+    return replace(port, accepts=accepts, shape=shape, accepted_shapes=(shape,))
+
+
+def resolve_output_port(
+    port: OutputPortSpec,
+    bindings: Mapping[str, ArtifactTypeKey],
+    config: Mapping[str, object],
+) -> OutputPortSpec:
+    """One output port as a configured node offers it, as tolerantly as an input."""
+
+    produces = _bound_artifact_type(port.produces, bindings)
+    shape = _configured_shape(port, config) or port.shape
+    return replace(port, produces=produces, shape=shape)
 
 
 def resolve_node_contracts(
@@ -232,35 +266,33 @@ def resolve_node_contracts(
             )
 
     node.validate_artifact_type_bindings(bindings)
-    input_ports: dict[str, InputPortSpec] = {}
-    for name, port in node.input_contract.ports.items():
-        if isinstance(port.accepts, ArtifactTypeVariable):
-            port = replace(port, accepts=bindings[port.accepts.name])
-        if port.shape_field is not None:
-            if config is None or port.shape_field not in config:
-                shape = port.shape
-            else:
-                raw_shape = config[port.shape_field]
-                shape = _shape_from_config(
-                    node.operator_id, name, port.shape_field, raw_shape
-                )
-            port = replace(port, shape=shape, accepted_shapes=(shape,))
-        input_ports[name] = port
-    output_ports: dict[str, OutputPortSpec] = {}
-    for name, port in node.output_contract.ports.items():
-        if isinstance(port.produces, ArtifactTypeVariable):
-            port = replace(port, produces=bindings[port.produces.name])
-        if port.shape_field is not None:
-            if config is None or port.shape_field not in config:
-                shape = port.shape
-            else:
-                raw_shape = config[port.shape_field]
-                shape = _shape_from_config(
-                    node.operator_id, name, port.shape_field, raw_shape
-                )
-            port = replace(port, shape=shape)
-        output_ports[name] = port
+    settings: Mapping[str, object] = {} if config is None else config
+    for port in (
+        *node.input_contract.ports.values(),
+        *node.output_contract.ports.values(),
+    ):
+        if port.shape_field is None or _configured_shape(port, settings) is not None:
+            continue
+        # A bad value is a mistake about the node's own configuration, so it is refused
+        # here rather than resolved to the port's declared default.
+        raise NodeContractResolutionError(
+            f"Node {node.operator_id!r} port {port.name!r} shape field "
+            f"{port.shape_field!r} must be 'one' or 'many', "
+            f"got {settings[port.shape_field]!r}"
+        )
     return ResolvedNodeContracts(
-        input_contract=replace(node.input_contract, ports=input_ports),
-        output_contract=replace(node.output_contract, ports=output_ports),
+        input_contract=replace(
+            node.input_contract,
+            ports={
+                name: resolve_input_port(port, bindings, settings)
+                for name, port in node.input_contract.ports.items()
+            },
+        ),
+        output_contract=replace(
+            node.output_contract,
+            ports={
+                name: resolve_output_port(port, bindings, settings)
+                for name, port in node.output_contract.ports.items()
+            },
+        ),
     )

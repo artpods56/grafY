@@ -265,9 +265,16 @@ class CallNodeToolArgument(RunApiModel):
 
 
 class CallGraphToolRequest(RunApiModel):
-    """Arguments keyed by the public names of the Graph's input boundaries."""
+    """Arguments keyed by the names of the Graph's exposed inputs."""
 
     arguments: tuple[CallNodeToolArgument, ...] = ()
+    outputs: tuple[GraphIdentifier, ...] = Field(
+        default=(),
+        description=(
+            "Exposed artifact outputs to compute. Empty means every one of them. "
+            "Only the steps these outputs depend on run."
+        ),
+    )
 
 
 class CallNodeToolRequest(RunApiModel):
@@ -275,6 +282,13 @@ class CallNodeToolRequest(RunApiModel):
 
     call_path: tuple[GraphIdentifier, ...] = ()
     arguments: tuple[CallNodeToolArgument, ...] = ()
+    outputs: tuple[GraphIdentifier, ...] = Field(
+        default=(),
+        description=(
+            "Outputs to return. Empty means every one of them. On a call node, "
+            "only the steps these outputs depend on run."
+        ),
+    )
     config_overrides: dict[str, JsonValue] = Field(
         default_factory=dict,
         description=(

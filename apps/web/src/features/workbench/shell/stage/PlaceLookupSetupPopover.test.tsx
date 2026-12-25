@@ -413,8 +413,54 @@ describe("PlaceLookupSetupForm", () => {
     });
   });
 
+  const PANE = {
+    toolKey: "node:graph:lookup",
+    paused: false,
+    nameColumn: null,
+    lonColumn: null,
+    latColumn: null,
+    targetMapPaneIds: null,
+  };
+
+  it.each([
+    { setup: "a new lookup", current: null },
+    { setup: "an open lookup pane", current: PANE },
+  ])(
+    "offers a name-only search for records with coordinates to $setup",
+    async ({ current }) => {
+      const { container } = mount({ defaults: defaults({ current }) });
+
+      const options = await openOptions(triggerFor(container, "Near"));
+
+      expect(options.map((option) => option.textContent)).toEqual([
+        "Original coordinates",
+        "None (name only)",
+        "Longitude and latitude columns",
+      ]);
+    },
+  );
+
+  it("shows None for a pane that searches by name alone", () => {
+    const { container, onEnable } = mount({
+      defaults: defaults({
+        current: { ...PANE, ignoreCoordinates: true },
+      }),
+    });
+
+    press(enable(container));
+
+    expect(triggerFor(container, "Near").textContent).toContain(
+      "None (name only)",
+    );
+    expect(onEnable).toHaveBeenCalledWith(
+      expect.objectContaining({ near: "none" }),
+    );
+  });
+
   it("builds a name-only GeoNames lookup without a radius", async () => {
-    const { container, onEnable } = mount();
+    const { container, onEnable } = mount({
+      defaults: defaults({ lonColumn: null, latColumn: null }),
+    });
     await pickSelectOption(triggerFor(container, "Near"), "None (name only)");
     expect(container.textContent).not.toContain("Search radius");
     press(enable(container));
@@ -528,7 +574,12 @@ describe("PlaceLookupSetupForm", () => {
 
   it("builds a name-only SGKP lookup without a radius", async () => {
     const { container, onEnable } = mount({
-      defaults: defaults({ canCreateGeoNames: false, canCreateSgkp: true }),
+      defaults: defaults({
+        canCreateGeoNames: false,
+        canCreateSgkp: true,
+        lonColumn: null,
+        latColumn: null,
+      }),
     });
     await pickSelectOption(triggerFor(container, "Near"), "None (name only)");
     expect(container.textContent).not.toContain("Search radius");

@@ -7,10 +7,6 @@ import type {
   ArtifactCardNode,
 } from "../../artifacts/card-presentation";
 import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-} from "../../authoring/project-graphs";
-import {
   createWorkflowNodeData,
   type WorkflowNode,
 } from "../../authoring/types";
@@ -191,7 +187,7 @@ describe("resolveDefaultStageEntry", () => {
     });
   });
 
-  it("opens the first Stage-openable step, skipping providers and graph boundaries", () => {
+  it("opens the first Stage-openable step, skipping providers", () => {
     expect(
       resolveDefaultStageEntry({
         reviewOutputs: [],
@@ -199,8 +195,6 @@ describe("resolveDefaultStageEntry", () => {
         hasStoredResult: noStored,
         cards: [],
         nodes: [
-          step("in", GRAPH_INPUT_OPERATOR_ID),
-          step("out", GRAPH_OUTPUT_OPERATOR_ID),
           step("provider", "llm.chat", "provider"),
           serviceProvider("svc"),
           step("real", "text.join"),
@@ -209,14 +203,14 @@ describe("resolveDefaultStageEntry", () => {
     ).toEqual({ kind: "single", source: { kind: "node", nodeId: "real" } });
   });
 
-  it("falls back to the empty review when the Graph has neither", () => {
+  it("falls back to the empty review when the Graph has only providers", () => {
     expect(
       resolveDefaultStageEntry({
         reviewOutputs: [],
         lastReviewed: null,
         hasStoredResult: noStored,
         cards: [],
-        nodes: [step("in", GRAPH_INPUT_OPERATOR_ID), serviceProvider("svc")],
+        nodes: [step("llm", "llm.chat", "provider"), serviceProvider("svc")],
       }),
     ).toEqual({ kind: "empty-review" });
   });

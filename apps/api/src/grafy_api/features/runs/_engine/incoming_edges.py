@@ -61,8 +61,6 @@ class IncomingEdgeResolver:
             source = _source_outputs(instance, connection.source, upstream)
             value = source.get(edge.from_port)
             if value is None:
-                if connection.optional_graph_input and not source:
-                    continue
                 provider = unsupported_outputs.get(connection.source, {}).get(
                     edge.from_port
                 )

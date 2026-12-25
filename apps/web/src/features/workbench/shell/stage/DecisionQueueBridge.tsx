@@ -361,8 +361,6 @@ export interface GeoNamesLookupProvisionOptions {
   readonly radiusKm: number;
   /** The Workspace credential to bind, or `null` for the deployment's own. */
   readonly credentialId: string | null;
-  /** False builds a name-only lookup. Default true. */
-  readonly withNear?: boolean;
 }
 
 /** A new SGKP lookup Graph. The dictionary is public, so there is no key. */
@@ -374,8 +372,6 @@ export interface SgkpLookupProvisionOptions {
   readonly matchMode?: SgkpMatchMode;
   /** `null` searches at any distance from the point. */
   readonly radiusKm: number | null;
-  /** False builds a name-only lookup. Default true. */
-  readonly withNear?: boolean;
 }
 
 export type PlaceLookupProvisionOptions =
@@ -498,6 +494,7 @@ function lookupInputColumns(value: PlaceLookupSetupValue) {
       value.nameColumn === RECORD_LABEL_COLUMN ? null : value.nameColumn,
     queryLonColumn: value.near === "columns" ? value.lonColumn : null,
     queryLatColumn: value.near === "columns" ? value.latColumn : null,
+    queryIgnoreCoordinates: value.near === "none",
   };
 }
 
@@ -527,7 +524,9 @@ export function pinnedToolRecordFor(
   const name = label?.trim();
   if (!name) return null;
   let pin = item.originalPin;
-  if (source?.queryLonColumn != null && source.queryLatColumn != null) {
+  if (source?.queryIgnoreCoordinates) {
+    pin = null;
+  } else if (source?.queryLonColumn != null && source.queryLatColumn != null) {
     const lon = coordinateNumber(
       lookupCell(item.baseRow, item.decision, source.queryLonColumn),
     );
@@ -1717,6 +1716,7 @@ function DecisionQueue({
           nameColumn: setupPaneSource.queryNameColumn ?? null,
           lonColumn: setupPaneSource.queryLonColumn ?? null,
           latColumn: setupPaneSource.queryLatColumn ?? null,
+          ignoreCoordinates: setupPaneSource.queryIgnoreCoordinates ?? false,
           targetMapPaneIds: setupPaneSource.targetMapPaneIds ?? null,
           outputIdColumn: setupPaneSource.outputIdColumn ?? null,
           outputLabelColumn: setupPaneSource.outputLabelColumn ?? null,
@@ -1754,7 +1754,6 @@ function DecisionQueue({
           radiusKm: value.radiusKm,
           credentialId:
             value.account === DEPLOYMENT_DEFAULT_ACCOUNT ? null : value.account,
-          withNear: value.near !== "none",
         });
         target = { graphId: created.graphId, nodeId: null };
       } else if (value.toolKey === NEW_SGKP_TOOL) {
@@ -1765,7 +1764,6 @@ function DecisionQueue({
           scope: value.sgkpScope,
           matchMode: value.sgkpMatchMode,
           radiusKm: value.sgkpRadiusKm,
-          withNear: value.near !== "none",
         });
         target = { graphId: created.graphId, nodeId: null };
       } else {

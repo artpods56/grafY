@@ -8,6 +8,7 @@ import { IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { artifactTypeTitle } from "../artifacts/artifact-type-label";
+import { isProjectGraphCallSpec } from "../authoring/project-graphs";
 import type {
   NodeRegistry,
   NodeSpec,
@@ -180,8 +181,8 @@ export function AgentLinksPanel({
       (entry): entry is { node: SavedGraphNode; spec: NodeSpec } =>
         entry.spec !== undefined &&
         !agent.tools.some((tool) => tool.node_id === entry.node.id) &&
-        // Graph boundary and call nodes are not tools yet.
-        entry.spec.plugin_slug !== "project-graphs",
+        // Call nodes are not tools yet.
+        !isProjectGraphCallSpec(entry.spec),
     );
   const addableTitles = addable.map((entry) => entry.spec.title);
   const toolOptions = addable.map((entry, index) => {
@@ -198,7 +199,8 @@ export function AgentLinksPanel({
 
   const outputChoices = graph.nodes.flatMap((node) => {
     const spec = specOf(node);
-    if (!spec) return [];
+    // The server cannot read a call node's output as context.
+    if (!spec || isProjectGraphCallSpec(spec)) return [];
     return spec.outputs
       .filter(
         (port) =>

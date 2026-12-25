@@ -58,6 +58,7 @@ import { useGisLayerDialog } from "./dialogs/gis-layer/use-gis-layer-dialog";
 import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
 import { RenameDialog } from "./dialogs/RenameDialog";
 import { createUuid } from "../authoring/uuid";
+import { graphFromSection } from "../authoring/graph-from-section";
 import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
 import { useWorkbenchSession } from "./session/useWorkbenchSession";
@@ -713,6 +714,41 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     (target: CanvasRunTarget) => graphLauncher.current?.(target),
     [],
   );
+  // The copy is made from the Project room's document, so it has to hold what
+  // the canvas shows: a draft has no room and a dirty one is behind.
+  // A second press before the room answers would add the Graph twice.
+  const reusingAsStep = React.useRef(false);
+  const reuseAsStep = (sectionId: string) => {
+    if (!openGraphId || reusingAsStep.current) return;
+    const copy = graphFromSection(
+      projectRoom.head?.document.graphs ?? [],
+      openGraphId,
+      sectionId,
+    );
+    if (!copy) return;
+    const { name, document, warnings } = copy;
+    reusingAsStep.current = true;
+    void projectRoom
+      .submitCommands([
+        { kind: "add_graph", graph_id: createUuid(), name, document },
+      ])
+      .then(() => {
+        refreshSavedGraphs();
+        showToast({
+          title: t("steps.graph.reused", { name }),
+          ...(warnings.length > 0 ? { description: warnings.join(" ") } : {}),
+          type: "success",
+        });
+      })
+      .catch((error: unknown) => {
+        setRunError(
+          error instanceof Error ? error.message : t("steps.graph.reuseFailed"),
+        );
+      })
+      .finally(() => {
+        reusingAsStep.current = false;
+      });
+  };
   const {
     controls: graphs,
     activeGraph: activeCanvasGroup,
@@ -747,6 +783,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     canRun: canStartRun && canRunSavedGraph && Boolean(registry),
     ownRunsOnOpenGraph,
     runGraph: runCanvasGraph,
+    reuseAsStep: canSubmitRoomCommands && canSwitchGraph ? reuseAsStep : null,
   });
 
   // The project bar (§4 F1–F3).

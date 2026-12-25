@@ -36,7 +36,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.contracts.artifacts import TEXT_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -51,8 +51,6 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
     GraphDefinition,
     ProjectDocument,
 )
@@ -68,7 +66,12 @@ from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
 from grafy_core.nodes import Node
 from grafy_core.nodes.config_ui import field_ui
-from grafy_core.nodes.ports import InputContract, InputPortSpec
+from grafy_core.nodes.ports import (
+    InputContract,
+    InputPortSpec,
+    OutputContract,
+    OutputPortSpec,
+)
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,
@@ -94,7 +97,7 @@ ARTIFACT_ID = UUID("00000000-0000-0000-0000-000000000d01")
 
 VALUE_OPERATOR = "test.value"
 NEVER_OPERATOR = "test.never"
-CALLEE_OUTPUT_PORT = "r"  # the output port ``child_graph`` publishes
+CALLEE_OUTPUT_PORT = "value"  # the output port ``child_graph`` leaves open
 SECRET_OPERATOR = "test.secret"
 GHOST_OPERATOR = "test.ghost"
 LIVE_OPERATOR = "test.live_call"
@@ -144,22 +147,6 @@ def live_node(node_id: str, *, page: int = 1) -> GraphNode:
     )
 
 
-def input_node(node_id: str, public_name: str) -> GraphNode:
-    return make_node(
-        node_id,
-        operator_id=GRAPH_INPUT_OPERATOR_ID,
-        config={"public_name": public_name},
-    )
-
-
-def output_node(node_id: str, public_name: str) -> GraphNode:
-    return make_node(
-        node_id,
-        operator_id=GRAPH_OUTPUT_OPERATOR_ID,
-        config={"public_name": public_name},
-    )
-
-
 def call_node(node_id: str, callee: str) -> GraphNode:
     return make_node(node_id, kind=CALL_NODE_KIND, operator_id=callee)
 
@@ -171,6 +158,7 @@ def edge(
     from_port: str = "value",
     to_port: str = "value",
     edge_id: str | None = None,
+    enabled: bool = True,
 ) -> GraphEdge:
     return make_edge(
         f"{from_node}->{to_node}" if edge_id is None else edge_id,
@@ -178,6 +166,7 @@ def edge(
         to_node,
         from_port=from_port,
         to_port=to_port,
+        enabled=enabled,
     )
 
 
@@ -249,21 +238,20 @@ def child_graph(
     credential: str = "prod",
     refresh: Mapping[str, int] | None = None,
 ) -> GraphDefinition:
-    """``child``: input ``x`` -> secret-carrying ``f`` -> output ``r``."""
+    """``child``: one secret-carrying step ``f``.
+
+    Nothing inside feeds or reads it, so the Graph exposes its input and its
+    output, both named ``value``.
+    """
     return graph(
         "child",
-        [
-            input_node("in", "x"),
-            secret_node("f", credential=credential),
-            output_node("out", "r"),
-        ],
-        [edge("in", "f"), edge("f", "out")],
+        [secret_node("f", credential=credential)],
         refresh=refresh,
     )
 
 
 def caller_graph(*call_node_ids: str, mark: str | None = None) -> GraphDefinition:
-    """``main`` calling ``child`` once per named call node, then publishing it.
+    """``main`` calling ``child`` once per named call node, then reading it.
 
     Each call site feeds its callee a value of its own unless ``mark`` names one
     value for them all, which is when the two calls become one computation.
@@ -277,8 +265,7 @@ def caller_graph(*call_node_ids: str, mark: str | None = None) -> GraphDefinitio
         for node_id in call_node_ids
     ]
     origins = [
-        origin(node_id, to_port="x", mark=mark or f"fed-by-{node_id}")
-        for node_id in call_node_ids
+        origin(node_id, mark=mark or f"fed-by-{node_id}") for node_id in call_node_ids
     ]
     return graph("main", nodes, edges, origins)
 
@@ -307,6 +294,24 @@ class NoOutput(NodeOutput):
     pass
 
 
+def _value_input(*, required: bool) -> InputContract[NoInput]:
+    """The one input a plain stand-in takes, so that a Graph can leave it open."""
+    return InputContract(
+        model=NoInput,
+        ports={
+            "value": InputPortSpec(
+                name="value", accepts=INTEGER_VALUE.key, required=required
+            )
+        },
+    )
+
+
+_VALUE_OUTPUT: OutputContract[NoOutput] = OutputContract(
+    model=NoOutput,
+    ports={"value": OutputPortSpec(name="value", produces=INTEGER_VALUE.key)},
+)
+
+
 #: No test executes a node: the Run service plans and announces, a runner runs.
 _NOT_EXECUTABLE = "the Run service never executes an operator itself"
 
@@ -330,6 +335,15 @@ class SecretNode(Node[CredentialConfig, NoInput, NoOutput]):
 
     async def run(self, context: object, config: object, inputs: object, /) -> NoOutput:
         raise AssertionError(_NOT_EXECUTABLE)
+
+
+# The stand-ins declare no fields, so their ports are installed by hand.
+ValueNode.input_contract = _value_input(required=False)
+ValueNode.output_contract = _VALUE_OUTPUT
+NeverNode.input_contract = _value_input(required=False)
+NeverNode.output_contract = _VALUE_OUTPUT
+SecretNode.input_contract = _value_input(required=True)
+SecretNode.output_contract = _VALUE_OUTPUT
 
 
 class LiveCallConfig(NodeConfig):
@@ -1300,11 +1314,9 @@ __all__ = [
     "graph",
     "harness",
     "side_graph",
-    "input_node",
     "main_graph",
     "never_node",
     "node_ids",
-    "output_node",
     "secret_node",
     "value_node",
 ]

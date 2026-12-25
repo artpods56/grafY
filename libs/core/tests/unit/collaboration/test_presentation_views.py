@@ -1264,6 +1264,34 @@ def test_live_tool_query_columns_and_target_counts_are_bounded() -> None:
         )
 
 
+def test_a_live_tool_query_sends_coordinates_unless_told_not_to() -> None:
+    stored_before_the_field = {"kind": "live-tool", "node_id": "lookup"}
+
+    source = GraphPresentationViewPaneSourceLiveTool.model_validate(
+        stored_before_the_field
+    )
+
+    assert source.query_ignore_coordinates is False
+
+
+def test_a_live_tool_that_ignores_coordinates_round_trips() -> None:
+    source = GraphPresentationViewPaneSourceLiveTool(
+        node_id="lookup", query_ignore_coordinates=True
+    )
+    view = _view("places", "Places", root=_leaf("a"), panes=(_pane("a", source),))
+    document = GraphDocument(
+        nodes=(_node("lookup"),), presentation=GraphPresentationDocument(views=(view,))
+    )
+
+    round_tripped = GraphDocument.model_validate_json(document.model_dump_json())
+
+    assert round_tripped == document
+    assert round_tripped.schema_version == 7
+    stored = round_tripped.presentation.views[0].panes[0].source
+    assert isinstance(stored, GraphPresentationViewPaneSourceLiveTool)
+    assert stored.query_ignore_coordinates is True
+
+
 _OUTPUT_COLUMN_FIELDS = (
     "output_id_column",
     "output_label_column",

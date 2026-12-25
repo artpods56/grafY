@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { GraphDefinition } from "@/lib/api";
 
-import { nodeSpecFixture } from "../test-fixtures";
+import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
+import { graphInterface } from "./graph-interface";
 import {
   buildGeoNamesToolGraphDocument,
   buildSgkpToolGraphDocument,
@@ -19,9 +20,35 @@ import {
   SGKP_NODE_IDS,
   SGKP_SCOPES,
 } from "./place-lookup-graph";
-import { graphInterface } from "./project-graphs";
+
+/** The ports both lookup steps declare. */
+const lookupPorts = {
+  inputs: [
+    artifactPortFixture({
+      name: "name",
+      direction: "input",
+      required: true,
+      artifact_type: { id: "scalar.text", schema_version: 1 },
+    }),
+    artifactPortFixture({
+      name: "near",
+      direction: "input",
+      required: false,
+      artifact_type: { id: "geo.point", schema_version: 1 },
+    }),
+  ],
+  outputs: [
+    artifactPortFixture({
+      name: "candidates",
+      direction: "output",
+      required: true,
+      artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+  ],
+};
 
 const spec = nodeSpecFixture({
+  ...lookupPorts,
   operator_id: "gis.geonames.lookup",
   config_schema: {
     type: "object",
@@ -43,6 +70,7 @@ const spec = nodeSpecFixture({
 });
 
 const sgkpSpec = nodeSpecFixture({
+  ...lookupPorts,
   operator_id: "gis.sgkp.lookup",
   config_schema: {
     type: "object",
@@ -61,6 +89,25 @@ function definition(
   return { id: "tool", name: "GeoNames lookup", document };
 }
 
+/** What a caller of the Graph sees: each port's name, type and whether it must be fed. */
+function calledPorts(graph: GraphDefinition) {
+  const face = graphInterface([graph], graph.id, { nodes: [spec, sgkpSpec] });
+  const read = ({ port }: (typeof face.inputs)[number]) => [
+    port.name,
+    port.artifact_type?.id,
+    port.required,
+  ];
+  return { inputs: face.inputs.map(read), outputs: face.outputs.map(read) };
+}
+
+const LOOKUP_FACE = {
+  inputs: [
+    ["name", "scalar.text", true],
+    ["near", "geo.point", false],
+  ],
+  outputs: [["candidates", "table.data", true]],
+};
+
 function credential(
   id: string,
   provider_kind = "geonames",
@@ -70,47 +117,19 @@ function credential(
 }
 
 describe("buildGeoNamesToolGraphDocument", () => {
-  it("publishes a required name, an optional near and a candidates output", () => {
-    expect(graphInterface(definition())).toEqual({
-      inputs: [
-        {
-          name: "name",
-          artifactType: { id: "scalar.text", schema_version: 1 },
-          required: true,
-          description: null,
-        },
-        {
-          name: "near",
-          artifactType: { id: "geo.point", schema_version: 1 },
-          required: false,
-          description: null,
-        },
-      ],
-      outputs: [
-        {
-          name: "candidates",
-          artifactType: { id: "table.data", schema_version: 1 },
-          required: true,
-          description: null,
-        },
-      ],
-    });
+  it("publishes the step's own ports as the Graph's", () => {
+    expect(calledPorts(definition())).toEqual(LOOKUP_FACE);
   });
 
-  it("keeps boundary config to the keys the server accepts", () => {
+  it("holds one unwired step", () => {
     const document = buildGeoNamesToolGraphDocument({ spec });
+
     expect(document.schema_version).toBe(7);
-    for (const node of document.nodes) {
-      if (!node.operator_id.startsWith("graph.")) continue;
-      expect(node.kind).toBe("builtin");
-      expect(node.operator_version).toBe(1);
-      for (const key of Object.keys(node.config ?? {}))
-        expect(["public_name", "required", "description"]).toContain(key);
-    }
-    const output = document.nodes.find(
-      (node) => node.id === PLACE_LOOKUP_NODE_IDS.candidates,
-    );
-    expect(output?.config).toEqual({ public_name: "candidates" });
+    expect(document.nodes.map((node) => node.id)).toEqual([
+      PLACE_LOOKUP_NODE_IDS.lookup,
+    ]);
+    expect(document.edges).toEqual([]);
+    expect(document.origins).toEqual([]);
   });
 
   it("configures the lookup from the spec's defaults and the chosen radius", () => {
@@ -134,39 +153,6 @@ describe("buildGeoNamesToolGraphDocument", () => {
         (node) => node.id === PLACE_LOOKUP_NODE_IDS.lookup,
       )?.config,
     ).toEqual({ radius_km: 300 });
-  });
-
-  it("wires inputs into the lookup and the lookup into the output", () => {
-    const document = buildGeoNamesToolGraphDocument({ spec });
-    expect(
-      document.edges.map((edge) => [
-        `${edge.from_node}.${edge.from_port}`,
-        `${edge.to_node}.${edge.to_port}`,
-        edge.enabled,
-      ]),
-    ).toEqual([
-      ["input-name.value", "geonames-lookup.name", true],
-      ["input-near.value", "geonames-lookup.near", true],
-      ["geonames-lookup.candidates", "output-candidates.value", true],
-    ]);
-  });
-
-  it("lays the Graph out left to right", () => {
-    const at = (id: string) =>
-      buildGeoNamesToolGraphDocument({ spec }).nodes.find(
-        (node) => node.id === id,
-      )?.position.x ?? Number.NaN;
-    expect(at("input-name")).toBe(at("input-near"));
-    expect(at("input-name")).toBeLessThan(at("geonames-lookup"));
-    expect(at("geonames-lookup")).toBeLessThan(at("output-candidates"));
-  });
-
-  it("drops the near input for a name-only lookup", () => {
-    const document = buildGeoNamesToolGraphDocument({ spec, withNear: false });
-    expect(
-      graphInterface(definition(document)).inputs.map((p) => p.name),
-    ).toEqual(["name"]);
-    expect(document.edges.some((edge) => edge.to_port === "near")).toBe(false);
   });
 });
 
@@ -228,31 +214,8 @@ describe("buildSgkpToolGraphDocument", () => {
     return { id: "sgkp", name: "SGKP lookup", document };
   }
 
-  it("publishes a required name, an optional near and a table output", () => {
-    expect(graphInterface(sgkpDefinition())).toEqual({
-      inputs: [
-        {
-          name: "name",
-          artifactType: { id: "scalar.text", schema_version: 1 },
-          required: true,
-          description: null,
-        },
-        {
-          name: "near",
-          artifactType: { id: "geo.point", schema_version: 1 },
-          required: false,
-          description: null,
-        },
-      ],
-      outputs: [
-        {
-          name: "candidates",
-          artifactType: { id: "table.data", schema_version: 1 },
-          required: true,
-          description: null,
-        },
-      ],
-    });
+  it("publishes the step's own ports as the Graph's", () => {
+    expect(calledPorts(sgkpDefinition())).toEqual(LOOKUP_FACE);
   });
 
   it("keeps the spec's defaults and applies the chosen overrides", () => {
@@ -332,51 +295,6 @@ describe("buildSgkpToolGraphDocument", () => {
       "starts_with",
       "regex",
     ]);
-  });
-
-  it("wires inputs into the lookup and the lookup into the output", () => {
-    expect(buildSgkpToolGraphDocument({ spec: sgkpSpec }).edges).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          from_node: SGKP_NODE_IDS.name,
-          to_node: SGKP_NODE_IDS.lookup,
-          to_port: "name",
-          enabled: true,
-        }),
-        expect.objectContaining({
-          from_node: SGKP_NODE_IDS.near,
-          to_node: SGKP_NODE_IDS.lookup,
-          to_port: "near",
-          enabled: true,
-        }),
-        expect.objectContaining({
-          from_node: SGKP_NODE_IDS.lookup,
-          from_port: "candidates",
-          to_node: SGKP_NODE_IDS.candidates,
-          enabled: true,
-        }),
-      ]),
-    );
-  });
-
-  it("lays the Graph out left to right", () => {
-    const document = buildSgkpToolGraphDocument({ spec: sgkpSpec });
-    const at = (id: string) =>
-      document.nodes.find((node) => node.id === id)?.position.x ?? Number.NaN;
-    expect(at(SGKP_NODE_IDS.name)).toBe(at(SGKP_NODE_IDS.near));
-    expect(at(SGKP_NODE_IDS.name)).toBeLessThan(at(SGKP_NODE_IDS.lookup));
-    expect(at(SGKP_NODE_IDS.lookup)).toBeLessThan(at(SGKP_NODE_IDS.candidates));
-  });
-
-  it("drops the near input for a name-only lookup", () => {
-    const document = buildSgkpToolGraphDocument({
-      spec: sgkpSpec,
-      withNear: false,
-    });
-    expect(
-      graphInterface(sgkpDefinition(document)).inputs.map((port) => port.name),
-    ).toEqual(["name"]);
-    expect(document.edges.some((edge) => edge.to_port === "near")).toBe(false);
   });
 
   it("numbers its own nodes, not GeoNames'", () => {

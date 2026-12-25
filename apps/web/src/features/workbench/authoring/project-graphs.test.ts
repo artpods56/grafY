@@ -1,4 +1,9 @@
-import { packFixture, taskFixture } from "../test-fixtures";
+import {
+  artifactPortFixture,
+  nodeSpecFixture,
+  packFixture,
+  taskFixture,
+} from "../test-fixtures";
 import { hydrateAuthoredGraphDocument } from "./saved-graph";
 import {
   buildSourceFilters,
@@ -9,16 +14,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   CALL_NODE_OPERATOR_VERSION,
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
   PROJECT_GRAPHS_PLUGIN_SLUG,
-  boundaryNodeSpecs,
-  callNodeSpec,
+  callNodeSpecs,
   callableGraphs,
   graphCallers,
   graphDeleteRefusal,
-  graphInterface,
   nextDuplicateGraphName,
+  projectCatalogKey,
   registryWithProjectGraphs,
   wouldCreateCycle,
 } from "./project-graphs";
@@ -27,6 +29,7 @@ import type {
   NodeRegistry,
   NodeSpec,
   SavedGraphDocument,
+  SavedGraphEdge,
   SavedGraphNode,
 } from "@/lib/api";
 
@@ -47,27 +50,6 @@ function documentOf(nodes: readonly SavedGraphNode[]): SavedGraphDocument {
   };
 }
 
-/** A boundary node: one declared input or output of its own Graph. */
-function boundary(
-  id: string,
-  operatorId: typeof GRAPH_INPUT_OPERATOR_ID | typeof GRAPH_OUTPUT_OPERATOR_ID,
-  config: Record<string, unknown> = {},
-  artifactType: { id: string; schema_version: number } | null = null,
-): SavedGraphNode {
-  return {
-    id,
-    kind: "builtin",
-    operator_id: operatorId,
-    operator_version: 1,
-    position: { x: 0, y: 0 },
-    config,
-    input_plugs: [],
-    artifact_type_bindings: artifactType
-      ? [{ variable: "T", artifact_type: artifactType }]
-      : [],
-  };
-}
-
 /** A node that places a sibling Graph on the canvas. */
 function callNode(id: string, calleeId: string): SavedGraphNode {
   return {
@@ -82,7 +64,7 @@ function callNode(id: string, calleeId: string): SavedGraphNode {
   };
 }
 
-/** An ordinary node: neither boundary nor call, so invisible to the interface. */
+/** An ordinary node, whose open ports are its Graph's. */
 function plain(id: string, operatorId = "demo.op"): SavedGraphNode {
   return {
     id,
@@ -100,9 +82,58 @@ function graph(
   id: string,
   name: string,
   nodes: readonly SavedGraphNode[] = [],
+  edges: readonly SavedGraphEdge[] = [],
 ): GraphDefinition {
-  return { id, name, document: documentOf(nodes) };
+  return { id, name, document: { ...documentOf(nodes), edges } };
 }
+
+const TEXT = { id: "scalar.text", schema_version: 1 };
+
+function edge(from: string, to: string): SavedGraphEdge {
+  return {
+    id: `${from}-${to}`,
+    enabled: true,
+    from_node: from,
+    from_port: "value",
+    to_node: to,
+    to_port: "text",
+    to_plug: null,
+    collection_mode: "direct",
+    projection: null,
+    route_offset: null,
+    conversion_path: [],
+  };
+}
+
+const textSource = nodeSpecFixture({
+  operator_id: "text.source",
+  outputs: [
+    artifactPortFixture({
+      name: "value",
+      direction: "output",
+      artifact_type: TEXT,
+    }),
+  ],
+});
+
+const textUpper = nodeSpecFixture({
+  operator_id: "text.upper",
+  inputs: [
+    artifactPortFixture({
+      name: "text",
+      direction: "input",
+      required: true,
+      artifact_type: TEXT,
+    }),
+  ],
+  outputs: [
+    artifactPortFixture({
+      name: "upper",
+      direction: "output",
+      artifact_type: TEXT,
+    }),
+  ],
+});
 
 function catalogSpec(operatorId: string): NodeSpec {
   return {
@@ -143,75 +174,6 @@ function registryWith(operatorIds: readonly string[]): NodeRegistry {
     nodes: operatorIds.map(catalogSpec),
   };
 }
-
-/** The JSON behind a config schema, whose declared type is an open object. */
-function schemaProperties(schema: NodeSpec["config_schema"]) {
-  return schema.properties as Record<string, unknown>;
-}
-
-describe("project-graphs interface", () => {
-  it("keeps document order and reads name, required, description and type", () => {
-    const iface = graphInterface(
-      graph("g", "Main", [
-        plain("noise"),
-        boundary(
-          "in-1",
-          GRAPH_INPUT_OPERATOR_ID,
-          { public_name: "rows", description: "The rows to read" },
-          { id: "table.data", schema_version: 2 },
-        ),
-        boundary("out-1", GRAPH_OUTPUT_OPERATOR_ID, { public_name: "report" }),
-        boundary(
-          "in-2",
-          GRAPH_INPUT_OPERATOR_ID,
-          { public_name: "note", required: false },
-          { id: "scalar.text", schema_version: 1 },
-        ),
-        boundary(
-          "out-2",
-          GRAPH_OUTPUT_OPERATOR_ID,
-          { public_name: "log", description: "What happened" },
-          null,
-        ),
-      ]),
-    );
-
-    expect(iface.inputs).toEqual([
-      {
-        name: "rows",
-        artifactType: { id: "table.data", schema_version: 2 },
-        required: true,
-        description: "The rows to read",
-      },
-      {
-        name: "note",
-        artifactType: { id: "scalar.text", schema_version: 1 },
-        required: false,
-        description: null,
-      },
-    ]);
-    expect(iface.outputs).toEqual([
-      {
-        name: "report",
-        artifactType: null,
-        required: true,
-        description: null,
-      },
-      {
-        name: "log",
-        artifactType: null,
-        required: true,
-        description: "What happened",
-      },
-    ]);
-  });
-
-  it("is empty for a Graph with no boundary nodes", () => {
-    expect(
-      graphInterface(graph("g", "Plain", [plain("a"), plain("b", "other.op")])),
-    ).toEqual({ inputs: [], outputs: [] });
-  });
-});
 
 describe("project-graphs calls", () => {
   it("lists every call site of a Graph in graph order then node order", () => {
@@ -311,144 +273,79 @@ describe("project-graphs calls", () => {
 });
 
 describe("project-graphs specs", () => {
-  it("keeps runnable specs for both legacy boundary operators out of the picker", () => {
-    const specs = boundaryNodeSpecs();
-    const [input, output] = specs;
-
-    expect(specs.map((spec) => spec.operator_id)).toEqual([
-      GRAPH_INPUT_OPERATOR_ID,
-      GRAPH_OUTPUT_OPERATOR_ID,
-    ]);
-    for (const spec of specs) {
-      expect(spec.plugin_slug).toBe(PROJECT_GRAPHS_PLUGIN_SLUG);
-      expect(spec.origin).toBe("builtin");
-      expect(spec.operator_version).toBe(1);
-      expect(spec.catalog_visible).toBe(false);
-      expect(spec.runnable).toBe(true);
-      expect(spec.input_schema).toEqual({});
-      expect(spec.output_schema).toEqual({});
-    }
-
-    // An input node produces its Graph's input, an output node consumes one.
-    expect(input?.inputs).toEqual([]);
-    expect(input?.outputs).toMatchObject([
-      { name: "value", direction: "output", kind: "artifact" },
-    ]);
-    expect(output?.inputs).toMatchObject([
-      { name: "value", direction: "input", kind: "artifact" },
-    ]);
-    expect(output?.outputs).toEqual([]);
-    expect(input?.outputs[0]?.artifact_type_variable).toBe("T");
-
-    expect(schemaProperties(input?.config_schema ?? {}).required).toBeDefined();
-    expect(
-      schemaProperties(output?.config_schema ?? {}).required,
-    ).toBeUndefined();
-  });
-
   it("shows a call node as the callee's interface", () => {
-    const callee = graph("callee", "Callee", [
-      boundary(
-        "in-1",
-        GRAPH_INPUT_OPERATOR_ID,
-        { public_name: "rows" },
-        {
-          id: "table.data",
-          schema_version: 2,
-        },
-      ),
-      boundary("in-2", GRAPH_INPUT_OPERATOR_ID, {
-        public_name: "note",
-        required: false,
-        description: "Optional note",
-      }),
-      boundary(
-        "out-1",
-        GRAPH_OUTPUT_OPERATOR_ID,
-        { public_name: "report" },
-        {
-          id: "scalar.text",
-          schema_version: 1,
-        },
-      ),
-    ]);
+    const describe = nodeSpecFixture({
+      operator_id: "rows.describe",
+      inputs: [
+        artifactPortFixture({
+          name: "rows",
+          direction: "input",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 2 },
+        }),
+        artifactPortFixture({
+          name: "note",
+          direction: "input",
+          description: "Optional note",
+          artifact_type: null,
+          artifact_type_variable: null,
+        }),
+      ],
+      outputs: [
+        artifactPortFixture({
+          name: "report",
+          direction: "output",
+          artifact_type: TEXT,
+        }),
+      ],
+    });
+    const callee = graph("callee", "Callee", [plain("a", "rows.describe")]);
 
-    const spec = callNodeSpec(callee, true);
-    expect(spec.operator_id).toBe("callee");
-    expect(spec.operator_version).toBe(CALL_NODE_OPERATOR_VERSION);
-    expect(spec.plugin_slug).toBe(PROJECT_GRAPHS_PLUGIN_SLUG);
-    expect(spec.title).toBe("Callee");
-    expect(spec.description).toBe("Runs the Graph “Callee” as one step.");
-    expect(spec.config_schema).toEqual({});
-    expect(spec.catalog_visible).toBe(true);
+    const [spec] = callNodeSpecs(
+      [callee],
+      [callee],
+      { nodes: [describe] },
+      () => true,
+    );
 
-    expect(spec.inputs).toEqual([
+    expect(spec).toMatchObject({
+      operator_id: "callee",
+      operator_version: CALL_NODE_OPERATOR_VERSION,
+      plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
+      title: "Callee",
+      description: "Runs the Graph “Callee” as one step.",
+      config_schema: {},
+      catalog_visible: true,
+    });
+    expect(spec?.inputs).toMatchObject([
       {
         name: "rows",
-        title: "rows",
-        description: null,
-        direction: "input",
-        kind: "artifact",
         artifact_type: { id: "table.data", schema_version: 2 },
-        artifact_type_variable: null,
-        shape: "one",
-        accepted_shapes: ["one"],
-        instance_plugs: false,
-        variadic: false,
         required: true,
       },
-      {
-        name: "note",
-        title: "note",
-        description: "Optional note",
-        direction: "input",
-        kind: "artifact",
-        artifact_type: null,
-        artifact_type_variable: "note",
-        shape: "one",
-        accepted_shapes: ["one"],
-        instance_plugs: false,
-        variadic: false,
-        required: false,
-      },
+      // A handle with neither a type nor a variable has no colour to take.
+      { name: "note", artifact_type_variable: "note" },
     ]);
-    expect(spec.outputs).toEqual([
-      {
-        name: "report",
-        title: "report",
-        description: null,
-        direction: "output",
-        kind: "artifact",
-        artifact_type: { id: "scalar.text", schema_version: 1 },
-        artifact_type_variable: null,
-        shape: "one",
-        accepted_shapes: ["one"],
-        instance_plugs: false,
-        variadic: false,
-        required: true,
-      },
+    expect(spec?.outputs).toMatchObject([
+      { name: "report", artifact_type: TEXT },
     ]);
-
-    expect(callNodeSpec(callee, false).catalog_visible).toBe(false);
   });
 
-  it("hydrates a saved typed interface and its connection without compatibility errors", () => {
-    const type = { id: "scalar.text", schema_version: 1 };
-    const saved = graph("legacy", "Legacy", [
-      boundary("in", GRAPH_INPUT_OPERATOR_ID, { public_name: "query" }, type),
-      boundary(
-        "out",
-        GRAPH_OUTPUT_OPERATOR_ID,
-        { public_name: "answer" },
-        type,
-      ),
-    ]);
+  it("hydrates a saved call node and its connection without compatibility errors", () => {
+    const callee = graph("callee", "Callee", [plain("up", "text.upper")]);
+    const main = graph(
+      "main",
+      "Main",
+      [plain("source", "text.source"), callNode("call", "callee")],
+      [edge("source", "call")],
+    );
     const registry = registryWithProjectGraphs(
       {
         ...registryWith([]),
+        nodes: [textSource, textUpper],
         artifact_types: [
           {
-            key: type,
+            key: TEXT,
             title: "Text",
             preview_kind: "text",
             payload_schema: {},
@@ -457,45 +354,26 @@ describe("project-graphs specs", () => {
           },
         ],
       },
-      [saved],
-      saved.id,
+      [main, callee],
+      main.id,
     );
+
     const hydrated = hydrateAuthoredGraphDocument(
       {
-        name: saved.name,
-        nodes: saved.document.nodes,
+        name: main.name,
+        nodes: main.document.nodes,
+        edges: main.document.edges,
         origins: [],
         agents: [],
-        edges: [
-          {
-            id: "wire",
-            enabled: true,
-            from_node: "in",
-            from_port: "value",
-            to_node: "out",
-            to_port: "value",
-            to_plug: null,
-            collection_mode: "direct",
-            projection: null,
-            route_offset: null,
-            conversion_path: [],
-          },
-        ],
       },
       registry,
     );
-    expect(catalogNodeSpecs(registry)).toEqual([]);
+
     expect(hydrated.edges).toHaveLength(1);
     expect(hydrated.edges[0]?.data?.compatibilityIssues ?? []).toEqual([]);
-    expect(hydrated.nodes.map(({ data }) => data.config.public_name)).toEqual([
-      "query",
-      "answer",
-    ]);
-    for (const { data } of hydrated.nodes) {
-      expect(data.compatibility.status).toBe("supported");
-      expect(data.artifactTypeBindings.T).toEqual(type);
-      expect(data.spec.runnable).toBe(true);
-    }
+    expect(hydrated.nodes.map(({ data }) => data.compatibility.status)).toEqual(
+      ["supported", "supported"],
+    );
   });
 
   it("adds the Project's Graphs to the registry without touching the input", () => {
@@ -516,8 +394,6 @@ describe("project-graphs specs", () => {
     expect(withGraphs.plugins[1]?.slug).toBe(PROJECT_GRAPHS_PLUGIN_SLUG);
 
     expect(added.map((spec) => spec.operator_id)).toEqual([
-      GRAPH_INPUT_OPERATOR_ID,
-      GRAPH_OUTPUT_OPERATOR_ID,
       "visible",
       "blocked",
     ]);
@@ -525,8 +401,6 @@ describe("project-graphs specs", () => {
       added.map((spec) => [spec.operator_id, spec.catalog_visible]),
     );
     expect(visibility.get("visible")).toBe(true);
-    expect(visibility.get(GRAPH_INPUT_OPERATOR_ID)).toBe(false);
-    expect(visibility.get(GRAPH_OUTPUT_OPERATOR_ID)).toBe(false);
     expect(
       buildSourceFilters(withGraphs).map((filter) => filter.title),
     ).toEqual(["All"]);
@@ -566,15 +440,6 @@ describe("project-graphs specs", () => {
     expect(
       catalogNodeSpecs(subscribed).map((spec) => spec.operator_id),
     ).toEqual(["demo.op", "visible"]);
-    for (const name of [GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID]) {
-      expect(
-        subscribed.nodes.find((spec) => spec.operator_id === name),
-      ).toMatchObject({
-        catalog_visible: false,
-        task_slugs: [],
-        runnable: true,
-      });
-    }
     expect(
       subscribed.nodes.find((spec) => spec.operator_id === "visible"),
     ).toMatchObject({
@@ -599,14 +464,50 @@ describe("project-graphs specs", () => {
     expect(
       nothingOpen.nodes
         .slice(before)
-        .filter((spec) => spec.operator_id !== GRAPH_INPUT_OPERATOR_ID)
-        .filter((spec) => spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID)
         .map((spec) => [spec.operator_id, spec.catalog_visible]),
     ).toEqual([
       ["open", false],
       ["visible", false],
       ["blocked", false],
     ]);
+  });
+});
+
+describe("projectCatalogKey", () => {
+  const installed = { nodes: [textSource, textUpper] };
+  const unwired = [plain("source", "text.source"), plain("up", "text.upper")];
+  const open = graph("open", "Open", unwired);
+  const caller = graph("caller", "Caller", [callNode("call", "open")]);
+  const sibling = graph("sibling", "Sibling", unwired);
+
+  it("holds still while the open Graph and its callers are wired", () => {
+    const wired = graph("open", "Open", unwired, [edge("source", "up")]);
+    const grown = graph("caller", "Caller", [
+      callNode("call", "open"),
+      plain("up", "text.upper"),
+    ]);
+
+    const before = projectCatalogKey(
+      [open, caller, sibling],
+      "open",
+      installed,
+    );
+    const after = projectCatalogKey([wired, grown, sibling], "open", installed);
+
+    expect(after).toBe(before);
+  });
+
+  it("changes when a Graph the open one can call changes its ports", () => {
+    const wired = graph("sibling", "Sibling", unwired, [edge("source", "up")]);
+
+    const before = projectCatalogKey(
+      [open, caller, sibling],
+      "open",
+      installed,
+    );
+    const after = projectCatalogKey([open, caller, wired], "open", installed);
+
+    expect(after).not.toBe(before);
   });
 });
 

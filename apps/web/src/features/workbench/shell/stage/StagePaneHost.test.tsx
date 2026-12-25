@@ -1334,9 +1334,7 @@ describe("StagePaneHost", () => {
     ] as const;
     const container = mount(
       <StagePaneProvider
-        {...stagePaneProps(
-          data({ projectGraphs: [lookupGraph("atlas", ["name"])] }),
-        )}
+        {...stagePaneProps(data({ projectGraphs: [lookupGraph("atlas")] }))}
       >
         {sources.map((source, index) => (
           <StagePaneHost

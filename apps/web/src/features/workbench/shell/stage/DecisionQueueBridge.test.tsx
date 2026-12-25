@@ -16,7 +16,10 @@ import {
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import {
+  lookupGraph,
+  lookupSpec,
+} from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
 import type {
   GeoMapCandidatePin,
@@ -2022,6 +2025,70 @@ describe("DecisionQueueBridge lookup", () => {
     ).toBeNull();
   });
 
+  it("saves a name-only choice on the pane it opens", async () => {
+    mockLookup();
+    const { container, onSplitPane } = mount({ liveGraph });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    await pickSetupOption("Near", "None (name only)");
+
+    await submitPlaceLookup();
+
+    expect(onSplitPane.mock.calls[0]?.[2]).toMatchObject({
+      queryIgnoreCoordinates: true,
+      queryLonColumn: null,
+      queryLatColumn: null,
+    });
+  });
+
+  it("sends no point for a saved name-only pane", async () => {
+    mockLookup();
+    const view = pinnedView();
+    const { container } = mount({
+      liveGraph,
+      paneData: pinnedPaneData(),
+      stageView: {
+        ...view,
+        panes: {
+          ...view.panes,
+          p1: {
+            id: "p1",
+            source: {
+              kind: "live-tool",
+              nodeId: "step-lookup",
+              queryIgnoreCoordinates: true,
+            },
+          },
+        },
+      },
+    });
+
+    await settle(
+      () => !!container.querySelector("[data-live-tool-pane='ready']"),
+    );
+
+    expect(api.callNodeTool.mock.calls[0]?.[4].arguments).toEqual([
+      expect.objectContaining({ to_port: "query" }),
+    ]);
+  });
+
+  it("runs Search once without a point when None is chosen", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    await pickSetupOption("Near", "None (name only)");
+    const button = document.body.querySelector<HTMLElement>(
+      "[data-place-lookup-search-once]",
+    )!;
+
+    await React.act(async () => button.click());
+
+    expect(api.callNodeTool.mock.calls[0]?.[4].arguments).toEqual([
+      expect.objectContaining({ to_port: "query" }),
+    ]);
+  });
+
   it("runs Search once with the column shown in setup", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
@@ -2323,7 +2390,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
     "isolates two gazetteers, map callbacks and framing with targets $targets",
     async ({ targets, pins }) => {
       mockLookup();
-      const projectGraphs = [lookupGraph("archive", ["name", "near"])];
+      const projectGraphs = [lookupGraph("archive")];
       const registry = {
         ...liveGraph.registry!,
         nodes: [lookupStep.data.spec],
@@ -2375,7 +2442,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       expect(api.callNodeTool).toHaveBeenCalledOnce();
       expect(api.callGraphTool.mock.calls[0]?.[3]).toMatchObject({
         arguments: [
-          { to_port: "name", inline: { payload: { value: "a" } } },
+          { to_port: "query", inline: { payload: { value: "a" } } },
           { to_port: "near", inline: { payload: { lon: 2, lat: 1 } } },
         ],
       });
@@ -2601,7 +2668,6 @@ describe("DecisionQueueBridge pinned live tool", () => {
     expect(onProvisionPlaceLookupGraph).toHaveBeenCalledWith({
       radiusKm: 10,
       credentialId: "cred-1",
-      withNear: true,
     });
     expect(onSplitPane).toHaveBeenCalledWith(
       "p0",
@@ -3014,9 +3080,11 @@ describe("DecisionQueueBridge table lookups", () => {
       fingerprint: "fp-sgkp",
       outputs: { matches: artifact("sgkp-result") },
     });
-    const projectGraphs = [
-      lookupGraph("sgkp", ["name", "near"], false, "table.data"),
-    ];
+    const projectGraphs = [lookupGraph("sgkp", "gis.sgkp.lookup")];
+    const siblingRegistry = {
+      ...registry,
+      nodes: [...registry.nodes, lookupSpec({ operatorId: "gis.sgkp.lookup" })],
+    };
     let view = pinnedView();
     view = reduceStage(
       { view, lastView: null },
@@ -3037,10 +3105,10 @@ describe("DecisionQueueBridge table lookups", () => {
       () => {},
     ).view!;
     const { container } = mount({
-      liveGraph: { ...tableGraph, projectGraphs },
+      liveGraph: { ...tableGraph, registry: siblingRegistry, projectGraphs },
       paneData: {
         ...pinnedPaneData(),
-        registry,
+        registry: siblingRegistry,
         nodes: [tableStep],
         projectGraphs,
       },
@@ -3219,6 +3287,28 @@ describe("pinned live tool helpers", () => {
       pinnedToolRecordFor({ key: "c", title: "  ", originalPin: null }),
     ).toBeNull();
     expect(pinnedToolRecordFor(null)).toBeNull();
+  });
+
+  it("searches by name alone when the pane ignores coordinates", () => {
+    const item = {
+      key: "a",
+      title: "Alpha",
+      originalPin: { lon: 1, lat: 2 },
+      baseRow: { x: 3, y: 4 },
+    };
+
+    const record = pinnedToolRecordFor(item, {
+      kind: "live-tool",
+      queryIgnoreCoordinates: true,
+      queryLonColumn: "x",
+      queryLatColumn: "y",
+    });
+
+    expect(record?.selection).toEqual({
+      kind: "geo-query",
+      name: "Alpha",
+      near: null,
+    });
   });
 
   it("skips a synthetic title and parses finite mapped coordinates from the original row", () => {

@@ -25,7 +25,6 @@ import {
   type GraphCommand,
 } from "../authoring/graph-document";
 
-import { boundaryNodeSpecs } from "../authoring/project-graphs";
 import { findArtifactMergeSuggestions } from "./cell-artifact-stacking";
 import { cellGraphFromAuthoredDocument } from "./cell-document-adapter";
 import {
@@ -114,6 +113,26 @@ function nodeSpec(
   };
 }
 
+const NAME_FORM: NodeSpec["config_schema"] = {
+  type: "object",
+  required: ["name"],
+  properties: {
+    name: { type: "string", title: "Name" },
+    required: { type: "boolean", title: "Required", default: true },
+    description: { type: "string", title: "Description" },
+  },
+};
+
+function standInPort(direction: Port["direction"]): Port {
+  return port("value", {
+    title: "Value",
+    direction,
+    artifact_type: null,
+    artifact_type_variable: "T",
+    required: true,
+  });
+}
+
 const registry: NodeRegistry = {
   areas: [],
   tasks: [],
@@ -130,7 +149,14 @@ const registry: NodeRegistry = {
     catalogEntry(MAP, "map"),
   ],
   nodes: [
-    ...boundaryNodeSpecs(),
+    // Stand-ins for the steps that feed a page and take its results, each with
+    // the name form the measured canvas gave them.
+    nodeSpec("test.source", [], [standInPort("output")], {
+      config_schema: NAME_FORM,
+    }),
+    nodeSpec("test.sink", [standInPort("input")], [], {
+      config_schema: NAME_FORM,
+    }),
     nodeSpec(
       "text.template",
       [
@@ -1642,8 +1668,8 @@ function pageStep(extended: boolean) {
   const source = documentOf(
     [
       ...inputs.map((id, i) =>
-        node(id, "graph.input", 100, 1100 - i * 100, {
-          config: { public_name: id },
+        node(id, "test.source", 100, 1100 - i * 100, {
+          config: { name: id },
           artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
         }),
       ),
@@ -1653,8 +1679,8 @@ function pageStep(extended: boolean) {
       node("check", "json.check_continuity", 1300, 560),
       node("select", "json.select", 1800, 720),
       ...outputs.map((id, i) =>
-        node(id, "graph.output", 2000, 400 + i * 300, {
-          config: { public_name: id },
+        node(id, "test.sink", 2000, 400 + i * 300, {
+          config: { name: id },
           artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
         }),
       ),

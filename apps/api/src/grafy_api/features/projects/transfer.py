@@ -10,12 +10,7 @@ from grafy_core.domain.collaboration import (
     sanitize_project_for_portable_transfer,
 )
 from grafy_core.domain.graph_documents import CustomAgentModel
-from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GRAPH_INPUT_OPERATOR_ID,
-    GRAPH_OUTPUT_OPERATOR_ID,
-    ProjectDocument,
-)
+from grafy_core.kernel.project import CALL_NODE_KIND, ProjectDocument
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
 from grafy_api.features.projects.dependencies import (
@@ -68,11 +63,6 @@ async def copy_exact_head(
         name=request.name,
     )
     return ProjectResponse.from_project(copy.project)
-
-
-_STRUCTURAL_BOUNDARY_OPERATORS = frozenset(
-    {GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID}
-)
 
 
 def _collect_import_warnings(
@@ -158,10 +148,7 @@ def _collect_import_warnings(
 
     for graph in document.graphs:
         for node in graph.document.nodes:
-            if (
-                node.kind == CALL_NODE_KIND
-                or node.operator_id in _STRUCTURAL_BOUNDARY_OPERATORS
-            ):
+            if node.kind == CALL_NODE_KIND:
                 continue
             try:
                 registration = registry.node_registration(

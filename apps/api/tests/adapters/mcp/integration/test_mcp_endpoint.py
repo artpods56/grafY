@@ -436,6 +436,36 @@ def test_an_invalid_graph_is_refused_before_anything_is_written(
     assert head["collaboration_sequence"] == 0
 
 
+def test_an_agent_authors_a_reusable_graph_with_open_inputs(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-open-inputs.sqlite3") as stage:
+        token = stage.editor_token
+        project = stage.ok("create_project", {"name": "Template"}, token=token)
+        nodes = [
+            {
+                "id": "merge",
+                "operator_id": "table.merge_by_key",
+                "config": {"key_column": "id"},
+            }
+        ]
+
+        authored = stage.ok(
+            "author_graph",
+            {
+                "project_id": project["id"],
+                "graph_id": "main",
+                "nodes": nodes,
+                "open_inputs": True,
+            },
+            token=token,
+        )
+        head = stage.ok("get_project", {"project_id": project["id"]}, token=token)
+
+    assert authored["checkpointed"] is True
+    document = head["document"]["graphs"][0]["document"]
+    assert [node["id"] for node in document["nodes"]] == ["merge"]
+    assert document["edges"] == []
+
+
 def test_an_agent_uploads_a_small_file_into_the_library(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-upload.sqlite3") as stage:
         uploaded = stage.ok(

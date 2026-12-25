@@ -95,8 +95,9 @@ async def rename_project(project_id: UUID, name: str) -> dict[str, Any]:
 
 
 async def add_graph(project_id: UUID, graph_id: str, name: str) -> dict[str, Any]:
-    """Add an empty Graph to a Project. A Graph can be called from another as a
-    node (`add_call_node`), the way a function is."""
+    """Add an empty Graph to a Project. Any Graph can be called from another as a
+    node (`add_call_node`), the way a function is: the inputs nothing feeds and
+    the outputs nothing reads are that node's ports."""
     return await _submit(project_id, AddGraphCommand(graph_id=graph_id, name=name))
 
 

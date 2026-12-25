@@ -125,7 +125,6 @@ export function usePlaceLookupProvisioning({
       if (!projectId)
         throw new Error("Save the Project before adding a lookup.");
       const graphId = createUuid();
-      const withNear = options.withNear ?? true;
       if (options.provider === "sgkp") {
         await submitRoomBatch([
           {
@@ -140,7 +139,6 @@ export function usePlaceLookupProvisioning({
               matchMode: options.matchMode,
               radiusKm: options.radiusKm,
               includeUnlocalized: true,
-              withNear,
             }),
           },
         ]);
@@ -156,7 +154,6 @@ export function usePlaceLookupProvisioning({
           document: buildGeoNamesToolGraphDocument({
             spec: geonamesSpec,
             radiusKm: options.radiusKm,
-            withNear,
           }),
         },
       ]);

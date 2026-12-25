@@ -4,6 +4,7 @@ import type {
   ArtifactConversionSpec,
   ArtifactRef,
   ArtifactTypeKey,
+  GraphDefinition,
   NodeSpec,
   Port,
 } from "@/lib/api";
@@ -18,7 +19,7 @@ import {
   nodeSpecFixture,
   servicePortFixture,
 } from "../../test-fixtures";
-import { lookupGraph } from "./live-tool-fixtures";
+import { lookupGraph, lookupSpec, withStep } from "./live-tool-fixtures";
 import {
   isGeoQueryNode,
   matchingGraphNodesForSelection,
@@ -238,7 +239,7 @@ describe("tiff-window", () => {
     expect(match?.engineLabel).toBeNull();
   });
 
-  it("does not match on the title, a missing window input, a boundary, or a provider", () => {
+  it("does not match on the title, a missing window input, or a provider", () => {
     const titled = operator(
       "titled",
       nodeSpecFixture({
@@ -257,23 +258,11 @@ describe("tiff-window", () => {
         ],
       }),
     );
-    const boundary = operator(
-      "boundary",
-      detectSpec({ operator_id: "graph.input", title: "Graph input" }),
-    );
-    const outputBoundary = operator(
-      "out",
-      detectSpec({ operator_id: "graph.output", title: "Graph output" }),
-    );
     expect(
       matchingGraphNodesForSelection(
         windowSelection(),
-        [titled, noWindow, boundary, outputBoundary, yolo],
-        [
-          enabledEdge("yolo", "no-window", "detector"),
-          enabledEdge("yolo", "boundary", "detector"),
-          enabledEdge("yolo", "out", "detector"),
-        ],
+        [titled, noWindow, yolo],
+        [enabledEdge("yolo", "no-window", "detector")],
         registry(),
       ),
     ).toEqual([]);
@@ -582,20 +571,40 @@ describe("geo-query", () => {
   });
 
   it("discovers distinct local and sibling tools and prefers each public Graph to its implementation", () => {
+    // "sibling" reads a filter that needs a table, so only its step can answer.
     const graphs = [
-      lookupGraph("open"),
-      lookupGraph("sibling"),
-      lookupGraph("both", ["name", "near"]),
-      lookupGraph("historical", ["name"]),
-      lookupGraph("spatial", ["near"]),
-      lookupGraph("required", ["name", "near"], true),
+      lookupGraph("open", "lookup.both"),
+      wired(
+        withStep(
+          lookupGraph("sibling", "lookup.both"),
+          "filter",
+          "rows.filter",
+        ),
+        ["filter", "kept"],
+        ["lookup", "near"],
+      ),
+      lookupGraph("both", "lookup.both"),
+      lookupGraph("historical", "lookup.historical"),
+      lookupGraph("spatial", "lookup.spatial"),
+      lookupGraph("required", "lookup.required"),
+    ];
+    const specs = [
+      lookupSpec({ operatorId: "lookup.both" }),
+      lookupSpec({ operatorId: "lookup.historical", inputs: ["name"] }),
+      lookupSpec({ operatorId: "lookup.spatial", inputs: ["near"] }),
+      lookupSpec({ operatorId: "lookup.required", requiredNear: true }),
+      nodeSpecFixture({
+        operator_id: "rows.filter",
+        inputs: [artifactInput("table", "table.data")],
+        outputs: [artifactOutput("kept", "table.data")],
+      }),
     ];
     const discover = (pin: typeof near | null) =>
       matchingProjectToolsForSelection(
         { kind: "geo-query", name: "Alpha", near: pin },
         { graphId: "open", nodes: [lookup], edges: [] },
         graphs,
-        { ...registry(), nodes: [lookup.data.spec] },
+        { ...registry(), nodes: specs },
       );
     const tools = discover(near);
     expect(tools.map((t) => t.toolKey)).toEqual([
@@ -631,6 +640,144 @@ describe("geo-query", () => {
     ).toEqual(["name"]);
   });
 
+  /** `graph` with `from`'s output wired into `to`'s input. */
+  function wired(
+    graph: GraphDefinition,
+    [from, fromPort]: [string, string],
+    [to, toPort]: [string, string],
+  ): GraphDefinition {
+    return {
+      ...graph,
+      document: {
+        ...graph.document,
+        edges: [
+          ...graph.document.edges,
+          {
+            id: `${from}-${to}`,
+            from_node: from,
+            from_port: fromPort,
+            to_node: to,
+            to_port: toPort,
+            enabled: true,
+            collection_mode: "direct",
+            conversion_path: [],
+          },
+        ],
+      },
+    };
+  }
+
+  it("runs a sibling lookup beside an unrelated step that lacks a key and an input", () => {
+    const spec = lookupSpec();
+    const paid = nodeSpecFixture({
+      operator_id: "places.paid",
+      inputs: [artifactInput("prompt", "scalar.text")],
+      outputs: [artifactOutput("answer", "scalar.integer")],
+      secret_inputs: [
+        {
+          name: "account",
+          title: "Account",
+          config_dependencies: [],
+          provider_kind: "paid",
+          supports_verification: false,
+        },
+      ],
+    });
+    const atlas = withStep(lookupGraph("atlas"), "paid", "places.paid");
+
+    const [tool] = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "Alpha", near },
+      {
+        graphId: "open",
+        nodes: [],
+        edges: [],
+        secretStatusesByGraph: {
+          atlas: { paid: { account: { state: "unconfigured" } } },
+        },
+      },
+      [atlas],
+      { ...registry(), nodes: [spec, paid] },
+    );
+
+    expect(tool).toMatchObject({
+      toolKey: "graph:atlas",
+      credentialStatus: "ready",
+      automatic: true,
+    });
+    expect(tool?.binding.ephemeralArtifacts.map((a) => a.toPort)).toEqual([
+      "name",
+      "near",
+    ]);
+  });
+
+  it("blocks a sibling lookup on the missing key of a step it reads", () => {
+    const spec = lookupSpec();
+    const paid = nodeSpecFixture({
+      operator_id: "places.paid",
+      outputs: [artifactOutput("point", "geo.point")],
+      secret_inputs: [
+        {
+          name: "account",
+          title: "Account",
+          config_dependencies: [],
+          provider_kind: "paid",
+          supports_verification: false,
+        },
+      ],
+    });
+    const atlas = wired(
+      withStep(lookupGraph("atlas"), "paid", "places.paid"),
+      ["paid", "point"],
+      ["lookup", "near"],
+    );
+
+    const [tool] = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "Alpha", near },
+      {
+        graphId: "open",
+        nodes: [],
+        edges: [],
+        secretStatusesByGraph: {
+          atlas: { paid: { account: { state: "unconfigured" } } },
+        },
+      },
+      [atlas],
+      { ...registry(), nodes: [spec, paid] },
+    );
+
+    expect(tool).toMatchObject({
+      toolKey: "graph:atlas",
+      credentialStatus: "missing",
+      automatic: false,
+    });
+  });
+
+  it("does not offer a sibling that requires more than the query as a lookup", () => {
+    const spec = lookupSpec();
+    const ranked = nodeSpecFixture({
+      operator_id: "places.rank",
+      inputs: [
+        artifactInput("weights", "table.data"),
+        artifactInput("note", "scalar.integer", 1, { required: false }),
+      ],
+      outputs: [artifactOutput("ranked", "scalar.integer")],
+    });
+    const extended = wired(
+      withStep(lookupGraph("atlas"), "rank", "places.rank"),
+      ["rank", "ranked"],
+      ["lookup", "near"],
+    );
+
+    const tools = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "Alpha", near },
+      { graphId: "open", nodes: [], edges: [] },
+      [extended],
+      { ...registry(), nodes: [spec, ranked] },
+    );
+
+    expect(tools.map((tool) => tool.toolKey)).toEqual(["node:atlas:lookup"]);
+  });
+
   it("keeps credential readiness scoped to the node's Graph", () => {
     const spec = {
       ...lookup.data.spec,
@@ -655,7 +802,7 @@ describe("geo-query", () => {
           other: { lookup: { account: { state: "unconfigured" } } },
         },
       },
-      [lookupGraph("other", ["name"])],
+      [lookupGraph("other", spec.operator_id)],
       { ...registry(), nodes: [spec] },
     );
     expect(tools.map((t) => t.credentialStatus)).toEqual(["ready", "missing"]);
@@ -697,8 +844,8 @@ describe("geo-query", () => {
     const [tool] = matchingProjectToolsForSelection(
       { kind: "geo-query", name: "Bircza", near },
       { graphId: "open", nodes: [], edges: [] },
-      [lookupGraph("atlas", ["name"])],
-      registry(),
+      [lookupGraph("atlas")],
+      { ...registry(), nodes: [lookupSpec()] },
     );
     expect(tool?.targetKind).toBe("graph");
     expect(tool?.binding.primaryOutputPort).toBe("matches");

@@ -27,7 +27,8 @@ class RunRejectedError(GrafyCoreError):
 
     ``code`` is a stable machine-readable slug: ``unknown_graph``,
     ``unknown_target``, ``unknown_operator``, ``invalid_document``,
-    ``invalid_config_override``.
+    ``invalid_config_override``, ``invalid_argument``, ``nothing_to_compute``,
+    ``missing_input``, ``missing_engine``.
     ``node_id`` and ``field`` identify the offending node and config field
     when a rejection is tied to a specific node in the document.
     """
@@ -77,7 +78,7 @@ class ToolCallFailedError(RuntimeError):
 class ToolCallResult:
     """What a tool call produced, and the address it is stored under.
 
-    A multi-output Graph aggregates its public output fingerprints for the call.
+    A multi-output Graph aggregates its exposed output fingerprints for the call.
     The individual fingerprints remain the keys into the result store.
     """
 
@@ -194,6 +195,7 @@ class RunAccess(Protocol):
         node_id: str,
         arguments: Sequence[GraphOrigin],
         config_overrides: Mapping[str, object] | None = None,
+        outputs: Sequence[str] = (),
     ) -> ToolCallResult: ...
 
     async def list_runs(

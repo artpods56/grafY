@@ -66,7 +66,12 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import (
+    CALL_NODE_KIND,
+    GraphDefinition,
+    ProjectDocument,
+)
+from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import (
     Node,
@@ -225,6 +230,35 @@ class ReadSecretEachNode(Node[SecretConfig, EachSecretInput, SecretOutput]):
         del config
         api_key = await context.secrets.require(API_KEY.name)
         return SecretOutput(text=f"{inputs.text}:{api_key.get_secret_value()}")
+
+
+class NoteConfig(NodeConfig):
+    pass
+
+
+class NoteInput(NodeInput):
+    note: str | None = None
+
+
+class NoteOutput(NodeOutput):
+    text: str
+
+
+@ECHO.node(operator_id="test.read_note", version=1, title="Read note")
+@final
+class ReadNoteNode(Node[NoteConfig, NoteInput, NoteOutput]):
+    """Says whether its optional note arrived."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: NoteConfig,
+        inputs: NoteInput,
+        /,
+    ) -> NoteOutput:
+        del context, config
+        return NoteOutput(text="no note" if inputs.note is None else inputs.note)
 
 
 class RecordingNodeSecrets:
@@ -388,6 +422,7 @@ class Harness:
     runner: ComputationRunner
     object_root: Path
     secrets: RecordingNodeSecrets
+    ports: RegistryPortResolver
     #: The same runner built with ``map_item_memo`` off.
     runner_without_memo: ComputationRunner | None = None
 
@@ -564,6 +599,37 @@ def _expand(
     return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY)
 
 
+def _expand_call(
+    ports: RegistryPortResolver,
+    *template: GraphNode,
+    template_edges: Sequence[GraphEdge] = (),
+    origins: Sequence[GraphOrigin] = (),
+) -> ExpandedGraph:
+    """``main`` placing the call node ``place`` of a Graph made of ``template``."""
+    place = GraphNode(
+        kind=CALL_NODE_KIND,
+        id="place",
+        operator_id="template",
+        operator_version=1,
+        position=GraphPoint(x=0, y=0),
+    )
+    project = ProjectDocument(
+        graphs=(
+            GraphDefinition(
+                id=GRAPH_ID,
+                name="Main",
+                document=GraphDocument(nodes=(place,), origins=tuple(origins)),
+            ),
+            GraphDefinition(
+                id="template",
+                name="Template",
+                document=GraphDocument(nodes=template, edges=tuple(template_edges)),
+            ),
+        ),
+    )
+    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY, ports=ports)
+
+
 def _field(field_id: str, name: str, kind: str) -> dict[str, object]:
     return {"id": field_id, "name": name, "kind": kind}
 
@@ -630,6 +696,7 @@ def harness(tmp_path: Path) -> Harness:
         values=values,
         object_root=object_root,
         secrets=secrets,
+        ports=RegistryPortResolver(registry),
         runner=factory.for_project(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
@@ -835,38 +902,66 @@ async def test_applies_the_conversion_path_an_edge_declares(harness: Harness) ->
     }
 
 
-async def test_boundary_nodes_pass_their_single_value_through(harness: Harness) -> None:
-    """``graph.input`` and ``graph.output`` run no operator and change no value."""
+async def test_an_optional_input_left_open_through_a_call_takes_its_default(
+    harness: Harness,
+) -> None:
+    graph = _expand_call(harness.ports, _node("read", "test.read_note"))
 
-    held = await harness.write(TEXT_VALUE.key, "carried")
-    graph = _expand(
-        _node(
-            "in",
-            "graph.input",
-            config={"public_name": "seed"},
-            bindings=[("T", TEXT_VALUE.key)],
-        ),
-        _node(
-            "out",
-            "graph.output",
-            config={"public_name": "result"},
-            bindings=[("T", TEXT_VALUE.key)],
-        ),
-        edges=(_edge("in", "value", "out", "value"),),
-        origins=(_origin("in", "value", held),),
+    outputs = await harness.compute_node(graph, "read")
+
+    ref = outputs["text"]
+    assert isinstance(ref, ArtifactRef)
+    assert await harness.text_of(ref) == "no note"
+
+
+async def test_a_required_input_nothing_wires_through_a_call_fails_the_inner_node(
+    harness: Harness,
+) -> None:
+    graph = _expand_call(harness.ports, _node("echo", "test.echo_text"))
+
+    with pytest.raises(NodeComputationError) as failure:
+        await harness.compute_node(graph, "echo")
+
+    assert failure.value.code == "missing_input"
+    assert failure.value.detail == {"port": "text"}
+
+
+async def test_a_list_mapped_onto_a_one_step_call_maps_that_step(
+    harness: Harness,
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand_call(
+        harness.ports,
+        _node("echo", "test.echo_text", config={"prefix": "* "}),
+        origins=(_origin("place", "text", sequence, collection_mode="map"),),
     )
 
-    input_outputs = await harness.compute_node(graph, "in")
-    assert input_outputs == {"value": held}
+    outputs = await harness.compute_node(graph, "echo")
 
-    await harness.store_result("in", input_outputs)
-    output_outputs = await harness.compute_node(graph, "out", {"in": "in"})
-    assert output_outputs == {"value": held}
-    assert ECHO_RUNS == []
-    # Nothing was written: a boundary passes the reference it was given.
-    assert [artifact.id for artifact in await harness.artifacts_of(TEXT_VALUE.key)] == [
-        held.artifact_id
-    ]
+    mapped = outputs["text"]
+    assert isinstance(mapped, ArtifactRefSequence)
+    items = [await harness.text_of(ref) for ref in mapped.item_refs]
+    assert items == ["* first", "* second"]
+
+
+async def test_a_list_mapped_onto_a_two_step_call_fails_at_the_second_step(
+    harness: Harness,
+) -> None:
+    """Only the step that owns the port is mapped; the next one gets the list."""
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand_call(
+        harness.ports,
+        _node("echo", "test.echo_text"),
+        _node("again", "test.echo_text"),
+        template_edges=(_edge("echo", "text", "again", "text"),),
+        origins=(_origin("place", "text", sequence, collection_mode="map"),),
+    )
+    await harness.store_result("echo", await harness.compute_node(graph, "echo"))
+
+    with pytest.raises(
+        NodeComputationError, match="incompatible shapes: source is 'many'"
+    ):
+        await harness.compute_node(graph, "again", {"echo": "echo"})
 
 
 async def test_map_runs_the_node_once_per_item(harness: Harness) -> None:
@@ -1098,6 +1193,7 @@ async def test_a_runner_with_no_plugin_context_computes_operators_that_need_none
         values=values,
         object_root=object_root,
         secrets=secrets,
+        ports=RegistryPortResolver(registry),
         runner=factory.for_project(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
@@ -1306,37 +1402,6 @@ async def test_map_runs_each_item_on_its_converted_value(harness: Harness) -> No
     assert items == ["n 2", "n 3"]
     text_ids = {artifact.id for artifact in await harness.artifacts_of(TEXT_VALUE.key)}
     assert text_ids == {ref.artifact_id for ref in mapped.item_refs}
-
-
-async def test_a_graph_boundary_conversion_still_writes(harness: Harness) -> None:
-    number_ref = await harness.write(INTEGER_VALUE.key, 8)
-    graph = _expand(
-        _node("number", "value.integer", config={"value": 8}),
-        _node(
-            "out",
-            "graph.output",
-            config={"public_name": "result"},
-            bindings=[("T", TEXT_VALUE.key)],
-        ),
-        edges=(
-            _edge(
-                "number",
-                "value",
-                "out",
-                "value",
-                conversions=[(INTEGER_TO_TEXT.id, INTEGER_TO_TEXT.version)],
-            ),
-        ),
-    )
-    await harness.store_result("number", {"value": number_ref})
-
-    outputs = await harness.compute_node(graph, "out", {"number": "number"})
-
-    written = outputs["value"]
-    assert isinstance(written, ArtifactRef)
-    assert written.key() == TEXT_VALUE.key
-    assert await harness.text_of(written) == "8"
-    assert written.artifact_id != number_ref.artifact_id
 
 
 async def test_each_node_reads_its_own_key_off_its_own_context(

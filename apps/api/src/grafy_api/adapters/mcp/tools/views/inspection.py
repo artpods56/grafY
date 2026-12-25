@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import NodeCatalog, ProjectHead
+from grafy_client import NodeCatalog, ProjectHead, graph_interface
 from grafy_core.domain.graph_documents import (
     GraphPresentationView,
     GraphPresentationViewPane,
@@ -89,13 +89,21 @@ def _describe_target(
                 "A live tool cannot call its own Graph's interface; bind a node or "
                 "a sibling Graph"
             )
-        interface = graph.interface
-        described["inputs"] = [
-            f"{port.name}{'' if port.required else '?'}: "
-            f"{'any' if port.artifact_type is None else type_label(port.artifact_type)}"
-            for port in interface.inputs
+        interface = graph_interface(head.document, graph.id, catalog)
+        inputs: list[str] = []
+        for port in interface.inputs:
+            contract = port.contract
+            # A call supplies artifacts only; an engine socket takes no argument.
+            if contract.kind == "service":
+                continue
+            optional = "" if contract.required else "?"
+            artifact_type = contract.artifact_type
+            label = "any" if artifact_type is None else type_label(artifact_type)
+            inputs.append(f"{port.name}{optional}: {label}")
+        described["inputs"] = inputs
+        outputs = [
+            port.name for port in interface.outputs if port.contract.kind == "artifact"
         ]
-        outputs = [port.name for port in interface.outputs]
         described["outputs"] = outputs
         if not outputs:
             problems.append(f"Graph {graph.id!r} publishes no output")

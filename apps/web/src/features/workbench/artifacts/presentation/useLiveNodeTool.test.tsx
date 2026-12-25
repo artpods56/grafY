@@ -721,6 +721,7 @@ describe("useLiveNodeTool", () => {
           },
         ],
         call_path: [],
+        outputs: [],
       },
     ]);
 
@@ -772,6 +773,7 @@ describe("useLiveNodeTool", () => {
         },
       ],
       call_path: [],
+      outputs: [],
     });
   });
 
@@ -802,6 +804,7 @@ describe("useLiveNodeTool", () => {
         },
       ],
       call_path: [],
+      outputs: [],
     });
     expect(view.current.result?.primaryRef).toEqual(
       ref("recognized-1", "ocr.tiff_recognized_text"),
@@ -880,7 +883,10 @@ describe("useLiveNodeTool", () => {
       "ws",
       "project",
       "direct",
-      { arguments: bodyOf(api.callNodeTool.mock.calls[0]).arguments },
+      {
+        arguments: bodyOf(api.callNodeTool.mock.calls[0]).arguments,
+        outputs: ["places"],
+      },
       signal,
     );
     expect(result.primaryRef?.artifact_id).toBe("graph");
@@ -1092,6 +1098,7 @@ describe("live tools on an image.virtual_raster pane", () => {
         },
       ],
       call_path: [],
+      outputs: [],
     });
     expect(view.current.result?.primaryRef).toEqual(
       ref("regions-1", "ocr.tiff_text_regions"),

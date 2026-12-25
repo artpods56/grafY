@@ -1,13 +1,14 @@
 """The Project document: named Graphs and the calls between them (ADR 0020).
 
-A **Project** is the collaborative document. It holds **Graphs**, each a typed
-interface plus nodes, edges and canvas layout. A **call node** places a sibling
-Graph as a node whose ports are that Graph's **interface**, which its **boundary
-nodes** (``graph.input`` / ``graph.output``) declare by public name. The call
-relation must be acyclic, a Graph with callers cannot be removed, and an
-interface change is never rejected at the call site: it is reported there as a
-connection issue by :func:`call_site_issues`, the same way an incompatible edge
-reads today.
+A **Project** is the collaborative document. It holds **Graphs**, each a set of
+nodes, edges and canvas layout. A **call node** places a sibling Graph as a node.
+Every Graph can be called, because its ports are derived from what its own nodes
+leave open (ADR 0040). A definition alone does not know what ports its operators
+have, so that derivation lives in ``grafy_core.kernel.interface``, which imports
+this module and never the other way round.
+
+The call relation must be acyclic and a Graph with callers cannot be removed. An
+edit that changes a Graph's ports is never rejected on behalf of its callers.
 
 The document is a value: every mutation returns a new one, so a command is a
 pure function of the previous checkpoint.
@@ -16,11 +17,10 @@ Nodes and edges use the Graph value types in
 ``grafy_core.domain.graph_documents``.
 """
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Self
 
 from pydantic import (
     Field,
@@ -30,7 +30,6 @@ from pydantic import (
     model_validator,
 )
 
-from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
     GraphIdentifier,
     GraphDocument,
@@ -38,16 +37,6 @@ from grafy_core.domain.graph_documents import (
     GraphValue,
 )
 
-#: The operator a boundary input node runs. It contributes the Graph's own input.
-GRAPH_INPUT_OPERATOR_ID = "graph.input"
-#: The operator a boundary output node runs. It carries the Graph's own output.
-GRAPH_OUTPUT_OPERATOR_ID = "graph.output"
-#: The only boundary operator version a document may name.
-GRAPH_BOUNDARY_OPERATOR_VERSION = 1
-#: The single port a boundary node reads or writes inside its own Graph.
-GRAPH_BOUNDARY_PORT = "value"
-#: The artifact type binding variable that types a boundary node.
-GRAPH_ARTIFACT_TYPE_VARIABLE = "T"
 #: The ``GraphNode.kind`` of a node that calls a sibling Graph.
 CALL_NODE_KIND = "call"
 #: The only operator version a call node may name; it is the callee Graph itself.
@@ -55,10 +44,8 @@ CALL_NODE_OPERATOR_VERSION = 1
 
 GRAPH_NAME_MAX_LENGTH = 160
 
-PUBLIC_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
-_BOUNDARY_OPERATORS: frozenset[str] = frozenset(
-    {GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID}
-)
+#: Operators that declared a Graph's ports by hand before ADR 0040.
+_REMOVED_OPERATOR_IDS: frozenset[str] = frozenset({"graph.input", "graph.output"})
 
 GraphName = Annotated[
     str,
@@ -117,48 +104,6 @@ class UnknownGraphError(ProjectDocumentError, KeyError):
         return str(self.args[0]) if self.args else ""
 
 
-@dataclass(frozen=True, slots=True)
-class CallSiteIssue:
-    """One broken connection at a call node after an interface changed."""
-
-    graph_id: str
-    node_id: str
-    edge_id: str | None
-    origin_id: str | None
-    kind: Literal["unknown_input_port", "unknown_output_port", "missing_required_input"]
-    port: str
-
-
-@dataclass(frozen=True, slots=True)
-class InterfacePort:
-    """One declared input or output of a Graph.
-
-    ``artifact_type`` is the type bound to the boundary node, or ``None`` when
-    the boundary node binds nothing and the port is untyped.
-    """
-
-    name: str
-    artifact_type: ArtifactTypeKey | None
-    required: bool
-    description: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class GraphInterface:
-    """The ports a Graph offers its call sites, in document order."""
-
-    inputs: tuple[InterfacePort, ...] = ()
-    outputs: tuple[InterfacePort, ...] = ()
-
-    @property
-    def input_names(self) -> frozenset[str]:
-        return frozenset(port.name for port in self.inputs)
-
-    @property
-    def output_names(self) -> frozenset[str]:
-        return frozenset(port.name for port in self.outputs)
-
-
 def _graph_name(value: str) -> str:
     """Strip and range-check a Graph name, raising the Project error type."""
     name = value.strip()
@@ -179,31 +124,17 @@ def _thaw_generations(value: Mapping[str, int]) -> dict[str, int]:
     return dict(value)
 
 
-def _config_text(node: GraphNode, key: str) -> str | None:
-    value = node.config.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _is_boundary(node: GraphNode) -> bool:
-    return node.operator_id in _BOUNDARY_OPERATORS
-
-
-def _public_name(node: GraphNode) -> str:
-    """The public name a boundary node contributes to its Graph's interface."""
-    return _config_text(node, "public_name") or ""
-
-
 def _is_call(node: GraphNode) -> bool:
     return node.kind == CALL_NODE_KIND
 
 
 class GraphDefinition(GraphValue):
-    """One Graph of a Project: its interface, its nodes, its layout.
+    """One Graph of a Project: its nodes, its connections, its layout.
 
     A call node is a ``GraphNode`` with ``kind == "call"``, ``operator_id``
-    set to the callee Graph's id and ``operator_version == 1``. Boundary nodes
-    declare the interface: a builtin running ``graph.input`` or ``graph.output``
-    whose config carries ``public_name`` and, for inputs only, ``required``.
+    set to the callee Graph's id and ``operator_version == 1``. Any other Graph
+    of the Project may call this one: its inputs and outputs are the ports its
+    nodes leave open.
     """
 
     id: GraphIdentifier
@@ -231,102 +162,14 @@ class GraphDefinition(GraphValue):
                 raise ValueError(
                     f"Graph {self.id} refresh generation names unknown node {node_id}"
                 )
-        self._validate_boundary_nodes()
-        return self
-
-    @property
-    def interface(self) -> GraphInterface:
-        return graph_interface(self)
-
-    def _validate_boundary_nodes(self) -> None:
-        public_names: dict[tuple[str, str], str] = {}
         for node in self.document.nodes:
-            if not _is_boundary(node):
-                continue
-            direction = (
-                "input" if node.operator_id == GRAPH_INPUT_OPERATOR_ID else "output"
-            )
-            if node.kind != "builtin":
+            if node.operator_id in _REMOVED_OPERATOR_IDS:
                 raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} must be a builtin node"
+                    f"Graph {self.id} node {node.id} uses {node.operator_id}, which "
+                    "no longer exists. A Graph's inputs and outputs are the ports "
+                    "its steps leave open (ADR 0040)."
                 )
-            if node.operator_version != GRAPH_BOUNDARY_OPERATOR_VERSION:
-                raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} must use "
-                    f"operator_version {GRAPH_BOUNDARY_OPERATOR_VERSION}"
-                )
-            keys = set(node.config)
-            unknown_keys = keys - {"public_name", "required", "description"}
-            if unknown_keys:
-                raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} has unknown config "
-                    f"keys: {', '.join(sorted(unknown_keys))}"
-                )
-            public_name = _public_name(node)
-            if not PUBLIC_NAME_PATTERN.match(public_name):
-                raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} needs a public_name "
-                    f"matching {PUBLIC_NAME_PATTERN.pattern}"
-                )
-            if direction == "output" and "required" in node.config:
-                raise ValueError(
-                    f"Graph {self.id} output boundary node {node.id} must not "
-                    "declare required"
-                )
-            if "required" in node.config and not isinstance(
-                node.config["required"], bool
-            ):
-                raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} required must be a "
-                    "boolean"
-                )
-            description = node.config.get("description")
-            if description is not None and not isinstance(description, str):
-                raise ValueError(
-                    f"Graph {self.id} boundary node {node.id} description must be "
-                    "a string"
-                )
-            slot = (direction, public_name)
-            if slot in public_names:
-                raise ValueError(
-                    f"Graph {self.id} declares {direction} {public_name!r} twice "
-                    f"(nodes {public_names[slot]} and {node.id})"
-                )
-            public_names[slot] = node.id
-
-
-def graph_interface(graph: GraphDefinition) -> GraphInterface:
-    """Read the interface a Graph's boundary nodes declare, in document order."""
-    inputs: list[InterfacePort] = []
-    outputs: list[InterfacePort] = []
-    for node in graph.document.nodes:
-        if not _is_boundary(node):
-            continue
-        artifact_type = node.artifact_type_binding_map().get(
-            GRAPH_ARTIFACT_TYPE_VARIABLE
-        )
-        description = _config_text(node, "description")
-        if node.operator_id == GRAPH_INPUT_OPERATOR_ID:
-            # GraphDefinition validation has already rejected a non-boolean.
-            required = cast("bool", node.config.get("required", True))
-            inputs.append(
-                InterfacePort(
-                    name=_public_name(node),
-                    artifact_type=artifact_type,
-                    required=required,
-                    description=description,
-                )
-            )
-        else:
-            outputs.append(
-                InterfacePort(
-                    name=_public_name(node),
-                    artifact_type=artifact_type,
-                    required=True,
-                    description=description,
-                )
-            )
-    return GraphInterface(inputs=tuple(inputs), outputs=tuple(outputs))
+        return self
 
 
 def _callees(graphs: Sequence[GraphDefinition]) -> dict[str, tuple[str, ...]]:
@@ -545,121 +388,16 @@ class ProjectDocument(GraphValue):
         return ProjectDocument(graphs=replacement)
 
 
-def call_site_issues(project: ProjectDocument) -> tuple[CallSiteIssue, ...]:
-    """Every connection at a call node its callee interface cannot satisfy.
-
-    An interface change is not a document error, so it is never rejected; it
-    reads here as a connection issue, exactly like an edge whose artifact types
-    do not line up. Disabled edges neither satisfy a port nor report one.
-    """
-    issues: list[CallSiteIssue] = []
-    for graph in project.graphs:
-        for node in graph.document.nodes:
-            if not _is_call(node):
-                continue
-            interface = graph_interface(project.get_graph(node.operator_id))
-            incoming = [
-                edge
-                for edge in graph.document.edges
-                if edge.to_node == node.id and edge.enabled
-            ]
-            outgoing = [
-                edge
-                for edge in graph.document.edges
-                if edge.from_node == node.id and edge.enabled
-            ]
-            origins = [
-                origin for origin in graph.document.origins if origin.to_node == node.id
-            ]
-
-            for edge in incoming:
-                if edge.to_port not in interface.input_names:
-                    issues.append(
-                        CallSiteIssue(
-                            graph_id=graph.id,
-                            node_id=node.id,
-                            edge_id=edge.id,
-                            origin_id=None,
-                            kind="unknown_input_port",
-                            port=edge.to_port,
-                        )
-                    )
-            for origin in origins:
-                if origin.to_port not in interface.input_names:
-                    issues.append(
-                        CallSiteIssue(
-                            graph_id=graph.id,
-                            node_id=node.id,
-                            edge_id=None,
-                            origin_id=origin.id,
-                            kind="unknown_input_port",
-                            port=origin.to_port,
-                        )
-                    )
-            for edge in outgoing:
-                if edge.from_port not in interface.output_names:
-                    issues.append(
-                        CallSiteIssue(
-                            graph_id=graph.id,
-                            node_id=node.id,
-                            edge_id=edge.id,
-                            origin_id=None,
-                            kind="unknown_output_port",
-                            port=edge.from_port,
-                        )
-                    )
-
-            satisfied = {edge.to_port for edge in incoming} | {
-                origin.to_port for origin in origins
-            }
-            for port in interface.inputs:
-                if port.required and port.name not in satisfied:
-                    issues.append(
-                        CallSiteIssue(
-                            graph_id=graph.id,
-                            node_id=node.id,
-                            edge_id=None,
-                            origin_id=None,
-                            kind="missing_required_input",
-                            port=port.name,
-                        )
-                    )
-
-    return tuple(
-        sorted(
-            issues,
-            key=lambda issue: (
-                issue.graph_id,
-                issue.node_id,
-                issue.kind,
-                issue.port,
-                issue.edge_id or "",
-                issue.origin_id or "",
-            ),
-        )
-    )
-
-
 __all__ = [
     "CALL_NODE_KIND",
     "CALL_NODE_OPERATOR_VERSION",
-    "GRAPH_ARTIFACT_TYPE_VARIABLE",
-    "GRAPH_BOUNDARY_OPERATOR_VERSION",
-    "GRAPH_BOUNDARY_PORT",
-    "GRAPH_INPUT_OPERATOR_ID",
-    "GRAPH_OUTPUT_OPERATOR_ID",
     "CallSite",
-    "CallSiteIssue",
     "DuplicateGraphError",
     "GraphCallCycleError",
     "GraphDefinition",
     "GraphHasCallersError",
-    "GraphInterface",
-    "InterfacePort",
     "MissingCalleeError",
     "ProjectDocument",
     "ProjectDocumentError",
     "UnknownGraphError",
-    "call_site_issues",
-    "graph_interface",
 ]
