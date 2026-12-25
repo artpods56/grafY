@@ -88,12 +88,12 @@ Workbench never authorizes MCP.
 | views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
-| artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `query_geo_features`, `patch_geo_features`, `get_image_info` |
+| artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `patch_table`, `diff_table`, `get_geo_render`, `query_geo_features`, `patch_geo_features`, `get_image_info` |
 | independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
 | rendered layouts | `render_canvas`, `render_view`, `render_pane` (with `label_features` for map labels) |
 | source images | `get_source_info`, `view_source_image`, `view_source_region` |
 | TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions`, `diff_tiff_regions` |
-| review | `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
+| review | `inspect_review_items`, `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
@@ -245,13 +245,60 @@ the overview is the tiler's thumbnail and a region is a native window, so a TIFF
 needs the tiler (a deployment without one answers 501) and only 8-bit gray or RGB
 pages. Design notes: `docs/design/mcp-source-views.md`.
 
+## Patch and compare tables
+
+`patch_table` edits a `table.data@1` artifact and stores the result as a new immutable
+artifact; the base is never modified. It needs `edit_project` and `view_artifacts`.
+The 1 to 100 operations are validated and applied as one atomic batch. Row indices
+are zero-based indices into the base table, and columns are exact ids, never display
+titles. After a `rename_column`, later operations in the same batch still use the old
+id; only a cell may name a column added by that batch. Continue from the returned
+`artifact_id`, because later patches address the new table's indices.
+
+```json
+{
+  "artifact_id": "<base table UUID>",
+  "ops": [
+    {"op": "set_cell", "row_index": 0, "column": "name", "value": null},
+    {"op": "update_row", "row_index": 1, "values": {"name": "New name"}},
+    {"op": "add_row", "values": {"name": "Added"}, "insert_at": null},
+    {"op": "delete_row", "row_index": 2, "reason": "duplicate"},
+    {"op": "add_column", "name": "checked", "type": "text", "default": "pending"},
+    {"op": "rename_column", "old_name": "n", "new_name": "count"},
+    {"op": "delete_column", "name": "obsolete"}
+  ],
+  "expected_content_hash": "<base content hash>"
+}
+```
+
+An explicit `value: null` clears a cell. `expected_content_hash` refuses a stale base
+with 409. The receipt includes row and column counts, the row-index runs, added,
+modified and deleted rows, column renames, and per-op counts.
+
+`diff_table` needs only `view_artifacts`. Its default `baseline: "parent"` compares a
+patched table with the artifact it was derived from; `"origin"` walks to the lineage
+root. Pass `against: "<table UUID>"` to compare with an explicit table instead of
+`parent` (it cannot be combined with `origin`). `limit` defaults to 200 and bounds one
+budget of preview cells across modified cells, deleted rows and added rows. Summary
+counts remain complete, and `truncated` reports omitted previews.
+
 ## Propose decisions for a person to verify
 
 A Review decisions step (`table.apply_decisions@1`) keeps one decisions table,
-keyed by the step's key column. `list_review_decisions`, `propose_review_decisions`
-and `handback_review_decision` read and write that table. Reading needs
-`view_project` and `view_artifacts`. Proposing and handing back also need
-`edit_project`.
+keyed by the step's key column. `inspect_review_items` and `list_review_decisions`
+read the queue; `propose_review_decisions` and `handback_review_decision` write
+proposals and handbacks. Reading needs `view_project` and `view_artifacts`.
+Proposing and handing back also need `edit_project`.
+
+`inspect_review_items` pages keys in queue order (`status: "pending"` by default,
+`offset: 0`, `limit: 10`, at most 25). Undecided and `needs_review` records count as
+pending. An exact `record_key` ignores `status`, including keys containing slashes.
+Each item includes its recorded decision, evidence hashes, item `rows`, and group or
+related `candidates`. Rows have `row_index` and `cells`; candidates also have `id`,
+`source`, `row_index` and `evidence_hash`, ready for a proposal. The tool returns at
+most 20 rows and 20 candidates per item, 100 of each per call, 25 columns per query
+and 256 characters per cell. Item and response `truncated` flags report every cap.
+`next_offset` is null at the end.
 
 `propose_review_decisions` files 1 to 50 rows with status `proposed`. Each row
 can carry evidence (a summary, a confidence from 0 to 1, and sources) and an
@@ -263,14 +310,25 @@ Accept becomes `approved`. A field edit saved from Review becomes `edited`.
 Both are gold. A proposal on a record that already has a human decision comes
 back as a conflict. Hand it back from Review before proposing again.
 
+Use `lon` and `lat` together, or omit both, for a proposed point. `field_overrides`
+names exact editable item column ids. A decision stores coordinates in only one
+place: a complete point or coordinate cells in `field_overrides`, never both. The
+server validates coordinate ranges, column types, override targets and this rule
+before storing any part of the batch; invalid proposals return 422. Pair a
+`picked_candidate` id with `picked_candidate_source` (`group` or `related`), and use
+the item or selected candidate's `evidence_hash` as `based_on_hash` to reject changed
+evidence.
+
 `handback_review_decision` sets one record to `handback` with a note. Use it
 when you cannot decide. Pass the record key as you read it, including spaces
 and slashes. The key goes in the request body, so a slash stays one record.
 
-`list_review_decisions` returns the recorded rows and counts for the whole
-queue (`pending`, `proposed`, `handback`, `verified`, `rejected`, `total`).
-`verified` means `approved`, `picked`, `manual_pin` and `edited`. Narrow with
-`status` or `record_key`. Design notes: `docs/design/research-review-proposals.md`.
+`list_review_decisions` returns only recorded rows, plus counts for the whole
+queue (`pending`, `proposed`, `handback`, `verified`, `rejected`, `total`); a fresh
+pending queue therefore lists no decision rows. `verified` means `approved`,
+`picked`, `manual_pin` and `edited`. Narrow recorded rows with `status` or
+`record_key`, and use `inspect_review_items` for pending cells and pagination.
+Design notes: `docs/design/research-review-proposals.md`.
 
 For a batch of map labels, store each crop as a `source_region` with its
 `artifact_id`, `content_hash`, `label`, zero-based `page` and pixel `region`
