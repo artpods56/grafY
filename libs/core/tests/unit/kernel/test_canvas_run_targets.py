@@ -118,3 +118,49 @@ def test_asking_for_an_unknown_graph_is_refused() -> None:
         canvas_run_targets(
             _template(), project_id="p", ports=PORTS, scope_graph_id="ghost"
         )
+
+
+def test_a_nested_template_call_inside_a_graph_is_left_out_with_its_readers() -> None:
+    canvas = CanvasDocument(
+        graphs=(make_graph("inner"), make_graph("outer")),
+        nodes=(
+            make_node("source", operator_id="source"),
+            make_call("run_outer", "outer"),
+            *in_graph("inner", make_node("leaf", operator_id="step")),
+            *in_graph(
+                "outer",
+                make_call("call_inner", "inner"),
+                make_node("after", operator_id="step"),
+            ),
+        ),
+        edges=(
+            make_edge("e1", "source", "run_outer"),
+            make_edge("e2", "call_inner", "after"),
+        ),
+    )
+
+    run = canvas_run_targets(canvas, project_id="p", ports=PORTS)
+
+    assert run.targets == _targets("source", "run_outer")
+    assert run.skipped_node_ids == ("leaf", "call_inner", "after")
+
+
+def test_a_cyclic_call_inside_a_graph_does_not_fail_target_selection() -> None:
+    canvas = CanvasDocument.model_construct(
+        graphs=(make_graph("a"), make_graph("b")),
+        nodes=(
+            *in_graph("a", make_call("call_b", "b")),
+            *in_graph("b", make_call("call_a", "a")),
+        ),
+        edges=(),
+        origins=(),
+        cards=(),
+        bindings=(),
+        notes=(),
+        views=(),
+    )
+
+    run = canvas_run_targets(canvas, project_id="p", ports=PORTS)
+
+    assert run.targets == _targets("call_b", "call_a")
+    assert run.skipped_node_ids == ()

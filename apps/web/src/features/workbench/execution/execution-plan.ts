@@ -3,7 +3,6 @@ import { inputPlugsForPort } from "../authoring/input-plugs";
 import { isCollectionNode } from "../authoring/collection-spec";
 import { validateConfig } from "../config-ui/config-schema";
 import { boundConfigFields } from "../authoring/config-input-ports";
-import { isProjectGraphCallSpec } from "../authoring/project-graphs";
 import {
   isServiceProviderNode,
   portHasInstancePlugs,
@@ -146,7 +145,6 @@ export function wholeRunSteps(
     .filter(
       (node) =>
         node.graphId &&
-        !isProjectGraphCallSpec(node.data.spec) &&
         node.data.spec.inputs.some(
           (port) =>
             port.required && !fed.has(JSON.stringify([node.id, port.name])),

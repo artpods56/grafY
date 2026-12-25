@@ -25,9 +25,15 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, InstanceKey
-from grafy_core.kernel.interface import PortResolver
-from grafy_core.kernel.project import CanvasDocument, is_call_node
+from grafy_core.kernel.interface import CanvasInterfaces, PortResolver
+from grafy_core.kernel.project import (
+    CanvasDocument,
+    GraphCallCycleError,
+    UnknownGraphError,
+    is_call_node,
+)
 from grafy_core.kernel.results import ResultStore
 from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
 
@@ -268,15 +274,13 @@ def _template_steps(canvas: CanvasDocument, ports: PortResolver) -> set[str]:
         fed.setdefault(origin.to_node, set()).add(origin.to_port)
 
     graph_of = {node.id: node.graph_id for node in canvas.nodes}
+    interfaces = CanvasInterfaces(canvas, ports)
     frontier: deque[str] = deque()
     for node in canvas.nodes:
-        if node.graph_id is None or is_call_node(node):
-            continue
-        resolved = ports.ports_of(node)
-        if resolved is None:
+        if node.graph_id is None:
             continue
         settled = fed.get(node.id, set())
-        if any(port.required and port.name not in settled for port in resolved.inputs):
+        if _has_open_required_input(node, settled, ports, interfaces):
             frontier.append(node.id)
     skipped: set[str] = set()
     while frontier:
@@ -290,6 +294,27 @@ def _template_steps(canvas: CanvasDocument, ports: PortResolver) -> set[str]:
             if graph_of[reader] == graph_of[node_id]
         )
     return skipped
+
+
+def _has_open_required_input(
+    node: CanvasNode,
+    settled: set[str],
+    ports: PortResolver,
+    interfaces: CanvasInterfaces,
+) -> bool:
+    if is_call_node(node):
+        try:
+            derived = interfaces.interface(node.operator_id)
+        except (GraphCallCycleError, UnknownGraphError):
+            return False
+        return any(
+            port.contract.required and port.name not in settled
+            for port in derived.inputs
+        )
+    resolved = ports.ports_of(node)
+    if resolved is None:
+        return False
+    return any(port.required and port.name not in settled for port in resolved.inputs)
 
 
 __all__ = ["CanvasRunTargets", "canvas_run_targets", "plan_run"]

@@ -261,6 +261,24 @@ configuration. Do not replace the environment with an example file.
 
 Run the pinned release and capture the complete output:
 
+> **Single Project canvas cutover (migration `0016`, ADR 0041).** Before
+> deploying `0016` onto an existing `0015` database:
+>
+> 1. Pause any host auto-deploy job (`touch /opt/grafy/state/auto-deploy.disabled`
+>    if present) before merging to `main`.
+> 2. Run `uv run python scripts/preflight_single_canvas.py --database-url <copy-url>`
+>    against a read-only copy of the production PostgreSQL database (the script is
+>    read-only and requires the `0015` schema). Confirm zero `unreadable_document`
+>    rows and review any `orphaned`/`ambiguous` result pointers or Projects above
+>    the 100-view cap.
+> 3. Migration `0016` removes legacy `agent_*` tables and refuses `alembic downgrade`
+>    when any Project exists. Always rely on the pre-migration `pg_dump` created by
+>    `deploy-production.sh` (see *Roll back a failed release* below). After `migrate`
+>    succeeds, inspect its logs for any `removed` warnings.
+> 4. Open browser tabs running WS protocol v2 stop cleanly with
+>    `protocol_incompatible` until refreshed, and exports in format ≤ 3 are rejected
+>    after cutover.
+
 ```bash
 ssh ai-ihpan bash -s <<'REMOTE'
 set -euo pipefail

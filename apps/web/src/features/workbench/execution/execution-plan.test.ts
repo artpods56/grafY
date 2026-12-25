@@ -265,6 +265,26 @@ describe("execution subgraphs", () => {
         "beside",
       ]);
     });
+
+    it("leaves out a nested call inside a Graph when its required input is open", () => {
+      const callSpec: NodeSpec = {
+        ...reader,
+        operator_id: "inner",
+        operator_version: 1,
+        operator_family: "graph",
+        implementation_id: "graph.call",
+      };
+      const nested = [
+        inGraph("call_inner", "outer", callSpec),
+        inGraph("after_call", "outer", reader),
+        inGraph("caller", null, callSpec),
+      ];
+      const nestedEdges = [workflowEdge("call_inner", "after_call")];
+
+      const steps = wholeRunSteps(nested, nestedEdges, []);
+
+      expect(steps.map((step) => step.id)).toEqual(["caller"]);
+    });
   });
 
   it("keeps active incoming edges but excludes outgoing edges for a selection", () => {
