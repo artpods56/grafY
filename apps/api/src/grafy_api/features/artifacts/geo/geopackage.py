@@ -13,13 +13,17 @@ from grafy_core.contracts.files import GPKG_FILE
 from grafy_core.ports.storage import ChunkReader, FileStoragePort
 from grafy_core.spatial.geopackage import (
     GEOPACKAGE_MAX_BYTES,
+    GEOPACKAGE_MAX_COLUMNS,
     GeoPackageError,
     GeoPackageLayer,
     GeoPackageSrs,
     count_features,
     list_vector_layers,
     open_geopackage,
+    resolve_coordinate_system,
+    srs_authority,
 )
+from pyproj import CRS, Transformer
 
 from grafy_api.features.artifacts.errors import (
     ArtifactResponseTooLargeError,
@@ -117,45 +121,64 @@ def _copy(
 
 
 def _read_layers(path: Path, cancelled: Callable[[], bool]) -> GpkgLayersResponse:
+    # Layers usually share one coordinate system; resolve each only once.
+    usable: dict[GeoPackageSrs | None, bool] = {}
+    layers: list[GpkgLayerSummary] = []
     with open_geopackage(
         path, timeout_seconds=_INSPECTION_TIMEOUT_SECONDS, cancelled=cancelled
     ) as connection:
-        layers = [
-            _summary(connection, layer) for layer in list_vector_layers(connection)
-        ]
+        for layer in list_vector_layers(connection):
+            if layer.srs not in usable:
+                usable[layer.srs] = _converts_to_wgs84(layer.srs)
+            layers.append(_summary(connection, layer, usable_crs=usable[layer.srs]))
     return GpkgLayersResponse(layers=layers)
 
 
 def _summary(
-    connection: sqlite3.Connection, layer: GeoPackageLayer
+    connection: sqlite3.Connection, layer: GeoPackageLayer, *, usable_crs: bool
 ) -> GpkgLayerSummary:
+    # The same refusals as gis.gpkg.read@1 makes before it decodes a row.
+    readable = usable_crs and len(layer.columns) < GEOPACKAGE_MAX_COLUMNS
+    feature_count: int | None = None
     try:
         feature_count = count_features(connection, layer)
-    except sqlite3.OperationalError as error:
+    except sqlite3.DatabaseError as error:
         # Out of time: the layer is still worth listing without its count.
+        # Anything else, such as a view calling a function, is this layer's fault.
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
-            raise
-        feature_count = None
-    crs = _crs_label(layer.srs)
+            readable = False
     return GpkgLayerSummary(
         name=layer.name,
         title=layer.title,
         geometry_type=layer.geometry_type,
         feature_count=feature_count,
-        crs=crs,
-        readable=crs is not None,
+        crs=_crs_label(layer.srs),
+        readable=readable,
     )
 
 
+def _converts_to_wgs84(srs: GeoPackageSrs | None) -> bool:
+    try:
+        crs = resolve_coordinate_system(
+            srs, from_authority=CRS.from_authority, from_wkt=CRS.from_wkt
+        )
+        if crs.to_epsg() != 4326:
+            Transformer.from_crs(crs, CRS.from_epsg(4326), always_xy=True)
+    except Exception:
+        return False
+    return True
+
+
 def _crs_label(srs: GeoPackageSrs | None) -> str | None:
-    """Name the layer's coordinate system, or ``None`` when it has none."""
+    """Name the coordinate system the layer declares, usable or not."""
 
     # 0 and -1 are the specification's "undefined" systems.
     if srs is None or srs.srs_id in (0, -1):
         return None
-    organization = srs.organization.strip().upper()
-    if organization not in ("", "NONE") and srs.organization_code > 0:
-        return f"{organization}:{srs.organization_code}"
+    authority = srs_authority(srs)
+    if authority is not None:
+        organization, code = authority
+        return f"{organization}:{code}"
     for definition in (srs.definition_12_063, srs.definition):
         if definition is None:
             continue

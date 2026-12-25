@@ -11,6 +11,7 @@ import {
   initialGisLayerState,
   isGisLayerDirty,
   resolvedGisLayerTitle,
+  serviceUrlProblem,
   validateWfs,
   validateWms,
   type GpkgLayerOption,
@@ -526,14 +527,35 @@ describe("validateWfs", () => {
     ).toBe(false);
   });
 
-  it("validates maxFeatures as optional positive integer 1..250000", () => {
+  it.each(["18,5", "abc", " 14 "])(
+    "treats %j in one bound as entered bounds that block submit",
+    (west) => {
+      const result = validateWfs({ ...valid, west });
+
+      expect(result.bounds).toBe(false);
+    },
+  );
+
+  it("rejects four bounds when one has a decimal comma", () => {
+    const result = validateWfs({
+      ...valid,
+      west: "18,5",
+      south: "49",
+      east: "19",
+      north: "50",
+    });
+
+    expect(result.bounds).toBe(false);
+  });
+
+  it("validates maxFeatures as optional positive integer 1..10000", () => {
     expect(validateWfs({ ...valid, maxFeatures: "" }).maxFeatures).toBe(true);
     expect(validateWfs({ ...valid, maxFeatures: "1" }).maxFeatures).toBe(true);
-    expect(validateWfs({ ...valid, maxFeatures: "250000" }).maxFeatures).toBe(
+    expect(validateWfs({ ...valid, maxFeatures: "10000" }).maxFeatures).toBe(
       true,
     );
     expect(validateWfs({ ...valid, maxFeatures: "0" }).maxFeatures).toBe(false);
-    expect(validateWfs({ ...valid, maxFeatures: "250001" }).maxFeatures).toBe(
+    expect(validateWfs({ ...valid, maxFeatures: "10001" }).maxFeatures).toBe(
       false,
     );
     expect(validateWfs({ ...valid, maxFeatures: "-5" }).maxFeatures).toBe(
@@ -545,6 +567,29 @@ describe("validateWfs", () => {
     expect(validateWfs({ ...valid, maxFeatures: "abc" }).maxFeatures).toBe(
       false,
     );
+  });
+});
+
+describe("serviceUrlProblem", () => {
+  it.each([
+    ["https://example.com/wms", null],
+    ["http://93.184.216.34:8080/geoserver/wms", null],
+    ["ftp://example.com/wms", "invalid"],
+    ["https://user:secret@example.com/wms", "invalid"],
+    ["https://example.com/wms?service=WMS", "query"],
+    ["https://example.com/wms?", "query"],
+    ["https://example.com/wms#layers", "query"],
+    ["http://localhost/wms", "local"],
+    ["http://LOCALHOST./wms", "local"],
+    ["http://maps.localhost:8080/wms", "local"],
+    ["http://127.0.0.1/wms", "local"],
+    ["http://127.1/wms", "local"],
+    ["http://[::1]/wms", "local"],
+    ["http://0.0.0.0/wms", "local"],
+  ])("reads %s as %s", (url, expected) => {
+    const problem = serviceUrlProblem(url);
+
+    expect(problem).toBe(expected);
   });
 });
 

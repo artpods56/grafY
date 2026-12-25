@@ -363,6 +363,41 @@ describe("GeoJSON file cards", () => {
       expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
       expect(plate().classList.contains("map")).toBe(false);
       expect(toggle()).toBeNull();
+      expect(renderMapFrame).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["HTTP 503", "unavailable", new ApiError(503, "Unavailable")],
+    ["a network error", "offline", new TypeError("Failed to fetch")],
+  ])(
+    "keeps the map plate with a working retry after %s",
+    async (_, id, error) => {
+      renderMapFrame.mockRejectedValue(error);
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static override createObjectURL() {
+            return "blob:retried";
+          }
+        },
+      );
+
+      await renderFile(id, "settled");
+
+      expect(host.querySelector("[data-preview-failure]")).not.toBeNull();
+      expect(plate().classList.contains("map")).toBe(true);
+      expect(fetch).not.toHaveBeenCalled();
+
+      renderMapFrame.mockResolvedValue(new Blob(["frame"]));
+      await React.act(async () => host.querySelector("button")!.click());
+
+      expect(host.querySelector("[data-preview-failure]")).toBeNull();
+      expect(host.querySelector("[data-map-frame]")?.getAttribute("src")).toBe(
+        "blob:retried",
+      );
     },
   );
 });

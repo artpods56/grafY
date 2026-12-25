@@ -1,8 +1,11 @@
 """The hardened GeoPackage reader: what it lists, and what it refuses."""
 
+import shutil
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from grafy_core.spatial import geopackage
@@ -13,6 +16,7 @@ from grafy_core.spatial.geopackage import (
     list_vector_layers,
     open_geopackage,
     quote_identifier,
+    resolve_coordinate_system,
 )
 from grafy_testkit.geopackage import (
     GeoPackageFeature,
@@ -425,3 +429,221 @@ def test_columns_over_the_limit_are_left_out(
 
     assert [name for name, _ in layer.columns] == ["fid", "geom", "a"]
     assert layer.primary_key == "fid"
+
+
+@pytest.mark.parametrize(
+    ("tables", "columns"),
+    [
+        pytest.param(1, 0, id="one-value"),
+        pytest.param(30, 0, id="all-values"),
+        pytest.param(10, 450, id="column-names"),
+    ],
+)
+def test_oversized_layer_metadata_is_refused(
+    tmp_path: Path, tables: int, columns: int
+) -> None:
+    description = "d" * (300 * 1024 if tables == 1 else 200 * 1024)
+    path = write_geopackage(
+        tmp_path / "metadata.gpkg",
+        [
+            GeoPackageTable(
+                f"layer{index}",
+                description="" if columns else description,
+                columns=[(f"{'n' * 1_000}{i}", "TEXT") for i in range(columns)],
+            )
+            for index in range(tables)
+        ],
+    )
+
+    with pytest.raises(GeoPackageError, match="metadata .* is too large"):
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            list_vector_layers(connection)
+
+
+def test_listing_restores_the_value_limit(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "points.gpkg", [GeoPackageTable("points")])
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        list_vector_layers(connection)
+        limit = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+        defensive = connection.getconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE)
+
+    assert limit == geopackage.GEOPACKAGE_MAX_VALUE_BYTES
+    assert defensive
+
+
+def _add_full_text_layers(path: Path) -> None:
+    """An FTS4 table registered as a layer, and a view selecting from it."""
+
+    _edit(
+        path,
+        "CREATE VIRTUAL TABLE search USING fts4(geom)",
+        "INSERT INTO search (geom) VALUES ('words')",
+        "CREATE VIEW through AS SELECT geom FROM search",
+        *(
+            statement
+            for name in ("search", "through")
+            for statement in (
+                "INSERT INTO gpkg_contents (table_name, data_type) "
+                f"VALUES ('{name}', 'features')",
+                "INSERT INTO gpkg_geometry_columns "
+                f"VALUES ('{name}', 'geom', 'POINT', 4326, 0, 0)",
+            )
+        ),
+    )
+
+
+def test_virtual_tables_are_not_layers(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "fts.gpkg", [GeoPackageTable("points")])
+    _add_full_text_layers(path)
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        layers = list_vector_layers(connection)
+
+    assert [(layer.name, layer.is_view) for layer in layers] == [
+        ("points", False),
+        ("through", True),
+    ]
+
+
+def test_a_view_cannot_read_a_virtual_table(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "fts.gpkg", [GeoPackageTable("points")])
+    _add_full_text_layers(path)
+
+    with pytest.raises(GeoPackageError, match="could not be read"):
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            connection.execute('SELECT t."geom" FROM "through" AS t').fetchall()
+
+
+class _DiskUsage(NamedTuple):
+    total: int
+    used: int
+    free: int
+
+
+_GIB = 1024 * 1024 * 1024
+
+
+@pytest.mark.parametrize(
+    ("free_at_open", "free_later"),
+    [
+        pytest.param(100 * _GIB, _GIB // 4, id="below-the-floor"),
+        pytest.param(100 * _GIB, 100 * _GIB - _GIB // 4, id="fallen-too-far"),
+    ],
+)
+def test_reading_stops_when_temporary_space_runs_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    free_at_open: int,
+    free_later: int,
+) -> None:
+    features = [GeoPackageFeature(POINT)] * 2_000
+    path = write_geopackage(
+        tmp_path / "many.gpkg", [GeoPackageTable("points", features=features)]
+    )
+    readings = iter([free_at_open])
+
+    def disk_usage(path: str) -> _DiskUsage:
+        return _DiskUsage(200 * _GIB, 0, next(readings, free_later))
+
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+
+    with pytest.raises(GeoPackageError, match="temporary disk space"):
+        with open_geopackage(path, timeout_seconds=10) as connection:
+            connection.execute('SELECT t."geom" FROM "points" AS t').fetchall()
+
+
+@dataclass(frozen=True)
+class _Crs:
+    is_geographic: bool = True
+    is_projected: bool = False
+
+
+def _srs(organization: str, code: int, definition: str) -> GeoPackageSrs:
+    return GeoPackageSrs(
+        srs_id=100,
+        name="Test",
+        organization=organization,
+        organization_code=code,
+        definition=definition,
+        definition_12_063=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("organization", "code", "expected"),
+    [
+        pytest.param("  epsg ", 2180, [("EPSG", 2180)], id="padded"),
+        pytest.param("NONE", 2180, [], id="none"),
+        pytest.param("EPSG", 0, [], id="no-code"),
+        pytest.param("+nadgrids=/etc/passwd", 1, [], id="injected"),
+        pytest.param("EPSG:4326 +x", 1, [], id="not-a-name"),
+    ],
+)
+def test_only_a_plain_authority_reaches_the_registry(
+    organization: str, code: int, expected: list[tuple[str, int]]
+) -> None:
+    asked: list[tuple[str, int]] = []
+
+    def from_authority(name: str, number: int) -> _Crs:
+        asked.append((name, number))
+        return _Crs()
+
+    try:
+        resolve_coordinate_system(
+            _srs(organization, code, "undefined"),
+            from_authority=from_authority,
+            from_wkt=lambda _: _Crs(),
+        )
+    except GeoPackageError:
+        pass
+
+    assert asked == expected
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        pytest.param("+proj=longlat +nadgrids=/etc/passwd", id="proj4"),
+        pytest.param("/etc/passwd", id="path"),
+        pytest.param('{"type": "GeographicCRS"}', id="projjson"),
+        pytest.param('LOCAL_CS["x"]', id="local"),
+        pytest.param('ENGCRS["x"]', id="engineering"),
+        pytest.param('VERTCRS["x"]', id="vertical"),
+        pytest.param('GEOCCS["x"]', id="geocentric"),
+        pytest.param('GEOGCS["x",extension["PROJ4","+a"]]', id="extension"),
+        pytest.param('GEOGCS["x",EXTENSION ("PROJ4_GRIDS","/x")]', id="grids"),
+        pytest.param('GEOGCRS["x",PARAMETERFILE["f","/x"]]', id="parameter-file"),
+        pytest.param('GEOGCRS["x",METHOD["m +NadGrids=/x"]]', id="nadgrids"),
+        pytest.param('GEOGCRS["x",METHOD["PROJ tinshift file=/x"]]', id="proj-step"),
+        pytest.param('GEOGCRS["x",method( "proj merc init=/x")]', id="proj-case"),
+        pytest.param(
+            'GEOGCRS["x",METHOD[\u201cPROJ-based operation method: x\u201d]]',
+            id="proj-based",
+        ),
+    ],
+)
+def test_unsafe_definitions_never_reach_the_parser(definition: str) -> None:
+    parsed: list[str] = []
+
+    def from_wkt(wkt: str) -> _Crs:
+        parsed.append(wkt)
+        return _Crs()
+
+    with pytest.raises(GeoPackageError, match="could not be read"):
+        resolve_coordinate_system(
+            _srs("NONE", 0, definition),
+            from_authority=lambda name, code: _Crs(),
+            from_wkt=from_wkt,
+        )
+
+    assert parsed == []
+
+
+def test_a_system_neither_geographic_nor_projected_is_refused() -> None:
+    with pytest.raises(GeoPackageError, match="not a geographic or projected"):
+        resolve_coordinate_system(
+            _srs("EPSG", 5701, "undefined"),
+            from_authority=lambda name, code: _Crs(is_geographic=False),
+            from_wkt=lambda _: _Crs(),
+        )

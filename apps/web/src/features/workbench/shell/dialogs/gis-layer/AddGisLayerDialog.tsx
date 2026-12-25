@@ -110,11 +110,17 @@ export function AddGisLayerDialog({
     },
   );
 
+  // One submit at a time. The ref refuses a second click before React has
+  // drawn the disabled button; a successful submit holds it until reopening.
+  const submittingRef = React.useRef(false);
+  const [submitting, setSubmitting] = React.useState(false);
+
   // Reset to a fresh state each time the dialog opens.
   const [wasOpen, setWasOpen] = React.useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
     if (open) {
+      setSubmitting(false);
       dispatch({
         type: "reset",
         tab: initialTab,
@@ -137,6 +143,7 @@ export function AddGisLayerDialog({
   // Abort in-flight work when the dialog closes or unmounts.
   React.useEffect(() => {
     if (!open) return;
+    submittingRef.current = false;
     const uploads = uploadAbortsRef.current;
     return () => {
       for (const controller of uploads.values()) controller.abort();
@@ -297,24 +304,32 @@ export function AddGisLayerDialog({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (!open || submittingRef.current || !canSubmit) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     dispatch({ type: "submit-error", message: null });
+    let ok = false;
     try {
-      const ok = await onSubmit(state);
-      if (ok) {
-        onOpenChange(false);
-      } else {
-        dispatch({
-          type: "submit-error",
-          message: t("canvas.gisLayer.failed"),
-        });
-      }
+      ok = await onSubmit(state);
     } catch {
-      dispatch({
-        type: "submit-error",
-        message: t("canvas.gisLayer.failed"),
-      });
+      ok = false;
     }
+    if (ok) {
+      onOpenChange(false);
+      return;
+    }
+    submittingRef.current = false;
+    setSubmitting(false);
+    dispatch({ type: "submit-error", message: t("canvas.gisLayer.failed") });
+  };
+
+  // A file let go over the dialog is the dialog's alone: the canvas behind it
+  // must not upload it too, and the browser must not open it. The canvas
+  // listens on the document and skips events that are already handled.
+  const keepFileDrag = (event: React.DragEvent) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   // Keep canvas shortcuts (U, A, Delete, …) from firing while this form has
@@ -359,99 +374,115 @@ export function AddGisLayerDialog({
           dispatch({ type: "wfs-field", field, value })
         }
         onWfsToggleAdvanced={() => dispatch({ type: "wfs-toggle-advanced" })}
+        touched={state.touched}
+        onFieldLeft={(field) => dispatch({ type: "service-field-left", field })}
       />
     );
   };
 
   return (
-    <WorkbenchModal
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("canvas.gisLayer.title")}
-      size="catalog"
-      bodyLayout="fill"
-      dirty={dirty}
-      discardTitle={t("canvas.gisLayer.discard.title")}
-      discardBody={t("canvas.gisLayer.discard.body")}
+    // The header and backdrop sit outside the form; React bubbles their events
+    // here through the portal.
+    <div
+      style={{ display: "contents" }}
+      onDragOver={keepFileDrag}
+      onDrop={keepFileDrag}
     >
-      <form
-        {...stylex.props(s.form)}
-        data-gis-layer-dialog=""
-        onSubmit={handleSubmit}
-        onKeyDown={guardKeys}
+      <WorkbenchModal
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t("canvas.gisLayer.title")}
+        size="catalog"
+        bodyLayout="fill"
+        dirty={dirty}
+        discardTitle={t("canvas.gisLayer.discard.title")}
+        discardBody={t("canvas.gisLayer.discard.body")}
       >
-        <div {...stylex.props(s.split)}>
-          <GisLayerTabs
-            tab={state.tab}
-            onTabChange={(tab) => dispatch({ type: "tab", tab })}
-            idPrefix={ID_PREFIX}
-          />
-          <div {...stylex.props(s.panel)}>
-            {GIS_LAYER_TAB_ORDER.map((tab) => (
-              <div
-                key={tab}
-                role="tabpanel"
-                id={gisLayerPanelId(ID_PREFIX, tab)}
-                aria-labelledby={gisLayerTabId(ID_PREFIX, tab)}
-                hidden={tab !== state.tab}
-                // A StyleX `display` would undo `hidden` on the other panels.
-                {...stylex.props(tab === state.tab && s.fieldGroup)}
-              >
-                {tab === state.tab ? renderTabContent(tab) : null}
-              </div>
-            ))}
+        <form
+          {...stylex.props(s.form)}
+          data-gis-layer-dialog=""
+          onSubmit={handleSubmit}
+          onKeyDown={guardKeys}
+          onDragOver={keepFileDrag}
+          onDrop={keepFileDrag}
+        >
+          <div {...stylex.props(s.split)}>
+            <GisLayerTabs
+              tab={state.tab}
+              onTabChange={(tab) => dispatch({ type: "tab", tab })}
+              idPrefix={ID_PREFIX}
+            />
+            <div {...stylex.props(s.panel)}>
+              {GIS_LAYER_TAB_ORDER.map((tab) => (
+                <div
+                  key={tab}
+                  role="tabpanel"
+                  id={gisLayerPanelId(ID_PREFIX, tab)}
+                  aria-labelledby={gisLayerTabId(ID_PREFIX, tab)}
+                  hidden={tab !== state.tab}
+                  // A StyleX `display` would undo `hidden` on the other panels.
+                  {...stylex.props(tab === state.tab && s.fieldGroup)}
+                >
+                  {tab === state.tab ? renderTabContent(tab) : null}
+                </div>
+              ))}
 
-            <Field label={t("canvas.gisLayer.field.title")}>
-              <TextInput
-                value={state.titles[state.tab]}
-                placeholder={resolvedTitle}
-                onChange={(event) =>
-                  dispatch({
-                    type: "title",
-                    tab: state.tab,
-                    value: event.target.value,
-                  })
-                }
-              />
-            </Field>
+              <Field label={t("canvas.gisLayer.field.title")}>
+                <TextInput
+                  value={state.titles[state.tab]}
+                  placeholder={resolvedTitle}
+                  onChange={(event) =>
+                    dispatch({
+                      type: "title",
+                      tab: state.tab,
+                      value: event.target.value,
+                    })
+                  }
+                />
+              </Field>
 
-            <Field label={t("canvas.gisLayer.map.field")}>
-              <Select
-                block
-                aria-label={t("canvas.gisLayer.map.field")}
-                value={mapTargetValue}
-                options={mapTargetOptions}
-                onValueChange={(value) => {
-                  const target: MapTarget =
-                    value === "none"
-                      ? { kind: "none" }
-                      : value === "new"
-                        ? { kind: "new" }
-                        : { kind: "existing", nodeId: value.slice(3) };
-                  dispatch({ type: "map-target", target });
-                }}
-              />
-            </Field>
+              <Field label={t("canvas.gisLayer.map.field")}>
+                <Select
+                  block
+                  aria-label={t("canvas.gisLayer.map.field")}
+                  value={mapTargetValue}
+                  options={mapTargetOptions}
+                  onValueChange={(value) => {
+                    const target: MapTarget =
+                      value === "none"
+                        ? { kind: "none" }
+                        : value === "new"
+                          ? { kind: "new" }
+                          : { kind: "existing", nodeId: value.slice(3) };
+                    dispatch({ type: "map-target", target });
+                  }}
+                />
+              </Field>
 
-            {state.submitError ? (
-              <Notice tone="danger">{state.submitError}</Notice>
-            ) : null}
+              {state.submitError ? (
+                <Notice tone="danger">{state.submitError}</Notice>
+              ) : null}
+            </div>
           </div>
-        </div>
 
-        <div {...stylex.props(s.actions)}>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("canvas.gisLayer.cancel")}
-          </Button>
-          <Button type="submit" variant="primary" disabled={!canSubmit}>
-            {t("canvas.gisLayer.submit")}
-          </Button>
-        </div>
-      </form>
-    </WorkbenchModal>
+          <div {...stylex.props(s.actions)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onOpenChange(false)}
+            >
+              {t("canvas.gisLayer.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!canSubmit || submitting}
+            >
+              {t("canvas.gisLayer.submit")}
+            </Button>
+          </div>
+        </form>
+      </WorkbenchModal>
+    </div>
   );
 }

@@ -5,11 +5,17 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { Field, TextInput } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
 
 import {
+  boundsProblem,
+  serviceUrlProblem,
   validateWfs,
   validateWms,
+  WMS_FORMATS,
+  WMS_VERSIONS,
+  type ServiceFieldKey,
   type WfsFormState,
   type WmsFormState,
 } from "./gis-layer-reducer";
@@ -29,12 +35,15 @@ export interface GisServiceTabProps {
     value: string,
   ) => void;
   readonly onWfsToggleAdvanced: () => void;
+  /** The fields whose errors may show. */
+  readonly touched: ReadonlySet<ServiceFieldKey>;
+  readonly onFieldLeft: (field: ServiceFieldKey) => void;
 }
 
 /**
  * The WMS and WFS tab panel (§3.2): URL, layer or feature type, bounds,
  * attribution, and a collapsible "More options" section with the advanced
- * fields. Required fields show an inline error once they are invalid.
+ * fields. A field shows its error once it was typed in or left.
  */
 export function GisServiceTab({
   kind,
@@ -44,26 +53,47 @@ export function GisServiceTab({
   onWmsToggleAdvanced,
   onWfsField,
   onWfsToggleAdvanced,
+  touched,
+  onFieldLeft,
 }: GisServiceTabProps) {
   return kind === "wms" ? (
     <WmsFields
       wms={wms}
       onField={onWmsField}
       onToggleAdvanced={onWmsToggleAdvanced}
+      touched={touched}
+      onFieldLeft={onFieldLeft}
     />
   ) : (
     <WfsFields
       wfs={wfs}
       onField={onWfsField}
       onToggleAdvanced={onWfsToggleAdvanced}
+      touched={touched}
+      onFieldLeft={onFieldLeft}
     />
   );
+}
+
+function urlError(value: string): string | null {
+  switch (serviceUrlProblem(value)) {
+    case "invalid":
+      return t("canvas.gisLayer.error.url");
+    case "query":
+      return t("canvas.gisLayer.error.urlQuery");
+    case "local":
+      return t("canvas.gisLayer.error.urlLocal");
+    case null:
+      return null;
+  }
 }
 
 function WmsFields({
   wms,
   onField,
   onToggleAdvanced,
+  touched,
+  onFieldLeft,
 }: {
   readonly wms: WmsFormState;
   readonly onField: (
@@ -71,35 +101,28 @@ function WmsFields({
     value: string,
   ) => void;
   readonly onToggleAdvanced: () => void;
+  readonly touched: ReadonlySet<ServiceFieldKey>;
+  readonly onFieldLeft: (field: ServiceFieldKey) => void;
 }) {
   const validation = validateWms(wms);
-  const showErrors =
-    wms.url !== "" ||
-    wms.layer !== "" ||
-    wms.west !== "" ||
-    wms.south !== "" ||
-    wms.east !== "" ||
-    wms.north !== "" ||
-    wms.attribution !== "";
 
   return (
     <div {...stylex.props(s.fieldGroup)} data-gis-service-tab="wms">
       <Field
         label={t("canvas.gisLayer.field.url")}
-        error={
-          showErrors && !validation.url ? t("canvas.gisLayer.error.url") : null
-        }
+        error={touched.has("wms.url") ? urlError(wms.url) : null}
       >
         <TextInput
           mono
           value={wms.url}
           onChange={(event) => onField("url", event.target.value)}
+          onBlur={() => onFieldLeft("wms.url")}
         />
       </Field>
       <Field
         label={t("canvas.gisLayer.field.wmsLayer")}
         error={
-          showErrors && !validation.layer
+          touched.has("wms.layer") && !validation.layer
             ? t("canvas.gisLayer.error.required")
             : null
         }
@@ -107,6 +130,7 @@ function WmsFields({
         <TextInput
           value={wms.layer}
           onChange={(event) => onField("layer", event.target.value)}
+          onBlur={() => onFieldLeft("wms.layer")}
         />
       </Field>
       <BoundsFields
@@ -114,13 +138,15 @@ function WmsFields({
         south={wms.south}
         east={wms.east}
         north={wms.north}
-        invalid={showErrors && !validation.bounds}
+        invalid={!validation.bounds}
+        left={touched.has("wms.bounds")}
+        onLeft={() => onFieldLeft("wms.bounds")}
         onField={onField}
       />
       <Field
         label={t("canvas.gisLayer.field.attribution")}
         error={
-          showErrors && !validation.attribution
+          touched.has("wms.attribution") && !validation.attribution
             ? t("canvas.gisLayer.error.required")
             : null
         }
@@ -128,21 +154,28 @@ function WmsFields({
         <TextInput
           value={wms.attribution}
           onChange={(event) => onField("attribution", event.target.value)}
+          onBlur={() => onFieldLeft("wms.attribution")}
         />
       </Field>
       <AdvancedToggle open={wms.showAdvanced} onToggle={onToggleAdvanced} />
       {wms.showAdvanced ? (
         <div {...stylex.props(s.fieldGroup)}>
           <Field label={t("canvas.gisLayer.field.version")}>
-            <TextInput
-              value={wms.version}
-              onChange={(event) => onField("version", event.target.value)}
+            <Select
+              block
+              aria-label={t("canvas.gisLayer.field.version")}
+              value={wms.version || WMS_VERSIONS[0]}
+              options={WMS_VERSIONS.map((value) => ({ value, label: value }))}
+              onValueChange={(value) => onField("version", value)}
             />
           </Field>
           <Field label={t("canvas.gisLayer.field.format")}>
-            <TextInput
-              value={wms.format}
-              onChange={(event) => onField("format", event.target.value)}
+            <Select
+              block
+              aria-label={t("canvas.gisLayer.field.format")}
+              value={wms.format || WMS_FORMATS[0]}
+              options={WMS_FORMATS.map((value) => ({ value, label: value }))}
+              onValueChange={(value) => onField("format", value)}
             />
           </Field>
           <Field label={t("canvas.gisLayer.field.style")}>
@@ -161,6 +194,8 @@ function WfsFields({
   wfs,
   onField,
   onToggleAdvanced,
+  touched,
+  onFieldLeft,
 }: {
   readonly wfs: WfsFormState;
   readonly onField: (
@@ -168,28 +203,29 @@ function WfsFields({
     value: string,
   ) => void;
   readonly onToggleAdvanced: () => void;
+  readonly touched: ReadonlySet<ServiceFieldKey>;
+  readonly onFieldLeft: (field: ServiceFieldKey) => void;
 }) {
   const validation = validateWfs(wfs);
-  const showErrors = wfs.url !== "" || wfs.typeName !== "";
+  const advancedInvalid = !validation.bounds || !validation.maxFeatures;
 
   return (
     <div {...stylex.props(s.fieldGroup)} data-gis-service-tab="wfs">
       <Field
         label={t("canvas.gisLayer.field.url")}
-        error={
-          showErrors && !validation.url ? t("canvas.gisLayer.error.url") : null
-        }
+        error={touched.has("wfs.url") ? urlError(wfs.url) : null}
       >
         <TextInput
           mono
           value={wfs.url}
           onChange={(event) => onField("url", event.target.value)}
+          onBlur={() => onFieldLeft("wfs.url")}
         />
       </Field>
       <Field
         label={t("canvas.gisLayer.field.featureType")}
         error={
-          showErrors && !validation.typeName
+          touched.has("wfs.typeName") && !validation.typeName
             ? t("canvas.gisLayer.error.required")
             : null
         }
@@ -197,9 +233,16 @@ function WfsFields({
         <TextInput
           value={wfs.typeName}
           onChange={(event) => onField("typeName", event.target.value)}
+          onBlur={() => onFieldLeft("wfs.typeName")}
         />
       </Field>
       <AdvancedToggle open={wfs.showAdvanced} onToggle={onToggleAdvanced} />
+      {advancedInvalid && !wfs.showAdvanced ? (
+        // Submit is blocked by a field this section hides.
+        <p {...stylex.props(s.hint)} role="alert">
+          {t("canvas.gisLayer.error.advanced")}
+        </p>
+      ) : null}
       {wfs.showAdvanced ? (
         <div {...stylex.props(s.fieldGroup)}>
           <BoundsFields
@@ -208,6 +251,8 @@ function WfsFields({
             east={wfs.east}
             north={wfs.north}
             invalid={!validation.bounds}
+            left={touched.has("wfs.bounds")}
+            onLeft={() => onFieldLeft("wfs.bounds")}
             onField={onField}
           />
           <Field
@@ -233,6 +278,8 @@ function BoundsFields({
   east,
   north,
   invalid,
+  left,
+  onLeft,
   onField,
 }: {
   readonly west: string;
@@ -240,13 +287,26 @@ function BoundsFields({
   readonly east: string;
   readonly north: string;
   readonly invalid: boolean;
+  /** Focus has been in the group and moved on. */
+  readonly left: boolean;
+  readonly onLeft: () => void;
   readonly onField: (
     field: "west" | "south" | "east" | "north",
     value: string,
   ) => void;
 }) {
+  const values = [west, south, east, north];
+  const complete = values.every((value) => value.trim() !== "");
+  const problem = boundsProblem({ west, south, east, north });
+  // Quiet while the four are still being filled in.
+  const show = invalid && (left || complete);
   return (
-    <div {...stylex.props(s.fieldGroup)}>
+    <div
+      {...stylex.props(s.fieldGroup)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onLeft();
+      }}
+    >
       <div {...stylex.props(s.boundRow)}>
         <Field label={t("canvas.gisLayer.field.west")}>
           <TextInput
@@ -273,9 +333,11 @@ function BoundsFields({
           />
         </Field>
       </div>
-      {invalid ? (
+      {show ? (
         <p {...stylex.props(s.hint)} role="alert">
-          {t("canvas.gisLayer.error.bounds")}
+          {problem === "order"
+            ? t("canvas.gisLayer.error.bounds")
+            : t("canvas.gisLayer.error.boundsIncomplete")}
         </p>
       ) : null}
     </div>

@@ -27,7 +27,9 @@ from grafy_testkit.geopackage import (
     point_wkb,
     write_geopackage,
 )
+from pyproj import CRS
 
+WKT = CRS.from_epsg(2180).to_wkt()
 EPSG_2180 = GeoPackageSrsRow(2180, "EPSG", 2180)
 
 
@@ -196,30 +198,77 @@ def test_lists_every_layer_with_its_count_and_coordinate_system(
 
 
 @pytest.mark.parametrize(
-    ("srs", "crs"),
+    ("srs", "crs", "readable"),
     [
         pytest.param(
-            GeoPackageSrsRow(100, "epsg", 3857), "EPSG:3857", id="lowercase-authority"
+            GeoPackageSrsRow(100, "epsg", 3857),
+            "EPSG:3857",
+            True,
+            id="lowercase-authority",
         ),
+        pytest.param(
+            GeoPackageSrsRow(100, "  epsg ", 3857),
+            "EPSG:3857",
+            True,
+            id="padded-authority",
+        ),
+        pytest.param(
+            GeoPackageSrsRow(100, "NONE", 0, definition=WKT, srs_name="Site grid"),
+            "Site grid",
+            True,
+            id="wkt-only",
+        ),
+        pytest.param(
+            GeoPackageSrsRow(
+                100, "NONE", 0, srs_name="Site grid", definition_12_063=WKT
+            ),
+            "Site grid",
+            True,
+            id="wkt2-only",
+        ),
+        pytest.param(GeoPackageSrsRow(100, "NONE", 0), None, False, id="undefined"),
         pytest.param(
             GeoPackageSrsRow(
                 100, "NONE", 0, definition="LOCAL_CS[x]", srs_name="Site grid"
             ),
             "Site grid",
-            id="wkt-only",
+            False,
+            id="local",
         ),
         pytest.param(
             GeoPackageSrsRow(
-                100, "NONE", 0, srs_name="Site grid", definition_12_063="LOCAL_CS[x]"
+                100,
+                "NONE",
+                0,
+                definition="+proj=longlat +nadgrids=/nonexistent",
+                srs_name="Site grid",
             ),
             "Site grid",
-            id="wkt2-only",
+            False,
+            id="proj-string",
         ),
-        pytest.param(GeoPackageSrsRow(100, "NONE", 0), None, id="undefined"),
+        pytest.param(
+            GeoPackageSrsRow(100, "+nadgrids=/nonexistent", 4326),
+            None,
+            False,
+            id="injected-authority",
+        ),
+        pytest.param(
+            GeoPackageSrsRow(100, "EPSG", 999_999),
+            "EPSG:999999",
+            False,
+            id="unknown-code",
+        ),
+        pytest.param(
+            GeoPackageSrsRow(100, "EPSG", 5701), "EPSG:5701", False, id="vertical"
+        ),
+        pytest.param(
+            GeoPackageSrsRow(100, "EPSG", 4978), "EPSG:4978", False, id="geocentric"
+        ),
     ],
 )
 def test_names_the_coordinate_system_a_layer_declares(
-    gpkg: GpkgStage, srs: GeoPackageSrsRow, crs: str | None
+    gpkg: GpkgStage, srs: GeoPackageSrsRow, crs: str | None, readable: bool
 ) -> None:
     artifact_id = gpkg.geopackage(
         [GeoPackageTable(name="layer", srs_id=100)], srs=(srs,)
@@ -228,7 +277,42 @@ def test_names_the_coordinate_system_a_layer_declares(
     result = gpkg.layers(artifact_id)
 
     [layer] = result.data.layers
-    assert (layer.crs, layer.readable) == (crs, crs is not None)
+    assert (layer.crs, layer.readable) == (crs, readable)
+
+
+def test_a_view_that_calls_a_function_is_the_only_unreadable_layer(
+    gpkg: GpkgStage,
+) -> None:
+    path = write_geopackage(
+        gpkg.directory / "views.gpkg",
+        [
+            GeoPackageTable(
+                name="places", columns=[("name", "TEXT")], features=_points(2)
+            )
+        ],
+    )
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute(
+            "CREATE VIEW shouting AS SELECT fid, geom, lower(name) AS n FROM places"
+        )
+        connection.execute(
+            "INSERT INTO gpkg_contents (table_name, data_type, srs_id) "
+            "VALUES ('shouting', 'features', 4326)"
+        )
+        connection.execute(
+            "INSERT INTO gpkg_geometry_columns "
+            "VALUES ('shouting', 'geom', 'POINT', 4326, 0, 0)"
+        )
+    artifact_id = gpkg.upload("views.gpkg", path.read_bytes())
+
+    result = gpkg.layers(artifact_id)
+
+    assert result.status_code == 200, result.text
+    summaries = [
+        (layer.name, layer.feature_count, layer.readable)
+        for layer in result.data.layers
+    ]
+    assert summaries == [("places", 2, True), ("shouting", None, False)]
 
 
 def test_a_layer_too_slow_to_count_is_listed_without_its_count(

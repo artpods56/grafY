@@ -84,6 +84,10 @@ for (const scheme of ["light", "dark"] as const) {
       ]) {
         await dialog.getByRole("tab", { name: tab }).click();
         await scan(tab);
+        if (tab === "WMS") {
+          await dialog.getByRole("button", { name: "More options" }).click();
+          await scan("WMS, more options");
+        }
       }
       await dialog.getByRole("button", { name: "More options" }).click();
       await scan("WFS, more options");

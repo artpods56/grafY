@@ -18,6 +18,7 @@ from grafy_testkit.geopackage import (
     write_geopackage,
 )
 from pydantic import ValidationError
+from pyproj import CRS
 
 from grafy_plugin_gis.features import read_gpkg
 from grafy_plugin_gis.features.read_gpkg import (
@@ -217,7 +218,9 @@ async def test_the_definition_is_the_crs_fallback(tmp_path: Path) -> None:
     content = _content(
         tmp_path / "fallback.gpkg",
         [_point_table("roads", srs_id=2180, x=500_000, y=300_000)],
-        srs=[GeoPackageSrsRow(2180, "NONE", -1, definition="EPSG:2180")],
+        srs=[
+            GeoPackageSrsRow(2180, "NONE", -1, definition=CRS.from_epsg(2180).to_wkt())
+        ],
     )
     output = await _run(content)
     geometry = output.features.features[0]["geometry"]
@@ -247,10 +250,22 @@ async def test_an_oversized_file_is_refused(
         await _run(b"x" * 20)
 
 
-@pytest.mark.parametrize("field", ["layer_name", "source_name"])
-def test_config_rejects_surrounding_whitespace(field: str) -> None:
+def test_config_rejects_a_source_name_with_surrounding_whitespace() -> None:
     with pytest.raises(ValidationError, match="whitespace"):
-        GpkgReadConfig.model_validate({field: " padded "})
+        GpkgReadConfig(source_name=" padded ")
+
+
+async def test_a_layer_name_with_surrounding_whitespace_is_read(
+    tmp_path: Path,
+) -> None:
+    content = _content(
+        tmp_path / "padded.gpkg", [_point_table(" padded "), _point_table("other")]
+    )
+
+    output = await _run(content, GpkgReadConfig(layer_name=" padded "))
+
+    assert len(output.features.features) == 1
+    assert output.features.source_name == "padded"
 
 
 @pytest.mark.parametrize("max_features", [0, 250_001])

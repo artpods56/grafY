@@ -62,7 +62,8 @@ class GpkgReadConfig(NodeConfig):
         json_schema_extra=field_ui(advanced=True),
     )
 
-    @field_validator("layer_name", "source_name")
+    # ``layer_name`` is matched against the file's table name, spaces and all.
+    @field_validator("source_name")
     @classmethod
     def validate_non_whitespace(cls, value: str | None) -> str | None:
         if value is not None and value != value.strip():

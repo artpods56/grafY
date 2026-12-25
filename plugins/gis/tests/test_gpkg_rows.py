@@ -23,7 +23,7 @@ from grafy_testkit.geopackage import (
     point_wkb,
     write_geopackage,
 )
-from pyproj import Transformer
+from pyproj import CRS, Transformer
 from shapely import to_wkb  # pyright: ignore[reportUnknownVariableType]
 from shapely import wkt
 
@@ -186,45 +186,45 @@ def test_header_refuses_a_truncated_envelope() -> None:
 @pytest.mark.parametrize("flavor", ["iso", "extended"])
 @pytest.mark.parametrize("byte_order", [0, 1])
 @pytest.mark.parametrize(
-    ("shape", "vertices"),
+    ("shape", "work"),
     [
         ("POINT(1 2)", 1),
         ("LINESTRING(0 0,1 1)", 2),
-        ("POLYGON((0 0,1 0,1 1,0 0))", 4),
-        ("POLYGON((0 0,1 0,1 1,0 0),(.1 .1,.2 .1,.2 .2,.1 .1))", 8),
-        ("MULTIPOINT(0 0,1 1)", 2),
-        ("MULTILINESTRING((0 0,1 1),(2 2,3 3))", 4),
-        ("MULTIPOLYGON(((0 0,1 0,1 1,0 0)))", 4),
-        ("GEOMETRYCOLLECTION(POINT(1 1),MULTILINESTRING((0 0,1 1)))", 3),
+        ("POLYGON((0 0,1 0,1 1,0 0))", 5),
+        ("POLYGON((0 0,1 0,1 1,0 0),(.1 .1,.2 .1,.2 .2,.1 .1))", 10),
+        ("MULTIPOINT(0 0,1 1)", 4),
+        ("MULTILINESTRING((0 0,1 1),(2 2,3 3))", 6),
+        ("MULTIPOLYGON(((0 0,1 0,1 1,0 0)))", 6),
+        ("GEOMETRYCOLLECTION(POINT(1 1),MULTILINESTRING((0 0,1 1)))", 6),
         ("GEOMETRYCOLLECTION EMPTY", 0),
         ("POINT EMPTY", 1),
         ("POLYGON EMPTY", 0),
     ],
 )
-def test_scan_counts_vertices_in_both_flavours_and_byte_orders(
+def test_scan_counts_work_in_both_flavours_and_byte_orders(
     shape: str,
-    vertices: int,
+    work: int,
     flavor: Literal["iso", "extended"],
     byte_order: Literal[0, 1],
 ) -> None:
-    assert scan_wkb(_wkb(shape, flavor=flavor, byte_order=byte_order)) == vertices
+    assert scan_wkb(_wkb(shape, flavor=flavor, byte_order=byte_order)) == work
 
 
 @pytest.mark.parametrize(
-    ("shape", "output_dimension", "vertices"),
+    ("shape", "output_dimension", "work"),
     [
         ("POINT Z (1 2 3)", 3, 1),
         ("POINT M (1 2 3)", 3, 1),
         ("POINT ZM (1 2 3 4)", 4, 1),
         ("LINESTRING Z (0 0 5,1 1 5)", 3, 2),
-        ("POLYGON Z ((0 0 1,1 0 1,1 1 1,0 0 1))", 3, 4),
-        ("MULTIPOLYGON Z (((0 0 1,1 0 1,1 1 1,0 0 1)))", 3, 4),
+        ("POLYGON Z ((0 0 1,1 0 1,1 1 1,0 0 1))", 3, 5),
+        ("MULTIPOLYGON Z (((0 0 1,1 0 1,1 1 1,0 0 1)))", 3, 6),
     ],
 )
 def test_scan_handles_z_and_m_dimensions(
-    shape: str, output_dimension: Literal[2, 3, 4], vertices: int
+    shape: str, output_dimension: Literal[2, 3, 4], work: int
 ) -> None:
-    assert scan_wkb(_wkb(shape, output_dimension=output_dimension)) == vertices
+    assert scan_wkb(_wkb(shape, output_dimension=output_dimension)) == work
 
 
 def test_scan_skips_an_ewkb_srid_word() -> None:
@@ -328,7 +328,7 @@ def test_scan_rejects_deep_nesting_before_shapely_could_crash() -> None:
 def test_scan_accepts_nesting_up_to_the_depth_limit() -> None:
     blob = b"".join(struct.pack("<BII", 1, 7, 1) for _ in range(7))
     blob += point_wkb(1, 2)
-    assert scan_wkb(blob) == 1
+    assert scan_wkb(blob) == 8
 
 
 def test_scan_rejects_nesting_one_level_past_the_limit() -> None:
@@ -336,6 +336,62 @@ def test_scan_rejects_nesting_one_level_past_the_limit() -> None:
     blob += point_wkb(1, 2)
     with pytest.raises(GpkgRowError, match="too deep"):
         scan_wkb(blob)
+
+
+_EMPTY_RINGS = struct.pack("<BII", 1, 3, 1_000_000) + bytes(4 * 1_000_000)
+_EMPTY_CHILDREN = struct.pack("<BII", 1, 7, 10_000) + (
+    struct.pack("<BII", 1, 7, 0) * 10_000
+)
+
+
+@pytest.mark.parametrize(
+    ("blob", "work"),
+    [
+        pytest.param(_EMPTY_RINGS, 1_000_000, id="empty-rings"),
+        pytest.param(_EMPTY_CHILDREN, 10_000, id="empty-children"),
+    ],
+)
+def test_scan_charges_empty_rings_and_children(blob: bytes, work: int) -> None:
+    assert scan_wkb(blob) == work
+    with pytest.raises(GpkgRowError, match="too many vertices, rings and parts"):
+        scan_wkb(blob, max_work=1_000)
+
+
+@pytest.mark.parametrize("blob", [_EMPTY_RINGS, _EMPTY_CHILDREN])
+def test_work_over_the_budget_is_refused_before_shapely_runs(
+    monkeypatch: pytest.MonkeyPatch, blob: bytes
+) -> None:
+    parsed: list[bytes] = []
+    monkeypatch.setattr(gpkg_rows, "_from_wkb", parsed.append)
+
+    with pytest.raises(GpkgRowError, match="too many"):
+        decode_gpkg_geometry(gpkg_geometry(blob), transformer=None, max_work=1_000)
+
+    assert parsed == []
+
+
+def test_the_work_budget_runs_across_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    polygon = gpkg_geometry(_wkb("POLYGON((0 0,1 0,1 1,0 0))"))
+    path = write_geopackage(
+        tmp_path / "work.gpkg",
+        [GeoPackageTable("areas", features=[GeoPackageFeature(polygon)] * 2)],
+    )
+    parsed: list[bytes] = []
+    original = gpkg_rows._from_wkb  # pyright: ignore[reportPrivateUsage]
+
+    def parse(wkb: bytes) -> object:
+        parsed.append(wkb)
+        return original(wkb)
+
+    monkeypatch.setattr(gpkg_rows, "_from_wkb", parse)
+    monkeypatch.setattr(gpkg_rows, "MAX_TOTAL_VERTICES", 9)
+
+    with pytest.raises(GpkgRowError, match='"areas" has more than 9 vertices'):
+        _read_features(path)
+
+    assert len(parsed) == 1
 
 
 # --- Geometry decoding ----------------------------------------------------
@@ -438,7 +494,7 @@ def test_authority_resolution_builds_a_transformer() -> None:
 
 def test_definition_is_the_fallback_when_the_authority_is_unusable() -> None:
     transformer = resolve_layer_transformer(
-        _layer_with_srs(_srs(2180, "NONE", -1, definition="EPSG:2180"))
+        _layer_with_srs(_srs(2180, "NONE", -1, definition=CRS.from_epsg(2180).to_wkt()))
     )
     assert transformer is not None
     longitude, _ = transformer.transform(500_000, 300_000)
@@ -452,14 +508,93 @@ def test_definition_12_063_is_preferred_over_definition() -> None:
                 2180,
                 "NONE",
                 -1,
-                definition="EPSG:3857",
-                definition_12_063="EPSG:2180",
+                definition=CRS.from_epsg(3857).to_wkt(),
+                definition_12_063=CRS.from_epsg(2180).to_wkt(),
             )
         )
     )
     assert transformer is not None
     longitude, _ = transformer.transform(500_000, 300_000)
     assert math.isclose(longitude, 19.0, abs_tol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "srs",
+    [
+        pytest.param(_srs(1, "  epsg ", 2180), id="padded-authority"),
+        pytest.param(
+            _srs(1, "NONE", 0, definition=CRS.from_epsg(2180).to_wkt("WKT1_GDAL")),
+            id="wkt1",
+        ),
+    ],
+)
+def test_usable_systems_build_a_transformer(srs: GeoPackageSrs) -> None:
+    transformer = resolve_layer_transformer(_layer_with_srs(srs))
+
+    assert transformer is not None
+    longitude, _ = transformer.transform(500_000, 300_000)
+    assert math.isclose(longitude, 19.0, abs_tol=1e-6)
+
+
+_WKT_2180 = CRS.from_epsg(2180).to_wkt()
+_PROJ4_TOWGS = "+proj=longlat +ellps=GRS80 +nadgrids=/nonexistent"
+
+
+def _with_extension(name: str) -> str:
+    wkt = CRS.from_epsg(2180).to_wkt("WKT1_GDAL")
+    return f'{wkt[:-1]},EXTENSION["{name}","{_PROJ4_TOWGS}"]]'
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        pytest.param(_PROJ4_TOWGS, id="proj4-string"),
+        pytest.param("+nadgrids=/nonexistent", id="nadgrids"),
+        pytest.param("EPSG:2180", id="authority-string"),
+        pytest.param(_with_extension("PROJ4"), id="proj4-extension"),
+        pytest.param(_with_extension("PROJ4_GRIDS"), id="grids-extension"),
+        pytest.param(
+            _WKT_2180[:-1] + ',PARAMETERFILE["Grid","/nonexistent"]]',
+            id="parameter-file",
+        ),
+        pytest.param(
+            _WKT_2180.replace(
+                'METHOD["Transverse Mercator"',
+                'METHOD["PROJ tinshift file=/nonexistent"',
+            ),
+            id="proj-method",
+        ),
+        pytest.param(_WKT_2180 + " " * 32 * 1024 + "x", id="too-long"),
+    ],
+)
+def test_definitions_that_could_open_files_are_refused(definition: str) -> None:
+    with pytest.raises(GpkgRowError, match="could not be read"):
+        resolve_layer_transformer(
+            _layer_with_srs(_srs(1, "NONE", 0, definition=definition))
+        )
+
+
+@pytest.mark.parametrize(
+    ("srs", "message"),
+    [
+        pytest.param(
+            _srs(1, "+nadgrids=/nonexistent", 4326),
+            "could not be read",
+            id="injected-authority",
+        ),
+        pytest.param(_srs(1, "EPSG", 999_999), "could not be read", id="unknown-code"),
+        pytest.param(
+            _srs(1, "NONE", 0, definition='LOCAL_CS["Site",UNIT["metre",1]]'),
+            "could not be read",
+            id="local",
+        ),
+        pytest.param(_srs(1, "EPSG", 5701), "not a geographic", id="vertical"),
+        pytest.param(_srs(1, "EPSG", 4978), "not a geographic", id="geocentric"),
+    ],
+)
+def test_unusable_systems_are_refused(srs: GeoPackageSrs, message: str) -> None:
+    with pytest.raises(GpkgRowError, match=message):
+        resolve_layer_transformer(_layer_with_srs(srs))
 
 
 @pytest.mark.parametrize("definition", ["", "   ", "undefined", "Undefined"])
@@ -592,31 +727,152 @@ def test_rows_without_a_primary_key_have_no_id(tmp_path: Path) -> None:
     assert "id" not in features[0]
 
 
-def test_a_text_primary_key_is_not_used_as_the_feature_id(tmp_path: Path) -> None:
-    path = write_geopackage(tmp_path / "textpk.gpkg")
+def _add_roads(path: Path, key_type: str) -> None:
+    """A table whose primary key is not SQLite's integer row id."""
+
     with closing(sqlite3.connect(path, isolation_level=None)) as connection:
         connection.execute(
-            'CREATE TABLE "roads" ("code" TEXT PRIMARY KEY, "geom" GEOMETRY, '
-            '"name" TEXT)'
+            f'CREATE TABLE "roads" ("code" {key_type} PRIMARY KEY, '
+            '"geom" GEOMETRY, "name" TEXT)'
         )
         connection.execute(
             'INSERT INTO "roads" VALUES (?, ?, ?)',
             ("r-1", gpkg_geometry(point_wkb(1, 2)), "Main"),
         )
-        connection.execute(
-            "INSERT INTO gpkg_contents (table_name, data_type, identifier, srs_id) "
-            "VALUES ('roads', 'features', 'roads', 4326)"
-        )
-        connection.execute(
-            "INSERT INTO gpkg_geometry_columns VALUES "
-            "('roads', 'geom', 'GEOMETRY', 4326, 0, 0)"
-        )
+        _register_layer(connection, "roads")
+
+
+def _register_layer(connection: sqlite3.Connection, name: str) -> None:
+    connection.execute(
+        "INSERT INTO gpkg_contents (table_name, data_type, identifier, srs_id) "
+        "VALUES (?, 'features', ?, 4326)",
+        (name, name),
+    )
+    connection.execute(
+        "INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', 'GEOMETRY', 4326, 0, 0)",
+        (name,),
+    )
+
+
+@pytest.mark.parametrize("key_type", ["TEXT", "INT"])
+def test_a_text_primary_key_stays_a_property(tmp_path: Path, key_type: str) -> None:
+    path = write_geopackage(tmp_path / "textpk.gpkg")
+    _add_roads(path, key_type)
+
     features = _read_features(path)
+
     assert len(features) == 1
     assert "id" not in features[0]
-    properties = features[0]["properties"]
-    assert isinstance(properties, dict)
-    assert properties == {"name": "Main"}
+    assert features[0]["properties"] == {"code": "r-1", "name": "Main"}
+
+
+def test_a_view_keeps_its_untyped_expression_columns(tmp_path: Path) -> None:
+    path = write_geopackage(tmp_path / "view.gpkg")
+    _add_roads(path, "TEXT")
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute(
+            "CREATE VIEW labelled AS SELECT code, geom, name || '!' AS label FROM roads"
+        )
+        _register_layer(connection, "labelled")
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        (view, _) = list_vector_layers(connection)
+        features = read_layer_features(
+            connection,
+            view,
+            max_features=10,
+            transformer=None,
+            cancelled=lambda: False,
+            deadline=float("inf"),
+        )
+
+    assert features[0]["properties"] == {"code": "r-1", "label": "Main!"}
+
+
+def test_a_view_cannot_repeat_a_large_value_across_columns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_geopackage(
+        tmp_path / "wide.gpkg",
+        [
+            GeoPackageTable(
+                "places",
+                columns=[("body", "TEXT")],
+                features=[
+                    GeoPackageFeature(
+                        gpkg_geometry(point_wkb(1, 2)), {"body": "x" * 10_000}
+                    )
+                ],
+            )
+        ],
+    )
+    copies = ", ".join(f"body || '{i}' AS c{i}" for i in range(20))
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute(f"CREATE VIEW wide AS SELECT geom, {copies} FROM places")
+        _register_layer(connection, "wide")
+    monkeypatch.setattr(gpkg_rows, "MAX_VIEW_ROW_BYTES", 100_000)
+
+    with open_geopackage(path, timeout_seconds=10) as connection:
+        (_, view) = list_vector_layers(connection)
+        limit_before = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+        with pytest.raises(GpkgRowError, match='View "wide" has a value too large'):
+            read_layer_features(
+                connection,
+                view,
+                max_features=10,
+                transformer=None,
+                cancelled=lambda: False,
+                deadline=float("inf"),
+            )
+        limit_after = connection.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
+
+    assert limit_after == limit_before
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "coordinates"),
+    [
+        pytest.param(180.00000000000006, 2.0, [180.0, 2.0], id="antimeridian"),
+        pytest.param(1.0, -90.0000000005, [1.0, -90.0], id="south-pole"),
+    ],
+)
+def test_rounding_overshoots_are_clamped(
+    x: float, y: float, coordinates: list[float]
+) -> None:
+    geometry, _ = decode_gpkg_geometry(gpkg_geometry(point_wkb(x, y)), transformer=None)
+
+    assert geometry == {"type": "Point", "coordinates": coordinates}
+
+
+@pytest.mark.parametrize(
+    ("primary_key", "feature"),
+    [
+        pytest.param("fid", "Feature with id 2", id="id"),
+        pytest.param(None, "Feature in row 2", id="row"),
+    ],
+)
+def test_coordinates_outside_wgs84_name_the_feature(
+    tmp_path: Path, primary_key: str | None, feature: str
+) -> None:
+    path = write_geopackage(
+        tmp_path / "outside.gpkg",
+        [
+            GeoPackageTable(
+                "places",
+                primary_key=primary_key,
+                features=[
+                    GeoPackageFeature(gpkg_geometry(point_wkb(1, 2))),
+                    GeoPackageFeature(gpkg_geometry(point_wkb(181.0, 2))),
+                ],
+            )
+        ],
+    )
+
+    with pytest.raises(GpkgRowError) as raised:
+        _read_features(path)
+
+    assert str(raised.value).startswith(f'{feature} of layer "places": ')
+    assert "outside WGS84" in str(raised.value)
 
 
 def test_null_geometry_becomes_a_null_geojson_geometry(tmp_path: Path) -> None:
@@ -719,7 +975,23 @@ def test_the_property_text_cap_is_enforced(
         ],
     )
     monkeypatch.setattr(gpkg_rows, "MAX_TOTAL_PROPERTY_BYTES", 250)
-    with pytest.raises(GpkgRowError, match="property text"):
+    with pytest.raises(GpkgRowError, match="property data"):
+        _read_features(path)
+
+
+@pytest.mark.parametrize("value", [None, 1, 1.5])
+def test_values_without_text_still_count_against_the_property_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    columns = [(f"c{i}", "INTEGER") for i in range(20)]
+    feature = GeoPackageFeature(None, {name: value for name, _ in columns})
+    path = write_geopackage(
+        tmp_path / "nulls.gpkg",
+        [GeoPackageTable("places", columns=columns, features=[feature] * 3)],
+    )
+    monkeypatch.setattr(gpkg_rows, "MAX_TOTAL_PROPERTY_BYTES", 500)
+
+    with pytest.raises(GpkgRowError, match="property data"):
         _read_features(path)
 
 

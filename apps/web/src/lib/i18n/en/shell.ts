@@ -301,6 +301,9 @@ export const shell = {
   "canvas.gisLayer.layer.failed":
     "Couldn't read the layers. Try again or type the layer name.",
   "canvas.gisLayer.layer.retry": "Try again",
+  "canvas.gisLayer.layer.none": "This GeoPackage has no vector layers.",
+  "canvas.gisLayer.layer.noneReadable":
+    "None of these layers can be read, so none can be added.",
   "canvas.gisLayer.layer.noCrs": "No coordinate system",
   "canvas.gisLayer.layer.count": {
     one: "{count} feature",
@@ -330,10 +333,17 @@ export const shell = {
   "canvas.gisLayer.discard.title": "Discard this layer?",
   "canvas.gisLayer.discard.body": "What you entered will be lost.",
   "canvas.gisLayer.error.url": "Enter a valid service address.",
+  "canvas.gisLayer.error.urlQuery":
+    "Remove the query or fragment: everything from ? or # onwards.",
+  "canvas.gisLayer.error.urlLocal":
+    "The server can't reach localhost. Enter a public address.",
   "canvas.gisLayer.error.bounds":
     "West must be below East and South below North.",
+  "canvas.gisLayer.error.boundsIncomplete":
+    "Enter all four bounds as numbers, with a dot for decimals.",
+  "canvas.gisLayer.error.advanced": "Check the values under More options.",
   "canvas.gisLayer.error.required": "Required.",
-  "canvas.gisLayer.error.limit": "Enter a whole number from 1 to 250,000.",
+  "canvas.gisLayer.error.limit": "Enter a whole number from 1 to 10,000.",
 
   "canvas.reason.readOnly": "You can't edit this graph right now.",
   "canvas.reason.running": "Wait until the run finishes.",

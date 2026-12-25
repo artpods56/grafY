@@ -17,7 +17,7 @@ Paths are relative to `src/grafy_plugin_gis/`.
 
 | Module | Operators |
 | --- | --- |
-| `features/` | `gis.table.to_features`, `gis.features.to_table`, `gis.geojson.parse`, `gis.wfs.import` |
+| `features/` | `gis.table.to_features`, `gis.features.to_table`, `gis.geojson.parse`, `gis.gpkg.read`, `gis.wfs.import` |
 | `maps/` | `gis.map.vector_layer`, `gis.map.raster_layer`, `gis.map.raster_mosaic`, `gis.map.wms_layer`, `gis.map.compose` |
 | `raster/` | `gis.raster.mask` and the mask compiler |
 | `join/` | `gis.spatial_join` |

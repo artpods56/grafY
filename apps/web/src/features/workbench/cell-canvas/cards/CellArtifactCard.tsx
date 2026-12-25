@@ -51,6 +51,7 @@ import {
   retryMapFrame,
   useMapFrame,
   useMapFrameRequest,
+  useMapRejected,
 } from "../../artifacts/geo-map/use-map-frame";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
 import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
@@ -1982,8 +1983,10 @@ function GeoJsonFileCardPreview({
   fallback: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const frame = useMapFrame(artifactId);
-  if (frame === null) return mode === "offscreen" ? null : fallback;
+  // Only a refusal turns the card back into text. Any other failure keeps the
+  // map plate and its retry.
+  const rejected = useMapRejected(artifactId);
+  if (rejected) return mode === "offscreen" ? null : fallback;
   return children;
 }
 
@@ -2447,9 +2450,9 @@ export function ArtifactPlatePreview({
       ? surface.artifact.artifact_id
       : null;
   const geoJsonFrame = useMapFrame(geoJsonId);
+  const geoJsonRejected = useMapRejected(geoJsonId);
   const showingMap =
-    surface.previewKind === "map" ||
-    (geoJsonId !== null && geoJsonFrame !== null);
+    surface.previewKind === "map" || (geoJsonId !== null && !geoJsonRejected);
   const canActivate =
     interactive &&
     selected &&

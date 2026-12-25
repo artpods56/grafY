@@ -508,3 +508,32 @@ describe("useCanvasFilePlacement.placeArtifactOnInput", () => {
     );
   });
 });
+
+describe("useCanvasFilePlacement file drops", () => {
+  it.each([
+    ["takes a file dropped on the canvas", false, 1],
+    ["leaves a drop that something above already handled", true, 0],
+  ])("%s", async (_, handled, calls) => {
+    const canvas = document.createElement("div");
+    canvas.setAttribute("data-cell-canvas", "true");
+    document.body.append(canvas);
+    // jsdom lays nothing out: the canvas is under every point.
+    document.elementsFromPoint = () => [canvas];
+    const { input } = harness();
+    await renderHook(useCanvasFilePlacement, input);
+    const files = [new File(["a"], "a.txt"), new File(["b"], "b.txt")];
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: { types: ["Files"], files },
+    });
+    if (handled) drop.preventDefault();
+
+    await React.act(async () => {
+      document.body.dispatchEvent(drop);
+    });
+
+    expect(input.requestAddFiles).toHaveBeenCalledTimes(calls);
+    canvas.remove();
+    Reflect.deleteProperty(document, "elementsFromPoint");
+  });
+});

@@ -28,7 +28,7 @@ export interface LibraryArtifactOption {
 
 /** The file extensions each tab's picker accepts. */
 const TAB_ACCEPT: Record<GisFileTabKind, string> = {
-  geojson: ".geojson,.json,application/geo+json,application/json",
+  geojson: ".geojson,application/geo+json",
   gpkg: ".gpkg",
   raster: ".tiff,.tif,image/tiff",
 };
@@ -40,7 +40,7 @@ function layerOptionLabel(layer: GpkgLayerOption): string {
     parts.push(t("canvas.gisLayer.layer.count", { count: layer.featureCount }));
   }
   parts.push(layer.crs ?? t("canvas.gisLayer.layer.noCrs"));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export interface GisFileTabProps {
@@ -129,11 +129,13 @@ export function GisFileTab({
             data-drag-active={dragActive || undefined}
             onDragOver={(event) => {
               event.preventDefault();
+              event.stopPropagation();
               setDragActive(true);
             }}
             onDragLeave={() => setDragActive(false)}
             onDrop={(event) => {
               event.preventDefault();
+              event.stopPropagation();
               setDragActive(false);
               pickFile(event.dataTransfer.files[0]);
             }}
@@ -248,21 +250,32 @@ function GpkgLayerFields({
   }
 
   // phase === "ready"
+  if (layersState.layers.length === 0) {
+    return <Notice tone="warning">{t("canvas.gisLayer.layer.none")}</Notice>;
+  }
+  const noneReadable = layersState.layers.every((layer) => !layer.readable);
   const options: SelectOption[] = layersState.layers.map((layer) => ({
     value: layer.name,
     label: layerOptionLabel(layer),
     disabled: !layer.readable,
   }));
   return (
-    <Field label={t("canvas.gisLayer.layer.field")}>
-      <Select
-        block
-        aria-label={t("canvas.gisLayer.layer.field")}
-        value={layersState.selected}
-        options={options}
-        onValueChange={(value) => onLayerSelected(value)}
-        placeholder={t("canvas.gisLayer.layer.field")}
-      />
-    </Field>
+    <div {...stylex.props(s.fieldGroup)}>
+      {noneReadable ? (
+        <Notice tone="warning">
+          {t("canvas.gisLayer.layer.noneReadable")}
+        </Notice>
+      ) : null}
+      <Field label={t("canvas.gisLayer.layer.field")}>
+        <Select
+          block
+          aria-label={t("canvas.gisLayer.layer.field")}
+          value={layersState.selected}
+          options={options}
+          onValueChange={(value) => onLayerSelected(value)}
+          placeholder={t("canvas.gisLayer.layer.field")}
+        />
+      </Field>
+    </div>
   );
 }

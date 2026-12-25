@@ -184,11 +184,14 @@ class ArtifactGeoService:
         try:
             if artifact.artifact_type == GEOJSON_FILE_ARTIFACT_TYPE:
                 collection = await load_geojson_file_collection(artifact, self._storage)
+                property_fields = await asyncio.to_thread(
+                    infer_feature_property_fields, collection.features
+                )
                 fields = [
                     GeoPropertyFieldResponse(
                         id=field.id, title=field.title, value_type=field.value_type
                     )
-                    for field in infer_feature_property_fields(collection.features)
+                    for field in property_fields
                 ]
                 feature_layer = GeoRenderLayerResponse(
                     id=str(artifact.id),

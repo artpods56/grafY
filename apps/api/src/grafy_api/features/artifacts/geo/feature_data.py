@@ -1,5 +1,6 @@
 """Load stored feature collections as exact features or drawable GeoJSON."""
 
+import asyncio
 import json
 from typing import cast
 
@@ -74,8 +75,8 @@ async def load_geojson_file_collection(
     # Malformed geometry types and oversized coordinate integers can fail
     # during the parser's set lookup or conversion to float.
     try:
-        return GeoFeatureCollection.from_geojson_bytes(
-            raw_bytes, source_name=source_name
+        return await asyncio.to_thread(
+            GeoFeatureCollection.from_geojson_bytes, raw_bytes, source_name
         )
     except (ValueError, TypeError, OverflowError) as exc:
         raise WorkbenchOperationError(
@@ -161,8 +162,8 @@ class GeoFeatureReader:
         if artifact.artifact_type == GEOJSON_FILE_ARTIFACT_TYPE:
             collection = await load_geojson_file_collection(artifact, self._storage)
             if include_indices:
-                return _indexed_geojson(collection.features)
-            return collection.canonical_json_bytes()
+                return await asyncio.to_thread(_indexed_geojson, collection.features)
+            return await asyncio.to_thread(collection.canonical_json_bytes)
         if (
             artifact.artifact_type != GEO_FEATURE_COLLECTION_ARTIFACT_TYPE
             or artifact.schema_version != 1
@@ -190,5 +191,5 @@ class GeoFeatureReader:
                 f"Could not load the features of artifact {artifact.id}"
             ) from exc
         if include_indices:
-            return _indexed_geojson(loaded.payload.features)
+            return await asyncio.to_thread(_indexed_geojson, loaded.payload.features)
         return loaded.content

@@ -90,11 +90,11 @@ class GpkgLayerSummary(ApiResponse):
     title: str
     geometry_type: str
     feature_count: int | None
-    """``None`` when counting the layer took too long."""
+    """``None`` when the layer could not be counted, or not in time."""
     crs: str | None
     """For example ``EPSG:2180``; ``None`` when the layer has none."""
     readable: bool
-    """``False`` when the layer has no usable coordinate system."""
+    """``False`` when ``gis.gpkg.read`` would refuse the layer."""
 
 
 class GpkgLayersResponse(ApiResponse):
