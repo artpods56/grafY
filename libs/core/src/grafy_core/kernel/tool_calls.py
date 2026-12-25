@@ -21,6 +21,7 @@ from types import MappingProxyType
 
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.kernel.instances import (
+    BrokenConnection,
     ExpandedGraph,
     ExpandedInstance,
     InstanceKey,
@@ -44,7 +45,7 @@ def with_arguments(
     """The graph with ``key``'s instance reading ``arguments`` on their ports.
 
     An argument replaces whatever fed its ``(to_port, to_plug)`` slot: an incoming
-    connection or an origin the document held. Every other slot is untouched, so
+    connection, a broken one, or an origin the document held. Every other slot is untouched, so
     inputs wired from upstream stay fixed. Removing a connection cannot break the
     topological order, so ``order`` is kept as it is.
 
@@ -74,7 +75,17 @@ def with_arguments(
         connections=kept_connections,
         origins=(*kept_origins, *arguments),
     )
-    return _with_instance(graph, called)
+    return _with_instance(
+        graph,
+        called,
+        broken=tuple(
+            broken
+            for broken in graph.broken
+            if broken.slot is None
+            or broken.slot.key != key
+            or (broken.slot.port, broken.slot.plug) not in slots
+        ),
+    )
 
 
 def with_port_arguments(
@@ -120,7 +131,15 @@ def with_port_arguments(
             *placed,
         ),
     )
-    return _with_instance(graph, called)
+    return _with_instance(
+        graph,
+        called,
+        broken=tuple(
+            broken
+            for broken in graph.broken
+            if broken.slot is None or (broken.slot.key, broken.slot.port) != (key, port)
+        ),
+    )
 
 
 def _instance(graph: ExpandedGraph, key: InstanceKey) -> ExpandedInstance:
@@ -133,10 +152,16 @@ def _instance(graph: ExpandedGraph, key: InstanceKey) -> ExpandedInstance:
     return instance
 
 
-def _with_instance(graph: ExpandedGraph, called: ExpandedInstance) -> ExpandedGraph:
+def _with_instance(
+    graph: ExpandedGraph,
+    called: ExpandedInstance,
+    *,
+    broken: tuple[BrokenConnection, ...],
+) -> ExpandedGraph:
     return replace(
         graph,
         instances=MappingProxyType({**graph.instances, called.key: called}),
+        broken=broken,
     )
 
 

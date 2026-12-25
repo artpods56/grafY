@@ -77,6 +77,11 @@ class LiveToolPatch(ToolModel):
     query_name_column: GraphPresentationViewColumnId | None = None
     query_lon_column: GraphPresentationViewColumnId | None = None
     query_lat_column: GraphPresentationViewColumnId | None = None
+    query_ignore_coordinates: bool | None = Field(
+        default=None,
+        description="Look up by name alone, without the query coordinates. Null "
+        "goes back to false",
+    )
     output_port: GraphIdentifier | None = None
     output_id_column: GraphPresentationViewColumnId | None = None
     output_label_column: GraphPresentationViewColumnId | None = None

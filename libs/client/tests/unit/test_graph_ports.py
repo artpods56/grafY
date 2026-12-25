@@ -86,6 +86,26 @@ def test_the_catalog_resolver_exposes_what_the_shared_fixture_says(
     assert exposed == _FIXTURE["interfaces"][graph_id]
 
 
+@pytest.mark.parametrize(
+    ("graph_id", "shapes"),
+    [
+        ("mapped-edge", {"table": "many"}),
+        ("mapped-disabled", {"list": "many", "table": "one"}),
+        ("mapped-origin", {"table": "many"}),
+        ("nested-mapped", {"table": "many"}),
+        ("mapped-call", {"table@load@both": "one", "table@clean@both": "many"}),
+        ("mapped-call-twice", {"candidates": "many"}),
+    ],
+)
+def test_a_step_that_runs_once_per_item_exposes_lists(
+    graph_id: str, shapes: dict[str, str]
+) -> None:
+    interface = graph_interface(_PROJECT, graph_id, _CATALOG)
+
+    exposed = {port.name: port.contract.shape.value for port in interface.outputs}
+    assert exposed == shapes
+
+
 def test_a_catalog_can_be_passed_in_place_of_a_resolver() -> None:
     resolved = graph_interface(_PROJECT, "nested", CatalogPortResolver(_CATALOG))
 

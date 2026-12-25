@@ -130,8 +130,10 @@ async def add_call_node(
     """Place another Graph of this Project as one node, like calling a function.
 
     The ports that Graph leaves open become this node's ports: every input nothing
-    feeds and every output nothing reads. `ports` in the result lists their names,
-    titles, types and whether each is required. Wire them by those names with
+    feeds and every output nothing reads. `ports` in the result lists what wiring
+    needs: names, titles, types, whether each is required, and shapes. A port with
+    `instance_plugs` takes one plug per connection. Of the inputs that share an
+    `exclusive_group`, wire at most one. Wire them by those names with
     `apply_project_commands` (an `add_edge` inside `in_graph`)."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
@@ -181,6 +183,10 @@ def _placed_port(port: InterfacePort) -> dict[str, Any]:
         "kind": contract.kind,
         "type": type_name,
         "required": contract.required,
+        "shape": contract.shape.value,
+        "accepted_shapes": [shape.value for shape in contract.accepted_shapes],
+        "instance_plugs": contract.instance_plugs,
+        "exclusive_group": contract.exclusive_group,
     }
 
 

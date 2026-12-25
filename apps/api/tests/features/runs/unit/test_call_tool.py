@@ -21,7 +21,11 @@ from grafy_testkit.api.run_harness import (
     origin,
 )
 
-from apps.api.tests.features.runs.unit.run_support import GRAPH
+from apps.api.tests.features.runs.unit.run_support import (
+    GRAPH,
+    lost_input_project,
+    lost_output_project,
+)
 
 
 async def call_sink(
@@ -187,4 +191,90 @@ async def test_a_tool_call_on_a_service_node_is_rejected_with_its_node_id(
 
     assert raised.value.code == "nothing_to_compute"
     assert raised.value.node_id == "value"
+    await service.close()
+
+
+@pytest.mark.parametrize("node_id", ["k", "after"], ids=["call", "downstream"])
+@pytest.mark.parametrize("fed", [False, True], ids=["unfed", "arguments"])
+async def test_a_tool_call_that_needs_a_call_with_a_lost_input_is_rejected(
+    node_id: str,
+    fed: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_input_project())
+    ports = ("value@v", "value@w") if node_id == "k" else ("extra",)
+    arguments = [
+        origin(node_id, to_port=port, origin_id=f"o-{port}") for port in ports if fed
+    ]
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.service.call_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id=GRAPH,
+            call_path=(),
+            node_id=node_id,
+            arguments=arguments,
+        )
+
+    assert raised.value.code == "invalid_document"
+    assert raised.value.node_id == "k"
+    assert "has no input 'value'" in str(raised.value)
+    assert service.runner.calls == []
+    await service.close()
+
+
+async def test_a_tool_call_on_the_reader_of_a_lost_output_needs_an_argument_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_output_project())
+    service.release("reader")
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.service.call_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id=GRAPH,
+            call_path=(),
+            node_id="reader",
+            arguments=(),
+        )
+    calls_after_rejection = list(service.runner.calls)
+    result = await call_sink(service, "given", node_id="reader")
+
+    assert raised.value.code == "invalid_document"
+    assert "has no output 'gone'" in str(raised.value)
+    assert calls_after_rejection == []
+    # The argument stands in for the lost connection, so nothing is missing.
+    assert result.outputs
+    assert service.runner.calls == ["reader"]
+    await service.close()
+
+
+async def test_a_graph_call_runs_only_the_outputs_no_broken_connection_reaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_input_project())
+    service.release("alone")
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.service.call_graph(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id=GRAPH,
+            arguments=(),
+        )
+    result = await service.service.call_graph(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH,
+        arguments=(),
+        outputs=("value@alone",),
+    )
+
+    assert raised.value.code == "invalid_document"
+    assert result.output_fingerprints is not None
+    assert list(result.output_fingerprints) == ["value@alone"]
+    assert service.runner.calls == ["alone"]
     await service.close()

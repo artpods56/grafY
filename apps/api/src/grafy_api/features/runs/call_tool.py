@@ -22,7 +22,11 @@ from grafy_core.kernel.tool_calls import (
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 from pydantic import ValidationError
 
-from grafy_api.features.runs._engine.planning import RunPlanning, expand_document
+from grafy_api.features.runs._engine.planning import (
+    RunPlanning,
+    expand_document,
+    reject_broken_connections,
+)
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.scheduling import RunScheduling
 from grafy_api.features.runs.call_graph import CallGraph
@@ -139,6 +143,7 @@ class CallTool:
                 node_id=node_id,
             )
         self._reject_unknown_outputs(called_node, outputs)
+        reject_broken_connections(called, [key])
         runtime = self.projects.for_project(workspace_id, project_id)
         plan = without_pointer(
             await plan_run(

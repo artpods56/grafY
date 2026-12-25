@@ -13,7 +13,11 @@ from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, Instanc
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.results import SuccessContext
 
-from grafy_api.features.runs._engine.planning import RunPlanning, expand_document
+from grafy_api.features.runs._engine.planning import (
+    RunPlanning,
+    expand_document,
+    reject_broken_connections,
+)
 from grafy_api.features.runs._engine.public_config import step_settings
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.watchers import RunWatchers
@@ -62,6 +66,11 @@ class StartRun:
             targets,
             service_operators=self.planning.service_operators,
         )
+        asked = list(keys)
+        if not targets:
+            # A whole Graph includes its call nodes, even one that exposes nothing.
+            asked.extend(call for call in expanded.calls if not call.call_path)
+        reject_broken_connections(expanded, asked)
         runtime = self.projects.for_project(workspace_id, project_id)
         plan = await plan_run(
             graph=expanded,

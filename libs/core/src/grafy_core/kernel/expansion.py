@@ -17,15 +17,16 @@ A list input and an artifact type can be left open too. Their values sit on the
 call node, as input plugs and type bindings, and are handed to the inner node
 here because that is where the operator reads them.
 
-A connection onto a port the callee does not expose is skipped;
-``call_site_issues`` reports it at the call site, where the user can see it.
+An enabled connection onto a port the callee does not expose cannot be placed. It
+is kept in ``ExpandedGraph.broken``, and ``broken_connections`` says whether what a
+Run or call asks for depends on one.
 
 The function is pure: it reads the document, mutates nothing, performs no I/O,
 and raises :class:`ExpansionError` when the expanded instances form a cycle.
 """
 
 import heapq
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -36,9 +37,11 @@ from grafy_core.domain.graph_documents import (
     GraphOrigin,
 )
 from grafy_core.kernel.instances import (
+    BrokenConnection,
     Connection,
     ExpandedGraph,
     ExpandedInstance,
+    InstanceInput,
     InstanceKey,
     numbered_plug_id,
     with_numbered_plugs,
@@ -97,12 +100,11 @@ class _Visit:
 
 
 @dataclass(frozen=True, slots=True)
-class _Endpoint:
-    """One end of an edge or origin: an instance's port and the plug it lands on."""
+class _OutputEnd:
+    """The instance and port an edge really reads."""
 
     key: InstanceKey
     port: str
-    plug: str | None
 
 
 def source_key(
@@ -163,6 +165,7 @@ class _Wiring:
     project_id: str
     interfaces: Mapping[str, GraphInterface]
     pending: Mapping[InstanceKey, _Pending]
+    broken: list[BrokenConnection] = field(default_factory=list[BrokenConnection])
 
     def wire(self, visit: _Visit) -> None:
         nodes = {node.id: node for node in visit.graph.document.nodes}
@@ -173,9 +176,23 @@ class _Wiring:
         for edge in visit.graph.document.edges:
             if not edge.enabled:
                 continue
+            reader = nodes[edge.to_node]
             source = self._output(visit, nodes[edge.from_node], edge.from_port)
-            target = self._input(visit, nodes[edge.to_node], edge.to_port, edge.to_plug)
-            if source is None or target is None:
+            target = self._input(visit, reader, edge.to_port, edge.to_plug)
+            if target is None:
+                self._lost_input(visit, reader, edge.to_port)
+                continue
+            if source is None:
+                self.broken.append(
+                    BrokenConnection(
+                        call=self._node_key(visit, nodes[edge.from_node]),
+                        callee_id=nodes[edge.from_node].operator_id,
+                        direction="output",
+                        port=edge.from_port,
+                        target=self._node_key(visit, reader),
+                        slot=target,
+                    )
+                )
                 continue
             self.pending[target.key].connections.append(
                 Connection(
@@ -196,6 +213,7 @@ class _Wiring:
                 visit, nodes[origin.to_node], origin.to_port, origin.to_plug
             )
             if target is None:
+                self._lost_input(visit, nodes[origin.to_node], origin.to_port)
                 continue
             self.pending[target.key].origins.append(
                 origin.model_copy(
@@ -207,15 +225,26 @@ class _Wiring:
                 )
             )
 
-    def _output(self, visit: _Visit, node: GraphNode, port: str) -> _Endpoint | None:
+    def _lost_input(self, visit: _Visit, call: GraphNode, port: str) -> None:
+        key = self._node_key(visit, call)
+        self.broken.append(
+            BrokenConnection(
+                call=key,
+                callee_id=call.operator_id,
+                direction="input",
+                port=port,
+                target=key,
+                slot=None,
+            )
+        )
+
+    def _output(self, visit: _Visit, node: GraphNode, port: str) -> _OutputEnd | None:
         if not _is_call(node):
-            return _Endpoint(self._node_key(visit, node), port, None)
+            return _OutputEnd(self._node_key(visit, node), port)
         exposed = self.interfaces[node.operator_id].output(port)
         if exposed is None:
             return None
-        return _Endpoint(
-            self._exposed_key(visit, node, exposed), exposed.source.port, None
-        )
+        return _OutputEnd(self._exposed_key(visit, node, exposed), exposed.source.port)
 
     def _input(
         self,
@@ -223,21 +252,21 @@ class _Wiring:
         node: GraphNode,
         port: str,
         plug: str | None,
-    ) -> _Endpoint | None:
+    ) -> InstanceInput | None:
         """Where a value aimed at ``port`` lands.
 
         A call node that feeds a list port also hands over its plugs for it, so the
         inner node reads the caller's list and not the empty one it was saved with.
         """
         if not _is_call(node):
-            return _Endpoint(self._node_key(visit, node), port, plug)
+            return InstanceInput(self._node_key(visit, node), port, plug)
         exposed = self.interfaces[node.operator_id].input(port)
         if exposed is None:
             return None
         key = self._exposed_key(visit, node, exposed)
         inner_port = exposed.source.port
         if not exposed.contract.instance_plugs:
-            return _Endpoint(key, inner_port, None)
+            return InstanceInput(key, inner_port, None)
         supplied = [item.id for item in node.input_plugs if item.port == port]
         self.pending[key].supplied_plugs[inner_port] = len(supplied)
         inner_plug = (
@@ -245,7 +274,7 @@ class _Wiring:
             if plug is None
             else numbered_plug_id(inner_port, supplied.index(plug) + 1)
         )
-        return _Endpoint(key, inner_port, inner_plug)
+        return InstanceInput(key, inner_port, inner_plug)
 
     def _node_key(self, visit: _Visit, node: GraphNode) -> InstanceKey:
         return InstanceKey(self.project_id, visit.graph.id, visit.call_path, node.id)
@@ -472,7 +501,58 @@ def expand_graph(
         instances={key: draft[key] for key in order},
         order=order,
         calls=wiring.calls(visits),
+        broken=tuple(wiring.broken),
     )
 
 
-__all__ = ["ExpansionError", "expand_graph", "source_key"]
+def upstream_closure(
+    graph: ExpandedGraph, targets: Iterable[InstanceKey]
+) -> set[InstanceKey]:
+    """``targets`` and every instance they read, directly or not."""
+    reached: set[InstanceKey] = set()
+    frontier = list(targets)
+    while frontier:
+        key = frontier.pop()
+        if key in reached:
+            continue
+        reached.add(key)
+        frontier.extend(
+            connection.source for connection in graph.instances[key].connections
+        )
+    return reached
+
+
+def broken_connections(
+    graph: ExpandedGraph, targets: Iterable[InstanceKey]
+) -> tuple[BrokenConnection, ...]:
+    """The broken connections that ``targets`` depend on, in document order.
+
+    A target is an instance or a placed call node. A call node that lost a value
+    taints everything inside it: which inner step the value was for can no longer
+    be told.
+    """
+    if not graph.broken:
+        return ()
+    asked = list(targets)
+    instances = [key for target in asked for key in graph.calls.get(target, (target,))]
+    reached = {*asked, *upstream_closure(graph, instances)}
+    return tuple(
+        broken
+        for broken in graph.broken
+        if any(_is_at_or_inside(key, broken.target) for key in reached)
+    )
+
+
+def _is_at_or_inside(key: InstanceKey, node: InstanceKey) -> bool:
+    """Whether ``key`` is ``node`` or was placed by it, when ``node`` is a call."""
+    inside = (*node.call_path, node.node_id)
+    return key == node or key.call_path[: len(inside)] == inside
+
+
+__all__ = [
+    "ExpansionError",
+    "broken_connections",
+    "expand_graph",
+    "source_key",
+    "upstream_closure",
+]

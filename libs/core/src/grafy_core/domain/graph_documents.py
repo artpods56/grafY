@@ -558,6 +558,9 @@ class GraphPresentationViewPaneSourceLiveTool(GraphValue):
     query_name_column: GraphPresentationViewColumnId | None = None
     query_lon_column: GraphPresentationViewColumnId | None = None
     query_lat_column: GraphPresentationViewColumnId | None = None
+    # Look up by name alone: the query sends no coordinates even when the item
+    # table has columns for them.
+    query_ignore_coordinates: bool = Field(default_factory=bool)
     output_port: GraphIdentifier | None = None
     # Which column of a result table plays each role, for a tool whose table
     # names them differently. None leaves the choice to the client.

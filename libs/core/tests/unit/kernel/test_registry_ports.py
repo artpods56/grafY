@@ -62,7 +62,6 @@ _ReadPages.input_contract = InputContract(
             accepts=ArtifactTypeVariable("T"),
             variadic=True,
             instance_plugs=True,
-            spare_plugs=True,
             required=False,
         ),
     },
@@ -126,11 +125,7 @@ def test_ports_follow_the_contract_and_leave_config_ports_out(
     assert [port.name for port in resolved.outputs] == ["values"]
     scan, extra = resolved.inputs
     assert (scan.title, scan.artifact_type, scan.required) == ("Scan", TEXT, True)
-    assert (extra.variadic, extra.instance_plugs, extra.spare_plugs) == (
-        True,
-        True,
-        True,
-    )
+    assert (extra.variadic, extra.instance_plugs) == (True, True)
     assert resolved.outputs[0].description == "One value per page."
 
 

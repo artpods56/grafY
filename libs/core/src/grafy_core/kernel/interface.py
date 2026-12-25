@@ -21,7 +21,7 @@ from typing import Literal, Protocol
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.services import ServiceContractKey
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import GraphEdge, GraphNode
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
     GraphCallCycleError,
@@ -55,7 +55,6 @@ class PortContract:
     required: bool
     variadic: bool
     instance_plugs: bool
-    spare_plugs: bool
     exclusive_group: str | None
 
 
@@ -244,17 +243,68 @@ def _derive(
     if graph_id in derived:
         return
     graph = project.get_graph(graph_id)
+    mapped = _mapped_inputs(graph)
     node_ports: dict[str, _NodePorts] = {}
     for node in graph.document.nodes:
         if node.kind == CALL_NODE_KIND:
             _derive(project, node.operator_id, ports, (*path, graph_id), derived)
             callee = project.get_graph(node.operator_id)
-            node_ports[node.id] = _call_ports(node, callee, derived[callee.id])
+            placed = _call_ports(node, callee, derived[callee.id])
+            node_ports[node.id] = _run_per_item(placed, mapped.get(node.id, set()))
             continue
         resolved = ports.ports_of(node)
-        if resolved is not None:
-            node_ports[node.id] = _operator_ports(graph, node, resolved)
+        if resolved is None:
+            continue
+        placed = _operator_ports(graph, node, resolved)
+        if node.id in mapped:
+            placed = replace(placed, outputs=tuple(map(_listed, placed.outputs)))
+        node_ports[node.id] = placed
     derived[graph_id] = _expose(graph, node_ports)
+
+
+def _mapped_inputs(graph: GraphDefinition) -> dict[str, set[str]]:
+    """The ports of each node that an enabled edge or a held value maps over."""
+    mapped: dict[str, set[str]] = {}
+    for feed in (*graph.document.edges, *graph.document.origins):
+        if feed.collection_mode != "map":
+            continue
+        if isinstance(feed, GraphEdge) and not feed.enabled:
+            continue
+        mapped.setdefault(feed.to_node, set()).add(feed.to_port)
+    return mapped
+
+
+def _run_per_item(call: _NodePorts, mapped: set[str]) -> _NodePorts:
+    """A call node's ports when a list is mapped over some of its inputs.
+
+    Expansion hands the list to the step that owns the input, so that step runs
+    once per item and its outputs become lists. The callee's other steps still run
+    once, and their outputs keep their shape.
+    """
+    steps = {_step(port) for port in call.inputs if port.name in mapped}
+    return replace(
+        call,
+        outputs=tuple(
+            _listed(port) if _step(port) in steps else port for port in call.outputs
+        ),
+    )
+
+
+def _step(port: _NodePort) -> tuple[tuple[str, ...], str]:
+    """The step that owns a port, among those placed under one call node."""
+    return (port.source.call_path, port.source.node_id)
+
+
+def _listed(port: _NodePort) -> _NodePort:
+    """An output of a step that runs once per item. An engine is never a list."""
+    if port.contract.kind == "service":
+        return port
+    return replace(
+        port,
+        contract=replace(
+            port.contract, shape=PortShape.MANY, accepted_shapes=(PortShape.MANY,)
+        ),
+    )
 
 
 def _operator_ports(

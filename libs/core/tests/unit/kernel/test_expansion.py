@@ -20,9 +20,18 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphOrigin,
 )
-from grafy_core.kernel.expansion import ExpansionError, expand_graph
+from grafy_core.kernel.expansion import (
+    ExpansionError,
+    broken_connections,
+    expand_graph,
+)
 from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
+from grafy_core.kernel.instances import (
+    BrokenConnection,
+    ExpandedGraph,
+    InstanceInput,
+    InstanceKey,
+)
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.project import (
@@ -359,7 +368,7 @@ def test_a_diamond_of_calls_places_the_shared_callee_once_per_path() -> None:
     }
 
 
-def test_edges_onto_unknown_call_ports_are_skipped() -> None:
+def test_connections_onto_unknown_call_ports_are_kept_apart_as_broken() -> None:
     main = graph(
         "main",
         [make_node("s"), call_node("c", "double"), make_node("sink")],
@@ -375,6 +384,106 @@ def test_edges_onto_unknown_call_ports_are_skipped() -> None:
     assert expanded.instances[key("double", "f", ("c",))].connections == ()
     assert expanded.instances[key("double", "f", ("c",))].origins == ()
     assert expanded.instances[key("main", "sink")].connections == ()
+    call = key("main", "c")
+    sink = key("main", "sink")
+    assert expanded.broken == (
+        BrokenConnection(call, "double", "input", "nope", call, None),
+        BrokenConnection(
+            call, "double", "output", "nope", sink, InstanceInput(sink, "value", None)
+        ),
+        BrokenConnection(call, "double", "input", "nowhere", call, None),
+    )
+
+
+def _broken_ports(expanded: ExpandedGraph, *targets: InstanceKey) -> list[str]:
+    return [broken.port for broken in broken_connections(expanded, targets)]
+
+
+def test_a_lost_call_input_reaches_the_call_its_insides_and_what_reads_them() -> None:
+    main = graph(
+        "main",
+        [
+            make_node("s"),
+            call_node("c", "middle"),
+            make_node("sink"),
+            make_node("after"),
+            make_node("apart"),
+        ],
+        [
+            make_edge("e-bad", "s", "c", to_port="gone"),
+            make_edge("e-out", "c", "sink", from_port="r"),
+            make_edge("e-after", "sink", "after"),
+            make_edge("e-apart", "s", "apart"),
+        ],
+    )
+    middle = graph("middle", [call_node("inner", "double")])
+
+    expanded = expand(main, middle, double_graph())
+
+    assert _broken_ports(expanded, key("main", "c")) == ["gone"]
+    assert _broken_ports(expanded, key("middle", "inner", ("c",))) == ["gone"]
+    assert _broken_ports(expanded, key("double", "f", ("c", "inner"))) == ["gone"]
+    assert _broken_ports(expanded, key("main", "after")) == ["gone"]
+    assert _broken_ports(expanded, key("main", "s"), key("main", "apart")) == []
+
+
+def test_a_lost_call_output_reaches_its_reader_and_not_the_call() -> None:
+    main = graph(
+        "main",
+        [call_node("c", "double"), make_node("sink"), make_node("after")],
+        [
+            make_edge("e-bad", "c", "sink", from_port="gone"),
+            make_edge("e-after", "sink", "after"),
+        ],
+    )
+
+    expanded = expand(main, double_graph())
+
+    assert _broken_ports(expanded, key("main", "after")) == ["gone"]
+    assert _broken_ports(expanded, key("main", "c")) == []
+
+
+def test_a_lost_output_read_by_another_call_reaches_that_calls_insides() -> None:
+    main = graph(
+        "main",
+        [call_node("c", "double"), call_node("d", "double")],
+        [make_edge("e-bad", "c", "d", from_port="gone", to_port="x")],
+    )
+
+    expanded = expand(main, double_graph())
+
+    inner = key("double", "f", ("d",))
+    assert expanded.broken[0].slot == InstanceInput(inner, "x", None)
+    assert _broken_ports(expanded, inner) == ["gone"]
+    assert _broken_ports(expanded, key("main", "d")) == ["gone"]
+    assert _broken_ports(expanded, key("main", "c")) == []
+
+
+def test_a_call_id_that_starts_a_deeper_path_is_not_taken_for_it() -> None:
+    main = graph(
+        "main",
+        [make_node("s"), call_node("c", "double"), call_node("c2", "double")],
+        [make_edge("e-bad", "s", "c", to_port="gone")],
+    )
+
+    expanded = expand(main, double_graph())
+
+    assert _broken_ports(expanded, key("main", "c2")) == []
+
+
+def test_a_disabled_connection_onto_a_lost_port_is_not_broken() -> None:
+    main = graph(
+        "main",
+        [make_node("s"), call_node("c", "double"), make_node("sink")],
+        [
+            make_edge("e-in", "s", "c", to_port="gone", enabled=False),
+            make_edge("e-out", "c", "sink", from_port="gone", enabled=False),
+        ],
+    )
+
+    expanded = expand(main, double_graph())
+
+    assert expanded.broken == ()
 
 
 def test_a_disabled_edge_supplies_nothing() -> None:

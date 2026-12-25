@@ -17,16 +17,22 @@ from grafy_testkit.api.run_harness import (
     call_node,
     caller_graph,
     child_graph,
+    edge,
     graph,
     harness,
     main_graph,
     never_node,
     origin,
+    secret_node,
     side_graph,
     value_node,
 )
 
-from apps.api.tests.features.runs.unit.run_support import GRAPH
+from apps.api.tests.features.runs.unit.run_support import (
+    GRAPH,
+    lost_input_project,
+    lost_output_project,
+)
 
 
 def unread_call_graph() -> GraphDefinition:
@@ -403,4 +409,129 @@ async def test_two_calls_of_one_graph_with_one_value_compute_once(
     assert {snapshot.state for snapshot in callees} == {InstanceState.FRESH}
     assert len({snapshot.fingerprint for snapshot in callees}) == 1
     assert run.graph_id == GRAPH
+    await service.close()
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        (),
+        (RunTarget("k"),),
+        (RunTarget("v", ("k",)),),
+        (RunTarget("after"),),
+        (RunTarget("alone"), RunTarget("k")),
+    ],
+    ids=["whole-graph", "call", "step-in-call", "downstream", "beside-a-good-one"],
+)
+async def test_a_run_that_needs_a_call_with_a_lost_input_is_rejected(
+    targets: tuple[RunTarget, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_input_project())
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=targets)
+
+    assert raised.value.code == "invalid_document"
+    assert raised.value.node_id == "k"
+    assert "Node 'k' of graph 'main' has no input 'value'" in str(raised.value)
+    assert service.rows.added == []
+    assert service.runner.calls == []
+    await service.close()
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [(), (RunTarget("reader"),), (RunTarget("after"),)],
+    ids=["whole-graph", "reader", "downstream"],
+)
+async def test_a_run_that_needs_a_lost_call_output_is_rejected(
+    targets: tuple[RunTarget, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_output_project())
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=targets)
+
+    assert raised.value.code == "invalid_document"
+    assert raised.value.node_id == "k"
+    assert "Node 'k' of graph 'main' has no output 'gone'" in str(raised.value)
+    assert service.rows.added == []
+    assert service.runner.calls == []
+    await service.close()
+
+
+@pytest.mark.parametrize(
+    ("project", "target", "computed"),
+    [
+        (lost_input_project(), "alone", "alone"),
+        (lost_input_project(), "src", "src"),
+        (lost_output_project(), "alone", "alone"),
+        (lost_output_project(), "k", "v"),
+    ],
+    ids=["beside-input", "upstream-of-input", "beside-output", "call-itself"],
+)
+async def test_a_step_that_does_not_need_the_broken_connection_still_runs(
+    project: ProjectDocument,
+    target: str,
+    computed: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=project)
+
+    run = await service.start(targets=[RunTarget(target)])
+    finished = await service.complete(computed, run_id=run.id)
+
+    assert finished.status is RunStatus.SUCCEEDED
+    assert service.runner.calls == [computed]
+    await service.close()
+
+
+async def test_a_disabled_stale_connection_does_not_block_its_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=lost_input_project(enabled=False))
+
+    run = await service.start(targets=[RunTarget("k")])
+    finished = await service.complete("v", "w", run_id=run.id)
+
+    assert finished.status is RunStatus.SUCCEEDED
+    assert sorted(service.runner.calls) == ["v", "w"]
+    await service.close()
+
+
+async def test_a_value_held_on_a_lost_call_input_rejects_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = graph(GRAPH, [call_node("k", "child")], origins=[origin("k")])
+    child = graph("child", [secret_node("v")], origins=[origin("v")])
+    service = harness(
+        tmp_path, monkeypatch, project=ProjectDocument(graphs=(held, child))
+    )
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=[RunTarget("k")])
+
+    assert raised.value.code == "invalid_document"
+    assert raised.value.node_id == "k"
+    await service.close()
+
+
+async def test_a_whole_run_rejects_a_broken_call_that_exposes_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main = graph(
+        GRAPH, [value_node("src"), call_node("k", "child")], [edge("src", "k")]
+    )
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=ProjectDocument(graphs=(main, graph("child", []))),
+    )
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start()
+
+    assert raised.value.code == "invalid_document"
+    assert service.runner.calls == []
     await service.close()

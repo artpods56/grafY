@@ -389,6 +389,48 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         assert final == before
 
 
+def test_a_live_tool_patch_sets_and_clears_ignoring_coordinates(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-views-ignore-coordinates.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        view = stage.ok(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": _spec(_card_id(stage, project_id, token)),
+            },
+            token=token,
+        )["view"]
+
+        shown: list[object] = []
+        for patch in (
+            {"query_ignore_coordinates": True},
+            {"paused": True},
+            {"query_ignore_coordinates": None},
+        ):
+            view = stage.ok(
+                "revise_view",
+                {
+                    "project_id": project_id,
+                    "graph_id": "main",
+                    "view_id": view["id"],
+                    "expected_version": view["version"],
+                    "operations": [
+                        {"op": "update_pane", "pane_id": "lookup", "tool": patch}
+                    ],
+                },
+                token=token,
+            )["view"]
+            pane = next(p for p in view["panes"] if p["id"] == "lookup")
+            shown.append(pane["source"].get("query_ignore_coordinates"))
+
+    # A patch that leaves the field out keeps it; null goes back to the default.
+    assert shown == [True, True, False]
+
+
 def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-views-nodes.sqlite3") as stage:
         token = stage.editor_token

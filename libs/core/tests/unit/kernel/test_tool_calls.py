@@ -11,7 +11,12 @@ from dataclasses import replace
 import pytest
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.instances import (
+    BrokenConnection,
+    ExpandedGraph,
+    InstanceInput,
+    InstanceKey,
+)
 from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
 from grafy_core.kernel.tool_calls import (
     UnknownToolInstanceError,
@@ -219,6 +224,45 @@ def test_an_argument_leaves_the_calls_of_the_graph_in_place() -> None:
 
     assert by_slot.calls == calls
     assert by_port.calls == calls
+
+
+def _with_broken(*slots: InstanceInput | None) -> ExpandedGraph:
+    """``tool``'s graph with one lost call output per slot."""
+    call = replace(TOOL, node_id="call")
+    return replace(
+        _graph(),
+        broken=tuple(
+            BrokenConnection(call, "callee", "output", "gone", TOOL, slot)
+            for slot in slots
+        ),
+    )
+
+
+def test_an_argument_stands_in_for_a_broken_connection_on_its_slot() -> None:
+    value = InstanceInput(TOOL, "value", None)
+    extra = InstanceInput(TOOL, "extra", None)
+    elsewhere = InstanceInput(replace(TOOL, node_id="source"), "value", None)
+    graph = _with_broken(value, extra, elsewhere, None)
+
+    by_slot = with_arguments(graph, TOOL, [_argument(1)])
+    by_port = with_port_arguments(
+        graph, TOOL, "value", [_argument(1)], instance_plugs=False
+    )
+
+    assert [broken.slot for broken in by_slot.broken] == [extra, elsewhere, None]
+    assert [broken.slot for broken in by_port.broken] == [extra, elsewhere, None]
+
+
+def test_an_argument_for_one_plug_leaves_a_broken_connection_on_another() -> None:
+    graph = _with_broken(InstanceInput(TOOL, "value", "a"))
+
+    by_slot = with_arguments(graph, TOOL, [_argument(1)])
+    by_port = with_port_arguments(
+        graph, TOOL, "value", [_argument(1)], instance_plugs=False
+    )
+
+    assert by_slot.broken == graph.broken
+    assert by_port.broken == ()
 
 
 def test_a_port_argument_is_readdressed_from_the_exposed_name() -> None:

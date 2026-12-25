@@ -8,7 +8,7 @@ from uuid import UUID
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphOrigin
-from grafy_core.kernel.expansion import source_key
+from grafy_core.kernel.expansion import source_key, upstream_closure
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.interface import GraphInterface, InterfacePort, graph_interface
@@ -21,6 +21,7 @@ from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     describe_key,
     expand_document,
+    reject_broken_connections,
 )
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.scheduling import RunScheduling
@@ -106,6 +107,7 @@ class CallGraph:
             )
             for port in selected
         }
+        reject_broken_connections(called, targets.values())
         _require_fed_inputs(
             face, called, graph_id=callee.id, prefix=prefix, targets=targets.values()
         )
@@ -256,7 +258,7 @@ def _require_fed_inputs(
     A step the requested outputs do not depend on never runs, so what it lacks
     does not matter.
     """
-    needed = _upstream_closure(called, targets)
+    needed = upstream_closure(called, targets)
     for port in face.inputs:
         if not port.contract.required:
             continue
@@ -276,23 +278,6 @@ def _require_fed_inputs(
             node_id=key.node_id,
             field=port.name,
         )
-
-
-def _upstream_closure(
-    graph: ExpandedGraph, targets: Iterable[InstanceKey]
-) -> set[InstanceKey]:
-    """``targets`` and every instance they read, directly or not."""
-    reached: set[InstanceKey] = set()
-    frontier = list(targets)
-    while frontier:
-        key = frontier.pop()
-        if key in reached:
-            continue
-        reached.add(key)
-        frontier.extend(
-            connection.source for connection in graph.instances[key].connections
-        )
-    return reached
 
 
 def _conceal_call(plan: RunPlan, hidden: frozenset[InstanceKey]) -> RunPlan:

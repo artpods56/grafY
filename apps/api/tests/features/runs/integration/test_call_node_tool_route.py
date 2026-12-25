@@ -66,6 +66,7 @@ from grafy_testkit.api.run_harness import (
     graph,
     harness,
     live_node,
+    secret_node,
 )
 from grafy_testkit.api.sdk import asgi_client
 from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
@@ -547,6 +548,26 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
 
     assert updated_pointer == pointer
     assert stored_result is not None
+
+
+async def test_a_call_node_with_a_connection_its_graph_lost_is_422(
+    calls: RouteSetup,
+) -> None:
+    client, service, _app_ = calls
+    service.documents.edit(
+        service.documents.document.replace_graph_document(
+            "child", graph("child", [secret_node("f"), secret_node("g")]).document
+        )
+    )
+
+    response = await client.raw.post(_call_url("main", "call-a"), json={})
+
+    assert response.status_code == 422
+    detail = _detail(response)
+    assert detail["code"] == "invalid_document"
+    assert detail["node_id"] == "call-a"
+    assert "has no input 'value'" in str(detail["message"])
+    assert service.runner.calls == []
 
 
 async def test_a_call_node_refuses_an_output_its_graph_does_not_expose(

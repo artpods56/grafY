@@ -114,6 +114,8 @@ def _patched_tool(
     fields = source.model_dump()
     for name in patch.model_fields_set:
         value = getattr(patch, name)
+        if name == "query_ignore_coordinates" and value is None:
+            value = False
         fields[name] = (
             tuple(value) if name == "target_map_pane_ids" and value else value
         )

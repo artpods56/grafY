@@ -115,7 +115,6 @@ def _input_contract(port: InputPortSpec) -> PortContract:
         required=port.required,
         variadic=port.variadic,
         instance_plugs=port.instance_plugs,
-        spare_plugs=port.spare_plugs,
         exclusive_group=port.exclusive_group,
     )
 
@@ -136,7 +135,6 @@ def _output_contract(port: OutputPortSpec) -> PortContract:
         required=port.required,
         variadic=False,
         instance_plugs=False,
-        spare_plugs=False,
         exclusive_group=None,
     )
 

@@ -158,6 +158,7 @@ def edge(
     from_port: str = "value",
     to_port: str = "value",
     edge_id: str | None = None,
+    enabled: bool = True,
 ) -> GraphEdge:
     return make_edge(
         f"{from_node}->{to_node}" if edge_id is None else edge_id,
@@ -165,6 +166,7 @@ def edge(
         to_node,
         from_port=from_port,
         to_port=to_port,
+        enabled=enabled,
     )
 
 

@@ -21,6 +21,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.kernel.interface import (
     CallSiteIssue,
+    GraphInterface,
     InterfacePort,
     PortSource,
     call_site_issues,
@@ -303,7 +304,6 @@ def test_a_port_keeps_every_fact_of_its_operator_that_names_no_sibling() -> None
         accepted_shapes=(PortShape.ONE, PortShape.MANY),
         variadic=True,
         instance_plugs=True,
-        spare_plugs=True,
         required=False,
         also_accepts=(ArtifactTypeKey(id="scalar.number", schema_version=1),),
     )
@@ -319,7 +319,91 @@ def test_a_port_keeps_every_fact_of_its_operator_that_names_no_sibling() -> None
 
     assert resolved is not None
     assert tuple(port.contract for port in interface.inputs) == resolved.inputs
-    assert interface.inputs[0].contract.spare_plugs is True
+
+
+def _shapes(interface: GraphInterface) -> dict[str, tuple[str, tuple[str, ...]]]:
+    return {
+        port.name: (
+            port.contract.shape.value,
+            tuple(shape.value for shape in port.contract.accepted_shapes),
+        )
+        for port in interface.outputs
+    }
+
+
+_ONE = ("one", ("one",))
+_MANY = ("many", ("many",))
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_an_enabled_map_edge_makes_a_steps_output_a_list(enabled: bool) -> None:
+    edge = make_edge(
+        "e",
+        "source",
+        "inner",
+        from_port="value",
+        collection_mode="map",
+        enabled=enabled,
+    )
+    nodes = [
+        make_node("source", operator_id="source"),
+        make_node("inner", operator_id="step"),
+    ]
+    project = ProjectDocument(graphs=(_graph("g", nodes, [edge]),))
+
+    interface = graph_interface(project, "g", PORTS)
+
+    assert _shapes(interface)["result"] == (_MANY if enabled else _ONE)
+
+
+def test_a_mapped_step_keeps_its_engine_output_as_declared() -> None:
+    engine = ServiceContractKey("test.engine", 1)
+    ports = FakePorts(
+        {
+            "both": FakeOperator(
+                "Both",
+                inputs=(InputPortSpec(name="value", accepts=NUMBER),),
+                outputs=(
+                    OutputPortSpec(name="result", produces=NUMBER),
+                    OutputPortSpec(
+                        name="engine",
+                        produces=None,
+                        kind="service",
+                        service_contracts=(engine,),
+                    ),
+                ),
+            )
+        }
+    )
+    held = make_origin("o", "n", collection_mode="map")
+    project = ProjectDocument(
+        graphs=(_graph("g", [make_node("n", operator_id="both")], origins=[held]),)
+    )
+
+    interface = graph_interface(project, "g", ports)
+
+    assert _shapes(interface) == {"result": _MANY, "engine": _ONE}
+
+
+def test_mapping_over_a_call_widens_only_the_step_that_owns_the_input() -> None:
+    callee = _graph(
+        "callee",
+        [
+            make_node("first", operator_id="step"),
+            make_node("second", operator_id="other"),
+        ],
+    )
+    caller = _graph(
+        "caller",
+        [_call("call", "callee")],
+        origins=[make_origin("o", "call", collection_mode="map")],
+    )
+    project = ProjectDocument(graphs=(caller, callee))
+
+    interfaces = graph_interfaces(project, ("caller",), PORTS)
+
+    assert _shapes(interfaces["caller"]) == {"result": _MANY, "answer": _ONE}
+    assert _shapes(interfaces["callee"]) == {"result": _ONE, "answer": _ONE}
 
 
 def test_interfaces_come_with_their_callees_first() -> None:

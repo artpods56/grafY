@@ -156,7 +156,15 @@ def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> 
             token=token,
         )
 
-    table = {"kind": "artifact", "type": "table.data@1", "required": True}
+    table = {
+        "kind": "artifact",
+        "type": "table.data@1",
+        "required": True,
+        "shape": "one",
+        "accepted_shapes": ["one"],
+        "instance_plugs": False,
+        "exclusive_group": None,
+    }
     assert placed["commands"] == ["add_call_node"]
     assert placed["ports"] == {
         "inputs": [{"name": "table", "title": "Fragments", **table}],
@@ -165,6 +173,47 @@ def test_a_call_node_reports_the_ports_its_graph_leaves_open(tmp_path: Path) -> 
             {"name": "issues", "title": "Merge issues", **table},
         ],
     }
+
+
+def test_a_call_node_reports_how_its_list_port_is_wired(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-canvas-call-list.sqlite3") as stage:
+        token = stage.editor_token
+        project = cast(
+            dict[str, Any], stage.ok("create_project", {"name": "Lists"}, token=token)
+        )
+        project_id = str(project["id"])
+        _ = stage.ok(
+            "add_graph",
+            {"project_id": project_id, "graph_id": "child", "name": "Child"},
+            token=token,
+        )
+        _ = stage.ok(
+            "add_nodes",
+            {
+                "project_id": project_id,
+                "graph_id": "child",
+                "nodes": [{"id": "collect", "operator_id": "sequence.collect"}],
+            },
+            token=token,
+        )
+
+        placed = stage.ok(
+            "add_call_node",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "callee_graph_id": "child",
+                "node_id": "step",
+            },
+            token=token,
+        )
+
+    (items,) = placed["ports"]["inputs"]
+    (collected,) = placed["ports"]["outputs"]
+    assert items["instance_plugs"] is True
+    assert collected["instance_plugs"] is False
+    assert collected["shape"] == "many"
+    assert collected["accepted_shapes"] == ["many"]
 
 
 def test_moving_and_resizing_send_the_workbench_commands(tmp_path: Path) -> None:
