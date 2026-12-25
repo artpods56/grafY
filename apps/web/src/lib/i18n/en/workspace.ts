@@ -212,6 +212,8 @@ export const workspace = {
     "Enter the verified email address of an existing GrafY user.",
   "settings.members.notFound":
     "No eligible GrafY user was found for that verified email.",
+  "settings.members.recipientChanged":
+    "No invitation was sent: this email now belongs to a different account. Find the person again.",
   "settings.section.general": "General",
   "settings.section.members": "Members",
   "settings.section.teams": "Teams",

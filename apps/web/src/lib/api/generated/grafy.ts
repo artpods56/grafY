@@ -7755,6 +7755,21 @@ export interface components {
             /** Slug */
             readonly slug: string;
         };
+        /**
+         * WorkspaceInvitationCandidatePersonResponse
+         * @description The looked-up account. Only the lookup names its id, for confirmation.
+         */
+        readonly WorkspaceInvitationCandidatePersonResponse: {
+            /** Display Name */
+            readonly display_name: string | null;
+            /** Email */
+            readonly email: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            readonly user_id: string;
+        };
         /** WorkspaceInvitationCandidateRequest */
         readonly WorkspaceInvitationCandidateRequest: {
             /** Email */
@@ -7762,12 +7777,17 @@ export interface components {
         };
         /** WorkspaceInvitationCandidateResponse */
         readonly WorkspaceInvitationCandidateResponse: {
-            readonly recipient: components["schemas"]["WorkspaceInvitationPersonResponse"];
+            readonly recipient: components["schemas"]["WorkspaceInvitationCandidatePersonResponse"];
         };
         /** WorkspaceInvitationCreateRequest */
         readonly WorkspaceInvitationCreateRequest: {
             /** Email */
             readonly email: string;
+            /**
+             * Expected User Id
+             * @description The `user_id` from the candidate lookup that was confirmed. When set, the request is refused with 409 if the email now belongs to someone else.
+             */
+            readonly expected_user_id?: string | null;
             readonly role: components["schemas"]["WorkspaceRole"];
         };
         /** WorkspaceInvitationOwnerResponse */

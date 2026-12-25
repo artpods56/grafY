@@ -10,7 +10,11 @@ import {
 } from "./workspace-invitation-reducer";
 
 const candidate = {
-  recipient: { display_name: "Alex", email: "alex@example.com" },
+  recipient: {
+    user_id: "user-alex",
+    display_name: "Alex",
+    email: "alex@example.com",
+  },
 };
 
 describe("Workspace invitation", () => {
@@ -32,8 +36,86 @@ describe("Workspace invitation", () => {
       { kind: "editRole", role: "owner" },
     ]);
 
-    expect(result.effects).toEqual([{ kind: "send", snapshot }]);
+    expect(result.effects).toEqual([
+      {
+        kind: "send",
+        snapshot: { ...snapshot, expected_user_id: "user-alex" },
+      },
+    ]);
     expect(result.state).toMatchObject({ phase: "sending", snapshot });
+  });
+
+  it("sends the account confirmed by the latest lookup, not an earlier one", () => {
+    const relooked = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "lookup" },
+      { kind: "found", requestId: 1, candidate },
+      { kind: "back" },
+      { kind: "lookup" },
+      {
+        kind: "found",
+        requestId: 2,
+        candidate: {
+          recipient: { ...candidate.recipient, user_id: "user-blair" },
+        },
+      },
+    ]);
+
+    const result = runEffectReducer(invitationReducer, relooked.state, {
+      kind: "send",
+    });
+
+    expect(result.effects).toEqual([
+      {
+        kind: "send",
+        snapshot: {
+          email: "alex@example.com",
+          role: "viewer",
+          expected_user_id: "user-blair",
+        },
+      },
+    ]);
+  });
+
+  it("drops the confirmation and keeps the draft when the recipient changed", () => {
+    const sending = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "editRole", role: "owner" },
+      { kind: "lookup" },
+      { kind: "found", requestId: 1, candidate },
+      { kind: "send" },
+    ]);
+
+    const result = runEffectReducer(invitationReducer, sending.state, {
+      kind: "sendFailed",
+      error: "conflict",
+      recipientChanged: true,
+    });
+
+    expect(result.effects).toEqual([{ kind: "focusEmail" }]);
+    expect(result.state).toEqual({
+      phase: "editing",
+      requestId: 1,
+      draft: { email: "alex@example.com", role: "owner" },
+      fieldError: "recipientChanged",
+    });
+  });
+
+  it("keeps the confirmation after any other send failure", () => {
+    const sending = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "lookup" },
+      { kind: "found", requestId: 1, candidate },
+      { kind: "send" },
+    ]);
+
+    const result = runEffectReducer(invitationReducer, sending.state, {
+      kind: "sendFailed",
+      error: "offline",
+    });
+
+    expect(result.effects).toEqual([{ kind: "reportError", error: "offline" }]);
+    expect(result.state).toMatchObject({ phase: "confirming", candidate });
   });
 
   it.each([

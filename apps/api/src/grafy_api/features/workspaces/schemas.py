@@ -107,6 +107,14 @@ class WorkspaceInvitationCandidateRequest(BaseModel):
 
 class WorkspaceInvitationCreateRequest(WorkspaceInvitationCandidateRequest):
     role: WorkspaceRole
+    expected_user_id: UUID | None = Field(
+        default=None,
+        description=(
+            "The `user_id` from the candidate lookup that was confirmed. When set, "
+            "the request is refused with 409 if the email now belongs to someone "
+            "else."
+        ),
+    )
 
 
 class WorkspaceInvitationPersonResponse(BaseModel):
@@ -114,8 +122,14 @@ class WorkspaceInvitationPersonResponse(BaseModel):
     display_name: str | None
 
 
+class WorkspaceInvitationCandidatePersonResponse(WorkspaceInvitationPersonResponse):
+    """The looked-up account. Only the lookup names its id, for confirmation."""
+
+    user_id: UUID
+
+
 class WorkspaceInvitationCandidateResponse(BaseModel):
-    recipient: WorkspaceInvitationPersonResponse
+    recipient: WorkspaceInvitationCandidatePersonResponse
 
 
 class WorkspaceInvitationOwnerResponse(BaseModel):

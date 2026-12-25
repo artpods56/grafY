@@ -5,13 +5,16 @@ import type {
 } from "@/lib/api/contract";
 import type { EffectReducer } from "@/lib/state/effect-reducer";
 
-type Invitation = WorkspaceInvitationCreateRequest;
+type Invitation = Pick<WorkspaceInvitationCreateRequest, "email" | "role">;
+
+/** What was confirmed: the address, the role and the account the lookup named. */
+type ConfirmedInvitation = Invitation & { readonly expected_user_id: string };
 
 export type InvitationState = { readonly requestId: number } & (
   | {
       readonly phase: "editing";
       readonly draft: Invitation;
-      readonly fieldError?: "empty" | "notFound";
+      readonly fieldError?: "empty" | "notFound" | "recipientChanged";
     }
   | { readonly phase: "lookingUp"; readonly snapshot: Invitation }
   | {
@@ -40,12 +43,12 @@ type Action =
   | { kind: "back" }
   | { kind: "send" }
   | { kind: "sent" }
-  | { kind: "sendFailed"; error: unknown };
+  | { kind: "sendFailed"; error: unknown; recipientChanged?: boolean };
 
 type Effect =
   | { kind: "lookup"; requestId: number; snapshot: Invitation }
   | { kind: "focusEmail" }
-  | { kind: "send"; snapshot: Invitation }
+  | { kind: "send"; snapshot: ConfirmedInvitation }
   | { kind: "reportError"; error: unknown };
 
 export const initialInvitation: InvitationState = {
@@ -112,13 +115,29 @@ export const invitationReducer: EffectReducer<
       return { phase: "editing", requestId, draft: values };
     case "send":
       if (state.phase !== "confirming") return state;
-      exec({ kind: "send", snapshot: state.snapshot });
+      exec({
+        kind: "send",
+        snapshot: {
+          ...state.snapshot,
+          expected_user_id: state.candidate.recipient.user_id,
+        },
+      });
       return { ...state, phase: "sending" };
     case "sent":
       if (state.phase !== "sending") return state;
       return { ...initialInvitation, requestId };
     case "sendFailed":
       if (state.phase !== "sending") return state;
+      // The confirmation names the wrong account now: only a new lookup helps.
+      if (action.recipientChanged) {
+        exec({ kind: "focusEmail" });
+        return {
+          phase: "editing",
+          requestId,
+          draft: values,
+          fieldError: "recipientChanged",
+        };
+      }
       exec({ kind: "reportError", error: action.error });
       return { ...state, phase: "confirming" };
   }
