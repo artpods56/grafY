@@ -371,11 +371,11 @@ function queueRows(
 /** The configured columns and the cells the item shows in them now. */
 function reviewCoordinates(item: DecisionQueueItem): ReviewCoordinates | null {
   const { lon, lat } = item.coordinateColumns ?? {};
-  if (!lon || !lat) return null;
+  if (!lon && !lat) return null;
   const cells = shownCells(item, item.reflected);
   return {
-    lon: { ...lon, shown: cells[lon.id] },
-    lat: { ...lat, shown: cells[lat.id] },
+    lon: lon ? { ...lon, shown: cells[lon.id] } : null,
+    lat: lat ? { ...lat, shown: cells[lat.id] } : null,
   };
 }
 

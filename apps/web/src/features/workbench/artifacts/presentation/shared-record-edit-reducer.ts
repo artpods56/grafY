@@ -147,9 +147,10 @@ export interface CoordinateCell extends CoordinateColumn {
   readonly shown: unknown;
 }
 
+/** A step may name one coordinate column only. It then has no map point. */
 export interface ReviewCoordinates {
-  readonly lon: CoordinateCell;
-  readonly lat: CoordinateCell;
+  readonly lon: CoordinateCell | null;
+  readonly lat: CoordinateCell | null;
 }
 
 interface DraftInput {
@@ -158,9 +159,10 @@ interface DraftInput {
   /** A fresh decision starts from the source values currently on screen. */
   readonly fromSource?: boolean;
   /**
-   * Null or absent unless the step names both coordinate columns. Then a
+   * The configured coordinate columns, null when the step names none. A
    * decision holds its coordinates once (#600): either a whole point with no
-   * coordinate override, or no point and any change in `fieldOverrides`.
+   * coordinate override, or no point and any change in `fieldOverrides`. Only a
+   * step that names both columns can hold a point.
    */
   readonly coordinates?: ReviewCoordinates | null;
 }
@@ -392,27 +394,39 @@ function copyOverrides(
 }
 
 function coordinateAxes(coordinates: ReviewCoordinates) {
-  return [
-    ["lon", coordinates.lon],
-    ["lat", coordinates.lat],
-  ] as const;
+  const axes: ["lon" | "lat", CoordinateCell][] = [];
+  if (coordinates.lon) axes.push(["lon", coordinates.lon]);
+  if (coordinates.lat) axes.push(["lat", coordinates.lat]);
+  return axes;
+}
+
+/** Both columns, or null when the step has nowhere to write a whole point. */
+function pointColumns(coordinates: ReviewCoordinates | null | undefined) {
+  const { lon, lat } = coordinates ?? {};
+  return lon && lat ? { lon, lat } : null;
 }
 
 /**
  * Older decisions can hold a point and coordinate overrides. The point wins, as
- * it does when the step runs. Half a point is written over its cell there, so
- * it is kept as that cell.
+ * it does when the step runs, and is snapped as a new one would be. Half a
+ * point, or a point with only one configured column, is written over its cell
+ * there, so it is kept as that cell.
  */
 function withOneCoordinateSource(
   draft: RecordDraft,
   coordinates: ReviewCoordinates | null | undefined,
 ): RecordDraft {
-  if (!coordinates || (draft.lon === null && draft.lat === null)) return draft;
-  const whole = draft.lon !== null && draft.lat !== null;
+  const { lon, lat } = draft;
+  if (!coordinates || (lon === null && lat === null)) return draft;
   const fieldOverrides = copyOverrides(draft.fieldOverrides);
+  const columns = pointColumns(coordinates);
+  if (columns && lon !== null && lat !== null) {
+    delete fieldOverrides[columns.lon.id];
+    delete fieldOverrides[columns.lat.id];
+    return { ...draft, ...snapPoint({ lon, lat }, columns), fieldOverrides };
+  }
   for (const [axis, column] of coordinateAxes(coordinates)) {
-    if (whole) delete fieldOverrides[column.id];
-    else if (draft[axis] !== null) {
+    if (draft[axis] !== null) {
       fieldOverrides[column.id] = coordinateCell(
         draft[axis],
         column.type,
@@ -420,9 +434,7 @@ function withOneCoordinateSource(
       );
     }
   }
-  return whole
-    ? { ...draft, fieldOverrides }
-    : { ...draft, fieldOverrides, lon: null, lat: null };
+  return { ...draft, fieldOverrides, lon: null, lat: null };
 }
 
 /** The shown cell as an override of its own column's type. */
@@ -431,16 +443,21 @@ function shownOverride({ type, shown }: CoordinateCell): unknown {
   return value === null ? (shown ?? null) : coordinateCell(value, type, shown);
 }
 
-/** The point a gesture leaves: both numbers, snapped to their columns. */
+/**
+ * The point a gesture leaves: both numbers, snapped to their columns. Without
+ * both columns there is none; a related pick's cell still shows through them.
+ */
 function gesturePoint(
   lon: number | null,
   lat: number | null,
   coordinates: ReviewCoordinates | null | undefined,
 ): Pick<RecordDraft, "lon" | "lat"> {
   const point = { lon: finiteOrNull(lon), lat: finiteOrNull(lat) };
-  if (!coordinates) return point;
-  if (point.lon === null || point.lat === null) return { lon: null, lat: null };
-  return snapPoint({ lon: point.lon, lat: point.lat }, coordinates);
+  const columns = pointColumns(coordinates);
+  if (!columns || point.lon === null || point.lat === null) {
+    return { lon: null, lat: null };
+  }
+  return snapPoint({ lon: point.lon, lat: point.lat }, columns);
 }
 
 function withoutColumns(
@@ -455,7 +472,9 @@ function withoutColumns(
 function coordinateIds(
   coordinates: ReviewCoordinates | null | undefined,
 ): string[] {
-  return coordinates ? [coordinates.lon.id, coordinates.lat.id] : [];
+  return coordinates
+    ? coordinateAxes(coordinates).map(([, column]) => column.id)
+    : [];
 }
 
 function seedDraft(
@@ -670,6 +689,8 @@ export function reduceSharedEdit(
       });
     }
     case "set_pin": {
+      // The server refuses a pin it cannot write, which would block the batch.
+      if (!pointColumns(action.coordinates)) return state;
       const seeded = seedDraft(state, action, "manual_pin");
       return withDraft(state, {
         ...seeded,

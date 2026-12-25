@@ -77,6 +77,11 @@ function apply(state: SharedEditState, action: SharedEditAction) {
 }
 
 const HASH = "hash-1";
+/** A pin is only taken on a step that names both coordinate columns. */
+const PIN_COLUMNS: ReviewCoordinates = {
+  lon: { id: "longitude", type: "number", shown: 1 },
+  lat: { id: "latitude", type: "number", shown: 2 },
+};
 
 describe("reduceSharedEdit", () => {
   it("drops the field edits a new pick makes stale, and its old point", () => {
@@ -87,6 +92,7 @@ describe("reduceSharedEdit", () => {
       lon: 30.2,
       lat: 54.3,
       basedOnHash: HASH,
+      coordinates: PIN_COLUMNS,
     }).state;
     for (const [columnId, value] of [
       ["ocr_text", "Krakow"],
@@ -131,6 +137,7 @@ describe("reduceSharedEdit", () => {
       lon: 30.1,
       lat: 54.2,
       basedOnHash: HASH,
+      coordinates: PIN_COLUMNS,
     }).state;
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "picked",
@@ -146,6 +153,7 @@ describe("reduceSharedEdit", () => {
       lon: 30.2,
       lat: 54.3,
       basedOnHash: HASH,
+      coordinates: PIN_COLUMNS,
     }).state;
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "manual_pin",
@@ -576,7 +584,14 @@ describe("proposed and handback decisions", () => {
         value: "Mohylew",
         basedOnHash: HASH,
       },
-      { type: "set_pin", key: "12", lon: 31, lat: 55, basedOnHash: HASH },
+      {
+        type: "set_pin",
+        key: "12",
+        lon: 31,
+        lat: 55,
+        basedOnHash: HASH,
+        coordinates: PIN_COLUMNS,
+      },
       {
         type: "pick_candidate",
         candidateSource: "group",
@@ -585,6 +600,7 @@ describe("proposed and handback decisions", () => {
         lon: 32,
         lat: 56,
         basedOnHash: HASH,
+        coordinates: PIN_COLUMNS,
       },
       { type: "set_note", key: "12", note: "human note", basedOnHash: HASH },
       { type: "reject", key: "12", basedOnHash: HASH },
@@ -956,6 +972,107 @@ describe("one coordinate source (#600)", () => {
 
     expect(after).toMatchObject({ lon: 30, lat: 54 });
     expect(after?.fieldOverrides).toEqual(OTHER_EDITS);
+  });
+
+  it.each(["approve_current", "accept_new_data_keep_decision"] as const)(
+    "snaps a saved fractional point to its integer columns on %s",
+    (type) => {
+      const before = saved({ lon: 5.4, lat: 6.6 });
+
+      const after = result(before, {
+        ...TARGET,
+        type,
+        coordinates: INTEGERS,
+      });
+
+      expect(after).toMatchObject({ lon: 5, lat: 7, fieldOverrides: {} });
+    },
+  );
+
+  const LON_ONLY: ReviewCoordinates = { lon: INTEGERS.lon, lat: null };
+
+  it("keeps only the edited cell after a pick with one configured column", () => {
+    const picked = apply(saved({}), {
+      ...TARGET,
+      type: "pick_candidate",
+      candidateId: "c1",
+      candidateSource: "related",
+      lon: 20,
+      lat: 51,
+      coordinates: LON_ONLY,
+    }).state;
+
+    const after = result(picked, {
+      ...TARGET,
+      type: "edit_field",
+      columnId: "x",
+      value: 21,
+      coordinates: LON_ONLY,
+    });
+
+    expect(after).toMatchObject({ lon: null, lat: null });
+    expect(after?.fieldOverrides).toEqual({ x: 21 });
+  });
+
+  it.each([
+    { columnId: "x", value: 21, cells: { x: 21 } },
+    { columnId: "name", value: "Edited", cells: { x: 20, name: "Edited" } },
+  ])(
+    "turns a saved point into its one configured cell when $columnId is edited",
+    ({ columnId, value, cells }) => {
+      const before = saved({ lon: 20.4, lat: 51 });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "edit_field",
+        columnId,
+        value,
+        coordinates: LON_ONLY,
+      });
+
+      expect(after).toMatchObject({ lon: null, lat: null });
+      expect(after?.fieldOverrides).toEqual(cells);
+    },
+  );
+
+  it.each([
+    { coordinates: null, columns: "no" },
+    { coordinates: LON_ONLY, columns: "one" },
+  ])(
+    "ignores a pin with $columns configured coordinate column",
+    ({ coordinates }) => {
+      const before = saved({});
+
+      const after = apply(before, {
+        ...TARGET,
+        type: "set_pin",
+        lon: 20,
+        lat: 51,
+        coordinates,
+      }).state;
+
+      expect(after).toBe(before);
+    },
+  );
+
+  it("picks a candidate without a point when no column is configured", () => {
+    const before = saved({});
+
+    const after = result(before, {
+      ...TARGET,
+      type: "pick_candidate",
+      candidateId: "c1",
+      candidateSource: "related",
+      lon: 20,
+      lat: 51,
+      coordinates: null,
+    });
+
+    expect(after).toMatchObject({
+      pickedCandidate: "c1",
+      lon: null,
+      lat: null,
+    });
   });
 
   it("keeps half a saved point as its cell, in the column's type", () => {
