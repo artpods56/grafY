@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grafy-telemetry"
+version = "0.1.0"
+description = "Span redaction and OTLP export shared by Grafy services"
+requires-python = ">=3.13"
+# The API (Python 3.14) and the tiler (Python 3.13) both export through this
+# package, so what may leave a process is decided once. See docs/adr/0039.
+dependencies = [
+    "opentelemetry-api>=1.45.2,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
+    "opentelemetry-sdk>=1.45.2,<2",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+grafy_telemetry = ["py.typed"]

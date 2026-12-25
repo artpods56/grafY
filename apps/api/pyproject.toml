@@ -22,6 +22,14 @@ dependencies = [
     "grafy-workbench[image,table]",
     "grafy-storage",
     "grafy-shared",
+    "grafy-telemetry",
+    "opentelemetry-api>=1.45.2,<2",
+    "opentelemetry-instrumentation>=0.66b2,<1",
+    "opentelemetry-instrumentation-asgi>=0.66b2,<1",
+    "opentelemetry-instrumentation-httpx>=0.66b2,<1",
+    "opentelemetry-instrumentation-sqlalchemy>=0.66b2,<1",
+    "opentelemetry-sdk>=1.45.2,<2",
+    "opentelemetry-util-http>=0.66b2,<1",
     "pillow",
     "pydantic",
     "structlog>=25.5.0",
@@ -42,6 +50,7 @@ grafy-plugin-map-toponyms = { workspace = true }
 grafy-client = { workspace = true }
 grafy-core = { workspace = true }
 grafy-crypto = { workspace = true }
+grafy-telemetry = { workspace = true }
 grafy-persistence = { workspace = true }
 grafy-workbench = { workspace = true }
 grafy-storage = { workspace = true }

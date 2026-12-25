@@ -10,6 +10,7 @@ ENV UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock alembic.ini ./
 COPY libs/client ./libs/client
 COPY libs/crypto ./libs/crypto
+COPY libs/telemetry ./libs/telemetry
 COPY libs/core ./libs/core
 COPY libs/shared ./libs/shared
 COPY libs/testkit/pyproject.toml ./libs/testkit/

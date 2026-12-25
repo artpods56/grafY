@@ -18,6 +18,7 @@ dependencies = [
     "grafy-workbench[image,table]",
     "httpx2",
     "pillow",
+    "opentelemetry-sdk>=1.45.2,<2",
     "polyfactory",
     "pydantic",
     "pytest",

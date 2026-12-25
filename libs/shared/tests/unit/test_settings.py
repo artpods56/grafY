@@ -13,6 +13,7 @@ from grafy_shared.config import (
     ExecutionConfig,
     FeedbackConfig,
     KeysConfig,
+    ObservabilityConfig,
     ProviderCacheConfig,
     ProviderSecretsConfig,
     RealtimeConfig,
@@ -40,6 +41,7 @@ CONFIG_SECTIONS: tuple[
         | UploadConfig
         | EgressConfig
         | FeedbackConfig
+        | ObservabilityConfig
     ],
     ...,
 ] = (
@@ -57,6 +59,7 @@ CONFIG_SECTIONS: tuple[
     UploadConfig,
     EgressConfig,
     FeedbackConfig,
+    ObservabilityConfig,
 )
 
 
@@ -392,3 +395,47 @@ def test_command_hmac_key_fails_closed_when_empty() -> None:
     keys = KeysConfig(_env_file=None, command_hmac_key=SecretStr(""))  # pyright: ignore[reportCallIssue]
     with pytest.raises(ValueError, match="is missing or empty"):
         keys.resolved_command_hmac_key()
+
+
+def test_a_standard_destination_is_read_but_does_not_enable_tracing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GRAFY_OTEL_ENABLED", raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "x-key=planted")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "grafy-staging")
+    region = "eu"
+    token = f"pylf_v1_{region}_planted"
+    monkeypatch.setenv("LOGFIRE_TOKEN", token)
+
+    config = ObservabilityConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.otel_enabled is False
+    assert config.otel_exporter_otlp_endpoint == "http://localhost:4318"
+    assert config.otel_service_name == "grafy-staging"
+    assert config.logfire_token == SecretStr(token)
+    assert "planted" not in repr(config)
+
+
+def test_an_empty_tracing_variable_counts_as_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOGFIRE_TOKEN", "")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "")
+
+    config = ObservabilityConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.logfire_token is None
+    assert config.otel_service_name == "grafy-api"
+
+
+def test_tracing_settings_can_be_constructed_by_field_name() -> None:
+    config = ObservabilityConfig(
+        otel_enabled=True,
+        otel_exporter_otlp_endpoint="http://collector:4318",
+        logfire_token=SecretStr("pylf_v1_us_x"),
+    )
+
+    assert config.otel_enabled is True
+    assert config.otel_exporter_otlp_endpoint == "http://collector:4318"
+    assert config.logfire_token == SecretStr("pylf_v1_us_x")
