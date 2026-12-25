@@ -201,6 +201,33 @@ def _card(cards: Mapping[str, CardHandle], card_id: str) -> CardHandle:
     return card
 
 
+def _mapped_inputs_first(connections: list[ConnectionSpec]) -> list[ConnectionSpec]:
+    """The connections, with those mapped into a step before those that read it.
+
+    The builder needs to know that a step runs once per item before its outputs
+    can be connected as lists, and a spec may list its connections in any order.
+    Direct connections keep their relative order, because a variadic input receives
+    its values in that order.
+    """
+    mapped_into: dict[str, list[ConnectionSpec]] = {}
+    for connection in connections:
+        if connection.collection_mode == "map":
+            mapped_into.setdefault(connection.target.node, []).append(connection)
+
+    ordered: list[ConnectionSpec] = []
+
+    def add(connection: ConnectionSpec) -> None:
+        # Popped first, so a cycle ends here and the builder reports it.
+        for feed in mapped_into.pop(connection.source.node, []):
+            add(feed)
+        if not any(added is connection for added in ordered):
+            ordered.append(connection)
+
+    for connection in connections:
+        add(connection)
+    return ordered
+
+
 async def author_graph(
     project_id: UUID,
     graph_id: str,
@@ -244,13 +271,6 @@ async def author_graph(
                 hashes[item.artifact.artifact_id] = item.artifact.sha256
         builder = GraphBuilder(await client.catalog.get(workspace_id))
         handles = _add_nodes(builder, nodes)
-        for connection in connections or []:
-            builder.connect(
-                _node(handles, connection.source).output(connection.source.port),
-                _node(handles, connection.target).input(connection.target.port),
-                conversion_path=conversions(connection.conversion_path),
-                collection_mode=connection.collection_mode,
-            )
         card_handles: dict[str, CardHandle] = {}
         for card in cards or []:
             if (card.follows is None) == (not card.artifacts):
@@ -271,6 +291,8 @@ async def author_graph(
                     position=position,
                     card_id=card.id,
                 )
+        # Before the connections: a mapped origin turns its step's outputs into the
+        # lists a connection may read.
         for origin in origins or []:
             target = _node(handles, origin.target).input(origin.target.port)
             source = (
@@ -285,6 +307,13 @@ async def author_graph(
                 source,
                 conversion_path=conversions(origin.conversion_path),
                 collection_mode=origin.collection_mode,
+            )
+        for connection in _mapped_inputs_first(connections or []):
+            builder.connect(
+                _node(handles, connection.source).output(connection.source.port),
+                _node(handles, connection.target).input(connection.target.port),
+                conversion_path=conversions(connection.conversion_path),
+                collection_mode=connection.collection_mode,
             )
         for binding in card_bindings or []:
             _ = builder.bind_cards(

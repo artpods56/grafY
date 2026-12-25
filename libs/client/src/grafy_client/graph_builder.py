@@ -36,7 +36,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationCard,
     GraphProjection,
 )
-from grafy_core.nodes import ArtifactTypeVariable, Node
+from grafy_core.nodes import ArtifactTypeVariable, Node, PortShape
 from grafy_core.contracts.schema import validate_json_schema_value
 
 from grafy_client.models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
@@ -150,6 +150,10 @@ def _port(ports: Sequence[CatalogPort], name: str) -> CatalogPort | None:
         if port.name == name:
             return port
     return None
+
+
+def _contract_names(port: CatalogPort) -> str:
+    return ", ".join(f"{key.id}@{key.version}" for key in port.service_contracts)
 
 
 def _artifact_type_variables(catalog_node: CatalogNode) -> set[str]:
@@ -502,6 +506,12 @@ class GraphBuilder:
         conversion_path: Sequence[GraphConversion] = (),
         collection_mode: Literal["direct", "map"] = "direct",
     ) -> None:
+        """Wire an output to an input, checked against the catalog.
+
+        A step that already takes a mapped connection or origin runs once per item,
+        so its outputs are lists here. Connect such a step's inputs before its
+        outputs.
+        """
         if (
             source.builder_identity is not self._identity
             or target.builder_identity is not self._identity
@@ -543,9 +553,22 @@ class GraphBuilder:
             raise GraphBuilderError(
                 f"Node {target.node_id} has no input port {target.port!r}"
             )
+        if source_port.kind == "service" or target_port.kind == "service":
+            self._connect_service(
+                source,
+                source_port,
+                target,
+                target_port,
+                conversion_path=conversion_path,
+                collection_mode=collection_mode,
+            )
+            return
+
         source_shape = source_port.shape
+        if self._runs_per_item(source.node_id):
+            source_shape = PortShape.MANY
         if collection_mode == "map":
-            if source_shape.value != "many":
+            if source_shape is not PortShape.MANY:
                 raise GraphBuilderError(
                     f"Mapped connection {source.node_id}.{source.port} requires "
                     "a many-shaped output"
@@ -555,7 +578,7 @@ class GraphBuilder:
                     f"Mapped connection cannot target instance-plug input "
                     f"{target.node_id}.{target.port}"
                 )
-            source_shape = type(source_shape).ONE
+            source_shape = PortShape.ONE
         if source_shape not in target_port.accepted_shapes:
             raise GraphBuilderError(
                 f"Cannot connect {source.node_id}.{source.port} shape "
@@ -650,9 +673,7 @@ class GraphBuilder:
                 port=target.port,
             )
         edge = GraphEdge(
-            id=_fresh_id(
-                "edge", len(self._edges) + 1, {edge.id for edge in self._edges}
-            ),
+            id=self._next_edge_id(),
             from_node=source.node_id,
             from_port=source.port,
             to_node=target.node_id,
@@ -668,6 +689,73 @@ class GraphBuilder:
         if input_plug is not None:
             target_node.input_plugs.append(input_plug)
         self._edges.append(edge)
+
+    def _connect_service(
+        self,
+        source: OutputHandle,
+        source_port: CatalogPort,
+        target: InputHandle,
+        target_port: CatalogPort,
+        *,
+        conversion_path: Sequence[GraphConversion],
+        collection_mode: Literal["direct", "map"],
+    ) -> None:
+        """Wire a provider to the step that uses it, under the rules a Run applies.
+
+        A service carries no artifact, so there is no type to infer, nothing to
+        convert and no list to map. The two ports only need a contract in common.
+        """
+        connection = f"{source.node_id}.{source.port} to {target.node_id}.{target.port}"
+        if source_port.kind != target_port.kind:
+            raise GraphBuilderError(
+                f"Cannot connect {connection}: the output is {source_port.kind} and "
+                f"the input is {target_port.kind}"
+            )
+        if collection_mode == "map":
+            raise GraphBuilderError(
+                f"Cannot map service connection {connection}; a service is never a list"
+            )
+        if conversion_path:
+            raise GraphBuilderError(
+                f"Cannot convert service connection {connection}; a service carries "
+                "no artifact"
+            )
+        if set(source_port.service_contracts).isdisjoint(target_port.service_contracts):
+            raise GraphBuilderError(
+                f"Cannot connect {connection}: the output provides "
+                f"{_contract_names(source_port)}, the input accepts "
+                f"{_contract_names(target_port)}"
+            )
+        if not target_port.variadic and self._input_is_satisfied(target):
+            raise GraphBuilderError(
+                f"Input {target.node_id}.{target.port} accepts at most one edge"
+            )
+        self._edges.append(
+            GraphEdge(
+                id=self._next_edge_id(),
+                from_node=source.node_id,
+                from_port=source.port,
+                to_node=target.node_id,
+                to_port=target.port,
+            )
+        )
+
+    def _runs_per_item(self, node_id: str) -> bool:
+        """Whether an enabled edge or an origin maps a list over this node."""
+        for edge in self._edges:
+            if edge.to_node != node_id or not edge.enabled:
+                continue
+            if edge.collection_mode == "map":
+                return True
+        for origin in self._origins:
+            if origin.to_node == node_id and origin.collection_mode == "map":
+                return True
+        return False
+
+    def _next_edge_id(self) -> str:
+        return _fresh_id(
+            "edge", len(self._edges) + 1, {edge.id for edge in self._edges}
+        )
 
     def _find_node(self, node_id: str) -> _AuthoredNode | None:
         for authored in self._nodes:
