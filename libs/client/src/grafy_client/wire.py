@@ -385,6 +385,7 @@ class Body_submit_feedback_v1_feedback_post(BaseModel):
 class CallGraphToolRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     arguments: list[CallNodeToolArgument] = []
+    outputs: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
 
 
 class CallNodeToolArgument(BaseModel):
@@ -401,6 +402,7 @@ class CallNodeToolRequest(BaseModel):
     arguments: list[CallNodeToolArgument] = []
     call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
     config_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+    outputs: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
 
 
 class CallNodeToolResponse(BaseModel):
