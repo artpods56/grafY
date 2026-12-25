@@ -18,7 +18,6 @@ import {
   reduceReviewCellEdit,
 } from "../../artifacts/artifact-renderers/table/review-cell-edit";
 import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
-import { relatedReflectionFor } from "./DecisionQueueBridge";
 import { relatedCandidateRows } from "./related-candidates-model";
 
 import {
@@ -626,8 +625,7 @@ describe("useDecisionQueueSession", () => {
       "a",
     ).rows[0]!;
     React.act(() => harness.session().pickRelatedCandidate(candidate));
-    const { activeItem, related } = harness.session();
-    const value = relatedReflectionFor(activeItem!, related)?.meta;
+    const value = harness.session().activeItem?.reflected?.meta;
 
     const opened = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
       type: "begin",

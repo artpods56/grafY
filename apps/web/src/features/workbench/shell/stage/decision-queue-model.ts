@@ -25,6 +25,11 @@ import {
   type GeoPoint,
 } from "../../artifacts/geo-map/edit-overlay";
 import {
+  coordinateCell,
+  pointFromCells,
+  type CoordinateColumn,
+} from "../../artifacts/presentation/coordinate-cells";
+import {
   effectiveDecisionForKey,
   isVerifiedDecisionStatus,
   type RecordDecision,
@@ -100,6 +105,12 @@ export interface DecisionQueueCandidate {
   readonly fields: Readonly<Record<string, unknown>>;
 }
 
+/** The item columns the step names for its point, resolved to column ids. */
+export interface CoordinateColumns {
+  readonly lon: CoordinateColumn | null;
+  readonly lat: CoordinateColumn | null;
+}
+
 export interface DecisionQueueItem {
   readonly key: string;
   readonly sourceRowIndex: number;
@@ -114,6 +125,9 @@ export interface DecisionQueueItem {
   /** A real label cell, before the display title falls back to the row key. */
   readonly queryLabel?: string | null;
   readonly baseRow: Readonly<Record<string, unknown>>;
+  readonly coordinateColumns?: CoordinateColumns;
+  /** The cells a related candidate pick writes over `baseRow`. */
+  readonly reflected?: Readonly<Record<string, unknown>> | null;
   readonly candidates: readonly DecisionQueueCandidate[];
   readonly decision: RecordDecision | RecordDraft | null;
   readonly isDirty: boolean;
@@ -176,13 +190,34 @@ export function lookupCell(
   return row?.[column];
 }
 
-export function cellNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
+/**
+ * The item's cells as the step will write them: the source row, then a related
+ * candidate's cells, then field edits, then the decision's point. The table and
+ * the map pin both read this, so they cannot disagree (#600).
+ */
+export function shownCells(
+  item: Pick<
+    DecisionQueueItem,
+    "baseRow" | "decision" | "hasNewData" | "coordinateColumns"
+  >,
+  reflected: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, unknown> {
+  // Changed evidence shows the source until a person decides again.
+  if (item.hasNewData) return { ...item.baseRow };
+  const decision = item.decision;
+  const cells: Record<string, unknown> = {
+    ...item.baseRow,
+    ...reflected,
+    ...decision?.fieldOverrides,
+  };
+  for (const [column, value] of [
+    [item.coordinateColumns?.lon, decision?.lon],
+    [item.coordinateColumns?.lat, decision?.lat],
+  ] as const) {
+    if (!column || value == null) continue;
+    cells[column.id] = coordinateCell(value, column.type, cells[column.id]);
   }
-  return null;
+  return cells;
 }
 
 function copyRow(row: Record<string, unknown>): Record<string, unknown> {
@@ -276,10 +311,15 @@ function pinFrom(
   latColumn: string | null,
 ): GeoPoint | null {
   if (!lonColumn || !latColumn) return null;
-  const lon = cellNumber(row[lonColumn]);
-  const lat = cellNumber(row[latColumn]);
-  if (lon == null || lat == null) return null;
-  return { lon, lat };
+  return pointFromCells(row[lonColumn], row[latColumn]);
+}
+
+function coordinateColumn(
+  columns: readonly TablePayloadColumn[],
+  id: string | null,
+): CoordinateColumn | null {
+  const column = columns.find((entry) => entry.id === id);
+  return column ? { id: column.id, type: column.value_type } : null;
 }
 
 function presentedDecision(
@@ -460,6 +500,11 @@ export function buildDecisionQueueRows(
   config: DecisionQueueConfig | null,
   editState: SharedEditState,
   evidence: QueueEvidence,
+  /** The cells a related pick writes, when the step has a candidates table. */
+  reflect?: (
+    key: string,
+    decision: RecordDecision | RecordDraft,
+  ) => Readonly<Record<string, unknown>> | null,
 ): DecisionQueueRows {
   if (!itemsTable || !config) {
     return { items: [], orphanKeys: [], counts: EMPTY_COUNTS };
@@ -479,6 +524,11 @@ export function buildDecisionQueueRows(
     itemsTable.columns,
     config.autoStatusColumn,
   );
+
+  const coordinateColumns: CoordinateColumns = {
+    lon: coordinateColumn(itemsTable.columns, lonColumn),
+    lat: coordinateColumn(itemsTable.columns, latColumn),
+  };
 
   // A group shares its decision point. Only the remaining fields belong to
   // individual candidate rows (#600).
@@ -533,6 +583,8 @@ export function buildDecisionQueueRows(
       labelColumn,
       lonColumn,
       latColumn,
+      coordinateColumns,
+      reflect,
       sourceColumn,
       autoColumn,
     }),
@@ -561,6 +613,8 @@ function buildItem(input: {
   readonly labelColumn: string | null;
   readonly lonColumn: string | null;
   readonly latColumn: string | null;
+  readonly coordinateColumns: CoordinateColumns;
+  readonly reflect: Parameters<typeof buildDecisionQueueRows>[4];
   readonly sourceColumn: string | null;
   readonly autoColumn: string | null;
 }): DecisionQueueItem {
@@ -573,6 +627,7 @@ function buildItem(input: {
     labelColumn,
     lonColumn,
     latColumn,
+    coordinateColumns,
     sourceColumn,
     autoColumn,
   } = input;
@@ -632,12 +687,24 @@ function buildItem(input: {
       ? cellText(baseRow[sourceColumn])
       : null;
   const originalPin = pinFrom(baseRow, lonColumn, latColumn);
+  const reflected = applicable
+    ? (input.reflect?.(key, applicable) ?? null)
+    : null;
+  const cells = shownCells(
+    { baseRow, coordinateColumns, decision: applicable, hasNewData },
+    reflected,
+  );
   const decidedLon = applicable?.lon ?? null;
   const decidedLat = applicable?.lat ?? null;
-  const effectivePin =
+  const decidedPin =
     decidedLon != null && decidedLat != null
       ? { lon: decidedLon, lat: decidedLat }
-      : originalPin;
+      : null;
+  // Without both columns there are no cells to read a point from.
+  const effectivePin =
+    lonColumn && latColumn
+      ? pointFromCells(cells[lonColumn], cells[latColumn])
+      : (decidedPin ?? originalPin);
   const autoResolved =
     decision == null &&
     autoColumn != null &&
@@ -655,6 +722,8 @@ function buildItem(input: {
     currentHash,
     queryLabel,
     baseRow: copyRow(baseRow),
+    coordinateColumns,
+    reflected,
     candidates,
     decision,
     isDirty: editState.drafts[key]?.dirty === true,

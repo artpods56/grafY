@@ -12,6 +12,12 @@ import type {
   ReviewDecisionRecord,
   ViewSessionPane,
 } from "@/lib/api/contract";
+import {
+  coordinateCell,
+  coordinateNumber,
+  snapPoint,
+  type CoordinateColumn,
+} from "./coordinate-cells";
 
 /** Review owns these fields, even when the input contains a namesake. */
 export const DECISION_COLUMNS = new Set([
@@ -136,11 +142,27 @@ export interface SharedEditState {
   readonly saveError: string | null;
 }
 
+/** A configured coordinate column with the cell a person currently sees. */
+export interface CoordinateCell extends CoordinateColumn {
+  readonly shown: unknown;
+}
+
+export interface ReviewCoordinates {
+  readonly lon: CoordinateCell;
+  readonly lat: CoordinateCell;
+}
+
 interface DraftInput {
   readonly key: string;
   readonly basedOnHash: string;
   /** A fresh decision starts from the source values currently on screen. */
   readonly fromSource?: boolean;
+  /**
+   * Null or absent unless the step names both coordinate columns. Then a
+   * decision holds its coordinates once (#600): either a whole point with no
+   * coordinate override, or no point and any change in `fieldOverrides`.
+   */
+  readonly coordinates?: ReviewCoordinates | null;
 }
 
 export type SharedEditAction =
@@ -191,6 +213,7 @@ export type SharedEditAction =
       readonly type: "accept_new_data_keep_decision";
       readonly key: string;
       readonly basedOnHash: string;
+      readonly coordinates?: ReviewCoordinates | null;
     }
   | { readonly type: "commit_requested" }
   | {
@@ -368,16 +391,83 @@ function copyOverrides(
   return keyed(overrides);
 }
 
+function coordinateAxes(coordinates: ReviewCoordinates) {
+  return [
+    ["lon", coordinates.lon],
+    ["lat", coordinates.lat],
+  ] as const;
+}
+
+/**
+ * Older decisions can hold a point and coordinate overrides. The point wins, as
+ * it does when the step runs. Half a point is written over its cell there, so
+ * it is kept as that cell.
+ */
+function withOneCoordinateSource(
+  draft: RecordDraft,
+  coordinates: ReviewCoordinates | null | undefined,
+): RecordDraft {
+  if (!coordinates || (draft.lon === null && draft.lat === null)) return draft;
+  const whole = draft.lon !== null && draft.lat !== null;
+  const fieldOverrides = copyOverrides(draft.fieldOverrides);
+  for (const [axis, column] of coordinateAxes(coordinates)) {
+    if (whole) delete fieldOverrides[column.id];
+    else if (draft[axis] !== null) {
+      fieldOverrides[column.id] = coordinateCell(
+        draft[axis],
+        column.type,
+        column.shown,
+      );
+    }
+  }
+  return whole
+    ? { ...draft, fieldOverrides }
+    : { ...draft, fieldOverrides, lon: null, lat: null };
+}
+
+/** The shown cell as an override of its own column's type. */
+function shownOverride({ type, shown }: CoordinateCell): unknown {
+  const value = coordinateNumber(shown);
+  return value === null ? (shown ?? null) : coordinateCell(value, type, shown);
+}
+
+/** The point a gesture leaves: both numbers, snapped to their columns. */
+function gesturePoint(
+  lon: number | null,
+  lat: number | null,
+  coordinates: ReviewCoordinates | null | undefined,
+): Pick<RecordDraft, "lon" | "lat"> {
+  const point = { lon: finiteOrNull(lon), lat: finiteOrNull(lat) };
+  if (!coordinates) return point;
+  if (point.lon === null || point.lat === null) return { lon: null, lat: null };
+  return snapPoint({ lon: point.lon, lat: point.lat }, coordinates);
+}
+
+function withoutColumns(
+  overrides: Readonly<Record<string, unknown>>,
+  columnIds: readonly string[],
+): Record<string, unknown> {
+  const kept = copyOverrides(overrides);
+  for (const columnId of columnIds) delete kept[columnId];
+  return kept;
+}
+
+function coordinateIds(
+  coordinates: ReviewCoordinates | null | undefined,
+): string[] {
+  return coordinates ? [coordinates.lon.id, coordinates.lat.id] : [];
+}
+
 function seedDraft(
   state: SharedEditState,
-  { key, basedOnHash, fromSource }: DraftInput,
+  { key, basedOnHash, fromSource, coordinates }: DraftInput,
   status: DecisionStatus,
 ): RecordDraft {
   const previous = effectiveDecisionForKey(state, key);
   // Only Keep decision carries hidden corrections over changed evidence.
   // Notes and provenance remain available even for a fresh choice.
   const applied = fromSource ? null : previous;
-  return {
+  const draft: RecordDraft = {
     key,
     status: applied?.status ?? status,
     pickedCandidate: applied?.pickedCandidate ?? null,
@@ -391,6 +481,8 @@ function seedDraft(
     basedOnHash,
     dirty: true,
   };
+  // `set_note` passes no coordinates: a note must not rewrite a stale record.
+  return withOneCoordinateSource(draft, coordinates);
 }
 
 function sameDraft(left: RecordDraft, right: RecordDraft): boolean {
@@ -563,49 +655,69 @@ export function reduceSharedEdit(
       return hydrateRemote(state, action);
     case "pick_candidate": {
       const seeded = seedDraft(state, action, "picked");
-      let fieldOverrides = seeded.fieldOverrides;
-      if (action.clearOverrides?.length) {
-        const kept = copyOverrides(fieldOverrides);
-        for (const columnId of action.clearOverrides) delete kept[columnId];
-        fieldOverrides = kept;
-      }
       return withDraft(state, {
         ...seeded,
-        fieldOverrides,
+        ...gesturePoint(action.lon, action.lat, action.coordinates),
+        fieldOverrides: withoutColumns(seeded.fieldOverrides, [
+          ...(action.clearOverrides ?? []),
+          ...coordinateIds(action.coordinates),
+        ]),
         status: "picked",
         pickedCandidate: action.candidateId,
         pickedCandidateSource: action.candidateSource,
-        lon: finiteOrNull(action.lon),
-        lat: finiteOrNull(action.lat),
         basedOnHash: action.basedOnHash,
         dirty: true,
       });
     }
-    case "set_pin":
+    case "set_pin": {
+      const seeded = seedDraft(state, action, "manual_pin");
       return withDraft(state, {
-        ...seedDraft(state, action, "manual_pin"),
+        ...seeded,
         ...(action.replaceCandidate
           ? { pickedCandidate: null, pickedCandidateSource: null }
           : {}),
+        ...gesturePoint(action.lon, action.lat, action.coordinates),
+        fieldOverrides: withoutColumns(
+          seeded.fieldOverrides,
+          coordinateIds(action.coordinates),
+        ),
         status: "manual_pin",
-        lon: finiteOrNull(action.lon),
-        lat: finiteOrNull(action.lat),
         basedOnHash: action.basedOnHash,
         dirty: true,
       });
+    }
     case "edit_field": {
       const seeded = seedDraft(state, action, "edited");
-      const fieldOverrides = copyOverrides(seeded.fieldOverrides);
-      if (action.value === undefined) delete fieldOverrides[action.columnId];
-      else fieldOverrides[action.columnId] = action.value;
+      const { coordinates, groupCandidateId, columnId, value } = action;
+      let fieldOverrides = copyOverrides(seeded.fieldOverrides);
+      let { lon, lat } = seeded;
+      const axes = coordinateIds(coordinates);
+      const switchesRow =
+        groupCandidateId !== undefined &&
+        (seeded.pickedCandidateSource !== "group" ||
+          seeded.pickedCandidate !== groupCandidateId);
+      if (coordinates && switchesRow) {
+        // The old row's point and corrections do not describe the new one.
+        fieldOverrides = withoutColumns(fieldOverrides, axes);
+        lon = lat = null;
+      } else if (coordinates && lon !== null && axes.includes(columnId)) {
+        // Editing one cell of a point turns both cells into corrections.
+        for (const [, column] of coordinateAxes(coordinates))
+          fieldOverrides[column.id] = shownOverride(column);
+        lon = lat = null;
+      }
+      if (value === undefined) delete fieldOverrides[columnId];
+      else fieldOverrides[columnId] = value;
       return withDraft(state, {
         ...seeded,
         status: "edited",
-        pickedCandidate: action.groupCandidateId ?? seeded.pickedCandidate,
+        pickedCandidate: groupCandidateId ?? seeded.pickedCandidate,
         pickedCandidateSource:
-          action.groupCandidateId === undefined
+          groupCandidateId === undefined
             ? seeded.pickedCandidateSource
             : "group",
+        lon,
+        lat,
         fieldOverrides,
         basedOnHash: action.basedOnHash,
         dirty: true,
@@ -705,7 +817,7 @@ export function reduceSharedEdit(
     case "accept_new_data_keep_decision": {
       const current = effectiveDecisionForKey(state, action.key);
       if (!current) return state;
-      return withDraft(state, {
+      const kept: RecordDraft = {
         key: action.key,
         status: current.status,
         pickedCandidate: current.pickedCandidate,
@@ -718,7 +830,11 @@ export function reduceSharedEdit(
         inspectionContext: current.inspectionContext ?? null,
         basedOnHash: action.basedOnHash,
         dirty: true,
-      });
+      };
+      return withDraft(
+        state,
+        withOneCoordinateSource(kept, action.coordinates),
+      );
     }
     case "commit_requested": {
       if (state.saving || state.conflict) return state;

@@ -43,6 +43,7 @@ import type {
   GeoMapEditOverlay,
   GeoMapLookupPin,
 } from "../../artifacts/geo-map/edit-overlay";
+import { coordinateNumber } from "../../artifacts/presentation/coordinate-cells";
 import {
   detectTablePlaceColumns,
   findPlaceCandidateRow,
@@ -78,13 +79,12 @@ import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
 import {
   cellText,
-  cellNumber,
   lookupCell,
   resolveColumnId,
+  shownCells,
 } from "./decision-queue-model";
 import type {
   DecisionQueueCandidate,
-  DecisionQueueConfig,
   DecisionQueueItem,
 } from "./decision-queue-model";
 import type {
@@ -133,14 +133,11 @@ import {
   useDecisionQueueSession,
   type DecisionOriginInput,
   type FoundCandidate,
-  type RelatedCandidatesState,
 } from "./useDecisionQueueSession";
 import {
   choosableRelatedIndices,
   defaultRelatedColumns,
   isStaleRelatedPick,
-  pickedRelatedRow,
-  reflectedValues,
   RELATED_CANDIDATES_TITLE,
   RELATED_CANDIDATES_TOOL,
   relatedCandidateRows,
@@ -531,10 +528,10 @@ export function pinnedToolRecordFor(
   if (!name) return null;
   let pin = item.originalPin;
   if (source?.queryLonColumn != null && source.queryLatColumn != null) {
-    const lon = cellNumber(
+    const lon = coordinateNumber(
       lookupCell(item.baseRow, item.decision, source.queryLonColumn),
     );
-    const lat = cellNumber(
+    const lat = coordinateNumber(
       lookupCell(item.baseRow, item.decision, source.queryLatColumn),
     );
     pin = lon != null && lat != null ? { lon, lat } : null;
@@ -705,53 +702,26 @@ function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
   return "pending";
 }
 
-/**
- * The cells a related pick puts over its item: the picked candidate's values
- * under the column ids both tables share. Null for any other decision, and
- * for a pick whose candidate is gone.
- */
-export function relatedReflectionFor(
-  item: Pick<DecisionQueueItem, "key" | "decision">,
-  related: RelatedCandidatesState | null,
-): Readonly<Record<string, unknown>> | null {
-  const index = related?.index;
-  if (!index || !related.reflectedColumnIds.length) return null;
-  const row = pickedRelatedRow(index, item.key, item.decision);
-  return row ? reflectedValues(row, related.reflectedColumnIds) : null;
-}
-
 export function buildReviewRowOverlay(
   item: DecisionQueueItem,
-  config: DecisionQueueConfig | null,
-  reflected: Readonly<Record<string, unknown>> | null = null,
 ): TableReviewRowOverlay {
-  const effectiveValues: Record<string, unknown> = { ...item.baseRow };
+  const effectiveValues = shownCells(item, item.reflected);
   const editedColumnIds = new Set<string>();
   const decision = item.decision;
-  if (reflected && !item.hasNewData) {
-    for (const [columnId, value] of Object.entries(reflected)) {
-      effectiveValues[columnId] = value;
+  if (!item.hasNewData) {
+    for (const [columnId, value] of Object.entries(item.reflected ?? {})) {
       if (!Object.is(value, item.baseRow[columnId]))
         editedColumnIds.add(columnId);
     }
   }
   if (decision && !item.hasNewData) {
-    for (const [columnId, value] of Object.entries(decision.fieldOverrides)) {
-      effectiveValues[columnId] = value;
+    for (const columnId of Object.keys(decision.fieldOverrides))
       editedColumnIds.add(columnId);
-    }
-    if (config?.lonColumn && decision.lon !== null) {
-      effectiveValues[config.lonColumn] = decision.lon;
-      if (decision.lon !== item.originalPin?.lon) {
-        editedColumnIds.add(config.lonColumn);
-      }
-    }
-    if (config?.latColumn && decision.lat !== null) {
-      effectiveValues[config.latColumn] = decision.lat;
-      if (decision.lat !== item.originalPin?.lat) {
-        editedColumnIds.add(config.latColumn);
-      }
-    }
+    const { lon, lat } = item.coordinateColumns ?? {};
+    if (lon && decision.lon !== null && decision.lon !== item.originalPin?.lon)
+      editedColumnIds.add(lon.id);
+    if (lat && decision.lat !== null && decision.lat !== item.originalPin?.lat)
+      editedColumnIds.add(lat.id);
   }
   return {
     key: item.key,
@@ -1028,11 +998,7 @@ function DecisionQueue({
     >();
     const duplicateReason = t("review.queue.duplicateCandidate");
     for (const item of session.items) {
-      const overlay = buildReviewRowOverlay(
-        item,
-        session.config,
-        relatedReflectionFor(item, session.related),
-      );
+      const overlay = buildReviewRowOverlay(item);
       for (const [position, index] of item.sourceRowIndices.entries()) {
         const candidate = item.candidates[position];
         const readOnlyColumns = candidate?.ambiguous
@@ -1061,7 +1027,7 @@ function DecisionQueue({
       }
     }
     return rows;
-  }, [session.config, session.items, session.related]);
+  }, [session.items]);
 
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.

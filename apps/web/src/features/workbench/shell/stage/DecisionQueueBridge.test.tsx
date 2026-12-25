@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { t } from "@/lib/i18n";
 import type { ArtifactRef, TablePage } from "@/lib/api";
-import { ApiError } from "@/lib/api/client";
 import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
   WorkspaceContextScope,
@@ -872,6 +871,132 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         field_overrides: { longitude: 1 },
       }),
     ]);
+  });
+
+  function mockCoordinateColumns(type: "integer" | "decimal") {
+    const columns = itemsPayload.columns.map((column) =>
+      column.id === "longitude" || column.id === "latitude"
+        ? { ...column, value_type: type }
+        : column,
+    );
+    mockArtifacts(columns);
+    if (type === "integer") return;
+    api.fetchArtifactJsonPayload.mockResolvedValue({
+      columns,
+      rows: [
+        { ...rowA, longitude: "1.00", latitude: "2.00" },
+        { ...rowB, longitude: "3.00", latitude: "4.00" },
+      ],
+    });
+  }
+
+  function cellsShown(container: ParentNode): (string | undefined)[] {
+    return ["longitude", "latitude"].map(
+      (column) =>
+        tableRows(container)[0]!.querySelector(`td[data-column-id="${column}"]`)
+          ?.textContent ?? undefined,
+    );
+  }
+
+  async function dragPin(lon: number, lat: number) {
+    await React.act(async () => {
+      bridge.overlays.get("p0")!.onMoveOrDropPin(lon, lat);
+    });
+  }
+
+  it.each([
+    { type: "integer", point: { lon: 13, lat: 34 }, shown: ["13", "34"] },
+    {
+      type: "decimal",
+      point: { lon: 12.6, lat: 34.4 },
+      shown: ["12.6", "34.4"],
+    },
+  ] as const)(
+    "saves a pin dragged over a cell edit as the only coordinates of $type columns (#600)",
+    async ({ type, point, shown }) => {
+      mockCoordinateColumns(type);
+      const { container } = mount({ mapPaneIds: ["p0"] });
+      await settle(() => tableRows(container).length === 2);
+      const input = await startCell(container, "longitude");
+      await typeCell(input, "25");
+      await press(input, { key: "Enter" });
+
+      await dragPin(12.6, 34.4);
+
+      expect(cellsShown(container)).toEqual(shown);
+      expect(bridge.overlays.get("p0")?.activePin).toEqual(point);
+
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          decision_status: "manual_pin",
+          decision_lon: point.lon,
+          decision_lat: point.lat,
+          field_overrides: {},
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    { type: "integer", cells: { longitude: 25, latitude: 34 } },
+    { type: "decimal", cells: { longitude: "25", latitude: "34.4" } },
+  ] as const)(
+    "saves a cell edit over a dragged pin as two $type cells (#600)",
+    async ({ type, cells }) => {
+      mockCoordinateColumns(type);
+      const { container } = mount({ mapPaneIds: ["p0"] });
+      await settle(() => tableRows(container).length === 2);
+      await dragPin(12.6, 34.4);
+      const input = await startCell(container, "longitude");
+
+      await typeCell(input, "25");
+      await press(input, { key: "Enter" });
+
+      expect(bridge.overlays.get("p0")?.activePin).toEqual({
+        lon: 25,
+        lat: Number(cells.latitude),
+      });
+
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          decision_status: "edited",
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: cells,
+        }),
+      ]);
+    },
+  );
+
+  it("shows a dragged pin in coordinate columns the step names by title", async () => {
+    mockArtifacts();
+    const { container } = mount({
+      nodeConfig: {
+        ...CONFIG,
+        lon_column: "Longitude",
+        lat_column: "Latitude",
+      },
+      mapPaneIds: ["p0"],
+    });
+    await settle(() => tableRows(container).length === 2);
+
+    await dragPin(12.5, 34.25);
+
+    expect(cellsShown(container)).toEqual(["12.5", "34.25"]);
   });
 
   it.each([
@@ -3417,19 +3542,39 @@ describe("DecisionQueueBridge related candidates", () => {
   });
 
   it.each([
-    { column: "longitude", type: "number", correction: "5.0", expected: 5 },
-    { column: "latitude", type: "number", correction: "6.0", expected: 6 },
-    { column: "longitude", type: "integer", correction: "05", expected: 5 },
-    { column: "latitude", type: "integer", correction: "06", expected: 6 },
+    {
+      column: "longitude",
+      type: "number",
+      correction: "5.0",
+      cells: { longitude: 5, latitude: 6 },
+    },
+    {
+      column: "latitude",
+      type: "number",
+      correction: "6.0",
+      cells: { longitude: 5, latitude: 6 },
+    },
+    {
+      column: "longitude",
+      type: "integer",
+      correction: "05",
+      cells: { longitude: 5, latitude: 6 },
+    },
+    {
+      column: "latitude",
+      type: "integer",
+      correction: "06",
+      cells: { longitude: 5, latitude: 6 },
+    },
     {
       column: "longitude",
       type: "decimal",
       correction: "5.00",
-      expected: "5.00",
+      cells: { longitude: "5.00", latitude: 6 },
     },
   ] as const)(
-    "matches main when correcting a related candidate’s $type $column back to $correction (#600)",
-    async ({ column, type, correction, expected }) => {
+    "saves both cells and no point when a related candidate’s $type $column is corrected back to $correction (#600)",
+    async ({ column, type, correction, cells }) => {
       const columns = itemsPayload.columns.map((entry) =>
         entry.id === column ? { ...entry, value_type: type } : entry,
       );
@@ -3452,15 +3597,15 @@ describe("DecisionQueueBridge related candidates", () => {
         expect.objectContaining({
           picked_candidate: "c1",
           picked_candidate_source: "related",
-          decision_lon: 5,
-          decision_lat: 6,
-          field_overrides: { [column]: expected },
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: cells,
         }),
       ]);
     },
   );
 
-  it("matches main when the API rejects a related candidate with only longitude (#600)", async () => {
+  it("saves no point and shows no latitude for a related candidate with only a longitude (#600)", async () => {
     mockWithCandidates({
       columns: candidatesPayload.columns.filter(
         (column) => column.id !== "latitude",
@@ -3471,11 +3616,9 @@ describe("DecisionQueueBridge related candidates", () => {
     });
     const { container, onSaved } = mount({
       candidatesArtifactRef: artifact("cands-1"),
+      mapPaneIds: ["p0"],
     });
     await React.act(async () => {});
-    api.submitReviewDecisions.mockRejectedValueOnce(
-      new ApiError(422, "Both coordinates are required for a point"),
-    );
 
     await click(section(container), "Choose Alpha Prime");
 
@@ -3485,7 +3628,8 @@ describe("DecisionQueueBridge related candidates", () => {
     ).toBe("5");
     expect(
       row.querySelector('td[data-column-id="latitude"]')?.textContent,
-    ).toBe("2");
+    ).toBe("—");
+    expect(bridge.overlays.get("p0")?.activePin).toBeNull();
 
     await press(document.body, { key: "s", metaKey: true });
 
@@ -3494,15 +3638,12 @@ describe("DecisionQueueBridge related candidates", () => {
       expect.objectContaining({
         picked_candidate: "c1",
         picked_candidate_source: "related",
-        decision_lon: 5,
+        decision_lon: null,
         decision_lat: null,
         field_overrides: {},
       }),
     ]);
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(text(container)).toContain(
-      "Check your edits and the selected candidates before saving again.",
-    );
+    expect(onSaved).toHaveBeenCalledOnce();
   });
 
   it("keeps the related source separate, shows the choice and saves the server hash", async () => {

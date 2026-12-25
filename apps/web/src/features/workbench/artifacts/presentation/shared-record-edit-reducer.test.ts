@@ -13,6 +13,7 @@ import {
   type InspectionContext,
   type ProposalEvidence,
   type RecordDecision,
+  type ReviewCoordinates,
   type SharedEditAction,
   type SharedEditState,
 } from "./shared-record-edit-reducer";
@@ -722,5 +723,290 @@ describe("proposed and handback decisions", () => {
       changes: [],
       resetKeys: ["orphan"],
     });
+  });
+});
+
+describe("one coordinate source (#600)", () => {
+  const COORDINATES: ReviewCoordinates = {
+    lon: { id: "x", type: "number", shown: 30.5 },
+    lat: { id: "y", type: "number", shown: 54.5 },
+  };
+  const INTEGERS: ReviewCoordinates = {
+    lon: { id: "x", type: "integer", shown: 30 },
+    lat: { id: "y", type: "integer", shown: 54 },
+  };
+  const DECIMALS: ReviewCoordinates = {
+    lon: { id: "x", type: "decimal", shown: "30.50" },
+    lat: { id: "y", type: "decimal", shown: 54.25 },
+  };
+  const TARGET = { key: "a", basedOnHash: HASH };
+  const OTHER_EDITS = { name: "Kept" };
+  const COORDINATE_EDITS = { ...OTHER_EDITS, x: 1, y: 2 };
+
+  function saved(overrides: Partial<RecordDecision>): SharedEditState {
+    return apply(INITIAL_SHARED_EDIT_STATE, {
+      type: "hydrate_remote",
+      artifactId: "dec-1",
+      decisions: { a: decision({ key: "a", ...overrides }) },
+    }).state;
+  }
+
+  function result(state: SharedEditState, action: SharedEditAction) {
+    return effectiveDecisionForKey(apply(state, action).state, "a");
+  }
+
+  it.each([false, true])(
+    "keeps only a snapped point for a moved or found pin (found: %s)",
+    (replaceCandidate) => {
+      const before = saved({ fieldOverrides: COORDINATE_EDITS });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "set_pin",
+        lon: 12.6,
+        lat: -0.4,
+        replaceCandidate,
+        coordinates: INTEGERS,
+      });
+
+      expect(after).toMatchObject({ lon: 13, lat: 0 });
+      expect(Object.is(after?.lat, 0)).toBe(true);
+      expect(after?.fieldOverrides).toEqual(OTHER_EDITS);
+    },
+  );
+
+  it("keeps only a snapped point for a candidate with both coordinates", () => {
+    const before = saved({ fieldOverrides: COORDINATE_EDITS });
+
+    const after = result(before, {
+      ...TARGET,
+      type: "pick_candidate",
+      candidateId: "c1",
+      candidateSource: "related",
+      lon: 5.6,
+      lat: 6.4,
+      coordinates: INTEGERS,
+    });
+
+    expect(after).toMatchObject({ lon: 6, lat: 6 });
+    expect(after?.fieldOverrides).toEqual(OTHER_EDITS);
+  });
+
+  it.each([
+    { lon: 5, lat: null },
+    { lon: null, lat: 6 },
+    { lon: null, lat: null },
+  ])(
+    "keeps no point and no coordinate edit for a candidate at $lon, $lat",
+    ({ lon, lat }) => {
+      const before = saved({ lon: 1, lat: 2, fieldOverrides: OTHER_EDITS });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "pick_candidate",
+        candidateId: "c2",
+        candidateSource: "related",
+        lon,
+        lat,
+        coordinates: COORDINATES,
+      });
+
+      expect(after).toMatchObject({ lon: null, lat: null });
+      expect(after?.fieldOverrides).toEqual(OTHER_EDITS);
+    },
+  );
+
+  it.each([
+    { coordinates: COORDINATES, value: 31, cells: { x: 31, y: 54.5 } },
+    { coordinates: INTEGERS, value: 31, cells: { x: 31, y: 54 } },
+    {
+      coordinates: DECIMALS,
+      value: "31.0",
+      cells: { x: "31.0", y: "54.25" },
+    },
+  ])(
+    "turns a point into both $coordinates.lon.type cells when one is edited",
+    ({ coordinates, value, cells }) => {
+      const before = saved({ lon: 30, lat: 54 });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "edit_field",
+        columnId: "x",
+        value,
+        coordinates,
+      });
+
+      expect(after).toMatchObject({ status: "edited", lon: null, lat: null });
+      expect(after?.fieldOverrides).toEqual(cells);
+    },
+  );
+
+  it.each([31, null])(
+    "sets only the edited coordinate cell to %s when there is no point",
+    (value) => {
+      const before = saved({});
+
+      const after = result(before, {
+        ...TARGET,
+        type: "edit_field",
+        columnId: "y",
+        value,
+        coordinates: COORDINATES,
+      });
+
+      expect(after).toMatchObject({ lon: null, lat: null });
+      expect(after?.fieldOverrides).toEqual({ y: value });
+    },
+  );
+
+  it("keeps the other shown cell when a coordinate of a point is cleared", () => {
+    const before = saved({ lon: 30.5, lat: 54.5 });
+
+    const after = result(before, {
+      ...TARGET,
+      type: "edit_field",
+      columnId: "x",
+      value: null,
+      coordinates: COORDINATES,
+    });
+
+    expect(after).toMatchObject({ lon: null, lat: null });
+    expect(after?.fieldOverrides).toEqual({ x: null, y: 54.5 });
+  });
+
+  it.each([
+    { columnId: "name", value: "Other row", cells: { name: "Other row" } },
+    { columnId: "x", value: 7, cells: { name: "Kept", x: 7 } },
+  ])(
+    "drops the old pick's coordinates when $columnId is edited on another row",
+    ({ columnId, value, cells }) => {
+      const before = saved({
+        pickedCandidate: "alpha",
+        pickedCandidateSource: "group",
+        lon: 30,
+        lat: 54,
+        fieldOverrides: COORDINATE_EDITS,
+      });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "edit_field",
+        groupCandidateId: "beta",
+        columnId,
+        value,
+        coordinates: COORDINATES,
+      });
+
+      expect(after).toMatchObject({
+        pickedCandidate: "beta",
+        pickedCandidateSource: "group",
+        lon: null,
+        lat: null,
+      });
+      expect(after?.fieldOverrides).toEqual(cells);
+    },
+  );
+
+  it.each([
+    { lon: 30, lat: 54, edits: {} },
+    { lon: null, lat: null, edits: { x: 1 } },
+  ])(
+    "leaves the coordinates alone when another cell is edited ($lon, $lat)",
+    ({ lon, lat, edits }) => {
+      const before = saved({ lon, lat, fieldOverrides: edits });
+
+      const after = result(before, {
+        ...TARGET,
+        type: "edit_field",
+        columnId: "name",
+        value: "Edited",
+        coordinates: COORDINATES,
+      });
+
+      expect(after).toMatchObject({ lon, lat });
+      expect(after?.fieldOverrides).toEqual({ ...edits, name: "Edited" });
+    },
+  );
+
+  it.each<SharedEditAction>([
+    { ...TARGET, type: "approve_current", coordinates: COORDINATES },
+    { ...TARGET, type: "reject", coordinates: COORDINATES },
+    { ...TARGET, type: "hand_back", note: "", coordinates: COORDINATES },
+    {
+      ...TARGET,
+      type: "accept_new_data_keep_decision",
+      coordinates: COORDINATES,
+    },
+    {
+      ...TARGET,
+      type: "edit_field",
+      columnId: "name",
+      value: "Kept",
+      coordinates: COORDINATES,
+    },
+  ])("lets the point win in a saved decision on $type", (action) => {
+    const before = saved({
+      lon: 30,
+      lat: 54,
+      fieldOverrides: COORDINATE_EDITS,
+    });
+
+    const after = result(before, action);
+
+    expect(after).toMatchObject({ lon: 30, lat: 54 });
+    expect(after?.fieldOverrides).toEqual(OTHER_EDITS);
+  });
+
+  it("keeps half a saved point as its cell, in the column's type", () => {
+    const before = saved({ lon: 30, lat: null, fieldOverrides: OTHER_EDITS });
+
+    const after = result(before, {
+      ...TARGET,
+      type: "approve_current",
+      coordinates: DECIMALS,
+    });
+
+    expect(after).toMatchObject({ lon: null, lat: null });
+    expect(after?.fieldOverrides).toEqual({ ...OTHER_EDITS, x: "30" });
+  });
+
+  it("changes only the note of a saved decision holding both forms", () => {
+    const before = saved({
+      lon: 30,
+      lat: 54,
+      fieldOverrides: COORDINATE_EDITS,
+    });
+
+    const after = result(before, {
+      ...TARGET,
+      type: "set_note",
+      note: "Checked",
+    });
+
+    expect(after).toMatchObject({
+      note: "Checked",
+      lon: 30,
+      lat: 54,
+      fieldOverrides: COORDINATE_EDITS,
+    });
+  });
+
+  it("keeps the point and overrides apart without configured columns", () => {
+    const before = saved({
+      lon: 30,
+      lat: 54,
+      fieldOverrides: COORDINATE_EDITS,
+    });
+
+    const after = result(before, {
+      ...TARGET,
+      type: "edit_field",
+      columnId: "x",
+      value: 9,
+    });
+
+    expect(after).toMatchObject({ lon: 30, lat: 54 });
+    expect(after?.fieldOverrides).toEqual({ ...COORDINATE_EDITS, x: 9 });
   });
 });
