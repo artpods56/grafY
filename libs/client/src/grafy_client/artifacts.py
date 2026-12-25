@@ -1,8 +1,11 @@
+import base64
+import binascii
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from pydantic import ValidationError
 
+from grafy_client import wire
 from grafy_client.errors import GrafyClientError
 from grafy_client.models import (
     CreatedArtifact,
@@ -15,8 +18,20 @@ from grafy_client.models import (
     TableCellValue,
     TablePage,
     TableSchema,
+    TiffRegionInspectionResult,
+    TiffRegionPatchResult,
 )
 from grafy_client.transport import HttpTransport
+
+
+def _decode_region_png(operation: str, png_base64: str) -> bytes:
+    try:
+        return base64.b64decode(png_base64, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise GrafyClientError(
+            operation=operation,
+            detail="Server returned a picture whose base64 payload is invalid",
+        ) from exc
 
 
 class ArtifactClient:
@@ -280,3 +295,55 @@ class ArtifactClient:
             json_payload={"rows": [{"values": dict(row)} for row in rows]},
         )
         return GeoFeatureMatch.model_validate(payload)
+
+    async def inspect_tiff_regions(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        request: wire.InspectTiffRegionsRequest,
+    ) -> TiffRegionInspectionResult:
+        """A PNG of the artifact's text regions, with what the picture shows.
+
+        The request serializes with ``exclude_unset``: a field left unset takes
+        the server default, while an explicit null (such as a cleared region
+        text) is sent as null.
+        """
+        payload = await self._transport.request_json(
+            operation="inspect tiff regions",
+            method="POST",
+            path=self._path(workspace_id, artifact_id, "/regions/inspect"),
+            json_payload=request.model_dump(mode="json", exclude_unset=True),
+        )
+        response = wire.InspectTiffRegionsResponse.model_validate(payload)
+        return TiffRegionInspectionResult(
+            png=_decode_region_png("inspect tiff regions", response.png_base64),
+            inspection=response.inspection,
+        )
+
+    async def patch_tiff_regions(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        request: wire.PatchTiffRegionsRequest,
+    ) -> TiffRegionPatchResult:
+        """A patched copy of the artifact's regions, with an optional preview."""
+        payload = await self._transport.request_json(
+            operation="patch tiff regions",
+            method="POST",
+            path=self._path(workspace_id, artifact_id, "/regions/patch"),
+            json_payload=request.model_dump(mode="json", exclude_unset=True),
+        )
+        response = wire.PatchTiffRegionsResponse.model_validate(payload)
+        preview = None
+        if response.preview is not None:
+            preview = TiffRegionInspectionResult(
+                png=_decode_region_png(
+                    "patch tiff regions", response.preview.png_base64
+                ),
+                inspection=response.preview.inspection,
+            )
+        return TiffRegionPatchResult(
+            receipt=response.receipt,
+            preview=preview,
+            preview_error=response.preview_error,
+        )

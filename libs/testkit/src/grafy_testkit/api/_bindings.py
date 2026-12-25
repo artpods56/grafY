@@ -77,6 +77,10 @@ class ArtifactsCalls:
         self.image_info = portal.bind(resources.artifacts.image_info)
         self.image_thumbnail = portal.bind(resources.artifacts.image_thumbnail)
         self.image_tile = portal.bind(resources.artifacts.image_tile)
+        self.inspect_tiff_regions = portal.bind(
+            resources.artifacts.inspect_tiff_regions
+        )
+        self.patch_tiff_regions = portal.bind(resources.artifacts.patch_tiff_regions)
         self.pdf_info = portal.bind(resources.artifacts.pdf_info)
         self.pdf_page = portal.bind(resources.artifacts.pdf_page)
         self.query_geo_features = portal.bind(resources.artifacts.query_geo_features)

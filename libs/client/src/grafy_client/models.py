@@ -2,7 +2,11 @@ from datetime import datetime
 from typing import ClassVar, Literal, Self, cast
 from uuid import UUID
 
-from grafy_client.wire import ImageFrame
+from grafy_client.wire import (
+    ImageFrame,
+    TiffRegionInspection,
+    TiffRegionPatchReceipt,
+)
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.table import TableIdentityHint
 from grafy_core.domain.agent_conversations import AgentConversationEventPayload
@@ -654,6 +658,21 @@ class SourceImage(ClientModel):
     view: SourceViewMeta
 
 
+class TiffRegionInspectionResult(ClientModel):
+    """A PNG of a TIFF page's text regions, with what the picture shows."""
+
+    png: bytes
+    inspection: TiffRegionInspection
+
+
+class TiffRegionPatchResult(ClientModel):
+    """What a region patch produced, with its optional preview picture."""
+
+    receipt: TiffRegionPatchReceipt
+    preview: TiffRegionInspectionResult | None = None
+    preview_error: str | None = None
+
+
 class AgentConversation(ClientModel):
     id: UUID
     workspace_id: UUID
@@ -763,6 +782,8 @@ __all__ = [
     "TableColumn",
     "TablePage",
     "TableSchema",
+    "TiffRegionInspectionResult",
+    "TiffRegionPatchResult",
     "UploadItem",
     "UploadTarget",
     "UserProjectState",

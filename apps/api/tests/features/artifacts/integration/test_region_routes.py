@@ -1,7 +1,8 @@
 """The region routes with real sessions and personal access tokens.
 
-The tiler is ``PixelTiler``, which serves real pixels in the tiler's shapes. Calls use
-``.raw`` because the SDK has no region methods yet.
+The tiler is ``PixelTiler``, which serves real pixels in the tiler's shapes. Happy
+paths call the typed ``GrafyClient`` endpoints; ``.raw`` stays for invalid payloads
+and expected HTTP errors.
 """
 
 import base64
@@ -15,18 +16,8 @@ from uuid import UUID
 import httpx
 import pytest
 from grafy_api.bootstrap.resources import get_resources
-from grafy_api.features.artifacts.regions.contracts import (
-    AddRegionOp,
-    AdjustRegionBoxOp,
-    DeleteRegionOp,
-    InspectTiffRegionsRequest,
-    InspectTiffRegionsResponse,
-    PatchTiffRegionsRequest,
-    PatchTiffRegionsResponse,
-    SetRegionTextOp,
-)
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
-from grafy_client import wire
+from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.identity import WorkspaceCapability
@@ -73,6 +64,39 @@ class RegionStage:
                 f"/v1/workspaces/{workspace_id or self.stage.workspace.id}"
                 f"/artifacts/{artifact_id or self.base_id}/regions/{action}",
                 json=payload,
+                headers=headers,
+            )
+        finally:
+            self.api.raw.cookies.clear()
+
+    def inspect(
+        self, request: wire.InspectTiffRegionsRequest, *, token: str
+    ) -> ApiResponse[wire.InspectTiffRegionsResponse]:
+        """Inspect as a token actor through the typed client endpoints."""
+        return self.api.artifacts.inspect_tiff_regions(
+            workspace_id=self.stage.workspace.id,
+            artifact_id=self.base_id,
+            body=request,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    def patch(
+        self, request: wire.PatchTiffRegionsRequest, *, token: str | None = None
+    ) -> ApiResponse[wire.PatchTiffRegionsResponse]:
+        """Patch as a token actor, or as the signed-in owner when there is none."""
+        headers = {"Authorization": f"Bearer {token}"}
+        if token is None:
+            headers = {
+                "Origin": "http://testserver",
+                "X-CSRF-Token": self.stage.csrf_value,
+            }
+            self.api.raw.cookies.set(SESSION_COOKIE, self.stage.session_cookie)
+            self.api.raw.cookies.set(CSRF_COOKIE, self.stage.csrf_value)
+        try:
+            return self.api.artifacts.patch_tiff_regions(
+                workspace_id=self.stage.workspace.id,
+                artifact_id=self.base_id,
+                body=request,
                 headers=headers,
             )
         finally:
@@ -150,43 +174,45 @@ def regions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RegionS
 
 
 def test_inspect_returns_a_picture_and_what_it_shows(regions: RegionStage) -> None:
-    request = InspectTiffRegionsRequest(x=100, y=20, width=80, height=40)
+    request = wire.InspectTiffRegionsRequest(x=100, y=20, width=80, height=40)
 
-    response = regions.post("inspect", request, token=regions.stage.reader_token)
+    result = regions.inspect(request, token=regions.stage.reader_token)
 
-    assert response.status_code == 200, response.text
-    result = InspectTiffRegionsResponse.model_validate_json(response.content)
-    with Image.open(BytesIO(base64.b64decode(result.png_base64))) as picture:
+    assert result.status_code == 200
+    with Image.open(BytesIO(base64.b64decode(result.data.png_base64))) as picture:
         assert picture.size == (80, 40)
-    assert result.inspection.artifact_id == regions.base_id
-    assert [region.index for region in result.inspection.visible_regions] == [0]
-    assert response.json()["inspection"]["visible_regions"][0]["reading_text"] is None
+    assert result.data.inspection.artifact_id == regions.base_id
+    assert [region.index for region in result.data.inspection.visible_regions] == [0]
+    assert (
+        result.response.json()["inspection"]["visible_regions"][0]["reading_text"]
+        is None
+    )
 
 
 def test_an_agent_patch_is_signed_and_keeps_its_provenance(
     regions: RegionStage,
 ) -> None:
-    request = PatchTiffRegionsRequest(
+    request = wire.PatchTiffRegionsRequest(
         expected_content_hash=regions.base_hash,
         ops=[
-            SetRegionTextOp(op="set_text", index=0, text="Nowa"),
-            AddRegionOp(op="add", box=(320, 50, 400, 80)),
+            wire.SetRegionTextOp(op="set_text", index=0, text="Nowa"),
+            wire.AddRegionOp(op="add", box=(320, 50, 400, 80)),
         ],
         note="Checked against the scan",
-        preview_crop=InspectTiffRegionsRequest(),
+        preview_crop=wire.InspectTiffRegionsRequest(),
     )
 
-    response = regions.post("patch", request, token=regions.stage.editor_token)
+    result = regions.patch(request, token=regions.stage.editor_token)
 
-    assert response.status_code == 201, response.text
-    result = PatchTiffRegionsResponse.model_validate_json(response.content)
-    assert result.preview_error is None
-    assert result.preview is not None
-    assert result.preview.inspection.total_regions == 3
-    assert result.receipt.index_map == [0, 1]
-    assert result.receipt.added_indices == [2]
-    assert response.json()["receipt"]["created_at"].endswith("Z")
-    created = regions.stored(result.receipt.artifact_id)
+    assert result.status_code == 201
+    patched = result.data
+    assert patched.preview_error is None
+    assert patched.preview is not None
+    assert patched.preview.inspection.total_regions == 3
+    assert patched.receipt.index_map == [0, 1]
+    assert patched.receipt.added_indices == [2]
+    assert result.response.json()["receipt"]["created_at"].endswith("Z")
+    created = regions.stored(patched.receipt.artifact_id)
     assert created.metadata["authored_by"] == "agent"
     assert created.metadata["derived_from_artifact_id"] == str(regions.base_id)
     assert created.metadata["created_at"] != ""
@@ -212,15 +238,14 @@ def test_an_agent_patch_is_signed_and_keeps_its_provenance(
 
 
 def test_a_browser_patch_is_the_users_own(regions: RegionStage) -> None:
-    request = PatchTiffRegionsRequest(
-        ops=[SetRegionTextOp(op="set_text", index=0, text="Nowa")]
+    request = wire.PatchTiffRegionsRequest(
+        ops=[wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")]
     )
 
-    response = regions.post("patch", request)
+    result = regions.patch(request)
 
-    assert response.status_code == 201, response.text
-    result = PatchTiffRegionsResponse.model_validate_json(response.content)
-    created = regions.stored(result.receipt.artifact_id)
+    assert result.status_code == 201
+    created = regions.stored(result.data.receipt.artifact_id)
     assert created.metadata["authored_by"] == "user"
     assert created.inline_payload is not None
     saved = created.inline_payload["regions"]
@@ -230,7 +255,7 @@ def test_a_browser_patch_is_the_users_own(regions: RegionStage) -> None:
 
 def test_inspect_needs_view_artifacts(regions: RegionStage) -> None:
     response = regions.post(
-        "inspect", InspectTiffRegionsRequest(), token=regions.stage.blind_token
+        "inspect", wire.InspectTiffRegionsRequest(), token=regions.stage.blind_token
     )
 
     assert response.status_code == 403
@@ -238,7 +263,9 @@ def test_inspect_needs_view_artifacts(regions: RegionStage) -> None:
 
 
 def test_patch_needs_edit_project(regions: RegionStage) -> None:
-    request = PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)])
+    request = wire.PatchTiffRegionsRequest(
+        ops=[wire.DeleteRegionOp(op="delete", index=0)]
+    )
 
     response = regions.post("patch", request, token=regions.stage.reader_token)
 
@@ -259,7 +286,9 @@ def test_patch_needs_view_artifacts(regions: RegionStage) -> None:
         ),
     ).data
     regions.api.raw.cookies.clear()
-    request = PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)])
+    request = wire.PatchTiffRegionsRequest(
+        ops=[wire.DeleteRegionOp(op="delete", index=0)]
+    )
 
     response = regions.post("patch", request, token=issued.token)
 
@@ -269,10 +298,12 @@ def test_patch_needs_view_artifacts(regions: RegionStage) -> None:
 @pytest.mark.parametrize(
     ("action", "body"),
     [
-        ("inspect", InspectTiffRegionsRequest()),
+        ("inspect", wire.InspectTiffRegionsRequest()),
         (
             "patch",
-            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)]),
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.DeleteRegionOp(op="delete", index=0)]
+            ),
         ),
     ],
 )
@@ -287,8 +318,9 @@ def test_another_workspace_does_not_see_the_artifact(
 
 
 def test_a_stale_content_hash_is_a_conflict(regions: RegionStage) -> None:
-    request = PatchTiffRegionsRequest(
-        expected_content_hash="0" * 64, ops=[DeleteRegionOp(op="delete", index=0)]
+    request = wire.PatchTiffRegionsRequest(
+        expected_content_hash="0" * 64,
+        ops=[wire.DeleteRegionOp(op="delete", index=0)],
     )
 
     response = regions.post("patch", request, token=regions.stage.editor_token)
@@ -300,7 +332,7 @@ def test_a_stale_content_hash_is_a_conflict(regions: RegionStage) -> None:
 def test_an_explicit_crop_over_one_megapixel_is_too_large(
     regions: RegionStage,
 ) -> None:
-    request = InspectTiffRegionsRequest(x=0, y=0, width=1001, height=1000)
+    request = wire.InspectTiffRegionsRequest(x=0, y=0, width=1001, height=1000)
 
     response = regions.post("inspect", request, token=regions.stage.reader_token)
 
@@ -312,35 +344,37 @@ def test_an_explicit_crop_over_one_megapixel_is_too_large(
     ("body", "detail"),
     [
         (
-            PatchTiffRegionsRequest(
+            wire.PatchTiffRegionsRequest(
                 ops=[
-                    DeleteRegionOp(op="delete", index=0),
-                    SetRegionTextOp(op="set_text", index=0, text="Nowa"),
+                    wire.DeleteRegionOp(op="delete", index=0),
+                    wire.SetRegionTextOp(op="set_text", index=0, text="Nowa"),
                 ]
             ),
             "conflicts with ops[0]",
         ),
         (
-            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=2)]),
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.DeleteRegionOp(op="delete", index=2)]
+            ),
             "there is no region 2",
         ),
         (
-            PatchTiffRegionsRequest(
-                ops=[AdjustRegionBoxOp(op="adjust", index=0, dx=-500)]
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.AdjustRegionBoxOp(op="adjust", index=0, dx=-500)]
             ),
             "no area on the page",
         ),
         (
-            PatchTiffRegionsRequest(
-                ops=[DeleteRegionOp(op="delete", index=0)],
-                preview_crop=InspectTiffRegionsRequest(highlight_indices=[1]),
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.DeleteRegionOp(op="delete", index=0)],
+                preview_crop=wire.InspectTiffRegionsRequest(highlight_indices=[1]),
             ),
             "there is no region 1",
         ),
     ],
 )
 def test_a_patch_that_does_not_fit_explains_why(
-    regions: RegionStage, body: PatchTiffRegionsRequest, detail: str
+    regions: RegionStage, body: wire.PatchTiffRegionsRequest, detail: str
 ) -> None:
     response = regions.post("patch", body, token=regions.stage.editor_token)
 
@@ -351,7 +385,7 @@ def test_a_patch_that_does_not_fit_explains_why(
 
 
 def test_inspect_refuses_an_index_past_the_last_region(regions: RegionStage) -> None:
-    request = InspectTiffRegionsRequest(focus_region_indices=[2])
+    request = wire.InspectTiffRegionsRequest(focus_region_indices=[2])
 
     response = regions.post("inspect", request, token=regions.stage.reader_token)
 
@@ -362,10 +396,12 @@ def test_inspect_refuses_an_index_past_the_last_region(regions: RegionStage) -> 
 @pytest.mark.parametrize(
     ("action", "body"),
     [
-        ("inspect", InspectTiffRegionsRequest()),
+        ("inspect", wire.InspectTiffRegionsRequest()),
         (
             "patch",
-            PatchTiffRegionsRequest(ops=[DeleteRegionOp(op="delete", index=0)]),
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.DeleteRegionOp(op="delete", index=0)]
+            ),
         ),
     ],
 )

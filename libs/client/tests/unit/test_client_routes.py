@@ -1,3 +1,4 @@
+import base64
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from grafy_client import (
     ReviewProposalItem,
     SessionPane,
     ToolCallArgument,
+    wire,
 )
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
@@ -35,6 +37,7 @@ PARENT_FOLDER_ID = UUID("34343434-3434-4343-8343-343434343434")
 ROOM_EPOCH = UUID("44444444-4444-4444-8444-444444444444")
 COMMAND_ID = UUID("55555555-5555-4555-8555-555555555555")
 ARTIFACT_ID = UUID("66666666-6666-4666-8666-666666666666")
+PATCHED_ARTIFACT_ID = UUID("67676767-6767-4767-8767-676767676767")
 CREDENTIAL_ID = UUID("77777777-7777-4777-8777-777777777777")
 CONVERSATION_ID = UUID("88888888-8888-4888-8888-888888888888")
 TURN_ID = UUID("99999999-9999-4999-8999-999999999999")
@@ -311,6 +314,58 @@ PANE_RENDER = {
     "candidate_count": 0,
     "truncated": False,
     "summary": "12 rows",
+}
+
+REGION_PNG = b"\x89PNG-region-picture"
+
+REGION_INSPECTION = {
+    "artifact_id": str(ARTIFACT_ID),
+    "artifact_type": "ocr.tiff_recognized_text",
+    "content_hash": "a" * 64,
+    "total_regions": 2,
+    "window": {"page": 0, "col": 0, "row": 0, "width": 600, "height": 400},
+    "crop": {
+        "x": 100,
+        "y": 20,
+        "width": 80,
+        "height": 40,
+        "output_width": 80,
+        "output_height": 40,
+        "scale": 1.0,
+    },
+    "drawn_on": "source",
+    "visible_regions": [
+        {
+            "index": 0,
+            "bbox": [50.0, 50.0, 150.0, 80.0],
+            "polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+            "text": "N0wa",
+            "score": 0.5,
+            "reading_text": None,
+            "reading_confidence": None,
+            "reading_model": None,
+            "clipped": False,
+        }
+    ],
+    "visible_truncated": False,
+    "suggested_tiles": [
+        {"x": 0, "y": 0, "width": 600, "height": 400, "region_count": 2}
+    ],
+    "tiles_truncated": False,
+}
+
+REGION_PATCH_RECEIPT = {
+    "artifact_id": str(PATCHED_ARTIFACT_ID),
+    "artifact_type": "ocr.tiff_recognized_text",
+    "content_hash": "b" * 64,
+    "derived_from_artifact_id": str(ARTIFACT_ID),
+    "total_regions": 3,
+    "index_map": [0, 1],
+    "added_indices": [2],
+    "modified_indices": [0],
+    "deleted_base_indices": [],
+    "op_counts": {"set_text": 1, "add": 1},
+    "created_at": STAMP,
 }
 
 
@@ -743,6 +798,55 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.width, 2048),
             assert_eq(r.tile_size, 256),
             assert_eq(r.bounds_wgs84, (14.0, 49.0, 24.0, 55.0)),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.inspect_tiff_regions",
+        call=lambda c: c.artifacts.inspect_tiff_regions(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            wire.InspectTiffRegionsRequest(x=100, y=20, width=80, height=40),
+        ),
+        expected_method="POST",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/regions/inspect",
+        expected_json={"x": 100, "y": 20, "width": 80, "height": 40},
+        response_json={
+            "png_base64": base64.b64encode(REGION_PNG).decode(),
+            "inspection": REGION_INSPECTION,
+        },
+        assert_result=lambda r: (
+            assert_eq(r.png, REGION_PNG),
+            assert_eq(r.inspection.artifact_id, ARTIFACT_ID),
+            assert_eq(r.inspection.crop.width, 80),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.patch_tiff_regions",
+        call=lambda c: c.artifacts.patch_tiff_regions(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            wire.PatchTiffRegionsRequest(
+                ops=[wire.SetRegionTextOp(op="set_text", index=0, text=None)]
+            ),
+        ),
+        expected_method="POST",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/regions/patch",
+        expected_json={"ops": [{"op": "set_text", "index": 0, "text": None}]},
+        response_status=201,
+        response_json={
+            "receipt": REGION_PATCH_RECEIPT,
+            "preview": {
+                "png_base64": base64.b64encode(REGION_PNG).decode(),
+                "inspection": REGION_INSPECTION,
+            },
+            "preview_error": None,
+        },
+        assert_result=lambda r: (
+            assert_eq(r.receipt.artifact_id, PATCHED_ARTIFACT_ID),
+            assert_eq(r.receipt.index_map, [0, 1]),
+            assert_eq(r.preview.png, REGION_PNG),
+            assert_eq(r.preview.inspection.total_regions, 2),
+            assert_eq(r.preview_error, None),
         ),
     ),
     # Agents

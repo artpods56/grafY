@@ -187,6 +187,149 @@
         "title": "AddOriginCommand",
         "type": "object"
       },
+      "AddRegionOp": {
+        "additionalProperties": false,
+        "description": "Add a region from a polygon, or from an ``(x1, y1, x2, y2)`` box.\n\n``angle_deg`` turns the box clockwise on screen about its center.",
+        "properties": {
+          "angle_deg": {
+            "default": 0.0,
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Angle Deg",
+            "type": "number"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box"
+          },
+          "op": {
+            "const": "add",
+            "title": "Op",
+            "type": "string"
+          },
+          "polygon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PixelPolygon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "AddRegionOp",
+        "type": "object"
+      },
+      "AdjustRegionBoxOp": {
+        "additionalProperties": false,
+        "description": "Resize, rotate and move a region in its own reading frame.\n\nLeft and right follow the reading direction, top and bottom are perpendicular\nto it. Positive ``rotate_deg`` turns clockwise on screen.",
+        "properties": {
+          "dx": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -500.0,
+            "title": "Dx",
+            "type": "number"
+          },
+          "dy": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -500.0,
+            "title": "Dy",
+            "type": "number"
+          },
+          "expand_bottom": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -200.0,
+            "title": "Expand Bottom",
+            "type": "number"
+          },
+          "expand_left": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -200.0,
+            "title": "Expand Left",
+            "type": "number"
+          },
+          "expand_right": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -200.0,
+            "title": "Expand Right",
+            "type": "number"
+          },
+          "expand_top": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": -200.0,
+            "title": "Expand Top",
+            "type": "number"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "adjust",
+            "title": "Op",
+            "type": "string"
+          },
+          "rotate_deg": {
+            "default": 0.0,
+            "maximum": 45.0,
+            "minimum": -45.0,
+            "title": "Rotate Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "op",
+          "index"
+        ],
+        "title": "AdjustRegionBoxOp",
+        "type": "object"
+      },
       "AdminOperatorStatusResponse": {
         "description": "Whether the signed-in user may use the operator surfaces.",
         "properties": {
@@ -2472,6 +2615,39 @@
           "handback"
         ],
         "type": "string"
+      },
+      "DeleteRegionOp": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "op",
+          "index"
+        ],
+        "title": "DeleteRegionOp",
+        "type": "object"
       },
       "DeploymentAgentModel": {
         "additionalProperties": false,
@@ -6216,6 +6392,153 @@
         "title": "InlineToolArgument",
         "type": "object"
       },
+      "InspectTiffRegionsRequest": {
+        "additionalProperties": false,
+        "description": "Pick a rectangle, some regions to focus on, or neither for the whole window.",
+        "properties": {
+          "focus_padding_px": {
+            "default": 120,
+            "maximum": 512.0,
+            "minimum": 16.0,
+            "title": "Focus Padding Px",
+            "type": "integer"
+          },
+          "focus_region_indices": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Region Indices"
+          },
+          "grid_step_px": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 25.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Step Px"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "highlight_indices": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "title": "Highlight Indices",
+            "type": "array"
+          },
+          "max_edge": {
+            "default": 1024,
+            "maximum": 1024.0,
+            "minimum": 256.0,
+            "title": "Max Edge",
+            "type": "integer"
+          },
+          "show_grid": {
+            "default": true,
+            "title": "Show Grid",
+            "type": "boolean"
+          },
+          "show_labels": {
+            "default": "index",
+            "enum": [
+              "index",
+              "index_and_text",
+              "none"
+            ],
+            "title": "Show Labels",
+            "type": "string"
+          },
+          "use_preprocessed_raster": {
+            "default": false,
+            "title": "Use Preprocessed Raster",
+            "type": "boolean"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "title": "InspectTiffRegionsRequest",
+        "type": "object"
+      },
+      "InspectTiffRegionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "inspection": {
+            "$ref": "#/components/schemas/TiffRegionInspection"
+          },
+          "png_base64": {
+            "title": "Png Base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "png_base64",
+          "inspection"
+        ],
+        "title": "InspectTiffRegionsResponse",
+        "type": "object"
+      },
       "InspectionContext": {
         "additionalProperties": false,
         "description": "A reproducible snapshot of the View session the proposal was made in.\n\nThe shape matches ``ViewSessionPane`` so the Review UI can reopen the\nexact panes, selection, filters, viewports and candidates locally.",
@@ -7001,6 +7324,44 @@
           "value"
         ],
         "title": "MagicSegmentResponse",
+        "type": "object"
+      },
+      "MergeRegionsOp": {
+        "additionalProperties": false,
+        "properties": {
+          "indices": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Indices",
+            "type": "array"
+          },
+          "op": {
+            "const": "merge",
+            "title": "Op",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "op",
+          "indices"
+        ],
+        "title": "MergeRegionsOp",
         "type": "object"
       },
       "MoveAnnotationPosition": {
@@ -7827,6 +8188,138 @@
         "title": "OutputCheckWriteItem",
         "type": "object"
       },
+      "PatchTiffRegionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Content Hash"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "add": "#/components/schemas/AddRegionOp",
+                  "adjust": "#/components/schemas/AdjustRegionBoxOp",
+                  "delete": "#/components/schemas/DeleteRegionOp",
+                  "merge": "#/components/schemas/MergeRegionsOp",
+                  "set_polygon": "#/components/schemas/SetRegionPolygonOp",
+                  "set_text": "#/components/schemas/SetRegionTextOp",
+                  "split": "#/components/schemas/SplitRegionOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DeleteRegionOp"
+                },
+                {
+                  "$ref": "#/components/schemas/SetRegionTextOp"
+                },
+                {
+                  "$ref": "#/components/schemas/AdjustRegionBoxOp"
+                },
+                {
+                  "$ref": "#/components/schemas/SetRegionPolygonOp"
+                },
+                {
+                  "$ref": "#/components/schemas/MergeRegionsOp"
+                },
+                {
+                  "$ref": "#/components/schemas/SplitRegionOp"
+                },
+                {
+                  "$ref": "#/components/schemas/AddRegionOp"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ops",
+            "type": "array"
+          },
+          "preview_crop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectTiffRegionsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "PatchTiffRegionsRequest",
+        "type": "object"
+      },
+      "PatchTiffRegionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectTiffRegionsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Error"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/TiffRegionPatchReceipt"
+          }
+        },
+        "required": [
+          "receipt"
+        ],
+        "title": "PatchTiffRegionsResponse",
+        "type": "object"
+      },
       "PdfInfoResponse": {
         "properties": {
           "page_count": {
@@ -8048,6 +8541,30 @@
         ],
         "title": "PersonalAccessTokenScope",
         "type": "string"
+      },
+      "PixelCoordinate": {
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "PixelPoint": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/PixelCoordinate"
+          },
+          {
+            "$ref": "#/components/schemas/PixelCoordinate"
+          }
+        ],
+        "type": "array"
+      },
+      "PixelPolygon": {
+        "items": {
+          "$ref": "#/components/schemas/PixelPoint"
+        },
+        "minItems": 3,
+        "type": "array"
       },
       "PluginSpecResponse": {
         "properties": {
@@ -11106,6 +11623,66 @@
         "title": "SetPackSubscriptionRequest",
         "type": "object"
       },
+      "SetRegionPolygonOp": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "set_polygon",
+            "title": "Op",
+            "type": "string"
+          },
+          "polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "polygon"
+        ],
+        "title": "SetRegionPolygonOp",
+        "type": "object"
+      },
+      "SetRegionTextOp": {
+        "additionalProperties": false,
+        "description": "Replace a region's text, or send null to clear it.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "set_text",
+            "title": "Op",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "text"
+        ],
+        "title": "SetRegionTextOp",
+        "type": "object"
+      },
       "SharedCredentialBindingMode": {
         "enum": [
           "credential",
@@ -11231,6 +11808,81 @@
           "pdf"
         ],
         "type": "string"
+      },
+      "SplitRegionOp": {
+        "additionalProperties": false,
+        "description": "Cut a region in two across its reading axis (major) or along it (minor).",
+        "properties": {
+          "axis": {
+            "default": "major",
+            "enum": [
+              "major",
+              "minor"
+            ],
+            "title": "Axis",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "split",
+            "title": "Op",
+            "type": "string"
+          },
+          "ratio": {
+            "default": 0.5,
+            "exclusiveMaximum": 0.9,
+            "exclusiveMinimum": 0.1,
+            "title": "Ratio",
+            "type": "number"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "maxLength": 1024,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "maxLength": 1024,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texts"
+          }
+        },
+        "required": [
+          "op",
+          "index"
+        ],
+        "title": "SplitRegionOp",
+        "type": "object"
       },
       "StartAgentConversationRequest": {
         "additionalProperties": false,
@@ -12022,6 +12674,301 @@
         ],
         "title": "TableValueType",
         "type": "string"
+      },
+      "TiffPixelWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "col": {
+            "minimum": 0.0,
+            "title": "Col",
+            "type": "integer"
+          },
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "page": {
+            "minimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 0.0,
+            "title": "Row",
+            "type": "integer"
+          },
+          "width": {
+            "exclusiveMinimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "col",
+          "row",
+          "width",
+          "height"
+        ],
+        "title": "TiffPixelWindow",
+        "type": "object"
+      },
+      "TiffRegionCrop": {
+        "additionalProperties": false,
+        "description": "The native rectangle a picture shows, and the size it was drawn at.",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "output_height": {
+            "title": "Output Height",
+            "type": "integer"
+          },
+          "output_width": {
+            "title": "Output Width",
+            "type": "integer"
+          },
+          "scale": {
+            "title": "Scale",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height",
+          "output_width",
+          "output_height",
+          "scale"
+        ],
+        "title": "TiffRegionCrop",
+        "type": "object"
+      },
+      "TiffRegionInspection": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "crop": {
+            "$ref": "#/components/schemas/TiffRegionCrop"
+          },
+          "drawn_on": {
+            "enum": [
+              "source",
+              "raster"
+            ],
+            "title": "Drawn On",
+            "type": "string"
+          },
+          "suggested_tiles": {
+            "items": {
+              "$ref": "#/components/schemas/TiffRegionTile"
+            },
+            "title": "Suggested Tiles",
+            "type": "array"
+          },
+          "tiles_truncated": {
+            "title": "Tiles Truncated",
+            "type": "boolean"
+          },
+          "total_regions": {
+            "title": "Total Regions",
+            "type": "integer"
+          },
+          "visible_regions": {
+            "items": {
+              "$ref": "#/components/schemas/VisibleTiffRegion"
+            },
+            "title": "Visible Regions",
+            "type": "array"
+          },
+          "visible_truncated": {
+            "title": "Visible Truncated",
+            "type": "boolean"
+          },
+          "window": {
+            "$ref": "#/components/schemas/TiffPixelWindow"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "content_hash",
+          "total_regions",
+          "window",
+          "crop",
+          "drawn_on",
+          "visible_regions",
+          "visible_truncated",
+          "suggested_tiles",
+          "tiles_truncated"
+        ],
+        "title": "TiffRegionInspection",
+        "type": "object"
+      },
+      "TiffRegionPatchReceipt": {
+        "additionalProperties": false,
+        "description": "What a patch produced. ``index_map[i]`` is where base region ``i`` went.",
+        "properties": {
+          "added_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Added Indices",
+            "type": "array"
+          },
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_base_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Deleted Base Indices",
+            "type": "array"
+          },
+          "derived_from_artifact_id": {
+            "format": "uuid",
+            "title": "Derived From Artifact Id",
+            "type": "string"
+          },
+          "index_map": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Index Map",
+            "type": "array"
+          },
+          "modified_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Modified Indices",
+            "type": "array"
+          },
+          "op_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Op Counts",
+            "type": "object"
+          },
+          "total_regions": {
+            "title": "Total Regions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "content_hash",
+          "derived_from_artifact_id",
+          "total_regions",
+          "index_map",
+          "added_indices",
+          "modified_indices",
+          "deleted_base_indices",
+          "op_counts",
+          "created_at"
+        ],
+        "title": "TiffRegionPatchReceipt",
+        "type": "object"
+      },
+      "TiffRegionTile": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "region_count": {
+            "title": "Region Count",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height",
+          "region_count"
+        ],
+        "title": "TiffRegionTile",
+        "type": "object"
       },
       "ToolCallPayload": {
         "additionalProperties": false,
@@ -13284,6 +14231,110 @@
             "$ref": "#/components/schemas/ViewSessionImageViewport"
           }
         ]
+      },
+      "VisibleTiffRegion": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "clipped": {
+            "title": "Clipped",
+            "type": "boolean"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          },
+          "reading_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Confidence"
+          },
+          "reading_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Model"
+          },
+          "reading_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Text"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "index",
+          "bbox",
+          "polygon",
+          "text",
+          "score",
+          "reading_text",
+          "reading_confidence",
+          "reading_model",
+          "clipped"
+        ],
+        "title": "VisibleTiffRegion",
+        "type": "object"
       },
       "WorkbenchErrorResponse": {
         "properties": {
@@ -15906,6 +16957,189 @@
           }
         ],
         "summary": "Pdf Page",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/inspect": {
+      "post": {
+        "operationId": "inspect_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_inspect_post",
+        "parameters": [
+          {
+            "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectTiffRegionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectTiffRegionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View artifacts capability required"
+          },
+          "404": {
+            "description": "Artifact, source image or page not found"
+          },
+          "413": {
+            "description": "Crop or patched regions exceed the size limit"
+          },
+          "415": {
+            "description": "The regions' source is not a supported image"
+          },
+          "422": {
+            "description": "Not a TIFF text region artifact, or the regions, operations or crop asked for do not fit it"
+          },
+          "501": {
+            "description": "TIFF rendering is disabled"
+          },
+          "502": {
+            "description": "Invalid response from the tiler"
+          },
+          "503": {
+            "description": "Tiler unavailable or busy; retry later"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inspect Tiff Regions",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/patch": {
+      "post": {
+        "operationId": "patch_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_patch_post",
+        "parameters": [
+          {
+            "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchTiffRegionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchTiffRegionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Edit project and view artifacts capabilities required"
+          },
+          "404": {
+            "description": "Artifact, source image or page not found"
+          },
+          "409": {
+            "description": "The artifact's content hash is not the expected one"
+          },
+          "413": {
+            "description": "Crop or patched regions exceed the size limit"
+          },
+          "415": {
+            "description": "The regions' source is not a supported image"
+          },
+          "422": {
+            "description": "Not a TIFF text region artifact, or the regions, operations or crop asked for do not fit it"
+          },
+          "501": {
+            "description": "TIFF rendering is disabled"
+          },
+          "502": {
+            "description": "Invalid response from the tiler"
+          },
+          "503": {
+            "description": "Tiler unavailable or busy; retry later"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Tiff Regions",
         "tags": [
           "workbench"
         ]
