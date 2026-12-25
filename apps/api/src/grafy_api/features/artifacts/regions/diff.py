@@ -623,7 +623,7 @@ def _hull_iou(base: _Shape, target: _Shape) -> float:
         subject, clip = target.hull, base.hull
     else:
         subject, clip = base.hull, target.hull
-    intersection = _convex_clip(subject, clip)
+    intersection = convex_clip(subject, clip)
     if len(intersection) < 3:
         return 0.0
     inter_area = polygon_area(intersection)
@@ -635,7 +635,7 @@ def _hull_iou(base: _Shape, target: _Shape) -> float:
     return inter_area / union
 
 
-def _convex_clip(subject: list[Point], clip: list[Point]) -> list[Point]:
+def convex_clip(subject: list[Point], clip: list[Point]) -> list[Point]:
     """Sutherland-Hodgman: clip ``subject`` against the CCW convex ``clip``."""
     output: list[Point] = list(subject)
     for i in range(len(clip)):

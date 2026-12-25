@@ -180,7 +180,7 @@ def _ring_centroid(ring: list[_Point]) -> _Point:
     return (cx / (6.0 * area), cy / (6.0 * area))
 
 
-def _point_in_ring(point: _Point, ring: list[_Point]) -> bool:
+def point_in_ring(point: _Point, ring: list[_Point]) -> bool:
     """Ray-casting point-in-polygon test."""
     x, y = point
     inside = False
@@ -217,7 +217,7 @@ def _widest_scanline_midpoint(ring: list[_Point], y: float) -> _Point | None:
         if xs[k + 1] - xs[k] > best_end - best_start:
             best_start, best_end = xs[k], xs[k + 1]
     midpoint = ((best_start + best_end) / 2.0, y)
-    return midpoint if _point_in_ring(midpoint, ring) else None
+    return midpoint if point_in_ring(midpoint, ring) else None
 
 
 def _boxes_overlap(a: _Box, b: _Box) -> bool:
@@ -229,7 +229,7 @@ def _boxes_overlap(a: _Box, b: _Box) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _anchor_for_point(
+def anchor_for_point(
     specs: list[GeoFeatureSpec], project: Callable[[float, float], _Point], body: _Box
 ) -> _Point | None:
     """First visible point inside the body across all specs of one feature."""
@@ -272,7 +272,7 @@ def _point_along(run: list[_Point], distance: float) -> _Point:
     return run[-1]
 
 
-def _anchor_for_line(
+def anchor_for_line(
     specs: list[GeoFeatureSpec], project: Callable[[float, float], _Point], body: _Box
 ) -> _Point | None:
     """Midpoint along the arc length of the longest visible clipped run."""
@@ -290,7 +290,7 @@ def _anchor_for_line(
     return _point_along(best_run, best_length / 2.0)
 
 
-def _anchor_for_polygon(
+def anchor_for_polygon(
     specs: list[GeoFeatureSpec], project: Callable[[float, float], _Point], body: _Box
 ) -> _Point | None:
     """Centroid of the largest visible clipped outer ring; scanline fallback."""
@@ -312,7 +312,7 @@ def _anchor_for_polygon(
     if best_ring is None:
         return None
     centroid = _ring_centroid(best_ring)
-    if _point_in_ring(centroid, best_ring):
+    if point_in_ring(centroid, best_ring):
         return centroid
     # Concave polygon: the centroid falls outside. Take the widest inside span
     # at its height, else at the middle of the ring's bounding box.
@@ -324,21 +324,21 @@ def _anchor_for_polygon(
     return centroid
 
 
-def _anchor_for_feature(
+def anchor_for_feature(
     specs: list[GeoFeatureSpec], project: Callable[[float, float], _Point], body: _Box
 ) -> _Point | None:
     """Anchor for one feature across all its fanned-out draw specs."""
     kinds = {spec.kind for spec in specs}
     if "point" in kinds:
-        anchor = _anchor_for_point(specs, project, body)
+        anchor = anchor_for_point(specs, project, body)
         if anchor is not None:
             return anchor
     if "line" in kinds:
-        anchor = _anchor_for_line(specs, project, body)
+        anchor = anchor_for_line(specs, project, body)
         if anchor is not None:
             return anchor
     if "polygon" in kinds:
-        return _anchor_for_polygon(specs, project, body)
+        return anchor_for_polygon(specs, project, body)
     return None
 
 
@@ -347,7 +347,7 @@ def _anchor_for_feature(
 # ---------------------------------------------------------------------------
 
 
-def _format_label_text(
+def format_label_text(
     layer_index: int,
     feature_index: int,
     feature_id: str | None,
@@ -391,13 +391,13 @@ def _build_candidates(
             groups.setdefault(feature.index, []).append(feature)
         for feature_index in sorted(groups):
             specs = groups[feature_index]
-            anchor = _anchor_for_feature(specs, project, body)
+            anchor = anchor_for_feature(specs, project, body)
             if anchor is None:
                 continue
             feature_id = next(
                 (s.feature_id for s in specs if s.feature_id is not None), None
             )
-            text = _format_label_text(
+            text = format_label_text(
                 layer_index, feature_index, feature_id, mode, layer_count
             )
             candidates.append(

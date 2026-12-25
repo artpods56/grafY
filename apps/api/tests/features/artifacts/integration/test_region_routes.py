@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 import httpx
@@ -21,7 +22,7 @@ from grafy_api.features.artifacts.regions import service as region_service
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
-from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.identity import WorkspaceCapability
 from grafy_testkit.api.mcp import Stage, stage_for
 from grafy_testkit.api.pixel_tiler import PixelTiler
@@ -30,6 +31,16 @@ from PIL import Image
 from pydantic import BaseModel
 
 PAPER = (230, 220, 200)
+
+type RegionPatchOp = (
+    wire.DeleteRegionOp
+    | wire.SetRegionTextOp
+    | wire.AdjustRegionBoxOp
+    | wire.SetRegionPolygonOp
+    | wire.MergeRegionsOp
+    | wire.SplitRegionOp
+    | wire.AddRegionOp
+)
 
 
 @dataclass(frozen=True)
@@ -499,7 +510,7 @@ def _get(
 
 def _patch_chain(
     regions: RegionStage,
-    ops: list[wire.RegionPatchOp],
+    ops: list[RegionPatchOp],
     *,
     artifact_id: UUID | None = None,
 ) -> UUID:
@@ -766,7 +777,7 @@ def test_patch_metadata_now_includes_index_map(regions: RegionStage) -> None:
 
     assert result.status_code == 201
     created = regions.stored(result.data.receipt.artifact_id)
-    region_patch = created.metadata["region_patch"]
+    region_patch = cast(JsonObject, created.metadata["region_patch"])
     assert "index_map" in region_patch
     assert region_patch["index_map"] == result.data.receipt.index_map
     assert region_patch["delete_reasons"] == {"1": "duplicate"}

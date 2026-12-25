@@ -72,7 +72,7 @@ def _feature(
     }
     if feature_id is not None:
         feature["id"] = feature_id
-    return cast(JsonObject, feature)
+    return feature
 
 
 async def _seed_geo_with_ids(
