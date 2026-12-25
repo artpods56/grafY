@@ -12,11 +12,11 @@ from grafy_core.domain.identity import WorkspaceCapability
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 
-from apps.api.tests.features.reviews.unit.test_reviews import (
+from apps.api.tests.features.reviews.integration.review_support import (
     REVIEW_NODE,
     ReviewTarget,
-    _project_with_review_node,  # pyright: ignore[reportPrivateUsage]
-    _use_pat,  # pyright: ignore[reportPrivateUsage]
+    project_with_review_node,
+    use_pat,
 )
 
 
@@ -35,14 +35,14 @@ def test_proposal_survives_publication_failure(
     failure: str,
     event: str,
 ) -> None:
-    project_id, _ = _project_with_review_node(builtin_sdk)
+    project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         graph_id="main",
         node_id=REVIEW_NODE,
     )
-    _use_pat(
+    use_pat(
         builtin_sdk,
         frozenset(
             {
