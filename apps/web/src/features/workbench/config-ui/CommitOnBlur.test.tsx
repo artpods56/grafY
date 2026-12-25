@@ -4,7 +4,7 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CommitOnBlur } from "./CommitOnBlur";
+import { CommitOnBlur, ConfigDraftTrackerContext } from "./CommitOnBlur";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -97,5 +97,66 @@ describe("CommitOnBlur", () => {
     React.act(() => root.unmount());
     roots.splice(roots.indexOf(root), 1);
     expect(onChange).toHaveBeenCalledWith("abc");
+  });
+
+  it("reports dirty=true while typing and dirty=false on blur to the outer tracker", () => {
+    const reportDraft = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    React.act(() => {
+      root.render(
+        <ConfigDraftTrackerContext.Provider value={reportDraft}>
+          <CommitOnBlur value="a" onChange={() => {}}>
+            {(value, change) => (
+              <input
+                value={String(value)}
+                onChange={(event) => change(event.currentTarget.value)}
+              />
+            )}
+          </CommitOnBlur>
+        </ConfigDraftTrackerContext.Provider>,
+      );
+    });
+    const input = host.querySelector("input")!;
+
+    input.focus();
+    type(input, "ab");
+    expect(reportDraft).toHaveBeenCalledWith(expect.any(String), true);
+
+    React.act(() => input.blur());
+    expect(reportDraft).toHaveBeenLastCalledWith(expect.any(String), false);
+  });
+
+  it("reports dirty=false on unmount to the outer tracker", () => {
+    const reportDraft = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    React.act(() => {
+      root.render(
+        <ConfigDraftTrackerContext.Provider value={reportDraft}>
+          <CommitOnBlur value="a" onChange={() => {}}>
+            {(value, change) => (
+              <input
+                value={String(value)}
+                onChange={(event) => change(event.currentTarget.value)}
+              />
+            )}
+          </CommitOnBlur>
+        </ConfigDraftTrackerContext.Provider>,
+      );
+    });
+    const input = host.querySelector("input")!;
+
+    input.focus();
+    type(input, "ab");
+    expect(reportDraft).toHaveBeenCalledWith(expect.any(String), true);
+
+    React.act(() => root.unmount());
+    roots.splice(roots.indexOf(root), 1);
+    expect(reportDraft).toHaveBeenLastCalledWith(expect.any(String), false);
   });
 });

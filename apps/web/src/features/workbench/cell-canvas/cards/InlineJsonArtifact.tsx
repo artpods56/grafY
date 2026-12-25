@@ -24,6 +24,7 @@ import {
   parseJsonObject,
   prettyJson,
 } from "../../artifacts/editors/JsonArtifactEditor";
+import { useReportDraft } from "../../config-ui/CommitOnBlur";
 import { stopCardDrag } from "./CellOperatorCard";
 import { InlineEditFooter } from "./InlineEditFooter";
 import type { InlineArtifactProps } from "./inline-artifact-editing";
@@ -141,6 +142,11 @@ export function InlineJsonArtifact({
   const baseText = draft?.initialText ?? savedText ?? storedText;
   const editable = canEditInline && baseText !== null && !truncated;
   const showEditor = editable && (selected || editing || draft !== null);
+  const [focused, setFocused] = React.useState(false);
+  // A removed editor reports no blur.
+  if (focused && !showEditor) setFocused(false);
+  // Saving the Project while the words are only here would pause editing.
+  useReportDraft(focused || saving || draft !== null);
   const text = draft?.draftText ?? baseText ?? "";
   const base = React.useMemo(() => {
     if (baseText === null) return null;
@@ -255,7 +261,9 @@ export function InlineJsonArtifact({
         autoComplete="off"
         wrap="off"
         onChange={(event) => change(event.target.value)}
+        onFocus={() => setFocused(true)}
         onBlur={() => {
+          setFocused(false);
           // The feedback picker's focus grab is not a person leaving the
           // editor: keep the draft uncommitted so it can be the target.
           if (isFeedbackFrozen()) return;

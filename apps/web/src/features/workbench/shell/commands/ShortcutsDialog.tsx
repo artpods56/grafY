@@ -37,8 +37,14 @@ function shortcutKeys(shortcut: Shortcut, mac: boolean) {
   return Array.from(keys).join(" / ");
 }
 
-/** The rows the dialog lists, by group: every registry command with a shortcut. */
-export function shortcutRows(mac: boolean): readonly {
+/**
+ * The rows the dialog lists, by group: every registry command with a shortcut.
+ * A saved Project has nothing to save by hand, so it lists no `project.save`.
+ */
+export function shortcutRows(
+  mac: boolean,
+  projectSaved = false,
+): readonly {
   group: CommandGroup;
   titleKey: MessageKey;
   rows: readonly { id: CommandId | "findViews"; label: string; keys: string }[];
@@ -57,7 +63,9 @@ export function shortcutRows(mac: boolean): readonly {
           ]
         : []),
       ...COMMANDS.flatMap((spec) =>
-        spec.group === group && spec.shortcut
+        spec.group === group &&
+        spec.shortcut &&
+        !(projectSaved && spec.id === "project.save")
           ? [
               {
                 id: spec.id,
@@ -108,12 +116,14 @@ export function gestureRows(
 export function ShortcutsDialog({
   open,
   onOpenChange,
+  projectSaved = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  projectSaved?: boolean;
 }) {
   const mac = useMacPlatform();
-  const sections = shortcutRows(mac).flatMap((section) =>
+  const sections = shortcutRows(mac, projectSaved).flatMap((section) =>
     section.group === "canvas"
       ? [
           section,

@@ -55,6 +55,7 @@ export function testContext(
     canvasLab: false,
     projectSaved: true,
     canCopyLink: true,
+    canManualSaveDraft: false,
     ...rest,
   };
 }

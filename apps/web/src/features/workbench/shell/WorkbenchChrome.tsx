@@ -121,6 +121,9 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly onCopyLink: (() => void) | null;
   readonly onExport: (() => void) | null;
   readonly projectActions: ProjectBarProps["projectActions"];
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
+  readonly saveFailed?: boolean;
   readonly graphMenu: GraphMenuModel;
   readonly saving: boolean;
   readonly canEditProject: boolean;
@@ -161,6 +164,9 @@ export function WorkbenchProjectBar({
   onCopyLink,
   onExport,
   projectActions,
+  onSaveDraft = null,
+  canSaveDraft = false,
+  saveFailed = false,
   graphMenu,
   saving,
   canEditProject,
@@ -189,6 +195,7 @@ export function WorkbenchProjectBar({
   const projectSyncStatus = syncStatus({
     draft: projectId === null,
     saving,
+    saveFailed,
     viewer: projectId !== null && !canEditProject,
     roomStatus,
     pendingCount: pendingCommandCount,
@@ -206,6 +213,8 @@ export function WorkbenchProjectBar({
       onCopyLink={onCopyLink}
       onExport={onExport}
       projectActions={projectActions}
+      onSaveDraft={onSaveDraft}
+      canSaveDraft={canSaveDraft}
       graphMenu={graphMenu}
       activeViewTitle={activeViewTitle}
       sync={

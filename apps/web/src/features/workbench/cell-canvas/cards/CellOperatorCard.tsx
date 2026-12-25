@@ -1860,9 +1860,36 @@ function OperatorConfig({
     configMode,
     initialOperatorEditorState,
   );
+  // Forward draft state to an outer tracker (the shell's autosave hold), so a
+  // text field being edited on this card holds the draft autosave too.
+  const outerDraftTracker = React.useContext(ConfigDraftTrackerContext);
+  const outerDraftTrackerRef = React.useRef(outerDraftTracker);
+  React.useLayoutEffect(() => {
+    outerDraftTrackerRef.current = outerDraftTracker;
+  });
+  const forwardDraftIdsRef = React.useRef(new Set<string>());
   const reportDraft = React.useCallback((id: string, dirty: boolean) => {
     dispatch({ type: "draft", id, dirty });
+    const tracker = outerDraftTrackerRef.current;
+    if (!tracker) return;
+    if (dirty) {
+      forwardDraftIdsRef.current.add(id);
+      tracker(id, true);
+    } else {
+      if (forwardDraftIdsRef.current.delete(id)) tracker(id, false);
+    }
   }, []);
+  // Release every forwarded draft key on unmount: the outer tracker must not
+  // keep a hold this card owned.
+  React.useEffect(
+    () => () => {
+      const tracker = outerDraftTrackerRef.current;
+      if (!tracker) return;
+      for (const id of forwardDraftIdsRef.current) tracker(id, false);
+      forwardDraftIdsRef.current.clear();
+    },
+    [],
+  );
 
   if (configMode === "full" && editor.phase === "summary") {
     dispatch({ type: "restore" });

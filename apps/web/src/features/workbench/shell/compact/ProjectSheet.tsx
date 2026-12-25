@@ -11,6 +11,7 @@ import {
   Eye,
   FolderInput,
   History,
+  Save,
   Send,
   Trash2,
   FolderOpen,
@@ -87,6 +88,9 @@ export interface ProjectSheetProps extends ProjectViewNavigation {
   readonly onExport: (() => void) | null;
   /** The saved Project's actions (F2); absent for a draft. */
   readonly projectActions?: OpenProjectActions | null;
+  /** Present on a draft only: saves it now. */
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
   /** Recent Projects and the Workspaces, as the wide crumb menu lists them. */
   readonly crumb: Omit<WorkspaceCrumbMenuProps, "onNavigate">;
   /** Leaves the Project through the leave guard. */
@@ -128,6 +132,8 @@ export function ProjectSheet({
   onCopyLink,
   onExport,
   projectActions = null,
+  onSaveDraft = null,
+  canSaveDraft = false,
   crumb,
   onNavigate,
   presenceStore,
@@ -168,6 +174,14 @@ export function ProjectSheet({
               icon={<Pencil size={20} />}
               label={t("project.sheet.rename")}
               onSelect={act(() => setRenaming(true))}
+            />
+          ) : null}
+          {onSaveDraft ? (
+            <SheetRow
+              icon={<Save size={20} />}
+              label={t("project.menu.saveNow")}
+              disabled={!canSaveDraft}
+              onSelect={act(onSaveDraft)}
             />
           ) : null}
           {activeSavedViewId && openGraphId ? (

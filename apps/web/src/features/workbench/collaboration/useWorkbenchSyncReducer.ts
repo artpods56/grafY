@@ -11,6 +11,8 @@ import {
 import { getCollaborativeHead } from "@/lib/api/projects";
 import { useEffectReducer } from "@/lib/state";
 
+import { NEW_PROJECT_ROUTE_ID } from "../routes";
+
 import {
   presentationFromCardLayer,
   type ArtifactCardCanvasState,
@@ -46,9 +48,11 @@ import {
   type RoomGraphBodyCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
+import type { AutosaveHold } from "./graph-autosave-reducer";
 import { useGraphAutosave } from "./useGraphAutosave";
 import { useProjectRoomSession } from "./useProjectRoomSession";
 import {
+  createRouteApproval,
   useSavedGraphLifecycle,
   type ActiveSavedGraph,
 } from "./useSavedGraphLifecycle";
@@ -358,6 +362,32 @@ function applyRemoteBatch(
   }
 }
 
+interface RouteHold {
+  /** The address as of the last render. */
+  readonly route: string | null;
+  /** A Project address the canvas does not follow yet. */
+  readonly heldRoute: string | null;
+  /** Whether that render's canvas held a draft that is not saved. */
+  readonly draftAtRisk: boolean;
+}
+
+/**
+ * Back and Forward change the address before the person is asked about their
+ * draft. Until a navigation is approved, the new address must not reach the
+ * room: its first head would replace the draft.
+ */
+function heldRouteFor(
+  hold: RouteHold,
+  route: string | null,
+  approved: string | null,
+): string | null {
+  if (route === null || route === approved) return null;
+  if (route === hold.route) return hold.heldRoute;
+  // Another approved navigation is under way: the draft was already given up.
+  if (approved !== null && approved !== NEW_PROJECT_ROUTE_ID) return null;
+  return hold.draftAtRisk ? route : null;
+}
+
 /**
  * Project room, saved-Graph lifecycle, and the sync decisions around them.
  *
@@ -368,7 +398,7 @@ function applyRemoteBatch(
 export function useWorkbenchSyncReducer({
   workspaceId,
   workspaceSlug,
-  projectId,
+  projectId: routeProjectId,
   registry,
   document,
   presentation,
@@ -386,6 +416,7 @@ export function useWorkbenchSyncReducer({
   setCardLayer,
   authoredDocumentRef,
   setRunError,
+  executionRunning = false,
   canEditProject,
   canCreateProject,
   canvasReady,
@@ -396,6 +427,29 @@ export function useWorkbenchSyncReducer({
   presentationRoomSyncRef,
 }: UseWorkbenchSyncReducerOptions) {
   const router = useRouter();
+  const [routeApproval] = React.useState(createRouteApproval);
+  const [routeHold, setRouteHold] = React.useState<RouteHold>({
+    route: routeProjectId,
+    heldRoute: null,
+    draftAtRisk: false,
+  });
+  // The approval is written by the handler or effect that starts a navigation,
+  // always before the render that carries the new address.
+  const heldRoute = heldRouteFor(
+    routeHold,
+    routeProjectId,
+    routeApproval.get(),
+  );
+  if (routeHold.route !== routeProjectId || routeHold.heldRoute !== heldRoute) {
+    setRouteHold((current) => ({
+      ...current,
+      route: routeProjectId,
+      heldRoute,
+    }));
+  }
+  // The Project this canvas follows: the draft stays one while its address is
+  // held.
+  const projectId = heldRoute === null ? routeProjectId : null;
   const headRefreshControllerRef = React.useRef<AbortController | null>(null);
   const headRefreshRetryRef = React.useRef<number | null>(null);
   const replaceHeadRef = React.useRef<
@@ -541,16 +595,27 @@ export function useWorkbenchSyncReducer({
     });
   }
 
+  const syncGraphName = React.useCallback(
+    (name: string) => {
+      applyAuthoringCommands([{ kind: "rename_graph", name }], {
+        syncRoom: false,
+      });
+    },
+    [applyAuthoringCommands],
+  );
   const lifecycle = useSavedGraphLifecycle({
     workspaceId,
     workspaceSlug,
-    initialGraphId: projectId,
+    // The raw address: the lifecycle is what notices it and asks.
+    initialGraphId: routeProjectId,
+    routeApproval,
     registry,
     document,
     presentation,
     replaceDocument,
     replacePresentation,
     updateDocumentName,
+    syncGraphName,
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses,
     clearPendingConnectionRoute,
@@ -567,6 +632,12 @@ export function useWorkbenchSyncReducer({
     hasPendingRoomCommands: projectRoom.hasPendingCommands,
     hasUnsyncedRoomEdits: state.unsyncedRoomEdits,
   });
+  if (routeHold.draftAtRisk !== lifecycle.showsUnsavedDraft) {
+    setRouteHold((current) => ({
+      ...current,
+      draftAtRisk: lifecycle.showsUnsavedDraft,
+    }));
+  }
 
   const openGraphId = React.useMemo(() => {
     const currentHead = projectRoom.head;
@@ -637,13 +708,34 @@ export function useWorkbenchSyncReducer({
   const projectHasNoGraph =
     projectRoom.head !== null && projectRoom.status === "ready" && !openGraphId;
 
-  useGraphAutosave({
-    enabled:
+  const runActive = executionRunning || projectRoom.activeRuns.length > 0;
+  const autosaveUnavailable =
+    !registry ||
+    !localAuthoringEnabled ||
+    projectId !== null ||
+    heldRoute !== null ||
+    lifecycle.activeGraph !== null;
+  const leavePromptOpen = lifecycle.leaveRequest !== null;
+  const autosaveHolds = React.useMemo(() => {
+    const holds = new Set<AutosaveHold>();
+    if (runActive) holds.add("run");
+    if (graphOperationBusy) holds.add("persistence");
+    if (autosaveUnavailable) holds.add("unavailable");
+    if (leavePromptOpen) holds.add("leavePrompt");
+    return holds;
+  }, [autosaveUnavailable, graphOperationBusy, leavePromptOpen, runActive]);
+  const autosave = useGraphAutosave({
+    scope:
+      projectId === null
+        ? `${workspaceId}:draft:${lifecycle.draftScopeGeneration}`
+        : `${workspaceId}:project:${projectId}`,
+    // A held address makes the lifecycle read the canvas as a saved Project.
+    dirty:
       projectId === null &&
       lifecycle.activeGraph === null &&
-      localAuthoringEnabled,
-    dirty: lifecycle.isDirty,
+      (lifecycle.isDirty || lifecycle.showsUnsavedDraft),
     fingerprint: lifecycle.currentFingerprint,
+    holds: autosaveHolds,
     save: lifecycle.saveCurrentGraph,
   });
 
@@ -1035,8 +1127,25 @@ export function useWorkbenchSyncReducer({
     [cellToWorldOrigin, schedulePresenceSnapshot],
   );
 
+  const cancelPendingAutosave = autosave.cancelPending;
+  const resolveLifecycleLeave = lifecycle.resolveLeave;
+  const resolveLeave = React.useCallback(
+    (leave: boolean) => {
+      // Leaving gives the draft up: nothing may save it on the way out.
+      if (leave) cancelPendingAutosave();
+      resolveLifecycleLeave(leave);
+    },
+    [cancelPendingAutosave, resolveLifecycleLeave],
+  );
+
   return {
     ...lifecycle,
+    effectiveProjectId: projectId,
+    resolveLeave,
+    autosaveStatus: autosave.status,
+    canManualSave: autosave.canManualSave,
+    triggerManualSave: autosave.triggerManualSave,
+    setAutosaveHold: autosave.setHold,
     projectRoom,
     openGraphId,
     projectCatalog,

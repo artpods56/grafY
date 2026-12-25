@@ -81,8 +81,8 @@ export async function expectDraftSaved({
 }
 
 /**
- * Saving opens the Project's live room, which drops the selection as it loads.
- * Wait for the room before an interaction that depends on the selection.
+ * Saving opens the Project's live room. Wait for it before an interaction that
+ * needs the room, such as a Run.
  */
 export async function expectRoomCurrent({
   browser,

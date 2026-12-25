@@ -10,6 +10,7 @@ import type { ArtifactDropPayload } from "../../artifacts/artifact-drop";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { deferred } from "../../test/deferred";
 import { renderHook } from "../../test/renderHook";
 import type { CanvasPlacementTarget } from "../initiatingGraphPlacement";
 import type { PendingFolderDropState } from "../session/shell-ui-reducer";
@@ -304,6 +305,114 @@ describe("useCanvasFilePlacement.uploadFilesOntoCanvas", () => {
     });
     expect(api.uploadFile).not.toHaveBeenCalled();
     expect(input.addArtifactCards).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["succeeds", () => Promise.resolve({ artifact_id: "a1", filename: "a" })],
+    ["fails", () => Promise.reject(new Error("disk on fire"))],
+  ])("holds the autosave until an upload that %s ends", async (_case, run) => {
+    const onUploadActiveChange = vi.fn();
+    const { input } = harness({ onUploadActiveChange });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    api.uploadFile.mockImplementation(run);
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+
+    await React.act(async () => {
+      await rendered.result.current.uploadFilesOntoCanvas([
+        new File(["a"], "a.txt", { type: "text/plain" }),
+      ]);
+    });
+
+    const [taken, released] = onUploadActiveChange.mock.calls;
+    expect(taken).toEqual([expect.any(String), true]);
+    expect(released).toEqual([taken?.[0], false]);
+  });
+
+  it("releases the hold once the uploaded cards are placed", async () => {
+    const onUploadActiveChange = vi.fn();
+    const { input, spies } = harness({ onUploadActiveChange });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    api.uploadFile.mockResolvedValue({ artifact_id: "a1", filename: "a.txt" });
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+
+    await React.act(async () => {
+      await rendered.result.current.uploadFilesOntoCanvas([
+        new File(["a"], "a.txt", { type: "text/plain" }),
+      ]);
+    });
+
+    const placedAt = spies.addArtifactCards.mock.invocationCallOrder[0]!;
+    const releasedAt = onUploadActiveChange.mock.invocationCallOrder[1]!;
+    expect(placedAt).toBeLessThan(releasedAt);
+  });
+
+  it("keeps one upload's hold while another finishes", async () => {
+    const onUploadActiveChange = vi.fn();
+    const { input } = harness({ onUploadActiveChange });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    const first = deferred<{ artifact_id: string; filename: string }>();
+    const second = deferred<{ artifact_id: string; filename: string }>();
+    api.uploadFile
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+    let uploads!: Promise<void>[];
+    await React.act(async () => {
+      uploads = ["a.txt", "b.txt"].map((name) =>
+        rendered.result.current.uploadFilesOntoCanvas([
+          new File(["a"], name, { type: "text/plain" }),
+        ]),
+      );
+    });
+    const firstId = onUploadActiveChange.mock.calls[0]?.[0];
+    const secondId = onUploadActiveChange.mock.calls[1]?.[0];
+
+    await React.act(async () => {
+      first.resolve({ artifact_id: "a1", filename: "a.txt" });
+      await uploads[0];
+    });
+    const callsWithSecondInFlight = [...onUploadActiveChange.mock.calls];
+    await React.act(async () => {
+      second.resolve({ artifact_id: "a2", filename: "b.txt" });
+      await uploads[1];
+    });
+
+    expect(secondId).not.toBe(firstId);
+    expect(callsWithSecondInFlight).toEqual([
+      [firstId, true],
+      [secondId, true],
+      [firstId, false],
+    ]);
+    expect(onUploadActiveChange).toHaveBeenLastCalledWith(secondId, false);
+  });
+
+  it("releases an upload still in flight on unmount, once", async () => {
+    const onUploadActiveChange = vi.fn();
+    const { input } = harness({ onUploadActiveChange });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    const pending = deferred<{ artifact_id: string; filename: string }>();
+    api.uploadFile.mockReturnValue(pending.promise);
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+    let upload!: Promise<void>;
+    await React.act(async () => {
+      upload = rendered.result.current.uploadFilesOntoCanvas([
+        new File(["a"], "a.txt", { type: "text/plain" }),
+      ]);
+    });
+    const uploadId = onUploadActiveChange.mock.calls[0]?.[0];
+
+    await rendered.unmount();
+    const callsAtUnmount = [...onUploadActiveChange.mock.calls];
+    await React.act(async () => {
+      pending.resolve({ artifact_id: "a1", filename: "a.txt" });
+      await upload;
+    });
+
+    expect(callsAtUnmount).toEqual([
+      [uploadId, true],
+      [uploadId, false],
+    ]);
+    expect(onUploadActiveChange).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -34,6 +34,7 @@ vi.mock(
 );
 
 import type { ArtifactRef } from "@/lib/api";
+import { ConfigDraftTrackerContext } from "../../config-ui/CommitOnBlur";
 import type { ArtifactCardSurfaceData } from "../cell-contracts";
 import type { CellCardModel } from "../cell-model";
 import { CellArtifactCard } from "./CellArtifactCard";
@@ -244,6 +245,54 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     expect(host.querySelector("textarea")?.value).toBe("Version B");
     expect(apiMocks.createArtifact).not.toHaveBeenCalled();
   });
+
+  it.each(["blur", "cancel", "unmount"])(
+    "holds the draft autosave for a selected text card until %s",
+    async (way) => {
+      const report = vi.fn();
+      const stored = Promise.withResolvers<unknown>();
+      apiMocks.createArtifact.mockReturnValue(stored.promise);
+      const tracked = (card: boolean) => (
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <ConfigDraftTrackerContext value={report}>
+            {card ? (
+              <CellArtifactCard
+                card={textCard()}
+                surface={textSurface()}
+                selected
+                dragging={false}
+                onInlineArtifactSaved={vi.fn()}
+              />
+            ) : null}
+          </ConfigDraftTrackerContext>
+        </SWRConfig>
+      );
+      await React.act(async () => root.render(tracked(true)));
+      const input = host.querySelector("textarea")!;
+      await React.act(async () => input.focus());
+      const onFocus = report.mock.calls.at(-1);
+      await React.act(async () => setInputValue(input, "Version B"));
+
+      if (way === "unmount") {
+        await React.act(async () => root.render(tracked(false)));
+      } else if (way === "cancel") {
+        await React.act(async () => {
+          input.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+        });
+      } else {
+        await React.act(async () => input.blur());
+        expect(report.mock.calls.at(-1)).toEqual(onFocus);
+        await React.act(async () =>
+          stored.resolve({ ...TEXT_ARTIFACT, artifact_id: "art-text-2" }),
+        );
+      }
+
+      expect(onFocus).toEqual([expect.any(String), true]);
+      expect(report.mock.calls.at(-1)).toEqual([onFocus?.[0], false]);
+    },
+  );
 
   it("offers a retry instead of an editable fallback after a fetch failure", async () => {
     apiMocks.fetchCardText.mockRejectedValueOnce(new Error("offline"));

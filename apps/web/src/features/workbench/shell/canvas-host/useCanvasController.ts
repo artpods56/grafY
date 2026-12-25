@@ -136,6 +136,7 @@ export interface CanvasControllerInput {
   engine: EnginePrompt;
   projectRoom: SyncState["projectRoom"];
   onDragCardsProgress: SyncState["onDragCardsProgress"];
+  setAutosaveHold: SyncState["setAutosaveHold"];
   closeGridPanel: () => void;
   cleanupPanelOpen: boolean;
   setCleanupPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -203,6 +204,7 @@ export function useCanvasController({
   engine,
   projectRoom,
   onDragCardsProgress,
+  setAutosaveHold,
   closeGridPanel,
   cleanupPanelOpen,
   setCleanupPanelOpen,
@@ -309,6 +311,24 @@ export function useCanvasController({
       setPendingConnectionRoute,
     });
 
+  // A card open for typing holds the draft autosave: saving pauses editing,
+  // which unmounts the field and its words. A card that is gone holds nothing.
+  const inlineEditorOpen =
+    inlineEditingCardId !== null &&
+    (cardLayer.annotations.some((note) => note.id === inlineEditingCardId) ||
+      cardLayer.nodes.some((card) => card.id === inlineEditingCardId));
+  React.useLayoutEffect(() => {
+    setAutosaveHold("textDraft", "inline-editor", inlineEditorOpen);
+    return () => setAutosaveHold("textDraft", "inline-editor", false);
+  }, [inlineEditorOpen, setAutosaveHold]);
+
+  const onUploadActiveChange = React.useCallback(
+    (uploadId: string, active: boolean) => {
+      setAutosaveHold("upload", uploadId, active);
+    },
+    [setAutosaveHold],
+  );
+
   const {
     placeArtifactGroups,
     visibleCanvasPoint,
@@ -337,6 +357,7 @@ export function useCanvasController({
     screenToCanvasPoint,
     pendingFolderDrop,
     setPendingFolderDrop,
+    onUploadActiveChange,
   });
 
   /**
@@ -638,6 +659,19 @@ export function useCanvasController({
     visibleCards,
   });
 
+  const onCanvasGestureActiveChange = React.useCallback(
+    (active: boolean) => {
+      setAutosaveHold("gesture", "canvas", active);
+    },
+    [setAutosaveHold],
+  );
+  const onSpreadGestureActiveChange = React.useCallback(
+    (active: boolean) => {
+      setAutosaveHold("gesture", "spread-gesture", active);
+    },
+    [setAutosaveHold],
+  );
+
   const { canvasProps, pickServiceEngine, selectEdgeAttachment } =
     useCanvasBindings({
       openGraphId,
@@ -662,6 +696,8 @@ export function useCanvasController({
       setCellCanvasHandle,
       onOpenInStage,
       onDragCardsProgress,
+      onGestureActiveChange: onCanvasGestureActiveChange,
+      onSpreadGestureActiveChange,
       openNodeSwap,
       updateConfig,
       listCellFieldOptions,

@@ -33,6 +33,7 @@ import {
   type NumericKind,
   type RangeDraft,
 } from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
+import { useReportDraft } from "../../config-ui/CommitOnBlur";
 import type { NumericRange } from "../cell-contracts";
 import { stopCardDrag } from "./CellOperatorCard";
 import { InlineEditFooter } from "./InlineEditFooter";
@@ -234,6 +235,15 @@ export function InlineScalarArtifact({
     : undefined;
   const saving = session.kind === "saving";
   const failed = session.kind === "failed";
+  const [typing, setTyping] = React.useState(false);
+  // A removed input reports no blur.
+  if (typing && !active) setTyping(false);
+  // Saving the Project while the value is only here would pause editing.
+  useReportDraft(
+    typing ||
+      saving ||
+      (session.kind !== "idle" && session.artifactId === artifact.artifact_id),
+  );
   const error = session.kind === "editing" || failed ? session.error : null;
   const retry = { label: "Retry", onClick: () => dispatch({ type: "retry" }) };
   const title = producerLinked ? "Set by the node that produced it" : undefined;
@@ -371,12 +381,16 @@ export function InlineScalarArtifact({
           title={(tier === "line" ? footerStatus : null) ?? undefined}
           value={draftText}
           readOnly={saving || session.kind === "scrubbing"}
-          onFocus={start}
+          onFocus={() => {
+            setTyping(true);
+            start();
+          }}
           onChange={(event) => {
             start();
             dispatch({ type: "change", text: event.target.value });
           }}
           onBlur={() => {
+            setTyping(false);
             // The feedback picker's focus grab is not a person leaving the
             // editor: keep the draft uncommitted so it can be the target.
             if (isFeedbackFrozen()) return;

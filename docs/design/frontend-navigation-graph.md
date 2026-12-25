@@ -159,7 +159,7 @@ route segment so the canvas can confirm unsaved changes before swapping.
 | ---------------------------------------------- | ------------------------------------------------------ | ------------------ | ---------------------------------------------------- |
 | The grafy Y (All projects), ‹ (phone)          | `/workspaces/[slug]/projects`                          | push (leave guard) | `shell/project-bar/ProjectBar.tsx`                   |
 | Workspace crumb, project sheet rows            | another Project or Workspace                           | push (leave guard) | `shell/project-bar/WorkspaceCrumbMenu.tsx`           |
-| Draft autosave (first save)                    | `…/projects/new` → `…/projects/[id]`                   | `router.replace`   | `workbench/collaboration/useGraphAutosave.ts`        |
+| Draft autosave or manual Save (first save)     | `…/projects/new` → `…/projects/[id]`                   | `router.replace`   | `workbench/collaboration/useGraphAutosave.ts`        |
 | Project crumb › Delete project… (the open one) | `/workspaces/[slug]/projects`                          | `router.replace`   | `shell/Workbench.tsx` (R7: Back never returns to it) |
 | Room terminal close: access revoked            | `/workspaces/[slug]/projects?notice=revoked`           | `router.replace`   | `shell/Workbench.tsx`                                |
 | Version history › Restore                      | _(no nav)_ the room's epoch reset rehydrates every tab | —                  | `shell/project-bar/VersionHistoryDialog.tsx`         |

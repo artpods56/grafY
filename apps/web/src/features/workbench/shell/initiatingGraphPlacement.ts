@@ -11,22 +11,27 @@ export type CanvasPlacementTarget =
       readonly kind: "saved";
       readonly projectId: string;
       readonly graphId: string;
+      /** The draft that this Project was saved from, while it is still open. */
+      readonly adoptedDraftSessionId?: string;
     };
 
 export function canvasPlacementTarget(input: {
   projectId: string | null;
   graphId: string | null;
   draftSessionId: string;
+  createdFromDraftProjectId?: string | null;
 }): CanvasPlacementTarget | null {
   if (input.projectId === null) {
     return { kind: "draft", sessionId: input.draftSessionId };
   }
   if (input.graphId === null) return null;
-  return {
+  const saved = {
     kind: "saved",
     projectId: input.projectId,
     graphId: input.graphId,
-  };
+  } as const;
+  if (input.createdFromDraftProjectId !== input.projectId) return saved;
+  return { ...saved, adoptedDraftSessionId: input.draftSessionId };
 }
 
 /** Returning to `/projects/new` from a saved Project starts a new draft. */
@@ -60,7 +65,11 @@ function sameCanvasTarget(
   initiating: CanvasPlacementTarget,
 ): boolean {
   if (initiating.kind === "draft") {
-    return active.kind === "draft" && active.sessionId === initiating.sessionId;
+    // Saving a draft moves its canvas to a Project without changing the canvas.
+    if (active.kind === "saved") {
+      return active.adoptedDraftSessionId === initiating.sessionId;
+    }
+    return active.sessionId === initiating.sessionId;
   }
   return (
     active.kind === "saved" &&

@@ -6,6 +6,7 @@ import {
   CARD_TEXT_VALUE_BYTES,
   cardTextLimit,
 } from "../../artifacts/artifact-renderers/card-text";
+import { ConfigDraftTrackerContext } from "../../config-ui/CommitOnBlur";
 import { InlineJsonArtifact } from "./InlineJsonArtifact";
 import {
   button,
@@ -61,6 +62,62 @@ it("renders and edits the same formatted payload, preserving embedded JSON strin
   });
   expect(onSaveArtifact).toHaveBeenCalledExactlyOnceWith(next);
 });
+
+it("holds the draft autosave from focus until the edit is stored", async () => {
+  mount = mountInlineArtifact("json.raw", '{"value":1}');
+  const { host, props, render } = mount;
+  const report = vi.fn();
+  const stored = Promise.withResolvers<unknown>();
+  createArtifact.mockReturnValue(stored.promise);
+  await render(
+    <ConfigDraftTrackerContext value={report}>
+      <InlineJsonArtifact {...props} />
+    </ConfigDraftTrackerContext>,
+  );
+  const area = host.querySelector("textarea")!;
+
+  await act(async () => area.focus());
+  const onFocus = report.mock.calls.at(-1);
+  await act(async () => {
+    enterText(area, '{"value":2}');
+    area.blur();
+  });
+  const whileSaving = report.mock.calls.at(-1);
+  await act(async () =>
+    stored.resolve({ ...props.artifact, artifact_id: "a2" }),
+  );
+
+  expect(onFocus).toEqual([expect.any(String), true]);
+  expect(whileSaving).toEqual(onFocus);
+  expect(report.mock.calls.at(-1)).toEqual([onFocus?.[0], false]);
+});
+
+it.each(["cancel", "unmount"])(
+  "releases the draft autosave on %s",
+  async (way) => {
+    mount = mountInlineArtifact("json.raw", '{"value":1}');
+    const { host, props, render } = mount;
+    const report = vi.fn();
+    const tracked = (editor: boolean) => (
+      <ConfigDraftTrackerContext value={report}>
+        {editor ? <InlineJsonArtifact {...props} /> : null}
+      </ConfigDraftTrackerContext>
+    );
+    await render(tracked(true));
+    const area = host.querySelector("textarea")!;
+    await act(async () => {
+      area.focus();
+      enterText(area, '{"value":2}');
+    });
+    const whileTyping = report.mock.calls.at(-1);
+
+    if (way === "cancel") await act(async () => pressKey(area, "Escape"));
+    else await render(tracked(false));
+
+    expect(whileTyping).toEqual([expect.any(String), true]);
+    expect(report.mock.calls.at(-1)).toEqual([whileTyping?.[0], false]);
+  },
+);
 
 it("rejects a changed unsafe token in the inline JSON editor", async () => {
   mount = mountInlineArtifact("json.raw", '{"id":9007199254740993}');

@@ -22,6 +22,12 @@ const stubs = vi.hoisted(() => ({
   schemaBuilderOpen: () => {},
 }));
 
+const uploadFile = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/api/uploads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/uploads")>()),
+  uploadFile,
+}));
 vi.mock("./card-commands", () => ({
   useCardCommands: () => stubs.cardVerbs,
 }));
@@ -35,8 +41,12 @@ vi.mock("./useSchemaBuilderConversion", () => ({
   }),
 }));
 
+import { CellCanvas } from "../../cell-canvas/CellCanvas";
+import type { AutosaveHold } from "../../collaboration/graph-autosave-reducer";
+import { useGraphAutosave } from "../../collaboration/useGraphAutosave";
 import {
   useCanvasController,
+  type CanvasController,
   type CanvasControllerInput,
 } from "./useCanvasController";
 
@@ -197,6 +207,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
     },
     projectRoom: { presenceStore: {}, localSessionId: "session-1" },
     onDragCardsProgress: vi.fn(),
+    setAutosaveHold: vi.fn(),
     closeGridPanel: vi.fn(),
     cleanupPanelOpen: false,
     setCleanupPanelOpen: vi.fn(),
@@ -212,13 +223,19 @@ function makeInput(overrides: Record<string, unknown> = {}) {
   return input as unknown as CanvasControllerInput;
 }
 
-type Captured = { canvasProps: Record<string, unknown> | null };
+type Captured = {
+  canvasProps: Record<string, unknown> | null;
+  controller: CanvasController;
+};
 
 function mountController(initial: CanvasControllerInput) {
   const captures: Captured[] = [];
   function Harness({ input }: { input: CanvasControllerInput }) {
     const controller = useCanvasController(input);
-    captures.push({ canvasProps: controller.canvasProps as never });
+    captures.push({
+      canvasProps: controller.canvasProps as never,
+      controller,
+    });
     return null;
   }
   const container = document.createElement("div");
@@ -362,5 +379,181 @@ describe("useCanvasController canvasProps bindings", () => {
     rerender(makeInput());
     const restored = expectCanvasProps(captures);
     expect(restored.onPickServiceEngine).toBe(authoring.onPickServiceEngine);
+  });
+});
+
+/** The one note on the canvas, as the card layer and the scene know it. */
+const NOTE_LAYER = { nodes: [], edges: [], annotations: [{ id: "note-1" }] };
+
+function noteScene() {
+  const scene = sceneWithCards([
+    {
+      id: "note-1",
+      title: "",
+      subtitle: "",
+      kind: "annotation",
+      col: 1,
+      row: 1,
+      widthCells: 10,
+      heightCells: 6,
+      ports: [],
+    },
+  ]);
+  scene.cellScene.surfaceById = {
+    "note-1": {
+      kind: "annotation",
+      variant: "note",
+      title: "",
+      bodyText: "",
+      color: "slate",
+      memberIds: [],
+    },
+  } as never;
+  return scene;
+}
+
+describe("useCanvasController autosave holds", () => {
+  function mountHeld(overrides: Record<string, unknown> = {}) {
+    const setAutosaveHold = vi.fn();
+    const mounted = mountController(
+      makeInput({ setAutosaveHold, ...overrides }),
+    );
+    setAutosaveHold.mockClear();
+    return { ...mounted, setAutosaveHold };
+  }
+
+  it.each([
+    ["onGestureActiveChange", "canvas"],
+    ["onSpreadGestureActiveChange", "spread-gesture"],
+  ])("holds for a gesture reported by %s", (name, id) => {
+    const { captures, setAutosaveHold } = mountHeld();
+    const report = expectCanvasProps(captures)[name] as (
+      active: boolean,
+    ) => void;
+
+    React.act(() => report(true));
+    React.act(() => report(false));
+
+    expect(setAutosaveHold.mock.calls).toEqual([
+      ["gesture", id, true],
+      ["gesture", id, false],
+    ]);
+  });
+
+  it("holds for as long as an upload runs", async () => {
+    uploadFile.mockRejectedValue(new Error("disk on fire"));
+    const { captures, setAutosaveHold } = mountHeld();
+
+    await React.act(async () => {
+      await captures
+        .at(-1)!
+        .controller.uploadFilesOntoCanvas([new File(["a"], "a.txt")]);
+    });
+
+    expect(setAutosaveHold.mock.calls).toEqual([
+      ["upload", "canvas-upload-1", true],
+      ["upload", "canvas-upload-1", false],
+    ]);
+  });
+
+  it("holds while a card is open for typing", () => {
+    const { captures, setAutosaveHold } = mountHeld({ cardLayer: NOTE_LAYER });
+    const open = (cardId: string | null) =>
+      React.act(() => {
+        (
+          expectCanvasProps(captures).onSetInlineEditingCardId as (
+            id: string | null,
+          ) => void
+        )(cardId);
+      });
+
+    open("note-1");
+    const whileOpen = setAutosaveHold.mock.calls.at(-1);
+    open(null);
+
+    expect(whileOpen).toEqual(["textDraft", "inline-editor", true]);
+    expect(setAutosaveHold.mock.calls.at(-1)).toEqual([
+      "textDraft",
+      "inline-editor",
+      false,
+    ]);
+  });
+
+  it("lets go of an open card that left the canvas", () => {
+    const { captures, rerender, setAutosaveHold } = mountHeld({
+      cardLayer: NOTE_LAYER,
+    });
+    React.act(() => {
+      (
+        expectCanvasProps(captures).onSetInlineEditingCardId as (
+          id: string,
+        ) => void
+      )("note-1");
+    });
+
+    // A new draft replaces the card layer without blurring anything.
+    rerender(makeInput({ setAutosaveHold }));
+
+    expect(setAutosaveHold.mock.calls.at(-1)).toEqual([
+      "textDraft",
+      "inline-editor",
+      false,
+    ]);
+  });
+
+  it("does not save a draft while a note is being typed", async () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn(async () => "saved" as const);
+      const noHolds: ReadonlySet<AutosaveHold> = new Set();
+      const base = {
+        cardLayer: NOTE_LAYER,
+        cardLayerRef: { current: NOTE_LAYER },
+        scene: noteScene(),
+        projectId: null,
+      };
+      function Draft() {
+        const autosave = useGraphAutosave({
+          scope: "draft:0",
+          dirty: true,
+          fingerprint: "a",
+          holds: noHolds,
+          save,
+        });
+        const [input] = React.useState(() =>
+          makeInput({ ...base, setAutosaveHold: autosave.setHold }),
+        );
+        const { canvasProps } = useCanvasController(input);
+        return canvasProps ? <CellCanvas {...canvasProps} /> : null;
+      }
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      roots.push({ root, container });
+      await React.act(async () => root.render(<Draft />));
+      await React.act(async () => {
+        container
+          .querySelector('[data-card-id="note-1"]')!
+          .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      });
+      const editor = container.querySelector<HTMLTextAreaElement>(
+        '[data-annotation-editor="text"]',
+      )!;
+
+      editor.value = "Half a sentence";
+      await React.act(async () => vi.advanceTimersByTimeAsync(5000));
+      const callsWhileTyping = save.mock.calls.length;
+      const textWhileTyping = container.querySelector<HTMLTextAreaElement>(
+        '[data-annotation-editor="text"]',
+      )?.value;
+      await React.act(async () => editor.blur());
+      await React.act(async () => vi.advanceTimersByTimeAsync(1000));
+
+      expect(callsWhileTyping).toBe(0);
+      expect(textWhileTyping).toBe("Half a sentence");
+      expect(save).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

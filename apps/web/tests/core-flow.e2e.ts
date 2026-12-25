@@ -45,11 +45,13 @@ test("sign in, create a Graph, and run after a live edit", async ({
   ).toHaveCount(0);
   const node = await addStep(handles, "Text input");
   await node.getByRole("textbox").fill("Hello from e2e");
-  // The draft saves itself a second after the edit, with no name prompt.
+  // Blur the field so the CommitOnBlur edit commits and the textDraft hold
+  // releases; the draft then saves itself a second later, with no name prompt.
+  await node.getByRole("textbox").press("Tab");
   await expectDraftSaved(handles);
   const syncStatus = sync(screen);
 
-  // Saving opens the Project's live room, which drops the selection as it loads.
+  // Saving opens the Project's live room.
   await expectRoomCurrent(handles);
   const sectionSelection = await browser.evaluate(() => {
     const section = document.querySelector('section[aria-label="Canvas"]');

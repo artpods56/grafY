@@ -9,6 +9,7 @@ import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { renderHook } from "../../test/renderHook";
 import { nodeSpecFixture } from "../../test-fixtures";
+import { canvasPlacementTarget } from "../initiatingGraphPlacement";
 import {
   useCanvasDeletion,
   type UseCanvasDeletionInput,
@@ -412,6 +413,29 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(input.toastManager.add).toHaveBeenCalledWith(
       expect.objectContaining({ type: "error" }),
     );
+  });
+
+  it("restores a draft deletion once the draft has been saved", async () => {
+    const input = makeInput();
+    const restoredPresentation = emptyCards();
+    deleteUndo.batch.presentation = restoredPresentation;
+    const { result, key } = await deletedWithNotice(input);
+    input.canvasTargetRef.current = canvasPlacementTarget({
+      projectId: "project-a",
+      graphId: "main",
+      draftSessionId: "draft",
+      createdFromDraftProjectId: "project-a",
+    });
+
+    await React.act(async () => {
+      result.current.deleteUndo.undo(key);
+    });
+
+    expect(input.applyAuthoringCommands).toHaveBeenCalledWith(
+      deleteUndo.batch.commands,
+    );
+    expect(input.commitCardLayer).toHaveBeenCalledOnce();
+    expect(input.toastManager.add).not.toHaveBeenCalled();
   });
 
   it("dismiss clears the notice without touching the document", async () => {

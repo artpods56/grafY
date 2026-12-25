@@ -130,6 +130,7 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
     links: [],
     bindings: [],
     annotations: [],
+    views: [],
   };
   const normalized = {
     name: graph.name,
@@ -143,6 +144,9 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
     origins: [...(graph.document.origins ?? [])].sort((left, right) =>
       left.id.localeCompare(right.id),
     ),
+    agents: [...(graph.document.agents ?? [])].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    ),
     presentation: {
       cards: [...presentation.cards].sort((left, right) =>
         left.id.localeCompare(right.id),
@@ -154,6 +158,9 @@ export function savedGraphFingerprint(graph: GraphDraft): string {
         left.id.localeCompare(right.id),
       ),
       annotations: [...presentation.annotations].sort((left, right) =>
+        left.id.localeCompare(right.id),
+      ),
+      views: [...(presentation.views ?? [])].sort((left, right) =>
         left.id.localeCompare(right.id),
       ),
     },

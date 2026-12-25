@@ -116,6 +116,18 @@ describe("commandForChord", () => {
     expect(commandForChord(chord("d", { ctrlKey: true }), true)).toBeNull();
   });
 
+  it("maps ⌘S to project.save", () => {
+    expect(commandForChord(chord("s", { metaKey: true }), true)).toBe(
+      "project.save",
+    );
+    expect(commandForChord(chord("s", { ctrlKey: true }), false)).toBe(
+      "project.save",
+    );
+    expect(commandForChord(chord("s"), true)).toBeNull();
+    expect(formatShortcut({ key: "s", mod: true }, true)).toBe("⌘S");
+    expect(formatShortcut({ key: "s", mod: true }, false)).toBe("Ctrl+S");
+  });
+
   it("leaves the canvas's own keys alone", () => {
     expect(commandForChord(chord("Delete"), true)).toBeNull();
     expect(commandForChord(chord("Backspace"), true)).toBeNull();

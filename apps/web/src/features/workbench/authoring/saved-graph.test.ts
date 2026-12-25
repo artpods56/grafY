@@ -1498,3 +1498,87 @@ describe("call nodes whose callee interface moved", () => {
     ]);
   });
 });
+
+describe("saved graph fingerprint of canvas content beside the wiring", () => {
+  const empty: SavedGraphDocument = {
+    schema_version: 7,
+    nodes: [],
+    edges: [],
+    origins: [],
+    agents: [],
+    presentation: {
+      cards: [],
+      links: [],
+      bindings: [],
+      annotations: [],
+      views: [],
+    },
+  };
+
+  it("changes when only an Agent is added", () => {
+    const agent = {
+      id: "agent-1",
+      name: "Reader",
+      instructions: "",
+      context: [],
+      tools: [],
+      width: 360,
+      height: 480,
+    };
+    const before = savedGraphFingerprint({ name: "Draft", document: empty });
+
+    const after = savedGraphFingerprint({
+      name: "Draft",
+      document: { ...empty, agents: [agent] },
+    });
+
+    expect(after).not.toBe(before);
+  });
+
+  it("changes when only a saved view is added", () => {
+    const view = {
+      id: "view-1",
+      title: "Side by side",
+      coordinator_kind: "none" as const,
+      panes: [],
+      root: { kind: "leaf" as const, pane_id: "pane-1" },
+    };
+    const before = savedGraphFingerprint({ name: "Draft", document: empty });
+
+    const after = savedGraphFingerprint({
+      name: "Draft",
+      document: {
+        ...empty,
+        presentation: {
+          cards: [],
+          links: [],
+          bindings: [],
+          annotations: [],
+          views: [view],
+        },
+      },
+    });
+
+    expect(after).not.toBe(before);
+  });
+
+  it("reads omitted agents and views as none", () => {
+    // Stored documents and hand-built drafts may leave both lists out.
+    const omitted = {
+      schema_version: 7,
+      nodes: [],
+      edges: [],
+      origins: [],
+      presentation: { cards: [], links: [], bindings: [], annotations: [] },
+    } as unknown as SavedGraphDocument;
+
+    const fingerprint = savedGraphFingerprint({
+      name: "Draft",
+      document: omitted,
+    });
+
+    expect(fingerprint).toBe(
+      savedGraphFingerprint({ name: "Draft", document: empty }),
+    );
+  });
+});

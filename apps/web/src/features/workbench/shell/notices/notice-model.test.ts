@@ -95,6 +95,34 @@ describe("issue notices", () => {
     expect(onDismissRun).toHaveBeenCalledWith("Failed.");
   });
 
+  it("offers Retry on the save failure only when onRetrySave is provided", () => {
+    const onRetrySave = vi.fn();
+    const withRetry = issueNotices(
+      {
+        registryError: null,
+        persistenceError: "Disk full",
+        runError: null,
+      },
+      { onDismissSave: noop, onDismissRun: noop, onRetrySave },
+    );
+    const saveNotice = withRetry.find((n) => n.title === "Couldn't save");
+    expect(saveNotice?.actions?.map((a) => a.label)).toEqual(["Retry"]);
+    saveNotice?.actions?.[0]?.onClick();
+    expect(onRetrySave).toHaveBeenCalledOnce();
+
+    // Without onRetrySave, the save failure has no action.
+    const withoutRetry = issueNotices(
+      {
+        registryError: null,
+        persistenceError: "Disk full",
+        runError: null,
+      },
+      handlers,
+    );
+    const plainSave = withoutRetry.find((n) => n.title === "Couldn't save");
+    expect(plainSave?.actions).toBeUndefined();
+  });
+
   it("offers Show step when a run failure points at a node on the canvas", () => {
     const onShowStep = vi.fn();
     const [notice] = issueNotices(

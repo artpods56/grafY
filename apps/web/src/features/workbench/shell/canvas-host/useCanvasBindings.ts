@@ -90,6 +90,8 @@ export interface UseCanvasBindingsInput {
   readonly setCellCanvasHandle: (handle: CellCanvasHandle | null) => void;
   readonly onOpenInStage?: (ids: readonly string[]) => void;
   readonly onDragCardsProgress: SyncState["onDragCardsProgress"];
+  readonly onGestureActiveChange?: (active: boolean) => void;
+  readonly onSpreadGestureActiveChange?: (active: boolean) => void;
   readonly openNodeSwap: (nodeId: string) => void;
   readonly updateConfig: (nodeId: string, name: string, value: unknown) => void;
   readonly listCellFieldOptions: NonNullable<
@@ -184,6 +186,8 @@ export function useCanvasBindings({
   setCellCanvasHandle,
   onOpenInStage,
   onDragCardsProgress,
+  onGestureActiveChange,
+  onSpreadGestureActiveChange,
   openNodeSwap,
   updateConfig,
   listCellFieldOptions,
@@ -580,6 +584,8 @@ export function useCanvasBindings({
             onOpenInStage,
             onMoveCards: moveCellCards,
             onDragCardsProgress,
+            onGestureActiveChange,
+            onSpreadGestureActiveChange,
             onResizeCard: resizeCellCard,
             onCanConnect: onCanConnectStable,
             onConnect: onConnectStable,
@@ -667,6 +673,7 @@ export function useCanvasBindings({
       onConnectStable,
       onConvertToSchemaBuilderOpen,
       onDragCardsProgress,
+      onGestureActiveChange,
       onOpenInStage,
       onOperatorPromoteConfigFieldStable,
       onOperatorRemovePlugStable,
@@ -680,6 +687,7 @@ export function useCanvasBindings({
       onRemovePipesStable,
       onSelectEdgeAttachmentStable,
       onSelectionChangeStable,
+      onSpreadGestureActiveChange,
       openGraphId,
       openNodeSwap,
       projectRoom.localSessionId,

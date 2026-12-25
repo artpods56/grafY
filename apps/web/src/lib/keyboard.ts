@@ -33,8 +33,9 @@ export function isSaveShortcutTarget(
   editorDialog: Element | null = null,
 ): boolean {
   if (!isShortcutTarget(target, allowTextInput, editorDialog)) return false;
+  // A notice toast is a non-modal dialog: it is not open over anything.
   const popups = document.querySelectorAll(
-    `:is(${SHORTCUT_POPUPS}, [role="listbox"][data-open]):not([hidden], [aria-hidden="true"])`,
+    `:is(${SHORTCUT_POPUPS}, [role="listbox"][data-open]):not([hidden], [aria-hidden="true"], [aria-modal="false"])`,
   );
   for (const popup of popups) {
     if (popup !== editorDialog) return false;

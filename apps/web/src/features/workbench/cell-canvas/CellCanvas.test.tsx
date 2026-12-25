@@ -210,6 +210,69 @@ const touch = (
 };
 
 describe("CellCanvas", () => {
+  it("reports gesture active flips once each and releases on unmount", () => {
+    const onGestureActiveChange = vi.fn();
+    const { container, unmount } = mountCanvas({
+      autoFitOnMount: false,
+      onGestureActiveChange,
+    });
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+
+    // A primary press on empty canvas starts a marquee gesture.
+    React.act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 3,
+          button: 0,
+          clientX: 500,
+          clientY: 500,
+        }),
+      );
+    });
+    expect(onGestureActiveChange).toHaveBeenCalledTimes(1);
+    expect(onGestureActiveChange).toHaveBeenLastCalledWith(true);
+
+    // Moving within the gesture does not re-fire.
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 3,
+          clientX: 520,
+          clientY: 520,
+        }),
+      );
+    });
+    expect(onGestureActiveChange).toHaveBeenCalledTimes(1);
+
+    // Releasing ends the gesture.
+    React.act(() => {
+      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3 }));
+    });
+    expect(onGestureActiveChange).toHaveBeenCalledTimes(2);
+    expect(onGestureActiveChange).toHaveBeenLastCalledWith(false);
+
+    // A second gesture fires again.
+    React.act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 4,
+          button: 0,
+          clientX: 500,
+          clientY: 500,
+        }),
+      );
+    });
+    expect(onGestureActiveChange).toHaveBeenCalledTimes(3);
+    expect(onGestureActiveChange).toHaveBeenLastCalledWith(true);
+
+    // Unmounting mid-gesture releases the hold.
+    unmount();
+    expect(onGestureActiveChange).toHaveBeenCalledTimes(4);
+    expect(onGestureActiveChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("keeps real port sockets at deep zoom-out instead of swapping them for dots", () => {
     const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
     const { container } = mountCanvas({ onHandleReady: ready });
