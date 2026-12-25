@@ -11,7 +11,7 @@ clockwise on screen for a positive angle.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import cos, hypot, isfinite, radians, sin
+from math import cos, dist, hypot, isfinite, radians, sin
 from typing import Final, Literal
 
 from grafy_core.contracts.ocr import PixelPolygon
@@ -244,12 +244,23 @@ def _smallest_side(hull: Sequence[Point]) -> Point:
     return best_axis
 
 
+def _dedupe_near_vertices(hull: Sequence[Point]) -> list[Point]:
+    kept: list[Point] = []
+    for point in hull:
+        if not kept or dist(point, kept[-1]) > _MIN_SPAN:
+            kept.append(point)
+    if len(kept) > 1 and dist(kept[0], kept[-1]) <= _MIN_SPAN:
+        kept.pop()
+    return kept
+
+
 def _enclosing_box(points: Sequence[Point]) -> OrientedBox:
     _require_finite(points)
     hull = convex_hull(points)
-    if len(hull) < 3:
+    clean_hull = _dedupe_near_vertices(hull)
+    if len(clean_hull) < 3:
         raise RegionGeometryError("Region has no area")
-    box = _box_along(hull, _smallest_side(hull))
+    box = _box_along(hull, _smallest_side(clean_hull))
     if min(box.half_major, box.half_minor) * 2.0 <= _MIN_SPAN:
         raise RegionGeometryError("Region has no area")
     return box

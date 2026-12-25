@@ -500,3 +500,21 @@ def test_a_vertical_region_reads_downward_with_its_text_top_on_the_right() -> No
     result = adjust(polygon, left=10, right=20, top=5, bottom=2)
 
     assert polygon_bbox(result) == near((98, 90, 135, 320))
+
+
+def test_minimum_rotated_rectangle_ignores_near_duplicate_hull_corners() -> None:
+    points = [
+        (100.0, 200.0),
+        (100.0 + 1e-11, 200.0 + 1e-12),
+        (300.0, 260.0),
+        (285.0, 310.0),
+        (85.0, 250.0),
+    ]
+
+    box = minimum_rotated_rectangle(points)
+
+    area = 4.0 * box.half_major * box.half_minor
+    expected_area = polygon_area(
+        [(100.0, 200.0), (300.0, 260.0), (285.0, 310.0), (85.0, 250.0)]
+    )
+    assert area == near(expected_area)
