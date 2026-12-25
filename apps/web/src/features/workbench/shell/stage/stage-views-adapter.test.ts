@@ -623,6 +623,47 @@ describe("live-tool pane source", () => {
     },
   );
 
+  it("keeps a name-only lookup through a saved view", () => {
+    const source = { ...LIVE, queryIgnoreCoordinates: true };
+    const view = pairView({
+      panes: { pa: { id: "pa", source }, pb: { id: "pb", source: MAP } },
+    });
+
+    const saved = stageViewToPresentation(view, "Atlas")!;
+    const reopened = presentationToStageView(saved).view;
+
+    expect(saved.panes[0]?.source).toMatchObject({
+      query_ignore_coordinates: true,
+    });
+    expect(reopened.panes.pa?.source).toMatchObject(source);
+    expect(savedViewHasUnsavedChanges(saved, reopened)).toBe(false);
+    expect(
+      savedViewHasUnsavedChanges(saved, {
+        ...reopened,
+        panes: { ...reopened.panes, pa: { id: "pa", source: LIVE } },
+      }),
+    ).toBe(true);
+  });
+
+  it("reads the server's false default as no change", () => {
+    const saved = stageViewToPresentation(liveView(), "Live")!;
+    const stored = {
+      ...saved,
+      panes: saved.panes.map((pane) =>
+        pane.source.kind === "live-tool"
+          ? {
+              ...pane,
+              source: { ...pane.source, query_ignore_coordinates: false },
+            }
+          : pane,
+      ),
+    };
+
+    const reopened = presentationToStageView(stored).view;
+
+    expect(savedViewHasUnsavedChanges(saved, reopened)).toBe(false);
+  });
+
   it("saves results only when the explicit map cannot persist", () => {
     const saved = stageViewToPresentation(
       pairView({

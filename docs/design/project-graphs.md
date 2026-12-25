@@ -44,10 +44,12 @@ An explicit **New callable subgraph** asks for a name and submits one
 `add_graph`. A copy carries the source document, including its local ids.
 **Reuse as a step** (`graph-from-section.ts`) copies a named graph's members
 into a new definition of the same name; edges that cross the frame are not
-copied, so exactly the ports that stuck out of the frame are open in the copy,
-and Agents, saved Views and provider keys stay behind. Provider key selections
-are keyed by definition id, so the copy asks for a key on first use. Definition
-names are unique in the Project ignoring case.
+copied, so a port they fed is open in the copy. Two cannot be: a list that
+steps inside the frame still partly feed stays internal, and a cut `config.*`
+setting cannot be an input, so the copy keeps its typed value. Both are shown
+in a notice, and Agents, saved Views and provider keys stay behind. Provider key
+selections are keyed by definition id, so the copy asks for a key on first use.
+Definition names are unique in the Project ignoring case.
 
 A caller can open its callee. The breadcrumb menu can also switch directly
 to any definition, including older ones that have no callers. This projects
@@ -61,7 +63,10 @@ to the first one. The menu protects the main Canvas from deletion.
 Call nodes run no family code, so the API's node registry does not list them.
 The web extends the registry it hydrates against (`registryWithProjectGraphs`)
 with one call spec per other Graph, whose ports are that Graph's derived
-interface in document order (`graph-interface.ts`). A port with neither a type
+interface in document order (`graph-interface.ts`). An input fed in `map` mode
+runs its step once per item, so that step's exposed artifact outputs widen to
+`many` — per inner step for a call, where only the callee steps that own a
+mapped input repeat; a service output never widens. A port with neither a type
 nor a variable cannot be encoded as a handle and crashes the canvas, so an
 untyped exposed port becomes its own type variable, named after the port.
 
@@ -89,11 +94,16 @@ would rehydrate the canvas on ordinary edits.
 
 Editing a Graph is always accepted; no edit is refused because a caller might
 break. A call node whose saved connections name a port its callee no longer
-exposes hydrates as an **invalid** node that keeps its edges and lists each
-missing port. The kernel reports the same cases as `call_site_issues`. Wiring an
+exposes, or whose shape or list mode the callee changed, hydrates as an
+**invalid** node that keeps its edges and lists each missing or changed port.
+The kernel reports the same cases as `call_site_issues`. Wiring an
 exposed port inside the template makes it disappear, and the caller's edge is
 kept and reported; undoing the edit heals it. A required input left unconnected
-is the existing run-time requirement, not a hydration error.
+is the existing run-time requirement, not a hydration error. Opening stays safe,
+but running is not: a Run or call whose targets depend on a broken enabled
+connection is rejected (`ExpandedGraph.broken`, `invalid_document`) rather than
+running as if the connection did not exist. A disabled connection carries
+nothing and breaks nothing.
 
 ## Deleting a Graph
 

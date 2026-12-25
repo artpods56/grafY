@@ -494,6 +494,7 @@ function lookupInputColumns(value: PlaceLookupSetupValue) {
       value.nameColumn === RECORD_LABEL_COLUMN ? null : value.nameColumn,
     queryLonColumn: value.near === "columns" ? value.lonColumn : null,
     queryLatColumn: value.near === "columns" ? value.latColumn : null,
+    queryIgnoreCoordinates: value.near === "none",
   };
 }
 
@@ -523,7 +524,9 @@ export function pinnedToolRecordFor(
   const name = label?.trim();
   if (!name) return null;
   let pin = item.originalPin;
-  if (source?.queryLonColumn != null && source.queryLatColumn != null) {
+  if (source?.queryIgnoreCoordinates) {
+    pin = null;
+  } else if (source?.queryLonColumn != null && source.queryLatColumn != null) {
     const lon = coordinateNumber(
       lookupCell(item.baseRow, item.decision, source.queryLonColumn),
     );
@@ -1713,6 +1716,7 @@ function DecisionQueue({
           nameColumn: setupPaneSource.queryNameColumn ?? null,
           lonColumn: setupPaneSource.queryLonColumn ?? null,
           latColumn: setupPaneSource.queryLatColumn ?? null,
+          ignoreCoordinates: setupPaneSource.queryIgnoreCoordinates ?? false,
           targetMapPaneIds: setupPaneSource.targetMapPaneIds ?? null,
           outputIdColumn: setupPaneSource.outputIdColumn ?? null,
           outputLabelColumn: setupPaneSource.outputLabelColumn ?? null,

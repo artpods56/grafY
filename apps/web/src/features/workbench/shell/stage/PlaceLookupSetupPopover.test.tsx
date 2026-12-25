@@ -413,15 +413,48 @@ describe("PlaceLookupSetupForm", () => {
     });
   });
 
-  it("offers no name-only search for records that have coordinates", async () => {
-    const { container } = mount();
+  const PANE = {
+    toolKey: "node:graph:lookup",
+    paused: false,
+    nameColumn: null,
+    lonColumn: null,
+    latColumn: null,
+    targetMapPaneIds: null,
+  };
 
-    const options = await openOptions(triggerFor(container, "Near"));
+  it.each([
+    { setup: "a new lookup", current: null },
+    { setup: "an open lookup pane", current: PANE },
+  ])(
+    "offers a name-only search for records with coordinates to $setup",
+    async ({ current }) => {
+      const { container } = mount({ defaults: defaults({ current }) });
 
-    expect(options.map((option) => option.textContent)).toEqual([
-      "Original coordinates",
-      "Longitude and latitude columns",
-    ]);
+      const options = await openOptions(triggerFor(container, "Near"));
+
+      expect(options.map((option) => option.textContent)).toEqual([
+        "Original coordinates",
+        "None (name only)",
+        "Longitude and latitude columns",
+      ]);
+    },
+  );
+
+  it("shows None for a pane that searches by name alone", () => {
+    const { container, onEnable } = mount({
+      defaults: defaults({
+        current: { ...PANE, ignoreCoordinates: true },
+      }),
+    });
+
+    press(enable(container));
+
+    expect(triggerFor(container, "Near").textContent).toContain(
+      "None (name only)",
+    );
+    expect(onEnable).toHaveBeenCalledWith(
+      expect.objectContaining({ near: "none" }),
+    );
   });
 
   it("builds a name-only GeoNames lookup without a radius", async () => {

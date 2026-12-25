@@ -44,6 +44,8 @@ export interface LiveToolSource {
   readonly queryNameColumn?: string | null;
   readonly queryLonColumn?: string | null;
   readonly queryLatColumn?: string | null;
+  /** Searches by name alone, whatever coordinates the record has. */
+  readonly queryIgnoreCoordinates?: boolean;
   readonly outputPort?: string | null;
   /** The result columns read as these roles; unset detects them by name. */
   readonly outputIdColumn?: string | null;

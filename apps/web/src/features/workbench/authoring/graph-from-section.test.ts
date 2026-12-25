@@ -184,6 +184,80 @@ describe("graphFromSection", () => {
     ]);
   });
 
+  function slotEdge(
+    from: string,
+    to: string,
+    slot: string,
+  ): SavedGraphDocument["edges"][number] {
+    return { ...edge(from, to), to_port: "items", to_plug: slot };
+  }
+
+  function listNode(id: string, slots: string[]): SavedGraphNode {
+    return {
+      ...node(id),
+      input_plugs: slots.map((slot) => ({ id: slot, port: "items" })),
+    };
+  }
+
+  function framed(
+    nodes: SavedGraphNode[],
+    edges: SavedGraphDocument["edges"],
+    members: string[],
+  ) {
+    return graph("Main", {
+      nodes,
+      edges,
+      presentation: {
+        ...emptyGraphPresentation(),
+        annotations: [section(members)],
+      },
+    });
+  }
+
+  it("drops the slot a cut connection fed and says the list is partly fed", () => {
+    const main = framed(
+      [node("outside"), node("inside"), listNode("join", ["a", "b"])],
+      [slotEdge("outside", "join", "a"), slotEdge("inside", "join", "b")],
+      ["inside", "join"],
+    );
+
+    const copy = graphFromSection([main], "Main", "frame");
+
+    expect(copy?.document.nodes[1]?.input_plugs).toEqual([
+      { id: "b", port: "items" },
+    ]);
+    expect(copy?.warnings).toEqual([
+      "Not an input, because steps inside the graph still feed part of the list: “items”.",
+    ]);
+  });
+
+  it("drops every slot of a list fed only from outside, without a warning", () => {
+    const main = framed(
+      [node("outside"), listNode("join", ["a"])],
+      [slotEdge("outside", "join", "a")],
+      ["join"],
+    );
+
+    const copy = graphFromSection([main], "Main", "frame");
+
+    expect(copy?.document.nodes[0]?.input_plugs).toEqual([]);
+    expect(copy?.warnings).toEqual([]);
+  });
+
+  it("says a setting fed from outside is no input", () => {
+    const main = framed(
+      [node("outside"), node("trim")],
+      [{ ...edge("outside", "trim"), to_port: "config.label" }],
+      ["trim"],
+    );
+
+    const copy = graphFromSection([main], "Main", "frame");
+
+    expect(copy?.warnings).toEqual([
+      "Settings cannot be inputs, so the new graph uses their typed values: “label”.",
+    ]);
+  });
+
   it("numbers the name when a Graph already holds it", () => {
     const main = graph("Main", {
       nodes: [node("trim")],

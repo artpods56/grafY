@@ -1580,3 +1580,172 @@ describe("saved graph fingerprint of canvas content beside the wiring", () => {
     );
   });
 });
+
+describe("call nodes whose callee changed the shape of a port", () => {
+  const source = nodeSpec("source", "output", "x");
+  const sink = nodeSpec("sink", "input", "x");
+
+  function step(
+    operatorId: string,
+    direction: "input" | "output",
+    shape: "one" | "many",
+    instancePlugs = false,
+  ): NodeSpec {
+    const spec = nodeSpec(operatorId, direction, "x", shape);
+    if (!instancePlugs) return spec;
+    return {
+      ...spec,
+      inputs: spec.inputs.map((port) => ({
+        ...port,
+        variadic: true,
+        instance_plugs: true,
+      })),
+    };
+  }
+
+  function savedNode(
+    id: string,
+    operatorId: string,
+    kind: SavedGraphNode["kind"] = "builtin",
+  ): SavedGraphNode {
+    return {
+      id,
+      kind,
+      operator_id: operatorId,
+      operator_version: 1,
+      position: { x: 0, y: 0 },
+      config: {},
+      input_plugs: [],
+      artifact_type_bindings: [],
+    };
+  }
+
+  function document(
+    nodes: SavedGraphNode[],
+    edges: SavedGraphEdge[],
+  ): SavedGraphDocument {
+    return { schema_version: 7, nodes, edges, origins: [], agents: [] };
+  }
+
+  /** `main` wires `source -> call -> sink` around a callee holding one step. */
+  function caller(
+    direction: "input" | "output",
+    now: NodeSpec,
+    enabled: boolean,
+  ) {
+    const callee: GraphDefinition = {
+      id: "callee",
+      name: "Callee",
+      document: document([savedNode("inner", now.operator_id)], []),
+    };
+    const edge: SavedGraphEdge =
+      direction === "input"
+        ? {
+            id: "edge",
+            from_node: "from",
+            from_port: "output",
+            to_node: "call",
+            to_port: "input",
+            enabled,
+            collection_mode: "direct",
+            conversion_path: [],
+          }
+        : {
+            id: "edge",
+            from_node: "call",
+            from_port: "output",
+            to_node: "to",
+            to_port: "input",
+            enabled,
+            collection_mode: "direct",
+            conversion_path: [],
+          };
+    const saved: SavedGraph = {
+      id: "00000000-0000-4000-8000-000000000000",
+      revision: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      name: "main",
+      document: document(
+        [
+          savedNode("from", "source"),
+          savedNode("call", "callee", "call"),
+          savedNode("to", "sink"),
+        ],
+        [edge],
+      ),
+    };
+    const live = registryWithProjectGraphs(
+      { ...registry(), nodes: [source, sink, now] },
+      [callee],
+      "main",
+    );
+    return { saved, live };
+  }
+
+  it.each([
+    {
+      change: "an input that now takes only a list",
+      direction: "input" as const,
+      now: step("collect", "input", "many"),
+      issue: "Input “input” changed on “Callee”. Connect it again.",
+    },
+    {
+      change: "an input that now takes slots",
+      direction: "input" as const,
+      now: step("slots", "input", "one", true),
+      issue: "Input “input” changed on “Callee”. Connect it again.",
+    },
+    {
+      change: "an output that is now a list",
+      direction: "output" as const,
+      now: step("list", "output", "many"),
+      issue: "Output “output” changed on “Callee”. Connect it again.",
+    },
+  ])(
+    "opens the Graph and marks the call node for $change",
+    ({ direction, now, issue }) => {
+      const { saved, live } = caller(direction, now, true);
+
+      const hydrated = hydrateSavedGraph(saved, live);
+
+      const call = hydrated.nodes.find((node) => node.id === "call");
+      expect(call?.data.compatibility).toMatchObject({
+        status: "invalid",
+        issues: [issue],
+      });
+      expect(hydrated.edges[0]?.data?.compatibilityIssues).toEqual([
+        `call: ${issue}`,
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      change: "an input that now takes only a list",
+      direction: "input" as const,
+      now: step("collect", "input", "many"),
+    },
+    {
+      change: "an input that now takes slots",
+      direction: "input" as const,
+      now: step("slots", "input", "one", true),
+    },
+    {
+      change: "an output that is now a list",
+      direction: "output" as const,
+      now: step("list", "output", "many"),
+    },
+  ])(
+    "leaves the call node usable when a disabled connection meets $change",
+    ({ direction, now }) => {
+      const { saved, live } = caller(direction, now, false);
+
+      const hydrated = hydrateSavedGraph(saved, live);
+
+      const call = hydrated.nodes.find((node) => node.id === "call");
+      expect(call?.data.compatibility).toEqual({ status: "supported" });
+      expect(hydrated.edges[0]?.data?.compatibilityIssues).toHaveLength(1);
+    },
+  );
+});

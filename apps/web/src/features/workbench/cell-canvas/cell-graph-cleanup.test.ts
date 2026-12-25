@@ -113,17 +113,17 @@ function nodeSpec(
   };
 }
 
-const BOUNDARY_FORM: NodeSpec["config_schema"] = {
+const NAME_FORM: NodeSpec["config_schema"] = {
   type: "object",
-  required: ["public_name"],
+  required: ["name"],
   properties: {
-    public_name: { type: "string", title: "Name" },
+    name: { type: "string", title: "Name" },
     required: { type: "boolean", title: "Required", default: true },
     description: { type: "string", title: "Description" },
   },
 };
 
-function boundaryPort(direction: Port["direction"]): Port {
+function standInPort(direction: Port["direction"]): Port {
   return port("value", {
     title: "Value",
     direction,
@@ -151,11 +151,11 @@ const registry: NodeRegistry = {
   nodes: [
     // Stand-ins for the steps that feed a page and take its results, each with
     // the name form the measured canvas gave them.
-    nodeSpec("test.source", [], [boundaryPort("output")], {
-      config_schema: BOUNDARY_FORM,
+    nodeSpec("test.source", [], [standInPort("output")], {
+      config_schema: NAME_FORM,
     }),
-    nodeSpec("test.sink", [boundaryPort("input")], [], {
-      config_schema: BOUNDARY_FORM,
+    nodeSpec("test.sink", [standInPort("input")], [], {
+      config_schema: NAME_FORM,
     }),
     nodeSpec(
       "text.template",
@@ -1669,7 +1669,7 @@ function pageStep(extended: boolean) {
     [
       ...inputs.map((id, i) =>
         node(id, "test.source", 100, 1100 - i * 100, {
-          config: { public_name: id },
+          config: { name: id },
           artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
         }),
       ),
@@ -1680,7 +1680,7 @@ function pageStep(extended: boolean) {
       node("select", "json.select", 1800, 720),
       ...outputs.map((id, i) =>
         node(id, "test.sink", 2000, 400 + i * 300, {
-          config: { public_name: id },
+          config: { name: id },
           artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
         }),
       ),

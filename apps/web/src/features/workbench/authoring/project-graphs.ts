@@ -9,9 +9,11 @@ import type {
 
 import {
   graphInterfaces,
+  portStepKey,
   type GraphInterface,
   type InterfacePort,
 } from "./graph-interface";
+import type { CallNodeSpec } from "./types";
 
 /**
  * The rules a Project's Graphs follow among themselves (ADR 0020).
@@ -200,12 +202,19 @@ function handlePort({ port }: InterfacePort): Port {
   return { ...port, artifact_type_variable: port.name };
 }
 
+/** The inner step of each exposed port, by the port's public name. */
+function stepsByName(ports: readonly InterfacePort[]): Record<string, string> {
+  return Object.fromEntries(
+    ports.map(({ port, source }) => [port.name, portStepKey(source)]),
+  );
+}
+
 /** The spec a call node to `graph` shows: its interface as ports. */
 export function callNodeSpec(
   graph: GraphDefinition,
   face: GraphInterface,
   catalogVisible: boolean,
-): NodeSpec {
+): CallNodeSpec {
   return {
     role: "operator",
     operator_id: graph.id,
@@ -223,6 +232,10 @@ export function callNodeSpec(
     catalog_visible: catalogVisible,
     inputs: face.inputs.map(handlePort),
     outputs: face.outputs.map(handlePort),
+    port_steps: {
+      inputs: stepsByName(face.inputs),
+      outputs: stepsByName(face.outputs),
+    },
   };
 }
 

@@ -1,15 +1,24 @@
 /**
  * "Reuse as a step": the Graph a named graph becomes. A canvas section is only
  * presentation, so calling it means copying its members into a definition of
- * their own. Wires that cross the frame are left behind, which leaves open in
- * the copy exactly the ports that stuck out of the frame (ADR 0040).
+ * their own. Wires that cross the frame are left behind, and a port they fed is
+ * open in the copy, so it is one of its inputs (ADR 0040). Two cannot be: a
+ * list that steps inside the frame still partly feed, and a `config.*` setting.
+ * Both are reported as warnings.
  *
  * No React, no DOM, no fetch.
  */
-import type { GraphDefinition, SavedGraphDocument } from "@/lib/api";
+import type {
+  GraphDefinition,
+  SavedGraphDocument,
+  SavedGraphEdge,
+  SavedGraphNode,
+  SavedGraphOrigin,
+} from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 import { emptyGraphPresentation } from "../artifacts/card-presentation";
+import { configFieldOfPort } from "./config-input-ports";
 import { nextPlaceLookupGraphName } from "./place-lookup-graph";
 
 /** Rename caps a Graph name at 160 characters; a number suffix has to fit. */
@@ -18,6 +27,67 @@ const TITLE_BUDGET = 150;
 export interface GraphFromSection {
   readonly name: string;
   readonly document: SavedGraphDocument;
+  /** What the frame was fed that the new Graph cannot take as an input. */
+  readonly warnings: readonly string[];
+}
+
+/** Drop the slots whose only connection stayed outside the frame. */
+function withoutCutSlots(
+  node: SavedGraphNode,
+  cut: readonly SavedGraphEdge[],
+  kept: readonly (SavedGraphEdge | SavedGraphOrigin)[],
+): SavedGraphNode {
+  const slotsOf = (feeds: readonly (SavedGraphEdge | SavedGraphOrigin)[]) =>
+    new Set(
+      feeds
+        .filter((feed) => feed.to_node === node.id)
+        .map((feed) => feed.to_plug),
+    );
+  const lost = slotsOf(cut);
+  const held = slotsOf(kept);
+  const plugs = node.input_plugs.filter(
+    (plug) => !lost.has(plug.id) || held.has(plug.id),
+  );
+  if (plugs.length === node.input_plugs.length) return node;
+  return { ...node, input_plugs: plugs };
+}
+
+/** `“a”, “b”`, each name once. */
+function quoted(names: readonly string[]): string {
+  return [...new Set(names)].map((name) => `“${name}”`).join(", ");
+}
+
+function sectionWarnings(
+  cut: readonly SavedGraphEdge[],
+  kept: readonly (SavedGraphEdge | SavedGraphOrigin)[],
+): string[] {
+  const fedInside = new Set(
+    kept
+      .filter((feed) => !("enabled" in feed) || feed.enabled !== false)
+      .map((feed) => JSON.stringify([feed.to_node, feed.to_port])),
+  );
+  const settings: string[] = [];
+  const lists: string[] = [];
+  for (const edge of cut) {
+    if (edge.enabled === false) continue;
+    const setting = configFieldOfPort(edge.to_port);
+    if (setting) {
+      settings.push(setting);
+    } else if (fedInside.has(JSON.stringify([edge.to_node, edge.to_port]))) {
+      // Only a list takes a second connection.
+      lists.push(edge.to_port);
+    }
+  }
+  const warnings: string[] = [];
+  if (lists.length > 0) {
+    warnings.push(t("steps.graph.reusedPartList", { ports: quoted(lists) }));
+  }
+  if (settings.length > 0) {
+    warnings.push(
+      t("steps.graph.reusedSettings", { fields: quoted(settings) }),
+    );
+  }
+  return warnings;
 }
 
 /**
@@ -66,15 +136,22 @@ export function graphFromSection(
         : origin,
     );
 
+  const edges = source.edges.filter(
+    (edge) => nodeIds.has(edge.from_node) && nodeIds.has(edge.to_node),
+  );
+  const cut = source.edges.filter(
+    (edge) => !nodeIds.has(edge.from_node) && nodeIds.has(edge.to_node),
+  );
+  const kept = [...edges, ...origins];
+
   const title = section.title.trim() || t("graph.untitled");
   return {
     name: nextPlaceLookupGraphName(graphs, title.slice(0, TITLE_BUDGET).trim()),
+    warnings: sectionWarnings(cut, kept),
     document: structuredClone({
       schema_version: source.schema_version,
-      nodes,
-      edges: source.edges.filter(
-        (edge) => nodeIds.has(edge.from_node) && nodeIds.has(edge.to_node),
-      ),
+      nodes: nodes.map((node) => withoutCutSlots(node, cut, kept)),
+      edges,
       origins,
       agents: [],
       presentation: {

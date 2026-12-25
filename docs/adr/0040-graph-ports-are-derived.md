@@ -44,6 +44,13 @@ derivation walks depth first, memoises per Graph and raises
 `GraphCallCycleError` on a path that meets itself; the Web, which derives from
 optimistic drafts, contributes no ports for a cyclic call instead of throwing.
 
+An input fed in `map` mode runs its step once per item, so that step's exposed
+artifact outputs widen to `many`. An operator is one step, so all of its outputs
+widen; a call node repeats only the inner steps that own a mapped input, and
+their outputs widen per inner step. A service output is never a list. The Web
+derives the same widening (`graph-interface.ts`, `graph-semantics.ts`), held to
+the same fixture.
+
 ## Names
 
 A port keeps its bare name when that name occurs once in its direction.
@@ -76,8 +83,12 @@ A named graph on the canvas is a `section` annotation and remains presentation
 only: membership never enters fingerprints and grants no permission. The bridge
 to a callable template is **Reuse as a step**, one gesture that copies a
 section's members into a new definition of the same name. Edges that cross the
-frame are not copied, so exactly the ports that stuck out of the frame are open
-in the copy. The original stays where it is.
+frame are not copied, so a port they fed is open in the copy — with two
+exceptions, both shown to the user as a notice. A variadic plug whose only
+connection stayed outside the frame is pruned from the copy, and a list that
+steps inside the frame still partly feed stays internal instead of becoming an
+input. A cut `config.*` edge is not exposed either: settings cannot be inputs,
+so the copy keeps their typed values. The original stays where it is.
 
 ## Expansion without boundary instances
 
@@ -89,6 +100,15 @@ connection, and the operator's own default applies. Expansion takes a
 without one. Variadic plugs and artifact-type bindings a call node supplies are
 transplanted onto the leaf, renumbered so that two calls with equal lists share
 one fingerprint.
+
+An enabled connection onto a port the callee no longer exposes cannot be
+placed. Expansion keeps it in `ExpandedGraph.broken` rather than dropping it,
+and the Web opens the Graph with the call node marked invalid instead of
+refusing to load. A Run or call whose targets depend on a broken connection is
+rejected (`broken_connections`, `reject_broken_connections`,
+`invalid_document`): the steps would otherwise run as if the connection did not
+exist and succeed on inputs nobody chose. A disabled connection carries nothing
+and breaks nothing.
 
 ## What a call computes
 
@@ -115,12 +135,31 @@ because the document validates on load. `0015_derived_graph_ports` is therefore
 the third one-time rewrite under ADR 0038's exception: it rewrites
 `project_heads.document` and `project_checkpoints.document` in place, in pages
 of 100, writing only changed rows and adding no revision. It works on raw JSON
-with a frozen copy of the naming rule and imports no live model. Every reference
+with a frozen copy of the naming rule and imports no live model. Nested
+templates are rewritten callees first, so a boundary wired to a call resolves
+like one wired to any other step, however deep the calls go. Every reference
 to a public name is rewritten to the derived name of the inner port that
 replaces it; where there is no equivalent, the reference is kept under
 `name@boundary-node-id`, which matches no real port and surfaces as a call-site
-issue rather than silently reading another port. Downgrading changes nothing in
-the documents; only the backup restores the originals.
+issue rather than silently reading another port.
+
+A value held on a boundary input was a default a caller could override. It is
+copied onto every call that leaves the input open; when the Graph has no
+callers — a live-tool pane is not a caller — or cannot expose the port, it moves
+inside onto the steps that read it. One that fits neither place is logged with
+its artifact id. A saved live-tool pane that searched a GeoNames or SGKP lookup
+by name alone keeps doing so: the derived interface exposes the optional point
+input the lookup never took, and without `query_ignore_coordinates: true` the
+pane would start sending the item's own coordinates.
+
+Every rewritten field stays inside the limits the stored document is validated
+against — 255 code points per identifier, 128 for an agent context port, 8 items
+per conversion path. A rewrite that would cross a limit becomes a safe
+unresolved name instead, shortened with a hash suffix (`@%~<digest>`) when even
+`name@boundary-node-id` is too long: it matches no real port and cannot collide
+with a derived one, so the document still validates and opens, and the call
+site reports the issue. Downgrading changes nothing in the documents; only the
+backup restores the originals.
 
 Old and new code cannot read each other's data safely, so the release is not
 rolling: stop, back up, upgrade, start, as in ADR 0038.

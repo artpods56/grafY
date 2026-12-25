@@ -11,7 +11,9 @@ import {
   collectionModesForShapes,
   defaultNodeConfig,
   originCollectionModes,
+  outputRunsPerItem,
   resolveInstancePortShapes,
+  type CallNodeSpec,
 } from "./types";
 
 /**
@@ -44,6 +46,8 @@ export interface CollectionModeOrigin {
 export interface CollectionModeStep {
   readonly inputs: readonly Port[];
   readonly outputs: readonly Port[];
+  /** A call node's inner steps; absent for a step that runs as one. */
+  readonly port_steps?: CallNodeSpec["port_steps"];
 }
 
 /**
@@ -63,8 +67,8 @@ function inputKey(nodeId: string, portName: string): string {
 interface MapDrivers {
   /** The connection driving mapped execution into one input. */
   readonly byInput: Map<string, string>;
-  /** Every step with a map connection or a map origin feeding it. */
-  readonly nodeIds: Set<string>;
+  /** The inputs each step has a map connection or a map origin on. */
+  readonly inputsByNode: Map<string, Set<string>>;
 }
 
 function mapDrivers(
@@ -74,14 +78,19 @@ function mapDrivers(
   originModes: ReadonlyMap<string, EdgeCollectionMode>,
 ): MapDrivers {
   const byInput = new Map<string, string>();
-  const nodeIds = new Set<string>();
+  const inputsByNode = new Map<string, Set<string>>();
+  const driven = (nodeId: string, portName: string) => {
+    const ports = inputsByNode.get(nodeId) ?? new Set<string>();
+    ports.add(portName);
+    inputsByNode.set(nodeId, ports);
+  };
   for (const origin of origins) {
     const mode =
       origin.id !== undefined
         ? (originModes.get(origin.id) ?? origin.collection_mode)
         : origin.collection_mode;
     if (mode !== "map") continue;
-    nodeIds.add(origin.to_node);
+    driven(origin.to_node, origin.to_port ?? "");
     if (origin.id !== undefined && origin.to_port !== undefined) {
       const key = inputKey(origin.to_node, origin.to_port);
       if (!byInput.has(key)) byInput.set(key, `origin:${origin.id}`);
@@ -89,11 +98,11 @@ function mapDrivers(
   }
   for (const connection of connections) {
     if (modes.get(connection.id) !== "map") continue;
-    nodeIds.add(connection.to_node);
+    driven(connection.to_node, connection.to_port);
     const key = inputKey(connection.to_node, connection.to_port);
     if (!byInput.has(key)) byInput.set(key, `edge:${connection.id}`);
   }
-  return { byInput, nodeIds };
+  return { byInput, inputsByNode };
 }
 
 export function solveCollectionModeRepairs(
@@ -176,7 +185,11 @@ export function solveCollectionModeRepairs(
       );
       if (!sourcePort || !targetPort) continue;
 
-      const runsPerItem = drivers.nodeIds.has(connection.from_node);
+      const runsPerItem = outputRunsPerItem(
+        sourceStep,
+        sourcePort,
+        drivers.inputsByNode.get(connection.from_node),
+      );
       // This connection is the only map driver of its input, so no other
       // connection is widening that input to a sequence here.
       const accepted = collectionModesForShapes(
@@ -298,7 +311,7 @@ export function collectionModeRepairCommands(
   registry: NodeRegistry | null,
 ): GraphCommand[] {
   if (!registry) return [];
-  const specs = new Map(
+  const specs = new Map<string, CallNodeSpec>(
     registry.nodes.map((spec) => [
       `${spec.operator_id}@${spec.operator_version}`,
       spec,
@@ -307,7 +320,7 @@ export function collectionModeRepairCommands(
   const steps = new Map<string, CollectionModeStep | null>(
     document.nodes.map((node) => {
       const rawSpec = specs.get(`${node.operator_id}@${node.operator_version}`);
-      const spec = rawSpec
+      const spec: CallNodeSpec | undefined = rawSpec
         ? resolveInstancePortShapes(rawSpec, {
             ...defaultNodeConfig(rawSpec),
             ...(node.config ?? {}),
@@ -315,7 +328,13 @@ export function collectionModeRepairCommands(
         : undefined;
       return [
         node.id,
-        spec ? { inputs: spec.inputs, outputs: spec.outputs } : null,
+        spec
+          ? {
+              inputs: spec.inputs,
+              outputs: spec.outputs,
+              port_steps: spec.port_steps,
+            }
+          : null,
       ];
     }),
   );

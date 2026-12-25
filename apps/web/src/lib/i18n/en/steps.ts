@@ -49,6 +49,10 @@ export const steps = {
   "steps.graph.remove": "Remove selection",
   "steps.graph.reuse": "Reuse as a step",
   "steps.graph.reused": "Added “{name}” to the step catalog",
+  "steps.graph.reusedPartList":
+    "Not an input, because steps inside the graph still feed part of the list: {ports}.",
+  "steps.graph.reusedSettings":
+    "Settings cannot be inputs, so the new graph uses their typed values: {fields}.",
   "steps.graph.reuseFailed": "The graph could not be reused as a step.",
   "steps.graph.dissolve": "Dissolve graph…",
   "steps.graph.dissolveTitle": "Dissolve “{name}”?",

@@ -15,7 +15,8 @@ import { operatorSpecKey, resolveSpecForNode } from "./graph-semantics";
  * Nothing in a document declares an interface. An input port that nothing feeds
  * is an input of the Graph, and an output port that nothing reads is an output
  * of it. A call node has the ports of its callee, so a port every level leaves
- * open reaches the outermost caller.
+ * open reaches the outermost caller. A step that a list is mapped over runs once
+ * per item, so its artifact outputs are lists.
  *
  * Core derives the same interface in `grafy_core/kernel/interface.py`;
  * `libs/core/tests/unit/fixtures/graph_interfaces.json` holds both to one
@@ -86,6 +87,14 @@ interface Derivation {
 
 const NO_PORTS: GraphInterface = { inputs: [], outputs: [] };
 
+/**
+ * The step that owns an exposed port, among those of one Graph. Two ports of one
+ * call node with the same key belong to the same inner step.
+ */
+export function portStepKey({ callPath, nodeId }: PortSource): string {
+  return JSON.stringify([callPath, nodeId]);
+}
+
 /** The interface of one Graph, or an empty one when the Graph is not there. */
 export function graphInterface(
   graphs: readonly GraphDefinition[],
@@ -131,25 +140,80 @@ function derive(
   const graph = derivation.graphs.get(graphId);
   if (!graph) return null;
 
+  const mapped = mappedInputs(graph);
   const nodePorts = new Map<string, NodePorts>();
   for (const node of graph.document.nodes) {
     if (node.kind !== "call") {
       const spec = derivation.specs.get(
         operatorSpecKey(node.operator_id, node.operator_version),
       );
-      if (spec) nodePorts.set(node.id, operatorPorts(graph.id, node, spec));
+      if (!spec) continue;
+      const placed = operatorPorts(graph.id, node, spec);
+      nodePorts.set(
+        node.id,
+        mapped.has(node.id)
+          ? { ...placed, outputs: placed.outputs.map(listed) }
+          : placed,
+      );
       continue;
     }
     if (reaches(derivation.graphs, node.operator_id, graph.id)) continue;
     const callee = derivation.graphs.get(node.operator_id);
     const face = derive(derivation, node.operator_id);
     if (callee && face) {
-      nodePorts.set(node.id, callPorts(node, callee.name, face));
+      const placed = callPorts(node, callee.name, face);
+      nodePorts.set(node.id, runPerItem(placed, mapped.get(node.id)));
     }
   }
   const face = expose(graph, nodePorts);
   derivation.derived.set(graphId, face);
   return face;
+}
+
+/** The ports of each node that an enabled edge or a held value maps over. */
+function mappedInputs(graph: GraphDefinition): Map<string, Set<string>> {
+  const { edges, origins } = graph.document;
+  const mapped = new Map<string, Set<string>>();
+  const feeds = [...edges.filter((edge) => edge.enabled !== false), ...origins];
+  for (const feed of feeds) {
+    if (feed.collection_mode !== "map") continue;
+    const ports = mapped.get(feed.to_node) ?? new Set<string>();
+    ports.add(feed.to_port);
+    mapped.set(feed.to_node, ports);
+  }
+  return mapped;
+}
+
+/**
+ * A call node's ports when a list is mapped over some of its inputs. The list
+ * goes to the step that owns the input, so that step runs once per item and its
+ * outputs become lists. The callee's other steps still run once.
+ */
+function runPerItem(
+  call: NodePorts,
+  mapped: ReadonlySet<string> | undefined,
+): NodePorts {
+  if (!mapped) return call;
+  const steps = new Set(
+    call.inputs
+      .filter(({ port }) => mapped.has(port.name))
+      .map(({ source }) => portStepKey(source)),
+  );
+  return {
+    ...call,
+    outputs: call.outputs.map((entry) =>
+      steps.has(portStepKey(entry.source)) ? listed(entry) : entry,
+    ),
+  };
+}
+
+/** An output of a step that runs once per item. An engine is never a list. */
+function listed(entry: NodePort): NodePort {
+  if (entry.port.kind === "service") return entry;
+  return {
+    ...entry,
+    port: { ...entry.port, shape: "many", accepted_shapes: ["many"] },
+  };
 }
 
 /** Whether `fromId` is `targetId` or calls it, directly or further down. */

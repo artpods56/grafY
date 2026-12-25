@@ -616,6 +616,18 @@ describe("live-tool result columns in the URL", () => {
     expect(written(tuple(twelve))).toBe(tuple(twelve));
   });
 
+  it("round-trips a name-only lookup", () => {
+    const nameOnly = [
+      ...[null, "lookup", false, null, null, null, null, null],
+      ...[null, null, null, null, true],
+    ];
+
+    const read = source(tuple(nameOnly));
+
+    expect(read).toMatchObject({ queryIgnoreCoordinates: true });
+    expect(written(tuple(nameOnly))).toBe(tuple(nameOnly));
+  });
+
   it("keeps the short form when nothing is set", () => {
     const unset = [null, "lookup", false, null, null, null, null, null];
     expect(written(tuple([...unset, null, null, null, null]))).toBe(

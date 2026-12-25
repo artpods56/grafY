@@ -480,6 +480,34 @@ export function acceptedPortShapes(port: Port): readonly Port["shape"][] {
   return port.accepted_shapes?.length ? port.accepted_shapes : [port.shape];
 }
 
+/** The inner step behind each port of a call node, by port name. */
+export interface CallPortSteps {
+  readonly inputs: Readonly<Record<string, string>>;
+  readonly outputs: Readonly<Record<string, string>>;
+}
+
+/** The catalog entry of a sibling Graph, built in the Web and never on wire. */
+export type CallNodeSpec = NodeSpec & { readonly port_steps?: CallPortSteps };
+
+/**
+ * Whether `output` is a list because its step runs once per item, given the
+ * node's mapped inputs. An operator is one step. A call node holds its callee's
+ * steps, and only one that owns a mapped input repeats (ADR 0040). An engine is
+ * never a list.
+ */
+export function outputRunsPerItem(
+  spec: Pick<CallNodeSpec, "port_steps">,
+  output: Pick<Port, "name" | "kind">,
+  mappedInputs: ReadonlySet<string> | undefined,
+): boolean {
+  if (!mappedInputs?.size || output.kind === "service") return false;
+  const steps = spec.port_steps;
+  if (!steps) return true;
+  const step = steps.outputs[output.name];
+  if (step === undefined) return false;
+  return [...mappedInputs].some((input) => steps.inputs[input] === step);
+}
+
 export function portHasInstancePlugs(port: Port): boolean {
   return port.direction === "input" && port.instance_plugs === true;
 }

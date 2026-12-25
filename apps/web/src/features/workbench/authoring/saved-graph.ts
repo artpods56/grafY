@@ -305,7 +305,11 @@ export function hydrateSavedGraph(
     : savedEdges;
 
   const mapEdgeByTargetInput = new Map<string, SavedGraphEdge>();
-  const mappedNodeIds = new Set<string>(semantics.authoringMappedNodeIds);
+  const callNodeIds = new Set(
+    savedGraph.document.nodes
+      .filter((node) => node.kind === "call")
+      .map((node) => node.id),
+  );
   for (const edge of savedEdgesToRead) {
     if (edge.collection_mode !== "map") continue;
     const targetKey = JSON.stringify([edge.to_node, edge.to_port]);
@@ -370,35 +374,46 @@ export function hydrateSavedGraph(
         );
       }
     } else {
+      // A disabled connection does not mark its call node broken, so one the
+      // callee's new ports cannot take still has to open.
+      const outlivedByCallee =
+        savedEdge.enabled === false &&
+        (callNodeIds.has(sourceNode.id) || callNodeIds.has(targetNode.id));
+      const refuse = (reason: string) => {
+        if (!outlivedByCallee) {
+          throw new SavedGraphHydrationError(
+            `Cannot open “${savedGraph.name}”. ${reason}`,
+          );
+        }
+        compatibilityIssues.push(reason);
+      };
       if (portHasInstancePlugs(targetPort)) {
         const targetPlug = targetNode.data.inputPlugs.find(
           (plug) =>
             plug.id === savedEdge.to_plug && plug.portName === targetPort.name,
         );
         if (!targetPlug) {
-          throw new SavedGraphHydrationError(
-            `Cannot open “${savedGraph.name}”. A connection points at a slot that was removed.`,
-          );
+          refuse("A connection points at a slot that was removed.");
+        } else {
+          const targetPlugKey = `${targetNode.id}::${targetPlug.id}`;
+          if (occupiedTargetPlugIds.has(targetPlugKey)) {
+            throw new SavedGraphHydrationError(
+              `Cannot open “${savedGraph.name}”. Two connections land on the same slot.`,
+            );
+          }
+          occupiedTargetPlugIds.add(targetPlugKey);
         }
-        const targetPlugKey = `${targetNode.id}::${targetPlug.id}`;
-        if (occupiedTargetPlugIds.has(targetPlugKey)) {
-          throw new SavedGraphHydrationError(
-            `Cannot open “${savedGraph.name}”. Two connections land on the same slot.`,
-          );
-        }
-        occupiedTargetPlugIds.add(targetPlugKey);
       } else if (
         savedEdge.to_plug !== null &&
         savedEdge.to_plug !== undefined
       ) {
-        throw new SavedGraphHydrationError(
-          `Cannot open “${savedGraph.name}”. A step has a slot the input does not allow.`,
-        );
+        refuse("A step has a slot the input does not allow.");
       }
 
-      const sourceShape = mappedNodeIds.has(sourceNode.id)
-        ? "many"
-        : sourcePort.shape;
+      const sourceShape =
+        semantics.nodes
+          .get(sourceNode.id)
+          ?.authoringOutputShapes.get(sourcePort.name) ?? sourcePort.shape;
       const otherMapEdge = mapEdgeByTargetInput.get(
         JSON.stringify([targetNode.id, targetPort.name]),
       );
@@ -412,9 +427,7 @@ export function hydrateSavedGraph(
         targetShape,
       );
       if (!expectedCollectionModes.includes(savedEdge.collection_mode)) {
-        throw new SavedGraphHydrationError(
-          `Cannot open “${savedGraph.name}”. A connection uses a list mode this input does not accept.`,
-        );
+        refuse("A connection uses a list mode this input does not accept.");
       }
 
       if (

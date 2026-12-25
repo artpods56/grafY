@@ -716,20 +716,27 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   // The copy is made from the Project room's document, so it has to hold what
   // the canvas shows: a draft has no room and a dirty one is behind.
+  // A second press before the room answers would add the Graph twice.
+  const reusingAsStep = React.useRef(false);
   const reuseAsStep = (sectionId: string) => {
-    if (!openGraphId) return;
+    if (!openGraphId || reusingAsStep.current) return;
     const copy = graphFromSection(
       projectRoom.head?.document.graphs ?? [],
       openGraphId,
       sectionId,
     );
     if (!copy) return;
+    const { name, document, warnings } = copy;
+    reusingAsStep.current = true;
     void projectRoom
-      .submitCommands([{ kind: "add_graph", graph_id: createUuid(), ...copy }])
+      .submitCommands([
+        { kind: "add_graph", graph_id: createUuid(), name, document },
+      ])
       .then(() => {
         refreshSavedGraphs();
         showToast({
-          title: t("steps.graph.reused", { name: copy.name }),
+          title: t("steps.graph.reused", { name }),
+          ...(warnings.length > 0 ? { description: warnings.join(" ") } : {}),
           type: "success",
         });
       })
@@ -737,6 +744,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         setRunError(
           error instanceof Error ? error.message : t("steps.graph.reuseFailed"),
         );
+      })
+      .finally(() => {
+        reusingAsStep.current = false;
       });
   };
   const {

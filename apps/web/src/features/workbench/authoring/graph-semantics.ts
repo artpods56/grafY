@@ -23,10 +23,12 @@ import {
   declaredArtifactTypeVariables,
   defaultNodeConfig,
   originCollectionModes,
+  outputRunsPerItem,
   portHasInstancePlugs,
   resolveInstancePortShapes,
   type WorkflowArtifactTypeBindingInput,
   type WorkflowArtifactTypeBindings,
+  type CallNodeSpec,
   type WorkflowCompatibilityEndpoint,
   type WorkflowNodeCompatibility,
 } from "./types";
@@ -61,9 +63,13 @@ export interface ResolvedNodeSemantics {
   readonly runsPerItem: boolean;
   /** True when any origin or edge (including disabled edges) marks this step as mapped. */
   readonly outputsWidenedForAuthoring: boolean;
-  /** Rendered output port shapes (`"many"` when `runsPerItem`, else declared/resolved `port.shape`). */
+  /**
+   * Rendered output port shapes: `"many"` for an output whose step runs per
+   * item, else the declared/resolved `port.shape`. A call node repeats only the
+   * callee steps that own a mapped input.
+   */
   readonly effectiveOutputShapes: ReadonlyMap<string, Port["shape"]>;
-  /** Authoring/hydration output port shapes (`"many"` when `outputsWidenedForAuthoring`). */
+  /** The same, counting disabled map edges, for authoring and hydration. */
   readonly authoringOutputShapes: ReadonlyMap<string, Port["shape"]>;
 }
 
@@ -180,6 +186,8 @@ function staleCallPorts(
     }
   };
   for (const edge of document.edges) {
+    // A disabled edge carries nothing, so it cannot be stale (ADR 0040).
+    if (edge.enabled === false) continue;
     if (edge.to_node === node.id) checkInput(edge.to_port, edge.to_plug);
     if (edge.from_node === node.id && !outputs.has(edge.from_port)) {
       note("output", edge.from_port);
@@ -265,15 +273,16 @@ function validateArtifactTypeBindings(
 }
 
 function outputShapesMap(
-  spec: NodeSpec | null,
-  widened: boolean,
+  spec: CallNodeSpec | null,
+  mappedInputs: readonly string[],
 ): ReadonlyMap<string, Port["shape"]> {
   const shapes = new Map<string, Port["shape"]>();
   if (!spec) return shapes;
+  const mapped = new Set(mappedInputs);
   for (const port of spec.outputs) {
     shapes.set(
       port.name,
-      port.kind === "service" ? port.shape : widened ? "many" : port.shape,
+      outputRunsPerItem(spec, port, mapped) ? "many" : port.shape,
     );
   }
   return shapes;
@@ -299,7 +308,7 @@ export function resolveGraphSemantics(
   document: Pick<AuthoredGraphDocument, "nodes" | "edges" | "origins">,
   registry: NodeRegistry,
 ): ResolvedGraphSemantics {
-  const specsByKey = new Map<string, NodeSpec>();
+  const specsByKey = new Map<string, CallNodeSpec>();
   const specsByOperatorId = new Map<string, NodeSpec>();
   for (const spec of registry.nodes) {
     specsByKey.set(
@@ -402,7 +411,9 @@ export function resolveGraphSemantics(
     const source = drafts.get(edge.from_node);
     const target = drafts.get(edge.to_node);
     if (!source || !target) continue;
+    const disabled = edge.enabled === false;
     if (
+      !(disabled && source.node.kind === "call") &&
       source.compatibility.status === "supported" &&
       source.spec &&
       !source.spec.outputs.some((port) => port.name === edge.from_port)
@@ -417,6 +428,7 @@ export function resolveGraphSemantics(
       };
     }
     if (
+      !(disabled && target.node.kind === "call") &&
       target.compatibility.status === "supported" &&
       target.spec &&
       !hasInputPort(target.spec, edge.to_port)
@@ -437,9 +449,11 @@ export function resolveGraphSemantics(
     if (!draft || draft.compatibility.status !== "supported" || !draft.spec) {
       return null;
     }
+    const spec: CallNodeSpec = draft.spec;
     return {
-      inputs: bindableInputPorts(draft.spec),
-      outputs: draft.spec.outputs,
+      inputs: bindableInputPorts(spec),
+      outputs: spec.outputs,
+      port_steps: spec.port_steps,
     };
   };
 
@@ -515,12 +529,82 @@ export function resolveGraphSemantics(
       allMappedInputPorts,
       runsPerItem,
       outputsWidenedForAuthoring,
-      effectiveOutputShapes: outputShapesMap(portSpec, runsPerItem),
-      authoringOutputShapes: outputShapesMap(
-        portSpec,
-        outputsWidenedForAuthoring,
-      ),
+      effectiveOutputShapes: outputShapesMap(portSpec, mappedInputPorts),
+      authoringOutputShapes: outputShapesMap(portSpec, allMappedInputPorts),
     });
+  }
+
+  /** The shapes at the two ends of `edge`, a sequence where a step repeats. */
+  const edgeShapes = (
+    edge: AuthoredGraphEdge,
+    sourcePort: Port | null,
+    targetPort: Port | null,
+  ): { sourceShape: Port["shape"]; targetShape: Port["shape"] } => {
+    const inputDrivers = mapDriversByInput.get(
+      inputDriverKey(edge.to_node, edge.to_port),
+    );
+    const hasOtherMapDriver =
+      inputDrivers !== undefined &&
+      [...inputDrivers].some((driverId) => driverId !== `edge:${edge.id}`);
+    return {
+      sourceShape: sourcePort
+        ? (nodes
+            .get(edge.from_node)
+            ?.authoringOutputShapes.get(sourcePort.name) ?? sourcePort.shape)
+        : "one",
+      targetShape: targetPort
+        ? hasOtherMapDriver
+          ? "many"
+          : targetPort.shape
+        : "one",
+    };
+  };
+
+  // A callee can change a port's shape under a connection that still names it.
+  // A mode that no longer fits, and that no repair explains, marks the call node
+  // as broken, so the Graph still opens and the connection can be redrawn.
+  for (const edge of document.edges) {
+    if (edge.enabled === false) continue;
+    const source = nodes.get(edge.from_node);
+    const target = nodes.get(edge.to_node);
+    if (!source?.spec || !target?.spec) continue;
+    const calls = [
+      { end: target, side: "Input", port: edge.to_port },
+      { end: source, side: "Output", port: edge.from_port },
+    ].filter(({ end }) => end.node.kind === "call");
+    if (calls.length === 0) continue;
+    const sourcePort = source.spec.outputs.find(
+      (port) => port.name === edge.from_port,
+    );
+    const targetPort = findInputPort(target.spec, edge.to_port);
+    if (!sourcePort || !targetPort) continue;
+    const { sourceShape, targetShape } = edgeShapes(
+      edge,
+      sourcePort,
+      targetPort,
+    );
+    const mode = edgeModeRepairs.get(edge.id) ?? edge.collection_mode;
+    if (
+      collectionModesForShapes(sourceShape, targetPort, targetShape).includes(
+        mode,
+      )
+    )
+      continue;
+    for (const { end, side, port } of calls) {
+      const issue = `${side} “${port}” changed on “${end.spec?.title}”. Connect it again.`;
+      const issues =
+        end.compatibility.status === "invalid" ? end.compatibility.issues : [];
+      if (issues.includes(issue)) continue;
+      nodes.set(end.nodeId, {
+        ...end,
+        compatibility: {
+          status: "invalid",
+          issues: [...issues, issue],
+          ...compatibilityEndpoints(end.node, document.edges),
+          persistedNode: structuredClone(end.node),
+        },
+      });
+    }
   }
 
   const edges = new Map<string, ResolvedEdgeSemantics>();
@@ -542,23 +626,11 @@ export function resolveGraphSemantics(
       ? (findInputPort(targetNode.spec, edge.to_port) ?? null)
       : null;
 
-    const sourceShape: Port["shape"] = sourcePort
-      ? sourceNode?.outputsWidenedForAuthoring && sourcePort.kind !== "service"
-        ? "many"
-        : sourcePort.shape
-      : "one";
-
-    const inputDrivers = mapDriversByInput.get(
-      inputDriverKey(edge.to_node, edge.to_port),
+    const { sourceShape, targetShape } = edgeShapes(
+      edge,
+      sourcePort,
+      targetPort,
     );
-    const hasOtherMapDriver =
-      inputDrivers !== undefined &&
-      [...inputDrivers].some((driverId) => driverId !== `edge:${edge.id}`);
-    const targetShape: Port["shape"] = targetPort
-      ? hasOtherMapDriver
-        ? "many"
-        : targetPort.shape
-      : "one";
 
     const allowedCollectionModes =
       sourcePort && targetPort

@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeRegistry } from "@/lib/api";
+import type { GraphDefinition, NodeRegistry, SavedGraphNode } from "@/lib/api";
 
 import {
   artifactPortFixture,
   nodeSpecFixture,
   servicePortFixture,
 } from "../test-fixtures";
+import { collectionModeRepairCommands } from "./edge-collection-modes";
 import type { AuthoredGraphDocument } from "./graph-document";
 import {
   effectiveOutputPortShape,
   resolveGraphSemantics,
 } from "./graph-semantics";
+import { registryWithProjectGraphs } from "./project-graphs";
 
 function registryWith(nodes: NodeRegistry["nodes"]): NodeRegistry {
   return {
@@ -521,5 +523,133 @@ describe("a call node whose callee changed", () => {
       status: "invalid",
       issues: ["Input “text” changed on “Callee”. Connect it again."],
     });
+  });
+});
+
+describe("a call node whose callee has two independent steps", () => {
+  const text = { id: "scalar.text", schema_version: 1 };
+  const source = nodeSpecFixture({
+    operator_id: "source",
+    outputs: [
+      artifactPortFixture({
+        name: "items",
+        direction: "output",
+        artifact_type: text,
+        shape: "many",
+      }),
+    ],
+  });
+  const echo = nodeSpecFixture({
+    operator_id: "echo",
+    inputs: [
+      artifactPortFixture({
+        name: "text",
+        direction: "input",
+        artifact_type: text,
+      }),
+    ],
+    outputs: [
+      artifactPortFixture({
+        name: "result",
+        direction: "output",
+        artifact_type: text,
+      }),
+    ],
+  });
+  const node = (
+    id: string,
+    operator_id: string,
+    kind: SavedGraphNode["kind"] = "builtin",
+  ): SavedGraphNode => ({
+    id,
+    kind,
+    operator_id,
+    operator_version: 1,
+    config: {},
+    input_plugs: [],
+    artifact_type_bindings: [],
+    position: { x: 0, y: 0 },
+  });
+  const callee: GraphDefinition = {
+    id: "callee",
+    name: "Callee",
+    document: {
+      schema_version: 7,
+      nodes: [node("a", "echo"), node("b", "echo")],
+      edges: [],
+      origins: [],
+      agents: [],
+    },
+  };
+  const registry = registryWithProjectGraphs(
+    registryWith([source, echo]),
+    [callee],
+    "main",
+  );
+  const edge = (
+    id: string,
+    [from_node, from_port]: [string, string],
+    [to_node, to_port]: [string, string],
+    collection_mode: "direct" | "map",
+  ) => ({
+    id,
+    from_node,
+    from_port,
+    to_node,
+    to_port,
+    to_plug: null,
+    enabled: true,
+    collection_mode,
+    conversion_path: [],
+  });
+  const document: AuthoredGraphDocument = {
+    name: "main",
+    nodes: [
+      node("feed", "source"),
+      node("call", "callee", "call"),
+      node("first", "echo"),
+      node("second", "echo"),
+    ],
+    edges: [
+      edge("in", ["feed", "items"], ["call", "text@a"], "map"),
+      edge("mapped", ["call", "result@a"], ["first", "text"], "map"),
+      edge("single", ["call", "result@b"], ["second", "text"], "direct"),
+    ],
+    origins: [],
+    agents: [],
+  };
+
+  it("repeats only the step the list is mapped into", () => {
+    const semantics = resolveGraphSemantics(document, registry);
+
+    const call = semantics.nodes.get("call");
+    expect(Object.fromEntries(call?.effectiveOutputShapes ?? [])).toEqual({
+      "result@a": "many",
+      "result@b": "one",
+    });
+    expect(call?.compatibility.status).toBe("supported");
+    expect(semantics.edgeModeRepairs.size).toBe(0);
+  });
+
+  it("asks for no repair of a connection from the step that runs once", () => {
+    const commands = collectionModeRepairCommands(document, registry);
+
+    expect(commands).toEqual([]);
+  });
+
+  it("ignores a disabled connection to a port the callee no longer has", () => {
+    const stale = {
+      ...document,
+      edges: [
+        {
+          ...edge("gone", ["feed", "items"], ["call", "removed"], "direct"),
+          enabled: false,
+        },
+      ],
+    };
+
+    const semantics = resolveGraphSemantics(stale, registry);
+
+    expect(semantics.nodes.get("call")?.compatibility.status).toBe("supported");
   });
 });
