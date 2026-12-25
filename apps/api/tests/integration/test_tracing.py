@@ -3,7 +3,7 @@
 import base64
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +11,7 @@ from io import BytesIO
 from pathlib import Path
 from threading import Thread
 from types import ModuleType
+from typing import cast
 
 import httpx
 import httpx2
@@ -80,6 +81,25 @@ def _loopback_host(*, status: int = 200) -> Iterator[tuple[str, list[dict[str, s
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def _event_records(
+    caplog: pytest.LogCaptureFixture, event: str
+) -> list[Mapping[str, object]]:
+    """The structured log messages whose "event" key matches, as typed mappings.
+
+    `LogRecord.msg` is declared `str | Any`, so narrow through `object`
+    and a cast instead of isinstance on the member directly.
+    """
+    records: list[Mapping[str, object]] = []
+    for record in caplog.records:
+        raw_message = cast(object, record.msg)
+        if not isinstance(raw_message, Mapping):
+            continue
+        message = cast(Mapping[str, object], raw_message)
+        if message.get("event") == event:
+            records.append(message)
+    return records
 
 
 @pytest.fixture
@@ -250,12 +270,7 @@ def test_a_tool_call_cannot_choose_a_trace_id_while_tracing_is_off(
 
     (asked,) = asked_tiler[asked_before:]
     assert "traceparent" not in asked
-    completed = [
-        record.msg
-        for record in caplog.records
-        if isinstance(record.msg, dict)
-        and record.msg.get("event") == "http_request_completed"
-    ]
+    completed = _event_records(caplog, "http_request_completed")
     # The tool's own REST call and the MCP request around it.
     assert len(completed) == 2
     assert not any("trace_id" in line or "span_id" in line for line in completed)
