@@ -50,9 +50,15 @@ from grafy_api.features.artifacts.regions.contracts import (
     PatchTiffRegionsRequest,
     PatchTiffRegionsResponse,
     TiffRegionCrop,
+    TiffRegionDiffResponse,
     TiffRegionInspection,
     TiffRegionPatchReceipt,
     VisibleTiffRegion,
+)
+from grafy_api.features.artifacts.regions.diff import (
+    PatchHop,
+    compose_patch_metadata,
+    compute_region_diff,
 )
 from grafy_api.features.artifacts.regions.drawing import draw_regions
 from grafy_api.features.artifacts.regions.geometry import (
@@ -81,6 +87,8 @@ MAX_VISIBLE_REGIONS: Final = 200
 MAX_PATCHED_PAYLOAD_BYTES: Final = 4 * 1024 * 1024
 # How long a patch waits on the tiler for something it can do without.
 PREVIEW_TIMEOUT_SECONDS: Final = 10.0
+# The most patches a diff follows back to find the origin.
+MAX_LINEAGE_HOPS: Final = 256
 # The limits of InspectTiffRegionsRequest, which a derived preview must keep.
 _MAX_HIGHLIGHTS: Final = 50
 _MAX_FOCUS_REGIONS: Final = 20
@@ -266,6 +274,7 @@ class ArtifactRegionService:
                 "region_patch": {
                     "base_artifact_id": str(base.id),
                     "op_counts": summary.op_counts,
+                    "index_map": summary.index_map,
                     "added_indices": summary.added_indices,
                     "modified_indices": summary.modified_indices,
                     "deleted_base_indices": summary.deleted_base_indices,
@@ -369,6 +378,163 @@ class ArtifactRegionService:
         return await asyncio.to_thread(
             _cut_overview, overview.png, info, rectangle, max_edge
         )
+
+    async def diff(
+        self,
+        access: WorkspaceAccess,
+        artifact_id: UUID,
+        *,
+        against: UUID | None = None,
+        baseline: Literal["parent", "origin"] = "parent",
+    ) -> TiffRegionDiffResponse:
+        access.require(WorkspaceCapability.VIEW_ARTIFACTS)
+        if against is not None and baseline == "origin":
+            raise InvalidRegionRequestError(
+                "Pass either against or baseline=origin, not both"
+            )
+
+        target = await self._artifact(access, artifact_id)
+        target_payload = await asyncio.to_thread(_region_payload, target)
+
+        # Only a lineage baseline has hops to compose.
+        hops: list[PatchHop] | None = None
+        if against is not None:
+            base = await self._artifact(access, against)
+        elif baseline == "parent":
+            base = await self._parent(access, target)
+            hops = [PatchHop(target.id, len(target_payload.regions), target.metadata)]
+        else:
+            base, hops = await self._origin(access, target, target_payload)
+        base_payload = await asyncio.to_thread(_region_payload, base)
+
+        if (
+            base_payload.source.artifact_id != target_payload.source.artifact_id
+            or base_payload.window.page != target_payload.window.page
+        ):
+            raise InvalidRegionRequestError(
+                f"Artifact {base.id} and {target.id} do not share the same "
+                "source image and page"
+            )
+
+        return await asyncio.to_thread(
+            _region_diff, base, base_payload, target, target_payload, hops
+        )
+
+    async def _parent(
+        self, access: WorkspaceAccess, target: ArtifactObject
+    ) -> ArtifactObject:
+        parent_id = _parse_uuid(target.metadata.get("derived_from_artifact_id"))
+        if parent_id is None:
+            raise InvalidRegionRequestError(
+                f"Artifact {target.id} has no valid derived_from_artifact_id; "
+                "pass against explicitly"
+            )
+        return await self._artifact(access, parent_id)
+
+    async def _origin(
+        self,
+        access: WorkspaceAccess,
+        target: ArtifactObject,
+        target_payload: RegionPayload,
+    ) -> tuple[ArtifactObject, list[PatchHop]]:
+        """The oldest region ancestor on the same page, and the hops down from it.
+
+        Ancestors are not validated as payloads and only the current one is held,
+        so a long lineage of large payloads stays cheap.
+        """
+        source_id = target_payload.source.artifact_id
+        page = target_payload.window.page
+        current = target
+        region_total = len(target_payload.regions)
+        seen: set[UUID] = {target.id}
+        hops: list[PatchHop] = []
+        while True:
+            parent_id = _parse_uuid(current.metadata.get("derived_from_artifact_id"))
+            if parent_id is None or parent_id in seen:
+                break
+            parent = await self._artifact_or_none(access, parent_id)
+            if parent is None:
+                break
+            parent_total = _region_total(parent, source_id=source_id, page=page)
+            if parent_total is None:
+                break
+            if len(hops) == MAX_LINEAGE_HOPS:
+                raise InvalidRegionRequestError(
+                    "lineage exceeds maximum depth; pass against explicitly"
+                )
+            hops.append(PatchHop(current.id, region_total, current.metadata))
+            seen.add(parent_id)
+            current = parent
+            region_total = parent_total
+        if not hops:
+            raise InvalidRegionRequestError(
+                f"Artifact {target.id} has no ancestor region artifact; "
+                "pass against explicitly"
+            )
+        hops.reverse()
+        return current, hops
+
+    async def _artifact_or_none(
+        self, access: WorkspaceAccess, artifact_id: UUID
+    ) -> ArtifactObject | None:
+        async with self._uow as uow:
+            return await uow.artifacts.get(access.workspace_id, artifact_id)
+
+
+def _region_total(
+    artifact: ArtifactObject, *, source_id: UUID, page: int
+) -> int | None:
+    """How many regions a region artifact on this page holds, else None."""
+    key = ArtifactTypeKey(artifact.artifact_type, artifact.schema_version)
+    payload = artifact.inline_payload
+    if key not in _PAYLOAD_TYPES or payload is None:
+        return None
+    source = payload.get("source")
+    window = payload.get("window")
+    regions = payload.get("regions")
+    if not isinstance(source, dict) or not isinstance(window, dict):
+        return None
+    if not isinstance(regions, list):
+        return None
+    if _parse_uuid(cast(JsonObject, source).get("artifact_id")) != source_id:
+        return None
+    if cast(JsonObject, window).get("page") != page:
+        return None
+    return len(cast(list[object], regions))
+
+
+def _region_diff(
+    base: ArtifactObject,
+    base_payload: RegionPayload,
+    target: ArtifactObject,
+    target_payload: RegionPayload,
+    hops: list[PatchHop] | None,
+) -> TiffRegionDiffResponse:
+    """Diff two loaded artifacts, composing the lineage between them when known."""
+    metadata = target.metadata
+    if hops is not None:
+        composed = compose_patch_metadata(
+            hops, base_artifact_id=base.id, base_total=len(base_payload.regions)
+        )
+        metadata = {} if composed is None else composed
+    return compute_region_diff(
+        base_payload,
+        target_payload,
+        base_artifact_id=base.id,
+        target_artifact_id=target.id,
+        base_artifact_type=base.artifact_type,
+        target_artifact_type=target.artifact_type,
+        target_metadata=metadata,
+    )
+
+
+def _parse_uuid(value: object) -> UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
 
 
 def _region_payload(artifact: ArtifactObject) -> RegionPayload:
@@ -579,6 +745,7 @@ def _preview_request(
 
 
 __all__ = [
+    "MAX_LINEAGE_HOPS",
     "MAX_PATCHED_PAYLOAD_BYTES",
     "MAX_VISIBLE_REGIONS",
     "ArtifactRegionService",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Literal
 from uuid import UUID
 
 from grafy_client._endpoints.base import ApiResponse, BaseEndpoints, segment
@@ -39,6 +40,7 @@ class RendersEndpoints(BaseEndpoints):
         width: int | None = None,
         height: int | None = None,
         session_id: UUID | str | None = None,
+        label_features: Literal["none", "index", "id"] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[bytes]:
         return await self._request(
@@ -46,7 +48,12 @@ class RendersEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/views/{segment(view_id)}/panes/{segment(pane_id)}/render",
             bytes,
-            params={"width": width, "height": height, "session_id": session_id},
+            params={
+                "width": width,
+                "height": height,
+                "session_id": session_id,
+                "label_features": label_features,
+            },
             headers=headers,
         )
 

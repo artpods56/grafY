@@ -132,13 +132,57 @@ class RegionLimitExceededError(GrafyCoreError):
         return str(self)
 
 
+class InvalidGeoPatchError(GrafyCoreError):
+    """The geo patch operations do not fit the feature collection."""
+
+    failure_spec = FailureSpec(
+        code="artifact.invalid_geo_patch",
+        kind=FailureKind.VALIDATION,
+        public_message="Geo patch is invalid",
+        title="Invalid geo patch",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
+class GeoContentConflictError(GrafyCoreError):
+    """The caller prepared a patch against different feature content."""
+
+    failure_spec = FailureSpec(
+        code="artifact.geo_content_conflict",
+        kind=FailureKind.CONFLICT,
+        public_message="The artifact's content hash is not the expected one",
+        title="Geo content conflict",
+    )
+
+
+class GeoPatchLimitExceededError(GrafyCoreError):
+    """A patched feature payload is larger than one request may handle."""
+
+    failure_spec = FailureSpec(
+        code="artifact.geo_patch_limit_exceeded",
+        kind=FailureKind.PAYLOAD_TOO_LARGE,
+        public_message="Geo patch exceeds the size limit",
+        title="Geo patch limit exceeded",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
 __all__ = [
     "ArtifactBudgetExceededError",
     "ArtifactResponseTooLargeError",
+    "GeoContentConflictError",
+    "GeoPatchLimitExceededError",
     "GeoRasterTileNotFoundError",
     "GeoRasterUnavailableError",
     "GeoRenderArtifactNotFoundError",
     "InvalidArtifactPayloadError",
+    "InvalidGeoPatchError",
     "InvalidRegionRequestError",
     "RegionContentConflictError",
     "RegionLimitExceededError",

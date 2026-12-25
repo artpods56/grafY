@@ -75,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Content-Length",
             "Content-Range",
             "ETag",
+            "X-Grafy-Derived-From",
             "X-Request-ID",
         ],
     )

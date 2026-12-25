@@ -1,13 +1,19 @@
-"""Geo pane specifications and Mercator-projected Pillow drawing."""
+"""Geo pane Mercator-projected Pillow drawing."""
 
 import math
-from dataclasses import dataclass
-from typing import Literal
 
 from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
 
 from grafy_api.features.renders.draw.camera import MapCamera, MapViewportSpec
+from grafy_api.features.renders.draw.geo_labels import draw_feature_labels
+from grafy_api.features.renders.draw.geo_specs import (
+    GeoFeatureSpec,
+    GeoLayerSpec,
+    GeoPaneSpec,
+    RasterLayerSpec,
+    RasterSpec,
+)
 from grafy_api.features.renders.draw.primitives import (
     ACCENT,
     DIVIDER,
@@ -21,53 +27,6 @@ from grafy_api.features.renders.draw.primitives import (
     clip_text,
     decode_png,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class GeoFeatureSpec:
-    index: int
-    kind: Literal["point", "line", "polygon", "other"]
-    points: tuple[tuple[float, float], ...]
-    rings: tuple[tuple[tuple[float, float], ...], ...]
-
-
-@dataclass(frozen=True, slots=True)
-class GeoLayerSpec:
-    title: str
-    features: tuple[GeoFeatureSpec, ...]
-    bounds: tuple[float, float, float, float] | None
-
-
-@dataclass(frozen=True, slots=True)
-class RasterSpec:
-    """One picture stretched over its bounds: a map tile or a whole sheet."""
-
-    png: bytes
-    bounds: tuple[float, float, float, float]
-
-
-@dataclass(frozen=True, slots=True)
-class RasterLayerSpec:
-    """The pictures of one raster layer, which share the layer's opacity."""
-
-    pictures: tuple[RasterSpec, ...]
-    opacity: float = 1.0
-
-
-@dataclass(frozen=True, slots=True)
-class GeoPaneSpec:
-    """A map to draw. ``fit_bounds`` frames it when there is no viewport."""
-
-    layers: tuple[GeoLayerSpec, ...]
-    raster: tuple[RasterLayerSpec, ...]
-    viewport: MapViewportSpec | None
-    fit_bounds: tuple[float, float, float, float] | None
-    selected_indices: frozenset[int]
-    candidates: tuple[CandidateSpec, ...]
-    feature_count: int
-    truncated: bool
-    bounds_text: str
-
 
 _FOOTER_HEIGHT = 22
 
@@ -205,11 +164,18 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
         lw = draw.textlength(label, font=fonts.body)
         draw.text((px - lw / 2, py - 6), label, font=fonts.body, fill=SURFACE)
 
+    # Feature labels (after features & pins, before the footer).
+    drawn_labels, total_labels = draw_feature_labels(
+        draw, spec, camera, width, body_h, fonts
+    )
+
     draw.rectangle((0, body_h, width, height), fill=SURFACE)
     draw.line((0, body_h, width, body_h), fill=DIVIDER, width=1)
     footer = f"{spec.feature_count} features"
     if spec.truncated:
         footer += " — truncated"
+    if drawn_labels < total_labels:
+        footer += f"   labels {drawn_labels}/{total_labels}"
     footer = f"{footer}   {spec.bounds_text}"
     draw.text(
         (8, body_h + 5),
@@ -221,6 +187,7 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
 
 
 __all__ = [
+    "CandidateSpec",
     "GeoFeatureSpec",
     "GeoLayerSpec",
     "GeoPaneSpec",

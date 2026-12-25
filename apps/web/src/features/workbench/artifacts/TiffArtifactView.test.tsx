@@ -19,6 +19,7 @@ import { TIFF_ENTRY } from "./presentation/entries/tiff-entry";
 import { PaneShell } from "./presentation/PaneShell";
 import { VirtualRasterCard } from "./VirtualRasterCard";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
+import type { TiffRegionChanges } from "./tiff-region-diff";
 
 type OsdHandlerEvent = { tileRequest?: { status?: number } };
 
@@ -257,6 +258,8 @@ async function openedTiffView(
     frame?: { col: number; row: number; width: number; height: number };
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
+    overlay?: React.ComponentProps<typeof TiffArtifactView>["overlay"];
+    diffControl?: React.ComponentProps<typeof TiffArtifactView>["diffControl"];
   },
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -299,6 +302,8 @@ async function openedTiffView(
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
         previewRegions={extra?.previewRegions}
+        overlay={extra?.overlay}
+        diffControl={extra?.diffControl}
       />,
     ),
   );
@@ -2268,4 +2273,247 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+describe("TIFF region changes", () => {
+  const polygons = [
+    [
+      [10, 10],
+      [60, 10],
+      [60, 40],
+    ],
+    [
+      [10, 60],
+      [80, 60],
+      [80, 90],
+    ],
+    [
+      [100, 10],
+      [160, 10],
+      [160, 40],
+    ],
+  ] as const;
+
+  /** Region 0 kept, 1 reworded, 2 new, and one of the origin's removed. */
+  const changes: TiffRegionChanges = {
+    method: "patch_metadata",
+    summary: {
+      added: 1,
+      modified: 1,
+      deleted: 1,
+      unchanged: 1,
+      base_total: 3,
+      target_total: 3,
+    },
+    added: new Set([2]),
+    modified: new Map([
+      [
+        1,
+        {
+          baseIndex: 1,
+          geometryChanged: true,
+          textChanged: true,
+          previousText: "Mahilow",
+          currentText: "Mahiloŭ",
+          basePolygon: polygons[1],
+        },
+      ],
+    ]),
+    deleted: [
+      {
+        baseIndex: 2,
+        polygon: [
+          [200, 10],
+          [260, 10],
+          [260, 40],
+        ],
+        text: "Orsha",
+        reason: "noise",
+        mergedInto: null,
+      },
+    ],
+  };
+
+  const drawn = (layer: ParentNode) => [
+    ...layer.querySelectorAll<SVGPolygonElement>("polygon"),
+  ];
+
+  it("marks each region by what happened to it, removed ones last", () => {
+    const layer = createTiffOverlay(800, 600, polygons, undefined, {
+      changes,
+      onSelect: vi.fn(),
+    });
+
+    expect(drawn(layer).map((p) => p.getAttribute("data-diff"))).toEqual([
+      "unchanged",
+      "modified",
+      "added",
+      "deleted",
+    ]);
+    // The diff look comes from a StyleX class; selectable regions carry a
+    // second class for pointer and keyboard interaction, applied by StyleX
+    // rather than as inline styles.
+    const classOf = (p: SVGPolygonElement) => p.getAttribute("class") ?? "";
+    expect(classOf(drawn(layer)[0]!)).toContain("unchangedRegion");
+    expect(classOf(drawn(layer)[1]!)).toContain("modifiedRegion");
+    expect(classOf(drawn(layer)[2]!)).toContain("addedRegion");
+    expect(classOf(drawn(layer)[3]!)).toContain("deletedRegion");
+    expect(drawn(layer).some((p) => p.hasAttribute("fill"))).toBe(false);
+    expect(drawn(layer).map((p) => p.getAttribute("vector-effect"))).toEqual(
+      Array(4).fill("non-scaling-stroke"),
+    );
+    expect(
+      drawn(layer).map((p) => p.querySelector("title")?.textContent),
+    ).toEqual([
+      undefined,
+      "Was: Mahilow\nNow: Mahiloŭ\nShape changed",
+      "Added",
+      "Removed: Orsha (noise)",
+    ]);
+    const ghost = drawn(layer)[3];
+    expect(ghost?.getAttribute("stroke-dasharray")).toBe("6 4");
+    expect(ghost?.getAttribute("tabindex")).toBe("0");
+    expect(ghost?.getAttribute("aria-label")).toBe("Removed: Orsha (noise)");
+    // Interaction styling is a StyleX class now, not an inline style.
+    expect(ghost?.style.pointerEvents).toBe("");
+    expect(classOf(ghost!)).toContain("selectableRegion");
+  });
+
+  it("keeps the reading click on a region that did not change", () => {
+    const onReading = vi.fn();
+    const layer = createTiffOverlay(
+      800,
+      600,
+      polygons,
+      { readings: ["Minsk", "Mahiloŭ", null], onSelect: onReading },
+      { changes, onSelect: vi.fn() },
+    );
+
+    drawn(layer)[0]?.dispatchEvent(new MouseEvent("click"));
+
+    expect(onReading).toHaveBeenCalledExactlyOnceWith("Minsk");
+  });
+
+  it("opens a change from the keyboard and covers the legend with it", async () => {
+    const { root } = await openedTiffView(false, {
+      overlay: {
+        page: 0,
+        polygons,
+        bounds: { col: 0, row: 0, width: 800, height: 600 },
+        diff: changes,
+      },
+      diffControl: {
+        pressed: true,
+        onToggle: vi.fn(),
+        status: "ready",
+        summary: changes.summary,
+      },
+    });
+    try {
+      const legend = host.querySelector("[data-tiff-diff-legend]");
+      expect(legend?.textContent).toBe("+1 added~1 changed−1 removed");
+
+      await act(async () => {
+        document
+          .querySelector('polygon[data-diff="modified"]')
+          ?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+      });
+
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(
+        "Was: Mahilow\nNow: Mahiloŭ\nShape changed",
+      );
+      expect(host.querySelector("[data-tiff-diff-legend]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("toggles from the card's own controls", async () => {
+    const onToggle = vi.fn();
+    const { root } = await openedTiffView(false, {
+      diffControl: { pressed: false, onToggle, status: "idle" },
+    });
+    try {
+      const button = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Show changes"]',
+      );
+
+      await act(async () => button?.click());
+
+      expect(button?.getAttribute("aria-pressed")).toBe("false");
+      expect(onToggle).toHaveBeenCalledOnce();
+      expect(host.querySelector("[data-tiff-diff-legend]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("clears the open detail panel when the diff is turned off", async () => {
+    // The same object reused across renders, so a stale selectedReading would
+    // match it again by reference if the state were not cleared.
+    const overlayWithDiff = {
+      page: 0,
+      polygons,
+      bounds: { col: 0, row: 0, width: 800, height: 600 },
+      diff: changes,
+    };
+    const overlayWithoutDiff = {
+      page: 0,
+      polygons,
+      bounds: { col: 0, row: 0, width: 800, height: 600 },
+    };
+    const { root } = await openedTiffView(false, {
+      overlay: overlayWithDiff,
+      diffControl: {
+        pressed: true,
+        onToggle: vi.fn(),
+        status: "ready",
+        summary: changes.summary,
+      },
+    });
+    const render = (
+      overlay: typeof overlayWithDiff | typeof overlayWithoutDiff,
+      pressed: boolean,
+    ) =>
+      root.render(
+        <TiffArtifactView
+          workspaceId="test-space"
+          artifactId="resized-tiff"
+          name="Scan"
+          overlay={overlay}
+          diffControl={{
+            pressed,
+            onToggle: vi.fn(),
+            status: "ready",
+            summary: changes.summary,
+          }}
+        />,
+      );
+    const panelText = () =>
+      host.querySelector('[role="status"]')?.textContent ?? null;
+    try {
+      // Open the detail panel for the modified region.
+      await act(async () => {
+        document
+          .querySelector('polygon[data-diff="modified"]')
+          ?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+      });
+      expect(panelText()).toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
+
+      // Turn the diff off: the overlay changes and the panel closes.
+      await act(async () => render(overlayWithoutDiff, false));
+      expect(panelText()).not.toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
+
+      // Turn the diff back on with the same overlay object: the panel must
+      // stay closed, because turning the diff off cleared the selection.
+      await act(async () => render(overlayWithDiff, true));
+      expect(panelText()).not.toBe("Was: Mahilow\nNow: Mahiloŭ\nShape changed");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
 });

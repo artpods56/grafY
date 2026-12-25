@@ -2,6 +2,7 @@
 
 import base64
 import json
+from urllib.parse import parse_qs
 from uuid import UUID
 
 import httpx
@@ -240,4 +241,162 @@ async def test_a_set_text_op_keeps_an_explicit_null_text_in_the_payload(
     (request,) = transport.calls
     assert json.loads(request.content) == {
         "ops": [{"op": "set_text", "index": 0, "text": None}]
+    }
+
+
+GEO_PATCH_RECEIPT = {
+    "artifact_id": str(PATCHED_ARTIFACT_ID),
+    "artifact_type": "geo.feature_collection",
+    "content_hash": "b" * 64,
+    "derived_from_artifact_id": str(ARTIFACT_ID),
+    "total_features": 3,
+    "bounds": [2.0, 2.0, 10.0, 20.0],
+    "added_indices": [2],
+    "modified_indices": [0, 1],
+    "deleted_base_indices": [2],
+    "op_counts": {"set_geometry": 1, "set_properties": 1, "add": 1},
+    "created_at": "2026-11-26T04:00:00Z",
+}
+
+REGION_DIFF = {
+    "base_artifact_id": str(ARTIFACT_ID),
+    "target_artifact_id": str(PATCHED_ARTIFACT_ID),
+    "base_artifact_type": "ocr.tiff_recognized_text",
+    "target_artifact_type": "ocr.tiff_recognized_text",
+    "method": "patch_metadata",
+    "summary": {
+        "added": 1,
+        "deleted": 0,
+        "modified": 1,
+        "unchanged": 1,
+        "base_total": 2,
+        "target_total": 3,
+    },
+    "added": [
+        {
+            "index": 2,
+            "polygon": [[320, 50], [400, 50], [400, 80], [320, 80]],
+            "text": None,
+            "reading_text": None,
+        }
+    ],
+    "deleted": [],
+    "modified": [
+        {
+            "base_index": 0,
+            "target_index": 0,
+            "geometry_changed": False,
+            "text_changed": True,
+            "base_polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+            "target_polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+            "base_text": "N0wa",
+            "target_text": "Nowa",
+            "base_reading_text": "Nowa",
+            "target_reading_text": "Nowa",
+        }
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_patch_geo_features_keeps_explicit_nulls_in_the_payload(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    """``exclude_unset`` preserves ``geometry: null`` and JSON null properties."""
+    transport.replies.append(httpx.Response(201, json=GEO_PATCH_RECEIPT))
+
+    result = await client.artifacts.patch_geo_features(
+        WORKSPACE_ID,
+        ARTIFACT_ID,
+        wire.PatchGeoFeaturesRequest(
+            ops=[
+                wire.SetGeometryOp(op="set_geometry", index=0, geometry=None),
+                wire.SetPropertiesOp(
+                    op="set_properties",
+                    index=1,
+                    properties={"name": "edited", "note": None},
+                    remove=["obsolete"],
+                ),
+            ],
+        ),
+    )
+
+    (request,) = transport.calls
+    assert request.method == "POST"
+    assert request.url.path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/geo/patch"
+    )
+    body = json.loads(request.content)
+    assert body == {
+        "ops": [
+            {"op": "set_geometry", "index": 0, "geometry": None},
+            {
+                "op": "set_properties",
+                "index": 1,
+                "properties": {"name": "edited", "note": None},
+                "remove": ["obsolete"],
+            },
+        ],
+    }
+    assert result.artifact_id == PATCHED_ARTIFACT_ID
+    assert result.derived_from_artifact_id == ARTIFACT_ID
+
+
+@pytest.mark.asyncio
+async def test_patch_geo_features_omits_unset_optional_fields(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(201, json=GEO_PATCH_RECEIPT))
+
+    await client.artifacts.patch_geo_features(
+        WORKSPACE_ID,
+        ARTIFACT_ID,
+        wire.PatchGeoFeaturesRequest(
+            ops=[wire.DeleteFeatureOp(op="delete", index=0)],
+        ),
+    )
+
+    (request,) = transport.calls
+    assert json.loads(request.content) == {
+        "ops": [{"op": "delete", "index": 0}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_diff_tiff_regions_omits_against_when_none(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(200, json=REGION_DIFF))
+
+    result = await client.artifacts.diff_tiff_regions(WORKSPACE_ID, ARTIFACT_ID)
+
+    (request,) = transport.calls
+    assert request.method == "GET"
+    assert request.url.path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/regions/diff"
+    )
+    query = parse_qs(request.url.query.decode())
+    assert query == {"baseline": ["parent"]}
+    assert result.method == "patch_metadata"
+    assert result.summary.added == 1
+
+
+@pytest.mark.asyncio
+async def test_diff_tiff_regions_sends_against_and_baseline_when_given(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(200, json=REGION_DIFF))
+
+    await client.artifacts.diff_tiff_regions(
+        WORKSPACE_ID,
+        ARTIFACT_ID,
+        against=PATCHED_ARTIFACT_ID,
+        baseline="origin",
+    )
+
+    (request,) = transport.calls
+    query = parse_qs(request.url.query.decode())
+    assert query == {
+        "against": [str(PATCHED_ARTIFACT_ID)],
+        "baseline": ["origin"],
     }

@@ -320,6 +320,20 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "PatchTiffRegionsResponse",
         ),
         (
+            artifacts + "/regions/diff",
+            "get",
+            None,
+            "200",
+            "TiffRegionDiffResponse",
+        ),
+        (
+            artifacts + "/geo/patch",
+            "post",
+            ("application/json", "PatchGeoFeaturesRequest"),
+            "201",
+            "GeoPatchReceipt",
+        ),
+        (
             library_base + "/artifacts",
             "get",
             None,

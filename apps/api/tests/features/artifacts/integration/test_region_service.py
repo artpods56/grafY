@@ -13,6 +13,7 @@ from grafy_api.features.artifacts.errors import (
     RegionLimitExceededError,
 )
 from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.regions import service as region_service_module
 from grafy_api.features.artifacts.regions.contracts import (
     AddRegionOp,
     AdjustRegionBoxOp,
@@ -109,7 +110,12 @@ def picture(response: InspectTiffRegionsResponse) -> Image.Image:
 
 
 async def store(
-    uow: InMemoryUnitOfWork, payload: TiffTextRegions | TiffRecognizedText
+    uow: InMemoryUnitOfWork,
+    payload: TiffTextRegions | TiffRecognizedText,
+    *,
+    artifact_id: UUID | None = None,
+    derived_from: UUID | None = None,
+    workspace_id: UUID = WS,
 ) -> ArtifactObject:
     spec = (
         TIFF_RECOGNIZED_TEXT.spec
@@ -118,7 +124,13 @@ async def store(
     )
     encoded = encode_inline_payload(cast(JsonObject, payload.model_dump(mode="json")))
     artifact = ArtifactObject(
-        workspace_id=WS,
+        id=artifact_id or uuid4(),
+        workspace_id=workspace_id,
+        metadata=(
+            {}
+            if derived_from is None
+            else {"derived_from_artifact_id": str(derived_from)}
+        ),
         artifact_type=spec.key.id,
         schema_version=spec.key.schema_version,
         storage_backend="inline",
@@ -630,6 +642,7 @@ async def test_a_text_patch_needs_no_tiler(tmp_path: Path) -> None:
         "region_patch": {
             "base_artifact_id": str(base.id),
             "op_counts": {"set_text": 2, "delete": 1},
+            "index_map": [0, None, 1],
             "added_indices": [],
             "modified_indices": [0, 1],
             "deleted_base_indices": [1],
@@ -1113,3 +1126,76 @@ async def test_a_text_patch_cannot_carry_a_foreign_source_into_a_new_artifact(
         )
 
     assert await count_text_regions(harness.uow) == 1
+
+
+# --- diff lineage ---
+
+
+def one_region(harness: Harness) -> TiffTextRegions:
+    return TiffTextRegions(
+        source=tiff_ref(harness),
+        window=window(0, 0, 100, 100),
+        regions=[TextRegion(polygon=polygon(10, 10, 40, 20), text="a")],
+    )
+
+
+async def test_origin_stops_at_an_ancestor_in_another_workspace(
+    tmp_path: Path,
+) -> None:
+    harness = await make(Image.new("RGB", (100, 100), PAPER), [], max_level=0)
+    payload = one_region(harness)
+    foreign = await store(harness.uow, payload, workspace_id=uuid4())
+    first = await store(harness.uow, payload, derived_from=foreign.id)
+    second = await store(harness.uow, payload, derived_from=first.id)
+
+    result = await region_service(harness, tmp_path).diff(
+        access(WorkspaceRole.VIEWER), second.id, baseline="origin"
+    )
+
+    assert result.base_artifact_id == first.id
+
+
+async def test_origin_ends_on_a_lineage_cycle(tmp_path: Path) -> None:
+    harness = await make(Image.new("RGB", (100, 100), PAPER), [], max_level=0)
+    payload = one_region(harness)
+    first_id = uuid4()
+    second = await store(harness.uow, payload, derived_from=first_id)
+    _ = await store(harness.uow, payload, artifact_id=first_id, derived_from=second.id)
+
+    result = await region_service(harness, tmp_path).diff(
+        access(WorkspaceRole.VIEWER), second.id, baseline="origin"
+    )
+
+    assert result.base_artifact_id == first_id
+
+
+async def test_origin_refuses_a_lineage_past_the_hop_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(region_service_module, "MAX_LINEAGE_HOPS", 2)
+    harness = await make(Image.new("RGB", (100, 100), PAPER), [], max_level=0)
+    payload = one_region(harness)
+    latest = await store(harness.uow, payload)
+    for _ in range(3):
+        latest = await store(harness.uow, payload, derived_from=latest.id)
+    service = region_service(harness, tmp_path)
+
+    with pytest.raises(InvalidRegionRequestError, match="exceeds maximum depth"):
+        await service.diff(access(WorkspaceRole.VIEWER), latest.id, baseline="origin")
+
+
+async def test_origin_follows_a_lineage_as_long_as_the_hop_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(region_service_module, "MAX_LINEAGE_HOPS", 2)
+    harness = await make(Image.new("RGB", (100, 100), PAPER), [], max_level=0)
+    payload = one_region(harness)
+    origin = await store(harness.uow, payload)
+    middle = await store(harness.uow, payload, derived_from=origin.id)
+    latest = await store(harness.uow, payload, derived_from=middle.id)
+
+    result = await region_service(harness, tmp_path).diff(
+        access(WorkspaceRole.VIEWER), latest.id, baseline="origin"
+    )
+
+    assert result.base_artifact_id == origin.id

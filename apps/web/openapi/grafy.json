@@ -117,6 +117,61 @@
         "title": "AddEdgeCommand",
         "type": "object"
       },
+      "AddFeatureOp": {
+        "additionalProperties": false,
+        "description": "Append a new feature at the end of the collection.",
+        "properties": {
+          "geometry": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "op": {
+            "const": "add",
+            "title": "Op",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GeoPropertyValue"
+            },
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Properties",
+            "type": "object"
+          }
+        },
+        "required": [
+          "op",
+          "geometry"
+        ],
+        "title": "AddFeatureOp",
+        "type": "object"
+      },
       "AddGraphCommand": {
         "additionalProperties": false,
         "properties": {
@@ -2616,6 +2671,27 @@
         ],
         "type": "string"
       },
+      "DeleteFeatureOp": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "index"
+        ],
+        "title": "DeleteFeatureOp",
+        "type": "object"
+      },
       "DeleteRegionOp": {
         "additionalProperties": false,
         "properties": {
@@ -2660,6 +2736,199 @@
           }
         },
         "title": "DeploymentAgentModel",
+        "type": "object"
+      },
+      "DiffAddedRegion": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          },
+          "reading_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Text"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "index",
+          "polygon",
+          "text",
+          "reading_text"
+        ],
+        "title": "DiffAddedRegion",
+        "type": "object"
+      },
+      "DiffDeletedRegion": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "merged_into": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into"
+          },
+          "polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          },
+          "reading_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Text"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "index",
+          "polygon",
+          "text",
+          "reading_text",
+          "reason",
+          "merged_into"
+        ],
+        "title": "DiffDeletedRegion",
+        "type": "object"
+      },
+      "DiffModifiedRegion": {
+        "additionalProperties": false,
+        "properties": {
+          "base_index": {
+            "title": "Base Index",
+            "type": "integer"
+          },
+          "base_polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          },
+          "base_reading_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Reading Text"
+          },
+          "base_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Text"
+          },
+          "geometry_changed": {
+            "title": "Geometry Changed",
+            "type": "boolean"
+          },
+          "target_index": {
+            "title": "Target Index",
+            "type": "integer"
+          },
+          "target_polygon": {
+            "$ref": "#/components/schemas/PixelPolygon"
+          },
+          "target_reading_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Reading Text"
+          },
+          "target_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Text"
+          },
+          "text_changed": {
+            "title": "Text Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_index",
+          "target_index",
+          "geometry_changed",
+          "text_changed",
+          "base_polygon",
+          "target_polygon",
+          "base_text",
+          "target_text",
+          "base_reading_text",
+          "target_reading_text"
+        ],
+        "title": "DiffModifiedRegion",
         "type": "object"
       },
       "DuplicateNodeCommand": {
@@ -3804,6 +4073,116 @@
         "title": "GeoLineStyle",
         "type": "object"
       },
+      "GeoPatchReceipt": {
+        "additionalProperties": false,
+        "description": "What a patch produced. Survivors keep their base order.",
+        "properties": {
+          "added_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Added Indices",
+            "type": "array"
+          },
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bounds"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_base_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Deleted Base Indices",
+            "type": "array"
+          },
+          "derived_from_artifact_id": {
+            "format": "uuid",
+            "title": "Derived From Artifact Id",
+            "type": "string"
+          },
+          "modified_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Modified Indices",
+            "type": "array"
+          },
+          "op_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Op Counts",
+            "type": "object"
+          },
+          "total_features": {
+            "title": "Total Features",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "content_hash",
+          "derived_from_artifact_id",
+          "total_features",
+          "bounds",
+          "added_indices",
+          "modified_indices",
+          "deleted_base_indices",
+          "op_counts",
+          "created_at"
+        ],
+        "title": "GeoPatchReceipt",
+        "type": "object"
+      },
       "GeoPointCategory": {
         "additionalProperties": false,
         "properties": {
@@ -3949,6 +4328,26 @@
         ],
         "title": "GeoPropertyFieldResponse",
         "type": "object"
+      },
+      "GeoPropertyValue": {
+        "anyOf": [
+          {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "GeoPropertyValueType": {
         "enum": [
@@ -7563,6 +7962,42 @@
         "title": "MoveNodesCommand",
         "type": "object"
       },
+      "MovePointOp": {
+        "additionalProperties": false,
+        "description": "Move a Point feature, keeping any Z coordinate it carries.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "op": {
+            "const": "move_point",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "lon",
+          "lat"
+        ],
+        "title": "MovePointOp",
+        "type": "object"
+      },
       "NodeFieldOptionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -8186,6 +8621,86 @@
           "seen_artifact_id"
         ],
         "title": "OutputCheckWriteItem",
+        "type": "object"
+      },
+      "PatchGeoFeaturesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Content Hash"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "add": "#/components/schemas/AddFeatureOp",
+                  "delete": "#/components/schemas/DeleteFeatureOp",
+                  "move_point": "#/components/schemas/MovePointOp",
+                  "set_geometry": "#/components/schemas/SetGeometryOp",
+                  "set_properties": "#/components/schemas/SetPropertiesOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DeleteFeatureOp"
+                },
+                {
+                  "$ref": "#/components/schemas/MovePointOp"
+                },
+                {
+                  "$ref": "#/components/schemas/SetPropertiesOp"
+                },
+                {
+                  "$ref": "#/components/schemas/SetGeometryOp"
+                },
+                {
+                  "$ref": "#/components/schemas/AddFeatureOp"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ops",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "PatchGeoFeaturesRequest",
         "type": "object"
       },
       "PatchTiffRegionsRequest": {
@@ -11539,6 +12054,41 @@
         "title": "SetAgentKeyRequest",
         "type": "object"
       },
+      "SetGeometryOp": {
+        "additionalProperties": false,
+        "description": "Replace a feature's geometry, or send null to clear it.",
+        "properties": {
+          "geometry": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "set_geometry",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "geometry"
+        ],
+        "title": "SetGeometryOp",
+        "type": "object"
+      },
       "SetNodeArtifactTypeBindingCommand": {
         "additionalProperties": false,
         "properties": {
@@ -11621,6 +12171,50 @@
           "subscribed"
         ],
         "title": "SetPackSubscriptionRequest",
+        "type": "object"
+      },
+      "SetPropertiesOp": {
+        "additionalProperties": false,
+        "description": "Merge properties into a feature, or remove keys from it.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "set_properties",
+            "title": "Op",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GeoPropertyValue"
+            },
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "remove": {
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Remove",
+            "type": "array"
+          }
+        },
+        "required": [
+          "op",
+          "index"
+        ],
+        "title": "SetPropertiesOp",
         "type": "object"
       },
       "SetRegionPolygonOp": {
@@ -12761,6 +13355,113 @@
           "scale"
         ],
         "title": "TiffRegionCrop",
+        "type": "object"
+      },
+      "TiffRegionDiffResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/DiffAddedRegion"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "base_artifact_id": {
+            "format": "uuid",
+            "title": "Base Artifact Id",
+            "type": "string"
+          },
+          "base_artifact_type": {
+            "title": "Base Artifact Type",
+            "type": "string"
+          },
+          "deleted": {
+            "items": {
+              "$ref": "#/components/schemas/DiffDeletedRegion"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "patch_metadata",
+              "matched"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "modified": {
+            "items": {
+              "$ref": "#/components/schemas/DiffModifiedRegion"
+            },
+            "title": "Modified",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TiffRegionDiffSummary"
+          },
+          "target_artifact_id": {
+            "format": "uuid",
+            "title": "Target Artifact Id",
+            "type": "string"
+          },
+          "target_artifact_type": {
+            "title": "Target Artifact Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_artifact_id",
+          "target_artifact_id",
+          "base_artifact_type",
+          "target_artifact_type",
+          "method",
+          "summary",
+          "added",
+          "deleted",
+          "modified"
+        ],
+        "title": "TiffRegionDiffResponse",
+        "type": "object"
+      },
+      "TiffRegionDiffSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "base_total": {
+            "title": "Base Total",
+            "type": "integer"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "integer"
+          },
+          "target_total": {
+            "title": "Target Total",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "deleted",
+          "modified",
+          "unchanged",
+          "base_total",
+          "target_total"
+        ],
+        "title": "TiffRegionDiffSummary",
         "type": "object"
       },
       "TiffRegionInspection": {
@@ -16259,6 +16960,89 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/patch": {
+      "post": {
+        "operationId": "patch_geo_features_v1_workspaces__workspace_id__artifacts__artifact_id__geo_patch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchGeoFeaturesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeoPatchReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Edit project and view artifacts capabilities required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact not found"
+          },
+          "409": {
+            "description": "The artifact's content hash is not the expected one"
+          },
+          "413": {
+            "description": "The patched features exceed the size limit"
+          },
+          "422": {
+            "description": "Not a geo.feature_collection artifact, or the operations asked for do not fit it"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Geo Features",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/query": {
       "post": {
         "operationId": "query_geo_features_v1_workspaces__workspace_id__artifacts__artifact_id__geo_query_post",
@@ -17022,6 +17806,117 @@
           }
         ],
         "summary": "Pdf Page",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/diff": {
+      "get": {
+        "operationId": "diff_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_diff_get",
+        "parameters": [
+          {
+            "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "description": "An ocr.tiff_text_regions or ocr.tiff_recognized_text",
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Against"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline",
+            "required": false,
+            "schema": {
+              "default": "parent",
+              "enum": [
+                "parent",
+                "origin"
+              ],
+              "title": "Baseline",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TiffRegionDiffResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View artifacts capability required"
+          },
+          "404": {
+            "description": "Artifact not found"
+          },
+          "413": {
+            "description": "Too many region pairs to match"
+          },
+          "415": {
+            "description": "The regions' source is not a supported image"
+          },
+          "422": {
+            "description": "Not a TIFF text region artifact, no baseline found, or the two artifacts do not share source and page"
+          },
+          "501": {
+            "description": "TIFF rendering is disabled"
+          },
+          "502": {
+            "description": "Invalid response from the tiler"
+          },
+          "503": {
+            "description": "Tiler unavailable or busy; retry later"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diff Tiff Regions",
         "tags": [
           "workbench"
         ]
@@ -24199,6 +25094,21 @@
                 }
               ],
               "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "label_features",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "enum": [
+                "none",
+                "index",
+                "id"
+              ],
+              "title": "Label Features",
+              "type": "string"
             }
           }
         ],

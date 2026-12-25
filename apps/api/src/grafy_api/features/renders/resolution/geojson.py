@@ -28,30 +28,49 @@ def _coord_list(value: object) -> list[tuple[float, float]]:
     return [pair for item in items if (pair := _coord(item)) is not None]
 
 
-def _geometry_features(index: int, geometry: object) -> list[draw.GeoFeatureSpec]:
+def _geometry_features(
+    index: int, geometry: object, feature_id: str | None = None
+) -> list[draw.GeoFeatureSpec]:
     """One GeoJSON geometry as draw specs; multi-geometries fan out per part."""
     if not isinstance(geometry, dict):
-        return [draw.GeoFeatureSpec(index=index, kind="other", points=(), rings=())]
+        return [
+            draw.GeoFeatureSpec(
+                index=index, kind="other", points=(), rings=(), feature_id=feature_id
+            )
+        ]
     typed = cast(dict[str, object], geometry)
     gtype = typed.get("type")
     coords = typed.get("coordinates")
     if gtype == "Point":
         pair = _coord(coords)
-        return [draw.GeoFeatureSpec(index, "point", (pair,) if pair else (), ())]
+        return [
+            draw.GeoFeatureSpec(
+                index, "point", (pair,) if pair else (), (), feature_id=feature_id
+            )
+        ]
     if gtype == "MultiPoint":
         points = _coord_list(coords)
-        return [draw.GeoFeatureSpec(index, "point", (pair,), ()) for pair in points]
+        return [
+            draw.GeoFeatureSpec(index, "point", (pair,), (), feature_id=feature_id)
+            for pair in points
+        ]
     if gtype == "LineString":
-        return [draw.GeoFeatureSpec(index, "line", tuple(_coord_list(coords)), ())]
+        return [
+            draw.GeoFeatureSpec(
+                index, "line", tuple(_coord_list(coords)), (), feature_id=feature_id
+            )
+        ]
     if gtype == "MultiLineString" and isinstance(coords, list):
         parts = cast(list[object], coords)
         return [
-            draw.GeoFeatureSpec(index, "line", tuple(_coord_list(part)), ())
+            draw.GeoFeatureSpec(
+                index, "line", tuple(_coord_list(part)), (), feature_id=feature_id
+            )
             for part in parts
         ]
     if gtype == "Polygon" and isinstance(coords, list):
         rings = tuple(tuple(_coord_list(ring)) for ring in cast(list[object], coords))
-        return [draw.GeoFeatureSpec(index, "polygon", (), rings)]
+        return [draw.GeoFeatureSpec(index, "polygon", (), rings, feature_id=feature_id)]
     if gtype == "MultiPolygon" and isinstance(coords, list):
         specs: list[draw.GeoFeatureSpec] = []
         for polygon in cast(list[object], coords):
@@ -59,15 +78,36 @@ def _geometry_features(index: int, geometry: object) -> list[draw.GeoFeatureSpec
                 rings = tuple(
                     tuple(_coord_list(ring)) for ring in cast(list[object], polygon)
                 )
-                specs.append(draw.GeoFeatureSpec(index, "polygon", (), rings))
+                specs.append(
+                    draw.GeoFeatureSpec(
+                        index, "polygon", (), rings, feature_id=feature_id
+                    )
+                )
         return specs
     if gtype == "GeometryCollection" and isinstance(typed.get("geometries"), list):
         subs = cast(list[object], typed["geometries"])
         specs = []
         for sub in subs:
-            specs.extend(_geometry_features(index, sub))
+            specs.extend(_geometry_features(index, sub, feature_id))
         return specs
-    return [draw.GeoFeatureSpec(index=index, kind="other", points=(), rings=())]
+    return [
+        draw.GeoFeatureSpec(
+            index=index, kind="other", points=(), rings=(), feature_id=feature_id
+        )
+    ]
+
+
+def _feature_id(feature: dict[str, object]) -> str | None:
+    """The GeoJSON feature ``id`` as a string, when it is a non-empty str or int."""
+    raw_id = feature.get("id")
+    if isinstance(raw_id, bool):
+        return None
+    if isinstance(raw_id, int):
+        return str(raw_id)
+    if isinstance(raw_id, str):
+        stripped = raw_id.strip()
+        return stripped if stripped else None
+    return None
 
 
 def parse_geojson_features(payload: bytes) -> list[draw.GeoFeatureSpec]:
@@ -100,5 +140,8 @@ def parse_geojson_features(payload: bytes) -> list[draw.GeoFeatureSpec]:
             if isinstance(raw_index, int) and not isinstance(raw_index, bool)
             else fallback_index
         )
-        specs.extend(_geometry_features(index, typed_feature.get("geometry")))
+        feature_id = _feature_id(typed_feature)
+        specs.extend(
+            _geometry_features(index, typed_feature.get("geometry"), feature_id)
+        )
     return specs

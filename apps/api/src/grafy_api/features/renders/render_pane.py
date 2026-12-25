@@ -1,5 +1,6 @@
 """Single-pane render workflow."""
 
+from typing import Literal
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import (
@@ -44,6 +45,7 @@ class RenderPane:
         height: int,
         inspection: ViewInspection | None = None,
         instance_results: InstanceResultReader | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> HeadlessRender:
         self._budget.check_pixels(width, height)
 
@@ -59,6 +61,7 @@ class RenderPane:
                 rect=rect,
                 inspection=inspection,
                 instance_results=instance_results,
+                label_features=label_features,
             )
             frame = PaneFrame(
                 pane_id=pane.id,

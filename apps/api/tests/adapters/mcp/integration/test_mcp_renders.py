@@ -358,3 +358,148 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
             token=token,
         )
         assert "409" in _error_text(stale)
+
+
+def test_mcp_render_pane_label_features_draws_map_labels(
+    tmp_path: Path,
+) -> None:
+    """render_pane with label_features draws #0, #1, ... labels on a map pane."""
+
+    with stage_for(tmp_path, "renders-labels.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = stage.ok(
+            "create_project", {"name": "Label features test"}, token=token
+        )["id"]
+        graph = {"project_id": project_id, "graph_id": "main"}
+
+        table = stage.ok(
+            "create_artifact",
+            {"artifact_type": "table.data", "payload": PLACES},
+            token=token,
+        )
+        table_card = stage.ok(
+            "add_card",
+            {
+                **graph,
+                "x": 80,
+                "y": 140,
+                "artifacts": [
+                    {
+                        "artifact_id": table["artifact_id"],
+                        "artifact_type": "table.data@1",
+                        "content_hash": table["content_hash"],
+                    }
+                ],
+            },
+            token=token,
+        )
+        stage.ok(
+            "add_nodes",
+            {
+                **graph,
+                "nodes": [
+                    {
+                        "id": "to-geo",
+                        "operator_id": "gis.table.to_features",
+                        "x": 460,
+                        "y": 140,
+                        "config": {
+                            "geometry_column": "wkt",
+                            "source_crs": "EPSG:4326",
+                            "feature_id_column": "id",
+                        },
+                    }
+                ],
+            },
+            token=token,
+        )
+        stage.ok(
+            "place_artifacts",
+            {
+                **graph,
+                "target": {"node": "to-geo", "port": "table"},
+                "card": table_card["card_id"],
+            },
+            token=token,
+        )
+
+        run = stage.ok("start_run", graph, token=token)
+        waited = stage.ok(
+            "wait_for_run",
+            {"project_id": project_id, "run_id": run["id"]},
+            token=token,
+        )
+        assert waited["status"] == "succeeded", waited
+
+        saved = stage.ok(
+            "save_view",
+            {
+                **graph,
+                "view": {
+                    "title": "Map labels",
+                    "layout": "map",
+                    "panes": [
+                        {
+                            "id": "map",
+                            "source": {
+                                "kind": "output",
+                                "node_id": "to-geo",
+                                "port": "features",
+                            },
+                        },
+                    ],
+                },
+            },
+            token=token,
+        )["view"]
+
+        # Default: no label_features param, renders cleanly.
+        plain_img, plain_meta = _decode_tool_png(
+            stage.tool(
+                "render_pane",
+                {**graph, "view_id": saved["id"], "pane_id": "map"},
+                token=token,
+            )
+        )
+        assert plain_meta["kind"] == "pane"
+        assert plain_meta["pane_id"] == "map"
+
+        # label_features="index" draws #0, #1, ... labels.
+        indexed_img, indexed_meta = _decode_tool_png(
+            stage.tool(
+                "render_pane",
+                {
+                    **graph,
+                    "view_id": saved["id"],
+                    "pane_id": "map",
+                    "label_features": "index",
+                },
+                token=token,
+            )
+        )
+        assert indexed_meta["kind"] == "pane"
+        assert indexed_img.size == plain_img.size
+
+        # label_features="id" draws feature id labels.
+        id_img, id_meta = _decode_tool_png(
+            stage.tool(
+                "render_pane",
+                {
+                    **graph,
+                    "view_id": saved["id"],
+                    "pane_id": "map",
+                    "label_features": "id",
+                },
+                token=token,
+            )
+        )
+        assert id_meta["kind"] == "pane"
+        assert id_img.size == plain_img.size
+
+        # The labeled pictures differ from the unlabeled one: labels were drawn.
+        plain_rgb = plain_img.convert("RGB")
+        indexed_rgb = indexed_img.convert("RGB")
+        from PIL import ImageChops
+
+        diff = ImageChops.difference(plain_rgb, indexed_rgb)
+        assert diff.getbbox() is not None, "index labels changed no pixels"
