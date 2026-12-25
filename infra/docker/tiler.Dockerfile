@@ -19,6 +19,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Dependencies first so source edits do not rebuild the wheel layer.
 COPY libs/crypto /app/libs/crypto
+COPY libs/telemetry /app/libs/telemetry
 COPY apps/tiler/pyproject.toml apps/tiler/uv.lock ./
 RUN uv sync --locked --no-dev --no-editable --no-install-project
 

@@ -14,7 +14,11 @@ OVERVIEW_EDGE = 2048
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="TILER_", extra="ignore", frozen=True, env_ignore_empty=True
+        env_prefix="TILER_",
+        extra="ignore",
+        frozen=True,
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
 
     docs_enabled: bool = False
@@ -66,6 +70,22 @@ class Settings(BaseSettings):
     gdal_cache_mb: int = Field(default=128, ge=16)
 
     grant_clock_skew_seconds: int = Field(default=5, ge=0, le=60)
+
+    # Tracing is off until TILER_OTEL_ENABLED is true. The destination uses the same
+    # standard names as the API's ObservabilityConfig, whose comments explain the
+    # aliases. The service name does not: one shared OTEL_SERVICE_NAME would name
+    # both services alike.
+    otel_enabled: bool = False
+    otel_service_name: str = Field(default="grafy-tiler", min_length=1)
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None, validation_alias="otel_exporter_otlp_endpoint"
+    )
+    otel_exporter_otlp_headers: SecretStr | None = Field(
+        default=None, validation_alias="otel_exporter_otlp_headers"
+    )
+    logfire_token: SecretStr | None = Field(
+        default=None, validation_alias="logfire_token"
+    )
 
     host: str = "0.0.0.0"
     port: int = Field(default=8100, ge=1, le=65535)

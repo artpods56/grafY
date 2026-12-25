@@ -12,6 +12,7 @@ it skips info, overviews and the cache because it must return the stored pixels.
 """
 
 import asyncio
+import contextvars
 import json
 import time
 from collections import OrderedDict
@@ -24,6 +25,7 @@ from typing import Any, Final
 
 from grafy_crypto.grants import Grant, MosaicGrant, mosaic_digest
 from morecantile import Tile
+from opentelemetry.trace import NoOpTracer, Tracer
 from rasterio.errors import RasterioError
 from rasterio.io import DatasetReader, MemoryFile
 from rio_tiler.constants import WEB_MERCATOR_TMS
@@ -84,7 +86,15 @@ class RenderPool:
     concurrency limit is an honest bound on running work, not on waiting callers.
     """
 
-    def __init__(self, concurrency: int, queue_depth: int, timeout: float) -> None:
+    def __init__(
+        self,
+        concurrency: int,
+        queue_depth: int,
+        timeout: float,
+        *,
+        tracer: Tracer | None = None,
+    ) -> None:
+        self._tracer = NoOpTracer() if tracer is None else tracer
         self._executor = ThreadPoolExecutor(
             max_workers=concurrency, thread_name_prefix="render"
         )
@@ -106,7 +116,18 @@ class RenderPool:
         except BaseException:
             self._pending -= 1
             raise
-        future = asyncio.get_running_loop().run_in_executor(self._executor, work)
+
+        def traced() -> T:
+            # Started on the thread, so it measures the render and not the queue,
+            # and a render that outlives its timeout is still measured to its end.
+            with self._tracer.start_as_current_span("tile.render"):
+                return work()
+
+        # An executor thread does not inherit the request's context by itself.
+        context = contextvars.copy_context()
+        future = asyncio.get_running_loop().run_in_executor(
+            self._executor, context.run, traced
+        )
         future.add_done_callback(self._finished)  # pyright: ignore[reportArgumentType]
         try:
             return await asyncio.wait_for(asyncio.shield(future), self._timeout)
@@ -156,6 +177,7 @@ class TileService:
         cache: DiskCache,
         *,
         clock: Callable[[], float] = time.monotonic,
+        tracer: Tracer | None = None,
     ) -> None:
         self._settings = settings
         self._cache = cache
@@ -163,6 +185,7 @@ class TileService:
             settings.render_concurrency,
             settings.queue_depth,
             settings.render_timeout_seconds,
+            tracer=tracer,
         )
         self._flights = SingleFlight()
         self._clock = clock
