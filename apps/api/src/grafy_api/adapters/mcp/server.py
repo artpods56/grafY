@@ -64,8 +64,13 @@ See an image, scan or PDF page: get_source_info, view_source_image (whole page),
 view_source_region (an exact pixel rectangle) for detail.
 Fix TIFF text regions: inspect_tiff_regions shows numbered regions on a native-pixel
 grid and suggests tiles; patch_tiff_regions applies a batch of edits addressed by the
-inspected artifact's indices and stores a new artifact. Continue from the returned
-artifact_id; indices change after each patch.
+inspected artifact's indices and stores a new artifact; diff_tiff_regions compares a
+patched artifact against its parent, its origin or an explicit artifact. Continue from
+the returned artifact_id; indices change after each patch.
+Edit geo features: patch_geo_features applies a batch of edits (delete, move_point,
+set_properties, set_geometry, add) to a geo.feature_collection addressed by immutable
+base indices and stores a new artifact; render_pane(label_features="index") draws the
+#0, #1, ... labels that match those indices on a map pane.
 Look without a connected person: render_canvas (the whole Graph), render_view (a saved
 layout, panes described per rectangle) and render_pane (one pane full-size) each return
 a PNG plus its description; pass session_id to render what a view session shows now.

@@ -61,6 +61,24 @@ class ArtifactsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def diff_tiff_regions(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        against: UUID | str | None = None,
+        baseline: Literal["parent", "origin"] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.TiffRegionDiffResponse]:
+        return await self._request(
+            "diff_tiff_regions",
+            "GET",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/regions/diff",
+            wire.TiffRegionDiffResponse,
+            params={"against": against, "baseline": baseline},
+            headers=headers,
+        )
+
     async def get_artifact_content(
         self,
         *,
@@ -321,6 +339,23 @@ class ArtifactsEndpoints(BaseEndpoints):
             "POST",
             f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/regions/inspect",
             wire.InspectTiffRegionsResponse,
+            body=body,
+            headers=headers,
+        )
+
+    async def patch_geo_features(
+        self,
+        *,
+        artifact_id: UUID | str,
+        workspace_id: UUID | str,
+        body: wire.PatchGeoFeaturesRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.GeoPatchReceipt]:
+        return await self._request(
+            "patch_geo_features",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/{segment(artifact_id)}/geo/patch",
+            wire.GeoPatchReceipt,
             body=body,
             headers=headers,
         )

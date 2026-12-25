@@ -54,6 +54,13 @@ same egress check the browser's tiles pass.
 - **A layer is one picture.** Its tiles are assembled first and its opacity is
   applied once, so tile edges do not show. Transparent pixels keep whatever is
   drawn underneath.
+- **Feature labels.** `render_pane` accepts `label_features`: `"none"` (the
+  default) draws no labels, `"index"` draws `#0, #1, ...` on each feature — the
+  exact indices `patch_geo_features` addresses — and `"id"` draws the feature's
+  own id. On a multi-layer map each label carries an `L{n}` prefix for its layer
+  (for example `L0#3`). Labels avoid collisions by hiding the lower-priority one
+  when two would overlap. At most `MAX_GEO_LABELS = 200` labels are drawn; a
+  footer note says when more were omitted.
 
 ## TIFF text regions
 

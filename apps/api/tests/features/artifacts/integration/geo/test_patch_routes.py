@@ -1,8 +1,7 @@
 """The geo patch route with real sessions and personal access tokens.
 
 Happy paths call the typed ``GrafyClient`` endpoints; ``.raw`` stays for invalid
-payloads and expected HTTP errors. The SDK does not yet know the patch route, so
-all calls use ``.raw`` until Wave 2 regenerates it.
+payloads and expected HTTP errors.
 """
 
 from collections.abc import Iterator, Mapping
@@ -16,7 +15,7 @@ import httpx
 import pytest
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
-from grafy_client import wire
+from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.identity import WorkspaceCapability
@@ -75,6 +74,32 @@ class GeoPatchStage:
         finally:
             self.api.raw.cookies.clear()
 
+    def patch(
+        self,
+        request: wire.PatchGeoFeaturesRequest,
+        *,
+        token: str | None = None,
+        artifact_id: UUID | None = None,
+    ) -> ApiResponse[wire.GeoPatchReceipt]:
+        """Patch as a token actor, or as the signed-in owner when there is none."""
+        headers = {"Authorization": f"Bearer {token}"}
+        if token is None:
+            headers = {
+                "Origin": "http://testserver",
+                "X-CSRF-Token": self.stage.csrf_value,
+            }
+            self.api.raw.cookies.set(SESSION_COOKIE, self.stage.session_cookie)
+            self.api.raw.cookies.set(CSRF_COOKIE, self.stage.csrf_value)
+        try:
+            return self.api.artifacts.patch_geo_features(
+                workspace_id=self.stage.workspace.id,
+                artifact_id=artifact_id or self.base_id,
+                body=request,
+                headers=headers,
+            )
+        finally:
+            self.api.raw.cookies.clear()
+
     def stored(self, artifact_id: UUID) -> ArtifactObject:
         """The artifact row, whose metadata no route returns."""
         portal = self.stage.client.portal
@@ -114,42 +139,44 @@ def geo_patch(tmp_path: Path) -> Iterator[GeoPatchStage]:
 def test_an_agent_patch_creates_an_immutable_derived_artifact(
     geo_patch: GeoPatchStage,
 ) -> None:
-    response = geo_patch.post(
-        {
-            "expected_content_hash": geo_patch.base_hash,
-            "ops": [
-                {"op": "move_point", "index": 0, "lon": 10.0, "lat": 20.0},
-                {"op": "set_properties", "index": 1, "properties": {"name": "edited"}},
-                {
-                    "op": "add",
-                    "geometry": {"type": "Point", "coordinates": [5.0, 5.0]},
-                    "properties": {"name": "added"},
-                },
-                {"op": "delete", "index": 2},
+    result = geo_patch.patch(
+        wire.PatchGeoFeaturesRequest(
+            expected_content_hash=geo_patch.base_hash,
+            ops=[
+                wire.MovePointOp(op="move_point", index=0, lon=10.0, lat=20.0),
+                wire.SetPropertiesOp(
+                    op="set_properties", index=1, properties={"name": "edited"}
+                ),
+                wire.AddFeatureOp(
+                    op="add",
+                    geometry={"type": "Point", "coordinates": [5.0, 5.0]},
+                    properties={"name": "added"},
+                ),
+                wire.DeleteFeatureOp(op="delete", index=2),
             ],
-            "note": "Checked against the source",
-            "title": "Patched points",
-        },
+            note="Checked against the source",
+            title="Patched points",
+        ),
         token=geo_patch.stage.editor_token,
     )
 
-    assert response.status_code == 201
-    receipt = response.json()
-    assert receipt["derived_from_artifact_id"] == str(geo_patch.base_id)
-    assert receipt["total_features"] == 3
-    assert receipt["bounds"] == [2.0, 2.0, 10.0, 20.0]
-    assert receipt["added_indices"] == [2]
-    assert receipt["modified_indices"] == [0, 1]
-    assert receipt["deleted_base_indices"] == [2]
-    assert receipt["op_counts"] == {
+    assert result.status_code == 201
+    receipt = result.data
+    assert receipt.derived_from_artifact_id == geo_patch.base_id
+    assert receipt.total_features == 3
+    assert receipt.bounds == (2.0, 2.0, 10.0, 20.0)
+    assert receipt.added_indices == [2]
+    assert receipt.modified_indices == [0, 1]
+    assert receipt.deleted_base_indices == [2]
+    assert receipt.op_counts == {
         "move_point": 1,
         "set_properties": 1,
         "add": 1,
         "delete": 1,
     }
-    assert receipt["created_at"].endswith("Z")
+    assert result.response.json()["created_at"].endswith("Z")
 
-    created = geo_patch.stored(UUID(receipt["artifact_id"]))
+    created = geo_patch.stored(receipt.artifact_id)
     assert created.metadata["authored_by"] == "agent"
     assert created.metadata["derived_from_artifact_id"] == str(geo_patch.base_id)
     assert created.metadata["title"] == "Patched points"
@@ -169,12 +196,14 @@ def test_an_agent_patch_creates_an_immutable_derived_artifact(
 
 
 def test_a_browser_patch_is_the_users_own(geo_patch: GeoPatchStage) -> None:
-    response = geo_patch.post(
-        {"ops": [{"op": "delete", "index": 0}]},
+    result = geo_patch.patch(
+        wire.PatchGeoFeaturesRequest(
+            ops=[wire.DeleteFeatureOp(op="delete", index=0)],
+        ),
     )
 
-    assert response.status_code == 201
-    created = geo_patch.stored(UUID(response.json()["artifact_id"]))
+    assert result.status_code == 201
+    created = geo_patch.stored(result.data.artifact_id)
     assert created.metadata["authored_by"] == "user"
 
 

@@ -1,6 +1,7 @@
 import base64
 import binascii
 from collections.abc import Mapping, Sequence
+from typing import Literal
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -347,3 +348,50 @@ class ArtifactClient:
             preview=preview,
             preview_error=response.preview_error,
         )
+
+    async def patch_geo_features(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        request: wire.PatchGeoFeaturesRequest,
+    ) -> wire.GeoPatchReceipt:
+        """A patched copy of the artifact's features, as a new immutable artifact.
+
+        The request serializes with ``exclude_unset``: a field left unset takes
+        the server default, while an explicit null (such as ``geometry: None``
+        clearing a feature's geometry, or a JSON null property value) is sent
+        as null.
+        """
+        payload = await self._transport.request_json(
+            operation="patch geo features",
+            method="POST",
+            path=self._path(workspace_id, artifact_id, "/geo/patch"),
+            json_payload=request.model_dump(mode="json", exclude_unset=True),
+        )
+        return wire.GeoPatchReceipt.model_validate(payload)
+
+    async def diff_tiff_regions(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        *,
+        against: UUID | None = None,
+        baseline: Literal["parent", "origin"] = "parent",
+    ) -> wire.TiffRegionDiffResponse:
+        """How the artifact's regions differ from a baseline.
+
+        ``baseline`` picks the comparison target: ``"parent"`` is the artifact
+        this one was patched from, ``"origin"`` the root of its lineage. An
+        explicit ``against`` artifact overrides both; it is omitted from the
+        query when ``None``.
+        """
+        params: dict[str, str] = {"baseline": baseline}
+        if against is not None:
+            params["against"] = str(against)
+        payload = await self._transport.request_json(
+            operation="diff tiff regions",
+            method="GET",
+            path=self._path(workspace_id, artifact_id, "/regions/diff"),
+            params=params,
+        )
+        return wire.TiffRegionDiffResponse.model_validate(payload)

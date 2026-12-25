@@ -26,7 +26,7 @@ from grafy_testkit.api.sdk import TestSDK
 from PIL import Image, ImageChops
 
 PAPER = (230, 220, 200)
-REGION_TOOLS = {"inspect_tiff_regions", "patch_tiff_regions"}
+REGION_TOOLS = {"inspect_tiff_regions", "patch_tiff_regions", "diff_tiff_regions"}
 
 
 def gradient(width: int, height: int) -> Image.Image:
@@ -183,6 +183,7 @@ def test_region_tools_are_registered_with_expected_hints(
     assert tools["inspect_tiff_regions"]["annotations"]["readOnlyHint"] is True
     assert tools["patch_tiff_regions"]["annotations"]["readOnlyHint"] is False
     assert tools["patch_tiff_regions"]["annotations"]["destructiveHint"] is False
+    assert tools["diff_tiff_regions"]["annotations"]["readOnlyHint"] is True
 
 
 def test_inspect_returns_picture_and_metadata_without_base64(
@@ -454,3 +455,135 @@ def test_a_malformed_patch_says_what_is_wrong(
     message = error_text(result)
     for fragment in fragments:
         assert fragment in message
+
+
+def _patch_chain(regions: RegionStage, ops: list[dict[str, Any]]) -> UUID:
+    """Patch the base artifact through MCP and return the new artifact's id."""
+    result = regions.stage.tool(
+        "patch_tiff_regions",
+        {"artifact_id": str(regions.base_id), "ops": ops},
+        token=regions.stage.editor_token,
+    )
+    assert not result.get("isError"), result
+    receipt = cast(dict[str, Any], result["structuredContent"])["receipt"]
+    return UUID(receipt["artifact_id"])
+
+
+def test_diff_parent_baseline_uses_patch_metadata(regions: RegionStage) -> None:
+    """baseline=parent on a patched artifact diffs against its base."""
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Nowa!"}])
+
+    result = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(v1_id)},
+        token=regions.stage.reader_token,
+    )
+
+    assert not result.get("isError"), result
+    diff = cast(dict[str, Any], result["structuredContent"])
+    assert diff["method"] == "patch_metadata"
+    assert diff["base_artifact_id"] == str(regions.base_id)
+    assert diff["target_artifact_id"] == str(v1_id)
+    assert diff["summary"]["base_total"] == 2
+    assert diff["summary"]["target_total"] == 2
+    assert diff["summary"]["modified"] == 1
+    assert diff["summary"]["unchanged"] == 1
+    assert diff["truncated"] is False
+    assert len(diff["modified"]) == 1
+    assert diff["modified"][0]["base_index"] == 0
+    assert diff["modified"][0]["text_changed"] is True
+
+
+def test_diff_origin_baseline_walks_to_root(regions: RegionStage) -> None:
+    """baseline=origin on a twice-patched artifact walks past the parent."""
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Nowa!"}])
+    # Patch v1 (not the base) to create v2 derived from v1.
+    result = regions.stage.tool(
+        "patch_tiff_regions",
+        {
+            "artifact_id": str(v1_id),
+            "ops": [{"op": "add", "box": [320, 50, 400, 80]}],
+        },
+        token=regions.stage.editor_token,
+    )
+    assert not result.get("isError"), result
+    v2_id = UUID(
+        cast(dict[str, Any], result["structuredContent"])["receipt"]["artifact_id"]
+    )
+
+    diff = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(v2_id), "baseline": "origin"},
+        token=regions.stage.reader_token,
+    )
+
+    assert not diff.get("isError"), diff
+    body = cast(dict[str, Any], diff["structuredContent"])
+    assert body["base_artifact_id"] == str(regions.base_id)
+    assert body["target_artifact_id"] == str(v2_id)
+
+
+def test_diff_explicit_against_overrides_baseline(regions: RegionStage) -> None:
+    """?against=<id> diffs against that artifact regardless of lineage."""
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Nowa!"}])
+
+    result = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(v1_id), "against": str(regions.base_id)},
+        token=regions.stage.reader_token,
+    )
+
+    assert not result.get("isError"), result
+    diff = cast(dict[str, Any], result["structuredContent"])
+    assert diff["base_artifact_id"] == str(regions.base_id)
+    assert diff["target_artifact_id"] == str(v1_id)
+
+
+def test_diff_limit_truncates_lists_but_keeps_summary(regions: RegionStage) -> None:
+    """limit cuts each change list; summary counts stay complete."""
+    v1_id = _patch_chain(
+        regions,
+        [
+            {"op": "set_text", "index": 0, "text": "Nowa!"},
+            {"op": "add", "box": [320, 50, 400, 80]},
+            {"op": "add", "box": [420, 50, 500, 80]},
+        ],
+    )
+
+    result = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(v1_id), "limit": 1},
+        token=regions.stage.reader_token,
+    )
+
+    assert not result.get("isError"), result
+    diff = cast(dict[str, Any], result["structuredContent"])
+    # Summary counts are complete: 2 added, 1 modified, 1 unchanged.
+    assert diff["summary"]["added"] == 2
+    assert diff["summary"]["modified"] == 1
+    assert diff["summary"]["unchanged"] == 1
+    # Lists are truncated to limit=1.
+    assert len(diff["added"]) == 1
+    assert len(diff["modified"]) == 1
+    assert diff["truncated"] is True
+
+
+def test_diff_without_a_baseline_is_a_422(regions: RegionStage) -> None:
+    """The base artifact has no parent and no origin to diff against."""
+    result = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(regions.base_id)},
+        token=regions.stage.reader_token,
+    )
+    assert "422" in error_text(result)
+
+
+def test_diff_blind_token_is_denied(regions: RegionStage) -> None:
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Nowa!"}])
+
+    result = regions.stage.tool(
+        "diff_tiff_regions",
+        {"artifact_id": str(v1_id)},
+        token=regions.stage.blind_token,
+    )
+    assert "403" in error_text(result)

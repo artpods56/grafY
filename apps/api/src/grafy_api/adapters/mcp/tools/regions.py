@@ -29,7 +29,7 @@ from grafy_client import wire
 from mcp.types import TextContent
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import EDIT, READ, grafy, tool
+from grafy_api.adapters.mcp.context import EDIT, READ, dump, grafy, tool
 
 _MAX_EDGE_DESCRIPTION: Final = (
     "Longest side of the returned picture in pixels; it is shrunk to fit and "
@@ -268,7 +268,79 @@ async def patch_tiff_regions(
     )
 
 
+async def diff_tiff_regions(
+    artifact_id: UUID,
+    against: Annotated[
+        UUID | None,
+        Field(
+            description="Compare against this artifact instead of a lineage baseline"
+        ),
+    ] = None,
+    baseline: Annotated[
+        Literal["parent", "origin"],
+        Field(
+            description="'parent' is the artifact this one was patched from; "
+            "'origin' is the root of its lineage"
+        ),
+    ] = "parent",
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=500,
+            description="Maximum entries returned per change list; summary counts "
+            "stay complete",
+        ),
+    ] = 100,
+) -> dict[str, Any]:
+    """How a TIFF region artifact's regions differ from a baseline.
+
+    The artifact must be an ``ocr.tiff_text_regions`` or
+    ``ocr.tiff_recognized_text`` result. The comparison target is chosen by
+    ``baseline``: ``"parent"`` (the default) is the artifact this one was
+    patched from via ``patch_tiff_regions``; ``"origin"`` is the root of its
+    lineage. An explicit ``against`` artifact overrides both; the two artifacts
+    must share source and page.
+
+    ``method`` says how regions were paired: ``"patch_metadata"`` when the
+    target's patch receipt recorded an ``index_map`` (exact base-to-target
+    indices), ``"matched"`` when regions were paired by geometry overlap.
+
+    Returns ``summary`` counts (``added``, ``deleted``, ``modified``,
+    ``unchanged``, ``base_total``, ``target_total``) that are always complete,
+    plus ``added``, ``deleted`` and ``modified`` lists truncated to ``limit``
+    entries each; ``truncated`` is true when any list was cut. Invariants:
+    ``base_total == unchanged + modified + deleted`` and
+    ``target_total == unchanged + modified + added``.
+    """
+    async with grafy() as (client, workspace_id):
+        diff = await client.artifacts.diff_tiff_regions(
+            workspace_id, artifact_id, against=against, baseline=baseline
+        )
+    added = diff.added[:limit]
+    deleted = diff.deleted[:limit]
+    modified = diff.modified[:limit]
+    truncated = (
+        len(diff.added) > limit
+        or len(diff.deleted) > limit
+        or len(diff.modified) > limit
+    )
+    return {
+        "base_artifact_id": str(diff.base_artifact_id),
+        "target_artifact_id": str(diff.target_artifact_id),
+        "base_artifact_type": diff.base_artifact_type,
+        "target_artifact_type": diff.target_artifact_type,
+        "method": diff.method,
+        "summary": dump(diff.summary),
+        "added": [dump(region) for region in added],
+        "deleted": [dump(region) for region in deleted],
+        "modified": [dump(region) for region in modified],
+        "truncated": truncated,
+    }
+
+
 TOOLS: Final = (
     tool(inspect_tiff_regions, READ, tags={"artifacts", "images", "regions"}),
     tool(patch_tiff_regions, EDIT, tags={"artifacts", "images", "regions"}),
+    tool(diff_tiff_regions, READ, tags={"artifacts", "images", "regions"}),
 )

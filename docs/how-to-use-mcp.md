@@ -88,11 +88,11 @@ Workbench never authorizes MCP.
 | views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
-| artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
+| artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `query_geo_features`, `patch_geo_features`, `get_image_info` |
 | independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
-| rendered layouts | `render_canvas`, `render_view`, `render_pane` |
+| rendered layouts | `render_canvas`, `render_view`, `render_pane` (with `label_features` for map labels) |
 | source images | `get_source_info`, `view_source_image`, `view_source_region` |
-| TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions` |
+| TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions`, `diff_tiff_regions` |
 | review | `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |

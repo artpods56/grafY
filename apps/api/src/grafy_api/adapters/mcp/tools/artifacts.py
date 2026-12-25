@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
-from grafy_client import SourceImage
+from grafy_client import SourceImage, wire
 from mcp.types import TextContent
 from pydantic import Field
 
@@ -28,6 +28,17 @@ type MatchRows = Annotated[
         max_length=50,
         description="Keep rows equal to any one of these {column_id: value}",
     ),
+]
+
+# The wire models type the arguments, so the published schema lists every op, and a
+# malformed one is refused with its location instead of failing inside the tool.
+type GeoPatchOp = Annotated[
+    wire.DeleteFeatureOp
+    | wire.MovePointOp
+    | wire.SetPropertiesOp
+    | wire.SetGeometryOp
+    | wire.AddFeatureOp,
+    Field(discriminator="op"),
 ]
 
 
@@ -144,6 +155,77 @@ async def query_geo_features(
     return dump(matched)
 
 
+async def patch_geo_features(
+    artifact_id: UUID,
+    ops: Annotated[
+        list[GeoPatchOp],
+        Field(
+            min_length=1,
+            max_length=100,
+            description="Feature edits, each with an 'op' discriminator; see the "
+            "tool description for every op shape",
+        ),
+    ],
+    expected_content_hash: Annotated[
+        str | None,
+        Field(description="Fail with 409 unless the artifact's content hash matches"),
+    ] = None,
+    note: Annotated[
+        str | None,
+        Field(max_length=1000, description="Provenance note stored with the patch"),
+    ] = None,
+    title: Annotated[
+        str | None, Field(max_length=255, description="Title for the new artifact")
+    ] = None,
+) -> dict[str, Any]:
+    """Apply a batch of feature edits and store the result as a new immutable artifact.
+
+    The base artifact is never modified. The artifact must be a
+    ``geo.feature_collection``. Indices in ``ops`` are immutable base indices
+    ``0..N-1`` against ``artifact_id``; operations never see each other's
+    results, so their order only matters for ``add``. All of them are checked
+    before any is applied.
+
+    Each op is an object with an ``op`` discriminator:
+
+    - ``{"op": "delete", "index": int}`` removes a feature.
+    - ``{"op": "move_point", "index": int, "lon": float, "lat": float}`` moves a
+      Point feature in WGS84, keeping any Z coordinate it carries.
+    - ``{"op": "set_properties", "index": int, "properties": {key: value},
+      "remove": [key, ...]}`` merges properties into a feature and removes
+      keys from it. A JSON ``null`` value in ``properties`` **sets** the key to
+      null; a key in ``remove`` **deletes** it. A key cannot be both set and
+      removed.
+    - ``{"op": "set_geometry", "index": int, "geometry": object | null}``
+      replaces the feature's GeoJSON geometry; ``geometry: null`` clears it.
+    - ``{"op": "add", "id": str | int | null, "geometry": object | null,
+      "properties": {key: value}}`` appends a new feature at the end.
+
+    Survivors keep their base order. A surviving feature's new index is
+    ``new = base - count(deleted < base)``; added features take the indices at
+    the end, listed in the receipt's ``added_indices``. The receipt also
+    carries ``modified_indices``, ``deleted_base_indices``, ``op_counts`` and
+    the recomputed WGS84 ``bounds`` of the patched collection.
+
+    Pass ``expected_content_hash`` (from a prior read) to avoid patching a
+    stale base. Chain further patches on the returned ``artifact_id``, not the
+    old one, since indices shift after deletions. Use
+    ``render_pane(label_features="index")`` on a map pane to see the ``#0,
+    #1, ...`` labels that match these indices.
+    """
+    request = wire.PatchGeoFeaturesRequest(
+        ops=ops,
+        expected_content_hash=expected_content_hash,
+        note=note,
+        title=title,
+    )
+    async with grafy() as (client, workspace_id):
+        receipt = await client.artifacts.patch_geo_features(
+            workspace_id, artifact_id, request
+        )
+    return dump(receipt)
+
+
 async def read_table_cell(
     artifact_id: UUID, row_index: Annotated[int, Field(ge=0)], column_id: str
 ) -> dict[str, Any]:
@@ -251,6 +333,7 @@ TOOLS: Final = (
     tool(query_table, READ, tags={"artifacts", "tables"}),
     tool(get_geo_render, READ, tags={"artifacts", "geo"}),
     tool(query_geo_features, READ, tags={"artifacts", "geo"}),
+    tool(patch_geo_features, EDIT, tags={"artifacts", "geo"}),
     tool(read_table_cell, READ, tags={"artifacts", "tables"}),
     tool(get_image_info, READ, tags={"artifacts", "images"}),
     tool(get_source_info, READ, tags={"artifacts", "images"}),

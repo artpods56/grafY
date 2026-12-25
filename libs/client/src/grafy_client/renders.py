@@ -221,11 +221,20 @@ class RendersClient:
         width: int = 1024,
         height: int = 768,
         session_id: UUID | None = None,
+        label_features: Literal["none", "index", "id"] = "none",
     ) -> PaneRender:
-        """One pane of a saved View as one PNG, session state included."""
+        """One pane of a saved View as one PNG, session state included.
+
+        ``label_features`` draws labels on map panes: ``"index"`` marks each
+        feature ``#0, #1, ...`` (the indices ``patch_geo_features`` addresses),
+        ``"id"`` its feature id. The parameter is sent only when it is not
+        ``"none"``, so default requests stay unchanged.
+        """
         params: dict[str, str | int | list[str]] = {"width": width, "height": height}
         if session_id is not None:
             params["session_id"] = str(session_id)
+        if label_features != "none":
+            params["label_features"] = label_features
         png, meta = await self._render(
             "render pane",
             self._path(

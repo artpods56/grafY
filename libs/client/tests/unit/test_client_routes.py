@@ -369,6 +369,59 @@ REGION_PATCH_RECEIPT = {
     "created_at": STAMP,
 }
 
+GEO_PATCH_RECEIPT = {
+    "artifact_id": str(PATCHED_ARTIFACT_ID),
+    "artifact_type": "geo.feature_collection",
+    "content_hash": "b" * 64,
+    "derived_from_artifact_id": str(ARTIFACT_ID),
+    "total_features": 3,
+    "bounds": [2.0, 2.0, 10.0, 20.0],
+    "added_indices": [2],
+    "modified_indices": [0, 1],
+    "deleted_base_indices": [2],
+    "op_counts": {"move_point": 1, "set_properties": 1, "add": 1, "delete": 1},
+    "created_at": STAMP,
+}
+
+REGION_DIFF = {
+    "base_artifact_id": str(ARTIFACT_ID),
+    "target_artifact_id": str(PATCHED_ARTIFACT_ID),
+    "base_artifact_type": "ocr.tiff_recognized_text",
+    "target_artifact_type": "ocr.tiff_recognized_text",
+    "method": "patch_metadata",
+    "summary": {
+        "added": 1,
+        "deleted": 0,
+        "modified": 1,
+        "unchanged": 1,
+        "base_total": 2,
+        "target_total": 3,
+    },
+    "added": [
+        {
+            "index": 2,
+            "polygon": [[320, 50], [400, 50], [400, 80], [320, 80]],
+            "text": None,
+            "reading_text": None,
+        }
+    ],
+    "deleted": [],
+    "modified": [
+        {
+            "base_index": 0,
+            "target_index": 0,
+            "geometry_changed": False,
+            "text_changed": True,
+            "base_polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+            "target_polygon": [[50, 50], [150, 50], [150, 80], [50, 80]],
+            "base_text": "N0wa",
+            "target_text": "Nowa",
+            "base_reading_text": "Nowa",
+            "target_reading_text": "Nowa",
+        }
+    ],
+}
+
 
 @dataclass(frozen=True)
 class RouteCase:
@@ -850,6 +903,98 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.preview_error, None),
         ),
     ),
+    RouteCase(
+        name="artifacts.patch_geo_features",
+        call=lambda c: c.artifacts.patch_geo_features(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            wire.PatchGeoFeaturesRequest(
+                ops=[
+                    wire.MovePointOp(op="move_point", index=0, lon=10.0, lat=20.0),
+                    wire.SetPropertiesOp(
+                        op="set_properties",
+                        index=1,
+                        properties={"name": "edited", "note": None},
+                    ),
+                    wire.SetGeometryOp(op="set_geometry", index=1, geometry=None),
+                    wire.AddFeatureOp(
+                        op="add",
+                        geometry={"type": "Point", "coordinates": [5.0, 5.0]},
+                        properties={"name": "added"},
+                    ),
+                    wire.DeleteFeatureOp(op="delete", index=2),
+                ],
+                expected_content_hash="a" * 64,
+                note="Checked against the source",
+            ),
+        ),
+        expected_method="POST",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/geo/patch",
+        expected_json={
+            "expected_content_hash": "a" * 64,
+            "ops": [
+                {"op": "move_point", "index": 0, "lon": 10.0, "lat": 20.0},
+                {
+                    "op": "set_properties",
+                    "index": 1,
+                    "properties": {"name": "edited", "note": None},
+                },
+                {"op": "set_geometry", "index": 1, "geometry": None},
+                {
+                    "op": "add",
+                    "geometry": {"type": "Point", "coordinates": [5.0, 5.0]},
+                    "properties": {"name": "added"},
+                },
+                {"op": "delete", "index": 2},
+            ],
+            "note": "Checked against the source",
+        },
+        response_status=201,
+        response_json=GEO_PATCH_RECEIPT,
+        assert_result=lambda r: (
+            assert_eq(r.artifact_id, PATCHED_ARTIFACT_ID),
+            assert_eq(r.derived_from_artifact_id, ARTIFACT_ID),
+            assert_eq(r.total_features, 3),
+            assert_eq(r.bounds, (2.0, 2.0, 10.0, 20.0)),
+            assert_eq(r.added_indices, [2]),
+            assert_eq(r.modified_indices, [0, 1]),
+            assert_eq(r.deleted_base_indices, [2]),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.diff_tiff_regions",
+        call=lambda c: c.artifacts.diff_tiff_regions(WORKSPACE_ID, ARTIFACT_ID),
+        expected_method="GET",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/regions/diff",
+        expected_query={"baseline": ["parent"]},
+        response_json=REGION_DIFF,
+        assert_result=lambda r: (
+            assert_eq(r.base_artifact_id, ARTIFACT_ID),
+            assert_eq(r.target_artifact_id, PATCHED_ARTIFACT_ID),
+            assert_eq(r.method, "patch_metadata"),
+            assert_eq(r.summary.added, 1),
+            assert_eq(r.summary.modified, 1),
+            assert_eq(len(r.added), 1),
+            assert_eq(len(r.modified), 1),
+        ),
+    ),
+    RouteCase(
+        name="artifacts.diff_tiff_regions.against",
+        call=lambda c: c.artifacts.diff_tiff_regions(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            against=PATCHED_ARTIFACT_ID,
+            baseline="origin",
+        ),
+        expected_method="GET",
+        expected_path=f"{BASE}/artifacts/{ARTIFACT_ID}/regions/diff",
+        expected_query={
+            "against": [str(PATCHED_ARTIFACT_ID)],
+            "baseline": ["origin"],
+        },
+        response_json=REGION_DIFF,
+        assert_result=lambda r: assert_eq(r.method, "patch_metadata"),
+    ),
     # Agents
     RouteCase(
         name="agents.start_conversation",
@@ -1110,6 +1255,30 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.meta.session_id, ROOM_EPOCH),
             assert_eq(r.meta.summary, "12 rows"),
         ),
+    ),
+    RouteCase(
+        name="renders.pane.label_features",
+        call=lambda c: c.renders.pane(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "v1",
+            "p1",
+            label_features="index",
+        ),
+        expected_method="GET",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/panes/p1/render",
+        expected_query={
+            "width": ["1024"],
+            "height": ["768"],
+            "label_features": ["index"],
+        },
+        response_content=b"\x89PNG-pane",
+        response_headers={
+            "Content-Type": "image/png",
+            "X-Grafy-Render": json.dumps(PANE_RENDER),
+        },
+        assert_result=lambda r: assert_eq(r.meta.pane_id, "p1"),
     ),
     # Reviews (issue #503 stage 6)
     RouteCase(
@@ -1529,6 +1698,49 @@ async def test_render_without_a_valid_description_is_an_error(
 
     with pytest.raises(GrafyClientError, match="without a valid description"):
         await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("label_features", "expected_query"),
+    [
+        pytest.param("none", None, id="none-omitted"),
+        pytest.param("index", ["index"], id="index-sent"),
+        pytest.param("id", ["id"], id="id-sent"),
+    ],
+)
+async def test_render_pane_sends_label_features_only_when_not_none(
+    label_features: str,
+    expected_query: list[str] | None,
+    client: GrafyClient,
+    transport: FakeTransport,
+) -> None:
+    transport.replies.append(
+        httpx.Response(
+            200,
+            content=b"\x89PNG-pane",
+            headers={
+                "Content-Type": "image/png",
+                "X-Grafy-Render": json.dumps(PANE_RENDER),
+            },
+        )
+    )
+
+    await client.renders.pane(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        "main",
+        "v1",
+        "p1",
+        label_features=label_features,  # pyright: ignore[reportArgumentType]
+    )
+
+    (request,) = transport.calls
+    query = parse_qs(request.url.query.decode())
+    if expected_query is None:
+        assert "label_features" not in query
+    else:
+        assert query["label_features"] == expected_query
 
 
 @pytest.mark.asyncio

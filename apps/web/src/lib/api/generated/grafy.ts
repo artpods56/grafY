@@ -392,6 +392,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/patch": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Patch Geo Features */
+        readonly post: operations["patch_geo_features_v1_workspaces__workspace_id__artifacts__artifact_id__geo_patch_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/geo/query": {
         readonly parameters: {
             readonly query?: never;
@@ -503,6 +520,23 @@ export interface paths {
         };
         /** Pdf Page */
         readonly get: operations["pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/regions/diff": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Diff Tiff Regions */
+        readonly get: operations["diff_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_diff_get"];
         readonly put?: never;
         readonly post?: never;
         readonly delete?: never;
@@ -2465,6 +2499,27 @@ export interface components {
              */
             readonly kind: "add_edge";
         };
+        /**
+         * AddFeatureOp
+         * @description Append a new feature at the end of the collection.
+         */
+        readonly AddFeatureOp: {
+            /** Geometry */
+            readonly geometry: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** Id */
+            readonly id?: string | number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "add";
+            /** Properties */
+            readonly properties?: {
+                readonly [key: string]: components["schemas"]["GeoPropertyValue"];
+            };
+        };
         /** AddGraphCommand */
         readonly AddGraphCommand: {
             readonly document?: components["schemas"]["GraphDocument"];
@@ -3504,6 +3559,16 @@ export interface components {
         };
         /** @enum {string} */
         readonly DecisionStatus: "approved" | "picked" | "manual_pin" | "edited" | "rejected" | "proposed" | "handback";
+        /** DeleteFeatureOp */
+        readonly DeleteFeatureOp: {
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "delete";
+        };
         /** DeleteRegionOp */
         readonly DeleteRegionOp: {
             /** Index */
@@ -3523,6 +3588,51 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "deployment";
+        };
+        /** DiffAddedRegion */
+        readonly DiffAddedRegion: {
+            /** Index */
+            readonly index: number;
+            readonly polygon: components["schemas"]["PixelPolygon"];
+            /** Reading Text */
+            readonly reading_text: string | null;
+            /** Text */
+            readonly text: string | null;
+        };
+        /** DiffDeletedRegion */
+        readonly DiffDeletedRegion: {
+            /** Index */
+            readonly index: number;
+            /** Merged Into */
+            readonly merged_into: number | null;
+            readonly polygon: components["schemas"]["PixelPolygon"];
+            /** Reading Text */
+            readonly reading_text: string | null;
+            /** Reason */
+            readonly reason: string | null;
+            /** Text */
+            readonly text: string | null;
+        };
+        /** DiffModifiedRegion */
+        readonly DiffModifiedRegion: {
+            /** Base Index */
+            readonly base_index: number;
+            readonly base_polygon: components["schemas"]["PixelPolygon"];
+            /** Base Reading Text */
+            readonly base_reading_text: string | null;
+            /** Base Text */
+            readonly base_text: string | null;
+            /** Geometry Changed */
+            readonly geometry_changed: boolean;
+            /** Target Index */
+            readonly target_index: number;
+            readonly target_polygon: components["schemas"]["PixelPolygon"];
+            /** Target Reading Text */
+            readonly target_reading_text: string | null;
+            /** Target Text */
+            readonly target_text: string | null;
+            /** Text Changed */
+            readonly text_changed: boolean;
         };
         /** DuplicateNodeCommand */
         readonly DuplicateNodeCommand: {
@@ -3926,6 +4036,50 @@ export interface components {
              */
             readonly width: number;
         };
+        /**
+         * GeoPatchReceipt
+         * @description What a patch produced. Survivors keep their base order.
+         */
+        readonly GeoPatchReceipt: {
+            /** Added Indices */
+            readonly added_indices: readonly number[];
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Bounds */
+            readonly bounds: readonly [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Content Hash */
+            readonly content_hash: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /** Deleted Base Indices */
+            readonly deleted_base_indices: readonly number[];
+            /**
+             * Derived From Artifact Id
+             * Format: uuid
+             */
+            readonly derived_from_artifact_id: string;
+            /** Modified Indices */
+            readonly modified_indices: readonly number[];
+            /** Op Counts */
+            readonly op_counts: {
+                readonly [key: string]: number;
+            };
+            /** Total Features */
+            readonly total_features: number;
+        };
         /** GeoPointCategory */
         readonly GeoPointCategory: {
             /** Id */
@@ -3995,6 +4149,7 @@ export interface components {
             readonly title: string;
             readonly value_type: components["schemas"]["GeoPropertyValueType"];
         };
+        readonly GeoPropertyValue: string | number | boolean | null;
         /** @enum {string} */
         readonly GeoPropertyValueType: "text" | "integer" | "number" | "boolean" | "null" | "mixed" | "unknown";
         /** GeoRasterRenderSourceResponse */
@@ -5210,6 +5365,23 @@ export interface components {
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveNodePosition"][];
         };
+        /**
+         * MovePointOp
+         * @description Move a Point feature, keeping any Z coordinate it carries.
+         */
+        readonly MovePointOp: {
+            /** Index */
+            readonly index: number;
+            /** Lat */
+            readonly lat: number;
+            /** Lon */
+            readonly lon: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "move_point";
+        };
         /** NodeFieldOptionResponse */
         readonly NodeFieldOptionResponse: {
             /** Label */
@@ -5457,6 +5629,17 @@ export interface components {
             readonly seen_artifact_id: string | null;
             /** Source Sequence Id */
             readonly source_sequence_id?: string | null;
+        };
+        /** PatchGeoFeaturesRequest */
+        readonly PatchGeoFeaturesRequest: {
+            /** Expected Content Hash */
+            readonly expected_content_hash?: string | null;
+            /** Note */
+            readonly note?: string | null;
+            /** Ops */
+            readonly ops: readonly (components["schemas"]["DeleteFeatureOp"] | components["schemas"]["MovePointOp"] | components["schemas"]["SetPropertiesOp"] | components["schemas"]["SetGeometryOp"] | components["schemas"]["AddFeatureOp"])[];
+            /** Title */
+            readonly title?: string | null;
         };
         /** PatchTiffRegionsRequest */
         readonly PatchTiffRegionsRequest: {
@@ -6757,6 +6940,23 @@ export interface components {
              */
             readonly value: string;
         };
+        /**
+         * SetGeometryOp
+         * @description Replace a feature's geometry, or send null to clear it.
+         */
+        readonly SetGeometryOp: {
+            /** Geometry */
+            readonly geometry: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "set_geometry";
+        };
         /** SetNodeArtifactTypeBindingCommand */
         readonly SetNodeArtifactTypeBindingCommand: {
             readonly binding: components["schemas"]["GraphArtifactTypeBinding"];
@@ -6787,6 +6987,25 @@ export interface components {
         readonly SetPackSubscriptionRequest: {
             /** Subscribed */
             readonly subscribed: boolean;
+        };
+        /**
+         * SetPropertiesOp
+         * @description Merge properties into a feature, or remove keys from it.
+         */
+        readonly SetPropertiesOp: {
+            /** Index */
+            readonly index: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly op: "set_properties";
+            /** Properties */
+            readonly properties?: {
+                readonly [key: string]: components["schemas"]["GeoPropertyValue"];
+            };
+            /** Remove */
+            readonly remove?: readonly string[];
         };
         /** SetRegionPolygonOp */
         readonly SetRegionPolygonOp: {
@@ -7195,6 +7414,50 @@ export interface components {
             readonly x: number;
             /** Y */
             readonly y: number;
+        };
+        /** TiffRegionDiffResponse */
+        readonly TiffRegionDiffResponse: {
+            /** Added */
+            readonly added: readonly components["schemas"]["DiffAddedRegion"][];
+            /**
+             * Base Artifact Id
+             * Format: uuid
+             */
+            readonly base_artifact_id: string;
+            /** Base Artifact Type */
+            readonly base_artifact_type: string;
+            /** Deleted */
+            readonly deleted: readonly components["schemas"]["DiffDeletedRegion"][];
+            /**
+             * Method
+             * @enum {string}
+             */
+            readonly method: "patch_metadata" | "matched";
+            /** Modified */
+            readonly modified: readonly components["schemas"]["DiffModifiedRegion"][];
+            readonly summary: components["schemas"]["TiffRegionDiffSummary"];
+            /**
+             * Target Artifact Id
+             * Format: uuid
+             */
+            readonly target_artifact_id: string;
+            /** Target Artifact Type */
+            readonly target_artifact_type: string;
+        };
+        /** TiffRegionDiffSummary */
+        readonly TiffRegionDiffSummary: {
+            /** Added */
+            readonly added: number;
+            /** Base Total */
+            readonly base_total: number;
+            /** Deleted */
+            readonly deleted: number;
+            /** Modified */
+            readonly modified: number;
+            /** Target Total */
+            readonly target_total: number;
+            /** Unchanged */
+            readonly unchanged: number;
         };
         /** TiffRegionInspection */
         readonly TiffRegionInspection: {
@@ -8713,6 +8976,70 @@ export interface operations {
             };
         };
     };
+    readonly patch_geo_features_v1_workspaces__workspace_id__artifacts__artifact_id__geo_patch_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PatchGeoFeaturesRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GeoPatchReceipt"];
+                };
+            };
+            /** @description Edit project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description The artifact's content hash is not the expected one */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The patched features exceed the size limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a geo.feature_collection artifact, or the operations asked for do not fit it */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly query_geo_features_v1_workspaces__workspace_id__artifacts__artifact_id__geo_query_post: {
         readonly parameters: {
             readonly query?: never;
@@ -9303,6 +9630,96 @@ export interface operations {
             };
             /** @description Unreadable PDF or no stored source */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly diff_tiff_regions_v1_workspaces__workspace_id__artifacts__artifact_id__regions_diff_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly against?: string | null;
+                readonly baseline?: "parent" | "origin";
+            };
+            readonly header?: never;
+            readonly path: {
+                /** @description An ocr.tiff_text_regions or ocr.tiff_recognized_text */
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["TiffRegionDiffResponse"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many region pairs to match */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The regions' source is not a supported image */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a TIFF text region artifact, no baseline found, or the two artifacts do not share source and page */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -13227,6 +13644,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly height?: number;
+                readonly label_features?: "none" | "index" | "id";
                 readonly session_id?: string | null;
                 readonly width?: number;
             };

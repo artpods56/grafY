@@ -44,6 +44,16 @@ class AddEdgeCommand(BaseModel):
     kind: Literal["add_edge"] = "add_edge"
 
 
+class AddFeatureOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    geometry: dict[str, JsonValue] | None
+    id: str | int | None = None
+    op: Literal["add"]
+    properties: Annotated[dict[str, GeoPropertyValue], Field(max_length=100)] = Field(
+        default_factory=dict
+    )
+
+
 class AddGraphCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document: Annotated[GraphDocument | None, BeforeValidator(_non_null)] = None
@@ -596,6 +606,12 @@ type DecisionStatus = Literal[
 ]
 
 
+class DeleteFeatureOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["delete"]
+
+
 class DeleteRegionOp(BaseModel):
     model_config = ConfigDict(extra="forbid")
     index: Annotated[int, Field(ge=0.0)]
@@ -606,6 +622,38 @@ class DeleteRegionOp(BaseModel):
 class DeploymentAgentModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["deployment"] = "deployment"
+
+
+class DiffAddedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: int
+    polygon: PixelPolygon
+    reading_text: str | None
+    text: str | None
+
+
+class DiffDeletedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: int
+    merged_into: int | None
+    polygon: PixelPolygon
+    reading_text: str | None
+    reason: str | None
+    text: str | None
+
+
+class DiffModifiedRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_index: int
+    base_polygon: PixelPolygon
+    base_reading_text: str | None
+    base_text: str | None
+    geometry_changed: bool
+    target_index: int
+    target_polygon: PixelPolygon
+    target_reading_text: str | None
+    target_text: str | None
+    text_changed: bool
 
 
 class DuplicateNodeCommand(BaseModel):
@@ -846,6 +894,24 @@ class GeoLineStyle(BaseModel):
     width: Annotated[float, Field(ge=0.0, le=64.0)]
 
 
+class GeoPatchReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_indices: list[int]
+    artifact_id: UUID
+    artifact_type: str
+    bounds: (
+        Annotated[tuple[float, float, float, float], Field(min_length=4, max_length=4)]
+        | None
+    )
+    content_hash: str | None
+    created_at: datetime
+    deleted_base_indices: list[int]
+    derived_from_artifact_id: UUID
+    modified_indices: list[int]
+    op_counts: dict[str, int]
+    total_features: int
+
+
 class GeoPointCategory(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: Annotated[
@@ -873,6 +939,10 @@ class GeoPropertyFieldResponse(BaseModel):
     title: Annotated[str, Field(min_length=1, max_length=1024)]
     value_type: GeoPropertyValueType
 
+
+type GeoPropertyValue = (
+    Annotated[str, Field(max_length=4096)] | int | float | bool | None
+)
 
 type GeoPropertyValueType = Literal[
     "text", "integer", "number", "boolean", "null", "mixed", "unknown"
@@ -1587,6 +1657,14 @@ class MoveNodesCommand(BaseModel):
     positions: Annotated[list[MoveNodePosition], Field(min_length=1)]
 
 
+class MovePointOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    lat: Annotated[float, Field(ge=-90.0, le=90.0)]
+    lon: Annotated[float, Field(ge=-180.0, le=180.0)]
+    op: Literal["move_point"]
+
+
 class NodeFieldOptionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str | None = None
@@ -1706,6 +1784,26 @@ class OutputCheckWriteItem(BaseModel):
     item_key: Annotated[str, Field(min_length=1, max_length=80)]
     seen_artifact_id: UUID | None
     source_sequence_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+
+
+class PatchGeoFeaturesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_content_hash: str | None = None
+    note: Annotated[str, Field(max_length=1000)] | None = None
+    ops: Annotated[
+        list[
+            Annotated[
+                DeleteFeatureOp
+                | MovePointOp
+                | SetPropertiesOp
+                | SetGeometryOp
+                | AddFeatureOp,
+                Field(discriminator="op"),
+            ]
+        ],
+        Field(min_length=1, max_length=100),
+    ]
+    title: Annotated[str, Field(max_length=255)] | None = None
 
 
 class PatchTiffRegionsRequest(BaseModel):
@@ -2392,6 +2490,13 @@ class SetAgentKeyRequest(BaseModel):
     value: Annotated[str, Field(repr=False)]
 
 
+class SetGeometryOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    geometry: dict[str, JsonValue] | None
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["set_geometry"]
+
+
 class SetNodeArtifactTypeBindingCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     binding: GraphArtifactTypeBinding
@@ -2411,6 +2516,18 @@ class SetNodeInputPlugsCommand(BaseModel):
 class SetPackSubscriptionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     subscribed: bool
+
+
+class SetPropertiesOp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: Annotated[int, Field(ge=0.0)]
+    op: Literal["set_properties"]
+    properties: Annotated[dict[str, GeoPropertyValue], Field(max_length=100)] = Field(
+        default_factory=dict
+    )
+    remove: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=255)]], Field(max_length=100)
+    ] = Field(default_factory=list)
 
 
 class SetRegionPolygonOp(BaseModel):
@@ -2687,6 +2804,29 @@ class TiffRegionCrop(BaseModel):
     width: Annotated[int, Field(ge=1.0)]
     x: int
     y: int
+
+
+class TiffRegionDiffResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added: list[DiffAddedRegion]
+    base_artifact_id: UUID
+    base_artifact_type: str
+    deleted: list[DiffDeletedRegion]
+    method: Literal["patch_metadata", "matched"]
+    modified: list[DiffModifiedRegion]
+    summary: TiffRegionDiffSummary
+    target_artifact_id: UUID
+    target_artifact_type: str
+
+
+class TiffRegionDiffSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added: int
+    base_total: int
+    deleted: int
+    modified: int
+    target_total: int
+    unchanged: int
 
 
 class TiffRegionInspection(BaseModel):

@@ -702,6 +702,34 @@ def test_diff_non_region_artifact_is_422(regions: RegionStage) -> None:
     assert error_body(response).code == "artifact.invalid_region_request"
 
 
+def test_diff_happy_path_through_typed_endpoint(regions: RegionStage) -> None:
+    """The typed client endpoint returns the parsed diff response."""
+    v1_id = _patch_chain(
+        regions, [wire.SetRegionTextOp(op="set_text", index=0, text="Nowa")]
+    )
+
+    result = regions.api.artifacts.diff_tiff_regions(
+        workspace_id=regions.stage.workspace.id,
+        artifact_id=v1_id,
+        headers={"Authorization": f"Bearer {regions.stage.reader_token}"},
+    )
+
+    assert result.status_code == 200
+    diff = result.data
+    assert diff.method == "patch_metadata"
+    assert diff.base_artifact_id == regions.base_id
+    assert diff.target_artifact_id == v1_id
+    assert diff.summary.base_total == 2
+    assert diff.summary.target_total == 2
+    assert diff.summary.modified == 1
+    assert diff.summary.unchanged == 1
+    assert len(diff.modified) == 1
+    assert diff.modified[0].base_index == 0
+    assert diff.modified[0].target_index == 0
+    assert diff.modified[0].text_changed is True
+    assert diff.modified[0].geometry_changed is False
+
+
 # --- X-Grafy-Derived-From header tests ---
 
 

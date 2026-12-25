@@ -7,7 +7,7 @@ together (ADR 0023).
 """
 
 import json
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from fastmcp.tools import ToolResult
@@ -105,6 +105,14 @@ async def render_pane(
     width: RenderWidth = 1024,
     height: RenderHeight = 768,
     session_id: UUID | None = None,
+    label_features: Annotated[
+        Literal["none", "index", "id"],
+        Field(
+            description="Label map features: 'none' draws no labels, 'index' draws "
+            "'#0, #1, ...' matching the feature indices patch_geo_features "
+            "addresses, 'id' draws each feature's id"
+        ),
+    ] = "none",
 ) -> ToolResult:
     """See one pane of a saved View full-size, as a person reading it would.
 
@@ -112,6 +120,13 @@ async def render_pane(
     selection, filter and candidate counts, plus a short `summary` of what is
     shown. Use `session_id` for a session's state; read data exactly with
     read_table_page or view_source_region, not off the pixels.
+
+    `label_features` draws labels on map panes. `"index"` marks each feature
+    `#0, #1, ...` — the exact feature indices `patch_geo_features` addresses —
+    so you can see a feature on the map and patch it by index. On multi-layer
+    maps each label carries an `L{n}` prefix for its layer (for example
+    `L0#3`). `"id"` draws the feature's own id instead. At most 200 labels are
+    drawn; a footer note says when more were omitted.
     """
     async with grafy() as (client, workspace_id):
         rendered: PaneRender = await client.renders.pane(
@@ -123,6 +138,7 @@ async def render_pane(
             width=width,
             height=height,
             session_id=session_id,
+            label_features=label_features,
         )
     return _picture(rendered)
 
