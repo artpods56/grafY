@@ -40,6 +40,8 @@ export interface WorkbenchNoticesInput
   readonly dismissPersistenceError: (message: string) => void;
   readonly dismissRunError: (message: string) => void;
   readonly cardActivity: ArtifactCardActivity | null;
+  /** Retry the failed draft save; present only while the autosave failed. */
+  readonly onRetrySave?: () => void;
 }
 
 export interface WorkbenchNoticesResult {
@@ -84,6 +86,7 @@ export function useWorkbenchNotices(
     dismissPersistenceError,
     dismissRunError,
     cardActivity,
+    onRetrySave,
     dismissLinkedView,
     engineConnectNotice,
     undoEngineConnect,
@@ -137,6 +140,7 @@ export function useWorkbenchNotices(
           onDismissSave: dismissPersistenceError,
           onDismissRun: dismissRunError,
           onShowStep: showStep,
+          onRetrySave,
         },
       ),
     [
@@ -147,6 +151,7 @@ export function useWorkbenchNotices(
       runError,
       runErrorNodeId,
       showStep,
+      onRetrySave,
     ],
   );
 

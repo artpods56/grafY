@@ -28,6 +28,24 @@ describe("syncStatus", () => {
     );
   });
 
+  it("says Couldn't save when the draft's last save was rejected", () => {
+    expect(syncStatus({ ...saved, draft: true, saveFailed: true })).toEqual({
+      kind: "failed",
+      label: "Couldn't save",
+      editingPaused: false,
+    });
+    // Saving takes priority over a previous failure.
+    expect(
+      syncStatus({ ...saved, draft: true, saving: true, saveFailed: true }),
+    ).toEqual({
+      kind: "saving",
+      label: "Saving…",
+      editingPaused: false,
+    });
+    // A saved Project never shows the draft failure.
+    expect(syncStatus({ ...saved, saveFailed: true }).kind).toBe("saved");
+  });
+
   it("says Saving… while the room holds unconfirmed commands, then Saved", () => {
     expect(
       syncStatus({ ...saved, hasPending: true, pendingCount: 1 }).label,

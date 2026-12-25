@@ -135,6 +135,8 @@ export interface CommandContext {
   /** A saved Project: its Runs and a link to this view exist. */
   readonly projectSaved: boolean;
   readonly canCopyLink: boolean;
+  /** A save by hand of the draft does something (`canManualSave`). */
+  readonly canManualSaveDraft?: boolean;
   /**
    * Review mode (§8): whether it is open, and whether the selection has an
    * output Review reads. Absent reads as closed with nothing to review.
@@ -291,6 +293,9 @@ function canvasCommandStates(
     "canvas.zoomReset": shown(ctx.canvasReady),
     "canvas.show": held ? shown(ctx.canvasReady) : HIDDEN,
     "project.copyLink": ctx.canCopyLink ? SHOWN : HIDDEN,
+    "project.save": ctx.projectSaved
+      ? HIDDEN
+      : shown(Boolean(ctx.canManualSaveDraft)),
     "dev.layoutSettings": ctx.devTools
       ? shown(!edit && ctx.canCleanUpCanvas, tidyReason)
       : HIDDEN,

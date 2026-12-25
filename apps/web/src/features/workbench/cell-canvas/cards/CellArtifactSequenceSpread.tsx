@@ -384,6 +384,8 @@ export interface CellArtifactSequenceSpreadProps {
   onReorder?: (cardId: string, fromIndex: number, toIndex: number) => void;
   onExtract?: (cardId: string, index: number, targetCell: CellCoord) => void;
   onRemoveItem?: (cardId: string, index: number) => void;
+  /** A pointer gesture (item drag, spread move, resize) started or ended. */
+  onGestureActiveChange?: (active: boolean) => void;
 }
 
 function SpreadItemMeta({
@@ -520,6 +522,7 @@ export function CellArtifactSequenceSpread({
   onReorder,
   onExtract,
   onRemoveItem,
+  onGestureActiveChange,
 }: CellArtifactSequenceSpreadProps) {
   const itemList = React.useMemo(
     () => surface.stackItems ?? fallbackItems(surface.itemCount ?? 0),
@@ -698,6 +701,31 @@ export function CellArtifactSequenceSpread({
   const resizeBackSyncState = resizeBackSyncFromState(state);
   const foldBackSync = foldBackSyncFromPhase(state.phase);
   const motionX = motionXFromPhase(state.phase);
+
+  // A pointer gesture in the spread holds the draft autosave under its own id.
+  const spreadGestureActiveRef = React.useRef(false);
+  const spreadGestureActive =
+    state.phase.kind === "draggingItem" ||
+    state.phase.kind === "movingSpread" ||
+    state.phase.kind === "resizing";
+  const onGestureActiveChangeRef = React.useRef(onGestureActiveChange);
+  React.useLayoutEffect(() => {
+    onGestureActiveChangeRef.current = onGestureActiveChange;
+  });
+  React.useEffect(() => {
+    if (spreadGestureActive === spreadGestureActiveRef.current) return;
+    spreadGestureActiveRef.current = spreadGestureActive;
+    onGestureActiveChangeRef.current?.(spreadGestureActive);
+  }, [spreadGestureActive]);
+  React.useEffect(
+    () => () => {
+      if (spreadGestureActiveRef.current) {
+        spreadGestureActiveRef.current = false;
+        onGestureActiveChangeRef.current?.(false);
+      }
+    },
+    [],
+  );
 
   React.useLayoutEffect(() => {
     liveRef.current = {

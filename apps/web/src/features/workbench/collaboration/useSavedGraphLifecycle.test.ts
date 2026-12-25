@@ -14,6 +14,8 @@ import type {
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { deferred } from "../test/deferred";
 import { renderHook } from "../test/renderHook";
+import type { AutosaveHold, SaveOutcome } from "./graph-autosave-reducer";
+import { NEW_GRAPH_NAME } from "./saved-graph-dirtiness";
 import { useGraphAutosave } from "./useGraphAutosave";
 import { useSavedGraphLifecycle } from "./useSavedGraphLifecycle";
 
@@ -208,6 +210,9 @@ function submittedDocuments(): SavedGraphDocument[] {
 
 type LifecycleOptions = Parameters<typeof useSavedGraphLifecycle>[0];
 
+const NO_HOLDS: ReadonlySet<AutosaveHold> = new Set();
+const PERSISTENCE: ReadonlySet<AutosaveHold> = new Set(["persistence"]);
+
 interface LifecycleCallbacks {
   replaceDocument: ReturnType<typeof vi.fn>;
   replacePresentation: ReturnType<typeof vi.fn>;
@@ -333,7 +338,8 @@ describe("useSavedGraphLifecycle document ownership", () => {
       const hook = await renderHook((props: LifecycleOptions) => {
         const lifecycle = useSavedGraphLifecycle(props);
         useGraphAutosave({
-          enabled: !lifecycle.persistenceOperationBusy,
+          scope: "workspace-1:draft:0",
+          holds: lifecycle.persistenceOperationBusy ? PERSISTENCE : NO_HOLDS,
           dirty: lifecycle.isDirty,
           fingerprint: lifecycle.currentFingerprint,
           save: lifecycle.saveCurrentGraph,
@@ -361,7 +367,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
     const { options } = lifecycleOptions(null);
     const hook = await renderHook(useSavedGraphLifecycle, options);
 
-    let save!: Promise<void>;
+    let save!: Promise<SaveOutcome>;
     await React.act(async () => {
       save = hook.result.current.saveCurrentGraph("First save");
       await hook.result.current.saveCurrentGraph("Duplicate");
@@ -718,11 +724,15 @@ describe("useSavedGraphLifecycle document ownership", () => {
     await React.act(async () => {
       hook.result.current.setGraphName("Local draft");
     });
-    let savePromise!: Promise<void>;
+    let savePromise!: Promise<SaveOutcome>;
     await React.act(async () => {
       savePromise = hook.result.current.saveCurrentGraph();
       await Promise.resolve();
     });
+    // Back or Forward mid-save: the Project does not exist yet, so it asks.
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+    await hook.rerender(options);
+    await React.act(async () => hook.result.current.resolveLeave(true));
     await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
     await waitFor(() => hook.result.current.activeGraph?.id === GRAPH_B_ID);
 
@@ -810,7 +820,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
     await React.act(async () => {
       hook.result.current.setGraphName("Created graph");
     });
-    let savePromise!: Promise<void>;
+    let savePromise!: Promise<SaveOutcome>;
     await React.act(async () => {
       savePromise = hook.result.current.saveCurrentGraph("Created graph");
       await Promise.resolve();
@@ -924,6 +934,20 @@ describe("useSavedGraphLifecycle document ownership", () => {
         hook.result.current.resolveLeave(false);
       });
       expect(hook.result.current.leaveRequest).toBeNull();
+    });
+
+    it("keeps the question after the room confirms the commands", async () => {
+      const { options, hook } = await openJournaledGraph("Confirmed late");
+      await hook.rerender({ ...options, hasPendingRoomCommands: true });
+      const proceed = vi.fn();
+      await React.act(async () => hook.result.current.guardLeave(proceed));
+
+      await hook.rerender(options);
+      const stillAsked = hook.result.current.leaveRequest;
+      await React.act(async () => hook.result.current.resolveLeave(true));
+
+      expect(stillAsked).not.toBeNull();
+      expect(proceed).toHaveBeenCalledOnce();
     });
 
     it("leaves without asking while the graph exists only in this tab", async () => {
@@ -1280,5 +1304,372 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     expect(hook.result.current.persistenceError).toContain(
       "remain as an unsaved draft",
     );
+  });
+});
+
+describe("useSavedGraphLifecycle first save", () => {
+  const draftDocument = {
+    name: "My draft",
+    nodes: [],
+    edges: [],
+    origins: [],
+    agents: [],
+  };
+
+  /** The head a first save creates: the Project takes the name, its Graph is "Main". */
+  function createdHead(
+    overrides: Parameters<typeof projectHead>[1] = {},
+  ): CollaborativeHead {
+    return projectHead(savedGraph(GRAPH_A_ID, "My draft"), {
+      graphName: "Main",
+      ...overrides,
+    });
+  }
+
+  async function renderDraft() {
+    api.getCollaborativeHead.mockResolvedValue(createdHead());
+    const syncGraphName = vi.fn();
+    const rendered = lifecycleOptions(null, undefined, draftDocument);
+    const options = { ...rendered.options, syncGraphName };
+    const hook = await renderHook(useSavedGraphLifecycle, options);
+    const save = async (): Promise<SaveOutcome> => {
+      let outcome!: SaveOutcome;
+      await React.act(async () => {
+        outcome = await hook.result.current.saveCurrentGraph();
+      });
+      return outcome;
+    };
+    return { ...rendered, options, hook, save, syncGraphName };
+  }
+
+  it("answers saved once the Project exists and remembers it", async () => {
+    const { hook, save } = await renderDraft();
+
+    const outcome = await save();
+
+    expect(outcome).toBe("saved");
+    expect(hook.result.current.createdFromDraftProjectId).toBe(GRAPH_A_ID);
+  });
+
+  it("answers failed when the Project cannot be created", async () => {
+    api.createProject.mockRejectedValueOnce(new Error("Connection lost"));
+    const { hook, save } = await renderDraft();
+
+    const outcome = await save();
+
+    expect(outcome).toBe("failed");
+    expect(hook.result.current.persistenceError).toBe("Connection lost");
+    expect(hook.result.current.createdFromDraftProjectId).toBeNull();
+  });
+
+  it("answers failed for a draft with no name, without creating anything", async () => {
+    const { options } = lifecycleOptions(null, undefined, {
+      ...draftDocument,
+      name: "  ",
+    });
+    const hook = await renderHook(useSavedGraphLifecycle, options);
+
+    let outcome!: SaveOutcome;
+    await React.act(async () => {
+      outcome = await hook.result.current.saveCurrentGraph();
+    });
+
+    expect(outcome).toBe("failed");
+    expect(api.createProject).not.toHaveBeenCalled();
+  });
+
+  it("answers skipped for a canvas that already has its Project", async () => {
+    const { save } = await renderDraft();
+    await save();
+
+    const outcome = await save();
+
+    expect(outcome).toBe("skipped");
+    expect(api.createProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the canvas when the room's first head is what it saved", async () => {
+    const { hook, save, callbacks, syncGraphName } = await renderDraft();
+    await save();
+
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead());
+    });
+
+    expect(callbacks.replaceDocument).not.toHaveBeenCalled();
+    expect(callbacks.replacePresentation).not.toHaveBeenCalled();
+    expect(syncGraphName).toHaveBeenCalledExactlyOnceWith("Main");
+  });
+
+  it("rebuilds for a head after the first", async () => {
+    const { hook, save, callbacks } = await renderDraft();
+    await save();
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead());
+    });
+
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead());
+    });
+
+    expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
+    expect(callbacks.replacePresentation).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["moved on", { collaborationSequence: 2 }],
+    ["was restored to another epoch", { roomEpoch: "another-epoch" }],
+  ])("rebuilds when the first head has %s", async (_case, overrides) => {
+    const { hook, save, callbacks } = await renderDraft();
+    await save();
+
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead(overrides));
+    });
+
+    expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds when the canvas changed after it was saved", async () => {
+    const { hook, save, callbacks, options } = await renderDraft();
+    await save();
+    await hook.rerender({
+      ...options,
+      document: { ...draftDocument, name: "Edited since" },
+    });
+
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead());
+    });
+
+    expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
+  });
+
+  it("routes to the Project it created when its head cannot be read", async () => {
+    const { hook, save } = await renderDraft();
+    api.getCollaborativeHead.mockRejectedValueOnce(new Error("Gone"));
+
+    const outcome = await save();
+    const retried = await save();
+
+    expect(outcome).toBe("saved");
+    expect(retried).toBe("skipped");
+    expect(api.createProject).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      `/workspaces/team/projects/${GRAPH_A_ID}`,
+      { scroll: false },
+    );
+    expect(hook.result.current.createdFromDraftProjectId).toBe(GRAPH_A_ID);
+  });
+
+  it("locks the canvas until the Project it could not read opens", async () => {
+    const { hook, save, options } = await renderDraft();
+    api.getCollaborativeHead.mockRejectedValueOnce(new Error("Gone"));
+
+    await save();
+    const lockedBeforeRoute = hook.result.current.persistenceOperationBusy;
+    const openingBeforeRoute = hook.result.current.openingGraphId;
+    await hook.rerender({ ...options, initialGraphId: GRAPH_A_ID });
+    await waitFor(() => hook.result.current.activeGraph?.id === GRAPH_A_ID);
+
+    expect(lockedBeforeRoute).toBe(true);
+    expect(openingBeforeRoute).toBe(GRAPH_A_ID);
+    expect(hook.result.current.openingGraphId).toBeNull();
+    expect(hook.result.current.persistenceOperationBusy).toBe(false);
+  });
+
+  it("does not ask before leaving a draft whose Project exists", async () => {
+    const { hook, save } = await renderDraft();
+    api.getCollaborativeHead.mockRejectedValueOnce(new Error("Gone"));
+    await save();
+    const proceed = vi.fn();
+
+    React.act(() => hook.result.current.guardLeave(proceed));
+
+    expect(proceed).toHaveBeenCalledOnce();
+  });
+
+  it("can save the next blank draft before the route has moved", async () => {
+    window.history.replaceState(null, "", "/workspaces/team/projects/new");
+    const { hook, save, options } = await renderDraft();
+    api.getCollaborativeHead.mockRejectedValueOnce(new Error("Gone"));
+    await save();
+    await React.act(async () => hook.result.current.requestNewGraph());
+    await hook.rerender({ ...options, document: { ...draftDocument } });
+
+    const outcome = await save();
+
+    expect(outcome).toBe("saved");
+    expect(api.createProject).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the adopted draft once another Project is open", async () => {
+    const { hook, save, options } = await renderDraft();
+    await save();
+
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+
+    expect(hook.result.current.createdFromDraftProjectId).toBeNull();
+  });
+
+  it("forgets the adopted draft when a new blank one is shown", async () => {
+    window.history.replaceState(null, "", "/workspaces/team/projects/new");
+    const { hook, save, callbacks } = await renderDraft();
+    await save();
+    const generation = hook.result.current.draftScopeGeneration;
+
+    await React.act(async () => hook.result.current.requestNewGraph());
+    React.act(() => {
+      hook.result.current.syncFromCollaborativeHead(createdHead());
+    });
+
+    expect(hook.result.current.createdFromDraftProjectId).toBeNull();
+    expect(hook.result.current.draftScopeGeneration).toBe(generation + 1);
+    // The blank draft's replacement, then the head's: the handoff is gone.
+    expect(callbacks.replaceDocument).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a new creation attempt after a new blank draft", async () => {
+    window.history.replaceState(null, "", "/workspaces/team/projects/new");
+    api.createProject.mockRejectedValue(new Error("Connection lost"));
+    const { hook, save, options } = await renderDraft();
+    await save();
+
+    await React.act(async () => hook.result.current.requestNewGraph());
+    await React.act(async () => hook.result.current.resolveLeave(true));
+    // The person draws the same thing again.
+    await hook.rerender({ ...options, document: { ...draftDocument } });
+    await save();
+
+    const [first, second] = api.createProject.mock.calls;
+    expect(second?.[1].command_id).not.toBe(first?.[1].command_id);
+    expect(second?.[1].project_id).not.toBe(first?.[1].project_id);
+  });
+
+  it("asks before leaving a draft that is not saved", async () => {
+    const { hook } = await renderDraft();
+    const proceed = vi.fn();
+
+    React.act(() => hook.result.current.guardLeave(proceed));
+
+    expect(proceed).not.toHaveBeenCalled();
+    expect(hook.result.current.leaveRequest).not.toBeNull();
+  });
+
+  it("asks before Back or Forward replaces a draft that is not saved", async () => {
+    const { hook, options, callbacks } = await renderDraft();
+
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+
+    expect(hook.result.current.leaveRequest).not.toBeNull();
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      "/workspaces/team/projects/new",
+      { scroll: false },
+    );
+    expect(callbacks.replaceDocument).not.toHaveBeenCalled();
+    expect(api.getCollaborativeHead).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft and its address when the person stays", async () => {
+    const { hook, options, callbacks } = await renderDraft();
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+    await hook.rerender(options);
+
+    await React.act(async () => hook.result.current.resolveLeave(false));
+
+    expect(hook.result.current.leaveRequest).toBeNull();
+    expect(hook.result.current.graphName).toBe("My draft");
+    expect(router.push).toHaveBeenCalledOnce();
+    expect(callbacks.replaceDocument).not.toHaveBeenCalled();
+  });
+
+  it("opens where history went when the person leaves", async () => {
+    const { hook, options } = await renderDraft();
+    api.getCollaborativeHead.mockResolvedValue(
+      projectHead(savedGraph(GRAPH_B_ID, "Graph B")),
+    );
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+    await hook.rerender(options);
+
+    await React.act(async () => hook.result.current.resolveLeave(true));
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+    await waitFor(() => hook.result.current.activeGraph?.id === GRAPH_B_ID);
+
+    expect(router.push).toHaveBeenLastCalledWith(
+      `/workspaces/team/projects/${GRAPH_B_ID}`,
+      { scroll: false },
+    );
+    expect(hook.result.current.leaveRequest).toBeNull();
+  });
+
+  it("does not let a first save finishing late undo a Leave", async () => {
+    const { hook, options } = await renderDraft();
+    const created = deferred<{ id: string }>();
+    api.createProject.mockReturnValue(created.promise);
+    let save!: Promise<SaveOutcome>;
+    await React.act(async () => {
+      save = hook.result.current.saveCurrentGraph();
+    });
+    await hook.rerender({ ...options, initialGraphId: GRAPH_B_ID });
+    await hook.rerender(options);
+    await React.act(async () => hook.result.current.resolveLeave(true));
+
+    await React.act(async () => {
+      created.resolve({ id: GRAPH_A_ID });
+      await save;
+    });
+
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenLastCalledWith(
+      `/workspaces/team/projects/${GRAPH_B_ID}`,
+      { scroll: false },
+    );
+  });
+
+  it("does not route to a first save that lands after Leave", async () => {
+    const { hook } = await renderDraft();
+    const created = deferred<{ id: string }>();
+    api.createProject.mockReturnValue(created.promise);
+    let save!: Promise<SaveOutcome>;
+    await React.act(async () => {
+      save = hook.result.current.saveCurrentGraph();
+    });
+    const proceed = vi.fn();
+    React.act(() => hook.result.current.guardLeave(proceed));
+    await React.act(async () => hook.result.current.resolveLeave(true));
+
+    let outcome!: SaveOutcome;
+    await React.act(async () => {
+      created.resolve({ id: GRAPH_A_ID });
+      outcome = await save;
+    });
+
+    expect(proceed).toHaveBeenCalledOnce();
+    expect(outcome).toBe("skipped");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("closes the prompt once the draft has reached the server", async () => {
+    const { hook, save } = await renderDraft();
+    React.act(() => hook.result.current.guardLeave(vi.fn()));
+    const asked = hook.result.current.leaveRequest;
+
+    await save();
+
+    expect(asked).not.toBeNull();
+    expect(hook.result.current.leaveRequest).toBeNull();
+  });
+
+  it("leaves an untouched draft without asking", async () => {
+    const { options } = lifecycleOptions(null, undefined, {
+      ...draftDocument,
+      name: NEW_GRAPH_NAME,
+    });
+    const hook = await renderHook(useSavedGraphLifecycle, options);
+    const proceed = vi.fn();
+
+    React.act(() => hook.result.current.guardLeave(proceed));
+
+    expect(proceed).toHaveBeenCalledOnce();
   });
 });

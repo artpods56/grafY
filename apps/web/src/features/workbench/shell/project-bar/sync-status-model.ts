@@ -10,6 +10,7 @@ export type SyncStatusKind =
   | "draft"
   | "saving"
   | "saved"
+  | "failed"
   | "unsaved-decisions"
   | "viewer"
   | "offline"
@@ -20,6 +21,8 @@ export interface SyncStatusInput {
   readonly draft: boolean;
   /** The draft's first save is in flight. */
   readonly saving: boolean;
+  /** The draft's last save was rejected. */
+  readonly saveFailed?: boolean;
   /** This person may not edit the saved Project. */
   readonly viewer: boolean;
   readonly roomStatus: ProjectRoomStatus;
@@ -57,9 +60,9 @@ export function outboxFull(pendingCount: number): boolean {
 
 export function syncStatus(input: SyncStatusInput): SyncStatus {
   if (input.draft) {
-    return input.saving
-      ? status("saving", t("project.sync.saving"))
-      : status("draft", t("project.sync.notSaved"));
+    if (input.saving) return status("saving", t("project.sync.saving"));
+    if (input.saveFailed) return status("failed", t("notice.saveFailed"));
+    return status("draft", t("project.sync.notSaved"));
   }
   if (outboxFull(input.pendingCount)) {
     return {

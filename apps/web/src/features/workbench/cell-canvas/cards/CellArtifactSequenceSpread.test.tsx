@@ -216,6 +216,50 @@ describe("visualSlotForSibling", () => {
 });
 
 describe("CellArtifactSequenceSpread", () => {
+  it.each([
+    ["an item drag", "[data-sequence-item]", "window"],
+    ["a spread move", '[data-sequence-move="true"]', "window"],
+    ["a resize", '[data-sequence-resize="true"]', "handle"],
+  ])(
+    "reports %s from the press to the release",
+    (_gesture, selector, listener) => {
+      const onGestureActiveChange = vi.fn();
+      const { container } = mount(20, { onGestureActiveChange });
+      const handle = q(container, selector)!;
+      const moves = listener === "handle" ? handle : window;
+
+      pointer("pointerdown", handle, 200, 100);
+      pointer("pointermove", moves, 200 + 4 * CELL_SIZE, 100);
+      const callsDuringGesture = [...onGestureActiveChange.mock.calls];
+      pointer("pointerup", moves, 200 + 4 * CELL_SIZE, 100);
+
+      expect(callsDuringGesture).toEqual([[true]]);
+      expect(onGestureActiveChange.mock.calls).toEqual([[true], [false]]);
+    },
+  );
+
+  it("releases a gesture cut off by unmounting", () => {
+    const onGestureActiveChange = vi.fn();
+    const { container } = mount(3, { onGestureActiveChange });
+    const item = q(container, "[data-sequence-item]")!;
+    pointer("pointerdown", item, 200, 100);
+    pointer("pointermove", window, 200 + 4 * CELL_SIZE, 100);
+    const root = [...roots.keys()][0]!;
+
+    React.act(() => root.unmount());
+    roots.delete(root);
+
+    expect(onGestureActiveChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("reports no gesture while the spread is idle", () => {
+    const onGestureActiveChange = vi.fn();
+
+    mount(3, { onGestureActiveChange });
+
+    expect(onGestureActiveChange).not.toHaveBeenCalled();
+  });
+
   it("lays a short sequence open in full, flush rightward from card.col", async () => {
     const { container } = mount(3);
     await React.act(async () => {});

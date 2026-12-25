@@ -15,6 +15,8 @@ import type {
 import { ApiError } from "@/lib/api/client";
 import { pickSelectOption } from "@/components/ui/select.test-helpers";
 
+import { ConfigDraftTrackerContext } from "../../config-ui/CommitOnBlur";
+
 import {
   askModelSpec,
   fixtureDocument,
@@ -45,6 +47,7 @@ function mount(
   config: Record<string, unknown>,
   props: Partial<CellOperatorCardProps> = {},
   secretInputs?: readonly CellSecretInputSpec[],
+  draftTracker: ((id: string, dirty: boolean) => void) | null = null,
 ) {
   const registry = {
     ...richRegistry,
@@ -64,13 +67,15 @@ function mount(
   roots.push(root);
   React.act(() => {
     root.render(
-      <CellOperatorCard
-        card={cards[0]!}
-        surface={secretInputs ? { ...surface, secretInputs } : surface}
-        selected
-        dragging={false}
-        {...props}
-      />,
+      <ConfigDraftTrackerContext.Provider value={draftTracker}>
+        <CellOperatorCard
+          card={cards[0]!}
+          surface={secretInputs ? { ...surface, secretInputs } : surface}
+          selected
+          dragging={false}
+          {...props}
+        />
+      </ConfigDraftTrackerContext.Provider>,
     );
   });
   return container;
@@ -355,6 +360,52 @@ describe("CellOperatorCard config interactions", () => {
       '[data-config-field="title"] input',
     );
     expect(title?.disabled).toBe(true);
+  });
+});
+
+describe("CellOperatorCard unsaved drafts", () => {
+  function mountTracked() {
+    const tracker = vi.fn();
+    const container = mount(
+      vectorLayerSpec,
+      { title: "Roads" },
+      { onConfigChange: vi.fn() },
+      undefined,
+      tracker,
+    );
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-config-field="title"] input',
+    )!;
+    React.act(() => input.focus());
+    return { tracker, input };
+  }
+
+  it("tells the shell while a field is being typed in", () => {
+    const { tracker, input } = mountTracked();
+
+    type(input, "Rivers");
+    const callsWhileTyping = [...tracker.mock.calls];
+    React.act(() => input.blur());
+
+    const id = callsWhileTyping[0]?.[0];
+    expect(callsWhileTyping).toEqual([[expect.any(String), true]]);
+    expect(tracker.mock.calls).toEqual([
+      [id, true],
+      [id, false],
+    ]);
+  });
+
+  it("lets go when the card leaves with an uncommitted draft", () => {
+    const { tracker, input } = mountTracked();
+    type(input, "Rivers");
+    const id = tracker.mock.calls[0]?.[0];
+
+    React.act(() => roots.pop()!.unmount());
+
+    expect(tracker.mock.calls).toEqual([
+      [id, true],
+      [id, false],
+    ]);
   });
 });
 

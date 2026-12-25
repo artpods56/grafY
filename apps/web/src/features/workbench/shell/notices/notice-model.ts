@@ -264,6 +264,7 @@ export function issueNotices(
     readonly onDismissSave: (message: string) => void;
     readonly onDismissRun: (message: string) => void;
     readonly onShowStep?: (nodeId: string) => void;
+    readonly onRetrySave?: () => void;
   },
 ): Notice[] {
   const notices: Notice[] = [];
@@ -285,6 +286,9 @@ export function issueNotices(
       kind: "error",
       title: t("notice.saveFailed"),
       description: persistenceError,
+      actions: handlers.onRetrySave
+        ? [{ label: t("notice.retry"), onClick: handlers.onRetrySave }]
+        : undefined,
       dismissLabel: t("notice.dismiss"),
       onDismiss: () => handlers.onDismissSave(persistenceError),
     });

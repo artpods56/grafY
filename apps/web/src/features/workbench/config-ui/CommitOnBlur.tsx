@@ -27,6 +27,17 @@ export const ConfigDraftTrackerContext = React.createContext<
   ((id: string, dirty: boolean) => void) | null
 >(null);
 
+/** Tell the tracker above about words that are not in the document yet. */
+export function useReportDraft(dirty: boolean): void {
+  const reportDraft = React.useContext(ConfigDraftTrackerContext);
+  const id = React.useId();
+  React.useLayoutEffect(() => {
+    if (!dirty || !reportDraft) return;
+    reportDraft(id, true);
+    return () => reportDraft(id, false);
+  }, [dirty, id, reportDraft]);
+}
+
 /**
  * Holds a config field's typed edits until the person leaves the field.
  *
@@ -51,14 +62,7 @@ export function CommitOnBlur({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const pendingRef = React.useRef<Pending | null>(null);
   const [pending, setPending] = React.useState<Pending | null>(null);
-  const reportDraft = React.useContext(ConfigDraftTrackerContext);
-  const id = React.useId();
-  const dirty = pending !== null;
-  React.useLayoutEffect(() => {
-    if (!dirty || !reportDraft) return;
-    reportDraft(id, true);
-    return () => reportDraft(id, false);
-  }, [dirty, id, reportDraft]);
+  useReportDraft(pending !== null);
 
   const onChangeRef = React.useRef(onChange);
   React.useEffect(() => {

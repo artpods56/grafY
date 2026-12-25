@@ -42,6 +42,9 @@ export interface ProjectSwitcherMenuProps {
   readonly onExport: (() => void) | null;
   /** The saved Project's actions; absent for a draft. */
   readonly actions: OpenProjectActions | null;
+  /** Present on a draft only: saves it now. */
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
 }
 
 /**
@@ -61,6 +64,8 @@ export function ProjectSwitcherMenu({
   onCopyLink,
   onExport,
   actions,
+  onSaveDraft = null,
+  canSaveDraft = false,
 }: ProjectSwitcherMenuProps) {
   const [open, setOpen] = React.useState(false);
   const label = t("project.switcher.label", { name: projectName });
@@ -95,6 +100,8 @@ export function ProjectSwitcherMenu({
                 onCopyLink={onCopyLink}
                 onExport={onExport}
                 actions={actions}
+                onSaveDraft={onSaveDraft}
+                canSaveDraft={canSaveDraft}
               />
             </MenuRowActions>
           </MenuRow>

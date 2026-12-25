@@ -136,3 +136,63 @@ describe("mayPlaceOnInitiatingCanvas", () => {
     ).toBe(false);
   });
 });
+
+describe("a draft that has been saved", () => {
+  const adopted = canvasPlacementTarget({
+    projectId: "project-a",
+    graphId: "main",
+    draftSessionId: "1",
+    createdFromDraftProjectId: "project-a",
+  });
+
+  it("takes what the draft started", () => {
+    const placed = mayPlaceOnInitiatingCanvas({
+      authoringEnabled: true,
+      active: adopted,
+      initiating: draft,
+    });
+
+    expect(placed).toBe(true);
+  });
+
+  it("takes what was started on the saved Project itself", () => {
+    const placed = mayPlaceOnInitiatingCanvas({
+      authoringEnabled: true,
+      active: adopted,
+      initiating: projectA,
+    });
+
+    expect(placed).toBe(true);
+  });
+
+  it("refuses what a later draft started", () => {
+    const placed = mayPlaceOnInitiatingCanvas({
+      authoringEnabled: true,
+      active: adopted,
+      initiating: laterDraft,
+    });
+
+    expect(placed).toBe(false);
+  });
+
+  it("is not adopted by another Project", () => {
+    const other = canvasPlacementTarget({
+      projectId: "project-b",
+      graphId: "main",
+      draftSessionId: "1",
+      createdFromDraftProjectId: "project-a",
+    });
+
+    expect(other).toEqual(projectB);
+  });
+
+  it("does not let a saved Project's request land on a new draft", () => {
+    const placed = mayPlaceOnInitiatingCanvas({
+      authoringEnabled: true,
+      active: draft,
+      initiating: adopted,
+    });
+
+    expect(placed).toBe(false);
+  });
+});

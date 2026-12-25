@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { t } from "@/lib/i18n";
+import { isSaveShortcutTarget } from "@/lib/keyboard";
 
 import { isLegacyGraphBoundary } from "../../authoring/project-graphs";
 import type { XYPosition } from "../../authoring/types";
@@ -25,6 +26,9 @@ import {
 } from "./keymap";
 import { commandSpec, type CommandId } from "./registry";
 import type { CommandState } from "./types";
+
+/** Review's own drafts, where the Stage answers ⌘S. */
+const REVIEW_DRAFT = "[data-review-editor], [data-review-cell-input]";
 
 /** Where a command was asked for: a point on the canvas for the "here" variants. */
 export interface CommandRunOptions {
@@ -173,13 +177,34 @@ export function useWorkbenchCommands({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
       const inSettings = isSettingsOverlayTarget(event.target);
-      if (!inSettings && !isShortcutTarget(event.target)) return;
       const id = commandForChord(event, mac);
-      if (id === null || (inSettings && id !== "app.settings")) return;
+      // `project.save` has its own listener below.
+      if (id === null || id === "project.save") return;
+      if (!inSettings && !isShortcutTarget(event.target)) return;
+      if (inSettings && id !== "app.settings") return;
       run(id, {}, event);
     };
+    // ⌘S also works from a text field (the handler blurs it first). It listens
+    // in capture because card fields and note editors stop their keys.
+    const onSaveKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      // A saved Project has no save by hand: the key stays the browser's.
+      if (!live.current.states["project.save"].visible) return;
+      if (commandForChord(event, mac) !== "project.save") return;
+      const { target } = event;
+      if (isSettingsOverlayTarget(target)) return;
+      if (!isSaveShortcutTarget(target, true)) return;
+      if (target instanceof HTMLElement && target.closest(REVIEW_DRAFT)) return;
+      // Even with nothing to save, the browser's Save Page must not open.
+      event.preventDefault();
+      if (!event.repeat) run("project.save");
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onSaveKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onSaveKey, true);
+    };
   }, [keyboard, run]);
 
   return { ...built, run };

@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
 
+import { ConfigDraftTrackerContext } from "../../config-ui/CommitOnBlur";
 import type { NumericRange } from "../cell-contracts";
 import { InlineScalarArtifact } from "./InlineScalarArtifact";
 import {
@@ -74,6 +75,87 @@ it("toggles a named switch, reverts on failure and retries the same edit", async
     focus.mockRestore();
   }
 });
+
+it("holds the draft autosave from focus until the number is stored", async () => {
+  mount = mountInlineArtifact("scalar.integer", '{"value":2}');
+  const { host, props, render } = mount;
+  const report = vi.fn();
+  const stored = Promise.withResolvers<unknown>();
+  createArtifact.mockReturnValue(stored.promise);
+  await render(
+    <ConfigDraftTrackerContext value={report}>
+      <InlineScalarArtifact {...props} numericRange={null} />
+    </ConfigDraftTrackerContext>,
+  );
+  const input = host.querySelector<HTMLInputElement>('input[type="text"]')!;
+
+  await act(async () => input.focus());
+  const onFocus = report.mock.calls.at(-1);
+  await act(async () => {
+    enterText(input, "7");
+    input.blur();
+  });
+  const whileSaving = report.mock.calls.at(-1);
+  await act(async () =>
+    stored.resolve({ ...props.artifact, artifact_id: "a2" }),
+  );
+
+  expect(onFocus).toEqual([expect.any(String), true]);
+  expect(whileSaving).toEqual(onFocus);
+  expect(report.mock.calls.at(-1)).toEqual([onFocus?.[0], false]);
+});
+
+it("holds the draft autosave while a toggle is being stored", async () => {
+  mount = mountInlineArtifact("scalar.boolean", '{"value":false}');
+  const { host, props, render } = mount;
+  const report = vi.fn();
+  const stored = Promise.withResolvers<unknown>();
+  createArtifact.mockReturnValue(stored.promise);
+  await render(
+    <ConfigDraftTrackerContext value={report}>
+      <InlineScalarArtifact {...props} numericRange={null} />
+    </ConfigDraftTrackerContext>,
+  );
+  const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
+
+  await act(async () => toggle.click());
+  const whileSaving = report.mock.calls.at(-1);
+  await act(async () =>
+    stored.resolve({ ...props.artifact, artifact_id: "a2" }),
+  );
+
+  expect(whileSaving).toEqual([expect.any(String), true]);
+  expect(report.mock.calls.at(-1)).toEqual([whileSaving?.[0], false]);
+});
+
+it.each(["cancel", "unmount"])(
+  "releases the draft autosave on %s",
+  async (way) => {
+    mount = mountInlineArtifact("scalar.integer", '{"value":2}');
+    const { host, props, render } = mount;
+    const report = vi.fn();
+    const tracked = (editor: boolean) => (
+      <ConfigDraftTrackerContext value={report}>
+        {editor ? (
+          <InlineScalarArtifact {...props} numericRange={null} />
+        ) : null}
+      </ConfigDraftTrackerContext>
+    );
+    await render(tracked(true));
+    const input = host.querySelector<HTMLInputElement>('input[type="text"]')!;
+    await act(async () => {
+      input.focus();
+      enterText(input, "7");
+    });
+    const whileTyping = report.mock.calls.at(-1);
+
+    if (way === "cancel") await act(async () => pressKey(input, "Escape"));
+    else await render(tracked(false));
+
+    expect(whileTyping).toEqual([expect.any(String), true]);
+    expect(report.mock.calls.at(-1)).toEqual([whileTyping?.[0], false]);
+  },
+);
 
 it("renders a producer-linked boolean as a readout with no switch", async () => {
   mount = mountInlineArtifact("scalar.boolean", '{"value":true}');

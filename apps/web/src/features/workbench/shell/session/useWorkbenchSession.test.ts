@@ -37,6 +37,7 @@ const sync = {
   projectCatalog: { key: "" },
   activeGraph: null,
   openGraphId: null,
+  effectiveProjectId: null,
   localAuthoringEnabled: true,
   callTrail: [],
   projectRoom: {
@@ -121,6 +122,27 @@ const note = {
   ...createAnnotationNode("text", { x: 0, y: 500 }, "note"),
   selected: false,
 };
+
+it("keeps the draft session while another Project's address is held back", async () => {
+  const hook = await renderHook(
+    (projectId: string | null) =>
+      useWorkbenchSession({
+        workspaceId: "workspace",
+        workspaceSlug: "workspace",
+        projectId,
+        useMode: false,
+      }),
+    null as string | null,
+  );
+
+  await hook.rerender("project-2");
+  const whileHeld = hook.result.current.canvasTargetRef.current;
+  await hook.rerender(null);
+  const afterStay = hook.result.current.canvasTargetRef.current;
+
+  expect(whileHeld).toEqual({ kind: "draft", sessionId: "1" });
+  expect(afterStay).toEqual({ kind: "draft", sessionId: "1" });
+});
 
 it("keeps scene, draft presentation and execution inputs stable as selection moves across layers", async () => {
   const { result } = await renderHook(useSessionScene, undefined);

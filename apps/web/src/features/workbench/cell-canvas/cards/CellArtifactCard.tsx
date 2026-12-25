@@ -89,6 +89,7 @@ import {
   isInlineTextDirty,
   reduceInlineTextEditSession,
 } from "../../artifacts/artifact-renderers/inline-text-edit-session";
+import { useReportDraft } from "../../config-ui/CommitOnBlur";
 import { EvalArtifactRenderer } from "../../artifacts/artifact-renderers/eval/eval-artifact-renderer";
 import { HtmlPageFill } from "../../artifacts/artifact-renderers/html-page-fill";
 import { useHtmlPage } from "../../artifacts/artifact-renderers/html-page";
@@ -2107,6 +2108,11 @@ function LiveCardText({
   const error = draft?.kind === "editing" ? draft.error : null;
   const showEditor =
     canEditInline && (editing || draft !== null || (!rendered && selected));
+  const [focused, setFocused] = React.useState(false);
+  // A removed editor reports no blur.
+  if (focused && !showEditor) setFocused(false);
+  // Saving the Project while the words are only here would pause editing.
+  useReportDraft(focused || saving || draft !== null);
 
   if (baseText === null && data === undefined && !loadError) {
     return <PreviewSkeleton kind="text" loading status="Loading text…" />;
@@ -2204,7 +2210,9 @@ function LiveCardText({
           placeholder="Enter text…"
           {...areaProps}
           className={`nodrag nowheel ${areaProps.className ?? ""}`}
+          onBlur={() => setFocused(false)}
           onFocus={() => {
+            setFocused(true);
             if (!draft) {
               dispatch({
                 type: "start",

@@ -4,6 +4,7 @@ import * as React from "react";
 import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
+import { ConfigDraftTrackerContext } from "../config-ui/CommitOnBlur";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
   selectionLinkCapability,
@@ -203,8 +204,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   requestedGraphId: string | null;
   useMode: boolean;
 }) {
-  // The address names a Project; the Graphs live inside it.
-  const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
   const [toastManager] = React.useState(createNoticeManager);
   const {
@@ -217,10 +216,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const session = useWorkbenchSession({
     workspaceId,
     workspaceSlug,
-    projectId,
+    projectId: initialProjectId,
     useMode,
   });
   const {
+    // The address names a Project; the Graphs live inside it. It stays null
+    // while the canvas holds back an address that would replace a draft.
+    projectId,
     registry,
     registryError,
     permissions,
@@ -336,10 +338,21 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
+    autosaveStatus,
+    canManualSave: canSaveDraftNow,
+    triggerManualSave,
+    setAutosaveHold,
     leaveRequest,
     guardLeave,
     resolveLeave,
   } = sync;
+  // A text field mid-edit holds the draft autosave until it commits on blur.
+  const reportTextDraft = React.useCallback(
+    (id: string, dirty: boolean) => {
+      setAutosaveHold("textDraft", id, dirty);
+    },
+    [setAutosaveHold],
+  );
   const canSubmitRoomCommands = !useMode && projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
   const savedProjectName = projectRoom.head?.name ?? "";
@@ -363,6 +376,15 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     ownRunsOnOpenGraph,
     activeRuns,
   } = run;
+  // Manual save of a draft: blur any active field first so a pending
+  // CommitOnBlur edit commits, then trigger the save.
+  const saveDraftNow = React.useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    triggerManualSave();
+  }, [triggerManualSave]);
+  const onSaveDraft = projectId === null ? saveDraftNow : null;
   const ownRunIds = React.useMemo(
     () => new Set(ownRuns.map((run) => run.runId)),
     [ownRuns],
@@ -851,6 +873,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     engine,
     projectRoom,
     onDragCardsProgress,
+    setAutosaveHold,
     closeGridPanel,
     cleanupPanelOpen,
     setCleanupPanelOpen,
@@ -1371,6 +1394,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       openGraphMenu: () => panel.openView("steps"),
       openShortcuts: () => setShortcutsOpen(true),
       toggleSettings: () => settingsRoute.toggle(),
+      saveDraftNow,
+      canManualSaveDraft: canSaveDraftNow,
     });
   // On a phone the selection action bar covers the canvas bottom: lift the
   // card the person just picked above it (§4 F11).
@@ -1682,6 +1707,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     dismissPersistenceError,
     dismissRunError,
     cardActivity,
+    onRetrySave: autosaveStatus === "failed" ? triggerManualSave : undefined,
     dismissLinkedView,
     engineConnectNotice,
     undoEngineConnect,
@@ -1910,6 +1936,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       onCopyLink={copyViewLink}
       onExport={exportProject}
       projectActions={projectActions}
+      onSaveDraft={onSaveDraft}
+      canSaveDraft={canSaveDraftNow}
+      saveFailed={autosaveStatus === "failed"}
       graphMenu={graphMenu}
       saving={saving}
       canEditProject={canEditProject}
@@ -2029,6 +2058,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         copyViewLink={copyViewLink}
         exportProject={exportProject}
         projectActions={projectActions}
+        onSaveDraft={onSaveDraft}
+        canSaveDraft={canSaveDraftNow}
         projectActionDialogs={projectActionDialogs}
         projectCrumb={projectCrumb}
         onNavigateAway={navigateAway}
@@ -2089,7 +2120,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   return (
     <NodeProgressContext.Provider value={progressSource}>
-      {layout}
+      <ConfigDraftTrackerContext.Provider value={reportTextDraft}>
+        {layout}
+      </ConfigDraftTrackerContext.Provider>
     </NodeProgressContext.Provider>
   );
 });

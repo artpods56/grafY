@@ -568,11 +568,32 @@ enforced by `apps/web/src/architecture.test.ts`.
   while there is no room); [`collaboration/useSavedGraphLifecycle.ts`](../../apps/web/src/features/workbench/collaboration/useSavedGraphLifecycle.ts)
   creates a Project from a new draft and projects the active Graph from the live head.
 
-The draft at `/projects/new` supports manual Save and a one-second autosave after
-editing pauses. Creation writes the draft and its first checkpoint in one transaction.
-A retry of the same draft reuses the Project and command IDs for that creation.
-Once the Project exists, canvas edits are live-saved through room commands.
-The project bar's sync word shows `Saving…` while commands await confirmation and `Saved` when synced.
+The draft at `/projects/new` supports manual Save (⌘S, the project menu's "Save now") and
+a one-second autosave after editing pauses. Creation writes the draft and its first
+checkpoint in one transaction. A retry of the same draft reuses the Project and command
+IDs for that creation. Once the Project exists, canvas edits are live-saved through room
+commands. The project bar's sync word shows `Saving…` while commands await confirmation
+and `Saved` when synced.
+
+The draft autosave never fires while something holds it. Alongside a running Run, a
+Project operation in flight, an unavailable registry and an open leave prompt, the holds
+are: a canvas gesture (drag, pan, marquee, resize, connect — `gesture`), words not yet in
+the document (`textDraft`: a config field or inline editor mid-edit, and a text, JSON or
+scalar artifact card that is focused, unsaved or storing its new artifact), and each file
+upload in flight (`upload`). A save by hand is refused under the first four and waits for
+a gesture, an open editor or an upload to end. It blurs the focused field first, so only
+an editor that does not commit on blur, or is still storing what it committed, makes it
+wait. A rejected save is not retried automatically: the sync word shows `Couldn't save`
+and the notice offers Retry, which saves by hand. The first save keeps the canvas as it is when
+the room's first head matches it. Nothing pending carries over to another draft: the
+autosave resets when the route, the Workspace or the draft changes.
+
+Leaving an unsaved draft asks first, Back and Forward included. The question follows what
+the canvas holds, not the address: a draft stays at risk until a head replaces it or its
+Project exists. Until Back or Forward is approved, the new address reaches neither the room
+nor the canvas: a room's first head would replace the draft, and Stay must leave the same
+draft an in-flight upload was started on. A question about unconfirmed room commands stays
+open after the room confirms them, because its answer is where the person goes.
 Review decisions are not room commands: they stay in the open review until its Save writes
 a decisions table, and they are lost if the review closes. While any are unsaved the sync
 word counts them instead of saying `Saved`, and leaving the review asks first.

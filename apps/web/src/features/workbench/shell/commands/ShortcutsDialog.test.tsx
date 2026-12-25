@@ -46,6 +46,15 @@ describe("shortcutRows", () => {
       label: "Duplicate",
       keys: "Ctrl+D",
     });
+    // project.save appears in the graph group with its ⌘S chord.
+    const graph = shortcutRows(true).find(
+      (section) => section.group === "graph",
+    );
+    expect(graph?.rows).toContainEqual({
+      id: "project.save",
+      label: "Save now",
+      keys: "⌘S",
+    });
   });
 });
 
@@ -92,4 +101,17 @@ it("includes review aliases and View search in shortcut help", () => {
     "K / ArrowLeft",
   );
   expect(rows.find((row) => row.id === "findViews")?.keys).toBe("Ctrl+K");
+});
+
+it("lists Save now only for a draft", () => {
+  const ids = (projectSaved: boolean) =>
+    shortcutRows(true, projectSaved)
+      .flatMap((section) => section.rows)
+      .map((row) => row.id);
+
+  const draft = ids(false);
+  const saved = ids(true);
+
+  expect(draft).toContain("project.save");
+  expect(saved).not.toContain("project.save");
 });

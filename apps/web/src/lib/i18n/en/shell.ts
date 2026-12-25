@@ -42,6 +42,7 @@ export const shell = {
   "project.leaveDecisions.leave": "Drop and leave",
   "project.revoked": "You no longer have access to that project.",
   "project.menu.rename": "Rename…",
+  "project.menu.saveNow": "Save now",
   "project.menu.versionHistory": "Version history…",
   "project.menu.copyLink": "Copy link to this view",
   "project.menu.duplicate": "Duplicate project",

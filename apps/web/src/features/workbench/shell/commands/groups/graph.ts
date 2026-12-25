@@ -1,4 +1,4 @@
-import { CornerDownRight, CornerUpLeft, Layers } from "lucide-react";
+import { CornerDownRight, CornerUpLeft, Layers, Save } from "lucide-react";
 
 import type { CommandSpec } from "../types";
 
@@ -25,6 +25,15 @@ export const graphCommands = [
     labelKey: "graph.back",
     icon: CornerUpLeft,
     surfaces: ["sel", "ctx"],
+    group: "graph",
+  },
+  {
+    // Saves an unsaved draft now; hidden on a saved Project.
+    id: "project.save",
+    labelKey: "project.menu.saveNow",
+    icon: Save,
+    shortcut: { key: "s", mod: true },
+    surfaces: ["kbd"],
     group: "graph",
   },
 ] as const satisfies readonly CommandSpec[];

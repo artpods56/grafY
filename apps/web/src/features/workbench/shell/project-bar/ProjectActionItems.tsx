@@ -9,6 +9,7 @@ import {
   History,
   Link,
   Pencil,
+  Save,
   Send,
   Trash2,
 } from "lucide-react";
@@ -40,6 +41,9 @@ export interface ProjectActionItemsProps {
   /** Absent until the Project is saved. */
   readonly onExport: (() => void) | null;
   readonly actions: OpenProjectActions | null;
+  /** Present on a draft only: saves it now. */
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
 }
 
 /**
@@ -56,6 +60,8 @@ export function ProjectActionItems({
   onCopyLink,
   onExport,
   actions,
+  onSaveDraft = null,
+  canSaveDraft = false,
 }: ProjectActionItemsProps) {
   const gate = (allowed: boolean | undefined, title: string) =>
     allowed ? {} : { disabled: true, title: actions ? title : undefined };
@@ -68,6 +74,15 @@ export function ProjectActionItems({
       >
         {t("project.menu.rename")}
       </MenuItem>
+      {onSaveDraft ? (
+        <MenuItem
+          icon={<Save size={13} />}
+          disabled={!canSaveDraft}
+          onClick={onSaveDraft}
+        >
+          {t("project.menu.saveNow")}
+        </MenuItem>
+      ) : null}
       {open ? (
         <>
           <MenuItem

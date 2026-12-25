@@ -13,7 +13,8 @@ export function SyncStatus({ status }: { status: SyncStatusValue }) {
   const warning =
     status.kind === "offline" ||
     status.kind === "paused" ||
-    status.kind === "unsaved-decisions";
+    status.kind === "unsaved-decisions" ||
+    status.kind === "failed";
   return (
     <span
       role="status"

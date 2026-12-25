@@ -38,6 +38,9 @@ export interface ProjectBarProps {
   readonly onExport: (() => void) | null;
   /** The saved Project's actions (F2); absent for a draft. */
   readonly projectActions?: OpenProjectActions | null;
+  /** Present on a draft only: saves it now. */
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
   /** Absent before the first save: a draft has no Graphs to choose from. */
   readonly graphMenu: GraphMenuModel | null;
   /** Stage takes the same breadcrumb position as a selected canvas graph. */
@@ -96,6 +99,8 @@ export function ProjectBar({
   onCopyLink,
   onExport,
   projectActions = null,
+  onSaveDraft = null,
+  canSaveDraft = false,
   graphMenu,
   activeViewTitle = null,
   sync,
@@ -216,6 +221,8 @@ export function ProjectBar({
           onCopyLink={onCopyLink}
           onExport={onExport}
           actions={projectActions}
+          onSaveDraft={onSaveDraft}
+          canSaveDraft={canSaveDraft}
         />
       </div>
       {modeSwitch ? (

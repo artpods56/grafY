@@ -81,6 +81,8 @@ export interface WorkbenchDialogsProps extends ProjectViewNavigation {
   readonly copyViewLink: (() => void) | null;
   readonly exportProject: (() => void) | null;
   readonly projectActions: ProjectBarProps["projectActions"];
+  readonly onSaveDraft?: (() => void) | null;
+  readonly canSaveDraft?: boolean;
   readonly projectActionDialogs: React.ReactNode;
   readonly projectCrumb: ProjectBarProps["crumb"];
   readonly onNavigateAway: (href: string) => void;
@@ -185,6 +187,8 @@ export function WorkbenchDialogs({
   copyViewLink,
   exportProject,
   projectActions,
+  onSaveDraft = null,
+  canSaveDraft = false,
   projectActionDialogs,
   projectCrumb,
   onNavigateAway,
@@ -284,6 +288,8 @@ export function WorkbenchDialogs({
             onCopyLink={copyViewLink}
             onExport={exportProject}
             projectActions={projectActions}
+            onSaveDraft={onSaveDraft}
+            canSaveDraft={canSaveDraft}
             crumb={projectCrumb}
             onNavigate={onNavigateAway}
             presenceStore={projectId === null ? null : presenceStore}
@@ -306,6 +312,7 @@ export function WorkbenchDialogs({
         <ShortcutsDialog
           open={shortcutsOpen}
           onOpenChange={onShortcutsOpenChange}
+          projectSaved={projectId !== null}
         />
       </DialogBoundary>
       {projectActionDialogs}

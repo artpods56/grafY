@@ -538,6 +538,8 @@ export function useWorkbenchSession({
     presentationRoomSyncRef,
   });
   const {
+    // `projectId` is the address; this is the Project the canvas follows.
+    effectiveProjectId,
     activeGraph,
     isDirty,
     projectRoom,
@@ -584,7 +586,7 @@ export function useWorkbenchSession({
     nodes,
     edges,
     origins: authoredDocument.origins,
-    projectId,
+    projectId: effectiveProjectId,
     activeGraph,
     currentExecutionFingerprint,
     canRunSavedGraph,
@@ -611,15 +613,16 @@ export function useWorkbenchSession({
     localAuthoringEnabledRef.current = localAuthoringEnabled;
     const draftSession = advanceDraftSession(
       placementProjectIdRef.current,
-      projectId,
+      effectiveProjectId,
       draftSessionRef.current,
     );
     draftSessionRef.current = draftSession;
-    placementProjectIdRef.current = projectId;
+    placementProjectIdRef.current = effectiveProjectId;
     canvasTargetRef.current = canvasPlacementTarget({
-      projectId,
+      projectId: effectiveProjectId,
       graphId: openGraphId,
       draftSessionId: String(draftSession),
+      createdFromDraftProjectId: sync.createdFromDraftProjectId,
     });
     localAuthoringBlockedMessageRef.current = localAuthoringBlockedMessage;
     executionRunningRef.current = run.isExecutionRunning;
@@ -628,19 +631,20 @@ export function useWorkbenchSession({
       clear: run.clearRunError,
     };
   }, [
+    effectiveProjectId,
     localAuthoringBlockedMessage,
     localAuthoringEnabled,
     openGraphId,
-    projectId,
     run.clearRunError,
     run.isExecutionRunning,
     run.setRunError,
+    sync.createdFromDraftProjectId,
   ]);
 
   return {
     retryWindowSizes,
     windowSizes,
-    projectId,
+    projectId: effectiveProjectId,
     registry,
     registryError,
     permissions,

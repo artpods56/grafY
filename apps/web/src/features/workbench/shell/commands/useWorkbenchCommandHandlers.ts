@@ -105,6 +105,8 @@ export interface UseWorkbenchCommandHandlersInput {
   readonly openGraphMenu: () => void;
   readonly openShortcuts: () => void;
   readonly toggleSettings: () => void;
+  readonly saveDraftNow: () => void;
+  readonly canManualSaveDraft: boolean;
 }
 
 export interface WorkbenchCommandHandlersResult {
@@ -174,6 +176,8 @@ export function useWorkbenchCommandHandlers(
     openGraphMenu,
     openShortcuts,
     toggleSettings,
+    saveDraftNow,
+    canManualSaveDraft,
   } = input;
 
   const {
@@ -371,6 +375,7 @@ export function useWorkbenchCommandHandlers(
     },
     "graph.back": () => stageActions.requestLeave({ kind: "backFromCall" }),
     "graph.switch": openGraphMenu,
+    "project.save": saveDraftNow,
     "app.help.shortcuts": openShortcuts,
     "app.settings": toggleSettings,
   };
@@ -425,6 +430,7 @@ export function useWorkbenchCommandHandlers(
       canvasLab: canvasLabEnabled,
       projectSaved: projectId !== null,
       canCopyLink: Boolean(copyViewLink),
+      canManualSaveDraft,
       review: {
         open: stageOpen,
         selection: selectionReviewTarget !== null,

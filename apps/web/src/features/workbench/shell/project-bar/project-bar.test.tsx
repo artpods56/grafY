@@ -307,4 +307,46 @@ describe("ProjectBar", () => {
     expect(group?.querySelectorAll('[role="img"]').length).toBe(3);
     expect(group?.textContent).toContain("+2");
   });
+
+  it("shows Save now in the project menu on a draft only", () => {
+    const onSaveDraft = vi.fn();
+    // Draft: the menu offers Save now.
+    mount({ onSaveDraft, canSaveDraft: true });
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Project: Untitled project"]',
+      )!,
+    );
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Actions for Untitled project"]',
+      )!,
+    );
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    const saveItem = items.find((item) => item.textContent === "Save now");
+    expect(saveItem).toBeDefined();
+    click(saveItem as HTMLElement);
+    expect(onSaveDraft).toHaveBeenCalledOnce();
+    cleanup();
+
+    // Saved Project: no Save now.
+    mount({ onSaveDraft: null });
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Project: Untitled project"]',
+      )!,
+    );
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Actions for Untitled project"]',
+      )!,
+    );
+    const items2 = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    const saveItem2 = items2.find((item) => item.textContent === "Save now");
+    expect(saveItem2).toBeUndefined();
+  });
 });

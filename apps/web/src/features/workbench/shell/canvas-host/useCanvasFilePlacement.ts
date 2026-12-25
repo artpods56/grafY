@@ -115,6 +115,8 @@ export type UseCanvasFilePlacementInput = {
   screenToCanvasPoint: (point: XYPosition) => WorldPoint | undefined;
   pendingFolderDrop: PendingFolderDropState | null;
   setPendingFolderDrop: (drop: PendingFolderDropState | null) => void;
+  /** One upload started or settled: holds the draft autosave while in flight. */
+  onUploadActiveChange?: (uploadId: string, active: boolean) => void;
 };
 
 /**
@@ -146,7 +148,25 @@ export function useCanvasFilePlacement({
   screenToCanvasPoint,
   pendingFolderDrop,
   setPendingFolderDrop,
+  onUploadActiveChange,
 }: UseCanvasFilePlacementInput) {
+  const onUploadActiveChangeRef = React.useRef(onUploadActiveChange);
+  React.useLayoutEffect(() => {
+    onUploadActiveChangeRef.current = onUploadActiveChange;
+  });
+  const uploadCountRef = React.useRef(0);
+  const activeUploadsRef = React.useRef(new Set<string>());
+  // Always release the upload holds on unmount, even mid-flight.
+  React.useEffect(() => {
+    const activeUploads = activeUploadsRef.current;
+    return () => {
+      for (const uploadId of activeUploads) {
+        onUploadActiveChangeRef.current?.(uploadId, false);
+      }
+      activeUploads.clear();
+    };
+  }, []);
+
   /**
    * A single file follows the pointer. A row is wider than its drag image,
    * so nudge the entire row together if a neighbor would be covered.
@@ -234,6 +254,10 @@ export function useCanvasFilePlacement({
       const items: PlacedLibraryItem[] = [];
       const failed: string[] = [];
       let reason = "";
+      uploadCountRef.current += 1;
+      const uploadId = `canvas-upload-${uploadCountRef.current}`;
+      activeUploadsRef.current.add(uploadId);
+      onUploadActiveChangeRef.current?.(uploadId, true);
       try {
         for (const [index, file] of files.entries()) {
           setCanvasUpload(
@@ -305,6 +329,11 @@ export function useCanvasFilePlacement({
             point ?? visibleCanvasPoint(),
             !point,
           );
+        }
+        // Released once the cards are placed, so a save that waited for this
+        // upload includes them.
+        if (activeUploadsRef.current.delete(uploadId)) {
+          onUploadActiveChangeRef.current?.(uploadId, false);
         }
         setCanvasUpload(null);
         if (failed.length > 0) {

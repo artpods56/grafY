@@ -410,6 +410,29 @@ describe("commandStates", () => {
     expect(editing["run.outOfDate"].visible).toBe(false);
     expect(editing["review.saveNext"].visible).toBe(true);
   });
+
+  it("hides project.save on a saved Project", () => {
+    const savedProject = testContext();
+
+    const state = commandStates(savedProject)["project.save"];
+
+    expect(state.visible).toBe(false);
+  });
+
+  it.each([true, false])(
+    "shows project.save on a draft, enabled as a save by hand is (%s)",
+    (canManualSaveDraft) => {
+      const draft = testContext([], {
+        projectSaved: false,
+        canManualSaveDraft,
+      });
+
+      const state = commandStates(draft)["project.save"];
+
+      expect(state.visible).toBe(true);
+      expect(state.enabled).toBe(canManualSaveDraft);
+    },
+  );
 });
 
 it.each(["step", "output"] as const)(

@@ -247,6 +247,10 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   exposeDebugApi?: boolean;
   onMoveCards?: (moves: readonly CellCardMove[]) => void;
   onDragCardsProgress?: (positions: readonly CellCardMove[] | null) => void;
+  /** A canvas gesture (drag, pan, marquee, resize, connect) started or ended. */
+  onGestureActiveChange?: (active: boolean) => void;
+  /** A pointer gesture inside an open sequence spread started or ended. */
+  onSpreadGestureActiveChange?: (active: boolean) => void;
   onResizeCard?: (commit: CellResizeCommit) => void;
   onCanConnect?: (candidate: CellConnectionEnds) => boolean;
   onConnect?: (connection: CellConnectionEnds) => void;
@@ -710,6 +714,8 @@ export function CellCanvas({
   exposeDebugApi = false,
   onMoveCards,
   onDragCardsProgress,
+  onGestureActiveChange,
+  onSpreadGestureActiveChange,
   onResizeCard,
   onCanConnect,
   onConnect,
@@ -907,6 +913,10 @@ export function CellCanvas({
   } | null>(null);
   const onMoveCardsRef = React.useRef(onMoveCards);
   const onDragCardsProgressRef = React.useRef(onDragCardsProgress);
+  const onGestureActiveChangeRef = React.useRef(onGestureActiveChange);
+  const onSpreadGestureActiveChangeRef = React.useRef(
+    onSpreadGestureActiveChange,
+  );
   const onResizeCardRef = React.useRef(onResizeCard);
   const onCanConnectRef = React.useRef(onCanConnect);
   const onConnectRef = React.useRef(onConnect);
@@ -1621,6 +1631,8 @@ export function CellCanvas({
 
     onMoveCardsRef.current = onMoveCards;
     onDragCardsProgressRef.current = onDragCardsProgress;
+    onGestureActiveChangeRef.current = onGestureActiveChange;
+    onSpreadGestureActiveChangeRef.current = onSpreadGestureActiveChange;
     onResizeCardRef.current = onResizeCard;
     onCanConnectRef.current = canWire;
     onConnectRef.current = onConnect;
@@ -1639,6 +1651,10 @@ export function CellCanvas({
     onStatsChangeRef.current = onStatsChange;
   });
 
+  // A gesture in flight holds the draft autosave: report each idle<->active
+  // flip once, through a ref so a new callback identity never re-fires it.
+  const gestureActiveRef = React.useRef(false);
+
   React.useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -1650,8 +1666,26 @@ export function CellCanvas({
         dragProgressActiveRef.current = false;
         onDragCardsProgressRef.current?.(null);
       }
+      if (gestureActiveRef.current) {
+        gestureActiveRef.current = false;
+        onGestureActiveChangeRef.current?.(false);
+      }
     };
   }, []);
+
+  const gestureActive = phase.kind !== "idle";
+  React.useEffect(() => {
+    if (gestureActive === gestureActiveRef.current) return;
+    gestureActiveRef.current = gestureActive;
+    onGestureActiveChangeRef.current?.(gestureActive);
+  }, [gestureActive]);
+
+  const handleSpreadGestureActiveChange = React.useCallback(
+    (active: boolean) => {
+      onSpreadGestureActiveChangeRef.current?.(active);
+    },
+    [],
+  );
 
   const commitSelection = React.useCallback(
     (next: { cardIds?: Iterable<string>; pipeIds?: Iterable<string> }) => {
@@ -3291,6 +3325,7 @@ export function CellCanvas({
                       ? onRemoveArtifactCardItem
                       : undefined
                   }
+                  onGestureActiveChange={handleSpreadGestureActiveChange}
                 />
               </React.Suspense>
             </ErrorBoundary>
