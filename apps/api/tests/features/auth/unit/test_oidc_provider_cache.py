@@ -3,7 +3,9 @@
 import asyncio
 from collections.abc import Callable
 from functools import partial
+import gc
 from typing import cast
+import weakref
 
 import httpx
 import pytest
@@ -246,6 +248,7 @@ async def test_recovery_replaces_the_stale_discovery_and_restarts_freshness(
     clock.now += 600
     await oidc.discover()
     issuer.answers[DISCOVERY] = json_answer(ROTATED_METADATA)
+    clock.now += 30
     recovered = await oidc.discover()
     requests_at_recovery = len(issuer.requests)
     clock.now += 299
@@ -255,6 +258,90 @@ async def test_recovery_replaces_the_stale_discovery_and_restarts_freshness(
     assert recovered.authorization_endpoint == f"{ISSUER}/authorize-v2"
     assert cached == recovered
     assert len(issuer.requests) == requests_at_recovery
+
+
+async def test_an_outage_is_not_asked_about_again_for_a_while(
+    issuer: Issuer, clock: Clock
+) -> None:
+    oidc = provider(clock)
+    validated = await oidc.discover()
+    issuer.answers[DISCOVERY] = UNREACHABLE
+    clock.now += 600
+    await oidc.discover()
+    issuer.requests.clear()
+    clock.now += 29
+
+    served = [await oidc.discover(), await oidc.discover()]
+
+    assert served == [validated, validated]
+    assert issuer.requests == []
+
+
+async def test_the_retry_pause_never_outlasts_the_stale_window(
+    issuer: Issuer, clock: Clock
+) -> None:
+    oidc = provider(clock, discovery_stale_seconds=10)
+    await oidc.discover()
+    issuer.answers[DISCOVERY] = UNREACHABLE
+    clock.now += 305
+    await oidc.discover()
+    clock.now += 5
+
+    with pytest.raises(OidcProviderUnavailableError) as failure:
+        await oidc.discover()
+
+    assert failure.value.code == "provider_discovery_unavailable"
+
+
+async def test_a_forced_refresh_asks_the_provider_during_the_retry_pause(
+    issuer: Issuer, clock: Clock
+) -> None:
+    oidc = provider(clock)
+    await oidc.keys()
+    issuer.answers[JWKS] = UNREACHABLE
+    clock.now += 600
+    await oidc.keys()
+    issuer.requests.clear()
+
+    with pytest.raises(OidcProviderUnavailableError):
+        await oidc.keys(force_refresh=True)
+
+    assert issuer.requests == [JWKS]
+
+
+@pytest.mark.parametrize("answer", [UNREACHABLE, text_answer(404)])
+async def test_callers_sharing_a_failed_refresh_get_their_own_errors(
+    issuer: Issuer, clock: Clock, answer: Answer
+) -> None:
+    oidc = provider(clock)
+    issuer.answers[DISCOVERY] = answer
+    issuer.release.clear()
+
+    callers = asyncio.gather(
+        *(oidc.discover() for _ in range(3)), return_exceptions=True
+    )
+    await issuer.received.wait()
+    issuer.release.set()
+    errors = await callers
+
+    assert len({id(error) for error in errors}) == 3
+    assert issuer.requests == [DISCOVERY]
+
+
+@pytest.mark.parametrize("answer", [UNREACHABLE, text_answer(404)])
+async def test_the_cache_does_not_retain_a_raised_error(
+    issuer: Issuer, clock: Clock, answer: Answer
+) -> None:
+    oidc = provider(clock)
+    issuer.answers[DISCOVERY] = answer
+
+    with pytest.raises(OidcProviderUnavailableError) as failure:
+        await oidc.discover()
+    raised = weakref.ref(failure.value)
+    del failure
+    gc.collect()
+
+    assert raised() is None
 
 
 @pytest.mark.parametrize("answer", [json_answer(ROTATED_METADATA), UNREACHABLE])
@@ -335,6 +422,27 @@ async def test_a_refused_key_set_never_falls_back_to_the_cache(
     issuer.answers[JWKS] = UNREACHABLE
     with pytest.raises(OidcProviderUnavailableError):
         await oidc.keys()
+
+
+async def test_a_malformed_jwks_uri_is_refused_and_drops_the_cached_keys(
+    issuer: Issuer, clock: Clock
+) -> None:
+    oidc = provider(clock)
+    await oidc.keys()
+    issuer.answers[DISCOVERY] = json_answer(
+        {**METADATA, "jwks_uri": "https://host:abc/keys"}
+    )
+    clock.now += 600
+
+    with pytest.raises(OidcProviderUnavailableError) as refused:
+        await oidc.keys()
+    issuer.answers[DISCOVERY] = json_answer(METADATA)
+    issuer.answers[JWKS] = UNREACHABLE
+    clock.now += 600
+    with pytest.raises(OidcProviderUnavailableError):
+        await oidc.keys()
+
+    assert refused.value.code == "provider_keys_unavailable"
 
 
 def signing_key(kid: str) -> tuple[bytes, dict[str, object]]:
@@ -439,6 +547,7 @@ async def test_stale_keys_still_validate_a_known_kid(
             True,
         ),
         (text_answer(503), "provider_token_endpoint_unavailable", True),
+        (text_answer(200, "<html>maintenance</html>"), "invalid_token_response", True),
         (text_answer(400), "provider_token_exchange_failed", False),
         (text_answer(401), "provider_token_exchange_failed", False),
     ],

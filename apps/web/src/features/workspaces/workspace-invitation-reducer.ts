@@ -43,7 +43,12 @@ type Action =
   | { kind: "back" }
   | { kind: "send" }
   | { kind: "sent" }
-  | { kind: "sendFailed"; error: unknown; recipientChanged?: boolean };
+  | {
+      kind: "sendFailed";
+      error: unknown;
+      recipientChanged?: boolean;
+      notFound?: boolean;
+    };
 
 type Effect =
   | { kind: "lookup"; requestId: number; snapshot: Invitation }
@@ -136,6 +141,16 @@ export const invitationReducer: EffectReducer<
           requestId,
           draft: values,
           fieldError: "recipientChanged",
+        };
+      }
+      // The confirmed recipient no longer exists: drop the stale confirmation.
+      if (action.notFound) {
+        exec({ kind: "focusEmail" });
+        return {
+          phase: "editing",
+          requestId,
+          draft: values,
+          fieldError: "notFound",
         };
       }
       exec({ kind: "reportError", error: action.error });

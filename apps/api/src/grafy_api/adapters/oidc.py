@@ -5,13 +5,15 @@ are returned without a network call for five minutes. After that, a provider tha
 cannot be reached (DNS, connection, timeout, HTTP 408, 429 or 5xx) leaves the
 last validated copy serving for a configured stale-if-error window. Any other
 answer is a verdict rather than an outage: it drops the cached copy and fails
-closed. A forced key refresh, made for an unknown signing key, never settles for
-the copy it is replacing.
+closed. After an outage the copy is served for a short while without asking
+again. A forced key refresh, made for an unknown signing key, always asks and
+never settles for the copy it is replacing.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 import hmac
 import math
 import time
@@ -34,6 +36,8 @@ from grafy_api.shared.secret_digest import digest_secret
 logger = structlog.get_logger(__name__)
 
 _FRESH_SECONDS = 300.0
+# How long an outage is believed, so that each sign-in does not wait out a timeout.
+_OUTAGE_RETRY_SECONDS = 30.0
 # The request never got a whole answer. A malformed or refused request is not
 # listed: httpx raises those as other TransportError subclasses.
 _TRANSPORT_OUTAGES = (
@@ -71,7 +75,7 @@ async def _fetch_json(url: str, *, unavailable_code: str) -> object:
                 unavailable_code, reason=f"http_{status_code}"
             ) from exc
         raise OidcProviderUnavailableError(unavailable_code) from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise OidcProviderUnavailableError(unavailable_code) from exc
 
 
@@ -112,17 +116,22 @@ class _ValidatedCache[Document]:
         self._clock = clock
         self._document: Document | None = None
         self._fetched_at = 0.0
-        self._failure: OidcProtocolError | None = None
+        self._retry_at = 0.0
+        # Builds the last fetch's error anew for each caller. A raised exception
+        # must not be kept: its traceback holds the login's code and verifier.
+        self._failure: Callable[[], OidcProtocolError] | None = None
         self._finished_fetches = 0
         self._lock = asyncio.Lock()
 
     async def get(self, *, force_refresh: bool = False) -> Document:
-        if (
-            not force_refresh
-            and self._document is not None
-            and self._clock() - self._fetched_at < _FRESH_SECONDS
-        ):
-            return self._document
+        if not force_refresh and self._document is not None:
+            now = self._clock()
+            age = now - self._fetched_at
+            if age < _FRESH_SECONDS or (
+                now < self._retry_at
+                and age < _FRESH_SECONDS + self._stale_if_error_seconds
+            ):
+                return self._document
         finished_on_arrival = self._finished_fetches
         async with self._lock:
             if self._finished_fetches == finished_on_arrival:
@@ -131,8 +140,9 @@ class _ValidatedCache[Document]:
             failure = self._failure
         if failure is None:
             return cast(Document, document)
+        error = failure()
         if (
-            isinstance(failure, _ProviderOutage)
+            isinstance(error, _ProviderOutage)
             and not force_refresh
             and document is not None
         ):
@@ -141,24 +151,27 @@ class _ValidatedCache[Document]:
                 logger.warning(
                     self._stale_event,
                     age_seconds=int(age),
-                    reason=failure.reason,
+                    reason=error.reason,
                 )
                 return document
-        raise failure.with_traceback(None)
+        raise error
 
     async def _refresh(self) -> None:
         try:
             document = await self._fetch()
         except _ProviderOutage as error:
-            self._failure = error
+            self._failure = partial(_ProviderOutage, error.code, reason=error.reason)
+            self._retry_at = self._clock() + _OUTAGE_RETRY_SECONDS
         except OidcProtocolError as error:
             # The provider answered and was refused; nothing older vouches for it.
             self._document = None
-            self._failure = error
+            self._failure = partial(type(error), error.code)
+            self._retry_at = 0.0
         else:
             self._document = document
             self._fetched_at = self._clock()
             self._failure = None
+            self._retry_at = 0.0
         self._finished_fetches += 1
 
 
@@ -254,6 +267,8 @@ class OidcProvider:
             raise OidcProviderUnavailableError(
                 "provider_token_endpoint_unavailable"
             ) from exc
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+            raise OidcProtocolError("provider_token_exchange_failed") from exc
         if _is_outage_status(response.status_code):
             raise OidcProviderUnavailableError("provider_token_endpoint_unavailable")
         if response.status_code != 200:
@@ -261,7 +276,7 @@ class OidcProvider:
         try:
             raw_payload = response.json()
         except (TypeError, ValueError) as exc:
-            raise OidcProtocolError("invalid_token_response") from exc
+            raise OidcProviderUnavailableError("invalid_token_response") from exc
         if not isinstance(raw_payload, dict):
             raise OidcProtocolError("missing_id_token")
         payload = cast(dict[str, object], raw_payload)

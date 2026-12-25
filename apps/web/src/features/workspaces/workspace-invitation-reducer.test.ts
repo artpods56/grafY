@@ -101,6 +101,30 @@ describe("Workspace invitation", () => {
     });
   });
 
+  it("drops the stale confirmation when the recipient no longer exists on send", () => {
+    const sending = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "editRole", role: "editor" },
+      { kind: "lookup" },
+      { kind: "found", requestId: 1, candidate },
+      { kind: "send" },
+    ]);
+
+    const result = runEffectReducer(invitationReducer, sending.state, {
+      kind: "sendFailed",
+      error: "missing",
+      notFound: true,
+    });
+
+    expect(result.effects).toEqual([{ kind: "focusEmail" }]);
+    expect(result.state).toEqual({
+      phase: "editing",
+      requestId: 1,
+      draft: { email: "alex@example.com", role: "editor" },
+      fieldError: "notFound",
+    });
+  });
+
   it("keeps the confirmation after any other send failure", () => {
     const sending = runEffectSequence(invitationReducer, initialInvitation, [
       { kind: "editEmail", email: "alex@example.com" },

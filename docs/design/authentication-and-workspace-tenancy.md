@@ -171,7 +171,9 @@ validated, and used without a network call for five minutes. A later refresh
 that cannot reach the provider (DNS, connection, timeout, HTTP 408, 429 or 5xx)
 keeps serving the last validated copy for a stale-if-error window counted from
 the end of those five minutes, and logs `oidc_discovery_stale` or
-`oidc_jwks_stale`.
+`oidc_jwks_stale`. For the next 30 seconds, and never past the window, that copy
+is served without asking again, so that sign-ins during an outage do not each
+wait out the five-second request timeout.
 
 | Cached document | Window | Setting (`0` turns it off) |
 | --- | --- | --- |
@@ -182,19 +184,20 @@ Stale discovery only supplies endpoint URLs for the configured issuer: the token
 exchange still needs the provider, and the ID token is still checked against
 issuer, audience, nonce and signature. Stale keys are a different trade, since a
 key can be revoked after a compromise, so their window is shorter. An unknown
-`kid` or a failed signature still forces a refresh, and that refresh never falls
-back to the cached keys.
+`kid` or a failed signature still forces a refresh, and that refresh ignores the
+30-second pause and never falls back to the cached keys.
 
 Any other answer is not an outage: another HTTP status, unreadable JSON, a wrong
-issuer, a missing endpoint, or a key set with no typed key. It drops the cached
-copy and fails closed, so a later outage cannot bring the copy back.
+issuer, a missing endpoint, a malformed key set URL, or a key set with no typed
+key. It drops the cached copy and fails closed, so a later outage cannot bring
+the copy back.
 
-When the provider is unreachable or unreadable, login start and the callback
-answer `503` (a small HTML page for a browser navigation, problem JSON
-otherwise). Rejected state, code or token stays `400`, as does a readable
-discovery document that fails validation. The cache does not survive an API
-restart, and the callback always needs the token endpoint, so a full provider
-outage still stops new sign-ins.
+When the provider is unreachable or unreadable, the token endpoint included,
+login start and the callback answer `503` (a small HTML page for a browser
+navigation, problem JSON otherwise). Rejected state, code or token stays `400`,
+as does a readable discovery document or key set that fails validation. The
+cache does not survive an API restart, and the callback always needs the token
+endpoint, so a full provider outage still stops new sign-ins.
 
 ### Session cookie and CSRF
 

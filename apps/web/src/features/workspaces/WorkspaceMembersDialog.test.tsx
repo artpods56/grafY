@@ -283,6 +283,27 @@ describe("Workspace invitations", () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("drops the stale confirmation when the recipient no longer exists on send", async () => {
+    mocks.createInvitation.mockRejectedValueOnce(
+      new ApiError(404, "recipient not found"),
+    );
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await act(async () => button("Send invitation").click());
+
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="email"]',
+    )!;
+    expect(document.body.textContent).not.toContain("Send invitation");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "No eligible GrafY user was found for that verified email",
+    );
+    expect(input.value).toBe("invitee@example.com");
+    expect(document.activeElement).toBe(input);
+  });
+
   it("discards a late match after the address changes and sends only the new confirmed invitation", async () => {
     const first = Promise.withResolvers<typeof candidate>();
     mocks.resolveCandidate

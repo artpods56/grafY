@@ -199,6 +199,11 @@ async def test_login_start_past_the_stale_window_is_unavailable(
             "provider_token_endpoint_unavailable",
         ),
         (
+            {TOKEN: lambda: httpx.Response(200, text="<html>maintenance</html>")},
+            0,
+            "invalid_token_response",
+        ),
+        (
             {
                 TOKEN: lambda: httpx.Response(200, json={"id_token": "opaque"}),
                 JWKS: unreachable,
@@ -212,7 +217,7 @@ async def test_login_start_past_the_stale_window_is_unavailable(
             "provider_discovery_unavailable",
         ),
     ],
-    ids=["token-unreachable", "token-502", "keys", "discovery"],
+    ids=["token-unreachable", "token-502", "token-html", "keys", "discovery"],
 )
 async def test_callback_during_a_provider_outage_is_unavailable(
     provider: Provider,

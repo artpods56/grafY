@@ -397,6 +397,7 @@ export function WorkspaceMembersSection() {
                 error,
                 recipientChanged:
                   error instanceof ApiError && error.code === RECIPIENT_CHANGED,
+                notFound: error instanceof ApiError && error.status === 404,
               }),
           );
           break;
