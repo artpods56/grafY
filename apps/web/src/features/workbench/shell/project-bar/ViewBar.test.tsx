@@ -375,40 +375,55 @@ describe("ViewBar with saved views", () => {
     expect(fns.onOpenProjectView).not.toHaveBeenCalled();
   });
 
-  it("shows the active callable subgraph on the Canvas segment and exits back to the caller", () => {
-    const back = vi.fn();
-    const graphMenu = {
-      open: false,
-      setOpen: vi.fn(),
-      graphs: [
-        { id: "main", name: "Main" },
-        { id: "sub", name: "Normalise spelling" },
-      ],
-      openGraph: { id: "sub", name: "Normalise spelling" },
-      triggerLabel: "Graph: Normalise spelling",
-      canEdit: true,
+  function graphMenu(
+    openGraphId: string,
+    overrides: Partial<GraphMenuModel> = {},
+  ): GraphMenuModel {
+    const graphs = [
+      { id: "main", name: "Main" },
+      { id: "sub", name: "Normalise spelling" },
+    ];
+    return {
+      graphs,
+      openGraph: graphs.find((graph) => graph.id === openGraphId) ?? null,
       canSwitch: true,
-      blockedReason: null,
-      backLabel: "Back to Main",
-      trailText: null,
-      openCallLabel: null,
-      dialog: null,
+      backLabel: null,
       switchTo: vi.fn(),
-      add: vi.fn(),
-      duplicate: vi.fn(),
-      requestRename: vi.fn(),
-      requestDelete: vi.fn(),
-      openSelectedCall: vi.fn(),
-      back,
-      closeDialog: vi.fn(),
-      confirmRename: vi.fn(),
-      confirmDelete: vi.fn(),
+      back: vi.fn(),
+      ...overrides,
     } as unknown as GraphMenuModel;
-    mount({ graphMenu });
-    const canvas = get('[data-view-canvas="Normalise spelling"]');
-    expect(canvas.textContent).toBe("Canvas · Normalise spelling");
+  }
+
+  it.each([
+    ["main", "Main"],
+    ["sub", "Normalise spelling"],
+  ])("names the open peer Graph %s without a way back", (id, name) => {
+    const menu = graphMenu(id);
+    mount({ graphMenu: menu });
+    const canvas = get("[data-view-canvas]");
+    expect(canvas.textContent).toBe(name);
+    expect(canvas.querySelector("svg")).toBeNull();
     click(canvas);
-    expect(back).toHaveBeenCalledTimes(1);
+    expect(menu.back).not.toHaveBeenCalled();
+    expect(menu.switchTo).not.toHaveBeenCalled();
+  });
+
+  it("leads back to the caller from a Graph opened through a call", () => {
+    const menu = graphMenu("sub", { backLabel: "Back to Main" });
+    mount({ graphMenu: menu });
+    const canvas = get('[data-view-canvas="Normalise spelling"]');
+    expect(canvas.textContent).toBe("Normalise spelling");
+    expect(canvas.title).toBe("Back to Main");
+    expect(canvas.querySelector("svg")).not.toBeNull();
+    click(canvas);
+    expect(menu.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays calm with one Graph and no Views", () => {
+    const only = { id: "main", name: "Main" } as GraphMenuModel["graphs"][0];
+    mount({ graphMenu: graphMenu("main", { graphs: [only] }) });
+    expect(query("[data-view-pill]")).toBeNull();
+    expect(query("[data-view-canvas]")).toBeNull();
   });
 
   it("routes viewers to Use and stops adding at twenty views", () => {

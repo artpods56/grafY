@@ -48,12 +48,14 @@ export interface GraphMenuModel {
   readonly setOpen: (open: boolean) => void;
   readonly graphs: readonly GraphDefinition[];
   readonly openGraph: GraphDefinition | null;
-  readonly breadcrumb?: string;
+  /** The named region selected on the canvas, or the open Graph. */
+  readonly breadcrumb: string;
   readonly showGraphs?: () => void;
   readonly showAll?: () => void;
-  /** The trigger names the active region of the canvas. */
   readonly triggerLabel: string;
   readonly canEdit: boolean;
+  /** A Project keeps at least one Graph, so the last one stays. */
+  readonly canDelete: boolean;
   readonly canSwitch: boolean;
   /** Why switching is refused now, or null. */
   readonly blockedReason: string | null;
@@ -107,15 +109,17 @@ export function useGraphMenu({
   const [dialog, setDialog] = React.useState<GraphMenuDialog | null>(null);
   const openGraph = graphs.find((graph) => graph.id === openGraphId) ?? null;
   const name = openGraph?.name ?? t("graph.main");
-  const breadcrumb =
-    activeName ??
-    (openGraph === null || openGraph === graphs[0] ? undefined : name);
+  const breadcrumb = activeName ?? name;
+  const canDelete = canEdit && graphs.length > 1;
 
   const backTo = callTrail.at(-1);
+  // A caller can be renamed while its callee is open.
+  const callerName = (entry: CallTrailEntry) =>
+    graphs.find((graph) => graph.id === entry.graphId)?.name ?? entry.name;
   const trailText =
     callTrail.length >= 2
       ? t("graph.trail", {
-          trail: [...callTrail.map((entry) => entry.name), name].join(" › "),
+          trail: [...callTrail.map(callerName), name].join(" › "),
         })
       : null;
 
@@ -126,7 +130,7 @@ export function useGraphMenu({
 
   const requestDelete = (graphId?: string) => {
     const target = graphFor(graphId);
-    if (!target || target === graphs[0] || !canEdit) return;
+    if (!target || !canDelete) return;
     const callers = graphDeleteCallers(graphs, target.id);
     if (callers.length > 0) {
       setDialog({
@@ -149,11 +153,12 @@ export function useGraphMenu({
     breadcrumb,
     showGraphs,
     showAll,
-    triggerLabel: t("graph.trigger", { name: breadcrumb ?? t("graph.canvas") }),
+    triggerLabel: t("graph.trigger", { name: breadcrumb }),
     canEdit,
+    canDelete,
     canSwitch,
     blockedReason: canSwitch ? null : t("graph.switch.blocked"),
-    backLabel: backTo ? t("graph.back", { caller: backTo.name }) : null,
+    backLabel: backTo ? t("graph.back", { caller: callerName(backTo) }) : null,
     trailText,
     openCallLabel: selectedCall
       ? t("graph.openCallNamed", { name: selectedCall.calleeName })
@@ -191,12 +196,7 @@ export function useGraphMenu({
       renameGraph(dialog.graphId, nextName);
     },
     confirmDelete: () => {
-      if (
-        !canEdit ||
-        dialog?.kind !== "delete" ||
-        dialog.graphId === graphs[0]?.id
-      )
-        return;
+      if (!canDelete || dialog?.kind !== "delete") return;
       setDialog(null);
       removeGraph(dialog.graphId);
     },

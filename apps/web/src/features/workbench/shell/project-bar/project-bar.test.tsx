@@ -8,7 +8,7 @@ import { renderHook } from "../../test/renderHook";
 import { cleanup, click, render } from "../dialogs/test-render";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
-import { useGraphMenu } from "./use-graph-menu";
+import { useGraphMenu, type GraphMenuModel } from "./use-graph-menu";
 import { ViewBar } from "./ViewBar";
 
 afterEach(cleanup);
@@ -148,6 +148,25 @@ describe("ProjectBar", () => {
     );
     expect(document.querySelector("[data-run-slot]")).toBeNull();
   });
+
+  it.each([
+    [["Main"], "Canvas"],
+    [["Main", "Report"], "Main"],
+  ])(
+    "puts the open one of %j on the compact bar as %s",
+    async (names, shown) => {
+      const graphs = names.map((name) => ({ id: name, name }));
+      const menu = {
+        ...(await graphMenu(null)),
+        graphs,
+        openGraph: graphs[0],
+      } as unknown as GraphMenuModel;
+      mount({ graphMenu: menu, compact: true });
+      expect(
+        document.querySelector("[data-project-context]")?.textContent,
+      ).toBe(shown);
+    },
+  );
 
   it("says a draft is not saved yet, in the Sync status", () => {
     mount();

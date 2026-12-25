@@ -800,7 +800,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     },
     [canSwitchGraph, openProjectGraph, projectRoom.head],
   );
-  const [creatingSubgraph, setCreatingSubgraph] = React.useState(false);
+  const [creatingGraph, setCreatingGraph] = React.useState(false);
   const pendingDefinition = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (
@@ -810,8 +810,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       pendingDefinition.current = null;
     }
   }, [openGraphDirect]);
-  // Only an explicit callable definition needs its own document.
-  const createSubgraph = (name: string) => {
+  // A new Graph is named first, unlike a named group on the open canvas.
+  const createGraph = (name: string) => {
     if (!canSubmitRoomCommands || !canSwitchGraph || !openGraphId) return;
     const id = createUuid();
     pendingDefinition.current = id;
@@ -1652,10 +1652,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       }
       hiddenCount={graphs.hiddenIds.size}
       onShowAll={showAll}
-      canRunCallable={
+      canRunCalled={
         runFlow.allRun.model.kind === "run" && runFlow.allRun.model.enabled
       }
-      onRunCallable={canStartRun ? runLaunch.startRunAll : undefined}
+      onRunCalled={canStartRun ? runLaunch.startRunAll : undefined}
       presenceCards={presenceCards}
       savedViews={savedViews}
       commands={commands}
@@ -1910,7 +1910,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         toastManager={toastManager}
         openGraphDirect={openGraphDirect}
         openProjectGraph={openProjectGraph}
-        addProjectGraph={() => setCreatingSubgraph(true)}
+        addProjectGraph={() => setCreatingGraph(true)}
         duplicateProjectGraph={duplicateProjectGraph}
         removeProjectGraph={removeProjectGraph}
         openCall={openCall}
@@ -2043,13 +2043,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       </span>
 
       <RenameDialog
-        open={creatingSubgraph}
+        open={creatingGraph}
         title={t("graph.addTitle")}
         label={t("graph.name.label")}
         initialName=""
         submitLabel={t("graph.create")}
-        onOpenChange={setCreatingSubgraph}
-        onRename={createSubgraph}
+        onOpenChange={setCreatingGraph}
+        onRename={createGraph}
       />
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel

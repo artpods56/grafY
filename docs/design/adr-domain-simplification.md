@@ -8,9 +8,9 @@ Graph's ports are derived from what its steps leave open, not declared.
 ## Boundaries
 
 - Workspace owns membership and Library. Project owns collaboration, history,
-  the main Canvas, data references and Views.
-- Opening a Project without an explicit target opens its main Canvas. The
-  first stored definition supplies that canvas. An empty Project creates its first definition on demand.
+  its graph definitions, data references and Views.
+- Opening a Project without an explicit target opens its first stored
+  definition. An empty Project creates that definition on demand.
 - Connecting unassigned steps produces anonymous graphs. Compute weakly
   connected components of enabled edges between those steps. An isolated
   unassigned step remains loose. Component identifiers have no durable meaning.
@@ -31,7 +31,7 @@ Graph's ports are derived from what its steps leave open, not declared.
   the whole selection. Without either, Run keeps the canvas scope. Engines
   are dependencies rather than independent targets. All scopes use the same
   dependency rules.
-- A callable subgraph still has its own stored definition, and its ports are
+- Every graph definition can be called by a sibling, and its ports are
   derived from what its steps leave open (ADR 0040). Creating one is an explicit
   action: **Reuse as a step** copies a named graph's members into a new
   definition, and edges crossing the frame are left behind. Creating a named

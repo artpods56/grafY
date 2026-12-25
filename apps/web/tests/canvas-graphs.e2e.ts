@@ -182,13 +182,13 @@ test("a named graph stays on the project canvas and carries only its members", a
   await scope.getByRole("tab", { name: /^Project/ }).click();
   await expect(browser.locator('[data-files-scope="project"]')).toBeVisible();
 
-  // A callable definition is created only on explicit request, under its own name.
+  // Another Graph is created only on explicit request, under its own name.
   await button("Graphs").click();
-  await button("New callable subgraph…").click();
+  await button("New graph…").click();
   await screen
     .getByRole("textbox", { name: "Graph name" })
     .fill("Normalise spelling");
-  await button("Create subgraph").click();
+  await button("Create graph").click();
   await expect(
     browser.locator('[data-view-canvas="Normalise spelling"]'),
   ).toBeVisible();
@@ -196,6 +196,13 @@ test("a named graph stays on the project canvas and carries only its members", a
     "Main",
     "Normalise spelling",
   ]);
-  await browser.locator('[data-view-canvas="Normalise spelling"]').click();
+  await expect(
+    browser.locator('[data-canvas-scope-banner="called"]'),
+  ).toHaveCount(0);
+  await browser
+    .locator("[data-project-graph]")
+    .filter({ hasText: "Main" })
+    .click();
+  await expect(browser.locator('[data-view-canvas="Main"]')).toBeVisible();
   await expect(frame).toContainText("Place names");
 });

@@ -115,16 +115,10 @@ export function ProjectBar({
   progress = null,
 }: ProjectBarProps) {
   const [renaming, setRenaming] = React.useState(false);
-  const inCallable = Boolean(
-    graphMenu &&
-    graphMenu.openGraph &&
-    graphMenu.graphs[0] &&
-    graphMenu.openGraph.id !== graphMenu.graphs[0].id,
-  );
-  const compactContext =
-    activeViewTitle ??
-    (inCallable ? graphMenu?.openGraph?.name : null) ??
-    t("graph.canvas");
+  // One Graph is just the Canvas; its name matters once there are several.
+  const openGraphName =
+    graphMenu && graphMenu.graphs.length > 1 ? graphMenu.openGraph?.name : null;
+  const compactContext = activeViewTitle ?? openGraphName ?? t("mode.canvas");
   if (compact) {
     return (
       <header

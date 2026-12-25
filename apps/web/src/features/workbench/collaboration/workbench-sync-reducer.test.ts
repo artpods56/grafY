@@ -227,6 +227,37 @@ describe("accepted and rejected commands", () => {
     ]);
   });
 
+  it("opens the next Graph when the open first Graph is deleted", () => {
+    const remaining = head([graph(OTHER_GRAPH_ID, "Other")]);
+
+    const result = step(state({ openGraphId: GRAPH_ID }), {
+      kind: "roomCommandAccepted",
+      local: true,
+      head: remaining,
+      commands: [{ kind: "remove_graph", graph_id: GRAPH_ID }],
+    });
+
+    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
+  });
+
+  it("forgets the way back when the caller is deleted", () => {
+    const current = state({
+      openGraphId: OTHER_GRAPH_ID,
+      callTrail: [{ graphId: GRAPH_ID, nodeId: "call", name: "Demo" }],
+    });
+
+    const result = step(current, {
+      kind: "roomCommandAccepted",
+      local: true,
+      head: head([graph(OTHER_GRAPH_ID, "Other")]),
+      commands: [{ kind: "remove_graph", graph_id: GRAPH_ID }],
+    });
+
+    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
+    expect(result.state.callTrail).toEqual([]);
+    expect(result.effects).toEqual([]);
+  });
+
   it("leaves a local non-structural acceptance on the canvas that already applied it", () => {
     const current = state({ openGraphId: GRAPH_ID });
     const result = step(current, {

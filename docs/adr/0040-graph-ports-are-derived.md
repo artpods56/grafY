@@ -16,10 +16,11 @@ of the Graph. The boundary operators are rejected, and migration
 
 Any `GraphDefinition` in a Project can be called by any other Graph of the same
 Project, the first one included, while the call relation stays acyclic. Nothing
-declares an interface, so a definition is callable because it exists. `main` is
-special only in the Web, which opens the first definition and protects it from
-deletion. A Graph with no exposed port in one direction is still callable; a
-direct call that selects no artifact output returns `nothing_to_compute`.
+declares an interface, so a definition is callable because it exists. The Web
+lists every definition as a peer under its own name. The first one only decides
+what a Project opens on, and the last remaining one cannot be deleted there. A
+Graph with no exposed port in one direction is still callable; a direct call that
+selects no artifact output returns `nothing_to_compute`.
 
 ## The open-port rules
 
