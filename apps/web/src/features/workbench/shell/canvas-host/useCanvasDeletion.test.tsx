@@ -28,7 +28,6 @@ const deleteUndo = vi.hoisted(() => ({
     presentation: null as unknown,
     restored: {
       nodeIds: [] as string[],
-      agentIds: [] as string[],
       artifactCardIds: [] as string[],
       annotationIds: [] as string[],
     },
@@ -59,7 +58,7 @@ vi.mock("../workbench-cell-canvas", () => ({
 }));
 
 function emptyDocument(): AuthoredGraphDocument {
-  return { name: "graph", nodes: [], edges: [], origins: [], agents: [] };
+  return { name: "graph", nodes: [], edges: [], origins: [] };
 }
 
 function emptyCards(): ArtifactCardCanvasState {
@@ -120,7 +119,6 @@ beforeEach(() => {
   deleteUndo.batch.presentation = null;
   deleteUndo.batch.restored = {
     nodeIds: [],
-    agentIds: [],
     artifactCardIds: [],
     annotationIds: [],
   };
@@ -305,7 +303,6 @@ describe("useCanvasDeletion.deleteUndo", () => {
     deleteUndo.batch.presentation = restoredPresentation;
     const restoredSelection = {
       nodeIds: ["card-1"],
-      agentIds: [],
       artifactCardIds: [],
       annotationIds: [],
     };

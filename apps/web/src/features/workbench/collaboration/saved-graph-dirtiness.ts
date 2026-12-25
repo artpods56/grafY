@@ -24,7 +24,6 @@ export function savedGraphDirtiness(input: SavedGraphDirtinessInput) {
     input.document.nodes.length > 0 ||
     input.document.edges.length > 0 ||
     input.document.origins.length > 0 ||
-    (input.document.agents?.length ?? 0) > 0 ||
     input.presentation.cards.length > 0 ||
     input.presentation.links.length > 0 ||
     input.presentation.bindings.length > 0 ||

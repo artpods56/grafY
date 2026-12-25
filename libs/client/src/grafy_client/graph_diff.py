@@ -13,12 +13,10 @@ from collections.abc import Sequence
 from typing import cast
 
 from grafy_core.domain.collaboration import (
-    AddAgentCommand,
     AddEdgeCommand,
     AddNodeCommand,
     AddOriginCommand,
     ClearNodeArtifactTypeBindingCommand,
-    ConfigureAgentCommand,
     GraphCommand,
     MoveAnnotationPosition,
     MoveAnnotationsCommand,
@@ -27,7 +25,6 @@ from grafy_core.domain.collaboration import (
     MoveNodePosition,
     MoveNodesCommand,
     PresentationReplacement,
-    RemoveAgentCommand,
     RemoveEdgesCommand,
     RemoveNodesCommand,
     RemoveOriginsCommand,
@@ -193,8 +190,8 @@ def graph_commands(before: GraphDocument, after: GraphDocument) -> list[GraphCom
     """The ordered graph commands that turn ``before`` into ``after``.
 
     Removals come first (edges and origins, then nodes), then new nodes, then
-    edits to surviving nodes, then wiring, then the canvas presentation and Agents,
-    so every command finds what it refers to. A node whose operator changed under
+    edits to surviving nodes, then wiring, then the canvas presentation, so every
+    command finds what it refers to. A node whose operator changed under
     the same id is removed and added again. Equal documents give no commands.
 
     Raises ``ValueError`` when the presentation has to be replaced and ``after``
@@ -286,17 +283,6 @@ def graph_commands(before: GraphDocument, after: GraphDocument) -> list[GraphCom
     pruned = before.presentation.prune_for_removed_nodes(removed_set)
     commands.extend(_presentation_commands(pruned, after.presentation))
 
-    old_agents = {agent.id: agent.without_nodes(removed_set) for agent in before.agents}
-    new_agents = _by_id(after.agents)
-    for agent_id in old_agents:
-        if agent_id not in new_agents:
-            commands.append(RemoveAgentCommand(agent_id=agent_id))
-    for agent in after.agents:
-        previous_agent = old_agents.get(agent.id)
-        if previous_agent is None:
-            commands.append(AddAgentCommand(agent=agent))
-        elif previous_agent != agent:
-            commands.append(ConfigureAgentCommand(agent=agent))
     return commands
 
 

@@ -371,7 +371,6 @@ describe("CanvasWorkspace & production chrome render isolation", () => {
         onBatchApplied: store.actions.onAuthoringBatchApplied,
       });
       const canvasSelection = useCanvasSelection({
-        setSelectedAgentIds: authoring.setSelectedAgentIds,
         setCardLayer,
         setSelectedEdgeIdSet: authoring.setSelectedEdgeIdSet,
         setSelectedNodeIdSet: authoring.setSelectedNodeIdSet,

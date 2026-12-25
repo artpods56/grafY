@@ -17,7 +17,6 @@ import { changeOriginCardReferences } from "../../artifacts/origin-card-commands
 import type { AnnotationNode } from "../../authoring/annotations";
 import {
   applyGraphCommandNormalized,
-  type AuthoredGraphAgent,
   type AuthoredGraphDocument,
   type AuthoredGraphEdge,
   type AuthoredGraphNode,
@@ -31,7 +30,7 @@ import { partitionCellRemovals } from "../workbench-cell-canvas";
  * head before it, and the batch that puts it back. Pure.
  *
  * Nothing here is a document-wide undo. The snapshot holds the removed nodes,
- * pipes, origins, Agents, cards, notes and card wiring, plus the state the delete
+ * pipes, origins, cards, notes and card wiring, plus the state the delete
  * left its surviving neighbours in — including a card that kept its place but had
  * its shown output frozen onto it by an unlink. Undo re-adds the removed things
  * with the same ids, and only while everything is "still as we left them": no
@@ -46,14 +45,13 @@ export interface CanvasHead {
 }
 
 export interface DeleteSnapshot {
-  /** Cards removed: steps, Agents, artifact cards and notes. */
+  /** Cards removed: steps, artifact cards and notes. */
   readonly cardCount: number;
   /** Pipes removed on their own or with a card. */
   readonly pipeCount: number;
   readonly nodes: readonly AuthoredGraphNode[];
   readonly edges: readonly AuthoredGraphEdge[];
   readonly origins: readonly AuthoredGraphOrigin[];
-  readonly agents: readonly AuthoredGraphAgent[];
   /** Origins the delete rewrote rather than removed (a card's share of a value). */
   readonly changedOrigins: readonly {
     readonly before: AuthoredGraphOrigin;
@@ -82,7 +80,6 @@ export interface UndoBatch {
   /** The restored cards, for the selection. */
   readonly restored: {
     readonly nodeIds: readonly string[];
-    readonly agentIds: readonly string[];
     readonly artifactCardIds: readonly string[];
     readonly annotationIds: readonly string[];
   };
@@ -218,7 +215,6 @@ export function snapshotDelete(
   const nodes = missingFrom(before.document.nodes, after.document.nodes);
   const edges = missingFrom(before.document.edges, after.document.edges);
   const origins = missingFrom(before.document.origins, after.document.origins);
-  const agents = missingFrom(before.document.agents, after.document.agents);
   const cards = missingFrom(
     before.presentation.nodes,
     after.presentation.nodes,
@@ -236,7 +232,7 @@ export function snapshotDelete(
     after.presentation.annotations,
   );
   const removed = new Set(
-    [...nodes, ...agents, ...cards, ...annotations].map(({ id }) => id),
+    [...nodes, ...cards, ...annotations].map(({ id }) => id),
   );
   const memberships = new Map<string, readonly string[]>();
   for (const { id, data } of before.presentation.annotations) {
@@ -278,8 +274,7 @@ export function snapshotDelete(
     return node ? [node] : [];
   });
 
-  const cardCount =
-    nodes.length + agents.length + cards.length + annotations.length;
+  const cardCount = nodes.length + cards.length + annotations.length;
   const pipeCount = edges.length + cardEdges.length;
   if (
     cardCount === 0 &&
@@ -297,7 +292,6 @@ export function snapshotDelete(
     nodes,
     edges,
     origins,
-    agents,
     changedOrigins,
     neighbours,
     cards,
@@ -322,7 +316,6 @@ function idReused(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
     taken(snapshot.nodes, head.document.nodes) ||
     taken(snapshot.edges, head.document.edges) ||
     taken(snapshot.origins, head.document.origins) ||
-    taken(snapshot.agents, head.document.agents) ||
     taken(snapshot.cards, head.presentation.nodes) ||
     taken(snapshot.cardEdges, head.presentation.edges) ||
     taken(snapshot.bindings, head.presentation.bindings) ||
@@ -412,10 +405,6 @@ export function undoBatch(
   }
 
   const commands: GraphCommand[] = [
-    ...snapshot.agents.map((agent): GraphCommand => ({
-      kind: "add_agent",
-      agent,
-    })),
     ...snapshot.nodes.map((node): GraphCommand => ({ kind: "add_node", node })),
     ...(snapshot.changedOrigins.length
       ? [
@@ -467,7 +456,6 @@ export function undoBatch(
     presentation,
     restored: {
       nodeIds: snapshot.nodes.map((node) => node.id),
-      agentIds: snapshot.agents.map((agent) => agent.id),
       artifactCardIds: snapshot.cards.map((node) => node.id),
       annotationIds: snapshot.annotations.map((node) => node.id),
     },
@@ -482,11 +470,9 @@ function restoreMemberships(snapshot: DeleteSnapshot, head: CanvasHead) {
   const present = new Set(
     [
       ...head.document.nodes,
-      ...head.document.agents,
       ...head.presentation.nodes,
       ...head.presentation.annotations,
       ...snapshot.nodes,
-      ...snapshot.agents,
       ...snapshot.cards,
       ...snapshot.annotations,
     ].map(({ id }) => id),
@@ -546,7 +532,6 @@ export function deleteNoticeFor(
     cardIds.length === 0 &&
     snapshot.cards.length > 0 &&
     snapshot.nodes.length === 0 &&
-    snapshot.agents.length === 0 &&
     snapshot.annotations.length === 0
   ) {
     return {

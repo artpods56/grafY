@@ -1,6 +1,6 @@
 # ADR 0021: Agents are canvas objects that call nodes as tools
 
-- **Status:** Accepted
+- **Status:** Retired. Canvas Agents are removed; live tool calls (ADR 0032) remain
 - **Amends:** ADR 0020 (a computation may run with no instance to record it)
 - **Related:** epic #200 (#202 text chat, #203 node tools, #204 Graph tools),
   `CONTEXT.md` (Agent, Agent conversation, Agent tool link, Turn)

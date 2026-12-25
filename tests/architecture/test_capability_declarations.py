@@ -129,11 +129,6 @@ ANCHOR_EDGES = {
     "join_project_room": {"CollaborationService.get_head"},
 }
 ANCHOR_FEATURE_CHECKS = {
-    "set_agent_key": {"EDIT_PROJECT"},
-    "clear_agent_key": {"EDIT_PROJECT"},
-    "send_agent_turn": {"START_RUN"},
-    "cancel_agent_turn": {"START_RUN"},
-    "get_active_agent_turn": {"VIEW_PROJECT"},
     "source_info": {"VIEW_ARTIFACTS"},
     "source_view": {"VIEW_ARTIFACTS"},
     "source_region": {"VIEW_ARTIFACTS"},

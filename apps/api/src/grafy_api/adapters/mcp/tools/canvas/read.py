@@ -132,23 +132,13 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
             }
             for annotation in document.presentation.annotations
         ],
-        "agents": [
-            {
-                "id": agent.id,
-                "name": agent.name,
-                "x": agent.position.x,
-                "y": agent.position.y,
-                "tools": [link.node_id for link in agent.tools],
-            }
-            for agent in document.agents
-        ],
     }
 
 
 async def get_canvas(project_id: UUID, graph_id: str) -> dict[str, Any]:
     """One Graph as the canvas shows it: nodes with positions and config, wires
-    (`node.port` -> `node.port`), placed artifacts, cards, card bindings,
-    annotations and Agents. Use the ids it lists with every other canvas tool."""
+    (`node.port` -> `node.port`), placed artifacts, cards, card bindings and
+    annotations. Use the ids it lists with every other canvas tool."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
     return canvas_view(head, graph_id)

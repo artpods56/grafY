@@ -35,6 +35,7 @@ from grafy_core.domain.collaboration import (
     apply_project_commands,
     sanitize_project_for_cross_workspace_copy,
     sanitize_project_for_portable_export,
+    without_retired_agents,
 )
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
@@ -226,7 +227,7 @@ class ProjectRooms:
                 )
 
             copied_document = (
-                source_head.document
+                without_retired_agents(source_head.document)
                 if source_workspace_id == target_workspace_id
                 else sanitize_project_for_cross_workspace_copy(source_head.document)
             )

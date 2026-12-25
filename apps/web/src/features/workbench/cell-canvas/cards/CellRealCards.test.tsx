@@ -25,7 +25,6 @@ import {
 } from "../CellGlassOverlays";
 import { computeOperatorCardLayout } from "../cell-card-geometry";
 import type {
-  AgentCardSurfaceData,
   AnnotationCardSurfaceData,
   AnnotationColorToken,
   ArtifactCardSurfaceData,
@@ -42,7 +41,6 @@ import {
   type CellCardModel,
   type CellPort,
 } from "../cell-model";
-import { CellAgentCard } from "./CellAnnotationAndAgentCards";
 import { CellAnnotationCard } from "./CellAnnotationCard";
 import {
   artifactCardAuthoringAction,
@@ -1876,7 +1874,7 @@ describe("CellCollectionCard", () => {
   });
 });
 
-// --- Annotation and agent cards --------------------------------------------
+// --- Annotation cards ------------------------------------------------------
 
 const ANNOTATION_CARD: CellCardModel = {
   id: "zone",
@@ -2100,113 +2098,6 @@ describe("CellAnnotationCard", () => {
     expect(written).not.toContain("data-annotation-editor");
     expect(readOnly).not.toContain("data-annotation-editor");
   });
-});
-
-const AGENT_CARD: CellCardModel = {
-  id: "scout",
-  title: "Scout",
-  subtitle: "Research agent",
-  kind: "agent",
-  col: 8,
-  row: 0,
-  widthCells: 12,
-  heightCells: 8,
-  ports: [
-    {
-      id: "brief",
-      name: "brief",
-      direction: "input",
-      rowOffset: 2,
-      artifactTypeId: "text.plain",
-      shape: "one",
-    },
-    {
-      id: "findings",
-      name: "findings",
-      direction: "output",
-      rowOffset: 2,
-      artifactTypeId: "text.markdown",
-      shape: "many",
-    },
-  ],
-};
-
-function agentSurface(
-  agentStatus: AgentCardSurfaceData["agentStatus"],
-): AgentCardSurfaceData {
-  return {
-    kind: "agent",
-    modelLabel: "claude-opus-5-5",
-    agentStatus,
-    linkedToolCount: 3,
-    recentToolRows: [
-      {
-        id: "t1",
-        toolName: "web.search",
-        status: "done",
-        summary: "8 results",
-      },
-      {
-        id: "t2",
-        toolName: "table.read",
-        status: "running",
-        summary: "parcels.csv",
-      },
-    ],
-    lastMessageSnippet: "Two sources disagree on the parcel count.",
-  };
-}
-
-describe("CellAgentCard", () => {
-  const STATUS_TEXT = {
-    idle: "Idle",
-    thinking: "Thinking",
-    streaming: "Streaming",
-    error: "Error",
-  } as const;
-
-  for (const status of Object.keys(STATUS_TEXT) as Array<
-    keyof typeof STATUS_TEXT
-  >) {
-    it(`renders the ${status} agent inside its exact cells`, () => {
-      const html = renderToStaticMarkup(
-        <CellAgentCard
-          card={AGENT_CARD}
-          surface={agentSurface(status)}
-          selected
-          connectedPortIds={new Set(["brief"])}
-        />,
-      );
-      const rest = renderToStaticMarkup(
-        <CellAgentCard
-          card={AGENT_CARD}
-          surface={agentSurface(status)}
-          selected={false}
-          connectedPortIds={new Set(["brief"])}
-        />,
-      );
-      // Model and status ride in the header: only while selected.
-      expect(rest).not.toContain(`data-agent-status-indicator="${status}"`);
-      expect(rest).not.toContain("data-card-header-actions");
-      expectExactBox(html, 12, 8);
-      expect(html).toContain('data-card-kind="agent"');
-      expect(html).toContain(`data-agent-status="${status}"`);
-      expect(html).toContain(`data-agent-status-indicator="${status}"`);
-      expect(html).toContain(STATUS_TEXT[status]);
-      expect(html).toContain("claude-opus-5-5");
-      expect(html).toContain('data-agent-tool-count="true"');
-      expect(html).toContain("3 tools");
-      expect(html).toContain('data-agent-tool-row="t1"');
-      expect(html).toContain('data-agent-tool-row="t2"');
-      expect(html).toContain('data-tool-status="running"');
-      expect(html).toContain("web.search");
-      expect(html).toContain('data-agent-message-snippet="true"');
-      expect(html).toContain("Two sources disagree");
-      for (const port of AGENT_CARD.ports) expectPortPinned(html, port, 12);
-      expect(stemTag(html, "brief")).toContain("width:5.5px");
-      expect(stemTag(html, "findings")).toContain("width:11.5px");
-    });
-  }
 });
 
 // --- Glass overlays and viewport layers ------------------------------------
@@ -2923,7 +2814,6 @@ const LANE_SOURCES = [
   "CellCanvasContext.tsx",
   "cards/CellOperatorCard.tsx",
   "cards/CellArtifactCard.tsx",
-  "cards/CellAnnotationAndAgentCards.tsx",
   "cards/CellAnnotationCard.tsx",
   "cards/CellArtifactSequenceSpread.tsx",
   "cell-artifact-stacking.ts",
@@ -3746,7 +3636,6 @@ describe("engine picker and pre-run output dimming", () => {
         nodes: [baseNode],
         edges: [],
         origins: [],
-        agents: [],
       },
       registry,
     );
@@ -3784,7 +3673,6 @@ describe("engine picker and pre-run output dimming", () => {
             conversion_path: [],
           },
         ],
-        agents: [],
       },
       registry,
     );

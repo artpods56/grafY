@@ -364,7 +364,6 @@ describe("project-graphs specs", () => {
         nodes: main.document.nodes,
         edges: main.document.edges,
         origins: [],
-        agents: [],
       },
       registry,
     );

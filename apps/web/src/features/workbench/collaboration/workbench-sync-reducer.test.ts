@@ -70,7 +70,6 @@ const document: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 function state(

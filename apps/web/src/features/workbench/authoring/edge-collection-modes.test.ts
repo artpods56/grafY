@@ -380,7 +380,6 @@ function documentOf(
       ],
       edges,
       origins,
-      agents: [],
     }),
   );
 }

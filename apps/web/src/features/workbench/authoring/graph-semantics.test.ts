@@ -616,7 +616,6 @@ describe("a call node whose callee has two independent steps", () => {
       edge("single", ["call", "result@b"], ["second", "text"], "direct"),
     ],
     origins: [],
-    agents: [],
   };
 
   it("repeats only the step the list is mapped into", () => {

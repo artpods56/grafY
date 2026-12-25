@@ -1,5 +1,4 @@
 from grafy_client._endpoints.base import ApiResponse
-from grafy_client.agents import AgentClient
 from grafy_client.artifacts import ArtifactClient
 from grafy_client.client import GrafyClient
 from grafy_client.discovery import CatalogClient, WorkspaceClient
@@ -16,12 +15,6 @@ from grafy_client.graph_diff import graph_commands
 from grafy_client.graph_ports import CatalogPortResolver, graph_interface
 from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
 from grafy_client.models import (
-    ActiveAgentTurn,
-    AgentConversation,
-    AgentConversationEvent,
-    AgentConversationEvents,
-    AgentModel,
-    AgentTurn,
     CatalogArea,
     CatalogConversion,
     CatalogConversionKey,
@@ -178,13 +171,6 @@ __all__ = [
     "graph_commands",
     "CatalogPortResolver",
     "graph_interface",
-    "ActiveAgentTurn",
-    "AgentClient",
-    "AgentConversation",
-    "AgentConversationEvent",
-    "AgentConversationEvents",
-    "AgentModel",
-    "AgentTurn",
     "ArtifactClient",
     "CardHandle",
     "CatalogClient",

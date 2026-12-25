@@ -80,7 +80,6 @@ export interface UseCanvasCleanupInput {
     updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
   readonly selectedNodeIdSet: ReadonlySet<string>;
-  readonly selectedAgentIds: ReadonlySet<string>;
   readonly nodeInstanceStates: CleanupPlanInput["nodeInstanceStates"];
   readonly collapsedAppendices: CleanupPlanInput["collapsedAppendices"];
   readonly configSections: NonNullable<CleanupPlanInput["configSections"]>;
@@ -131,7 +130,6 @@ export function useCanvasCleanup({
   applyAuthoringCommands,
   commitCardLayer,
   selectedNodeIdSet,
-  selectedAgentIds,
   nodeInstanceStates,
   collapsedAppendices,
   configSections,
@@ -225,7 +223,6 @@ export function useCanvasCleanup({
         scope === "selected"
           ? new Set<string>([
               ...selectedNodeIdSet,
-              ...selectedAgentIds,
               ...cardLayerRef.current.nodes
                 .filter((node) => node.selected)
                 .map((node) => node.id),
@@ -318,7 +315,6 @@ export function useCanvasCleanup({
       nodeInstanceStates,
       nodesRef,
       registry,
-      selectedAgentIds,
       selectedNodeIdSet,
       setPendingConnectionRoute,
       workspaceId,

@@ -139,7 +139,7 @@ async def remove_items(
             min_length=1,
             description=(
                 "Ids from get_canvas: nodes, connections, placed artifacts, cards, "
-                "card bindings, annotations, Agents"
+                "card bindings, annotations"
             ),
         ),
     ],
@@ -158,7 +158,6 @@ async def remove_items(
             | {card.id for card in presentation.cards}
             | {binding.id for binding in presentation.bindings}
             | {annotation.id for annotation in presentation.annotations}
-            | {agent.id for agent in document.agents}
         )
         unknown = sorted(wanted - known)
         if unknown:
@@ -186,11 +185,7 @@ async def remove_items(
                 for origin in document.origins
                 if origin.id not in wanted and origin.to_node not in nodes
             ),
-            agents=tuple(
-                agent.without_nodes(nodes)
-                for agent in document.agents
-                if agent.id not in wanted
-            ),
+            agents=tuple(agent.without_nodes(nodes) for agent in document.agents),
             presentation=GraphPresentationDocument(
                 cards=tuple(
                     card for card in presentation.cards if card.id not in removed_cards

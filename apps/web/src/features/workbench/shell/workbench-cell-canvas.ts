@@ -1368,9 +1368,6 @@ export function partitionCellSelection(
     nodeIds: document.nodes
       .filter(({ id }) => cardIds.has(id))
       .map(({ id }) => id),
-    agentIds: document.agents
-      .filter(({ id }) => cardIds.has(id))
-      .map(({ id }) => id),
     artifactCardIds: cardLayer.nodes
       .filter(({ id }) => cardIds.has(id))
       .map(({ id }) => id),

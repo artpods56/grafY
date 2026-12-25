@@ -215,11 +215,9 @@ export function useWorkbenchSession({
     nodeOverlays,
     selectedNodeIdSet,
     selectedEdgeIdSet,
-    selectedAgentIds,
     positionOverrides,
     setSelectedNodeIdSet,
     setSelectedEdgeIdSet,
-    setSelectedAgentIds,
     applyNodesSnapshot,
     replaceDocument: replaceAuthoredDocument,
     applyAuthoringCommands,
@@ -317,7 +315,6 @@ export function useWorkbenchSession({
   // gesture can hold any mix of them. Anything that moves what is held goes
   // through here so no layer is left holding what the person already let go.
   const canvasSelection = useCanvasSelection({
-    setSelectedAgentIds,
     setCardLayer,
     setSelectedEdgeIdSet,
     setSelectedNodeIdSet,
@@ -481,11 +478,11 @@ export function useWorkbenchSession({
   const { annotations: selectedAnnotationLayer, nodes: cardNodes } = cardLayer;
   const selectedNodeIds = React.useMemo(
     () =>
-      selectedCardIds(nodes, selectedAgentIds, {
+      selectedCardIds(nodes, {
         nodes: cardNodes,
         annotations: selectedAnnotationLayer,
       }),
-    [nodes, selectedAgentIds, selectedAnnotationLayer, cardNodes],
+    [nodes, selectedAnnotationLayer, cardNodes],
   );
   const selectedNodeIdsRef = React.useRef(selectedNodeIds);
   React.useLayoutEffect(() => {

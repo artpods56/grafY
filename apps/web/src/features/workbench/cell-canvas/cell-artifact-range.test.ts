@@ -60,7 +60,6 @@ describe("numeric ranges for artifact cards", () => {
       name: "Ranges",
       nodes: [],
       edges: [],
-      agents: [],
       origins: [
         origin(configPortName("unrelated"), ["other"]),
         origin("first", ["card"]),

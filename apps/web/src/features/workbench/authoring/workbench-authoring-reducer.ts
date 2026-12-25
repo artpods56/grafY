@@ -30,7 +30,6 @@ export interface WorkbenchAuthoringState {
   readonly error: string | null;
   readonly selectedNodeIds: ReadonlySet<string>;
   readonly selectedEdgeIds: ReadonlySet<string>;
-  readonly selectedAgentIds: ReadonlySet<string>;
   readonly positionOverrides: Readonly<Record<string, XYPosition>>;
   readonly fitRevision: number;
 }
@@ -58,7 +57,6 @@ export type WorkbenchAuthoringAction =
     }
   | { readonly kind: "setSelectedNodeIds"; readonly ids: ReadonlySet<string> }
   | { readonly kind: "setSelectedEdgeIds"; readonly ids: ReadonlySet<string> }
-  | { readonly kind: "setSelectedAgentIds"; readonly ids: ReadonlySet<string> }
   | {
       readonly kind: "setPositionOverrides";
       readonly overrides: Readonly<Record<string, XYPosition>>;
@@ -89,7 +87,6 @@ export const DEFAULT_AUTHORED_DOCUMENT: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -103,7 +100,6 @@ export function initialWorkbenchAuthoringState(): WorkbenchAuthoringState {
     error: null,
     selectedNodeIds: EMPTY_IDS,
     selectedEdgeIds: EMPTY_IDS,
-    selectedAgentIds: EMPTY_IDS,
     positionOverrides: EMPTY_OVERRIDES,
     fitRevision: 0,
   };
@@ -149,9 +145,6 @@ export function workbenchAuthoringReducer(
     case "setSelectedEdgeIds":
       if (sameStringSet(action.ids, state.selectedEdgeIds)) return state;
       return { ...state, selectedEdgeIds: action.ids };
-    case "setSelectedAgentIds":
-      if (sameStringSet(action.ids, state.selectedAgentIds)) return state;
-      return { ...state, selectedAgentIds: action.ids };
     case "setPositionOverrides":
       if (action.overrides === state.positionOverrides) return state;
       return { ...state, positionOverrides: action.overrides };
@@ -242,10 +235,6 @@ function applyCommands(
       state.selectedEdgeIds,
       idsOf(after.document.edges),
     ),
-    selectedAgentIds: pruneIdSet(
-      state.selectedAgentIds,
-      idsOf(after.document.agents),
-    ),
     positionOverrides: EMPTY_OVERRIDES,
   };
 }
@@ -278,7 +267,6 @@ function replaceDocument(
     error: null,
     selectedNodeIds: EMPTY_IDS,
     selectedEdgeIds: EMPTY_IDS,
-    selectedAgentIds: EMPTY_IDS,
     positionOverrides: EMPTY_OVERRIDES,
   };
 }

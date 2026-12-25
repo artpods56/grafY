@@ -33,16 +33,6 @@ test("sign in, create a Graph, and run after a live edit", async ({
   });
   expect(workbenchTouchAction).toBe("pan-x pan-y");
 
-  const canvasActions = screen.getByRole("complementary", {
-    name: "Canvas actions",
-  });
-  // The toolbar must be drawn before an absent button means anything.
-  await expect(
-    canvasActions.getByRole("button", { name: "Add step", exact: true }),
-  ).toBeVisible();
-  await expect(
-    canvasActions.getByRole("button", { name: "Add Agent", exact: true }),
-  ).toHaveCount(0);
   const node = await addStep(handles, "Text input");
   await node.getByRole("textbox").fill("Hello from e2e");
   // Blur the field so the CommitOnBlur edit commits and the textDraft hold

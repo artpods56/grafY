@@ -38,7 +38,7 @@ function documentOf(
   edges: AuthoredGraphDocument["edges"] = [],
   origins: AuthoredGraphDocument["origins"] = [],
 ): AuthoredGraphDocument {
-  return { name: "Fixture", nodes, edges, origins, agents: [] };
+  return { name: "Fixture", nodes, edges, origins };
 }
 
 type ConfigSections = Record<string, Record<string, boolean>>;

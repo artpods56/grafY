@@ -59,7 +59,6 @@ function builder(
       ],
       edges: wired.map(wire),
       origins: [],
-      agents: [],
     }),
   );
 }

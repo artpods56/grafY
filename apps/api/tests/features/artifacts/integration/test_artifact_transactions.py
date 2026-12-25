@@ -19,7 +19,6 @@ from typing import Self, override
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_api.features.agents.tool_arguments import ContentAddressedArguments
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.contracts import ReleasedObject
@@ -31,6 +30,7 @@ from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 from grafy_core.artifacts import (
     ArtifactObject,
+    ArtifactRef,
     ArtifactTypeSpec,
     JsonObject,
     artifact_id,
@@ -55,7 +55,6 @@ from grafy_storage import LocalFileObjectStore
 from grafy_testkit.fakes.transactions import GuardedStorage, guarded_uow
 from grafy_testkit.persistence.database import WORKSPACE_ONE, WORKSPACE_TWO
 from grafy_testkit.persistence.database import database as _base_database_fixture
-from grafy_workbench.catalog import build_builtin_registry
 
 base_database = _base_database_fixture
 
@@ -386,23 +385,20 @@ async def test_tool_arguments_are_committed_only_by_their_owner(
     assert await stored_ids(units, first.artifact_id) == {first.artifact_id}
 
 
-async def test_racing_agent_arguments_are_one_artifact(
+async def test_racing_tool_arguments_are_one_artifact(
     units: GuardedUnitOfWork,
 ) -> None:
-    arguments = ContentAddressedArguments(
-        store_argument=store_tool_argument,
-        registry=build_builtin_registry(),
-        unit_of_work_factory=lambda: units,
-    )
+    encoded = encode_inline_payload({"value": "shared"})
 
-    refs = await asyncio.gather(
-        *(
-            arguments.ref_for(
-                workspace_id=WORKSPACE_ONE, key=TEXT_VALUE.key, value="shared"
+    async def store() -> ArtifactRef:
+        async with units as uow:
+            ref = await store_tool_argument(
+                uow, WORKSPACE_ONE, TEXT_VALUE.key, encoded, written_by="test"
             )
-            for _ in range(4)
-        )
-    )
+            await uow.commit()
+        return ref
+
+    refs = await asyncio.gather(*(store() for _ in range(4)))
 
     assert all(ref == refs[0] for ref in refs)
     assert units.commits == 4

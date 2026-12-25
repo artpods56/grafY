@@ -105,37 +105,6 @@ export type RelatedLineageResponse = Schemas["RelatedLineageResponse"];
 
 export type SavedGraphDocument = Schemas["GraphDocument"];
 export type SavedGraphNode = Schemas["GraphNode"];
-/**
- * One Agent on the canvas (ADR 0021): its name, instructions, model choice and place.
- *
- * It is document content, not a node — an Agent's conversations are a separate, append-only
- * record, and this is only what the card says it is.
- */
-export type SavedGraphAgent = Schemas["GraphAgent"];
-
-export type AgentEvent = Schemas["AgentConversationEventResponse"];
-export type AgentConversationListResponse =
-  Schemas["AgentConversationListResponse"];
-export type AgentConversationResponse = Schemas["AgentConversationResponse"];
-export type StartAgentConversationRequest =
-  Schemas["StartAgentConversationRequest"];
-export type AgentConversationEventListResponse =
-  Schemas["AgentConversationEventListResponse"];
-export type ActiveAgentTurnResponse = Schemas["ActiveAgentTurnResponse"];
-export type SendAgentTurnRequest = Schemas["SendAgentTurnRequest"];
-export type AgentTurnResponse = Schemas["AgentTurnResponse"];
-export type CancelAgentTurnRequest = Schemas["CancelAgentTurnRequest"];
-export type ForkAgentConversationRequest =
-  Schemas["ForkAgentConversationRequest"];
-export type AgentModelResponse = Schemas["AgentModelResponse"];
-export type AgentKeyResponse = Schemas["AgentKeyResponse"];
-export type SetAgentKeyRequest = Schemas["SetAgentKeyRequest"];
-export type ToolCallPayload = Schemas["ToolCallPayload"];
-export type ToolResultArtifact = Schemas["ToolResultArtifact"];
-export type ToolResultPayload = Schemas["ToolResultPayload"];
-export type ConfirmationRequestedPayload =
-  Schemas["ConfirmationRequestedPayload"];
-export type AssistantThinkingPayload = Schemas["AssistantThinkingPayload"];
 export type SavedGraphEdge = Schemas["GraphEdge"];
 export type SavedGraphOrigin = Schemas["GraphOrigin"];
 export type GraphPresentationDocument = Schemas["GraphPresentationDocument"];

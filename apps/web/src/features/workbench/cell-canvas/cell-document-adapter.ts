@@ -2,9 +2,9 @@
  * The scene root: an authored graph document in, a cell graph out.
  *
  * Each card kind is built by the module that owns it — nodes by
- * `cell-operator-adapter`, agents, artifacts and annotations by
+ * `cell-operator-adapter`, artifacts and annotations by
  * `cell-artifact-adapter`, connections by `cell-pipe-adapter` — and this module
- * only composes them in the order the canvas stacks its layers: nodes, agents,
+ * only composes them in the order the canvas stacks its layers: nodes,
  * artifact cards, then annotations underneath. It is also the adapters' public
  * face, so callers keep importing one module whatever the split looks like
  * inside.
@@ -25,7 +25,6 @@ import type {
 import type { CellGraph } from "./cell-model";
 import { withSectionFrames } from "./section-frames";
 import {
-  buildAgentCardsAndSurfaces,
   buildAnnotationCardsAndSurfaces,
   buildArtifactCardsAndSurfaces,
   type CellCardImages,
@@ -103,7 +102,6 @@ export function cellGraphFromAuthoredDocument(
     tableColumnScope: options?.tableColumnScope,
     onOperatorConfigChange: options?.onOperatorConfigChange,
   });
-  const agents = buildAgentCardsAndSurfaces(document);
   const presentation = options?.presentation ?? null;
   const presentationCards = presentation?.cards ?? [];
   const presentationLinks = presentation?.links ?? [];
@@ -129,17 +127,11 @@ export function cellGraphFromAuthoredDocument(
 
   const surfaceById = Object.fromEntries([
     ...operators.surfaces,
-    ...agents.surfaces,
     ...artifacts.surfaces,
     ...annotations.surfaces,
   ]);
   const cards = withSectionFrames(
-    [
-      ...operators.cards,
-      ...agents.cards,
-      ...artifacts.cards,
-      ...annotations.cards,
-    ],
+    [...operators.cards, ...artifacts.cards, ...annotations.cards],
     surfaceById,
   );
 

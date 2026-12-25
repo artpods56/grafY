@@ -15,20 +15,6 @@ def _non_null(value: object) -> object:
     return value
 
 
-class ActiveAgentTurnResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    message_id: UUID | None
-    partial_offset: int
-    partial_text: str
-    turn: AgentTurnResponse
-
-
-class AddAgentCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agent: GraphAgent
-    kind: Literal["add_agent"] = "add_agent"
-
-
 class AddCallNodeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     callee_graph_id: Annotated[str, Field(min_length=1, max_length=255)]
@@ -139,70 +125,6 @@ class AgentContextLink(BaseModel):
     port: Annotated[str, Field(min_length=1, max_length=128)] | None = None
 
 
-class AgentConversationEventListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    events: list[AgentConversationEventResponse]
-    last_sequence: int
-    next_sequence: int
-
-
-class AgentConversationEventResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    created_at: datetime
-    payload: Annotated[
-        UserMessagePayload
-        | AssistantMessagePayload
-        | AssistantThinkingPayload
-        | ToolCallPayload
-        | ToolResultPayload
-        | ConfirmationRequestedPayload
-        | TurnOutcomePayload,
-        Field(discriminator="kind"),
-    ]
-    sequence: int
-    turn_id: UUID
-
-
-class AgentConversationListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    conversations: list[AgentConversationResponse]
-
-
-class AgentConversationResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agent_id: str
-    author_user_id: UUID
-    created_at: datetime
-    graph_id: str
-    id: UUID
-    last_sequence: int
-    project_id: UUID
-    source_conversation_id: UUID | None
-    source_sequence: int | None
-    title: str
-    updated_at: datetime
-    workspace_id: UUID
-
-
-type AgentConversationTurnOutcome = Literal[
-    "completed", "cancelled", "failed", "interrupted"
-]
-
-
-class AgentKeyResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agent_id: str
-    configured: bool
-
-
-class AgentModelResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    base_url: str
-    key_configured: bool
-    model_name: str
-    source: str
-
-
 class AgentToolLink(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: Annotated[str, Field(max_length=2000)] = ""
@@ -211,26 +133,6 @@ class AgentToolLink(BaseModel):
     name: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,47}$")]
     node_id: Annotated[str, Field(min_length=1, max_length=255)]
     returned_ports: list[Annotated[str, Field(min_length=1, max_length=128)]] = []
-
-
-class AgentTurnResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    client_turn_id: str
-    conversation_id: UUID
-    created_at: datetime
-    finished_at: datetime | None
-    id: UUID
-    model_name: str
-    model_source: str
-    outcome_detail: str | None
-    requested_by_user_id: UUID
-    status: AgentTurnStatus
-    user_message_sequence: int
-
-
-type AgentTurnStatus = Literal[
-    "running", "completed", "cancelled", "failed", "interrupted"
-]
 
 
 class ApiUploadTargetResponse(BaseModel):
@@ -365,18 +267,6 @@ class AssignProjectFolderRequest(BaseModel):
     folder_id: UUID | None
 
 
-class AssistantMessagePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["assistant_message"] = "assistant_message"
-    text: Annotated[str, Field(min_length=1, max_length=1000000)]
-
-
-class AssistantThinkingPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["assistant_thinking"] = "assistant_thinking"
-    text: Annotated[str, Field(min_length=1, max_length=1000000)]
-
-
 class Body_submit_feedback_v1_feedback_post(BaseModel):
     report: str
     screenshot: str | None = None
@@ -410,11 +300,6 @@ class CallNodeToolResponse(BaseModel):
     fingerprint: str
     output_fingerprints: dict[str, str] | None = None
     outputs: dict[str, ArtifactOutputValue]
-
-
-class CancelAgentTurnRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    turn_id: UUID | None = None
 
 
 type CatalogArea = Literal[
@@ -486,19 +371,6 @@ class ClearNodeArtifactTypeBindingCommand(BaseModel):
 
 
 type CommandReceiptOutcome = Literal["accepted", "idempotent_replay"]
-
-
-class ConfigureAgentCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agent: GraphAgent
-    kind: Literal["configure_agent"] = "configure_agent"
-
-
-class ConfirmationRequestedPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["confirmation_requested"] = "confirmation_requested"
-    limit: Annotated[int, Field(ge=1.0)]
-    tool_calls: Annotated[int, Field(ge=1.0)]
 
 
 class ConfirmationRuleResponse(BaseModel):
@@ -848,13 +720,6 @@ class FieldProjectionResponse(BaseModel):
 
 
 type FilterScalar = Annotated[str, Field(max_length=1024)] | int | float | bool
-
-
-class ForkAgentConversationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    at_sequence: Annotated[int, Field(ge=1.0)]
-    title: Annotated[str, Field(max_length=500)] | None = None
-
 
 type GeoArtifactKind = Literal[
     "feature_collection", "raster_scan", "map_layer", "map_document"
@@ -1448,10 +1313,7 @@ class ImportProjectResponse(BaseModel):
 class InGraphCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command: Annotated[
-        AddAgentCommand
-        | ConfigureAgentCommand
-        | RemoveAgentCommand
-        | AddNodeCommand
+        AddNodeCommand
         | DuplicateNodeCommand
         | RemoveNodesCommand
         | MoveNodesCommand
@@ -2129,17 +1991,13 @@ class ProjectHeadResponse(BaseModel):
 
 class ProjectImportWarning(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    agent_id: str | None = None
     code: Literal[
         "unknown_operator",
         "stripped_origins",
         "stripped_artifact_cards",
-        "stripped_library_context_links",
-        "stripped_card_context_links",
         "stripped_legacy_config_keys",
         "stripped_corrections",
         "credentials_required",
-        "custom_agent_model",
     ]
     graph_id: str | None = None
     message: str
@@ -2249,12 +2107,6 @@ class RelatedLineageRequest(BaseModel):
 class RelatedLineageResponse(BaseModel):
     artifact_id: UUID
     related: list[RelatedLineageArtifactResponse]
-
-
-class RemoveAgentCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    agent_id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["remove_agent"] = "remove_agent"
 
 
 class RemoveEdgesCommand(BaseModel):
@@ -2521,12 +2373,6 @@ class SaveUploadedArtifactRequest(BaseModel):
     original_filename: Annotated[str, Field(min_length=1, max_length=255)]
 
 
-class SendAgentTurnRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    client_turn_id: Annotated[str, Field(min_length=1, max_length=200)]
-    text: Annotated[str, Field(min_length=1, max_length=1000000)]
-
-
 class ServiceContractFeaturesResponse(BaseModel):
     contract: ServiceContractKeyResponse
     features: list[str]
@@ -2553,11 +2399,6 @@ class SessionResponse(BaseModel):
     last_used_at: datetime | None
     revoked_at: datetime | None
     user_id: UUID
-
-
-class SetAgentKeyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    value: Annotated[str, Field(repr=False)]
 
 
 class SetGeometryOp(BaseModel):
@@ -2664,11 +2505,6 @@ class SplitRegionOp(BaseModel):
         ]
         | None
     ) = None
-
-
-class StartAgentConversationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    title: Annotated[str, Field(max_length=500)] = ""
 
 
 class StartRunRequest(BaseModel):
@@ -3046,41 +2882,6 @@ class TiffRegionTile(BaseModel):
     y: int
 
 
-class ToolCallPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    arguments: dict[str, JsonValue] = Field(default_factory=dict)
-    call_id: Annotated[str, Field(min_length=1, max_length=255)]
-    kind: Literal["tool_call"] = "tool_call"
-    tool_id: Annotated[str, Field(min_length=1, max_length=255)]
-    tool_name: Annotated[str, Field(min_length=1, max_length=255)]
-
-
-class ToolResultArtifact(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    artifact: ArtifactOutputValue
-    port: Annotated[str, Field(min_length=1, max_length=255)]
-
-
-class ToolResultPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    artifacts: list[ToolResultArtifact] = []
-    call_id: Annotated[str, Field(min_length=1, max_length=255)]
-    error: Annotated[str, Field(max_length=2000)] | None = None
-    fingerprint: str | None = None
-    kind: Literal["tool_result"] = "tool_result"
-    model_view: Annotated[str, Field(max_length=100000)] = ""
-    ok: bool
-    tool_id: Annotated[str, Field(min_length=1, max_length=255)]
-    tool_name: Annotated[str, Field(min_length=1, max_length=255)]
-
-
-class TurnOutcomePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    detail: Annotated[str, Field(max_length=2000)] | None = None
-    kind: Literal["turn_outcome"] = "turn_outcome"
-    outcome: AgentConversationTurnOutcome
-
-
 class UpdateCredentialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field_option_filters: FieldOptionFilters | None = None
@@ -3144,12 +2945,6 @@ class UpdateTableRowOp(BaseModel):
 type UploadTargetResponse = Annotated[
     ApiUploadTargetResponse | StorageUploadTargetResponse, Field(discriminator="kind")
 ]
-
-
-class UserMessagePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["user_message"] = "user_message"
-    text: Annotated[str, Field(min_length=1, max_length=1000000)]
 
 
 class UserProjectStateResponse(BaseModel):

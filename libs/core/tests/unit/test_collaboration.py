@@ -60,6 +60,7 @@ from grafy_core.domain.collaboration import (
     sanitize_document_for_cross_workspace_copy,
     sanitize_project_for_cross_workspace_copy,
     sanitize_project_for_portable_transfer,
+    without_retired_agents,
 )
 from grafy_core.domain.errors import CollaborationCommandRejectedError
 from grafy_core.kernel.project import (
@@ -70,6 +71,7 @@ from grafy_core.kernel.project import (
     ProjectDocument,
 )
 from grafy_core.domain.graph_documents import (
+    GraphAgent,
     GraphPoint,
     GraphPresentationAnnotation,
     GraphPresentationDocument,
@@ -1627,6 +1629,60 @@ def test_sanitize_project_strips_every_graph_of_a_project() -> None:
     assert copied.get_graph("main").name == filled.get_graph("main").name
 
 
+def _document_with_agent() -> GraphDocument:
+    return GraphDocument(
+        nodes=(_node("reader"),),
+        presentation=GraphPresentationDocument(
+            annotations=(
+                GraphPresentationAnnotation(
+                    id="annotation-section",
+                    kind="section",
+                    position=GraphPoint(x=0, y=0),
+                    layout=GraphAnnotationLayout(width=480, height=240),
+                    member_ids=("reader", "agent-1"),
+                ),
+            )
+        ),
+        agents=(GraphAgent(id="agent-1", name="Assistant"),),
+    )
+
+
+def test_replace_document_drops_agents_and_their_section_membership() -> None:
+    command = ReplaceDocumentCommand(document=_document_with_agent())
+
+    replaced = apply_graph_command(document=GraphDocument(), command=command)
+
+    assert replaced.agents == ()
+    assert replaced.presentation.annotations[0].member_ids == ("reader",)
+
+
+def test_add_graph_drops_agents_and_their_section_membership() -> None:
+    command = AddGraphCommand(
+        graph_id="prepare", name="Prepare", document=_document_with_agent()
+    )
+
+    _, project = apply_project_commands(
+        name="Nightly", document=_project("main"), commands=[command]
+    )
+
+    added = project.get_graph("prepare").document
+    assert added.agents == ()
+    assert added.presentation.annotations[0].member_ids == ("reader",)
+
+
+def test_copy_within_a_workspace_drops_agents_from_every_graph() -> None:
+    project = ProjectDocument(
+        graphs=(
+            GraphDefinition(id="main", name="Main", document=_document_with_agent()),
+        )
+    )
+
+    copied = without_retired_agents(project)
+
+    assert copied.get_graph("main").document.agents == ()
+    assert copied.get_graph("main").document.nodes == (_node("reader"),)
+
+
 def test_origin_card_ownership_round_trip_and_alignment() -> None:
     payload = _origin().model_dump(mode="json")
     payload["source_card_ids"] = ["copy-b"]
@@ -1643,8 +1699,6 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
     None
 ):
     from grafy_core.domain.graph_documents import (
-        AgentContextLink,
-        GraphAgent,
         GraphAnnotationLayout,
         GraphPresentationAnnotation,
         GraphPresentationBinding,
@@ -1739,35 +1793,19 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
                     layout=GraphAnnotationLayout(width=120, height=60),
                     text="Keep me",
                 ),
+                GraphPresentationAnnotation(
+                    id="annotation-section",
+                    kind="section",
+                    position=GraphPoint(x=0, y=0),
+                    layout=GraphAnnotationLayout(width=480, height=240),
+                    member_ids=("reader", "agent-1"),
+                ),
             ),
         ),
         agents=(
             GraphAgent(
                 id="agent-1",
                 name="Assistant",
-                context=(
-                    AgentContextLink(
-                        id="ctx-node",
-                        kind="node_output",
-                        node_id="reader",
-                        port="text",
-                    ),
-                    AgentContextLink(
-                        id="ctx-keep-card",
-                        kind="card",
-                        card_id="card-output",
-                    ),
-                    AgentContextLink(
-                        id="ctx-drop-card",
-                        kind="card",
-                        card_id="card-result",
-                    ),
-                    AgentContextLink(
-                        id="ctx-library",
-                        kind="library_item",
-                        library_item_id=uuid4(),
-                    ),
-                ),
             ),
         ),
     )
@@ -1793,8 +1831,6 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
 
     assert summary.stripped_origins == 1
     assert summary.stripped_artifact_cards == 1
-    assert summary.stripped_library_context_links == 1
-    assert summary.stripped_card_context_links == 1
     assert summary.stripped_legacy_config_keys == 3
     assert summary.reset_refresh_generations == 2
 
@@ -1811,12 +1847,11 @@ def test_portable_transfer_sanitization_strips_workspace_state_and_resets_genera
         "card-binding-keep"
     ]
     assert [a.id for a in sanitized_main.document.presentation.annotations] == [
-        "annotation-note"
+        "annotation-note",
+        "annotation-section",
     ]
-    assert [c.id for c in sanitized_main.document.agents[0].context] == [
-        "ctx-node",
-        "ctx-keep-card",
-    ]
+    assert sanitized_main.document.agents == ()
+    assert sanitized_main.document.presentation.annotations[1].member_ids == ("reader",)
     assert sanitized_main.document.nodes[1].kind == CALL_NODE_KIND
 
 

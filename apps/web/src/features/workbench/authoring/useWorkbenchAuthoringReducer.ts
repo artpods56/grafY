@@ -91,10 +91,6 @@ export interface WorkbenchAuthoringReducerApi {
   readonly setSelectedEdgeIdSet: React.Dispatch<
     React.SetStateAction<ReadonlySet<string>>
   >;
-  readonly selectedAgentIds: ReadonlySet<string>;
-  readonly setSelectedAgentIds: React.Dispatch<
-    React.SetStateAction<ReadonlySet<string>>
-  >;
   readonly positionOverrides: Readonly<Record<string, XYPosition>>;
   readonly setPositionOverrides: React.Dispatch<
     React.SetStateAction<Readonly<Record<string, XYPosition>>>
@@ -480,18 +476,6 @@ export function useWorkbenchAuthoringReducer(
     [dispatchAction],
   );
 
-  const setSelectedAgentIds = React.useCallback<
-    React.Dispatch<React.SetStateAction<ReadonlySet<string>>>
-  >(
-    (update) => {
-      dispatchAction({
-        kind: "setSelectedAgentIds",
-        ids: resolveSetState(update, stateRef.current.selectedAgentIds),
-      });
-    },
-    [dispatchAction],
-  );
-
   const setPositionOverrides = React.useCallback<
     React.Dispatch<React.SetStateAction<Readonly<Record<string, XYPosition>>>>
   >(
@@ -536,8 +520,6 @@ export function useWorkbenchAuthoringReducer(
     setSelectedNodeIdSet,
     selectedEdgeIdSet: state.selectedEdgeIds,
     setSelectedEdgeIdSet,
-    selectedAgentIds: state.selectedAgentIds,
-    setSelectedAgentIds,
     positionOverrides: state.positionOverrides,
     setPositionOverrides,
     fitRevision: state.fitRevision,

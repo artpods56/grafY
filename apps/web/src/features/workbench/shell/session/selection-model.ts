@@ -38,15 +38,13 @@ import { boundConfigFieldsInDocument } from "../../authoring/config-input-ports"
  * re-renders sixty times a second does not walk the graph each time.
  */
 
-/** Every held id across the four selection writers, nodes first. */
+/** Every held id across the selection writers, nodes first. */
 export function selectedCardIds(
   nodes: readonly WorkflowNode[],
-  selectedAgentIds: ReadonlySet<string>,
   cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "annotations">,
 ): string[] {
   return [
     ...nodes.flatMap((node) => (node.selected ? [node.id] : [])),
-    ...selectedAgentIds,
     ...cardLayer.nodes.flatMap((node) => (node.selected ? [node.id] : [])),
     ...cardLayer.annotations.flatMap((node) =>
       node.selected ? [node.id] : [],

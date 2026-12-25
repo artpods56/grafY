@@ -34,7 +34,6 @@ import {
   isCollectionSpec,
 } from "../authoring/collection-spec";
 import type {
-  AuthoredGraphAgent,
   AuthoredGraphDocument,
   AuthoredGraphNode,
   GraphCommand,
@@ -94,7 +93,7 @@ type NaturalSize = { width: number; height: number };
 
 export interface CellCleanupOptions {
   /**
-   * When 2 or more foreground cards (nodes, agents, or artifact cards) are in
+   * When 2 or more foreground cards (nodes or artifact cards) are in
    * this set, only those cards are resized and repositioned, anchored at their
    * current top-left cell bounding box. Otherwise the entire open graph is
    * cleaned up starting at safe origin (col: 4, row: 5 -> x: 100, y: 125) so
@@ -115,7 +114,7 @@ export interface CellCleanupOptions {
 }
 
 export interface CellCleanupPlan {
-  /** Authoring commands to apply in one batch (move_nodes, update_node_layout, update_edge, configure_agent). */
+  /** Authoring commands to apply in one batch (move_nodes, update_node_layout, update_edge). */
   readonly graphCommands: readonly GraphCommand[];
   /** Updated ArtifactCardCanvasState (cards, card edges with cleared routeOffsets, annotations). */
   readonly nextCardLayer: ArtifactCardCanvasState;
@@ -149,11 +148,6 @@ const SAFE_ORIGIN_ROW = 5;
 
 /** An appendix the author opened stays, but never taller than six cells. */
 const MAX_CANONICAL_APPENDIX_PX = 6 * CELL_SIZE;
-const AGENT_CANONICAL_WIDTH_PX = 14 * CELL_SIZE;
-const AGENT_CANONICAL_HEIGHT_PX = 12 * CELL_SIZE;
-const AGENT_TALL_HEIGHT_PX = 16 * CELL_SIZE;
-/** Past two linked tools and cards an agent's roster needs a taller box. */
-const AGENT_TALL_LINK_COUNT = 2;
 
 const TIFF_WIDTH_PX = 16 * CELL_SIZE;
 /** A picture with no pixels yet falls back to a 4:3-ish plate, 400 × 350. */
@@ -177,9 +171,6 @@ const COMPACT_SCALAR_TYPES: ReadonlySet<string> = new Set([
 
 interface CardSizeProfile {
   readonly maxAppendixPx: number;
-  readonly agentWidthPx: number;
-  readonly agentHeightPx: number;
-  readonly agentTallHeightPx: number;
   readonly tiffWidthPx: number;
   readonly tiffFallbackHeightPx: number;
   readonly tableWidthPx: number;
@@ -197,9 +188,6 @@ interface CardSizeProfile {
 const CARD_SIZE_PROFILES: Record<CellCleanupCardSizePreset, CardSizeProfile> = {
   compact: {
     maxAppendixPx: 4 * CELL_SIZE,
-    agentWidthPx: 12 * CELL_SIZE,
-    agentHeightPx: 10 * CELL_SIZE,
-    agentTallHeightPx: 13 * CELL_SIZE,
     tiffWidthPx: 12 * CELL_SIZE,
     tiffFallbackHeightPx: 10 * CELL_SIZE,
     tableWidthPx: 16 * CELL_SIZE,
@@ -215,9 +203,6 @@ const CARD_SIZE_PROFILES: Record<CellCleanupCardSizePreset, CardSizeProfile> = {
   },
   default: {
     maxAppendixPx: MAX_CANONICAL_APPENDIX_PX,
-    agentWidthPx: AGENT_CANONICAL_WIDTH_PX,
-    agentHeightPx: AGENT_CANONICAL_HEIGHT_PX,
-    agentTallHeightPx: AGENT_TALL_HEIGHT_PX,
     tiffWidthPx: TIFF_WIDTH_PX,
     tiffFallbackHeightPx: TIFF_FALLBACK_HEIGHT_PX,
     tableWidthPx: TABLE_WIDTH_PX,
@@ -233,9 +218,6 @@ const CARD_SIZE_PROFILES: Record<CellCleanupCardSizePreset, CardSizeProfile> = {
   },
   roomy: {
     maxAppendixPx: 8 * CELL_SIZE,
-    agentWidthPx: 18 * CELL_SIZE,
-    agentHeightPx: 14 * CELL_SIZE,
-    agentTallHeightPx: 18 * CELL_SIZE,
     tiffWidthPx: 20 * CELL_SIZE,
     tiffFallbackHeightPx: 17 * CELL_SIZE,
     tableWidthPx: 24 * CELL_SIZE,
@@ -401,24 +383,6 @@ function canonicalNodeLayout(
   });
 }
 
-/** An agent's box is its roster: wide enough to read, tall enough to list. */
-function canonicalAgentBox(
-  agent: AuthoredGraphAgent,
-  profile: CardSizeProfile,
-): {
-  width: number;
-  height: number;
-} {
-  const links = agent.tools.length + agent.context.length;
-  return {
-    width: profile.agentWidthPx,
-    height:
-      links > AGENT_TALL_LINK_COUNT
-        ? profile.agentTallHeightPx
-        : profile.agentHeightPx,
-  };
-}
-
 /**
  * The size an artifact card is worth for the kind of thing it shows.
  *
@@ -488,8 +452,8 @@ function canonicalCardLayout(
 
 /**
  * The wires that decide reading order: workflow edges, origin pipes, the links
- * from a node's output into a following card, the field bindings between two
- * cards, and the tools and context an agent was given.
+ * from a node's output into a following card, and the field bindings between two
+ * cards.
  *
  * Keep distinct parallel ports, even if they connect the same two cards.
  */
@@ -541,13 +505,6 @@ function collectFlowEdges(
   };
   for (const binding of cardBindings) {
     addBinding(binding.sourceCardId, binding.targetCardId);
-  }
-  for (const agent of document.agents) {
-    for (const tool of agent.tools) addBinding(tool.node_id, agent.id);
-    for (const context of agent.context) {
-      const source = context.node_id ?? context.card_id;
-      if (source) addBinding(source, agent.id);
-    }
   }
   return wires;
 }
@@ -988,7 +945,6 @@ function buildCommands(
   document: AuthoredGraphDocument,
   placements: ReadonlyMap<string, Placement>,
   layoutsByNode: ReadonlyMap<string, SavedNodeLayout | null>,
-  agentsById: ReadonlyMap<string, { width: number; height: number }>,
   inScopeEdge: (from: string, to: string) => boolean,
   clearRouteOffsets: boolean,
 ): GraphCommand[] {
@@ -1009,22 +965,6 @@ function buildCommands(
     document,
     moves,
   );
-
-  for (const [id, placement] of placements) {
-    const agent = document.agents.find((candidate) => candidate.id === id);
-    if (!agent) continue;
-    const position = cellToWorldOrigin(placement.col, placement.row);
-    const box = agentsById.get(id) ?? {
-      width: agent.width,
-      height: agent.height,
-    };
-    const resized = agent.width !== box.width || agent.height !== box.height;
-    if (samePosition(agent.position, position) && !resized) continue;
-    commands.push({
-      kind: "configure_agent",
-      agent: { ...agent, position, width: box.width, height: box.height },
-    });
-  }
 
   for (const [id, layout] of layoutsByNode) {
     const node = document.nodes.find((candidate) => candidate.id === id);
@@ -1139,7 +1079,6 @@ function snapshotOf(
   next: ArtifactCardCanvasState,
 ): CellCleanupUndoSnapshot {
   const nodes = new Set<string>();
-  const agents = new Set<string>();
   const edges = new Set<string>();
   for (const command of commands) {
     switch (command.kind) {
@@ -1148,9 +1087,6 @@ function snapshotOf(
         break;
       case "update_node_layout":
         nodes.add(command.node_id);
-        break;
-      case "configure_agent":
-        agents.add(command.agent.id);
         break;
       case "update_edge":
         edges.add(command.edge_id);
@@ -1170,18 +1106,6 @@ function snapshotOf(
       document.edges
         .filter((edge) => edges.has(edge.id))
         .map((edge) => [edge.id, edge.route_offset ?? null]),
-    ),
-    agentSnapshots: new Map(
-      document.agents
-        .filter((agent) => agents.has(agent.id))
-        .map((agent) => [
-          agent.id,
-          {
-            position: { x: agent.position?.x ?? 0, y: agent.position?.y ?? 0 },
-            width: agent.width,
-            height: agent.height,
-          },
-        ]),
     ),
     cardSnapshots: new Map(
       cardLayer.nodes
@@ -1274,28 +1198,9 @@ export function planCellGraphCleanup(
           ),
         }
       : document;
-  const sizedAgents =
-    resizeCards && document.agents.some((agent) => inScope(agent.id))
-      ? document.agents.map((agent) =>
-          inScope(agent.id)
-            ? { ...agent, ...canonicalAgentBox(agent, sizeProfile) }
-            : agent,
-        )
-      : document.agents;
-  const documentSized =
-    sizedDocument.nodes === document.nodes && sizedAgents === document.agents
-      ? sizedDocument
-      : { ...sizedDocument, agents: sizedAgents };
   const layoutsByNode = new Map<string, SavedNodeLayout | null>(
-    documentSized.nodes.map((node) => [node.id, node.layout ?? null]),
+    sizedDocument.nodes.map((node) => [node.id, node.layout ?? null]),
   );
-  const agentsById = new Map(
-    sizedAgents.map((agent) => [
-      agent.id,
-      { width: agent.width, height: agent.height },
-    ]),
-  );
-
   const sizedLayouts = resizeCards
     ? canonicalCardLayouts(before, options, inScope, sizeProfile)
     : new Map<string, WorkflowNodeLayout | null>();
@@ -1317,10 +1222,10 @@ export function planCellGraphCleanup(
           ),
         };
   const scene =
-    documentSized === document && sizedCards === cardLayer
+    sizedDocument === document && sizedCards === cardLayer
       ? before
       : buildScene(
-          documentSized,
+          sizedDocument,
           sizedCards,
           registry,
           options,
@@ -1444,7 +1349,6 @@ export function planCellGraphCleanup(
     document,
     placements,
     restrict(layoutsByNode, placements),
-    agentsById,
     inScopeEdge,
     params.clearRouteOffsets,
   );
@@ -1627,7 +1531,6 @@ export function mergeCleanupUndoSnapshots(
       earlier.edgeRouteOffsets,
       later.edgeRouteOffsets,
     ),
-    agentSnapshots: mergeMaps(earlier.agentSnapshots, later.agentSnapshots),
     cardSnapshots: mergeMaps(earlier.cardSnapshots, later.cardSnapshots),
     cardEdgeRouteOffsets: mergeMaps(
       earlier.cardEdgeRouteOffsets,
@@ -1680,27 +1583,6 @@ export function buildCleanupUndoPlan(
   }
   if (nodeMoves.length > 0) {
     commands.unshift({ kind: "move_nodes", positions: nodeMoves });
-  }
-
-  for (const agent of currentDocument.agents) {
-    const was = snapshot.agentSnapshots.get(agent.id);
-    if (!was) continue;
-    if (
-      samePosition(agent.position, was.position) &&
-      agent.width === was.width &&
-      agent.height === was.height
-    ) {
-      continue;
-    }
-    commands.push({
-      kind: "configure_agent",
-      agent: {
-        ...agent,
-        position: was.position,
-        width: was.width,
-        height: was.height,
-      },
-    });
   }
 
   for (const edge of currentDocument.edges) {

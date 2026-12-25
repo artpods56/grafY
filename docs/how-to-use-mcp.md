@@ -95,7 +95,6 @@ Workbench never authorizes MCP.
 | TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions`, `diff_tiff_regions` |
 | review | `inspect_review_items`, `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
-| agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
 The server also offers a `build-graph` prompt that plans a Graph for a goal, and two
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and

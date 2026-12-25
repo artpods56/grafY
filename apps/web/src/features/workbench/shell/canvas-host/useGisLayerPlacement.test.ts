@@ -121,7 +121,7 @@ function harness(overrides: Partial<UseGisLayerPlacementInput> = {}) {
     nodesRef: { current: [] },
     edgesRef: { current: [] },
     authoredDocumentRef: {
-      current: { name: "Graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: { name: "Graph", nodes: [], edges: [], origins: [] },
     },
     cellScene: null,
     applyAuthoringCommands,

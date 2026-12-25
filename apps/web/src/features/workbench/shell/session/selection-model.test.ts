@@ -113,7 +113,6 @@ function documentOf(
       nodes,
       edges: [],
       origins: [],
-      agents: [],
     }),
   );
 }
@@ -133,21 +132,17 @@ function savedNode(id: string, operatorId: string, kind = "builtin" as const) {
 }
 
 describe("selectedCardIds", () => {
-  it("lists nodes, then agents, then cards, then notes", () => {
-    const ids = selectedCardIds(
-      [node("a", undefined, true), node("b")],
-      new Set(["agent-1"]),
-      {
-        nodes: [card("card-1"), card("card-2", {}, false)],
-        annotations: [
-          {
-            ...card("note-1"),
-            selected: true,
-          } as unknown as ArtifactCardCanvasState["annotations"][number],
-        ],
-      },
-    );
-    expect(ids).toEqual(["a", "agent-1", "card-1", "note-1"]);
+  it("lists nodes, then cards, then notes", () => {
+    const ids = selectedCardIds([node("a", undefined, true), node("b")], {
+      nodes: [card("card-1"), card("card-2", {}, false)],
+      annotations: [
+        {
+          ...card("note-1"),
+          selected: true,
+        } as unknown as ArtifactCardCanvasState["annotations"][number],
+      ],
+    });
+    expect(ids).toEqual(["a", "card-1", "note-1"]);
   });
 
   it("counts only what is held", () => {

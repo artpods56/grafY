@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  ArtifactTypeSpec,
-  NodeRegistry,
-  NodeSpec,
-  Port,
-  SavedGraphAgent,
-} from "@/lib/api";
+import type { ArtifactTypeSpec, NodeRegistry, NodeSpec, Port } from "@/lib/api";
 
 import type {
   ArtifactCardCanvasState,
@@ -385,39 +379,8 @@ function documentOf(
   nodes: AuthoredGraphNode[],
   edges: AuthoredGraphEdge[] = [],
   origins: AuthoredGraphOrigin[] = [],
-  agents: SavedGraphAgent[] = [],
 ): AuthoredGraphDocument {
-  return { name: "Cleanup", nodes, edges, origins, agents };
-}
-
-function tool(id: string, nodeId: string): SavedGraphAgent["tools"][number] {
-  return {
-    id,
-    name: id,
-    description: "",
-    node_id: nodeId,
-    filled_ports: [],
-    returned_ports: [],
-  };
-}
-
-function agent(
-  id: string,
-  x: number,
-  y: number,
-  overrides: Partial<SavedGraphAgent> = {},
-): SavedGraphAgent {
-  return {
-    id,
-    name: id,
-    instructions: "",
-    position: { x, y },
-    width: 900,
-    height: 900,
-    tools: [],
-    context: [],
-    ...overrides,
-  };
+  return { name: "Cleanup", nodes, edges, origins };
 }
 
 function annotation(
@@ -1115,12 +1078,6 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
 
 describe("buildCleanupUndoPlan", () => {
   it.each(algorithms)("puts every card back exactly after %s", (algorithm) => {
-    const assistant = agent("assistant", 2100, 300, {
-      tools: [tool("t1", "ocr")],
-      context: [
-        { id: "c1", kind: "node_output", node_id: "extract", port: "table" },
-      ],
-    });
     const source = documentOf(
       [
         node("ocr", "test.document_ocr", 1000, 410, {
@@ -1138,7 +1095,6 @@ describe("buildCleanupUndoPlan", () => {
         origin("ocr-image", ["image-card"], "ocr", "document", PNG),
         origin("extract-md", ["markdown-card"], "extract", "markdown", MD),
       ],
-      [assistant],
     );
     const cardState = makeCardLayer(
       [
@@ -1163,7 +1119,7 @@ describe("buildCleanupUndoPlan", () => {
       params: { algorithm },
     });
     expect(plan.changed).toBe(true);
-    expect(foreground(canvasOf(source, cardState))).toHaveLength(7);
+    expect(foreground(canvasOf(source, cardState))).toHaveLength(6);
 
     const cleaned = applyCommands(source, plan.graphCommands);
     const cleanedCards = plan.nextCardLayer;
@@ -1189,9 +1145,6 @@ describe("buildCleanupUndoPlan", () => {
     expect(restored.edges.map((entry) => entry.route_offset ?? null)).toEqual(
       before.edges.map((entry) => entry.route_offset ?? null),
     );
-    expect(restored.agents[0]?.position).toEqual(assistant.position);
-    expect(restored.agents[0]?.width).toEqual(assistant.width);
-    expect(restored.agents[0]?.height).toEqual(assistant.height);
 
     expect(cleanedCards.nodes.map((entry) => entry.position)).not.toEqual(
       beforeCardLayer.nodes.map((entry) => entry.position),
@@ -1272,7 +1225,6 @@ describe("buildCleanupUndoPlan", () => {
     const undo = buildCleanupUndoPlan(source, makeCardLayer([]), {
       nodeSnapshots: new Map(),
       edgeRouteOffsets: new Map(),
-      agentSnapshots: new Map(),
       cardSnapshots: new Map(),
       cardEdgeRouteOffsets: new Map(),
       annotationSnapshots: new Map(),
@@ -1312,34 +1264,6 @@ describe("planCellGraphCleanup: the plan itself", () => {
       appendix_height: null,
     });
     expect(source.nodes[0]?.position).toEqual({ x: 100, y: 100 });
-  });
-
-  it("resizes an agent's box to what it holds", () => {
-    const big = agent("assistant", 0, 0, {
-      tools: [tool("t1", "solo"), tool("t2", "solo"), tool("t3", "solo")],
-    });
-    const source = documentOf(
-      [sizedNode("solo", "test.read_png", 0, 0)],
-      [],
-      [],
-      [big],
-    );
-    const { plan } = planned(source, makeCardLayer([]));
-    const configs = plan.graphCommands.filter(
-      (command) => command.kind === "configure_agent",
-    );
-    // One command carries the move and the resize together.
-    expect(configs).toHaveLength(1);
-    const command = configs[0];
-    expect(command?.kind === "configure_agent" ? command.agent.width : 0).toBe(
-      14 * CELL_SIZE,
-    );
-    expect(command?.kind === "configure_agent" ? command.agent.height : 0).toBe(
-      16 * CELL_SIZE,
-    );
-    expect(
-      cardOf(planned(source, makeCardLayer([])).after, "assistant").widthCells,
-    ).toBe(14);
   });
 
   it("keeps a card that only the presentation knows about", () => {

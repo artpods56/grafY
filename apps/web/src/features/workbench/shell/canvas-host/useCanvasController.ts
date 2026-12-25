@@ -220,12 +220,8 @@ export function useCanvasController({
   openReviewToEdit,
   onOpenInStage,
 }: CanvasControllerInput) {
-  const {
-    authoredDocumentRef,
-    selectedNodeIdSet,
-    selectedAgentIds,
-    applyAuthoringCommands,
-  } = authoring;
+  const { authoredDocumentRef, selectedNodeIdSet, applyAuthoringCommands } =
+    authoring;
   const {
     setCanvasUpload,
     collapsedAppendices,
@@ -605,7 +601,6 @@ export function useCanvasController({
     applyAuthoringCommands,
     commitCardLayer,
     selectedNodeIdSet,
-    selectedAgentIds,
     nodeInstanceStates,
     collapsedAppendices,
     configSections,

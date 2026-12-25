@@ -48,7 +48,6 @@ it.each([
         annotations: [],
         views: [],
       },
-      selectedAgentIds: new Set<string>(),
       selectedNodeIds: selected ? [node.id] : [],
       authoredDocument,
       authoredDocumentRef: { current: authoredDocument },

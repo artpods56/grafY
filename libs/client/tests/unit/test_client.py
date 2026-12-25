@@ -1168,7 +1168,6 @@ async def test_project_export_and_import_client_methods(
                             "node_id": "n1",
                             "operator_id": "custom.op",
                             "operator_version": 1,
-                            "agent_id": None,
                         }
                     ],
                 },

@@ -147,5 +147,4 @@ export const branchesDocument: AuthoredGraphDocument = {
     ),
   ],
   origins: [],
-  agents: [],
 };

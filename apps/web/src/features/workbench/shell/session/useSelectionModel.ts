@@ -32,8 +32,7 @@ export interface SelectionModelInput {
   readonly registry: NodeRegistry | undefined;
   readonly nodes: WorkflowNode[];
   readonly cardLayer: ArtifactCardCanvasState;
-  readonly selectedAgentIds: ReadonlySet<string>;
-  /** Every held id across the four writers (`selectedCardIds`). */
+  /** Every held id across the writers (`selectedCardIds`). */
   readonly selectedNodeIds: readonly string[];
   readonly authoredDocument: AuthoredGraphDocument;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
@@ -58,7 +57,6 @@ export function useSelectionModel({
   registry,
   nodes,
   cardLayer,
-  selectedAgentIds,
   selectedNodeIds,
   authoredDocument,
   authoredDocumentRef,
@@ -178,12 +176,9 @@ export function useSelectionModel({
   const runSelectedDisabled =
     !canRunSavedGraph || runSelectionBusy || !selectedNodesAreRunnable;
 
-  const selectedForegroundCount =
-    selectedWorkflowCount + selectedCardCount + selectedAgentIds.size;
+  const selectedForegroundCount = selectedWorkflowCount + selectedCardCount;
   const foregroundCardCount =
-    authoredDocument.nodes.length +
-    authoredDocument.agents.length +
-    cardLayer.nodes.length;
+    authoredDocument.nodes.length + cardLayer.nodes.length;
   const { canCleanUpCanvas, canTidySelection } = cleanupEligibility({
     registryReady: Boolean(registry),
     canvasReady,

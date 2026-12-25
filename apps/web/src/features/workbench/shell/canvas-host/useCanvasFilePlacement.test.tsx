@@ -70,7 +70,6 @@ const emptyDocument: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 /** A supported node with one artifact input called "in". */

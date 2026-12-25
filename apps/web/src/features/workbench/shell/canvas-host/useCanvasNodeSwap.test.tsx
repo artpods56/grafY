@@ -121,7 +121,6 @@ function makeProps(overrides: Partial<UseCanvasNodeSwapInput> = {}) {
         collection_mode: "direct",
       },
     ],
-    agents: [],
   };
   const cellScene = {
     graph: {

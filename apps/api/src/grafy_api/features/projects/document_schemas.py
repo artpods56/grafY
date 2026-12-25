@@ -172,12 +172,9 @@ ProjectImportWarningCode = Literal[
     "unknown_operator",
     "stripped_origins",
     "stripped_artifact_cards",
-    "stripped_library_context_links",
-    "stripped_card_context_links",
     "stripped_legacy_config_keys",
     "stripped_corrections",
     "credentials_required",
-    "custom_agent_model",
 ]
 
 
@@ -190,7 +187,6 @@ class ProjectImportWarning(ProjectApiModel):
     node_id: str | None = None
     operator_id: str | None = None
     operator_version: int | None = None
-    agent_id: str | None = None
 
 
 class ImportProjectResponse(ProjectApiModel):

@@ -9,7 +9,6 @@ from grafy_core.domain.collaboration import (
     sanitize_project_for_portable_export,
     sanitize_project_for_portable_transfer,
 )
-from grafy_core.domain.graph_documents import CustomAgentModel
 from grafy_core.kernel.project import CALL_NODE_KIND, ProjectDocument
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
@@ -96,30 +95,6 @@ def _collect_import_warnings(
                 ),
             )
         )
-    if sanitization.stripped_library_context_links:
-        count = sanitization.stripped_library_context_links
-        noun = "link" if count == 1 else "links"
-        warnings.append(
-            ProjectImportWarning(
-                code="stripped_library_context_links",
-                message=(
-                    f"Removed {count} Agent Library context {noun} referencing "
-                    "artifacts from another environment."
-                ),
-            )
-        )
-    if sanitization.stripped_card_context_links:
-        count = sanitization.stripped_card_context_links
-        noun = "link" if count == 1 else "links"
-        warnings.append(
-            ProjectImportWarning(
-                code="stripped_card_context_links",
-                message=(
-                    f"Removed {count} Agent context {noun} pointing to removed "
-                    "artifact cards."
-                ),
-            )
-        )
     if sanitization.stripped_legacy_config_keys:
         count = sanitization.stripped_legacy_config_keys
         noun = "reference" if count == 1 else "references"
@@ -181,20 +156,6 @@ def _collect_import_warnings(
                         message=(
                             f"{registration.title} in graph '{graph.name}' requires "
                             "credentials to be configured in this workspace."
-                        ),
-                    )
-                )
-        for agent in graph.document.agents:
-            if isinstance(agent.model, CustomAgentModel):
-                warnings.append(
-                    ProjectImportWarning(
-                        code="custom_agent_model",
-                        graph_id=graph.id,
-                        agent_id=agent.id,
-                        message=(
-                            f"Agent '{agent.name}' in graph '{graph.name}' uses a "
-                            "custom model endpoint; configure its API key in this "
-                            "workspace if required."
                         ),
                     )
                 )

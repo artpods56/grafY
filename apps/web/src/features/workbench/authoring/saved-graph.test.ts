@@ -1513,7 +1513,7 @@ describe("saved graph fingerprint of canvas content beside the wiring", () => {
     },
   };
 
-  it("changes when only an Agent is added", () => {
+  it("ignores the retired Agent list a stored document still carries", () => {
     const agent = {
       id: "agent-1",
       name: "Reader",
@@ -1530,7 +1530,7 @@ describe("saved graph fingerprint of canvas content beside the wiring", () => {
       document: { ...empty, agents: [agent] },
     });
 
-    expect(after).not.toBe(before);
+    expect(after).toBe(before);
   });
 
   it("changes when only a saved view is added", () => {
@@ -1560,8 +1560,8 @@ describe("saved graph fingerprint of canvas content beside the wiring", () => {
     expect(after).not.toBe(before);
   });
 
-  it("reads omitted agents and views as none", () => {
-    // Stored documents and hand-built drafts may leave both lists out.
+  it("reads omitted views as none", () => {
+    // Stored documents and hand-built drafts may leave the views out.
     const omitted = {
       schema_version: 7,
       nodes: [],

@@ -39,10 +39,6 @@ COMMAND_ID = UUID("55555555-5555-4555-8555-555555555555")
 ARTIFACT_ID = UUID("66666666-6666-4666-8666-666666666666")
 PATCHED_ARTIFACT_ID = UUID("67676767-6767-4767-8767-676767676767")
 CREDENTIAL_ID = UUID("77777777-7777-4777-8777-777777777777")
-CONVERSATION_ID = UUID("88888888-8888-4888-8888-888888888888")
-TURN_ID = UUID("99999999-9999-4999-8999-999999999999")
-USER_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-MESSAGE_ID = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 STAMP = "2026-11-26T04:00:00Z"
 
@@ -126,39 +122,6 @@ def _node_secret_detail_payload(
         "shared_credential_missing": False,
         "deployment_default_available": True,
         "supports_verification": True,
-    }
-
-
-def _conversation_payload(title: str = "Research") -> dict[str, Any]:
-    return {
-        "id": str(CONVERSATION_ID),
-        "workspace_id": str(WORKSPACE_ID),
-        "project_id": str(PROJECT_ID),
-        "graph_id": "main",
-        "agent_id": "agent-1",
-        "author_user_id": str(USER_ID),
-        "title": title,
-        "source_conversation_id": None,
-        "source_sequence": None,
-        "last_sequence": 2,
-        "created_at": STAMP,
-        "updated_at": STAMP,
-    }
-
-
-def _turn_payload(status: str = "running") -> dict[str, Any]:
-    return {
-        "id": str(TURN_ID),
-        "conversation_id": str(CONVERSATION_ID),
-        "client_turn_id": "turn-1",
-        "status": status,
-        "model_source": "deployment",
-        "model_name": "gpt-5",
-        "requested_by_user_id": str(USER_ID),
-        "user_message_sequence": 1,
-        "outcome_detail": None,
-        "created_at": STAMP,
-        "finished_at": None if status == "running" else STAMP,
     }
 
 
@@ -480,7 +443,6 @@ class RouteCase:
 BASE = f"/v1/workspaces/{WORKSPACE_ID}"
 PROJECTS = f"{BASE}/projects"
 LIBRARY = f"{BASE}/library"
-AGENTS = f"{PROJECTS}/{PROJECT_ID}/graphs/main/agents/agent-1"
 REVIEWS = f"{PROJECTS}/{PROJECT_ID}/graphs/main/reviews/lookup"
 
 
@@ -1072,187 +1034,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         response_json=REGION_DIFF,
         assert_result=lambda r: assert_eq(r.method, "patch_metadata"),
     ),
-    # Agents
-    RouteCase(
-        name="agents.start_conversation",
-        call=lambda c: c.agents.start_conversation(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            title="Research",
-        ),
-        expected_method="POST",
-        expected_path=f"{AGENTS}/conversations",
-        expected_json={"title": "Research"},
-        response_status=201,
-        response_json=_conversation_payload(),
-        assert_result=lambda r: assert_eq(r.id, CONVERSATION_ID),
-    ),
-    RouteCase(
-        name="agents.list_conversations",
-        call=lambda c: c.agents.list_conversations(
-            WORKSPACE_ID, PROJECT_ID, graph_id="main", agent_id="agent-1"
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/conversations",
-        response_json={"conversations": [_conversation_payload()]},
-        assert_result=lambda r: assert_eq([item.id for item in r], [CONVERSATION_ID]),
-    ),
-    RouteCase(
-        name="agents.get_conversation",
-        call=lambda c: c.agents.get_conversation(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}",
-        response_json=_conversation_payload(),
-        assert_result=lambda r: assert_eq(r.last_sequence, 2),
-    ),
-    RouteCase(
-        name="agents.send_turn",
-        call=lambda c: c.agents.send_turn(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-            text="Hello",
-            client_turn_id="turn-1",
-        ),
-        expected_method="POST",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/turns",
-        expected_json={"client_turn_id": "turn-1", "text": "Hello"},
-        response_status=201,
-        response_json=_turn_payload("running"),
-        assert_result=lambda r: (
-            assert_eq(r.id, TURN_ID),
-            assert_eq(r.terminal, False),
-        ),
-    ),
-    RouteCase(
-        name="agents.active_turn.running",
-        call=lambda c: c.agents.active_turn(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/active-turn",
-        response_json={
-            "turn": _turn_payload("running"),
-            "message_id": str(MESSAGE_ID),
-            "partial_offset": 5,
-            "partial_text": "Hello",
-        },
-        assert_result=lambda r: (
-            assert_eq(r.message_id, MESSAGE_ID),
-            assert_eq(r.partial_text, "Hello"),
-        ),
-    ),
-    RouteCase(
-        name="agents.active_turn.idle",
-        call=lambda c: c.agents.active_turn(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/active-turn",
-        response_content=b"null",
-        assert_result=lambda r: assert_eq(r, None),
-    ),
-    RouteCase(
-        name="agents.list_events",
-        call=lambda c: c.agents.list_events(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-            after_sequence=1,
-            limit=50,
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/events",
-        expected_query={"after_sequence": ["1"], "limit": ["50"]},
-        response_json={
-            "events": [
-                {
-                    "sequence": 2,
-                    "turn_id": str(TURN_ID),
-                    "payload": {"kind": "assistant_message", "text": "Hi there"},
-                    "created_at": STAMP,
-                }
-            ],
-            "next_sequence": 2,
-            "last_sequence": 2,
-        },
-        assert_result=lambda r: (
-            assert_eq(r.next_sequence, 2),
-            assert_eq(r.events[0].payload.kind, "assistant_message"),
-        ),
-    ),
-    RouteCase(
-        name="agents.cancel_turn.default",
-        call=lambda c: c.agents.cancel_turn(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-        ),
-        expected_method="POST",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/cancel",
-        expect_empty_body=True,
-        response_json=_turn_payload("cancelled"),
-        assert_result=lambda r: (
-            assert_eq(r.status, "cancelled"),
-            assert_eq(r.terminal, True),
-        ),
-    ),
-    RouteCase(
-        name="agents.cancel_turn.explicit",
-        call=lambda c: c.agents.cancel_turn(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-            turn_id=TURN_ID,
-        ),
-        expected_method="POST",
-        expected_path=f"{AGENTS}/conversations/{CONVERSATION_ID}/cancel",
-        expected_json={"turn_id": str(TURN_ID)},
-        response_json=_turn_payload("cancelled"),
-        assert_result=lambda r: assert_eq(r.id, TURN_ID),
-    ),
-    RouteCase(
-        name="agents.get_model",
-        call=lambda c: c.agents.get_model(
-            WORKSPACE_ID, PROJECT_ID, graph_id="main", agent_id="agent-1"
-        ),
-        expected_method="GET",
-        expected_path=f"{AGENTS}/model",
-        response_json={
-            "source": "deployment",
-            "model_name": "gpt-5",
-            "base_url": "https://api.openai.com/v1",
-            "key_configured": True,
-        },
-        assert_result=lambda r: (
-            assert_eq(r.model_name, "gpt-5"),
-            assert_eq(r.key_configured, True),
-        ),
-    ),
     # Headless renders (X-Grafy-Render description header over image/png)
     RouteCase(
         name="renders.canvas",
@@ -1632,26 +1413,6 @@ async def test_client_guards_reject_empty_inputs_before_request(
         )
 
     assert transport.calls == []
-
-
-@pytest.mark.asyncio
-async def test_send_turn_generates_client_turn_id_when_omitted(
-    client: GrafyClient, transport: FakeTransport
-) -> None:
-    transport.replies.append(httpx.Response(201, json=_turn_payload("running")))
-
-    await client.agents.send_turn(
-        WORKSPACE_ID,
-        PROJECT_ID,
-        graph_id="main",
-        agent_id="agent-1",
-        conversation_id=CONVERSATION_ID,
-        text="Hi",
-    )
-
-    assert len(transport.calls) == 1
-    body = json.loads(transport.calls[0].content)
-    assert UUID(body["client_turn_id"]).version == 4
 
 
 SOURCE_VIEW = {

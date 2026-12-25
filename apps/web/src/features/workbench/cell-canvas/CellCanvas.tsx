@@ -26,7 +26,6 @@ import {
   CellMarqueeOverlay,
   CellRemotePresenceLayer,
 } from "./CellGlassOverlays";
-import { CellAgentCard } from "./cards/CellAnnotationAndAgentCards";
 import type { NamedGraphPresentation } from "./named-graph-presentation";
 import { pipeEmphasis } from "./pipe-emphasis";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
@@ -3113,10 +3112,6 @@ export function CellCanvas({
               editable ? onSetInlineEditingCardId : undefined
             }
           />,
-        );
-      case "agent":
-        return guard(
-          <CellAgentCard key={card.id} {...baseProps} surface={surface} />,
         );
     }
   };

@@ -253,7 +253,7 @@ export function fixtureDocument(
   nodes: readonly AuthoredGraphNode[],
   edges: AuthoredGraphDocument["edges"] = [],
 ): AuthoredGraphDocument {
-  return { name: "Fixture", nodes, edges, origins: [], agents: [] };
+  return { name: "Fixture", nodes, edges, origins: [] };
 }
 
 /** `Schema` → `Ask a model`'s `Answer format`. */

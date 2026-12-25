@@ -191,7 +191,6 @@ describe("the live canvas and the Graphs outline", () => {
         nodeIds: nodes,
         annotationIds: annotations,
         edgeIds: selectAllPipes,
-        agentIds: [],
         artifactCardIds: [],
       });
       const selected = input.selection.selectOnly.mock.calls[0]![0];

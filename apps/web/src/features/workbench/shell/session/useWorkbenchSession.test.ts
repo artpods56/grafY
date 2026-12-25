@@ -177,7 +177,6 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
           conversion_path: [],
         },
       ],
-      agents: [],
     });
     result.current.setCardLayer({
       nodes: [card],

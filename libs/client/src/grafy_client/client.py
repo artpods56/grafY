@@ -6,7 +6,6 @@ import httpx
 from pydantic import SecretStr
 
 from grafy_client._endpoints.resources import Resources
-from grafy_client.agents import AgentClient
 from grafy_client.artifacts import ArtifactClient
 from grafy_client.discovery import CatalogClient, WorkspaceClient
 from grafy_client.library import LibraryClient
@@ -54,7 +53,6 @@ class GrafyClient:
         self.uploads = UploadClient(self._transport)
         self.library = LibraryClient(self._transport)
         self.artifacts = ArtifactClient(self._transport)
-        self.agents = AgentClient(self._transport)
         self.reviews = ReviewsClient(self._transport)
 
     def __repr__(self) -> str:

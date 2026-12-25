@@ -117,7 +117,6 @@ function makeProps(overrides: Partial<UseCanvasConnectionsInput> = {}) {
     nodes: [],
     edges: [],
     origins: [],
-    agents: [],
   };
   const initialCards = overrides.cardLayer ?? emptyCards();
   let cards = initialCards;

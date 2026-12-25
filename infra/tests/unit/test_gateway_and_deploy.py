@@ -1,4 +1,4 @@
-"""Gateway nginx, Compose agent defaults, and the production deploy script."""
+"""Gateway nginx, Compose environment, and the production deploy script."""
 
 from __future__ import annotations
 
@@ -15,12 +15,6 @@ import yaml
 REPOSITORY = Path(__file__).resolve().parents[3]
 SCRIPT = REPOSITORY / "scripts" / "deploy-production.sh"
 NGINX = REPOSITORY / "infra" / "docker" / "gateway" / "nginx.conf"
-AGENT_DEFAULTS = (
-    "GRAFY_AGENT_DEFAULT_BASE_URL",
-    "GRAFY_AGENT_DEFAULT_MODEL",
-    "GRAFY_AGENT_DEFAULT_API_KEY",
-)
-
 TRACE_DESTINATION = (
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_HEADERS",
@@ -148,23 +142,6 @@ def test_gateway_keeps_an_upstream_forwarded_proto() -> None:
     assert '"~^/storage(?<grafy_storage_rest>/workbench-artifacts/[^?]+\\?.+)$"' in text
 
 
-def test_agent_defaults_are_omitted_unless_the_host_set_them() -> None:
-    text = (REPOSITORY / "infra/docker/compose.yaml").read_text()
-    environment = cast(
-        dict[str, object], _load("infra/docker/compose.yaml")["x-api-environment"]
-    )
-
-    for name in AGENT_DEFAULTS:
-        assert environment[name] is None
-        assert f"\n  {name}:\n" in text
-        assert "${" + name not in text
-
-    example = (REPOSITORY / "infra/docker/.env.production.example").read_text()
-    for line in example.splitlines():
-        if "GRAFY_AGENT_DEFAULT_" in line:
-            assert line.lstrip().startswith("#"), line
-
-
 def test_tracing_is_off_until_the_host_enables_it_for_both_services() -> None:
     compose = _load("infra/docker/compose.yaml")
     api = cast(dict[str, object], compose["x-api-environment"])
@@ -213,8 +190,6 @@ def test_deploy_guide_matches_the_gateway_and_the_script() -> None:
     assert "--build" in guide
     assert "GRAFY_BUILD_REPO_DIR" in guide
     assert "api-release" in guide
-    for name in AGENT_DEFAULTS:
-        assert name in guide
     assert "dropdb" not in script
     assert "fresh-reset" not in script
     assert "volume rm" not in script

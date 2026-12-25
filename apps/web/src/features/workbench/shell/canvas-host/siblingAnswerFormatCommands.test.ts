@@ -30,7 +30,6 @@ const EMPTY_DOCUMENT: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
 };
 
 function documentWith(

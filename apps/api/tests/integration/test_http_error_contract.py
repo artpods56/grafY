@@ -13,7 +13,6 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.features.agents.errors import AgentTurnConflictError
 from grafy_api.features.artifacts.http import image_response
 from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, BrowserAbuseKeys
@@ -30,11 +29,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
 )
-from grafy_core.ports.agent_turns import AgentTurnBusyError
 from httpx2 import Response as ClientResponse
-
-_CONVERSATION_ID = UUID("00000000-0000-4000-8000-0000000000c1")
-_RUNNING_TURN_ID = UUID("00000000-0000-4000-8000-0000000000a1")
 
 
 class ErrorClient(TestClient):
@@ -222,51 +217,6 @@ def test_credential_verification_failure_refuses_unverified_save_when_invalid(
     body = response.json()
     assert body["verification"]["status"] == "invalid"
     assert body["can_save_unverified"] is False
-
-
-def test_busy_agent_conversation_names_the_running_turn(client: ErrorClient) -> None:
-    response = _raising(
-        client,
-        "busy",
-        AgentTurnBusyError(_CONVERSATION_ID, _RUNNING_TURN_ID),
-    )
-
-    assert response.status_code == 409
-    _assert_problem_headers(response)
-    body = response.json()
-    assert body["code"] == "agent.conversation_busy"
-    assert body["detail"] == (
-        f"Agent conversation {_CONVERSATION_ID} is running turn {_RUNNING_TURN_ID}"
-    )
-    assert body["turn_id"] == str(_RUNNING_TURN_ID)
-
-
-def test_busy_agent_conversation_without_a_known_turn_has_a_null_turn_id(
-    client: ErrorClient,
-) -> None:
-    response = _raising(client, "busy-unknown", AgentTurnBusyError(_CONVERSATION_ID))
-
-    assert response.status_code == 409
-    _assert_problem_headers(response)
-    body = response.json()
-    assert body["code"] == "agent.conversation_busy"
-    assert body["turn_id"] is None
-
-
-def test_busy_and_reused_turn_conflicts_are_distinguished_by_code(
-    client: ErrorClient,
-) -> None:
-    busy = _raising(client, "busy-code", AgentTurnBusyError(_CONVERSATION_ID))
-    reused = _raising(
-        client,
-        "reused",
-        AgentTurnConflictError(_RUNNING_TURN_ID),
-    )
-
-    assert busy.status_code == reused.status_code == 409
-    assert busy.json()["code"] != reused.json()["code"]
-    assert reused.json()["code"] == "agent.turn_id_reused"
-    assert reused.json()["turn_id"] == str(_RUNNING_TURN_ID)
 
 
 def test_rejected_run_is_422_with_the_message_as_detail(client: ErrorClient) -> None:

@@ -1149,7 +1149,6 @@ def test_no_legacy_api_paths(
         path.relative_to(api_root).parts[0] for path in api_root.glob("*/**/*.py")
     } == packages
     assert "grafy_api.features.runs.router" in workspace_modules
-    assert "grafy_api.features.agents.router" in workspace_modules
     assert "grafy_api.adapters.mcp.http" in workspace_modules
     assert not [
         (source, target)

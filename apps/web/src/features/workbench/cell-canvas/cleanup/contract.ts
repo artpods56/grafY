@@ -46,14 +46,6 @@ export interface CellCleanupUndoSnapshot {
     string,
     { readonly x: number; readonly y: number } | null
   >;
-  readonly agentSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly width: number;
-      readonly height: number;
-    }
-  >;
   readonly cardSnapshots: ReadonlyMap<
     string,
     {

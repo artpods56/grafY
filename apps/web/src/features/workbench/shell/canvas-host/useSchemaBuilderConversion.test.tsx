@@ -109,7 +109,6 @@ describe("Schema Builder conversion on the canvas", () => {
       ],
       edges: [],
       origins: [origin],
-      agents: [],
     };
     const initialPresentation: ArtifactCardCanvasState = {
       views: [],
