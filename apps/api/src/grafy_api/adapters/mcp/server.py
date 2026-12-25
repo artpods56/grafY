@@ -31,6 +31,7 @@ from grafy_api.adapters.mcp.tools import (
     discovery,
     library,
     projects,
+    regions,
     renders,
     reviews,
     runs,
@@ -61,6 +62,10 @@ and close_view_session. Collaborators can follow your inspection. Include sessio
 and expected_revision in call_view_tool to share temporary candidates in that pane.
 See an image, scan or PDF page: get_source_info, view_source_image (whole page), then
 view_source_region (an exact pixel rectangle) for detail.
+Fix TIFF text regions: inspect_tiff_regions shows numbered regions on a native-pixel
+grid and suggests tiles; patch_tiff_regions applies a batch of edits addressed by the
+inspected artifact's indices and stores a new artifact. Continue from the returned
+artifact_id; indices change after each patch.
 Look without a connected person: render_canvas (the whole Graph), render_view (a saved
 layout, panes described per rectangle) and render_pane (one pane full-size) each return
 a PNG plus its description; pass session_id to render what a view session shows now.
@@ -86,6 +91,7 @@ TOOL_MODULES: Final = (
     view_sessions,
     renders,
     reviews,
+    regions,
 )
 
 

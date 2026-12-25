@@ -868,6 +868,23 @@ The collection node combines readings from multiple TIFF sheets into one places
 table. Each row includes the source TIFF artifact ID alongside its page and
 pixel coordinates.
 
+The contracts (`TiffTextRegions`, `TiffRecognizedText`, `TextRegion`,
+`TiffRecognizedRegion`, `TextReading`) live in `grafy_core.contracts.ocr` and are
+promoted Core types. Agents inspect and patch regions through the MCP tools
+`inspect_tiff_regions` (READ) and `patch_tiff_regions` (EDIT), thin wrappers over
+the REST routes `/v1/workspaces/{ws}/artifacts/{id}/regions/{inspect,patch}`.
+Inspection returns a PNG of a native-pixel rectangle with regions drawn on a
+grid, plus `visible_regions` (base indices `0..N-1`) and `suggested_tiles`.
+Patching applies a batch of ops (`delete`, `set_text`, `adjust`, `set_polygon`,
+`merge`, `split`, `add`) addressed by those base indices and stores a new
+immutable artifact; the receipt's `index_map` says where each base region went,
+so chained patches continue from the returned `artifact_id`. `set_text` with
+`text: null` clears the reading while keeping the detector `text`. A
+`preview_crop` closes the visual loop: the committed artifact is rendered and
+returned as a picture; a rendering failure after commit returns `receipt` plus
+`preview_error` without duplicating the artifact. Base64 never appears in MCP
+text or structured content.
+
 ### OCR node
 
 The app-owned builtin (`Document OCR`, `ocr.read_document`) that takes a
