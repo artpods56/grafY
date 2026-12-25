@@ -50,7 +50,7 @@ import {
 
 export interface UsePinnedLiveToolInput {
   readonly workspaceId: string;
-  /** The open Graph; `null` where none is open, and nothing is called then. */
+  /** The canvas that holds the tool; `null` where none is open, and nothing is called then. */
   readonly graph: PaneLiveToolGraph | null;
   /** The node pinned to the pane, or `null` when no pane pins one. */
   readonly toolNodeId: string | null;
@@ -165,17 +165,13 @@ export function usePinnedLiveTool({
     () => ({ graphId: targetGraphId, nodeId: toolNodeId }),
     [targetGraphId, toolNodeId],
   );
-  const key =
-    targetGraphId || toolNodeId
-      ? toolKey(targetGraphId ?? graph?.graphId ?? "", toolNodeId)
-      : null;
+  const key = toolKey(target);
   const tool = React.useMemo(
     () =>
       graph?.registry && record && key
         ? matchingProjectToolsForSelection(
             record.selection,
             graph,
-            graph.projectGraphs,
             graph.registry,
             target,
           )[0]
@@ -228,13 +224,8 @@ export function usePinnedLiveTool({
         },
       ]);
     };
-    if (
-      !openGraph ||
-      !openGraph.projectId ||
-      !openGraph.graphId ||
-      !openGraph.registry
-    ) {
-      fail("Open the Graph that holds this tool to run it.");
+    if (!openGraph || !openGraph.projectId || !openGraph.registry) {
+      fail("Open the Project that holds this tool to run it.");
       return;
     }
     if (!openGraph.canStartRun) {
@@ -247,13 +238,12 @@ export function usePinnedLiveTool({
     }
     const controller = new AbortController();
     controllers.set(effect.requestId, controller);
-    const { projectId, graphId } = openGraph;
+    const { projectId } = openGraph;
     void (async () => {
       try {
         const result = await callMatchedTool({
           workspaceId: workspace,
           projectId,
-          graphId,
           tool: outputPort
             ? {
                 ...tool,
@@ -329,7 +319,6 @@ export function usePinnedLiveTool({
   const recordSignature = JSON.stringify([
     workspaceId,
     graph?.projectId,
-    graph?.graphId,
     key,
     tool?.configRevision,
     graph?.secretStatusesRevision,

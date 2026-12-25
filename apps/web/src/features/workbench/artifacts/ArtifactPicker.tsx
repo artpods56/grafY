@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 import useSWR from "swr";
 
-import { type ArtifactRef, type SavedGraphOrigin } from "@/lib/api";
+import { type ArtifactRef, type CanvasOrigin } from "@/lib/api";
 import {
   createTableTextArtifacts,
   getArtifactTablePage,
@@ -36,7 +36,7 @@ import {
   type ArtifactTypeCatalog,
 } from "./artifact-type-label";
 
-type PickedValue = SavedGraphOrigin["value"];
+type PickedValue = CanvasOrigin["value"];
 
 /** One named output a person may take whole, or look inside. */
 export interface PickableArtifact {

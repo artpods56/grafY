@@ -18,6 +18,7 @@ const create = {
   whole: false,
   data,
   position: { x: 12, y: 14 },
+  graphId: "flow",
   linkId: "link",
   nodeId: "step",
 };
@@ -33,6 +34,7 @@ it.each(["preprocess", "mask"])(
         kind: "add_node",
         node: {
           id: "step",
+          graph_id: "flow",
           operator_id: "image.select_tiff_window",
           config: { ...window, scope: "Selected area" },
         },

@@ -1,4 +1,4 @@
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 import {
   ARTIFACT_CARD_EDGE_TYPE,
   CARD_INPUT_HANDLE_ID,
@@ -44,7 +44,7 @@ export function artifactGroupingDisabledReason({
 }: {
   cards: readonly ArtifactCardNode[];
   state: ArtifactCardCanvasState;
-  origins: readonly SavedGraphOrigin[];
+  origins: readonly CanvasOrigin[];
   /** Live output of a card that follows a producer, when it has no stored ref. */
   values?: Readonly<Record<string, ArtifactCardValue>>;
   /** Collect snapshots a producer feed. Ungroup leaves that link alone. */
@@ -88,7 +88,7 @@ export function collectArtifactCards({
   values,
 }: {
   state: ArtifactCardCanvasState;
-  origins: readonly SavedGraphOrigin[];
+  origins: readonly CanvasOrigin[];
   /** Live output of a card that follows a producer, when it has no stored ref. */
   values?: Readonly<Record<string, ArtifactCardValue>>;
 }): ArtifactCardCanvasState {
@@ -122,6 +122,10 @@ export function collectArtifactCards({
   const stack: ArtifactCardNode = {
     id: `card-${createUuid()}`,
     type: ARTIFACT_CARD_NODE_TYPE,
+    // Cards from two Graphs have no one frame to stand in together.
+    graphId: selected.every((node) => node.graphId === selected[0]?.graphId)
+      ? selected[0]?.graphId
+      : null,
     position: {
       x: Math.min(...selected.map((node) => node.position.x)),
       y: Math.min(...selected.map((node) => node.position.y)),
@@ -150,7 +154,7 @@ export function ungroupArtifactCard({
   nodeId,
 }: {
   state: ArtifactCardCanvasState;
-  origins: readonly SavedGraphOrigin[];
+  origins: readonly CanvasOrigin[];
   nodeId: string;
 }): ArtifactCardCanvasState {
   const stack = state.nodes.find((node) => node.id === nodeId);
@@ -192,6 +196,7 @@ export function ungroupArtifactCard({
   const cards = value.item_refs.map((ref, index): ArtifactCardNode => ({
     id: `card-${createUuid()}`,
     type: ARTIFACT_CARD_NODE_TYPE,
+    graphId: stack.graphId,
     selected: true,
     position: {
       x: stack.position.x + (index % columns) * (Math.max(width, 300) + 64),

@@ -26,13 +26,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 });
 
 import { ApiError } from "@/lib/api/client";
-import type {
-  ActiveRunSummary,
-  CollaborativeHead,
-  GraphDefinition,
-  SavedGraphDocument,
-} from "@/lib/api";
+import type { ActiveRunSummary, CollaborativeHead } from "@/lib/api";
 
+import { emptyCanvasDocument } from "../authoring/graph-document";
 import { renderHook } from "../test/renderHook";
 import {
   CLOSE_ACCESS_REVOKED,
@@ -58,10 +54,7 @@ import { useProjectRoomSession } from "./useProjectRoomSession";
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000007";
 const PROJECT_ID = "99999999-9999-4999-8999-999999999991";
-/** The Graph this client has open in the canvas. */
 const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
-/** Another Graph of the same Project, which this client is not looking at. */
-const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
 const ANOTHER_PROJECT_ID = "88888888-8888-4888-8888-888888888881";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const PEER_SESSION_ID = "55555555-5555-4555-8555-555555555555";
@@ -87,34 +80,6 @@ const CAPABILITY_RUN = "start_run";
 const CAPABILITY_EDIT = "edit_project";
 const CAPABILITY_PRESENCE = "publish_presence";
 
-function graphDocument(
-  overrides: Partial<SavedGraphDocument> = {},
-): SavedGraphDocument {
-  return {
-    schema_version: 7,
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      views: [],
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-    },
-    ...overrides,
-  };
-}
-
-function graph(
-  graphId: string,
-  name: string,
-  document: SavedGraphDocument = graphDocument(),
-): GraphDefinition {
-  return { id: graphId, name, document };
-}
-
 function projectHead(
   overrides: Partial<CollaborativeHead> = {},
 ): CollaborativeHead {
@@ -127,7 +92,15 @@ function projectHead(
     name: "Room project",
     updated_at: "2026-08-07T10:00:00Z",
     document: {
-      graphs: [graph(GRAPH_ID, "Main"), graph(OTHER_GRAPH_ID, "Second")],
+      ...emptyCanvasDocument(),
+      graphs: [
+        {
+          id: GRAPH_ID,
+          name: "Reports",
+          color: "#475569",
+          empty_position: { x: 0, y: 0 },
+        },
+      ],
     },
     ...overrides,
   };
@@ -144,7 +117,6 @@ function participant(sessionId: string, displayName: string) {
             display_name: displayName,
             color: "indigo",
           },
-    graph_id: GRAPH_ID,
     presence_sequence: 0,
     cursor: null,
     selected_node_ids: [],
@@ -158,12 +130,12 @@ function participant(sessionId: string, displayName: string) {
 /** One of the Project's open Runs, as the room carries it. */
 function activeRun(
   runId: string,
-  graphId: string,
+  scopeGraphId: string | null,
   overrides: Partial<ActiveRunSummary> = {},
 ): ActiveRunSummary {
   return {
     run_id: runId,
-    graph_id: graphId,
+    scope_graph_id: scopeGraphId,
     targets: [{ node_id: "n1", call_path: [] }],
     starter: ACTOR,
     started_at: "2026-08-07T10:00:00Z",
@@ -174,19 +146,17 @@ function activeRun(
 
 /** Derived state of one node instance, as the room publishes it. */
 function instanceState(
-  graphId: string,
   nodeId: string,
   state: RoomInstanceState["state"],
   overrides: Partial<RoomInstanceState> = {},
 ): RoomInstanceState {
   return {
     project_id: PROJECT_ID,
-    graph_id: graphId,
     call_path: [],
     node_id: nodeId,
     map_index: null,
     state,
-    fingerprint: `fp-${graphId}-${nodeId}-${state}`,
+    fingerprint: `fp-${nodeId}-${state}`,
     last_result_fingerprint: null,
     error: null,
     error_code: null,
@@ -196,13 +166,11 @@ function instanceState(
 }
 
 function instanceKey(
-  graphId: string,
   nodeId: string,
   mapIndex: number | null = null,
 ): RoomInstanceKey {
   return {
     project_id: PROJECT_ID,
-    graph_id: graphId,
     call_path: [],
     node_id: nodeId,
     map_index: mapIndex,
@@ -212,7 +180,7 @@ function instanceKey(
 /** A `room.ready`, the only message that establishes a room. */
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: PROJECT_ID,
@@ -244,7 +212,7 @@ function instancesChanged(
   headSequence: number,
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "instances.changed",
     changed,
     removed,
@@ -253,12 +221,12 @@ function instancesChanged(
 }
 
 function runStarted(run: ActiveRunSummary) {
-  return { protocol_version: 2, type: "run.started", run };
+  return { protocol_version: 3, type: "run.started", run };
 }
 
 function runFinished(runId: string) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "run.finished",
     run_id: runId,
     status: "succeeded",
@@ -273,7 +241,7 @@ function commandAccepted(
   commands: readonly RoomProjectCommand[],
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -286,7 +254,7 @@ function commandAccepted(
 
 function commandReceipt(commandId: string, sequence: number) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -528,9 +496,9 @@ afterEach(() => {
 
 it("keeps ordered, project-scoped progress and starts a fresh history each computation", async () => {
   const { room, push } = await openRoom();
-  const instance = instanceKey(GRAPH_ID, "detect");
+  const instance = instanceKey("detect");
   const event = {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
     instance,
     fingerprint: "scan-fingerprint",
@@ -567,9 +535,9 @@ it("keeps ordered, project-scoped progress and starts a fresh history each compu
 it("keeps a mapped step's item count apart from its items' own frames", async () => {
   const { room, push } = await openRoom();
   const initialRoom = room();
-  const instance = instanceKey(GRAPH_ID, "read");
+  const instance = instanceKey("read");
   const base = {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
     instance,
     fingerprint: "read-fingerprint",
@@ -605,14 +573,14 @@ it("keeps a mapped step's item count apart from its items' own frames", async ()
 });
 
 it("evicts progress immediately when the running instance finishes", async () => {
-  const running = instanceState(GRAPH_ID, "read", "running");
+  const running = instanceState("read", "running");
   const { room, push } = await openRoom({ ready: { instances: [running] } });
   const store = room().nodeProgressStore;
   const key = instanceKeyText(running);
   const event = {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
-    instance: instanceKey(GRAPH_ID, "read"),
+    instance: instanceKey("read"),
     fingerprint: running.fingerprint,
     computation_id: "read",
     sequence: 1,
@@ -633,9 +601,9 @@ it("evicts progress immediately when the running instance finishes", async () =>
 });
 
 it("hydrates node progress from room.ready and drops it when the next ready does not carry it", async () => {
-  const instance = instanceKey(GRAPH_ID, "detect");
+  const instance = instanceKey("detect");
   const frame = {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
     instance,
     fingerprint: "scan-fingerprint",
@@ -680,7 +648,7 @@ it("hydrates node progress from room.ready and drops it when the next ready does
   expect(room().nodeProgressStore.getNodeSnapshot(key)).toBeUndefined();
 
   const next = await reconnect();
-  const other = instanceKey(GRAPH_ID, "label");
+  const other = instanceKey("label");
   await settle(() =>
     next.emitMessage(
       roomReady({
@@ -707,8 +675,8 @@ it("hydrates node progress from room.ready and drops it when the next ready does
 
 describe("useProjectRoomSession instances", () => {
   it("keeps the instances an `instances.changed` delta did not name", async () => {
-    const openFresh = instanceState(GRAPH_ID, "n1", "fresh");
-    const otherRunning = instanceState(OTHER_GRAPH_ID, "n2", "running");
+    const openFresh = instanceState("n1", "fresh");
+    const otherRunning = instanceState("n2", "running");
     const { room, push } = await openRoom({
       ready: { instances: [openFresh, otherRunning] },
     });
@@ -722,7 +690,7 @@ describe("useProjectRoomSession instances", () => {
     expect(room().instances.get(instanceKeyText(openFresh))).toEqual(openFresh);
 
     // A delta naming one instance replaces that one and leaves the rest alone.
-    const openStale = instanceState(GRAPH_ID, "n1", "stale");
+    const openStale = instanceState("n1", "stale");
     await push(instancesChanged([openStale], [], 5));
     expect(room().instances.get(instanceKeyText(openStale))).toEqual(openStale);
     expect(room().instances.get(instanceKeyText(otherRunning))).toEqual(
@@ -731,17 +699,13 @@ describe("useProjectRoomSession instances", () => {
     expect(room().instances.size).toBe(2);
 
     // One mapped item of the same node is another instance.
-    const mapped = instanceState(GRAPH_ID, "n1", "running", { map_index: 0 });
+    const mapped = instanceState("n1", "running", { map_index: 0 });
     await push(instancesChanged([mapped], [], 6));
     expect(room().instances.size).toBe(3);
 
     // `removed` is the way out: the named instances go, the others stay.
     await push(
-      instancesChanged(
-        [],
-        [instanceKey(OTHER_GRAPH_ID, "n2"), instanceKey(GRAPH_ID, "n1", 0)],
-        7,
-      ),
+      instancesChanged([], [instanceKey("n2"), instanceKey("n1", 0)], 7),
     );
     expect(instanceKeys(room().instances)).toEqual([
       instanceKeyText(openStale),
@@ -749,7 +713,7 @@ describe("useProjectRoomSession instances", () => {
   });
 
   it("hands the raw delta to the listener while returning the whole map", async () => {
-    const first = instanceState(GRAPH_ID, "n1", "running");
+    const first = instanceState("n1", "running");
     const { room, push, callbacks } = await openRoom();
 
     await push(instancesChanged([first], [], 5));
@@ -768,12 +732,12 @@ describe("useProjectRoomSession instances", () => {
   });
 
   it("treats a fresh room.ready as the authoritative snapshot, not a merge", async () => {
-    const before = instanceState(GRAPH_ID, "n1", "stale");
+    const before = instanceState("n1", "stale");
     const { socket, push, reconnect, room } = await openRoom({
       ready: { instances: [before] },
     });
 
-    const dropped = instanceState(GRAPH_ID, "n9", "running");
+    const dropped = instanceState("n9", "running");
     await push(instancesChanged([dropped], [], 5));
     expect(room().instances.size).toBe(2);
 
@@ -783,7 +747,7 @@ describe("useProjectRoomSession instances", () => {
 
     // ...and whatever the new snapshot does not report is not kept.
     const reconnectSocket = await reconnect();
-    const afterReconnect = instanceState(OTHER_GRAPH_ID, "n2", "fresh");
+    const afterReconnect = instanceState("n2", "fresh");
     await settle(() =>
       reconnectSocket.emitMessage(
         roomReady({
@@ -933,7 +897,7 @@ describe("useProjectRoomSession capability gates", () => {
     // A heartbeat is a keepalive as far as this hook is concerned: it widens
     // nothing and does not restate what the room may do.
     await push({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.heartbeat",
       authorization_version: 9,
     });
@@ -1031,7 +995,7 @@ describe("useProjectRoomSession revisions", () => {
 
   it("carries a revision with every push, including one that changes nothing", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
-    const first = instanceState(GRAPH_ID, "n1", "running");
+    const first = instanceState("n1", "running");
     const { room, push } = await openRoom();
 
     const runs: number[] = [room().runsRevision];
@@ -1075,7 +1039,7 @@ describe("useProjectRoomSession revisions", () => {
 
   it("moves both revisions again when the room re-reads after a drop", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
-    const instance = instanceState(GRAPH_ID, "n1", "running");
+    const instance = instanceState("n1", "running");
     const { socket, room, reconnect } = await openRoom({
       ready: { active_runs: [run], instances: [instance] },
     });
@@ -1111,8 +1075,8 @@ describe("useProjectRoomSession revisions", () => {
 describe("useProjectRoomSession after the room closes", () => {
   it("stops answering for a room whose access was revoked", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
-    const first = instanceState(GRAPH_ID, "n1", "fresh");
-    const second = instanceState(OTHER_GRAPH_ID, "n2", "running");
+    const first = instanceState("n1", "fresh");
+    const second = instanceState("n2", "running");
     const { room, close, socket, callbacks } = await openRoom({
       ready: {
         participants: [
@@ -1186,7 +1150,7 @@ describe("useProjectRoomSession after the room closes", () => {
     const { room, close } = await openRoom({
       ready: {
         active_runs: [activeRun(RUN_ID, GRAPH_ID)],
-        instances: [instanceState(GRAPH_ID, "n1", "fresh")],
+        instances: [instanceState("n1", "fresh")],
       },
     });
     expect(room().instances.size).toBe(1);
@@ -1226,7 +1190,7 @@ describe("useProjectRoomSession after the room closes", () => {
 describe("useProjectRoomSession project identity", () => {
   it("never answers for a room other than the Project in its props", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
-    const instance = instanceState(GRAPH_ID, "n1", "fresh");
+    const instance = instanceState("n1", "fresh");
     const { hook, props, room } = await openRoom({
       ready: { active_runs: [run], instances: [instance] },
     });
@@ -1263,7 +1227,7 @@ describe("useProjectRoomSession project identity", () => {
 
   it("blanks the room when the Project goes away", async () => {
     const run = activeRun(RUN_ID, GRAPH_ID);
-    const instance = instanceState(GRAPH_ID, "n1", "fresh");
+    const instance = instanceState("n1", "fresh");
     const { hook, props, room, socket } = await openRoom({
       ready: {
         participants: [

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 import {
   ARTIFACT_CARD_NODE_TYPE,
   ARTIFACT_CARD_EDGE_TYPE,
   CARD_INPUT_HANDLE_ID,
-  presentationFromCardLayer,
-  cardLayerFromPresentation,
+  canvasFromCardLayer,
+  cardLayerFromCanvas,
   type ArtifactCardCanvasState,
   type ArtifactCardNode,
 } from "./card-presentation";
@@ -41,7 +41,7 @@ function canvas(): ArtifactCardCanvasState {
     nodes: [card("b", 400), card("a", 100), card("other", 900, false)],
     edges: [],
     bindings: [],
-    annotations: [],
+    notes: [],
   };
 }
 
@@ -102,16 +102,14 @@ describe("artifact grouping", () => {
     expect(
       cardArtifactRefs(stack.data.artifactRef).map((ref) => ref.artifact_id),
     ).toEqual(["a", "b"]);
-    expect(presentationFromCardLayer(grouped).cards).toHaveLength(2);
+    expect(canvasFromCardLayer(grouped).cards).toHaveLength(2);
     const value = stack.data.artifactRef;
     if (!value || !("item_refs" in value)) throw new Error("Sequence missing");
     stack.data.artifactRef = {
       ...value,
       item_refs: [...value.item_refs].reverse(),
     };
-    const reopened = cardLayerFromPresentation(
-      presentationFromCardLayer(grouped),
-    );
+    const reopened = cardLayerFromCanvas(canvasFromCardLayer(grouped));
     const ungrouped = ungroupArtifactCard({
       state: reopened,
       origins: [],
@@ -157,12 +155,13 @@ describe("artifact grouping", () => {
     if (!firstCard) throw new Error("expected a first card");
     const value = firstCard.data.artifactRef;
     if (!value) throw new Error("Artifact missing");
-    const origin: SavedGraphOrigin = {
+    const origin: CanvasOrigin = {
       id: "origin",
       collection_mode: "direct",
       conversion_path: [],
       to_node: "sink",
       to_port: "files",
+      role: "constant",
       value,
     };
     expect(collectArtifactCards({ state, origins: [origin] })).toBe(state);
@@ -236,7 +235,7 @@ describe("artifact grouping", () => {
         data: { sourcePortName: "answer" },
       })),
       bindings: [],
-      annotations: [],
+      notes: [],
     };
     const grouped = collectArtifactCards({
       state,
@@ -283,6 +282,31 @@ describe("artifact grouping", () => {
     expect(restored.map((node) => node.data.layout)).toEqual([
       { width: 275, bodyHeight: 400 },
       { width: 275, bodyHeight: 400 },
+    ]);
+  });
+
+  it.each([
+    ["the Graph its cards share", ["flow", "flow"], "flow"],
+    ["the open canvas when they do not share one", ["flow", null], null],
+  ])("puts a sequence into %s", (_, graphIds, expected) => {
+    const state = canvas();
+    state.nodes = [card("a", 100), card("b", 400)].map((node, index) => ({
+      ...node,
+      graphId: graphIds[index] ?? null,
+    }));
+
+    const grouped = collectArtifactCards({ state, origins: [] });
+    const stack = grouped.nodes[0]!;
+    const ungrouped = ungroupArtifactCard({
+      state: grouped,
+      origins: [],
+      nodeId: stack.id,
+    });
+
+    expect(stack.graphId).toBe(expected);
+    expect(ungrouped.nodes.map((node) => node.graphId)).toEqual([
+      expected,
+      expected,
     ]);
   });
 

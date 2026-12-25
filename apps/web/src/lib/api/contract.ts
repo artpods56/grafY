@@ -99,18 +99,28 @@ export type RelatedLineageRequest = Schemas["RelatedLineageRequest"];
 export type RelatedLineageArtifact = Schemas["RelatedLineageArtifactResponse"];
 export type RelatedLineageResponse = Schemas["RelatedLineageResponse"];
 
-// --- Graph documents -------------------------------------------------------
-// A Graph is the unit of authoring. It always lives inside a Project, so a
-// document never travels alone: the Project document carries every Graph.
+// --- The canvas ------------------------------------------------------------
+// A Project is one flat canvas (ADR 0041). A Graph is a named frame on it:
+// steps, cards and notes say which frame holds them with their `graph_id`.
 
-export type SavedGraphDocument = Schemas["GraphDocument"];
-export type SavedGraphNode = Schemas["GraphNode"];
-export type SavedGraphEdge = Schemas["GraphEdge"];
-export type SavedGraphOrigin = Schemas["GraphOrigin"];
-export type GraphPresentationDocument = Schemas["GraphPresentationDocument"];
+export type CanvasDocument = Schemas["CanvasDocument-Output"];
+export type CanvasGraph = Schemas["CanvasGraph-Output"];
+export type CanvasNode = Schemas["CanvasNode"];
+export type CanvasEdge = Schemas["CanvasEdge"];
+export type CanvasOrigin = Schemas["CanvasOrigin"];
+export type CanvasCard = Schemas["CanvasCard"];
+export type CanvasCardSource = NonNullable<CanvasCard["source"]>;
+export type CanvasCardPatch = Schemas["CanvasCardPatch"];
+export type CanvasNote = Schemas["CanvasNote-Output"];
+export type CanvasNotePatch = Schemas["CanvasNotePatch"];
+/** One line from a card's rows to an input, by the columns that fill it. */
+export type CanvasBinding = Schemas["GraphPresentationBinding"];
+export type CanvasMemberKind = Schemas["CanvasMemberKind"];
+export type GraphMemberAssignment = Schemas["GraphMemberAssignment"];
+export type CanvasPoint = CanvasNode["position"];
+export type ProjectView = Schemas["ProjectView"];
+export type ProjectViewPane = Schemas["GraphPresentationViewPane"];
 
-/** A Graph inside a Project document: its own id, name and document. */
-export type GraphDefinition = Schemas["GraphDefinition-Output"];
 export type ReviewDecisionsResponse = Schemas["ReviewDecisionsResponse"];
 export type SubmitReviewDecisionsRequest =
   Schemas["SubmitReviewDecisionsRequest"];
@@ -119,19 +129,6 @@ export type SubmitReviewDecisionsResponse =
 export type OutputCheck = Schemas["OutputCheckResponse"];
 export type OutputCheckList = Schemas["OutputCheckListResponse"];
 export type OutputCheckWrite = Schemas["OutputCheckWriteItem"];
-
-/**
- * The authoring view of one Graph inside a Project. The revision is the
- * Project's collaboration sequence, which is what a save is compared against.
- */
-export interface SavedGraph {
-  readonly id: string;
-  readonly name: string;
-  readonly revision: number;
-  readonly created_at: string;
-  readonly updated_at: string;
-  readonly document: SavedGraphDocument;
-}
 
 // --- Projects --------------------------------------------------------------
 
@@ -146,11 +143,8 @@ export type SubmitProjectCommandRequest =
   Schemas["SubmitProjectCommandRequest"];
 export type SubmitProjectCommandResponse =
   Schemas["SubmitProjectCommandResponse"];
-/** One entry of a Project command batch: a project-level command or one inside a Graph. */
+/** One entry of a Project command batch, applied in order with the others. */
 export type ProjectCommand = SubmitProjectCommandRequest["commands"][number];
-export type InGraphCommand = Schemas["InGraphCommand"];
-/** A command addressed to one Graph, without its Project wrapper. */
-export type GraphCommandInput = InGraphCommand["command"];
 
 export type CheckpointProjectRequest = Schemas["CheckpointProjectRequest"];
 export type CheckpointProjectResponse = Schemas["CheckpointProjectResponse"];
@@ -190,10 +184,12 @@ export type ViewSessionCandidate = Schemas["ViewSessionCandidate"];
 // --- Runs and instances ----------------------------------------------------
 // A Run is a demand for freshness, not an execution history entry. Results
 // belong to the node instance that produced them and are addressed by
-// (project, graph, call path, node).
+// (project, call path, node).
 
 export type RunStatus = Schemas["RunStatus"];
 export type Run = Schemas["RunResponse"];
+/** The Run just started, with the steps a Run of the whole canvas left out. */
+export type StartedRun = Schemas["StartedRunResponse"];
 export type RunList = Schemas["RunListResponse"];
 export type RunTargetInput = Schemas["RunTargetRequest"];
 export type StartRunRequest = Schemas["StartRunRequest"];
@@ -207,39 +203,17 @@ export type FailureCode = Schemas["FailureCode"];
 /** Who started a Run: `display_name` is null for a former member. */
 export type RunStarter = Schemas["RunStarterResponse"];
 
-/**
- * One step of an edge's conversion path, as the Graph stores it.
- *
- * The client used to send a run request that carried edges, origins and pinned
- * values; the head is the request now, so these are stored-Graph shapes rather
- * than input shapes.
- */
+/** One step of an edge's conversion path, as the canvas stores it. */
 export type GraphConversion = Schemas["GraphConversion"];
 
 /** One input plug of a stored node: which port of the operator it stands for. */
 export type GraphInputPlug = Schemas["GraphInputPlug"];
 
-/** A projected read of an upstream field, as the Graph stores it. */
+/** A projected read of an upstream field, as the canvas stores it. */
 export type GraphProjectionShape = Schemas["GraphProjection"];
 
 /** How an edge feeds its target: one value, or one per item of a map. */
-export type EdgeCollectionMode = SavedGraphEdge["collection_mode"];
-
-/**
- * One Graph as a person authors it: its name beside its document.
- *
- * A Project holds the Graphs, so this is not a save request of its own — it is
- * the unit a `replace_document` command carries and the unit the canvas edits.
- */
-export interface GraphDraft {
-  readonly name: string;
-  readonly document: SavedGraphDocument;
-}
-
-// GraphNodeSecrets is gone rather than aliased. A name that puts Graph where the
-// API puts Project is not merely untidy: it is what made a hook importing
-// getGraphNodeSecrets look plausible for a whole port cycle while the route had
-// moved under the Project.
+export type EdgeCollectionMode = CanvasEdge["collection_mode"];
 
 export type InstanceKey = Schemas["InstanceKeyResponse"];
 export type InstanceStateName = Schemas["InstanceState"];
@@ -290,7 +264,8 @@ export type RunExecutionNodeStatus = InstanceStateName;
 /** The Project's active Runs, as the room reports them. */
 export interface ActiveRunSummary {
   readonly run_id: string;
-  readonly graph_id: string;
+  /** The Graph the Run was started on, or null for picked steps or the whole canvas. */
+  readonly scope_graph_id: string | null;
   readonly targets: readonly RunTargetInput[];
   readonly starter: {
     readonly actor_id: string;
@@ -341,6 +316,7 @@ export type NodeRegistry =
 
 // --- Library ---------------------------------------------------------------
 
+export type LibraryProvenance = Schemas["LibraryProvenanceResponse"];
 export type LibraryItem = Schemas["LibraryItemResponse"];
 export type LibraryList = Schemas["LibraryListResponse"];
 export type LibraryFolder = Schemas["LibraryFolderResponse"];

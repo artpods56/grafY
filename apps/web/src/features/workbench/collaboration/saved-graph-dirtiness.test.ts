@@ -1,19 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { emptyGraphPresentation } from "../artifacts/card-presentation";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../authoring/graph-document";
 import { NEW_GRAPH_NAME, savedGraphDirtiness } from "./saved-graph-dirtiness";
 
 type Input = Parameters<typeof savedGraphDirtiness>[0];
 
+const blank = authoredGraphDocument({
+  name: NEW_GRAPH_NAME,
+  document: emptyCanvasDocument(),
+});
+
 function decisions(overrides: Partial<Input> = {}) {
   return savedGraphDirtiness({
-    document: {
-      name: NEW_GRAPH_NAME,
-      nodes: [],
-      edges: [],
-      origins: [],
-    },
-    presentation: emptyGraphPresentation(),
+    document: blank,
     hasActiveGraph: false,
     hasUnsyncedRoomEdits: false,
     hasPendingRoomCommands: false,
@@ -25,13 +27,7 @@ function decisions(overrides: Partial<Input> = {}) {
 }
 
 describe("savedGraphDirtiness", () => {
-  const authored = {
-    name: "Authored",
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-  };
+  const authored = { ...blank, name: "Authored" };
 
   it("treats a blank draft as clean", () => {
     expect(decisions()).toEqual({
@@ -50,25 +46,34 @@ describe("savedGraphDirtiness", () => {
     });
   });
 
-  it("counts annotation-only drafts as authored", () => {
-    const presentation = emptyGraphPresentation();
+  it("marks a draft that holds only a note", () => {
     const result = decisions({
-      presentation: {
-        ...presentation,
-        annotations: [
+      document: {
+        ...blank,
+        notes: [
           {
             id: "annotation-1",
-            kind: "text",
+            graph_id: null,
             text: "Note",
-            title: "",
-            color: "amber",
+            color: "#475569",
             position: { x: 0, y: 0 },
             layout: { width: 240, height: 160 },
-            member_ids: [],
           },
         ],
       },
     });
+
+    expect(result.isDirty).toBe(true);
+  });
+
+  it("marks a draft that holds only an empty Graph", () => {
+    const result = decisions({
+      document: {
+        ...blank,
+        graphs: [{ id: "graph-1", name: "Graph 1", color: "#475569" }],
+      },
+    });
+
     expect(result.isDirty).toBe(true);
   });
 

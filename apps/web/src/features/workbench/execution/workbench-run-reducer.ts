@@ -25,6 +25,8 @@ export type WorkbenchRunAction =
       readonly kind: "requestRun";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      /** With the scope `all`, only the steps of this Graph. */
+      readonly graphId?: string;
       readonly quiet?: boolean;
       readonly progressSnapshot?: readonly string[];
     }
@@ -54,6 +56,8 @@ export type WorkbenchRunEffect =
       readonly kind: "startRunWorkflow";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      /** With the scope `all`, only the steps of this Graph. */
+      readonly graphId?: string;
       readonly quiet?: boolean;
       readonly progressSnapshot?: readonly string[];
     }
@@ -107,6 +111,7 @@ export const workbenchRunReducer: EffectReducer<
         explicitNodeIds: action.explicitNodeIds,
         progressSnapshot: action.progressSnapshot,
         ...(action.quiet ? { quiet: true } : {}),
+        ...(action.graphId ? { graphId: action.graphId } : {}),
       });
       return state;
     case "syncExecution":

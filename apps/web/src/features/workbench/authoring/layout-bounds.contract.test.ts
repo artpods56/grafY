@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ANNOTATION_LAYOUT } from "./annotations";
+import { DEFAULT_NOTE_LAYOUT } from "./annotations";
 import {
   ARTIFACT_CARD_HEIGHT_MAX,
   ARTIFACT_CARD_HEIGHT_MIN,
@@ -149,24 +149,12 @@ describe("frontend layout bounds match OpenAPI schema contracts", () => {
     );
   });
 
-  it("keeps default annotation layouts within GraphAnnotationLayout bounds", () => {
+  it("keeps the default note layout within GraphAnnotationLayout bounds", () => {
     const widthBounds = numericBounds("GraphAnnotationLayout", "width");
     const heightBounds = numericBounds("GraphAnnotationLayout", "height");
 
-    for (const kind of ["text", "section"] as const) {
-      expectWithin(DEFAULT_ANNOTATION_LAYOUT[kind].width, widthBounds);
-      expectWithin(DEFAULT_ANNOTATION_LAYOUT[kind].height, heightBounds);
-    }
-  });
-
-  it("keeps agent bounds aligned with GraphAgent schema limits", () => {
-    const widthBounds = numericBounds("GraphAgent", "width");
-    const heightBounds = numericBounds("GraphAgent", "height");
-
-    expect(NODE_WIDTH_MIN).toBeGreaterThanOrEqual(widthBounds.minimum);
-    expect(LAYOUT_DIMENSION_MAX).toBeLessThanOrEqual(widthBounds.maximum);
-    expect(BODY_HEIGHT_MIN).toBeGreaterThanOrEqual(heightBounds.minimum);
-    expect(LAYOUT_DIMENSION_MAX).toBeLessThanOrEqual(heightBounds.maximum);
+    expectWithin(DEFAULT_NOTE_LAYOUT.width, widthBounds);
+    expectWithin(DEFAULT_NOTE_LAYOUT.height, heightBounds);
   });
 
   it("clamps out-of-range dimensions strictly inside OpenAPI schema bounds", () => {

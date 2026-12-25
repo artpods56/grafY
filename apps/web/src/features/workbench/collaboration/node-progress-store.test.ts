@@ -8,7 +8,6 @@ import {
 
 const instance: RoomInstanceState = {
   project_id: "project",
-  graph_id: "graph",
   call_path: ["scan"],
   node_id: "ocr",
   map_index: null,
@@ -19,7 +18,7 @@ const instance: RoomInstanceState = {
 };
 const key = instanceKeyText(instance);
 const frame: NodeProgressMessage = {
-  protocol_version: 2,
+  protocol_version: 3,
   type: "node.progress",
   instance,
   fingerprint: instance.fingerprint,

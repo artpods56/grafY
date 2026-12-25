@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import type {
   ArtifactConversionSpec,
-  GraphDefinition,
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraph,
-  SavedGraphDocument,
-  SavedGraphEdge,
-  SavedGraphNode,
+  CanvasDocument,
+  CanvasEdge,
+  CanvasGraph,
+  CanvasNode,
 } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
+import { emptyCanvasDocument, type CanvasDraft } from "./graph-document";
 import { registryWithProjectGraphs } from "./project-graphs";
 import {
   hydrateSavedGraph,
@@ -91,18 +91,12 @@ function registry(
 }
 
 function graphWithEdge(
-  edgeConversion: Pick<SavedGraphDocument["edges"][number], "conversion_path">,
-): SavedGraph {
+  edgeConversion: Pick<CanvasDocument["edges"][number], "conversion_path">,
+): CanvasDraft {
   return {
-    id: "00000000-0000-4000-8000-000000000001",
-    revision: 1,
     name: "Conversion path",
-    created_at: "2026-07-15T12:00:00Z",
-    updated_at: "2026-07-15T12:00:00Z",
     document: {
-      schema_version: 7,
-      origins: [],
-      agents: [],
+      ...emptyCanvasDocument(),
       nodes: [
         {
           id: "source-node",
@@ -111,6 +105,7 @@ function graphWithEdge(
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 0, y: 0 },
         },
@@ -121,6 +116,7 @@ function graphWithEdge(
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 300, y: 0 },
         },
@@ -140,29 +136,28 @@ function graphWithEdge(
           ...edgeConversion,
         },
       ],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
     },
   };
 }
 
-function graphWithCollectionMode(collectionMode: "direct" | "map"): SavedGraph {
+function graphWithCollectionMode(
+  collectionMode: "direct" | "map",
+): CanvasDraft {
   const graph = graphWithEdge({ conversion_path: conversionPath });
   return {
     ...graph,
     document: {
       ...graph.document,
-      edges: graph.document.edges.map((edge: SavedGraphEdge) => ({
+      edges: graph.document.edges.map((edge: CanvasEdge) => ({
         ...edge,
         collection_mode: collectionMode,
       })),
     },
   };
+}
+
+function graphFrame(id: string, name: string): CanvasGraph {
+  return { id, name, color: "#475569", empty_position: null };
 }
 
 describe("saved conversion paths", () => {
@@ -183,11 +178,11 @@ describe("saved conversion paths", () => {
 describe("unavailable saved operators", () => {
   it("hydrates a placeholder and preserves its incident connection", () => {
     const base = graphWithEdge({ conversion_path: conversionPath });
-    const graph: SavedGraph = {
+    const graph: CanvasDraft = {
       ...base,
       document: {
         ...base.document,
-        nodes: base.document.nodes.map((node: SavedGraphNode) =>
+        nodes: base.document.nodes.map((node: CanvasNode) =>
           node.id === "source-node"
             ? {
                 ...node,
@@ -196,6 +191,7 @@ describe("unavailable saved operators", () => {
                 input_plugs: [
                   { id: "historical-plug", port: "historical-input" },
                 ],
+                refresh_generation: 0,
                 artifact_type_bindings: [
                   {
                     variable: "Z",
@@ -249,11 +245,11 @@ describe("unavailable saved operators", () => {
 describe("saved node layout", () => {
   it("hydrates node chrome sizes", () => {
     const base = graphWithEdge({ conversion_path: conversionPath });
-    const withLayout: SavedGraph = {
+    const withLayout: CanvasDraft = {
       ...base,
       document: {
         ...base.document,
-        nodes: base.document.nodes.map((node: SavedGraphNode, index: number) =>
+        nodes: base.document.nodes.map((node: CanvasNode, index: number) =>
           index === 0
             ? {
                 ...node,
@@ -293,11 +289,11 @@ describe("saved edge enablement", () => {
 
   it("keeps disabled state in the dirty fingerprint", () => {
     const enabledGraph = graphWithEdge({ conversion_path: conversionPath });
-    const disabledGraph: SavedGraph = {
+    const disabledGraph: CanvasDraft = {
       ...enabledGraph,
       document: {
         ...enabledGraph.document,
-        edges: enabledGraph.document.edges.map((edge: SavedGraphEdge) => ({
+        edges: enabledGraph.document.edges.map((edge: CanvasEdge) => ({
           ...edge,
           enabled: false,
         })),
@@ -320,7 +316,7 @@ describe("saved edge enablement", () => {
     );
   });
 
-  it("ignores presentation in the execution fingerprint", () => {
+  it("ignores cards in the execution fingerprint", () => {
     const graph = graphWithEdge({ conversion_path: conversionPath });
     const base = {
       name: "Presentation drift",
@@ -330,18 +326,7 @@ describe("saved edge enablement", () => {
       ...base,
       document: {
         ...base.document,
-        presentation: {
-          views: [],
-          cards: [
-            {
-              id: "card-1",
-              position: { x: 1, y: 2 },
-            },
-          ],
-          links: base.document.presentation?.links ?? [],
-          bindings: base.document.presentation?.bindings ?? [],
-          annotations: base.document.presentation?.annotations ?? [],
-        },
+        cards: [{ id: "card-1", graph_id: null, position: { x: 1, y: 2 } }],
       },
     };
 
@@ -444,7 +429,7 @@ describe("saved collection modes", () => {
     if (!sourceNode || !targetNode || !edge) {
       throw new Error("map-edge test fixture is incomplete");
     }
-    const invalidGraph: SavedGraph = {
+    const invalidGraph: CanvasDraft = {
       ...graph,
       document: {
         ...graph.document,
@@ -481,7 +466,7 @@ describe("saved collection modes", () => {
           ...invalidGraph,
           document: {
             ...invalidGraph.document,
-            edges: invalidGraph.document.edges.map((edge: SavedGraphEdge) => ({
+            edges: invalidGraph.document.edges.map((edge: CanvasEdge) => ({
               ...edge,
               to_port: "left",
             })),
@@ -659,7 +644,7 @@ describe("saved collection modes", () => {
     const base = mappedStepGraph([
       { ...ocrReadingEdge(), collection_mode: "direct" },
     ]);
-    const graph: SavedGraph = {
+    const graph: CanvasDraft = {
       ...base,
       document: {
         ...base.document,
@@ -669,6 +654,7 @@ describe("saved collection modes", () => {
             to_node: "ocr",
             to_port: "document",
             to_plug: null,
+            role: "constant",
             value: {
               artifact_type: "page",
               schema_version: 1,
@@ -772,7 +758,7 @@ function mappedStepRegistry(): NodeRegistry {
   };
 }
 
-function savedStep(id: string, operatorId: string, x: number): SavedGraphNode {
+function savedStep(id: string, operatorId: string, x: number): CanvasNode {
   return {
     id,
     kind: "builtin",
@@ -780,6 +766,7 @@ function savedStep(id: string, operatorId: string, x: number): SavedGraphNode {
     operator_version: 1,
     config: {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x, y: 0 },
   };
@@ -792,7 +779,7 @@ function savedConnection(
   toNode: string,
   toPort: string,
   collectionMode: "direct" | "map",
-): SavedGraphEdge {
+): CanvasEdge {
   return {
     id,
     enabled: true,
@@ -815,30 +802,17 @@ const ocrPageEdge = () =>
 const ocrReadingEdge = () =>
   savedConnection("reading", "ocr", "regions", "boxes", "regions", "map");
 
-function mappedStepGraph(edges: readonly SavedGraphEdge[]): SavedGraph {
+function mappedStepGraph(edges: readonly CanvasEdge[]): CanvasDraft {
   return {
-    id: "00000000-0000-4000-8000-000000000002",
-    revision: 1,
     name: "Readings",
-    created_at: "2026-07-15T12:00:00Z",
-    updated_at: "2026-07-15T12:00:00Z",
     document: {
-      schema_version: 7,
-      origins: [],
-      agents: [],
+      ...emptyCanvasDocument(),
       nodes: [
         savedStep("pages", "test.pages", 0),
         savedStep("ocr", "test.ocr", 300),
         savedStep("boxes", "test.boxes", 600),
       ],
       edges: [...edges],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
     },
   };
 }
@@ -881,17 +855,11 @@ function collectRegistry(): NodeRegistry {
   };
 }
 
-function graphWithCollectPlugs(): SavedGraph {
+function graphWithCollectPlugs(): CanvasDraft {
   return {
-    id: "00000000-0000-4000-8000-000000000002",
-    revision: 1,
     name: "Collect inputs",
-    created_at: "2026-07-15T12:00:00Z",
-    updated_at: "2026-07-15T12:00:00Z",
     document: {
-      schema_version: 7,
-      origins: [],
-      agents: [],
+      ...emptyCanvasDocument(),
       nodes: [
         {
           id: "source-node",
@@ -900,6 +868,7 @@ function graphWithCollectPlugs(): SavedGraph {
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 0, y: 0 },
         },
@@ -913,6 +882,7 @@ function graphWithCollectPlugs(): SavedGraph {
             { id: "plug-first", port: "items" },
             { id: "plug-second", port: "items" },
           ],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 300, y: 0 },
         },
@@ -932,13 +902,6 @@ function graphWithCollectPlugs(): SavedGraph {
           route_offset: { x: 12, y: -4 },
         },
       ],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
     },
   };
 }
@@ -965,7 +928,7 @@ describe("saved instance plugs", () => {
 
   it("rejects a node with two plugs of one id without naming either", () => {
     const graph = graphWithCollectPlugs();
-    const nodes = graph.document.nodes.map((node: SavedGraphNode) =>
+    const nodes = graph.document.nodes.map((node: CanvasNode) =>
       node.id === "collect-node"
         ? {
             ...node,
@@ -975,7 +938,7 @@ describe("saved instance plugs", () => {
           }
         : node,
     );
-    const invalidGraph: SavedGraph = {
+    const invalidGraph: CanvasDraft = {
       ...graph,
       document: { ...graph.document, nodes },
     };
@@ -997,7 +960,7 @@ describe("saved instance plugs", () => {
   it("rejects an edge that targets a missing plug", () => {
     const graph = graphWithCollectPlugs();
     const edge = graph.document.edges[0];
-    const invalidGraph: SavedGraph = {
+    const invalidGraph: CanvasDraft = {
       ...graph,
       document: {
         ...graph.document,
@@ -1058,17 +1021,11 @@ function genericCollectRegistry(): NodeRegistry {
   };
 }
 
-function graphWithGenericCollectBinding(): SavedGraph {
+function graphWithGenericCollectBinding(): CanvasDraft {
   return {
-    id: "00000000-0000-4000-8000-000000000003",
-    revision: 1,
     name: "Generic collect",
-    created_at: "2026-07-15T12:00:00Z",
-    updated_at: "2026-07-15T12:00:00Z",
     document: {
-      schema_version: 7,
-      origins: [],
-      agents: [],
+      ...emptyCanvasDocument(),
       nodes: [
         {
           id: "source-node",
@@ -1077,6 +1034,7 @@ function graphWithGenericCollectBinding(): SavedGraph {
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 0, y: 0 },
         },
@@ -1087,6 +1045,7 @@ function graphWithGenericCollectBinding(): SavedGraph {
           operator_version: 1,
           config: {},
           input_plugs: [{ id: "plug-1", port: "items" }],
+          refresh_generation: 0,
           artifact_type_bindings: [
             {
               variable: "T",
@@ -1111,13 +1070,6 @@ function graphWithGenericCollectBinding(): SavedGraph {
           route_offset: null,
         },
       ],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
     },
   };
 }
@@ -1148,14 +1100,15 @@ describe("saved generic artifact type bindings", () => {
 
   it("marks a binding for an undeclared variable invalid without rejecting the graph", () => {
     const graph = graphWithGenericCollectBinding();
-    const invalid: SavedGraph = {
+    const invalid: CanvasDraft = {
       ...graph,
       document: {
         ...graph.document,
-        nodes: graph.document.nodes.map((node: SavedGraphNode) =>
+        nodes: graph.document.nodes.map((node: CanvasNode) =>
           node.id === "collect-node"
             ? {
                 ...node,
+                refresh_generation: 0,
                 artifact_type_bindings: [
                   {
                     variable: "Missing",
@@ -1184,9 +1137,9 @@ describe("saved generic artifact type bindings", () => {
   it("marks an unavailable artifact type invalid without rejecting the graph", () => {
     const graph = graphWithGenericCollectBinding();
     const collectNode = graph.document.nodes.find(
-      (node: SavedGraphNode) => node.id === "collect-node",
+      (node: CanvasNode) => node.id === "collect-node",
     );
-    const invalid: SavedGraph = {
+    const invalid: CanvasDraft = {
       ...graph,
       document: {
         ...graph.document,
@@ -1194,6 +1147,7 @@ describe("saved generic artifact type bindings", () => {
           ? [
               {
                 ...collectNode,
+                refresh_generation: 0,
                 artifact_type_bindings: [
                   {
                     variable: "T",
@@ -1223,18 +1177,12 @@ describe("saved Module nodes", () => {
   const moduleOperatorId = `module.graph.${moduleGraphId}`;
 
   function graphWithModuleNode(
-    node: SavedGraphDocument["nodes"][number],
-  ): SavedGraph {
+    node: CanvasDocument["nodes"][number],
+  ): CanvasDraft {
     return {
-      id: "00000000-0000-4000-8000-000000000009",
-      revision: 1,
       name: "Graph that still holds a Module call",
-      created_at: "2026-07-16T12:00:00Z",
-      updated_at: "2026-07-16T12:00:00Z",
       document: {
-        schema_version: 7,
-        origins: [],
-        agents: [],
+        ...emptyCanvasDocument(),
         nodes: [
           {
             id: "images",
@@ -1243,6 +1191,7 @@ describe("saved Module nodes", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
@@ -1263,20 +1212,13 @@ describe("saved Module nodes", () => {
             route_offset: null,
           },
         ],
-        presentation: {
-          views: [],
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
       },
     };
   }
 
   function storedModuleNode(
-    kind: SavedGraphDocument["nodes"][number]["kind"],
-  ): SavedGraphDocument["nodes"][number] {
+    kind: CanvasDocument["nodes"][number]["kind"],
+  ): CanvasDocument["nodes"][number] {
     return {
       id: "extract",
       kind,
@@ -1284,6 +1226,7 @@ describe("saved Module nodes", () => {
       operator_version: 1,
       config: {},
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
       position: { x: 300, y: 0 },
     };
@@ -1387,46 +1330,32 @@ describe("call nodes whose callee interface moved", () => {
   it("keeps the connection and marks the call node invalid instead of refusing the Graph", () => {
     const base = graphWithEdge({ conversion_path: conversionPath });
     const liveRegistry = registry();
-    // The callee now declares `fresh`; the saved edge still targets `input`.
-    const callee: GraphDefinition = {
-      id: "callee",
-      name: "Callee",
+    // The callee has no open port left; the saved edge still targets `input`.
+    const graph: CanvasDraft = {
+      ...base,
       document: {
-        schema_version: 7,
-        origins: [],
-        agents: [],
-        edges: [],
-        presentation: {
-          views: [],
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
+        ...base.document,
+        graphs: [graphFrame("callee", "Callee")],
         nodes: [
+          ...base.document.nodes.map((node: CanvasNode) =>
+            node.id === "target-node"
+              ? { ...node, kind: "call" as const, operator_id: "callee" }
+              : node,
+          ),
           {
             id: "in",
+            graph_id: "callee",
             kind: "builtin",
             operator_id: "value.constant",
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
         ],
-      },
-    };
-    const graph: SavedGraph = {
-      ...base,
-      document: {
-        ...base.document,
-        nodes: base.document.nodes.map((node: SavedGraphNode) =>
-          node.id === "target-node"
-            ? { ...node, kind: "call", operator_id: "callee" }
-            : node,
-        ),
-        edges: base.document.edges.map((edge: SavedGraphEdge) => ({
+        edges: base.document.edges.map((edge: CanvasEdge) => ({
           ...edge,
           conversion_path: [],
         })),
@@ -1435,7 +1364,7 @@ describe("call nodes whose callee interface moved", () => {
 
     const hydrated = hydrateSavedGraph(
       graph,
-      registryWithProjectGraphs(liveRegistry, [callee], "other"),
+      registryWithProjectGraphs(liveRegistry, graph.document),
     );
 
     const callNode = hydrated.nodes.find((node) => node.id === "target-node");
@@ -1449,11 +1378,11 @@ describe("call nodes whose callee interface moved", () => {
 
   it("hydrates a port-type mismatch as an incompatible edge instead of blocking open", () => {
     const base = graphWithCollectionMode("direct");
-    const mismatchedGraph: SavedGraph = {
+    const mismatchedGraph: CanvasDraft = {
       ...base,
       document: {
         ...base.document,
-        edges: base.document.edges.map((edge: SavedGraphEdge) => ({
+        edges: base.document.edges.map((edge: CanvasEdge) => ({
           ...edge,
           conversion_path: [],
         })),
@@ -1475,11 +1404,11 @@ describe("call nodes whose callee interface moved", () => {
 
   it("hydrates an edge pointing at a removed port on a supported operator as incompatible", () => {
     const base = graphWithCollectionMode("direct");
-    const stalePortGraph: SavedGraph = {
+    const stalePortGraph: CanvasDraft = {
       ...base,
       document: {
         ...base.document,
-        edges: base.document.edges.map((edge: SavedGraphEdge) => ({
+        edges: base.document.edges.map((edge: CanvasEdge) => ({
           ...edge,
           to_port: "removed_input",
           conversion_path: [],
@@ -1498,40 +1427,7 @@ describe("call nodes whose callee interface moved", () => {
 });
 
 describe("saved graph fingerprint of canvas content beside the wiring", () => {
-  const empty: SavedGraphDocument = {
-    schema_version: 7,
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-      views: [],
-    },
-  };
-
-  it("ignores the retired Agent list a stored document still carries", () => {
-    const agent = {
-      id: "agent-1",
-      name: "Reader",
-      instructions: "",
-      context: [],
-      tools: [],
-      width: 360,
-      height: 480,
-    };
-    const before = savedGraphFingerprint({ name: "Draft", document: empty });
-
-    const after = savedGraphFingerprint({
-      name: "Draft",
-      document: { ...empty, agents: [agent] },
-    });
-
-    expect(after).toBe(before);
-  });
+  const empty = emptyCanvasDocument();
 
   it("changes when only a saved view is added", () => {
     const view = {
@@ -1547,37 +1443,11 @@ describe("saved graph fingerprint of canvas content beside the wiring", () => {
       name: "Draft",
       document: {
         ...empty,
-        presentation: {
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-          views: [view],
-        },
+        views: [view],
       },
     });
 
     expect(after).not.toBe(before);
-  });
-
-  it("reads omitted views as none", () => {
-    // Stored documents and hand-built drafts may leave the views out.
-    const omitted = {
-      schema_version: 7,
-      nodes: [],
-      edges: [],
-      origins: [],
-      presentation: { cards: [], links: [], bindings: [], annotations: [] },
-    } as unknown as SavedGraphDocument;
-
-    const fingerprint = savedGraphFingerprint({
-      name: "Draft",
-      document: omitted,
-    });
-
-    expect(fingerprint).toBe(
-      savedGraphFingerprint({ name: "Draft", document: empty }),
-    );
   });
 });
 
@@ -1606,39 +1476,30 @@ describe("call nodes whose callee changed the shape of a port", () => {
   function savedNode(
     id: string,
     operatorId: string,
-    kind: SavedGraphNode["kind"] = "builtin",
-  ): SavedGraphNode {
+    kind: CanvasNode["kind"] = "builtin",
+    graphId: string | null = null,
+  ): CanvasNode {
     return {
       id,
+      graph_id: graphId,
       kind,
       operator_id: operatorId,
       operator_version: 1,
       position: { x: 0, y: 0 },
       config: {},
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
     };
   }
 
-  function document(
-    nodes: SavedGraphNode[],
-    edges: SavedGraphEdge[],
-  ): SavedGraphDocument {
-    return { schema_version: 7, nodes, edges, origins: [], agents: [] };
-  }
-
-  /** `main` wires `source -> call -> sink` around a callee holding one step. */
+  /** `source -> call -> sink` beside the callee, a Graph holding one step. */
   function caller(
     direction: "input" | "output",
     now: NodeSpec,
     enabled: boolean,
   ) {
-    const callee: GraphDefinition = {
-      id: "callee",
-      name: "Callee",
-      document: document([savedNode("inner", now.operator_id)], []),
-    };
-    const edge: SavedGraphEdge =
+    const edge: CanvasEdge =
       direction === "input"
         ? {
             id: "edge",
@@ -1660,25 +1521,23 @@ describe("call nodes whose callee changed the shape of a port", () => {
             collection_mode: "direct",
             conversion_path: [],
           };
-    const saved: SavedGraph = {
-      id: "00000000-0000-4000-8000-000000000000",
-      revision: 1,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-      name: "main",
-      document: document(
-        [
+    const saved: CanvasDraft = {
+      name: "Project",
+      document: {
+        ...emptyCanvasDocument(),
+        graphs: [graphFrame("callee", "Callee")],
+        nodes: [
+          savedNode("inner", now.operator_id, "builtin", "callee"),
           savedNode("from", "source"),
           savedNode("call", "callee", "call"),
           savedNode("to", "sink"),
         ],
-        [edge],
-      ),
+        edges: [edge],
+      },
     };
     const live = registryWithProjectGraphs(
       { ...registry(), nodes: [source, sink, now] },
-      [callee],
-      "main",
+      saved.document,
     );
     return { saved, live };
   }

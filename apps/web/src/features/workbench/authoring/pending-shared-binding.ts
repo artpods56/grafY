@@ -2,9 +2,9 @@
  * When a shared workspace key may be written onto a provider the engine
  * prompt just placed.
  *
- * The graph batch lands first. The credential write has to wait until that
+ * The canvas batch lands first. The credential write has to wait until that
  * provider is on the saved head, and it has to be dropped if the person
- * undoes the provider or leaves the graph. Nothing here talks to the network.
+ * undoes the provider or leaves the Project. Nothing here talks to the network.
  */
 
 export interface PendingSharedBinding {
@@ -13,18 +13,18 @@ export interface PendingSharedBinding {
   readonly credentialId: string;
   readonly providerTitle: string;
   readonly credentialLabel: string;
-  readonly graphId: string;
+  readonly projectId: string;
 }
 
 export type PendingBindingDecision = "wait" | "drop" | "write";
 
 export function decidePendingBinding(input: {
   readonly binding: PendingSharedBinding;
-  readonly graphId: string | null;
+  readonly projectId: string | null;
   readonly canvasNodeIds: ReadonlySet<string>;
   readonly savedNodeIds: ReadonlySet<string>;
 }): PendingBindingDecision {
-  if (input.binding.graphId !== input.graphId) return "drop";
+  if (input.binding.projectId !== input.projectId) return "drop";
   if (!input.canvasNodeIds.has(input.binding.nodeId)) return "drop";
   if (!input.savedNodeIds.has(input.binding.nodeId)) return "wait";
   return "write";
@@ -34,7 +34,7 @@ export function partitionPendingBindings<
   Binding extends PendingSharedBinding,
 >(input: {
   readonly pending: readonly Binding[];
-  readonly graphId: string | null;
+  readonly projectId: string | null;
   readonly canvasNodeIds: ReadonlySet<string>;
   readonly savedNodeIds: ReadonlySet<string>;
 }): {
@@ -46,7 +46,7 @@ export function partitionPendingBindings<
   for (const binding of input.pending) {
     const decision = decidePendingBinding({
       binding,
-      graphId: input.graphId,
+      projectId: input.projectId,
       canvasNodeIds: input.canvasNodeIds,
       savedNodeIds: input.savedNodeIds,
     });

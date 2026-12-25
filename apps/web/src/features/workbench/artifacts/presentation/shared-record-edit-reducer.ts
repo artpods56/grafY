@@ -82,7 +82,6 @@ export interface ProposalEvidence {
  * panes, selection, filters, and viewports locally, without live tools.
  */
 export interface InspectionContext {
-  readonly graph_id: string;
   readonly view_id: string;
   readonly view_version?: string | null;
   readonly view_title?: string | null;

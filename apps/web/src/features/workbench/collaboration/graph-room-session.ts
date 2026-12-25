@@ -309,7 +309,6 @@ export class ProjectRoomSession {
     const payload = {
       protocol_version: ROOM_PROTOCOL_VERSION,
       type: "presence.update" as const,
-      graph_id: update.graph_id ?? null,
       presence_sequence: this.presenceSequence,
       cursor: update.cursor ?? null,
       selected_node_ids: update.selected_node_ids ?? [],
@@ -432,8 +431,7 @@ export class ProjectRoomSession {
   }
 
   /**
-   * Submit one command batch. A batch is a Project-level command or a
-   * sequence of commands addressed to one Graph of this Project.
+   * Submit one command batch: one edit of the Project, taken or refused whole.
    */
   submitCommands(
     commands: readonly RoomProjectCommand[],

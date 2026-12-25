@@ -327,13 +327,12 @@ describe("node field options API", () => {
     const result = await listNodeFieldOptions({
       workspaceId: WORKSPACE_ID,
       projectId: "project/1",
-      graphId: "main",
       nodeId: "node/1",
       fieldName: "model",
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/graphs/main/nodes/node%2F1/fields/model/options",
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/nodes/node%2F1/fields/model/options",
       expect.objectContaining({ method: "GET" }),
     );
     expect(result.status).toBe("ok");
@@ -342,13 +341,12 @@ describe("node field options API", () => {
     await listNodeFieldOptions({
       workspaceId: WORKSPACE_ID,
       projectId: "project/1",
-      graphId: "main",
       nodeId: "node/1",
       fieldName: "model",
       includeAll: true,
     });
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/graphs/main/nodes/node%2F1/fields/model/options?include_all=true",
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/nodes/node%2F1/fields/model/options?include_all=true",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -369,14 +367,13 @@ describe("Review's Checked marks", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await getOutputChecks(WORKSPACE_ID, PROJECT_ID, {
-      graphId: "graph/1",
       nodeId: "node 1",
       port: "items",
     });
 
     expect(result).toEqual({ checks: [] });
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/output-checks?graph_id=graph%2F1&node_id=node+1&port=items",
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/output-checks?node_id=node+1&port=items",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -390,7 +387,7 @@ describe("Review's Checked marks", () => {
     await putOutputChecks(
       WORKSPACE_ID,
       PROJECT_ID,
-      { graphId: "graph-1", nodeId: "node-1", port: "items" },
+      { nodeId: "node-1", port: "items" },
       [
         { item_key: "source-a", seen_artifact_id: "artifact-a" },
         {
@@ -407,7 +404,6 @@ describe("Review's Checked marks", () => {
     );
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body as string)).toEqual({
-      graph_id: "graph-1",
       node_id: "node-1",
       port: "items",
       items: [
@@ -423,19 +419,18 @@ describe("Review's Checked marks", () => {
 });
 
 describe("output history", () => {
-  it("names the instance by Graph, node and call path", async () => {
+  it("names the instance by node and call path", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ entries: [] }));
     vi.stubGlobal("fetch", fetchMock);
 
     await getInstanceHistory(WORKSPACE_ID, PROJECT_ID, {
-      graphId: "graph-1",
       nodeId: "node-1",
       callPath: ["call-a", "call-b"],
       limit: 5,
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?graph_id=graph-1&node_id=node-1&call_path=call-a&call_path=call-b&limit=5",
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?node_id=node-1&call_path=call-a&call_path=call-b&limit=5",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -445,12 +440,11 @@ describe("output history", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await getInstanceHistory(WORKSPACE_ID, PROJECT_ID, {
-      graphId: "graph-1",
       nodeId: "node-1",
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?graph_id=graph-1&node_id=node-1",
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?node_id=node-1",
       expect.objectContaining({ method: "GET" }),
     );
   });

@@ -9,17 +9,15 @@ import {
 } from "@/hooks/use-api";
 import {
   type CollaborativeHead,
-  type SavedGraph,
   type NodeRegistry,
   type RunNodeResult,
-  type SavedGraphNode,
+  type CanvasNode,
   type SavedGraphSummary,
 } from "@/lib/api";
 import {
   createProject,
   deleteProject,
   getCollaborativeHead,
-  graphFromProjectHead,
 } from "@/lib/api/projects";
 import { createUuid } from "../authoring/uuid";
 import { loadInstanceSnapshot } from "../execution/run-execution/state";
@@ -35,102 +33,47 @@ import {
   savedGraphFingerprint,
 } from "../authoring/saved-graph";
 import {
-  emptyGraphPresentation,
-  type GraphPresentation,
-} from "../artifacts/card-presentation";
-import {
-  createGraphDraft,
+  authoredGraphDocument,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
 } from "../authoring/graph-document";
 import type { WorkflowNode } from "../execution/execution-plan";
 import type { SaveOutcome } from "./graph-autosave-reducer";
 import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../routes";
-import {
-  FIRST_GRAPH_NAME,
-  NEW_GRAPH_NAME,
-  savedGraphDirtiness,
-} from "./saved-graph-dirtiness";
+import { NEW_GRAPH_NAME, savedGraphDirtiness } from "./saved-graph-dirtiness";
 
-/**
- * The Graph a canvas shows inside a Project: the one it already had open, and
- * otherwise the Project's first Graph. A canvas is one Graph, so the canvas
- * chooses — but a Project opened cold has no earlier choice to honour.
- */
-function openGraphOf(
-  head: CollaborativeHead,
-  preferred: string | null,
-): SavedGraph | null {
-  const graphs = head.document.graphs;
-  const preferredGraph =
-    preferred === null
-      ? undefined
-      : graphs.find((graph) => graph.id === preferred);
-  const chosen = preferredGraph ?? graphs[0];
-  return chosen === undefined ? null : graphFromProjectHead(head, chosen.id);
+/** A new, empty canvas under the name a Project has until someone names it. */
+function blankDocument(): AuthoredGraphDocument {
+  return authoredGraphDocument({
+    name: NEW_GRAPH_NAME,
+    document: emptyCanvasDocument(),
+  });
 }
 
-function activeGraphFrom(
-  head: CollaborativeHead,
-  graph: SavedGraph,
-): ActiveSavedGraph {
+function documentOfHead(head: CollaborativeHead): AuthoredGraphDocument {
+  return authoredGraphDocument({ name: head.name, document: head.document });
+}
+
+function activeGraphFrom(head: CollaborativeHead): ActiveSavedGraph {
   return {
     id: head.project_id,
-    graphId: graph.id,
-    // Every Graph shares its Project head's collaboration sequence.
     revision: head.collaboration_sequence,
     roomEpoch: head.room_epoch,
-    nodes: graph.document.nodes,
+    nodes: head.document.nodes,
   };
 }
 
 /**
- * The authored body of one Graph: its name, its document, and the canvas layout
- * that sits beside it. The wire GraphDocument carries no name (a Graph's name
- * lives on the Graph, not its document) and omits `origins` when empty, while
- * the authoring model expects both fields to be present.
- */
-interface DraftGraphDocument extends AuthoredGraphDocument {
-  readonly presentation?: GraphPresentation;
-}
-
-function documentOfGraph(graph: SavedGraph): DraftGraphDocument {
-  return {
-    name: graph.name,
-    nodes: graph.document.nodes.map((node) => ({ ...node })),
-    edges: graph.document.edges.map((edge) => ({ ...edge })),
-    origins: graph.document.origins
-      ? graph.document.origins.map((origin) => ({ ...origin }))
-      : [],
-    presentation: presentationOf(graph),
-  };
-}
-
-function presentationOf(graph: SavedGraph): GraphPresentation {
-  const presentation = graph.document.presentation;
-  return presentation === undefined
-    ? emptyGraphPresentation()
-    : {
-        cards: [...presentation.cards],
-        links: [...presentation.links],
-        bindings: [...presentation.bindings],
-        annotations: [...presentation.annotations],
-        views: [...presentation.views],
-      };
-}
-
-/**
- * The canvas' place in the server: one Graph, inside one Project.
- *
- * `id` is the Project the route names and the room is bound to; `graphId` is
- * which Graph of that Project this canvas is showing. A Run needs both, and
- * `revision` is the Project head's collaboration sequence.
+ * The canvas' place on the server: one Project. `id` is the Project the route
+ * names and the room is bound to, and `revision` is its head's collaboration
+ * sequence.
  */
 export interface ActiveSavedGraph {
   id: string;
-  graphId: string;
   revision: number;
   roomEpoch?: string;
-  nodes: readonly SavedGraphNode[];
+  nodes: readonly CanvasNode[];
 }
 
 /** The address a navigation of this canvas has already approved. */
@@ -155,24 +98,11 @@ interface UseSavedGraphLifecycleOptions {
   initialGraphId: string | null;
   registry: NodeRegistry | undefined;
   document: AuthoredGraphDocument;
-  /** Shared artifact card presentation included in fingerprints and saves. */
-  presentation?: GraphPresentation;
   replaceDocument: (
     document: AuthoredGraphDocument,
     overlayNodes?: readonly WorkflowNode[],
   ) => void;
-  /**
-   * Replace the artifact cards on the canvas with `presentation`. Every change of active
-   * graph goes through here, so the cards the canvas draws and the cards the save body
-   * sends are one value that moves together with the document.
-   */
-  replacePresentation: (presentation: GraphPresentation) => void;
   updateDocumentName: (name: string) => void;
-  /**
-   * Give the canvas the name its Graph already has on the server, without
-   * sending it back to the room. `updateDocumentName` stands in when absent.
-   */
-  syncGraphName?: (name: string) => void;
   refreshNodeSecretStatuses: (
     graph: ActiveSavedGraph,
     nodes: readonly WorkflowNode[],
@@ -225,9 +155,6 @@ export interface UseSavedGraphLifecycleResult {
   openSavedGraph: (graphId: string) => Promise<void>;
   removeSavedGraph: (graph: SavedGraphSummary) => Promise<void>;
   syncFromCollaborativeHead: (head: CollaborativeHead) => void;
-  /** The Graph of the Project the canvas shows; null before the first head. */
-  openGraphId: string | null;
-  openGraphInProject: (head: CollaborativeHead, graphId: string) => void;
   purgeLocalGraphState: () => void;
   /** A leave waiting for the person's answer; the frame asks in a kit dialog. */
   leaveRequest: { readonly proceed: () => void } | null;
@@ -245,11 +172,8 @@ export function useSavedGraphLifecycle({
   initialGraphId,
   registry,
   document,
-  presentation,
   replaceDocument,
-  replacePresentation,
   updateDocumentName,
-  syncGraphName,
   refreshNodeSecretStatuses,
   clearGraphSecretStatuses,
   clearPendingConnectionRoute,
@@ -311,25 +235,16 @@ export function useSavedGraphLifecycle({
   } | null>(null);
   const [ownRouteApproval] = React.useState(createRouteApproval);
   const routeApproval = sharedRouteApproval ?? ownRouteApproval;
-  // Which Graph of the Project the canvas is showing. The route names the
-  // Project, so an open has to carry the choice across a head refresh.
-  const openGraphIdRef = React.useRef<string | null>(null);
-  // The same choice as state, so the canvas chrome re-renders when it moves.
-  const [openGraphId, setOpenGraphId] = React.useState<string | null>(null);
   const openRequestRef = React.useRef<AbortController | null>(null);
   const documentGenerationRef = React.useRef(0);
   const mountedRef = React.useRef(true);
   const currentFingerprintRef = React.useRef("");
-  const documentNameRef = React.useRef(document.name);
-  const emptyPresentation = React.useMemo(() => emptyGraphPresentation(), []);
-  const presentationRef = React.useRef(presentation ?? emptyPresentation);
   const creatingRef = React.useRef(false);
   const creationAttemptRef = React.useRef<{
     fingerprint: string;
     workspaceId: string;
     project_id: string;
     command_id: string;
-    graph_id: string;
   } | null>(null);
   const secretRefreshRef = React.useRef<{
     key: string;
@@ -340,15 +255,14 @@ export function useSavedGraphLifecycle({
   if (!canvasHoldsDraft && liveHead === null && initialGraphId === null) {
     setCanvasHoldsDraft(true);
   }
-  const activeGraph = React.useMemo(() => {
-    if (liveHead === null) return null;
-    const graph = openGraphOf(liveHead, openGraphId);
-    return graph === null ? null : activeGraphFrom(liveHead, graph);
-  }, [liveHead, openGraphId]);
+  const activeGraph = React.useMemo(
+    () => (liveHead === null ? null : activeGraphFrom(liveHead)),
+    [liveHead],
+  );
 
   const currentDraft = React.useMemo(
-    () => createGraphDraft(document, presentation),
-    [document, presentation],
+    () => createCanvasDraft(document),
+    [document],
   );
   const currentFingerprint = React.useMemo(
     () => savedGraphFingerprint(currentDraft),
@@ -357,14 +271,11 @@ export function useSavedGraphLifecycle({
 
   React.useLayoutEffect(() => {
     currentFingerprintRef.current = currentFingerprint;
-    documentNameRef.current = document.name;
-    presentationRef.current = presentation ?? emptyPresentation;
-  }, [currentFingerprint, document.name, emptyPresentation, presentation]);
+  }, [currentFingerprint]);
 
   const { isDirty, hasUnsavedDraft, persistenceOperationBusy } =
     savedGraphDirtiness({
       document,
-      presentation: presentation ?? emptyPresentation,
       hasActiveGraph: initialGraphId !== null || openedHead !== null,
       hasUnsyncedRoomEdits,
       hasPendingRoomCommands,
@@ -457,18 +368,10 @@ export function useSavedGraphLifecycle({
     routeApproval.set(null);
     setOpeningGraphId(null);
     setDraftScopeGeneration((generation) => generation + 1);
-    replaceDocument(
-      { name: NEW_GRAPH_NAME, nodes: [], edges: [], origins: [] },
-      [],
-    );
-    // A blank draft owns no cards. Without this the previous graph's cards stay on the
-    // canvas and ride into the new graph's first save.
-    replacePresentation(emptyGraphPresentation());
+    replaceDocument(blankDocument(), []);
     secretRefreshRef.current?.request.abort();
     secretRefreshRef.current = null;
     clearGraphSecretStatuses();
-    openGraphIdRef.current = null;
-    setOpenGraphId(null);
     setOpenedHead(null);
     clearPendingConnectionRoute();
     clearRunError();
@@ -482,7 +385,6 @@ export function useSavedGraphLifecycle({
     closeNodeLibrary,
     forgetFirstSave,
     replaceDocument,
-    replacePresentation,
     requestCanvasRefit,
     routeApproval,
   ]);
@@ -505,42 +407,26 @@ export function useSavedGraphLifecycle({
   const syncFromCollaborativeHead = React.useCallback(
     (head: CollaborativeHead): void => {
       openRequestRef.current?.abort();
-      // The canvas shows one Graph of this Project: keep the one it had, and
-      // take the Project's first Graph when there was none.
-      const openedGraph = openGraphOf(head, openGraphIdRef.current);
       setOpenedHead(head);
       routeApproval.set(head.project_id);
-      openGraphIdRef.current = openedGraph?.id ?? null;
-      setOpenGraphId(openedGraph?.id ?? null);
       setPersistenceError(null);
       const handoff = handoffRef.current;
       const isFirstSaveHead = handoff?.projectId === head.project_id;
       if (isFirstSaveHead) handoffRef.current = null;
-      if (openedGraph === null) return;
       if (
         isFirstSaveHead &&
         handoff.roomEpoch === head.room_epoch &&
         handoff.sequence === head.collaboration_sequence &&
         handoff.canvasFingerprint === currentFingerprintRef.current
       ) {
-        // The canvas already shows this head, apart from the Graph's own name.
-        // Rebuilding it would drop the selection and flicker every card.
-        if (openedGraph.name !== documentNameRef.current) {
-          (syncGraphName ?? updateDocumentName)(openedGraph.name);
-        }
+        // The canvas already shows this head. Rebuilding it would drop the
+        // selection and flicker every card.
         return;
       }
       // Room snapshots preserve execution overlays. Results belong to instances.
-      replaceDocument(documentOfGraph(openedGraph));
-      replacePresentation(presentationOf(openedGraph));
+      replaceDocument(documentOfHead(head));
     },
-    [
-      replaceDocument,
-      replacePresentation,
-      routeApproval,
-      syncGraphName,
-      updateDocumentName,
-    ],
+    [replaceDocument, routeApproval],
   );
 
   // Refresh status only when the accepted bindings change. Positions, unrelated
@@ -559,7 +445,6 @@ export function useSavedGraphLifecycle({
     if (!activeGraph) return null;
     return JSON.stringify([
       activeGraph.id,
-      activeGraph.graphId,
       liveHead?.room_epoch,
       roomSessionId,
       activeGraph.nodes.flatMap((node) => {
@@ -593,13 +478,11 @@ export function useSavedGraphLifecycle({
     ) {
       return;
     }
-    const graph = graphFromProjectHead(liveHead, activeGraph.graphId);
-    if (!graph) return;
     secretRefreshRef.current?.request.abort();
     const request = new AbortController();
     secretRefreshRef.current = { key: secretBindingKey, request };
     const bindingNodes = hydrateAuthoredGraphDocument(
-      documentOfGraph(graph),
+      documentOfHead(liveHead),
       registry,
     ).nodes.filter((node) => workflowNodeIsSupported(node.data));
     const refresh = () =>
@@ -626,20 +509,6 @@ export function useSavedGraphLifecycle({
     registry,
     secretBindingKey,
   ]);
-
-  /**
-   * Show another Graph of this Project. The Project head already holds every
-   * Graph, so switching is a projection of that head, not a fetch.
-   */
-  const openGraphInProject = React.useCallback(
-    (head: CollaborativeHead, graphId: string): void => {
-      // Another Graph is not the one the draft became.
-      if (openGraphIdRef.current !== graphId) forgetFirstSave();
-      openGraphIdRef.current = graphId;
-      syncFromCollaborativeHead(head);
-    },
-    [forgetFirstSave, syncFromCollaborativeHead],
-  );
 
   const saveCurrentGraph = React.useCallback(
     async (nameOverride?: string): Promise<SaveOutcome> => {
@@ -684,17 +553,13 @@ export function useSavedGraphLifecycle({
                 workspaceId,
                 project_id: createUuid(),
                 command_id: createUuid(),
-                graph_id: createUuid(),
               };
         creationAttemptRef.current = attempt;
         const project = await createProject(workspaceId, {
           name: draft.name,
-          // The Project takes the draft's name; its first Graph is "Main".
-          graph_name: FIRST_GRAPH_NAME,
-          graph_id: attempt.graph_id,
           project_id: attempt.project_id,
           command_id: attempt.command_id,
-          graph_document: { ...draft.document, schema_version: 7 },
+          document: draft.document,
         });
         // The Project exists from here on: nothing may create it a second time.
         creationAttemptRef.current = null;
@@ -709,8 +574,7 @@ export function useSavedGraphLifecycle({
           // Opening the Project reads it again and says why if it still cannot.
         }
         if (superseded()) return "skipped";
-        const graph = head === null ? null : openGraphOf(head, null);
-        if (head === null || graph === null) {
+        if (head === null) {
           setCreatedFromDraftProjectId(project.id);
           routeApproval.set(project.id);
           // The draft is on the server now: no edit may land on this canvas
@@ -721,29 +585,21 @@ export function useSavedGraphLifecycle({
         }
 
         routeApproval.set(head.project_id);
-        openGraphIdRef.current = graph.id;
-        setOpenGraphId(graph.id);
         setOpenedHead(head);
         setCreatedFromDraftProjectId(head.project_id);
         // A first save normally confirms the existing canvas. Rebuild only if
-        // the server normalized the draft. The Graph's name ("Main") differs
-        // from the draft's (the Project's) by design and rebuilds nothing.
+        // the server normalized the draft.
         const headFingerprint = savedGraphFingerprint(
-          createGraphDraft(documentOfGraph(graph), presentationOf(graph)),
+          createCanvasDraft(documentOfHead(head)),
         );
-        const replaced =
-          headFingerprint !==
-          savedGraphFingerprint({ ...draft, name: graph.name });
+        const replaced = headFingerprint !== fingerprint;
         handoffRef.current = {
           projectId: head.project_id,
           roomEpoch: head.room_epoch,
           sequence: head.collaboration_sequence,
           canvasFingerprint: replaced ? headFingerprint : fingerprint,
         };
-        if (replaced) {
-          replaceDocument(documentOfGraph(graph));
-          replacePresentation(presentationOf(graph));
-        }
+        if (replaced) replaceDocument(documentOfHead(head));
         routeToProject(head.project_id);
         return "saved";
       } catch (error) {
@@ -767,7 +623,6 @@ export function useSavedGraphLifecycle({
       openingGraphId,
       refreshGraphSummaries,
       replaceDocument,
-      replacePresentation,
       routeApproval,
       router,
       workspaceId,
@@ -779,8 +634,6 @@ export function useSavedGraphLifecycle({
     documentGenerationRef.current += 1;
     openRequestRef.current?.abort();
     forgetFirstSave();
-    openGraphIdRef.current = null;
-    setOpenGraphId(null);
     setOpenedHead(null);
     setPersistenceError(null);
     secretRefreshRef.current?.request.abort();
@@ -789,16 +642,7 @@ export function useSavedGraphLifecycle({
     clearPendingConnectionRoute();
     clearRunError();
     closeNodeLibrary();
-    replaceDocument(
-      {
-        name: NEW_GRAPH_NAME,
-        nodes: [],
-        edges: [],
-        origins: [],
-      },
-      [],
-    );
-    replacePresentation(emptyGraphPresentation());
+    replaceDocument(blankDocument(), []);
   }, [
     clearGraphSecretStatuses,
     clearPendingConnectionRoute,
@@ -806,7 +650,6 @@ export function useSavedGraphLifecycle({
     closeNodeLibrary,
     forgetFirstSave,
     replaceDocument,
-    replacePresentation,
   ]);
 
   // Read by the leave guard's Leave, which opens the Graph it held back.
@@ -867,19 +710,11 @@ export function useSavedGraphLifecycle({
       setOpeningGraphId(graphId);
       setPersistenceError(null);
       try {
-        // The route names a Project; the canvas shows one Graph of it.
         const head = await getCollaborativeHead(
           workspaceId,
           graphId,
           controller.signal,
         );
-        const savedGraph = openGraphOf(head, openGraphIdRef.current);
-        if (savedGraph === null) {
-          setPersistenceError("This project holds no graph to open.");
-          return;
-        }
-        openGraphIdRef.current = savedGraph.id;
-        setOpenGraphId(savedGraph.id);
         if (
           controller.signal.aborted ||
           !mountedRef.current ||
@@ -887,18 +722,15 @@ export function useSavedGraphLifecycle({
         ) {
           return;
         }
-        // The cards arrive with their Graph's node instances, not with a
+        // The cards arrive with their Project's node instances, not with a
         // revision: an open shows what is stored now, and the fingerprints on
         // those results are what say whether a card is still current.
         let storedResultWarning: string | null = null;
         let nodeRuns: RunNodeResult[] = [];
         try {
-          const snapshot = await loadInstanceSnapshot(
-            workspaceId,
-            graphId,
-            savedGraph.id,
-            { signal: controller.signal },
-          );
+          const snapshot = await loadInstanceSnapshot(workspaceId, graphId, {
+            signal: controller.signal,
+          });
           nodeRuns = [...snapshot.results];
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -908,7 +740,7 @@ export function useSavedGraphLifecycle({
               : "Stored results could not be loaded.";
           storedResultWarning = `Graph opened without its stored results: ${message}`;
         }
-        const hydrated = hydrateSavedGraph(savedGraph, registry, nodeRuns);
+        const hydrated = hydrateSavedGraph(head, registry, nodeRuns);
         if (controller.signal.aborted) return;
         if (
           !mountedRef.current ||
@@ -923,10 +755,7 @@ export function useSavedGraphLifecycle({
           return;
         }
 
-        const responseDocument = documentOfGraph(savedGraph);
-        const responsePresentation = presentationOf(savedGraph);
-        replaceDocument(responseDocument, hydrated.nodes);
-        replacePresentation(responsePresentation);
+        replaceDocument(documentOfHead(head), hydrated.nodes);
         setOpenedHead(head);
         clearPendingConnectionRoute();
         clearRunError();
@@ -961,7 +790,6 @@ export function useSavedGraphLifecycle({
       guardLeave,
       registry,
       replaceDocument,
-      replacePresentation,
       requestCanvasRefit,
       routeApproval,
       router,
@@ -1041,7 +869,7 @@ export function useSavedGraphLifecycle({
       setDeletingGraphId(graph.id);
       setPersistenceError(null);
       try {
-        // The whole Project goes: its Graphs, its node instances, and the Run
+        // The whole Project goes: its canvas, its node instances, and the Run
         // history that produced them.
         const head =
           deletingActiveGraph && liveHead?.project_id === graph.id
@@ -1070,11 +898,6 @@ export function useSavedGraphLifecycle({
             secretRefreshRef.current?.request.abort();
             secretRefreshRef.current = null;
             clearGraphSecretStatuses();
-            // The kept draft is a new graph, so the cards on it now belong to the draft
-            // rather than to the graph that was just deleted. Read them as they are now:
-            // this branch runs precisely because something changed during the delete, and
-            // local editing is paused, so that change came in from the room.
-            replacePresentation(presentationRef.current);
             setPersistenceError(
               "The saved graph was deleted. Changes made while deletion was in progress remain as an unsaved draft.",
             );
@@ -1115,7 +938,6 @@ export function useSavedGraphLifecycle({
       liveHead,
       refreshGraphSummaries,
       refreshNodeRegistry,
-      replacePresentation,
       routeApproval,
       router,
       showBlankGraph,
@@ -1172,8 +994,6 @@ export function useSavedGraphLifecycle({
     openSavedGraph,
     removeSavedGraph,
     syncFromCollaborativeHead,
-    openGraphId,
-    openGraphInProject,
     purgeLocalGraphState,
     leaveRequest,
     guardLeave,

@@ -12,7 +12,6 @@ function participant(
   return {
     project_room_session_id: sessionId,
     actor: { actor_id: actorId, display_name: actorId, color: "teal" },
-    graph_id: "main",
     presence_sequence: 1,
     cursor: null,
     selected_node_ids: [],
@@ -35,7 +34,6 @@ describe("presencePeople", () => {
         participant("ga", "Grace", { source: "agent" }),
       ],
       "local",
-      "main",
     );
     expect(people.map(presenceLabel)).toEqual([
       "Your agent",
@@ -47,31 +45,24 @@ describe("presencePeople", () => {
     expect(new Set(people.map((person) => person.key)).size).toBe(4);
   });
 
-  it("shows a person in two tabs once, on the open Graph", () => {
+  it("shows a person in two tabs once", () => {
     const people = presencePeople(
-      [
-        participant("far", "Grace", { graph_id: "report" }),
-        participant("near", "Grace"),
-      ],
+      [participant("first", "Grace"), participant("second", "Grace")],
       "local",
-      "main",
     );
-    expect(people.map((person) => person.sessionId)).toEqual(["near"]);
+    expect(people.map((person) => person.sessionId)).toEqual(["first"]);
   });
 
-  it("lists who is on the open Graph first and prefers what they act on", () => {
+  it("prefers what people act on to what they selected", () => {
     const people = presencePeople(
       [
-        participant("far", "Linus", { graph_id: "report" }),
-        participant("near", "Grace", {
+        participant("acting", "Grace", {
           selected_node_ids: ["a"],
           activity_target_ids: ["b"],
         }),
       ],
       "local",
-      "main",
     );
-    expect(people.map((person) => person.name)).toEqual(["Grace", "Linus"]);
     expect(people[0]?.focusNodeIds).toEqual(["b"]);
   });
 });

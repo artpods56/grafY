@@ -3,6 +3,7 @@ import { inputPlugsForPort } from "../authoring/input-plugs";
 import { isCollectionNode } from "../authoring/collection-spec";
 import { validateConfig } from "../config-ui/config-schema";
 import { boundConfigFields } from "../authoring/config-input-ports";
+import { isProjectGraphCallSpec } from "../authoring/project-graphs";
 import {
   isServiceProviderNode,
   portHasInstancePlugs,
@@ -10,7 +11,7 @@ import {
   type WorkflowNode,
   workflowNodeIsSupported,
 } from "../authoring/types";
-import type { Port, RunTargetInput, SavedGraphOrigin } from "@/lib/api";
+import type { Port, RunTargetInput, CanvasOrigin } from "@/lib/api";
 
 export type { WorkflowNode } from "../authoring/types";
 
@@ -47,7 +48,7 @@ export interface ExecutionValidationIssue {
 }
 
 function originSatisfiesSlot(
-  origin: SavedGraphOrigin,
+  origin: CanvasOrigin,
   nodeId: string,
   portName: string,
   plugId: string | null,
@@ -66,7 +67,7 @@ function originSatisfiesSlot(
 export function boundConfigFieldsFor(
   nodeId: string,
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ): ReadonlySet<string> {
   const ports: string[] = [];
   for (const edge of edges) {
@@ -113,6 +114,58 @@ export function selectedNodeAndAncestorIds(
   }
 
   return executionNodeIds;
+}
+
+/**
+ * The steps a Run of the whole canvas, or of one Graph on it, asks for.
+ *
+ * A Graph drawn only to be called leaves its inputs open, so its steps cannot
+ * run where they stand. A Run of the canvas leaves those steps out, with every
+ * step of the same Graph that reads them. A loose step with an open input stays
+ * in, because there it is a mistake to report, and asking for one Graph asks for
+ * all of it. The server decides the same way (`canvas_run_targets` in core).
+ */
+export function wholeRunSteps(
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  origins: readonly CanvasOrigin[],
+  graphId: string | null = null,
+): readonly WorkflowNode[] {
+  if (graphId !== null) return nodes.filter((node) => node.graphId === graphId);
+  const activeEdges = edges.filter((edge) => edge.data?.enabled !== false);
+  const fed = new Set([
+    ...activeEdges.map((edge) =>
+      JSON.stringify([edge.target, edge.targetPort]),
+    ),
+    ...origins.map((origin) =>
+      JSON.stringify([origin.to_node, origin.to_port]),
+    ),
+  ]);
+  const graphOf = new Map(nodes.map((node) => [node.id, node.graphId ?? null]));
+  const pending = nodes
+    .filter(
+      (node) =>
+        node.graphId &&
+        !isProjectGraphCallSpec(node.data.spec) &&
+        node.data.spec.inputs.some(
+          (port) =>
+            port.required && !fed.has(JSON.stringify([node.id, port.name])),
+        ),
+    )
+    .map((node) => node.id);
+  const waiting = new Set<string>();
+  while (pending.length > 0) {
+    const nodeId = pending.pop()!;
+    if (waiting.has(nodeId)) continue;
+    waiting.add(nodeId);
+    for (const edge of activeEdges)
+      if (
+        edge.source === nodeId &&
+        graphOf.get(edge.target) === graphOf.get(nodeId)
+      )
+        pending.push(edge.target);
+  }
+  return nodes.filter((node) => !waiting.has(node.id));
 }
 
 export function executionSubgraphFor(
@@ -165,7 +218,7 @@ export function executionSubgraphFor(
 export function missingRequiredInputsFor(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): MissingRequiredInput[] {
   return nodes.flatMap((node) =>
     node.data.spec.inputs.flatMap((port): MissingRequiredInput[] => {
@@ -248,7 +301,7 @@ export function executionValidationIssue(
   scope: RunScope,
   executionNodes: readonly WorkflowNode[],
   executionEdges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
   allNodes: readonly WorkflowNode[] = executionNodes,
   sizes?: WindowSizes,
   allEdges: readonly WorkflowEdge[] = executionEdges,

@@ -4,8 +4,6 @@ import * as React from "react";
 
 import type { NodeRegistry } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
-import { withoutCardEdgesFromNodes } from "../artifacts/card-edits";
-import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { AuthoringCommandOptions } from "./authoring-command-guard";
 import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import type { NodeOverlays } from "./graph-document-adapter";
@@ -29,9 +27,6 @@ export interface WorkbenchAuthoringReducerDeps {
   readonly nodeRegistryRef?: React.RefObject<NodeRegistry | null>;
   readonly nodeRegistry?: NodeRegistry | null;
   readonly roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  readonly setCardLayer: React.Dispatch<
-    React.SetStateAction<ArtifactCardCanvasState>
-  >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError?: () => void;
   /** A batch landed in the document; anything chosen against the old one is stale. */
@@ -44,9 +39,6 @@ interface LiveAuthoringDeps {
   readonly nodeRegistryRef: React.RefObject<NodeRegistry | null> | undefined;
   readonly nodeRegistry: NodeRegistry | null;
   readonly roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  readonly setCardLayer: React.Dispatch<
-    React.SetStateAction<ArtifactCardCanvasState>
-  >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError: (() => void) | undefined;
   readonly onBatchApplied: (() => void) | undefined;
@@ -89,6 +81,18 @@ export interface WorkbenchAuthoringReducerApi {
   >;
   readonly selectedEdgeIdSet: ReadonlySet<string>;
   readonly setSelectedEdgeIdSet: React.Dispatch<
+    React.SetStateAction<ReadonlySet<string>>
+  >;
+  readonly selectedCardIdSet: ReadonlySet<string>;
+  readonly setSelectedCardIdSet: React.Dispatch<
+    React.SetStateAction<ReadonlySet<string>>
+  >;
+  readonly selectedNoteIdSet: ReadonlySet<string>;
+  readonly setSelectedNoteIdSet: React.Dispatch<
+    React.SetStateAction<ReadonlySet<string>>
+  >;
+  readonly selectedGraphIdSet: ReadonlySet<string>;
+  readonly setSelectedGraphIdSet: React.Dispatch<
     React.SetStateAction<ReadonlySet<string>>
   >;
   readonly positionOverrides: Readonly<Record<string, XYPosition>>;
@@ -137,11 +141,6 @@ function runAuthoringEffect(
       deps.setRunError(null);
       deps.onClearRunError?.();
       return;
-    case "pruneArtifactCardEdges":
-      deps.setCardLayer((current) =>
-        withoutCardEdgesFromNodes(current, effect.nodeIds),
-      );
-      return;
     case "syncRoomCommands":
       deps.roomCommandSyncRef.current.submitLocal(
         effect.commands,
@@ -167,7 +166,6 @@ export function useWorkbenchAuthoringReducer(
     nodeRegistryRef,
     nodeRegistry = null,
     roomCommandSyncRef,
-    setCardLayer,
     setRunError,
     onClearRunError,
     onBatchApplied,
@@ -186,7 +184,6 @@ export function useWorkbenchAuthoringReducer(
     nodeRegistryRef,
     nodeRegistry,
     roomCommandSyncRef,
-    setCardLayer,
     setRunError,
     onClearRunError,
     onBatchApplied,
@@ -228,7 +225,6 @@ export function useWorkbenchAuthoringReducer(
       nodeRegistryRef,
       nodeRegistry,
       roomCommandSyncRef,
-      setCardLayer,
       setRunError,
       onClearRunError,
       onBatchApplied,
@@ -241,7 +237,6 @@ export function useWorkbenchAuthoringReducer(
     onBatchApplied,
     onClearRunError,
     roomCommandSyncRef,
-    setCardLayer,
     setRunError,
   ]);
 
@@ -298,8 +293,8 @@ export function useWorkbenchAuthoringReducer(
         dispatched = true;
       } finally {
         if (action.kind === "applyCommands") {
-          // A gesture can submit graph commands and then presentation changes.
-          // Submit the graph batch before control returns to that gesture.
+          // A gesture can apply several batches in one turn. Submit this one
+          // before control returns, so the room hears them in order.
           commandEffects = commandEffectsRef.current.splice(0);
         }
       }
@@ -417,7 +412,7 @@ export function useWorkbenchAuthoringReducer(
       if (trackedCommit !== null) {
         return trackedCommit;
       }
-      return Promise.resolve({ kind: "local", graphId: null });
+      return Promise.resolve({ kind: "local" });
     },
     [
       dispatch,
@@ -476,6 +471,42 @@ export function useWorkbenchAuthoringReducer(
     [dispatchAction],
   );
 
+  const setSelectedCardIdSet = React.useCallback<
+    React.Dispatch<React.SetStateAction<ReadonlySet<string>>>
+  >(
+    (update) => {
+      dispatchAction({
+        kind: "setSelectedCardIds",
+        ids: resolveSetState(update, stateRef.current.selectedCardIds),
+      });
+    },
+    [dispatchAction],
+  );
+
+  const setSelectedNoteIdSet = React.useCallback<
+    React.Dispatch<React.SetStateAction<ReadonlySet<string>>>
+  >(
+    (update) => {
+      dispatchAction({
+        kind: "setSelectedNoteIds",
+        ids: resolveSetState(update, stateRef.current.selectedNoteIds),
+      });
+    },
+    [dispatchAction],
+  );
+
+  const setSelectedGraphIdSet = React.useCallback<
+    React.Dispatch<React.SetStateAction<ReadonlySet<string>>>
+  >(
+    (update) => {
+      dispatchAction({
+        kind: "setSelectedGraphIds",
+        ids: resolveSetState(update, stateRef.current.selectedGraphIds),
+      });
+    },
+    [dispatchAction],
+  );
+
   const setPositionOverrides = React.useCallback<
     React.Dispatch<React.SetStateAction<Readonly<Record<string, XYPosition>>>>
   >(
@@ -520,6 +551,12 @@ export function useWorkbenchAuthoringReducer(
     setSelectedNodeIdSet,
     selectedEdgeIdSet: state.selectedEdgeIds,
     setSelectedEdgeIdSet,
+    selectedCardIdSet: state.selectedCardIds,
+    setSelectedCardIdSet,
+    selectedNoteIdSet: state.selectedNoteIds,
+    setSelectedNoteIdSet,
+    selectedGraphIdSet: state.selectedGraphIds,
+    setSelectedGraphIdSet,
     positionOverrides: state.positionOverrides,
     setPositionOverrides,
     fitRevision: state.fitRevision,

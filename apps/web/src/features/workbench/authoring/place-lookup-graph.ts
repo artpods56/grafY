@@ -1,10 +1,11 @@
 /**
- * The sibling Graphs that look a place up — GeoNames and the historical SGKP
- * dictionary — built for a Review that wants place candidates without placing a
- * step on the Graph under review (ADR 0032). Each Graph is one lookup step with
- * nothing wired to it, so the step's own ports are the Graph's (ADR 0040): a
- * `name` input, an optional `near` input and a `candidates` output. A live-tool
- * pane calls it through that interface.
+ * The Graphs that look a place up — GeoNames and the historical SGKP
+ * dictionary — built for a Review that wants place candidates without wiring a
+ * step into the flow under review (ADR 0032). Each is a frame of its own on the
+ * Project's canvas with one lookup step in it and nothing wired to it, so the
+ * step's own ports are the Graph's (ADR 0040): a `name` input, an optional
+ * `near` input and a `candidates` output. A live-tool pane calls it through
+ * that interface.
  *
  * The output is `table.data@1`: one row per place, so table and GIS steps
  * compose with the result and a place with no coordinates keeps its row.
@@ -12,14 +13,14 @@
  * No React, no DOM, no fetch.
  */
 import type {
+  CanvasGraph,
+  CanvasNode,
   Credential,
-  GraphDefinition,
   NodeSpec,
-  SavedGraphDocument,
-  SavedGraphNode,
+  ProjectCommand,
 } from "@/lib/api";
 
-import { emptyGraphPresentation } from "../artifacts/card-presentation";
+import { DEFAULT_CANVAS_COLOR } from "./annotations";
 import { nodeSecretInputs } from "./node-secrets";
 import { defaultNodeConfig } from "./types";
 
@@ -59,12 +60,6 @@ export type SgkpMatchMode = (typeof SGKP_MATCH_MODES)[number];
  */
 export const SGKP_MAX_RADIUS_KM = 1000;
 
-/** Node ids inside the generated Graph; credential bindings address them. */
-export const PLACE_LOOKUP_NODE_IDS = { lookup: "geonames-lookup" } as const;
-
-/** The SGKP Graph's node id, beside GeoNames'. */
-export const SGKP_NODE_IDS = { lookup: "sgkp-lookup" } as const;
-
 /** True for the catalog entry this builder places. */
 export function isGeoNamesLookupSpec(spec: NodeSpec): boolean {
   return (
@@ -73,7 +68,7 @@ export function isGeoNamesLookupSpec(spec: NodeSpec): boolean {
   );
 }
 
-/** True for the SGKP catalog entry `buildSgkpToolGraphDocument` places. */
+/** True for the SGKP catalog entry `sgkpLookupCommands` places. */
 export function isSgkpLookupSpec(spec: NodeSpec): boolean {
   return (
     spec.operator_id === SGKP_LOOKUP_OPERATOR_ID &&
@@ -81,13 +76,20 @@ export function isSgkpLookupSpec(spec: NodeSpec): boolean {
   );
 }
 
-export interface GeoNamesToolGraphOptions {
+/** The new Graph and its step. Both ids are the caller's, to bind a key by. */
+export interface LookupGraphIdentity {
+  readonly graphId: string;
+  readonly nodeId: string;
+  readonly name: string;
+}
+
+export interface GeoNamesLookupOptions extends LookupGraphIdentity {
   /** The installed spec, for its config defaults. Absent: the server fills them. */
   readonly spec?: NodeSpec | null;
   readonly radiusKm?: number;
 }
 
-export interface SgkpToolGraphOptions {
+export interface SgkpLookupOptions extends LookupGraphIdentity {
   /** The installed spec, for its config defaults. Absent: the server fills them. */
   readonly spec?: NodeSpec | null;
   readonly scope?: SgkpScope;
@@ -125,57 +127,65 @@ function sgkpRadiusKm(
   return picked === null ? null : Math.min(picked, SGKP_MAX_RADIUS_KM);
 }
 
-/** A Graph of one unwired step, whose ports are the Graph's. */
-function lookupDocument(options: {
-  readonly id: string;
-  readonly operatorId: string;
-  readonly operatorVersion: number;
-  readonly config: Record<string, unknown>;
-}): SavedGraphDocument {
-  const step: SavedGraphNode = {
-    id: options.id,
-    kind: "builtin",
-    operator_id: options.operatorId,
-    operator_version: options.operatorVersion,
-    position: { x: 0, y: 0 },
-    config: options.config,
-    input_plugs: [],
-    artifact_type_bindings: [],
-  };
-  return {
-    schema_version: 7,
-    nodes: [step],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: emptyGraphPresentation(),
-  };
+/**
+ * A frame of one unwired step. Neither has a position: the server finds the
+ * frame a free place on the canvas and puts the step inside it.
+ */
+function lookupCommands(
+  { graphId, nodeId, name }: LookupGraphIdentity,
+  operatorId: string,
+  operatorVersion: number,
+  config: Record<string, unknown>,
+): ProjectCommand[] {
+  return [
+    {
+      kind: "create_graph",
+      graph_id: graphId,
+      name,
+      color: DEFAULT_CANVAS_COLOR,
+      member_assignments: [],
+    },
+    {
+      kind: "add_node",
+      node: {
+        id: nodeId,
+        graph_id: graphId,
+        kind: "builtin",
+        operator_id: operatorId,
+        operator_version: operatorVersion,
+        config,
+        input_plugs: [],
+        artifact_type_bindings: [],
+        refresh_generation: 0,
+      },
+    },
+  ];
 }
 
-/** The document of a callable GeoNames lookup Graph. */
-export function buildGeoNamesToolGraphDocument(
-  options: GeoNamesToolGraphOptions = {},
-): SavedGraphDocument {
-  return lookupDocument({
-    id: PLACE_LOOKUP_NODE_IDS.lookup,
-    operatorId: GEONAMES_LOOKUP_OPERATOR_ID,
-    operatorVersion: GEONAMES_LOOKUP_OPERATOR_VERSION,
-    config: {
+/** Add a callable GeoNames lookup Graph to the canvas. */
+export function geoNamesLookupCommands(
+  options: GeoNamesLookupOptions,
+): ProjectCommand[] {
+  return lookupCommands(
+    options,
+    GEONAMES_LOOKUP_OPERATOR_ID,
+    GEONAMES_LOOKUP_OPERATOR_VERSION,
+    {
       ...(options.spec ? defaultNodeConfig(options.spec) : {}),
       radius_km: clampGeoNamesRadius(options.radiusKm),
     },
-  });
+  );
 }
 
 /**
- * The document of a callable SGKP lookup Graph: the same shape as GeoNames'
- * around a different source. A name is required, a point is optional because a
+ * Add a callable SGKP lookup Graph: the same shape as GeoNames' around a
+ * different source. A name is required, a point is optional because a
  * historical dictionary is often searched for a place that no longer exists, and
  * the answer is a `table.data@1` whose rows may carry no coordinates at all.
  */
-export function buildSgkpToolGraphDocument(
-  options: SgkpToolGraphOptions = {},
-): SavedGraphDocument {
+export function sgkpLookupCommands(
+  options: SgkpLookupOptions,
+): ProjectCommand[] {
   const specConfig: Record<string, unknown> = options.spec
     ? defaultNodeConfig(options.spec)
     : {};
@@ -188,12 +198,12 @@ export function buildSgkpToolGraphDocument(
   };
   if (options.scope !== undefined) config.scope = options.scope;
   if (options.matchMode !== undefined) config.match_mode = options.matchMode;
-  return lookupDocument({
-    id: SGKP_NODE_IDS.lookup,
-    operatorId: SGKP_LOOKUP_OPERATOR_ID,
-    operatorVersion: SGKP_LOOKUP_OPERATOR_VERSION,
+  return lookupCommands(
+    options,
+    SGKP_LOOKUP_OPERATOR_ID,
+    SGKP_LOOKUP_OPERATOR_VERSION,
     config,
-  });
+  );
 }
 
 /**
@@ -202,7 +212,7 @@ export function buildSgkpToolGraphDocument(
  * sibling under its own base name.
  */
 export function nextPlaceLookupGraphName(
-  graphs: readonly Pick<GraphDefinition, "name">[],
+  graphs: readonly Pick<CanvasGraph, "name">[],
   baseName = "GeoNames lookup",
 ): string {
   const taken = new Set<string>();
@@ -272,23 +282,18 @@ export function resolveGeoNamesCredentials(
   return { credentials: usable, hasDeploymentDefault, initial };
 }
 
-/** Per Graph, per node, per credential slot: what the server says of it. */
-type SlotStatusesByGraph = Readonly<
+/** Per node, per credential slot: what the server says of it. */
+type SlotStatuses = Readonly<
   Record<
     string,
     Readonly<
       Record<
         string,
-        Readonly<
-          Record<
-            string,
-            {
-              readonly remote?: {
-                readonly deployment_default_available?: boolean;
-              } | null;
-            }
-          >
-        >
+        {
+          readonly remote?: {
+            readonly deployment_default_available?: boolean;
+          } | null;
+        }
       >
     >
   >
@@ -300,27 +305,23 @@ type SlotStatusesByGraph = Readonly<
  * only, so a Project with no GeoNames step yet cannot know.
  */
 export function geoNamesDeploymentDefaults(
-  graphs: readonly Pick<GraphDefinition, "id" | "document">[],
-  statusesByGraph: SlotStatusesByGraph,
+  nodes: readonly Pick<CanvasNode, "id" | "operator_id" | "operator_version">[],
+  statuses: SlotStatuses,
 ): GeoNamesCredentialDefault[] {
-  for (const graph of graphs) {
-    const statuses = statusesByGraph[graph.id];
-    if (!statuses) continue;
-    for (const node of graph.document.nodes) {
-      if (
-        node.operator_id !== GEONAMES_LOOKUP_OPERATOR_ID ||
-        node.operator_version !== GEONAMES_LOOKUP_OPERATOR_VERSION
-      )
-        continue;
-      const slot = statuses[node.id]?.[GEONAMES_USERNAME_SECRET];
-      if (slot?.remote?.deployment_default_available)
-        return [
-          {
-            operatorId: GEONAMES_LOOKUP_OPERATOR_ID,
-            secretName: GEONAMES_USERNAME_SECRET,
-          },
-        ];
-    }
+  for (const node of nodes) {
+    if (
+      node.operator_id !== GEONAMES_LOOKUP_OPERATOR_ID ||
+      node.operator_version !== GEONAMES_LOOKUP_OPERATOR_VERSION
+    )
+      continue;
+    const slot = statuses[node.id]?.[GEONAMES_USERNAME_SECRET];
+    if (slot?.remote?.deployment_default_available)
+      return [
+        {
+          operatorId: GEONAMES_LOOKUP_OPERATOR_ID,
+          secretName: GEONAMES_USERNAME_SECRET,
+        },
+      ];
   }
   return [];
 }

@@ -1,22 +1,17 @@
 import type { CollaborativeHead } from "@/lib/api";
 import type { EffectReducer, ExecEffect } from "@/lib/state";
 
-import type { GraphPresentation } from "../artifacts/card-presentation";
-import type {
-  AuthoredGraphDocument,
-  GraphCommand,
+import {
+  applyGraphCommandNormalized,
+  type AuthoredGraphDocument,
+  type GraphCommand,
 } from "../authoring/graph-document";
 import type {
   ProjectRoomStatus,
   ProjectRoomTerminalReason,
 } from "./graph-room-session";
 import type { ProjectCommandAcceptedMessage } from "./protocol";
-import { FIRST_GRAPH_NAME } from "./saved-graph-dirtiness";
-import {
-  defaultGraphId,
-  toLocalGraphCommand,
-  type RoomProjectCommand,
-} from "./room-command-bridge";
+import { toLocalGraphCommand } from "./room-command-bridge";
 
 /** The `?notice=` value the Projects page reads after a revoked room. */
 export const REVOKED_NOTICE = "revoked";
@@ -39,16 +34,7 @@ export function projectsPathAfterRoomClosed(
 /** Delay before a failed collaborative-head fetch is tried again. */
 export const HEAD_REFRESH_RETRY_DELAY_MS = 1000;
 
-export const GRAPH_SWITCH_BLOCKED_MESSAGE =
-  "Wait for recent edits to sync before switching Graphs.";
-
 const COLLABORATIVE_EDIT_REJECTED = "A collaborative edit was rejected.";
-
-export interface CallTrailEntry {
-  readonly graphId: string;
-  readonly nodeId: string;
-  readonly name: string;
-}
 
 export type HeadRefreshPhase =
   | { readonly kind: "idle" }
@@ -65,18 +51,21 @@ export type HeadRefreshPhase =
 
 export interface WorkbenchSyncState {
   readonly projectId: string | null;
-  readonly openGraphId: string | null;
   readonly unsyncedRoomEdits: boolean;
   readonly roomCommandsPending: boolean;
   readonly replayingCanvasProjectId: string | null;
   readonly headRefreshPhase: HeadRefreshPhase;
   readonly nextRefreshToken: number;
-  readonly callTrail: readonly CallTrailEntry[];
+  /**
+   * The call nodes opened on the way to what is looked at, outermost first.
+   * Empty on the canvas itself. Opening a call only changes whose results the
+   * steps show: the document stays the one canvas (ADR 0041).
+   */
+  readonly callPath: readonly string[];
 }
 
 export type WorkbenchSyncAction =
   | { readonly kind: "setProject"; readonly projectId: string | null }
-  | { readonly kind: "syncOpenGraphId"; readonly graphId: string | null }
   | { readonly kind: "roomReady"; readonly head: CollaborativeHead }
   | { readonly kind: "roomRehydrate"; readonly head: CollaborativeHead }
   | {
@@ -87,9 +76,9 @@ export type WorkbenchSyncAction =
     }
   | {
       readonly kind: "roomCommandAccepted";
-      readonly commands: readonly ProjectCommandAcceptedMessage["commands"][number][];
+      readonly commands: readonly AcceptedCommand[];
+      /** Whether this canvas already shows them. */
       readonly local: boolean;
-      readonly head: CollaborativeHead;
     }
   | {
       readonly kind: "roomCommandRejected";
@@ -122,25 +111,9 @@ export type WorkbenchSyncAction =
       readonly message: string;
     }
   | { readonly kind: "headRefreshRetryFired"; readonly retryId: number }
-  | {
-      readonly kind: "switchGraph";
-      readonly targetGraphId: string;
-      readonly nextTrail: readonly CallTrailEntry[];
-      readonly head: CollaborativeHead | null;
-      readonly isDirty: boolean;
-    }
-  | {
-      readonly kind: "openCall";
-      readonly nodeId: string;
-      readonly calleeGraphId: string;
-      readonly head: CollaborativeHead | null;
-      readonly isDirty: boolean;
-    }
-  | {
-      readonly kind: "backFromCall";
-      readonly head: CollaborativeHead | null;
-      readonly isDirty: boolean;
-    };
+  | { readonly kind: "openCall"; readonly nodeId: string }
+  | { readonly kind: "backFromCall" }
+  | { readonly kind: "setCallPath"; readonly callPath: readonly string[] };
 
 export type WorkbenchSyncEffect =
   | { readonly kind: "syncCanvasFromHead"; readonly head: CollaborativeHead }
@@ -150,9 +123,7 @@ export type WorkbenchSyncEffect =
     }
   | {
       readonly kind: "applyRemoteCommandBatch";
-      readonly commands: readonly ProjectCommandAcceptedMessage["commands"][number][];
-      readonly openGraphId: string | null;
-      readonly head: CollaborativeHead;
+      readonly commands: readonly AcceptedCommand[];
     }
   | {
       readonly kind: "fetchCollaborativeHead";
@@ -174,42 +145,11 @@ export type WorkbenchSyncEffect =
       readonly kind: "navigateToWorkspace";
       readonly workspaceSlug: string;
       readonly reason: ProjectRoomTerminalReason;
-    }
-  | {
-      readonly kind: "openGraphInProject";
-      readonly head: CollaborativeHead;
-      readonly graphId: string;
-    };
-
-export type RemoteBatchStep =
-  | {
-      readonly kind: "replacePresentation";
-      readonly presentation: GraphPresentation;
-    }
-  | {
-      readonly kind: "moveCards";
-      readonly positions: readonly {
-        readonly card_id: string;
-        readonly x: number;
-        readonly y: number;
-      }[];
-    }
-  | {
-      readonly kind: "moveAnnotations";
-      readonly positions: readonly {
-        readonly annotation_id: string;
-        readonly x: number;
-        readonly y: number;
-      }[];
-    }
-  | {
-      readonly kind: "localGraphCommands";
-      readonly commands: readonly GraphCommand[];
     };
 
 export type RemoteCommandPlan =
   | { readonly kind: "needsHeadRefresh" }
-  | { readonly kind: "apply"; readonly steps: readonly RemoteBatchStep[] };
+  | { readonly kind: "apply"; readonly commands: readonly GraphCommand[] };
 
 type AcceptedCommand = ProjectCommandAcceptedMessage["commands"][number];
 
@@ -225,85 +165,44 @@ export function initialWorkbenchSyncState(
 ): WorkbenchSyncState {
   return {
     projectId,
-    openGraphId: null,
     unsyncedRoomEdits: false,
     roomCommandsPending: false,
     replayingCanvasProjectId: null,
     headRefreshPhase: { kind: "idle" },
     nextRefreshToken: 0,
-    callTrail: [],
+    callPath: [],
   };
 }
 
 /**
- * The Graph the canvas keeps when a head arrives: the one it already shows
- * when that Graph is still in the Project, otherwise the Project's first.
- */
-export function nextOpenGraphId(
-  head: CollaborativeHead,
-  currentOpenGraphId: string | null,
-): string | null {
-  if (currentOpenGraphId === null) return defaultGraphId(head);
-  const stillPresent = head.document.graphs.some(
-    (graph) => graph.id === currentOpenGraphId,
-  );
-  if (stillPresent) return currentOpenGraphId;
-  return defaultGraphId(head);
-}
-
-/**
- * Turn an accepted remote batch into canvas steps.
+ * Turn an accepted remote batch into commands for this canvas.
  *
- * A command this canvas cannot apply locally asks for a head refresh and
- * drops the rest of the batch: the snapshot is the reconciliation. Commands
- * for another Graph, and Project commands the live head already reflects,
- * are skipped.
+ * A batch this canvas cannot take whole, because it does not know a command or
+ * no longer has what one edits, asks for the head instead: the snapshot is the
+ * reconciliation.
  */
 export function planRemoteCommandBatch(
   commands: readonly AcceptedCommand[],
-  openGraphId: string | null,
-  currentDocument: AuthoredGraphDocument,
+  canvas: AuthoredGraphDocument,
 ): RemoteCommandPlan {
-  const steps: RemoteBatchStep[] = [];
-  const localCommands: GraphCommand[] = [];
-
-  for (const entry of commands) {
-    if (entry.kind === "in_graph" && entry.graph_id !== openGraphId) continue;
-    if (
-      entry.kind === "rename_project" ||
-      entry.kind === "add_graph" ||
-      entry.kind === "remove_graph" ||
-      entry.kind === "refresh_node"
-    ) {
-      continue;
+  const planned: GraphCommand[] = [];
+  let current = canvas;
+  try {
+    for (const command of commands) {
+      const local = toLocalGraphCommand(command, current.name);
+      current = applyGraphCommandNormalized(current, local);
+      planned.push(local);
     }
-    if (entry.kind === "rename_graph") {
-      if (entry.graph_id !== openGraphId) continue;
-      localCommands.push({ kind: "rename_graph", name: entry.name });
-      continue;
-    }
-    if (entry.kind !== "in_graph") return { kind: "needsHeadRefresh" };
-
-    const planned = planInGraphCommand(entry, openGraphId, currentDocument);
-    if (planned === "refresh") return { kind: "needsHeadRefresh" };
-    for (const step of planned.steps) steps.push(step);
-    for (const command of planned.localCommands) localCommands.push(command);
+  } catch {
+    return { kind: "needsHeadRefresh" };
   }
-
-  if (localCommands.length > 0) {
-    steps.push({ kind: "localGraphCommands", commands: localCommands });
-  }
-  return { kind: "apply", steps };
+  return { kind: "apply", commands: planned };
 }
 
-/**
- * The name of a Graph added to this Project. The first Graph is "Main"; later
- * Graphs take the next free "Graph N".
- */
+/** The name of a Graph added to this canvas: the next free "Graph N". */
 export function nextNewGraphName(
   graphs: readonly { readonly name: string }[],
 ): string {
-  if (graphs.length === 0) return FIRST_GRAPH_NAME;
   const taken = new Set<string>();
   for (const graph of graphs) taken.add(graph.name.toLowerCase());
   let suffix = graphs.length + 1;
@@ -319,16 +218,15 @@ export const workbenchSyncReducer: EffectReducer<
   switch (action.kind) {
     case "setProject":
       return applySetProject(state, action.projectId, exec);
-    case "syncOpenGraphId":
-      if (state.openGraphId === action.graphId) return state;
-      return { ...state, openGraphId: action.graphId };
     case "roomReady":
     case "roomRehydrate":
       return recoverRoomCanvas(state, action.head, exec);
     case "roomPendingCommandsChanged":
       return applyPendingCommands(state, action, exec);
     case "roomCommandAccepted":
-      return applyCommandAccepted(state, action, exec);
+      if (!action.local)
+        exec({ kind: "applyRemoteCommandBatch", commands: action.commands });
+      return state;
     case "roomCommandRejected":
       return applyCommandRejected(state, action, exec);
     case "roomSubmitFailed":
@@ -343,12 +241,13 @@ export const workbenchSyncReducer: EffectReducer<
       return applyHeadRefreshFailed(state, action, exec);
     case "headRefreshRetryFired":
       return applyHeadRefreshRetryFired(state, action, exec);
-    case "switchGraph":
-      return applyGraphSwitch(state, action, exec);
     case "openCall":
-      return applyOpenCall(state, action, exec);
+      return { ...state, callPath: [...state.callPath, action.nodeId] };
     case "backFromCall":
-      return applyBackFromCall(state, action, exec);
+      if (state.callPath.length === 0) return state;
+      return { ...state, callPath: state.callPath.slice(0, -1) };
+    case "setCallPath":
+      return { ...state, callPath: action.callPath };
     default: {
       const unexpected: never = action;
       return unexpected;
@@ -366,12 +265,11 @@ function applySetProject(
   return {
     ...state,
     projectId,
-    openGraphId: null,
     unsyncedRoomEdits: false,
     roomCommandsPending: false,
     replayingCanvasProjectId: null,
     headRefreshPhase: { kind: "idle" },
-    callTrail: [],
+    callPath: [],
   };
 }
 
@@ -386,7 +284,6 @@ function recoverRoomCanvas(
     replayingCanvasProjectId: state.roomCommandsPending
       ? head.project_id
       : null,
-    openGraphId: nextOpenGraphId(head, state.openGraphId),
     unsyncedRoomEdits: false,
   };
 }
@@ -411,46 +308,7 @@ function applyPendingCommands(
     ...withPending,
     replayingCanvasProjectId: null,
     unsyncedRoomEdits: false,
-    openGraphId: nextOpenGraphId(action.head, state.openGraphId),
   };
-}
-
-function applyCommandAccepted(
-  state: WorkbenchSyncState,
-  action: Extract<WorkbenchSyncAction, { kind: "roomCommandAccepted" }>,
-  exec: ExecEffect<WorkbenchSyncEffect>,
-): WorkbenchSyncState {
-  if (
-    changesGraphSet(action.commands) &&
-    !action.head.document.graphs.some((graph) => graph.id === state.openGraphId)
-  ) {
-    exec({ kind: "syncCanvasFromHead", head: action.head });
-    return {
-      ...state,
-      openGraphId: nextOpenGraphId(action.head, state.openGraphId),
-      unsyncedRoomEdits: false,
-      callTrail: [],
-    };
-  }
-  const next = dropDeadCallTrail(state, action.head);
-  if (action.local) return next;
-  exec({
-    kind: "applyRemoteCommandBatch",
-    commands: action.commands,
-    openGraphId: state.openGraphId,
-    head: action.head,
-  });
-  return next;
-}
-
-/** Without one of its callers the open Graph is a peer again, not a drill-down. */
-function dropDeadCallTrail(
-  state: WorkbenchSyncState,
-  head: CollaborativeHead,
-): WorkbenchSyncState {
-  const held = new Set(head.document.graphs.map((graph) => graph.id));
-  if (state.callTrail.every((entry) => held.has(entry.graphId))) return state;
-  return { ...state, callTrail: [] };
 }
 
 function applyCommandRejected(
@@ -524,7 +382,6 @@ function applyHeadRefreshSucceeded(
     replayingCanvasProjectId: state.roomCommandsPending
       ? action.head.project_id
       : null,
-    openGraphId: nextOpenGraphId(action.head, state.openGraphId),
     unsyncedRoomEdits: false,
   };
 }
@@ -586,77 +443,6 @@ function applyHeadRefreshRetryFired(
   };
 }
 
-function applyOpenCall(
-  state: WorkbenchSyncState,
-  action: Extract<WorkbenchSyncAction, { kind: "openCall" }>,
-  exec: ExecEffect<WorkbenchSyncEffect>,
-): WorkbenchSyncState {
-  const callerId = state.openGraphId;
-  if (callerId === null || action.head === null) return state;
-  const caller = action.head.document.graphs.find(
-    (graph) => graph.id === callerId,
-  );
-  if (!caller) return state;
-  return applyGraphSwitch(
-    state,
-    {
-      kind: "switchGraph",
-      targetGraphId: action.calleeGraphId,
-      nextTrail: [
-        ...state.callTrail,
-        { graphId: callerId, nodeId: action.nodeId, name: caller.name },
-      ],
-      head: action.head,
-      isDirty: action.isDirty,
-    },
-    exec,
-  );
-}
-
-function applyBackFromCall(
-  state: WorkbenchSyncState,
-  action: Extract<WorkbenchSyncAction, { kind: "backFromCall" }>,
-  exec: ExecEffect<WorkbenchSyncEffect>,
-): WorkbenchSyncState {
-  const last = state.callTrail[state.callTrail.length - 1];
-  if (!last) return state;
-  return applyGraphSwitch(
-    state,
-    {
-      kind: "switchGraph",
-      targetGraphId: last.graphId,
-      nextTrail: state.callTrail.slice(0, -1),
-      head: action.head,
-      isDirty: action.isDirty,
-    },
-    exec,
-  );
-}
-
-function applyGraphSwitch(
-  state: WorkbenchSyncState,
-  action: Extract<WorkbenchSyncAction, { kind: "switchGraph" }>,
-  exec: ExecEffect<WorkbenchSyncEffect>,
-): WorkbenchSyncState {
-  if (action.head === null || action.targetGraphId === state.openGraphId) {
-    return state;
-  }
-  if (action.isDirty) {
-    exec({ kind: "reportError", message: GRAPH_SWITCH_BLOCKED_MESSAGE });
-    return state;
-  }
-  exec({
-    kind: "openGraphInProject",
-    head: action.head,
-    graphId: action.targetGraphId,
-  });
-  return {
-    ...state,
-    openGraphId: action.targetGraphId,
-    callTrail: action.nextTrail,
-  };
-}
-
 function beginHeadRefresh(
   state: WorkbenchSyncState,
   errorMessage: string | null,
@@ -692,81 +478,4 @@ function isActiveFetch(state: WorkbenchSyncState, requestId: number): boolean {
     state.headRefreshPhase.kind === "fetching" &&
     state.headRefreshPhase.requestId === requestId
   );
-}
-
-function changesGraphSet(commands: readonly AcceptedCommand[]): boolean {
-  for (const command of commands) {
-    if (command.kind === "add_graph" || command.kind === "remove_graph") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function planInGraphCommand(
-  entry: Extract<RoomProjectCommand, { kind: "in_graph" }>,
-  openGraphId: string | null,
-  currentDocument: AuthoredGraphDocument,
-):
-  | {
-      steps: readonly RemoteBatchStep[];
-      localCommands: readonly GraphCommand[];
-    }
-  | "refresh" {
-  const body = entry.command;
-  if (body.kind === "replace_presentation") {
-    return {
-      steps: [{ kind: "replacePresentation", presentation: body.presentation }],
-      localCommands: [],
-    };
-  }
-  if (body.kind === "move_cards") {
-    return {
-      steps: [
-        {
-          kind: "moveCards",
-          positions: body.positions.map((position) => ({
-            card_id: position.card_id,
-            x: position.x,
-            y: position.y,
-          })),
-        },
-      ],
-      localCommands: [],
-    };
-  }
-  if (body.kind === "move_annotations") {
-    return {
-      steps: [
-        {
-          kind: "moveAnnotations",
-          positions: body.positions.map((position) => ({
-            annotation_id: position.annotation_id,
-            x: position.x,
-            y: position.y,
-          })),
-        },
-      ],
-      localCommands: [],
-    };
-  }
-
-  const steps: RemoteBatchStep[] = [];
-  if (
-    body.kind === "replace_document" &&
-    body.document.presentation &&
-    openGraphId !== null
-  ) {
-    steps.push({
-      kind: "replacePresentation",
-      presentation: body.document.presentation,
-    });
-  }
-  const localCommand = toLocalGraphCommand(
-    entry,
-    currentDocument,
-    openGraphId ?? undefined,
-  );
-  if (!localCommand) return "refresh";
-  return { steps, localCommands: [localCommand] };
 }

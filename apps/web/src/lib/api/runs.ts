@@ -10,38 +10,40 @@ import type {
   InstanceStateList,
   Run,
   RunList,
+  StartedRun,
   StartRunRequest,
 } from "./contract";
 import { projectPath } from "./project-path";
 
 // --- Runs ------------------------------------------------------------------
-// A Run is a demand for freshness on named node instances of one Graph. It is
-// started, listed, read and cancelled; it is never "executed" or "streamed".
+// A Run is a demand for freshness on named node instances, on a Graph, or on the
+// whole canvas. It is started, listed, read and cancelled; it is never
+// "executed" or "streamed".
 
-function instanceQuery(params: {
-  graph_id: string;
-  node_id: string;
-  call_path?: readonly string[];
-}): string {
-  const query = new URLSearchParams({
-    graph_id: params.graph_id,
-    node_id: params.node_id,
-  });
-  for (const segment of params.call_path ?? []) {
-    query.append("call_path", segment);
-  }
-  return query.toString();
+function instanceQuery(
+  nodeId: string,
+  callPath: readonly string[] = [],
+): URLSearchParams {
+  const query = new URLSearchParams({ node_id: nodeId });
+  for (const segment of callPath) query.append("call_path", segment);
+  return query;
 }
 
-/** Ask for a Graph's targets to become fresh. Returns the Run that holds the demand. */
+/**
+ * Ask for steps to become fresh: `targets`, one Graph's steps, or, with neither,
+ * the whole canvas. `skipped_node_ids` names the steps a whole-canvas Run cannot
+ * reach because they belong to a Graph and wait for a caller's input.
+ */
 export function startRun(
   workspaceId: string,
   projectId: string,
   body: StartRunRequest,
 ) {
-  return request<Run>("POST", projectPath(workspaceId, projectId, "/runs"), {
-    body,
-  });
+  return request<StartedRun>(
+    "POST",
+    projectPath(workspaceId, projectId, "/runs"),
+    { body },
+  );
 }
 
 /**
@@ -53,7 +55,6 @@ export function startRun(
 export function callNodeTool(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   nodeId: string,
   body: CallNodeToolRequest,
   signal?: AbortSignal,
@@ -63,13 +64,13 @@ export function callNodeTool(
     projectPath(
       workspaceId,
       projectId,
-      `/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/call`,
+      `/nodes/${encodeURIComponent(nodeId)}/call`,
     ),
     { body, signal },
   );
 }
 
-/** Invoke a sibling Graph through its public ports without placing a call node. */
+/** Invoke a Graph through its public ports without placing a call node. */
 export function callGraphTool(
   workspaceId: string,
   projectId: string,
@@ -90,7 +91,7 @@ export function callGraphTool(
 
 export interface ListRunsOptions {
   readonly activeOnly?: boolean;
-  /** Only this Graph's Runs. */
+  /** Only the Runs started on this Graph. */
   readonly graphId?: string;
   /** The last Run of the page already read: the older Runs after it. */
   readonly before?: string;
@@ -146,20 +147,15 @@ export function cancelRun(
   );
 }
 
-/** Derived state for every instance of one Graph. Nothing here is stored. */
-export function listGraphInstances(
+/** Derived state for every instance of the Project. Nothing here is stored. */
+export function listProjectInstances(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   signal?: AbortSignal,
 ) {
   return request<InstanceStateList>(
     "GET",
-    projectPath(
-      workspaceId,
-      projectId,
-      `/graphs/${encodeURIComponent(graphId)}/instances`,
-    ),
+    projectPath(workspaceId, projectId, "/instances"),
     { signal },
   );
 }
@@ -168,13 +164,13 @@ export function listGraphInstances(
  * One instance's state and the last result it produced, which may be stale.
  *
  * A result is addressed by the instance, never by the Run that asked for it,
- * so the caller names the instance: Graph, node, and the call path of the
- * callee for a node reached through a call node.
+ * so the caller names the instance: the node, and the call path of the callee
+ * for a node reached through a call node.
  */
 export function getInstanceResult(
   workspaceId: string,
   projectId: string,
-  instance: Pick<InstanceKey, "graph_id" | "node_id"> & {
+  instance: Pick<InstanceKey, "node_id"> & {
     call_path?: readonly string[];
   },
   signal?: AbortSignal,
@@ -182,11 +178,7 @@ export function getInstanceResult(
   return request<InstanceResult>(
     "GET",
     projectPath(workspaceId, projectId, "/instance-result") +
-      `?${instanceQuery({
-        graph_id: instance.graph_id,
-        node_id: instance.node_id,
-        call_path: instance.call_path,
-      })}`,
+      `?${instanceQuery(instance.node_id, instance.call_path)}`,
     { signal },
   );
 }
@@ -213,20 +205,13 @@ export function getInstanceHistory(
   workspaceId: string,
   projectId: string,
   instance: {
-    graphId: string;
     nodeId: string;
     callPath?: readonly string[];
     limit?: number;
   },
   signal?: AbortSignal,
 ) {
-  const query = new URLSearchParams({
-    graph_id: instance.graphId,
-    node_id: instance.nodeId,
-  });
-  for (const segment of instance.callPath ?? []) {
-    query.append("call_path", segment);
-  }
+  const query = instanceQuery(instance.nodeId, instance.callPath);
   if (instance.limit !== undefined) query.set("limit", String(instance.limit));
   return request<InstanceHistory>(
     "GET",

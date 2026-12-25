@@ -1,7 +1,7 @@
 import type {
   ArtifactConversionSpec,
   ArtifactTypeSpec,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import {
@@ -82,7 +82,7 @@ export function mappedInputPortsForNode(
   nodeId: string,
   edges: readonly WorkflowEdge[],
   includeDisabledEdges = false,
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): string[] {
   return [
     ...edges.flatMap((edge) => {
@@ -109,7 +109,7 @@ function effectiveShapeForPort(
   port: WorkflowPort,
   edges: readonly WorkflowEdge[],
   includeDisabledEdges = false,
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): WorkflowPort["shape"] {
   return effectivePortShape(
     {
@@ -130,7 +130,7 @@ export function resolveConnectionPortMeta(
   connection: GraphConnection,
   nodes: readonly GraphAuthoringNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): { source: PortMeta; target: PortMeta } | null {
   const sourceNode = nodes.find((node) => node.id === connection.source);
   const targetNode = nodes.find((node) => node.id === connection.target);
@@ -168,7 +168,7 @@ export function collectionModeForConnection(
   connection: GraphConnection,
   nodes: readonly GraphAuthoringNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): CollectionMode | null {
   return (
     collectionModesForConnection(connection, nodes, edges, origins)[0] ?? null
@@ -179,7 +179,7 @@ export function collectionModesForConnection(
   connection: GraphConnection,
   nodes: readonly GraphAuthoringNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): CollectionMode[] {
   const sourceNode = nodes.find((node) => node.id === connection.source);
   const targetNode = nodes.find((node) => node.id === connection.target);
@@ -221,7 +221,7 @@ export function isConnectionAccepted(
   artifactTypes: readonly ArtifactTypeSpec[],
   artifactConversions: readonly ArtifactConversionSpec[],
   existingEdgeId: string | null = null,
-  origins: readonly SavedGraphOrigin[] = [],
+  origins: readonly CanvasOrigin[] = [],
 ): boolean {
   const collectionMode = collectionModeForConnection(
     connection,

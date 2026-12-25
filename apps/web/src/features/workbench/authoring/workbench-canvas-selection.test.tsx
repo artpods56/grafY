@@ -5,83 +5,66 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 
+import {
+  ARTIFACT_CARD_NODE_TYPE,
+  type ArtifactCardCanvasState,
+  type ArtifactCardNode,
+} from "../artifacts/card-presentation";
+import { createNoteNode, type NoteNode } from "./annotations";
+import {
+  useCanvasSelection,
+  withoutPresentationSelection,
+  type CanvasSelection,
+  type CanvasSelectionCommands,
+} from "./workbench-canvas-selection";
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-import { ANNOTATION_NODE_TYPE } from "./annotations";
-import { ARTIFACT_CARD_NODE_TYPE } from "../artifacts/card-presentation";
-import type {
-  ArtifactCardCanvasState,
-  ArtifactCardNode,
-} from "../artifacts/card-presentation";
-import type { AnnotationNode } from "./annotations";
-import { useCanvasSelection } from "./workbench-canvas-selection";
+type Held = Required<CanvasSelection>;
 
-function card(id: string, selected: boolean): ArtifactCardNode {
-  return {
-    id,
-    type: ARTIFACT_CARD_NODE_TYPE,
-    position: { x: 0, y: 0 },
-    selected,
-    data: { layout: null, mode: null, artifactRef: null },
-  };
-}
+const EVERYTHING: Held = {
+  nodeIds: ["node-1"],
+  edgeIds: ["edge-1"],
+  cardIds: ["card-1"],
+  noteIds: ["note-1"],
+  graphIds: ["graph-1"],
+};
+const NOTHING: Held = {
+  nodeIds: [],
+  edgeIds: [],
+  cardIds: [],
+  noteIds: [],
+  graphIds: [],
+};
 
-function note(id: string, selected: boolean): AnnotationNode {
-  return {
-    id,
-    type: ANNOTATION_NODE_TYPE,
-    position: { x: 0, y: 0 },
-    selected,
-    data: {
-      kind: "text",
-      layout: { width: 10, height: 10 },
-      text: "",
-      title: "",
-      color: "#000000",
-    },
-  };
-}
-
-type Selection = ReturnType<typeof useCanvasSelection>;
-
-/** Mounts the hook over the four stores the canvas reads its selection from. */
-async function mount(start: {
-  nodeIds?: readonly string[];
-  edgeIds?: readonly string[];
-  cards?: readonly ArtifactCardNode[];
-  annotations?: readonly AnnotationNode[];
-}) {
-  let latest: {
-    edgeIds: string[];
-    nodeIds: string[];
-    selectOnly: Selection["selectOnly"];
-    cards: ArtifactCardCanvasState;
-  } | null = null;
+/** Mounts the hook over the id sets the canvas reads its selection from. */
+async function mount(start: Held) {
+  let latest: { held: Held; commands: CanvasSelectionCommands } | null = null;
 
   function HarnessComponent() {
-    const [nodeIds, setSelectedNodeIdSet] = React.useState<ReadonlySet<string>>(
-      new Set(start.nodeIds ?? []),
-    );
-    const [edgeIds, setSelectedEdgeIdSet] = React.useState<ReadonlySet<string>>(
-      new Set(start.edgeIds ?? []),
-    );
-    const [cards, setCardLayer] = React.useState<ArtifactCardCanvasState>({
-      views: [],
-      nodes: [...(start.cards ?? [])],
-      edges: [],
-      bindings: [],
-      annotations: [...(start.annotations ?? [])],
-    });
-    const { selectOnly } = useCanvasSelection({
-      setCardLayer,
-      setSelectedEdgeIdSet,
+    const useIds = (ids: readonly string[]) =>
+      React.useState<ReadonlySet<string>>(new Set(ids));
+    const [nodeIds, setSelectedNodeIdSet] = useIds(start.nodeIds);
+    const [edgeIds, setSelectedEdgeIdSet] = useIds(start.edgeIds);
+    const [cardIds, setSelectedCardIdSet] = useIds(start.cardIds);
+    const [noteIds, setSelectedNoteIdSet] = useIds(start.noteIds);
+    const [graphIds, setSelectedGraphIdSet] = useIds(start.graphIds);
+    const commands = useCanvasSelection({
       setSelectedNodeIdSet,
+      setSelectedEdgeIdSet,
+      setSelectedCardIdSet,
+      setSelectedNoteIdSet,
+      setSelectedGraphIdSet,
     });
     latest = {
-      edgeIds: [...edgeIds],
-      nodeIds: [...nodeIds],
-      selectOnly,
-      cards,
+      held: {
+        nodeIds: [...nodeIds],
+        edgeIds: [...edgeIds],
+        cardIds: [...cardIds],
+        noteIds: [...noteIds],
+        graphIds: [...graphIds],
+      },
+      commands,
     };
     return null;
   }
@@ -90,92 +73,101 @@ async function mount(start: {
   await act(async () => {
     root.render(React.createElement(HarnessComponent));
   });
+  const read = () => {
+    if (!latest) throw new Error("harness did not render");
+    return latest;
+  };
   return {
-    read() {
-      if (!latest) throw new Error("harness did not render");
-      return latest;
-    },
-    select: (selection: Parameters<Selection["selectOnly"]>[0]) =>
-      act(async () => {
-        latest?.selectOnly(selection);
-      }),
-    unmount: () => root.unmount(),
+    held: () => read().held,
+    commands: () => read().commands,
+    unmount: () => act(async () => root.unmount()),
   };
 }
 
 describe("useCanvasSelection", () => {
-  it("hands selection between every layer", async () => {
-    const view = await mount({
-      nodeIds: ["node"],
-      edgeIds: ["edge"],
-      cards: [card("card", true)],
-      annotations: [note("note", true)],
-    });
-    await view.select({ artifactCardIds: [] });
-    expect(view.read().nodeIds).toEqual([]);
-    expect(view.read().edgeIds).toEqual([]);
-    expect(view.read().cards.nodes[0]?.selected).toBe(false);
-    expect(view.read().cards.annotations[0]?.selected).toBe(false);
-    await view.select({ nodeIds: ["node"] });
-    expect(view.read().nodeIds).toEqual(["node"]);
-    view.unmount();
-  });
-  it("holds the node it is given and nothing else, in any layer", async () => {
-    const view = await mount({
-      nodeIds: ["node-1"],
-      edgeIds: ["edge-1"],
-      cards: [card("card-1", true)],
-      annotations: [note("note-1", true)],
-    });
+  it.each([
+    { nodeIds: ["node-2"] },
+    { edgeIds: ["edge-2"] },
+    { cardIds: ["card-2", "card-3"] },
+    { noteIds: ["note-2"] },
+    { graphIds: ["graph-2"] },
+    {},
+  ] satisfies CanvasSelection[])(
+    "holds what it is given and nothing else: %o",
+    async (selection) => {
+      const view = await mount(EVERYTHING);
 
-    await view.select({ nodeIds: ["node-2"] });
+      await act(async () => view.commands().selectOnly(selection));
 
-    expect(view.read().nodeIds).toEqual(["node-2"]);
-    expect(view.read().edgeIds).toEqual([]);
-    expect(view.read().cards.nodes.map((node) => node.selected)).toEqual([
-      false,
-    ]);
-    expect(view.read().cards.annotations.map((node) => node.selected)).toEqual([
-      false,
-    ]);
-    view.unmount();
+      expect(view.held()).toEqual({ ...NOTHING, ...selection });
+      await view.unmount();
+    },
+  );
+
+  it("lets go of steps, wires and frames and leaves cards and notes held", async () => {
+    const view = await mount(EVERYTHING);
+
+    await act(async () => view.commands().clearWorkflowSelection());
+
+    expect(view.held()).toEqual({
+      ...NOTHING,
+      cardIds: ["card-1"],
+      noteIds: ["note-1"],
+    });
+    await view.unmount();
   });
 
-  it("holds the card it is given and leaves a card that never changed alone", async () => {
-    const untouched = card("card-3", false);
-    const view = await mount({
-      nodeIds: ["node-1"],
-      cards: [card("card-1", true), card("card-2", false), untouched],
-    });
+  it("hands back the same commands on every render", async () => {
+    const view = await mount(EVERYTHING);
+    const before = view.commands();
 
-    await view.select({ artifactCardIds: ["card-2"] });
+    await act(async () => before.selectOnly({}));
 
-    const read = view.read();
-    expect(read.nodeIds).toEqual([]);
-    expect(read.cards.nodes.map((node) => node.selected)).toEqual([
-      false,
-      true,
-      false,
-    ]);
-    // A card that was already holding nothing is handed back as the same object,
-    // so a selection does not re-render every card on the canvas.
-    expect(read.cards.nodes[2]).toBe(untouched);
-    view.unmount();
+    expect(view.commands()).toBe(before);
+    await view.unmount();
+  });
+});
+
+describe("withoutPresentationSelection", () => {
+  const card = (id: string, selected: boolean): ArtifactCardNode => ({
+    id,
+    type: ARTIFACT_CARD_NODE_TYPE,
+    position: { x: 0, y: 0 },
+    selected,
+    data: { layout: null, mode: null, artifactRef: null },
+  });
+  const note = (id: string, selected: boolean): NoteNode => ({
+    ...createNoteNode({ x: 0, y: 0 }, null, id),
+    selected,
+  });
+  const layer = (
+    nodes: ArtifactCardNode[],
+    notes: NoteNode[],
+  ): ArtifactCardCanvasState => ({
+    nodes,
+    edges: [],
+    bindings: [],
+    notes,
+    views: [],
   });
 
-  it("clears every layer when handed nothing", async () => {
-    const view = await mount({
-      nodeIds: ["node-1"],
-      edgeIds: ["edge-1"],
-      cards: [card("card-1", true)],
-    });
+  it("lets go of cards and notes and leaves one that held nothing alone", () => {
+    const untouched = card("card-2", false);
+    const state = layer([card("card-1", true), untouched], [note("n", true)]);
 
-    await view.select({});
+    const cleared = withoutPresentationSelection(state);
 
-    const read = view.read();
-    expect(read.nodeIds).toEqual([]);
-    expect(read.edgeIds).toEqual([]);
-    expect(read.cards.nodes.map((node) => node.selected)).toEqual([false]);
-    view.unmount();
+    expect(cleared.nodes.map((node) => node.selected)).toEqual([false, false]);
+    expect(cleared.notes.map((node) => node.selected)).toEqual([false]);
+    // The same object, so a selection does not re-render every card.
+    expect(cleared.nodes[1]).toBe(untouched);
+  });
+
+  it("returns the same layer when nothing was held", () => {
+    const state = layer([card("card-1", false)], [note("n", false)]);
+
+    const cleared = withoutPresentationSelection(state);
+
+    expect(cleared).toBe(state);
   });
 });

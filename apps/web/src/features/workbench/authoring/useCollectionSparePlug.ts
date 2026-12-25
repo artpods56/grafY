@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 
 import { COLLECTION_PORT, collectionsWithoutSpare } from "./collection";
 import type { GraphCommand } from "./graph-document";
@@ -18,7 +18,7 @@ export function useCollectionSparePlug(input: {
   readonly enabled: boolean;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly applyCommands: (commands: readonly GraphCommand[]) => void;
 }): void {
   const { enabled, nodes, edges, origins, applyCommands } = input;

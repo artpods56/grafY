@@ -5,7 +5,11 @@ import {
   reduceWorkbenchAuthoringState,
   type WorkbenchAuthoringState,
 } from "./graph-document-adapter";
-import { authoredGraphDocument, createGraphDraft } from "./graph-document";
+import {
+  authoredGraphDocument,
+  createCanvasDraft,
+  emptyCanvasDocument,
+} from "./graph-document";
 import { createWorkflowNodeData } from "./types";
 
 const source = {
@@ -15,6 +19,7 @@ const source = {
   operator_version: 1,
   config: { label: "source" },
   input_plugs: [],
+  refresh_generation: 0,
   artifact_type_bindings: [],
   position: { x: 0, y: 0 },
   layout: null,
@@ -27,6 +32,7 @@ const target = {
   operator_version: 1,
   config: { label: "target" },
   input_plugs: [],
+  refresh_generation: 0,
   artifact_type_bindings: [],
   position: { x: 300, y: 0 },
   layout: null,
@@ -49,11 +55,11 @@ const edge = {
 function state(): WorkbenchAuthoringState {
   return {
     document: authoredGraphDocument(
-      createGraphDraft({
+      createCanvasDraft({
+        ...emptyCanvasDocument(),
         name: "Draft",
         nodes: [source, target],
         edges: [edge],
-        origins: [],
       }),
     ),
     nodeOverlays: {
@@ -98,9 +104,18 @@ describe("Workbench authored document adapter", () => {
     };
     data.layout = { width: 420, bodyHeight: 180, appendixHeight: 260 };
 
-    expect(addNodeCommand("plugin-node", data, { x: 80, y: 120 })).toEqual({
+    const command = addNodeCommand(
+      "plugin-node",
+      data,
+      { x: 80, y: 120 },
+      "reports",
+    );
+
+    expect(command).toEqual({
       kind: "add_node",
       node: {
+        graph_id: "reports",
+        refresh_generation: 0,
         artifact_type_bindings: [
           {
             variable: "T",
@@ -220,8 +235,8 @@ describe("Workbench authored document adapter", () => {
 
   it("normalizes replacement documents before they enter adapter state", () => {
     const replacement = {
+      ...emptyCanvasDocument(),
       name: "Replacement",
-      origins: [],
       nodes: [
         {
           ...source,
@@ -275,6 +290,7 @@ describe("Workbench authored document adapter", () => {
   it("clears overlays for downstream descendants while preserving upstream and unrelated nodes", () => {
     // source -> target -> descendant, plus an unrelated node.
     const withDescendant = {
+      ...emptyCanvasDocument(),
       name: "Draft",
       nodes: [source, target, { ...source, id: "descendant" }],
       edges: [
@@ -286,11 +302,9 @@ describe("Workbench authored document adapter", () => {
           to_node: "descendant",
         },
       ],
-      origins: [],
-      agents: [],
     };
     const initial: WorkbenchAuthoringState = {
-      document: authoredGraphDocument(createGraphDraft(withDescendant)),
+      document: authoredGraphDocument(createCanvasDraft(withDescendant)),
       nodeOverlays: {
         source: {
           run: null,
@@ -331,6 +345,7 @@ describe("Workbench authored document adapter", () => {
 
   it("does not clear overlays through a disabled edge", () => {
     const withDisabledEdge = {
+      ...emptyCanvasDocument(),
       name: "Draft",
       nodes: [source, target, { ...source, id: "descendant" }],
       edges: [
@@ -343,11 +358,9 @@ describe("Workbench authored document adapter", () => {
           enabled: false,
         },
       ],
-      origins: [],
-      agents: [],
     };
     const initial: WorkbenchAuthoringState = {
-      document: authoredGraphDocument(createGraphDraft(withDisabledEdge)),
+      document: authoredGraphDocument(createCanvasDraft(withDisabledEdge)),
       nodeOverlays: {
         source: {
           run: null,

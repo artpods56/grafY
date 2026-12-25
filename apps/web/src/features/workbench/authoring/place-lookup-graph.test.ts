@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import type { GraphDefinition } from "@/lib/api";
+import type { ProjectCommand } from "@/lib/api";
 
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { graphInterface } from "./graph-interface";
 import {
-  buildGeoNamesToolGraphDocument,
-  buildSgkpToolGraphDocument,
+  geoNamesLookupCommands,
+  sgkpLookupCommands,
   DEPLOYMENT_DEFAULT_ACCOUNT,
   geoNamesDeploymentDefaults,
   isGeoNamesLookupSpec,
   isSgkpLookupSpec,
   nextPlaceLookupGraphName,
-  PLACE_LOOKUP_NODE_IDS,
   resolveGeoNamesCredentials,
   SGKP_LOOKUP_OPERATOR_ID,
   SGKP_MATCH_MODES,
   SGKP_MAX_RADIUS_KM,
-  SGKP_NODE_IDS,
   SGKP_SCOPES,
 } from "./place-lookup-graph";
 
@@ -83,21 +81,35 @@ const sgkpSpec = nodeSpecFixture({
   },
 });
 
-function definition(
-  document = buildGeoNamesToolGraphDocument({ spec }),
-): GraphDefinition {
-  return { id: "tool", name: "GeoNames lookup", document };
-}
+const identity = { graphId: "tool", nodeId: "lookup", name: "Lookup" };
 
-/** What a caller of the Graph sees: each port's name, type and whether it must be fed. */
-function calledPorts(graph: GraphDefinition) {
-  const face = graphInterface([graph], graph.id, { nodes: [spec, sgkpSpec] });
+/** What a caller of the added Graph sees: each port's name, type and whether it must be fed. */
+function calledPorts(commands: readonly ProjectCommand[]) {
+  const face = graphInterface(
+    {
+      graphs: [
+        { id: "tool", name: "Lookup", color: "#475569", empty_position: null },
+      ],
+      nodes: [{ ...placedStep(commands), position: { x: 0, y: 0 } }],
+      edges: [],
+      origins: [],
+    },
+    "tool",
+    { nodes: [spec, sgkpSpec] },
+  );
   const read = ({ port }: (typeof face.inputs)[number]) => [
     port.name,
     port.artifact_type?.id,
     port.required,
   ];
   return { inputs: face.inputs.map(read), outputs: face.outputs.map(read) };
+}
+
+/** The step one of the builders places. */
+function placedStep(commands: readonly ProjectCommand[]) {
+  const added = commands.find((command) => command.kind === "add_node");
+  if (added?.kind !== "add_node") throw new Error("No step was added.");
+  return added.node;
 }
 
 const LOOKUP_FACE = {
@@ -116,43 +128,49 @@ function credential(
   return { id, label: `Account ${id}`, provider_kind, usable };
 }
 
-describe("buildGeoNamesToolGraphDocument", () => {
-  it("publishes the step's own ports as the Graph's", () => {
-    expect(calledPorts(definition())).toEqual(LOOKUP_FACE);
-  });
+describe("geoNamesLookupCommands", () => {
+  it("adds a frame with one unwired step and leaves both places to the server", () => {
+    const commands = geoNamesLookupCommands({ ...identity, spec });
 
-  it("holds one unwired step", () => {
-    const document = buildGeoNamesToolGraphDocument({ spec });
-
-    expect(document.schema_version).toBe(7);
-    expect(document.nodes.map((node) => node.id)).toEqual([
-      PLACE_LOOKUP_NODE_IDS.lookup,
+    expect(commands).toEqual([
+      {
+        kind: "create_graph",
+        graph_id: "tool",
+        name: "Lookup",
+        color: "#475569",
+        member_assignments: [],
+      },
+      {
+        kind: "add_node",
+        node: {
+          id: "lookup",
+          graph_id: "tool",
+          kind: "builtin",
+          operator_id: "gis.geonames.lookup",
+          operator_version: 1,
+          config: { radius_km: 10, fuzzy: 1, max_rows: 10 },
+          input_plugs: [],
+          artifact_type_bindings: [],
+          refresh_generation: 0,
+        },
+      },
     ]);
-    expect(document.edges).toEqual([]);
-    expect(document.origins).toEqual([]);
   });
 
-  it("configures the lookup from the spec's defaults and the chosen radius", () => {
-    const document = buildGeoNamesToolGraphDocument({ spec, radiusKm: 25 });
-    const lookup = document.nodes.find(
-      (node) => node.id === PLACE_LOOKUP_NODE_IDS.lookup,
-    );
-    expect(lookup).toMatchObject({
-      kind: "builtin",
-      operator_id: "gis.geonames.lookup",
-      operator_version: 1,
-      config: { radius_km: 25, fuzzy: 1, max_rows: 10 },
-    });
-    expect(
-      buildGeoNamesToolGraphDocument({ radiusKm: 0 }).nodes.find(
-        (node) => node.id === PLACE_LOOKUP_NODE_IDS.lookup,
-      )?.config,
-    ).toEqual({ radius_km: 10 });
-    expect(
-      buildGeoNamesToolGraphDocument({ radiusKm: 900 }).nodes.find(
-        (node) => node.id === PLACE_LOOKUP_NODE_IDS.lookup,
-      )?.config,
-    ).toEqual({ radius_km: 300 });
+  it("publishes the step's own ports as the Graph's", () => {
+    const commands = geoNamesLookupCommands({ ...identity, spec });
+
+    expect(calledPorts(commands)).toEqual(LOOKUP_FACE);
+  });
+
+  it.each([
+    [25, 25],
+    [0, 10],
+    [900, 300],
+  ])("turns a radius of %s km into %s", (radiusKm, radius_km) => {
+    const commands = geoNamesLookupCommands({ ...identity, radiusKm });
+
+    expect(placedStep(commands).config).toEqual({ radius_km });
   });
 });
 
@@ -207,79 +225,78 @@ describe("isSgkpLookupSpec", () => {
   });
 });
 
-describe("buildSgkpToolGraphDocument", () => {
-  function sgkpDefinition(
-    document = buildSgkpToolGraphDocument({ spec: sgkpSpec }),
-  ) {
-    return { id: "sgkp", name: "SGKP lookup", document };
+describe("sgkpLookupCommands", () => {
+  type Options = Partial<Parameters<typeof sgkpLookupCommands>[0]>;
+
+  function sgkpConfig(options: Options) {
+    return placedStep(sgkpLookupCommands({ ...identity, ...options })).config;
   }
 
   it("publishes the step's own ports as the Graph's", () => {
-    expect(calledPorts(sgkpDefinition())).toEqual(LOOKUP_FACE);
+    const commands = sgkpLookupCommands({ ...identity, spec: sgkpSpec });
+
+    expect(calledPorts(commands)).toEqual(LOOKUP_FACE);
   });
 
-  it("keeps the spec's defaults and applies the chosen overrides", () => {
-    const config = (
-      options: Parameters<typeof buildSgkpToolGraphDocument>[0],
-    ) =>
-      buildSgkpToolGraphDocument({ spec: sgkpSpec, ...options }).nodes.find(
-        (node) => node.id === SGKP_NODE_IDS.lookup,
-      )?.config;
-    expect(config({})).toEqual({
-      scope: "headwords",
-      match_mode: "contains",
-      radius_km: 5,
-      include_unlocalized: true,
-    });
-    expect(
-      config({ scope: "everywhere", matchMode: "exact", radiusKm: 40 }),
-    ).toEqual({
-      scope: "everywhere",
-      match_mode: "exact",
-      radius_km: 40,
-      include_unlocalized: true,
-    });
-    expect(config({ includeUnlocalized: false })).toMatchObject({
-      include_unlocalized: false,
-    });
-  });
-
-  it("carries its own defaults when the catalog says nothing", () => {
-    const lookup = buildSgkpToolGraphDocument({
-      scope: "powiat_name",
-      matchMode: "starts_with",
-    }).nodes.find((node) => node.id === SGKP_NODE_IDS.lookup);
-    expect(lookup).toMatchObject({
-      kind: "builtin",
-      operator_id: "gis.sgkp.lookup",
-      operator_version: 1,
-      config: {
+  it.each<[string, Options, Record<string, unknown>]>([
+    [
+      "the spec's defaults",
+      { spec: sgkpSpec },
+      {
+        scope: "headwords",
+        match_mode: "contains",
+        radius_km: 5,
+        include_unlocalized: true,
+      },
+    ],
+    [
+      "the chosen overrides",
+      {
+        spec: sgkpSpec,
+        scope: "everywhere",
+        matchMode: "exact",
+        radiusKm: 40,
+        includeUnlocalized: false,
+      },
+      {
+        scope: "everywhere",
+        match_mode: "exact",
+        radius_km: 40,
+        include_unlocalized: false,
+      },
+    ],
+    [
+      "its own defaults when the catalog says nothing",
+      { scope: "powiat_name", matchMode: "starts_with" },
+      {
         scope: "powiat_name",
         match_mode: "starts_with",
         radius_km: null,
         include_unlocalized: true,
       },
-    });
+    ],
+  ])("configures the step from %s", (_, options, expected) => {
+    const config = sgkpConfig(options);
+
+    expect(config).toEqual(expected);
   });
 
-  it("asks for every match unless a radius is chosen", () => {
-    const radius = (
-      options: Parameters<typeof buildSgkpToolGraphDocument>[0],
-    ) =>
-      buildSgkpToolGraphDocument(options).nodes.find(
-        (node) => node.id === SGKP_NODE_IDS.lookup,
-      )?.config?.radius_km;
+  it.each<[Options, number | null]>([
     // No radius and no catalog default: the atlas is not asked to cut anything.
-    expect(radius({})).toBeNull();
-    expect(radius({ radiusKm: null })).toBeNull();
-    expect(radius({ radiusKm: 0 })).toBeNull();
-    expect(radius({ radiusKm: Number.NaN })).toBeNull();
-    expect(radius({ radiusKm: 25 })).toBe(25);
-    expect(radius({ radiusKm: 900 })).toBe(900);
-    expect(radius({ radiusKm: 5000 })).toBe(SGKP_MAX_RADIUS_KM);
+    [{}, null],
+    [{ radiusKm: null }, null],
+    [{ radiusKm: 0 }, null],
+    [{ radiusKm: Number.NaN }, null],
+    [{ radiusKm: 25 }, 25],
+    [{ radiusKm: 900 }, 900],
+    [{ radiusKm: 5000 }, SGKP_MAX_RADIUS_KM],
     // A catalog that ships a radius keeps it until the caller names another.
-    expect(radius({ spec: sgkpSpec })).toBe(5);
-    expect(radius({ spec: sgkpSpec, radiusKm: 40 })).toBe(40);
+    [{ spec: sgkpSpec }, 5],
+    [{ spec: sgkpSpec, radiusKm: 40 }, 40],
+  ])("asks for every match unless a radius is chosen", (options, radius) => {
+    const config = sgkpConfig(options);
+
+    expect(config?.radius_km).toBe(radius);
   });
 
   it("offers only the scopes and match modes the source has", () => {
@@ -295,14 +312,6 @@ describe("buildSgkpToolGraphDocument", () => {
       "starts_with",
       "regex",
     ]);
-  });
-
-  it("numbers its own nodes, not GeoNames'", () => {
-    const ids = buildSgkpToolGraphDocument({ spec: sgkpSpec }).nodes.map(
-      (node) => node.id,
-    );
-    expect(ids).toContain("sgkp-lookup");
-    expect(ids).not.toContain(PLACE_LOOKUP_NODE_IDS.lookup);
   });
 });
 
@@ -349,29 +358,37 @@ describe("resolveGeoNamesCredentials", () => {
 });
 
 describe("geoNamesDeploymentDefaults", () => {
-  const graph = definition();
+  const nodes = [
+    {
+      id: "lookup",
+      operator_id: "gis.geonames.lookup",
+      operator_version: 1,
+    },
+  ];
+
   it("reads the deployment's account off any GeoNames step", () => {
-    expect(
-      geoNamesDeploymentDefaults([graph], {
-        tool: {
-          "geonames-lookup": {
-            username: { remote: { deployment_default_available: true } },
-          },
-        },
-      }),
-    ).toEqual([{ operatorId: "gis.geonames.lookup", secretName: "username" }]);
+    const defaults = geoNamesDeploymentDefaults(nodes, {
+      lookup: { username: { remote: { deployment_default_available: true } } },
+    });
+
+    expect(defaults).toEqual([
+      { operatorId: "gis.geonames.lookup", secretName: "username" },
+    ]);
   });
 
-  it("knows nothing without a GeoNames step that says so", () => {
-    expect(geoNamesDeploymentDefaults([graph], {})).toEqual([]);
-    expect(
-      geoNamesDeploymentDefaults([graph], {
-        tool: {
-          "geonames-lookup": {
-            username: { remote: { deployment_default_available: false } },
-          },
+  it.each([
+    ["is missing", {}],
+    [
+      "has none",
+      {
+        lookup: {
+          username: { remote: { deployment_default_available: false } },
         },
-      }),
-    ).toEqual([]);
+      },
+    ],
+  ])("knows nothing when the step's status %s", (_, statuses) => {
+    const defaults = geoNamesDeploymentDefaults(nodes, statuses);
+
+    expect(defaults).toEqual([]);
   });
 });

@@ -104,14 +104,13 @@ export function reverifyCredential(
 export interface NodeCredentialAddress {
   workspaceId: string;
   projectId: string;
-  graphId: string;
   nodeId: string;
   name: string;
 }
 
 function nodeSecretPath(address: NodeCredentialAddress): string {
-  const { workspaceId, projectId, graphId, nodeId, name } = address;
-  return `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/secrets/${encodeURIComponent(name)}`;
+  const { workspaceId, projectId, nodeId, name } = address;
+  return `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(nodeId)}/secrets/${encodeURIComponent(name)}`;
 }
 
 export function setSharedBinding(

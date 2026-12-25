@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { type NodeSecretStatus, type SavedGraphNode } from "@/lib/api";
+import { type NodeSecretStatus, type CanvasNode } from "@/lib/api";
 import { getProjectNodeSecrets } from "@/lib/api/projects";
 import {
   listCredentials,
@@ -23,20 +23,16 @@ import { workflowNodeIsSupported } from "../authoring/types";
 import type { WorkflowNode } from "./execution-plan";
 
 /**
- * The secrets of one Graph, addressed the way the API addresses them: the Project
- * whose head holds the Graph document, and the Graph inside that Project whose
- * nodes declare the secrets. A binding write is guarded by the Project head's
- * collaboration_sequence — and a Project id is never a Graph id.
+ * The canvas whose steps declare the secrets. A binding write is guarded by the
+ * Project head's collaboration_sequence.
  */
 export interface NodeSecretGraph {
-  /** The Project that holds the Graph. Not a Graph id. */
+  /** The Project the canvas belongs to. */
   id: string;
-  /** The Graph inside that Project, named separately. */
-  graphId: string;
-  /** The Project head's collaboration_sequence this Graph was read at. */
+  /** The Project head's collaboration_sequence the canvas was read at. */
   revision: number;
   roomEpoch?: string;
-  nodes: readonly SavedGraphNode[];
+  nodes: readonly CanvasNode[];
 }
 
 const EMPTY_CREDENTIALS: readonly Credential[] = [];
@@ -52,7 +48,6 @@ export type NodeSecretStatusesByNode = Readonly<
  */
 interface NodeSecretHead {
   readonly projectId: string;
-  readonly graphId: string;
   readonly sequence: number;
 }
 
@@ -70,7 +65,6 @@ function sameNodeSecretGraph(
   return (
     active !== null &&
     graph.id === active.id &&
-    graph.graphId === active.graphId &&
     graph.roomEpoch === active.roomEpoch
   );
 }
@@ -79,10 +73,7 @@ function guardedHeadSequence(
   head: NodeSecretHead | null,
   graph: NodeSecretGraph,
 ): number | null {
-  if (head === null) return null;
-  if (head.projectId !== graph.id || head.graphId !== graph.graphId) {
-    return null;
-  }
+  if (head === null || head.projectId !== graph.id) return null;
   return head.sequence;
 }
 
@@ -366,7 +357,6 @@ export function useNodeSecrets(
         const response = await getProjectNodeSecrets(
           workspaceId,
           graph.id,
-          graph.graphId,
           signal,
         );
         if (
@@ -375,10 +365,7 @@ export function useNodeSecrets(
         ) {
           return false;
         }
-        if (
-          response.project_id !== graph.id ||
-          response.graph_id !== graph.graphId
-        ) {
+        if (response.project_id !== graph.id) {
           throw new Error("Node secret status identity mismatch");
         }
         // The listing names the head it was read at. That is the sequence a later
@@ -386,7 +373,6 @@ export function useNodeSecrets(
         // and the only number here that came from the server.
         headRef.current = {
           projectId: graph.id,
-          graphId: graph.graphId,
           sequence: response.head_sequence,
         };
         const refreshedStatuses = graphNodeSecretStatuses(
@@ -553,7 +539,6 @@ export function useNodeSecrets(
       const address = {
         workspaceId,
         projectId: graph.id,
-        graphId: graph.graphId,
         nodeId,
         name,
       };
@@ -595,7 +580,6 @@ export function useNodeSecrets(
       return verifyNodeSecret({
         workspaceId,
         projectId: graph.id,
-        graphId: graph.graphId,
         nodeId,
         name,
       });

@@ -2,10 +2,10 @@
  * Query layer for the Runs panel: the SWR keys and their loaders. Nothing here
  * knows how a run is displayed.
  *
- * A Run is a demand for freshness on named node instances of one Graph (ADR
- * 0020), so the panel reads the Project's Runs and nothing else: there is no
+ * A Run is a demand for freshness on named node instances of a canvas (ADR
+ * 0020, 0041), so the panel reads the Project's Runs and nothing else: there is no
  * execution history route and no per-execution detail. `GET /projects/{id}/runs`
- * answers newest first, a page at a time: one Graph's with `graph_id`, and the
+ * answers newest first, a page at a time: those asked of one Graph with `graph_id`, and the
  * older ones after the last Run read with `before` (B1).
  */
 
@@ -19,7 +19,7 @@ export type ProjectRunsKey = readonly [
   "project-runs",
   string,
   string,
-  /** Only this Graph's Runs; null for the whole Project. */
+  /** Only the Runs asked of this Graph; null for every Run of the Project. */
   string | null,
   /** The last Run of the page before; null for the newest page. */
   string | null,

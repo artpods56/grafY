@@ -4,7 +4,12 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { lookupGraph, lookupSpec } from "./live-tool-fixtures";
+import {
+  canvasOf,
+  graphSteps,
+  lookupGraph,
+  lookupSpec,
+} from "./live-tool-fixtures";
 import { ApiError } from "@/lib/api/client";
 
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -96,7 +101,7 @@ const textOnlyStep = {
 
 const graph: PaneLiveToolGraph = {
   projectId: "project",
-  graphId: "graph",
+  canvas: canvasOf([lookupStep, textOnlyStep]),
   nodes: [lookupStep, textOnlyStep],
   edges: [],
   registry: {
@@ -313,7 +318,7 @@ describe("usePinnedLiveTool", () => {
     expect(hook.result().sourceLabel).toBe("GeoNames");
     expect(api.createArtifact).not.toHaveBeenCalled();
     expect(
-      api.callNodeTool.mock.calls[0]?.[4].arguments.map(
+      api.callNodeTool.mock.calls[0]?.[3].arguments.map(
         (arg: { inline: unknown }) => arg.inline,
       ),
     ).toEqual([
@@ -329,7 +334,7 @@ describe("usePinnedLiveTool", () => {
       .mockResolvedValue(answer("Beta"));
     const first = { toolNodeId: "lookup", record: record("a", "Alpha") };
     const hook = mountHook(first);
-    const signal = api.callNodeTool.mock.calls[0]?.[5];
+    const signal = api.callNodeTool.mock.calls[0]?.[4];
     hook.render({ ...first, paused: true });
     expect(signal.aborted).toBe(true);
     hook.render({ ...first, record: record("b", "Beta"), paused: true });
@@ -340,16 +345,18 @@ describe("usePinnedLiveTool", () => {
     expect(api.callNodeTool).toHaveBeenCalledTimes(2);
   });
 
-  it("never follows an HTTP lookup automatically, even inside a sibling Graph", async () => {
+  it("never follows an HTTP lookup automatically, even inside a Graph", async () => {
     mockApi();
-    const registry = {
-      ...graph.registry!,
-      nodes: [{ ...lookupSpec({ inputs: ["name"] }), has_http_egress: true }],
-    };
+    const specs = [
+      { ...lookupSpec({ inputs: ["name"] }), has_http_egress: true },
+    ];
+    const atlas = lookupGraph("atlas");
+    const nodes = graphSteps([atlas], specs);
     const openGraph = {
       ...graph,
-      registry,
-      projectGraphs: [lookupGraph("atlas")],
+      canvas: canvasOf(nodes, [], [atlas]),
+      nodes,
+      registry: { ...graph.registry!, nodes: specs },
     };
     const hook = mountHook({
       toolNodeId: null,
@@ -413,7 +420,6 @@ describe("usePinnedLiveTool", () => {
         async (
           _w: string,
           _p: string,
-          _g: string,
           _n: string,
           body: {
             arguments: { inline: { payload: { value?: string } } }[];
@@ -436,7 +442,7 @@ describe("usePinnedLiveTool", () => {
 
       api.callNodeTool.mockImplementation(() => new Promise(() => {}));
       hook.render({ ...following, record: record("c", "Gamma") });
-      const signal = api.callNodeTool.mock.calls[2]?.[5] as AbortSignal;
+      const signal = api.callNodeTool.mock.calls[2]?.[4] as AbortSignal;
       hook.render({ ...following, record: record("c", "Gamma"), paused: true });
       expect(signal.aborted).toBe(true);
       hook.render({ ...following, record: record("d", "Delta"), paused: true });
@@ -449,8 +455,8 @@ describe("usePinnedLiveTool", () => {
       mockApi();
       const missing = {
         ...openGraph,
-        secretStatusesByGraph: {
-          graph: { lookup: { username: { state: "unconfigured" as const } } },
+        secretStatuses: {
+          lookup: { username: { state: "unconfigured" as const } },
         },
         registry: graph.registry,
         nodes: [
@@ -534,7 +540,7 @@ describe("usePinnedLiveTool", () => {
     api.callNodeTool.mockImplementation(
       (...args: unknown[]) =>
         new Promise((resolve) => {
-          signals.push(args[5] as AbortSignal);
+          signals.push(args[4] as AbortSignal);
           answers.push(resolve);
         }),
     );

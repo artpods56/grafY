@@ -1,22 +1,19 @@
+import type { CanvasNote } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import type { XYPosition } from "./types";
 
-export type AnnotationKind = "text" | "section";
-/** `#RRGGBB` stroke/text color for an annotation. */
-export type AnnotationColor = string;
-
-export const ANNOTATION_NODE_TYPE = "grafyAnnotationNode";
-export const DEFAULT_ANNOTATION_COLOR = "#475569";
 /**
- * Stay under default workflow nodes (z=0) even when React Flow adds
- * SELECTED_NODE_Z (1000) on selection: -1001 + 1000 = -1.
+ * The notes people write beside their steps, and the colors that notes and
+ * Graph frames share. A frame has no layout of its own: `graph-frames.ts`.
  */
-export const ANNOTATION_Z_INDEX = -1001;
 
-/**
- * Curated swatches for the annotation color popover (readable on canvas).
- */
-export const ANNOTATION_COLOR_SWATCHES: readonly AnnotationColor[] = [
+/** `#rrggbb` ink of a note, or of a Graph's frame and name. */
+export type CanvasColor = string;
+
+export const DEFAULT_CANVAS_COLOR = "#475569";
+
+/** Curated swatches for the color popover (readable on the canvas). */
+export const CANVAS_COLOR_SWATCHES: readonly CanvasColor[] = [
   "#475569",
   "#b45309",
   "#be123c",
@@ -29,171 +26,86 @@ export const ANNOTATION_COLOR_SWATCHES: readonly AnnotationColor[] = [
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
-export interface AnnotationLayout {
-  width: number;
-  height: number;
+export function normalizeCanvasColor(
+  value: string | null | undefined,
+): CanvasColor {
+  if (!value || !HEX_COLOR.test(value)) return DEFAULT_CANVAS_COLOR;
+  return value.toLowerCase();
 }
 
-/** Durable presentation annotation payload (mirrors domain / OpenAPI). */
-export interface SerializedAnnotation {
-  id: string;
-  kind: AnnotationKind;
-  position: { x: number; y: number };
-  layout: AnnotationLayout;
-  text: string;
-  /** A section's name. */
-  title: string;
-  color: AnnotationColor;
-  /** The cards a named graph holds. Always empty on a note. */
-  member_ids: readonly string[];
+export interface NoteLayout {
+  readonly width: number;
+  readonly height: number;
 }
 
-export interface AnnotationNodeData {
-  kind: AnnotationKind;
-  layout: AnnotationLayout;
-  text: string;
-  title: string;
-  color: AnnotationColor;
-  /** The cards a section holds. A note has none. */
-  memberIds?: readonly string[];
+export interface NoteNodeData {
+  readonly layout: NoteLayout;
+  readonly text: string;
+  readonly color: CanvasColor;
 }
 
-export interface AnnotationNode {
-  id: string;
-  type?: typeof ANNOTATION_NODE_TYPE;
-  position: XYPosition;
-  zIndex?: number;
-  selected?: boolean;
-  data: AnnotationNodeData;
+/** One note as the canvas draws it. */
+export interface NoteNode {
+  readonly id: string;
+  /** The Graph the note stands in, or null for a loose one. */
+  readonly graphId?: string | null;
+  readonly position: XYPosition;
+  readonly selected?: boolean;
+  readonly data: NoteNodeData;
 }
 
-export const DEFAULT_ANNOTATION_LAYOUT: Record<
-  AnnotationKind,
-  AnnotationLayout
-> = {
-  text: { width: 240, height: 120 },
-  section: { width: 640, height: 400 },
-};
-
-const ANNOTATION_KINDS: ReadonlySet<string> = new Set<AnnotationKind>([
-  "text",
-  "section",
-]);
+export const DEFAULT_NOTE_LAYOUT: NoteLayout = { width: 240, height: 120 };
 
 const LAYOUT_MIN = 24;
 const LAYOUT_MAX = 16_384;
 const TEXT_MAX = 8_000;
-const TITLE_MAX = 200;
 
-export function normalizeAnnotationColor(
-  value: string | null | undefined,
-): AnnotationColor {
-  if (!value) return DEFAULT_ANNOTATION_COLOR;
-  if (HEX_COLOR.test(value)) return value.toLowerCase();
-  return DEFAULT_ANNOTATION_COLOR;
-}
-
-export function clampAnnotationLayout(
-  layout: AnnotationLayout,
-): AnnotationLayout {
+export function clampNoteLayout(layout: NoteLayout): NoteLayout {
   return {
     width: Math.min(LAYOUT_MAX, Math.max(LAYOUT_MIN, layout.width)),
     height: Math.min(LAYOUT_MAX, Math.max(LAYOUT_MIN, layout.height)),
   };
 }
 
-export function annotationsFromPresentation(
-  presentation:
-    | {
-        readonly annotations?: readonly SerializedAnnotation[] | null;
-      }
-    | null
-    | undefined,
-): AnnotationNode[] {
-  const nodes: AnnotationNode[] = [];
-  const seen = new Set<string>();
-  for (const annotation of presentation?.annotations ?? []) {
-    if (!annotation?.id || seen.has(annotation.id)) continue;
-    if (!ANNOTATION_KINDS.has(annotation.kind)) continue;
-    const x = annotation.position?.x;
-    const y = annotation.position?.y;
-    const width = annotation.layout?.width;
-    const height = annotation.layout?.height;
-    if (
-      typeof x !== "number" ||
-      !Number.isFinite(x) ||
-      typeof y !== "number" ||
-      !Number.isFinite(y) ||
-      typeof width !== "number" ||
-      !Number.isFinite(width) ||
-      typeof height !== "number" ||
-      !Number.isFinite(height)
-    ) {
-      continue;
-    }
-    seen.add(annotation.id);
-    nodes.push({
-      id: annotation.id,
-      type: ANNOTATION_NODE_TYPE,
-      position: { x, y },
-      zIndex: ANNOTATION_Z_INDEX,
-      data: {
-        kind: annotation.kind,
-        layout: clampAnnotationLayout({ width, height }),
-        text: annotation.kind === "text" ? (annotation.text ?? "") : "",
-        title: annotation.kind === "section" ? (annotation.title ?? "") : "",
-        color: normalizeAnnotationColor(annotation.color),
-        ...(annotation.kind === "section"
-          ? { memberIds: [...annotation.member_ids] }
-          : {}),
-      },
-    });
-  }
-  return nodes;
+export function noteNodeFromCanvas(note: CanvasNote): NoteNode {
+  return {
+    id: note.id,
+    graphId: note.graph_id ?? null,
+    position: { x: note.position.x, y: note.position.y },
+    data: {
+      layout: clampNoteLayout(note.layout),
+      text: note.text,
+      color: normalizeCanvasColor(note.color),
+    },
+  };
 }
 
-export function serializeAnnotations(
-  nodes: readonly AnnotationNode[],
-): SerializedAnnotation[] {
-  return nodes.map((node) => {
-    const layout = clampAnnotationLayout(node.data.layout);
-    const text =
-      node.data.kind === "text" ? node.data.text.slice(0, TEXT_MAX) : "";
-    const title =
-      node.data.kind === "section" ? node.data.title.slice(0, TITLE_MAX) : "";
-    return {
-      id: node.id,
-      kind: node.data.kind,
-      position: { x: node.position.x, y: node.position.y },
-      layout: { width: layout.width, height: layout.height },
-      text,
-      title,
-      color: normalizeAnnotationColor(node.data.color),
-      member_ids:
-        node.data.kind === "section" ? [...(node.data.memberIds ?? [])] : [],
-    };
-  });
+export function canvasNoteFromNode(node: NoteNode): CanvasNote {
+  return {
+    id: node.id,
+    graph_id: node.graphId ?? null,
+    position: { x: node.position.x, y: node.position.y },
+    layout: clampNoteLayout(node.data.layout),
+    text: node.data.text.slice(0, TEXT_MAX),
+    color: normalizeCanvasColor(node.data.color),
+  };
 }
 
-export function createAnnotationNode(
-  kind: AnnotationKind,
-  position: { x: number; y: number },
+export function createNoteNode(
+  position: XYPosition,
+  graphId: string | null = null,
   id = `annotation-${createUuid()}`,
-): AnnotationNode {
+): NoteNode {
   return {
     id,
-    type: ANNOTATION_NODE_TYPE,
+    graphId,
     position,
-    zIndex: ANNOTATION_Z_INDEX,
     selected: true,
     data: {
-      kind,
-      ...(kind === "section" ? { memberIds: [] } : {}),
-      layout: { ...DEFAULT_ANNOTATION_LAYOUT[kind] },
+      layout: DEFAULT_NOTE_LAYOUT,
       // Born empty, and opened for typing: a note is written where it lands.
       text: "",
-      title: "",
-      color: DEFAULT_ANNOTATION_COLOR,
+      color: DEFAULT_CANVAS_COLOR,
     },
   };
 }

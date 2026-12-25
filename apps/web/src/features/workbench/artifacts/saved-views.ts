@@ -1,71 +1,44 @@
 /**
- * Saved Stage views as the Graph's presentation stores them. This module
- * imports no React, no DOM and no other workbench module, so the authoring
- * document, the card edits and the Stage can all share it without a cycle.
+ * The Views a Project saves on its canvas. This module imports no React, no
+ * DOM and no other workbench module, so the authoring document, the card edits
+ * and the Stage can all share it without a cycle.
  */
 
-import type { SavedGraphDocument } from "@/lib/api";
+import type { CanvasCard, ProjectView } from "@/lib/api";
 
-/** A team-shared Stage layout saved in the Graph's presentation (`?view=<id>`). */
-export type SavedPresentationView = NonNullable<
-  SavedGraphDocument["presentation"]
->["views"][number];
+/** The most Views one Project keeps; the server refuses the next one. */
+export const MAX_SAVED_VIEWS = 100;
 
-type SavedViewSplitNode = SavedPresentationView["root"];
-
-/** The presentation before its producer links are pruned, in either representation. */
-type ViewResults =
-  | Pick<NonNullable<SavedGraphDocument["presentation"]>, "cards" | "links">
-  | {
-      readonly nodes: readonly {
-        id: string;
-        data: { title?: string | null; artifactRef?: unknown };
-      }[];
-      readonly edges: readonly {
-        source: string;
-        target: string;
-        data?: { sourcePortName: string; projection?: unknown };
-      }[];
-    };
+type ViewSplitNode = ProjectView["root"];
 
 export type ResultCardForOutput = (
   nodeId: string,
   port: string,
 ) => string | null;
 
-/** Projected cards show a different value. Multiple matching cards have no preferred id. */
-export function namedResultCards(results: ViewResults): ResultCardForOutput {
-  const named = new Set<string>();
-  const cards = new Map<string, string | null>();
-  function add(nodeId: string, port: string, cardId: string) {
-    if (!named.has(cardId)) return;
-    const key = JSON.stringify([nodeId, port]);
-    cards.set(key, cards.has(key) ? null : cardId);
+/**
+ * The named card that shows a whole output. A card with a projection shows a
+ * different value, and two matching cards leave no preferred one.
+ */
+export function namedResultCards(
+  cards: readonly Pick<CanvasCard, "id" | "title" | "source">[],
+): ResultCardForOutput {
+  const cardByOutput = new Map<string, string | null>();
+  for (const { id, title, source } of cards) {
+    if (!title?.trim() || source?.kind !== "output" || source.projection)
+      continue;
+    const key = JSON.stringify([source.node_id, source.port]);
+    cardByOutput.set(key, cardByOutput.has(key) ? null : id);
   }
-  if ("cards" in results) {
-    for (const card of results.cards) {
-      if (card.title?.trim() && !card.artifact_ref) named.add(card.id);
-    }
-    for (const link of results.links) {
-      if (!link.projection)
-        add(link.source_node_id, link.source_port_name, link.target_card_id);
-    }
-  } else {
-    for (const card of results.nodes) {
-      if (card.data.title?.trim() && !card.data.artifactRef) named.add(card.id);
-    }
-    for (const edge of results.edges) {
-      if (edge.data && !edge.data.projection)
-        add(edge.source, edge.data.sourcePortName, edge.target);
-    }
-  }
-  return (nodeId, port) => cards.get(JSON.stringify([nodeId, port])) ?? null;
+  return (nodeId, port) =>
+    cardByOutput.get(JSON.stringify([nodeId, port])) ?? null;
 }
 
+/** The View with its output panes moved to the cards that show those outputs. */
 export function bindViewResults(
-  view: SavedPresentationView,
+  view: ProjectView,
   cardForOutput?: ResultCardForOutput,
-): SavedPresentationView {
+): ProjectView {
   if (!cardForOutput) return view;
   let changed = false;
   const panes = view.panes.map((pane) => {
@@ -79,48 +52,61 @@ export function bindViewResults(
   return changed ? { ...view, panes } : view;
 }
 
+export interface RemovedCanvasItems {
+  readonly nodeIds?: ReadonlySet<string>;
+  readonly cardIds?: ReadonlySet<string>;
+  readonly graphIds?: ReadonlySet<string>;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
 /**
- * Bind legacy outputs before their links vanish. Losing a coordinator removes
- * its slots, leaving the independent panes and their splits in place.
+ * The Views without the panes that lost what they show, as the server prunes
+ * them (`prune_views` in Core). `cards` are the cards from before the removal:
+ * an output pane whose step goes away moves to the card that shows it. A View
+ * that loses its coordinator keeps its other panes, and one with no pane left
+ * goes away.
  */
-export function pruneSavedViews(
-  views: readonly SavedPresentationView[],
-  gone: {
-    readonly node?: (nodeId: string) => boolean;
-    readonly card?: (cardId: string) => boolean;
-  },
-  results?: ViewResults,
-): readonly SavedPresentationView[] {
+export function pruneViews(
+  views: readonly ProjectView[],
+  cards: readonly CanvasCard[],
+  removed: RemovedCanvasItems,
+): readonly ProjectView[] {
   if (!views.length) return views;
-  const cardForOutput = results && namedResultCards(results);
-  const nodeGone = gone.node ?? (() => false);
-  const cardGone = gone.card ?? (() => false);
+  const { nodeIds = NONE, cardIds = NONE, graphIds = NONE } = removed;
+  const cardForOutput = namedResultCards(cards);
   let changed = false;
-  const kept: SavedPresentationView[] = [];
-  for (const original of views) {
-    const view = bindViewResults(original, cardForOutput);
-    if (view !== original) changed = true;
+  const kept: ProjectView[] = [];
+  for (const view of views) {
     const lostCoordinator =
-      view.coordinator_node_id && nodeGone(view.coordinator_node_id);
+      !!view.coordinator_node_id && nodeIds.has(view.coordinator_node_id);
     const dropped = new Set<string>();
-    for (const pane of view.panes) {
-      const source = pane.source;
-      if (source.kind === "review-slot") {
-        if (lostCoordinator) dropped.add(pane.id);
-        continue;
+    let rebound = false;
+    const panes = view.panes.map((pane) => {
+      const { source } = pane;
+      if (source.kind === "output" && nodeIds.has(source.node_id)) {
+        const cardId = cardForOutput(source.node_id, source.port);
+        if (cardId && !cardIds.has(cardId)) {
+          rebound = true;
+          return {
+            ...pane,
+            source: { kind: "card" as const, card_id: cardId },
+          };
+        }
       }
-      if (source.kind === "flow") continue;
-      if (source.kind === "card") {
-        if (cardGone(source.card_id)) dropped.add(pane.id);
-      } else if (
-        !(source.kind === "live-tool" && source.graph_id) &&
-        source.node_id &&
-        nodeGone(source.node_id)
+      if (
+        (source.kind === "review-slot" && lostCoordinator) ||
+        (source.kind === "card" && cardIds.has(source.card_id)) ||
+        (source.kind === "live-tool" &&
+          source.graph_id &&
+          graphIds.has(source.graph_id)) ||
+        ("node_id" in source && source.node_id && nodeIds.has(source.node_id))
       ) {
         dropped.add(pane.id);
       }
-    }
-    if (dropped.size === 0 && !lostCoordinator) {
+      return pane;
+    });
+    if (!lostCoordinator && !rebound && dropped.size === 0) {
       kept.push(view);
       continue;
     }
@@ -137,7 +123,7 @@ export function pruneSavedViews(
           }
         : {}),
       root,
-      panes: view.panes
+      panes: panes
         .filter((pane) => !dropped.has(pane.id))
         .map((pane) => {
           const { source } = pane;
@@ -159,9 +145,9 @@ export function pruneSavedViews(
 }
 
 function withoutSplitLeaves(
-  node: SavedViewSplitNode,
+  node: ViewSplitNode,
   dropped: ReadonlySet<string>,
-): SavedViewSplitNode | null {
+): ViewSplitNode | null {
   if (node.kind === "leaf") return dropped.has(node.pane_id) ? null : node;
   const first = withoutSplitLeaves(node.first, dropped);
   const second = withoutSplitLeaves(node.second, dropped);

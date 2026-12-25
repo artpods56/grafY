@@ -10,7 +10,6 @@ import { record } from "./artifact-renderers/payload";
 export const RecognitionHistoryScope = createContext<{
   workspaceId: string;
   projectId: string;
-  graphId: string;
   callPath: readonly string[];
 } | null>(null);
 
@@ -76,7 +75,6 @@ export function useRecognitionSource(
         scope.workspaceId,
         scope.projectId,
         {
-          graphId: scope.graphId,
           nodeId: origin.nodeId,
           callPath: scope.callPath,
         },

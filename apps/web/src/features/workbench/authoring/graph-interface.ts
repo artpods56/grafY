@@ -1,22 +1,33 @@
 import type {
-  GraphDefinition,
+  CanvasDocument,
+  CanvasEdge,
+  CanvasGraph,
+  CanvasNode,
+  CanvasOrigin,
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraphNode,
 } from "@/lib/api";
 
+import { isConfigPortName } from "./config-input-ports";
 import { operatorSpecKey, resolveSpecForNode } from "./graph-semantics";
 
 /**
  * The ports a Graph offers its callers, derived from what it leaves open
- * (ADR 0040).
+ * (ADR 0040, 0041).
  *
- * Nothing in a document declares an interface. An input port that nothing feeds
- * is an input of the Graph, and an output port that nothing reads is an output
- * of it. A call node has the ports of its callee, so a port every level leaves
- * open reaches the outermost caller. A step that a list is mapped over runs once
- * per item, so its artifact outputs are lists.
+ * Nothing in a document declares an interface. An input port that nothing in the
+ * Graph feeds is an input of it, and an output port that nothing in the Graph
+ * reads is an output of it. A call node has the ports of its callee, so a port
+ * every level leaves open reaches the outermost caller. A step that a list is
+ * mapped over runs once per item, so its artifact outputs are lists.
+ *
+ * The canvas around a Graph never changes its interface: a call does without the
+ * wires from outside and without example values. The one exception is an engine,
+ * which a step wired to one outside the Graph takes along into every call.
+ *
+ * A Graph that cannot do without its surroundings still runs on the canvas, but
+ * not as a step. `callabilityIssues` says why.
  *
  * Core derives the same interface in `grafy_core/kernel/interface.py`;
  * `libs/core/tests/unit/fixtures/graph_interfaces.json` holds both to one
@@ -30,7 +41,6 @@ export const PORT_NAME_MAX_LENGTH = 255;
 export interface PortSource {
   /** The call nodes to descend through, outermost first. */
   readonly callPath: readonly string[];
-  readonly graphId: string;
   readonly nodeId: string;
   readonly port: string;
 }
@@ -52,7 +62,46 @@ export interface GraphInterface {
   readonly outputs: readonly InterfacePort[];
 }
 
+/** Why a Graph runs on the canvas but not as one step. */
+export const CALLABILITY_REASONS = {
+  external_config_input:
+    "a setting is fed from outside the Graph or by an example value",
+  partly_external_list:
+    "a list input is fed partly from inside the Graph and partly from outside",
+  external_service_dynamic_config:
+    "the engine it borrows from the canvas has a connected setting",
+  external_service_cycle:
+    "the engine it borrows from the canvas comes from a Graph that depends on it or cannot be called itself",
+  lost_list_input:
+    "a step expects a list that exists only because of a value from outside",
+  uninvocable_callee: "a Graph it calls cannot be called",
+} as const;
+
+export type CallabilityIssueKind = keyof typeof CALLABILITY_REASONS;
+
+/**
+ * One reason, with the input inside the Graph that is to blame. `port` is null
+ * when the whole step is.
+ */
+export interface CallabilityIssue {
+  readonly kind: CallabilityIssueKind;
+  readonly nodeId: string;
+  readonly port: string | null;
+  readonly edgeId: string | null;
+  readonly originId: string | null;
+}
+
+/** The part of a canvas an interface is read from. */
+export type GraphCanvas = Pick<
+  CanvasDocument,
+  "graphs" | "nodes" | "edges" | "origins"
+>;
+
 type OperatorRegistry = Pick<NodeRegistry, "nodes">;
+
+type Feed = Pick<CanvasEdge | CanvasOrigin, "to_node" | "to_port"> & {
+  readonly collection_mode?: CanvasEdge["collection_mode"];
+};
 
 /** One port of one node: its name and title there, and where it comes from. */
 interface NodePort {
@@ -79,13 +128,20 @@ interface NamedPort extends OpenPort {
   readonly publicTitle: string;
 }
 
-interface Derivation {
-  readonly graphs: ReadonlyMap<string, GraphDefinition>;
-  readonly specs: ReadonlyMap<string, NodeSpec>;
-  readonly derived: Map<string, GraphInterface>;
+/**
+ * What a call of a Graph runs, taken out of the canvas around it. `edges` have
+ * both ends inside, `constants` are the values held for good and `serviceEdges`
+ * come from an engine outside, which every call shares.
+ */
+export interface GraphInterior {
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
+  readonly constants: readonly CanvasOrigin[];
+  readonly serviceEdges: readonly CanvasEdge[];
 }
 
 const NO_PORTS: GraphInterface = { inputs: [], outputs: [] };
+const NOT_MAPPED: ReadonlySet<string> = new Set();
 
 /**
  * The step that owns an exposed port, among those of one Graph. Two ports of one
@@ -97,84 +153,311 @@ export function portStepKey({ callPath, nodeId }: PortSource): string {
 
 /** The interface of one Graph, or an empty one when the Graph is not there. */
 export function graphInterface(
-  graphs: readonly GraphDefinition[],
+  canvas: GraphCanvas,
   graphId: string,
   registry: OperatorRegistry,
 ): GraphInterface {
-  return graphInterfaces(graphs, [graphId], registry).get(graphId) ?? NO_PORTS;
+  return new CanvasInterfaces(canvas, registry).interface(graphId);
+}
+
+/** Everything that keeps a Graph from running as one step; empty when it can. */
+export function callabilityIssues(
+  canvas: GraphCanvas,
+  graphId: string,
+  registry: OperatorRegistry,
+): readonly CallabilityIssue[] {
+  return new CanvasInterfaces(canvas, registry).issues(graphId);
 }
 
 /**
- * The interfaces of these Graphs and of every Graph they call, each derived
- * once.
+ * The interface of every Graph of one canvas, each derived once on demand.
  *
- * Calls are resolved through `graphs`, never through the call entries of a
+ * Calls are resolved through the canvas, never through the call entries of a
  * catalog, which are built from this answer. A draft can briefly hold a call
  * cycle the server will refuse; a call that closes one contributes no ports.
  */
-export function graphInterfaces(
-  graphs: readonly GraphDefinition[],
-  graphIds: Iterable<string>,
-  registry: OperatorRegistry,
-): ReadonlyMap<string, GraphInterface> {
-  const derivation: Derivation = {
-    graphs: new Map(graphs.map((graph) => [graph.id, graph])),
-    specs: new Map(
+export class CanvasInterfaces {
+  private readonly canvas: GraphCanvas;
+  private readonly graphs: ReadonlyMap<string, CanvasGraph>;
+  private readonly nodes: ReadonlyMap<string, CanvasNode>;
+  private readonly specs: ReadonlyMap<string, NodeSpec>;
+  private readonly membersByGraph = new Map<string, CanvasNode[]>();
+  private readonly interiors = new Map<string, GraphInterior>();
+  private readonly derived = new Map<string, GraphInterface>();
+  private readonly found = new Map<string, readonly CallabilityIssue[]>();
+  private readonly checking = new Set<string>();
+
+  constructor(canvas: GraphCanvas, registry: OperatorRegistry) {
+    this.canvas = canvas;
+    this.graphs = new Map(canvas.graphs.map((graph) => [graph.id, graph]));
+    this.nodes = new Map(canvas.nodes.map((node) => [node.id, node]));
+    this.specs = new Map(
       registry.nodes.map((spec) => [
         operatorSpecKey(spec.operator_id, spec.operator_version),
         spec,
       ]),
-    ),
-    derived: new Map(),
-  };
-  for (const graphId of graphIds) derive(derivation, graphId);
-  return derivation.derived;
-}
-
-function derive(
-  derivation: Derivation,
-  graphId: string,
-): GraphInterface | null {
-  const held = derivation.derived.get(graphId);
-  if (held) return held;
-  const graph = derivation.graphs.get(graphId);
-  if (!graph) return null;
-
-  const mapped = mappedInputs(graph);
-  const nodePorts = new Map<string, NodePorts>();
-  for (const node of graph.document.nodes) {
-    if (node.kind !== "call") {
-      const spec = derivation.specs.get(
-        operatorSpecKey(node.operator_id, node.operator_version),
-      );
-      if (!spec) continue;
-      const placed = operatorPorts(graph.id, node, spec);
-      nodePorts.set(
-        node.id,
-        mapped.has(node.id)
-          ? { ...placed, outputs: placed.outputs.map(listed) }
-          : placed,
-      );
-      continue;
-    }
-    if (reaches(derivation.graphs, node.operator_id, graph.id)) continue;
-    const callee = derivation.graphs.get(node.operator_id);
-    const face = derive(derivation, node.operator_id);
-    if (callee && face) {
-      const placed = callPorts(node, callee.name, face);
-      nodePorts.set(node.id, runPerItem(placed, mapped.get(node.id)));
+    );
+    for (const node of canvas.nodes) {
+      if (!node.graph_id) continue;
+      const members = this.membersByGraph.get(node.graph_id);
+      if (members) members.push(node);
+      else this.membersByGraph.set(node.graph_id, [node]);
     }
   }
-  const face = expose(graph, nodePorts);
-  derivation.derived.set(graphId, face);
-  return face;
+
+  interface(graphId: string): GraphInterface {
+    const held = this.derived.get(graphId);
+    if (held) return held;
+    if (!this.graphs.has(graphId)) return NO_PORTS;
+    const interior = this.interior(graphId);
+    const face = expose(
+      interior,
+      this.portsInside(interior, [...interior.edges, ...interior.constants]),
+    );
+    this.derived.set(graphId, face);
+    return face;
+  }
+
+  issues(graphId: string): readonly CallabilityIssue[] {
+    const held = this.found.get(graphId);
+    if (held) return held;
+    if (!this.graphs.has(graphId)) return [];
+    this.checking.add(graphId);
+    const issues = this.findIssues(graphId);
+    this.checking.delete(graphId);
+    this.found.set(graphId, issues);
+    return issues;
+  }
+
+  /** What a call of the Graph runs. */
+  interior(graphId: string): GraphInterior {
+    const held = this.interiors.get(graphId);
+    if (held) return held;
+    const nodes = this.membersByGraph.get(graphId) ?? [];
+    const inside = new Set(nodes.map((node) => node.id));
+    const edges: CanvasEdge[] = [];
+    const serviceEdges: CanvasEdge[] = [];
+    for (const edge of this.canvas.edges) {
+      if (edge.enabled === false || !inside.has(edge.to_node)) continue;
+      if (inside.has(edge.from_node)) edges.push(edge);
+      else if (this.inputPort(edge)?.kind === "service")
+        serviceEdges.push(edge);
+    }
+    const interior: GraphInterior = {
+      nodes,
+      edges,
+      serviceEdges,
+      constants: this.canvas.origins.filter(
+        (origin) => inside.has(origin.to_node) && origin.role !== "example",
+      ),
+    };
+    this.interiors.set(graphId, interior);
+    return interior;
+  }
+
+  /** The port an edge lands on, when its step is known and still has it. */
+  private inputPort(edge: CanvasEdge): Port | null {
+    const node = this.nodes.get(edge.to_node);
+    const placed = node ? this.portsAt(node, NOT_MAPPED) : null;
+    return placed ? portNamed(placed.inputs, edge.to_port) : null;
+  }
+
+  /** The ports of every step of a Graph when exactly `feeds` reach them. */
+  private portsInside(
+    interior: GraphInterior,
+    feeds: readonly Feed[],
+  ): ReadonlyMap<string, NodePorts> {
+    const mapped = mappedInputs(feeds);
+    const placed = new Map<string, NodePorts>();
+    for (const node of interior.nodes) {
+      const ports = this.portsAt(node, mapped.get(node.id) ?? NOT_MAPPED);
+      if (ports) placed.set(node.id, ports);
+    }
+    return placed;
+  }
+
+  private portsAt(
+    node: CanvasNode,
+    mapped: ReadonlySet<string>,
+  ): NodePorts | null {
+    if (node.kind !== "call") {
+      const spec = this.specs.get(
+        operatorSpecKey(node.operator_id, node.operator_version),
+      );
+      if (!spec) return null;
+      const placed = operatorPorts(node, spec);
+      return mapped.size === 0
+        ? placed
+        : { ...placed, outputs: placed.outputs.map(listed) };
+    }
+    const callee = this.graphs.get(node.operator_id);
+    if (!callee) return null;
+    if (node.graph_id && this.reaches(callee.id, node.graph_id)) return null;
+    const face = this.interface(callee.id);
+    return runPerItem(callPorts(node, callee.name, face), mapped);
+  }
+
+  /** Whether `fromId` is `targetId` or calls it, directly or further down. */
+  private reaches(fromId: string, targetId: string): boolean {
+    const seen = new Set<string>([fromId]);
+    for (const graphId of seen) {
+      if (graphId === targetId) return true;
+      for (const node of this.membersByGraph.get(graphId) ?? []) {
+        if (node.kind === "call") seen.add(node.operator_id);
+      }
+    }
+    return false;
+  }
+
+  private findIssues(graphId: string): CallabilityIssue[] {
+    const interior = this.interior(graphId);
+    const inside = new Set(interior.nodes.map((node) => node.id));
+    const kept = new Set([...interior.edges, ...interior.serviceEdges]);
+    const cutEdges = this.canvas.edges.filter(
+      (edge) =>
+        edge.enabled !== false && inside.has(edge.to_node) && !kept.has(edge),
+    );
+    const examples = this.canvas.origins.filter(
+      (origin) => inside.has(origin.to_node) && origin.role === "example",
+    );
+    const issues: CallabilityIssue[] = [];
+    // A call can neither keep a setting fed from outside nor offer it.
+    for (const edge of cutEdges) {
+      if (isConfigPortName(edge.to_port))
+        issues.push(issueAt("external_config_input", edge, { edge }));
+    }
+    for (const origin of examples) {
+      if (isConfigPortName(origin.to_port))
+        issues.push(issueAt("external_config_input", origin, { origin }));
+    }
+    issues.push(...this.halfCutLists(interior, [...cutEdges, ...examples]));
+    issues.push(...this.lostLists(interior, [...cutEdges, ...examples]));
+    for (const edge of interior.serviceEdges) {
+      const kind = this.engineIssue(edge);
+      if (kind) issues.push(issueAt(kind, edge, { edge }));
+    }
+    for (const node of interior.nodes) {
+      if (node.kind === "call" && this.cannotBeCalled(node.operator_id)) {
+        issues.push({
+          kind: "uninvocable_callee",
+          nodeId: node.id,
+          port: null,
+          edgeId: null,
+          originId: null,
+        });
+      }
+    }
+    return issues;
+  }
+
+  /**
+   * Also true for a Graph still being checked: it was reached from itself. Calls
+   * alone never form a cycle, but an engine borrowed from the canvas can lead
+   * back to the Graph that borrows it.
+   */
+  private cannotBeCalled(graphId: string): boolean {
+    return this.checking.has(graphId) || this.issues(graphId).length > 0;
+  }
+
+  /** A list that keeps some items and loses others is not what anyone built. */
+  private halfCutLists(
+    interior: GraphInterior,
+    cutFeeds: readonly Feed[],
+  ): CallabilityIssue[] {
+    const kept = fedPorts([...interior.edges, ...interior.constants]);
+    const cut = fedPorts(cutFeeds);
+    const issues: CallabilityIssue[] = [];
+    for (const node of interior.nodes) {
+      for (const { port } of this.portsAt(node, NOT_MAPPED)?.inputs ?? []) {
+        if (!port.variadic && !port.instance_plugs) continue;
+        const key = portKey(node.id, port.name);
+        if (!kept.has(key) || !cut.has(key)) continue;
+        issues.push(
+          issueAt("partly_external_list", {
+            to_node: node.id,
+            to_port: port.name,
+          }),
+        );
+      }
+    }
+    return issues;
+  }
+
+  /** A step that hands on a list here may hand on one value in a call. */
+  private lostLists(
+    interior: GraphInterior,
+    cutFeeds: readonly Feed[],
+  ): CallabilityIssue[] {
+    const keptFeeds = [...interior.edges, ...interior.constants];
+    const onCanvas = this.portsInside(interior, [...keptFeeds, ...cutFeeds]);
+    const inCall = this.portsInside(interior, keptFeeds);
+    const issues: CallabilityIssue[] = [];
+    for (const edge of interior.edges) {
+      const shapeIn = (placed: ReadonlyMap<string, NodePorts>) =>
+        portNamed(placed.get(edge.from_node)?.outputs ?? [], edge.from_port)
+          ?.shape;
+      if (shapeIn(onCanvas) === shapeIn(inCall)) continue;
+      if (edge.collection_mode === "direct" && this.takesOne(edge)) continue;
+      issues.push(issueAt("lost_list_input", edge, { edge }));
+    }
+    return issues;
+  }
+
+  private takesOne(edge: CanvasEdge): boolean {
+    const port = this.inputPort(edge);
+    return !port || port.variadic || port.accepted_shapes.includes("one");
+  }
+
+  /** Why the engine an edge brings in from outside cannot be shared by calls. */
+  private engineIssue(edge: CanvasEdge): CallabilityIssueKind | null {
+    const provider = this.nodes.get(edge.from_node);
+    if (!provider) return null;
+    let engineId = provider.id;
+    if (provider.kind === "call") {
+      if (this.cannotBeCalled(provider.operator_id))
+        return "external_service_cycle";
+      const exposed = this.interface(provider.operator_id).outputs.find(
+        ({ port }) => port.name === edge.from_port,
+      );
+      if (!exposed) return null;
+      engineId = exposed.source.nodeId;
+    }
+    const feeds: readonly Feed[] = [
+      ...this.canvas.edges.filter((item) => item.enabled !== false),
+      ...this.canvas.origins,
+    ];
+    const isConfigured = feeds.some(
+      (feed) => feed.to_node === engineId && isConfigPortName(feed.to_port),
+    );
+    return isConfigured ? "external_service_dynamic_config" : null;
+  }
 }
 
-/** The ports of each node that an enabled edge or a held value maps over. */
-function mappedInputs(graph: GraphDefinition): Map<string, Set<string>> {
-  const { edges, origins } = graph.document;
+function issueAt(
+  kind: CallabilityIssueKind,
+  feed: Feed,
+  { edge, origin }: { edge?: CanvasEdge; origin?: CanvasOrigin } = {},
+): CallabilityIssue {
+  return {
+    kind,
+    nodeId: feed.to_node,
+    port: feed.to_port,
+    edgeId: edge?.id ?? null,
+    originId: origin?.id ?? null,
+  };
+}
+
+function portNamed(ports: readonly NodePort[], name: string): Port | null {
+  return ports.find(({ port }) => port.name === name)?.port ?? null;
+}
+
+function fedPorts(feeds: readonly Feed[]): ReadonlySet<string> {
+  return new Set(feeds.map((feed) => portKey(feed.to_node, feed.to_port)));
+}
+
+/** The ports of each node that one of these feeds maps over. */
+function mappedInputs(feeds: readonly Feed[]): Map<string, Set<string>> {
   const mapped = new Map<string, Set<string>>();
-  const feeds = [...edges.filter((edge) => edge.enabled !== false), ...origins];
   for (const feed of feeds) {
     if (feed.collection_mode !== "map") continue;
     const ports = mapped.get(feed.to_node) ?? new Set<string>();
@@ -189,11 +472,8 @@ function mappedInputs(graph: GraphDefinition): Map<string, Set<string>> {
  * goes to the step that owns the input, so that step runs once per item and its
  * outputs become lists. The callee's other steps still run once.
  */
-function runPerItem(
-  call: NodePorts,
-  mapped: ReadonlySet<string> | undefined,
-): NodePorts {
-  if (!mapped) return call;
+function runPerItem(call: NodePorts, mapped: ReadonlySet<string>): NodePorts {
+  if (mapped.size === 0) return call;
   const steps = new Set(
     call.inputs
       .filter(({ port }) => mapped.has(port.name))
@@ -216,27 +496,7 @@ function listed(entry: NodePort): NodePort {
   };
 }
 
-/** Whether `fromId` is `targetId` or calls it, directly or further down. */
-function reaches(
-  graphs: ReadonlyMap<string, GraphDefinition>,
-  fromId: string,
-  targetId: string,
-): boolean {
-  const seen = new Set<string>([fromId]);
-  for (const graphId of seen) {
-    if (graphId === targetId) return true;
-    for (const node of graphs.get(graphId)?.document.nodes ?? []) {
-      if (node.kind === "call") seen.add(node.operator_id);
-    }
-  }
-  return false;
-}
-
-function operatorPorts(
-  graphId: string,
-  node: SavedGraphNode,
-  spec: NodeSpec,
-): NodePorts {
+function operatorPorts(node: CanvasNode, spec: NodeSpec): NodePorts {
   const resolved = resolveSpecForNode(node, spec);
   const bindings = bindingMap(node);
   const onNode = (port: Port): NodePort => ({
@@ -250,7 +510,7 @@ function operatorPorts(
       bindings,
     ),
     title: port.title || humanised(port.name),
-    source: { callPath: [], graphId, nodeId: node.id, port: port.name },
+    source: { callPath: [], nodeId: node.id, port: port.name },
   });
   return {
     title: spec.title,
@@ -261,7 +521,7 @@ function operatorPorts(
 
 /** A call node's ports: its callee's interface under the types bound here. */
 function callPorts(
-  node: SavedGraphNode,
+  node: CanvasNode,
   calleeName: string,
   face: GraphInterface,
 ): NodePorts {
@@ -281,7 +541,7 @@ function callPorts(
   };
 }
 
-function bindingMap(node: SavedGraphNode) {
+function bindingMap(node: CanvasNode) {
   return new Map(
     node.artifact_type_bindings.map((binding) => [
       binding.variable,
@@ -305,27 +565,25 @@ function bound(port: Port, bindings: ReturnType<typeof bindingMap>): Port {
  * Keep the ports nothing in the Graph uses, and name them.
  *
  * An enabled edge uses both of its ends whether or not the other end is healthy:
- * a broken connection is reported where it is, not by a port that reappears.
+ * a broken connection is reported where it is, not by a port that reappears. An
+ * output read inside stays hidden even when a wire leaves the Graph from it too.
  */
 function expose(
-  graph: GraphDefinition,
+  interior: GraphInterior,
   nodePorts: ReadonlyMap<string, NodePorts>,
 ): GraphInterface {
-  const { nodes, edges, origins } = graph.document;
-  const fed = new Set<string>();
-  const read = new Set<string>();
-  for (const edge of edges) {
-    if (edge.enabled === false) continue;
-    fed.add(portKey(edge.to_node, edge.to_port));
-    read.add(portKey(edge.from_node, edge.from_port));
-  }
-  for (const origin of origins) {
-    fed.add(portKey(origin.to_node, origin.to_port));
-  }
+  const fed = fedPorts([
+    ...interior.edges,
+    ...interior.serviceEdges,
+    ...interior.constants,
+  ]);
+  const read = new Set(
+    interior.edges.map((edge) => portKey(edge.from_node, edge.from_port)),
+  );
 
   const inputs: OpenPort[] = [];
   const outputs: OpenPort[] = [];
-  for (const node of nodes) {
+  for (const node of interior.nodes) {
     const ports = nodePorts.get(node.id);
     if (!ports) continue;
     const open = (entry: NodePort): OpenPort => ({

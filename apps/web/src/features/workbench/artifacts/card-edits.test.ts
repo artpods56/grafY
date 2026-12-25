@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_CANVAS_COLOR, type NoteNode } from "../authoring/annotations";
 import {
-  ANNOTATION_NODE_TYPE,
-  DEFAULT_ANNOTATION_COLOR,
-  type AnnotationNode,
-} from "../authoring/annotations";
-import {
-  cardLayerFromPresentation,
-  presentationFromCardLayer,
+  canvasFromCardLayer,
+  cardLayerFromCanvas,
   ARTIFACT_CARD_EDGE_TYPE,
   ARTIFACT_CARD_NODE_TYPE,
   type ArtifactCardCanvasState,
@@ -16,9 +12,9 @@ import {
 } from "./card-presentation";
 import {
   duplicateArtifactCards,
-  withAnnotationColor,
-  withAnnotationLayout,
-  withAnnotationText,
+  withNoteColor,
+  withNoteLayout,
+  withNoteText,
   withCardArtifactRef,
   withCardArtifactRefs,
   withCardBindingSaved,
@@ -27,10 +23,9 @@ import {
   withCardLayout,
   withCardMode,
   withCardTitle,
-  withoutAnnotation,
+  withoutNote,
   withoutCard,
   withoutCardBinding,
-  withoutCardEdgesFromNodes,
 } from "./card-edits";
 import type { ArtifactCardBinding } from "./artifact-interactions";
 
@@ -61,17 +56,14 @@ function cardEdge(
   };
 }
 
-function annotation(id: string): AnnotationNode {
+function note(id: string): NoteNode {
   return {
     id,
-    type: ANNOTATION_NODE_TYPE,
     position: { x: 0, y: 0 },
     data: {
-      kind: "text",
       layout: { width: 200, height: 100 },
       text: "note",
-      title: "",
-      color: DEFAULT_ANNOTATION_COLOR,
+      color: DEFAULT_CANVAS_COLOR,
     },
   };
 }
@@ -95,7 +87,7 @@ function state(
     nodes: [],
     edges: [],
     bindings: [],
-    annotations: [],
+    notes: [],
     ...overrides,
   };
 }
@@ -138,11 +130,11 @@ describe("artifact card presentation edits", () => {
     expect(named.nodes[0]?.data?.title).toBe("Custom Prompt");
     expect(named.nodes[1]?.data?.title).toBeUndefined();
 
-    const serialized = presentationFromCardLayer(named);
+    const serialized = canvasFromCardLayer(named);
     expect(serialized.cards[0]?.title).toBe("Custom Prompt");
-    expect(serialized.cards[1]?.title).toBeUndefined();
+    expect(serialized.cards[1]?.title).toBeNull();
 
-    const hydrated = cardLayerFromPresentation(serialized);
+    const hydrated = cardLayerFromCanvas(serialized);
     expect(hydrated.nodes[0]?.data?.title).toBe("Custom Prompt");
     expect(hydrated.nodes[1]?.data?.title).toBeNull();
 
@@ -246,50 +238,26 @@ describe("artifact card presentation edits", () => {
     expect(next.bindings.map((item) => item.id)).toEqual(["from-b"]);
   });
 
-  it("drops card edges leaving removed workflow nodes but keeps incoming ones", () => {
+  it("edits a note without touching siblings", () => {
     const current = state({
-      edges: [
-        cardEdge("from-node", "node-1", "a"),
-        cardEdge("from-other", "node-2", "b"),
-        cardEdge("to-node", "b", "node-1"),
-      ],
+      notes: [note("n1"), note("n2")],
     });
 
-    const next = withoutCardEdgesFromNodes(current, ["node-1", "node-2"]);
-
-    expect(next.edges.map((edge) => edge.id)).toEqual(["to-node"]);
-    expect(next.nodes.map((node) => node.id)).toEqual(
-      current.nodes.map((node) => node.id),
-    );
-  });
-
-  it("keeps the card state identical when no removed node sourced a card link", () => {
-    const current = state({ edges: [cardEdge("from-node", "node-1", "a")] });
-
-    expect(withoutCardEdgesFromNodes(current, ["node-9"])).toBe(current);
-    expect(withoutCardEdgesFromNodes(current, [])).toBe(current);
-  });
-
-  it("edits annotation presentation without touching siblings", () => {
-    const current = state({
-      annotations: [annotation("n1"), annotation("n2")],
-    });
-
-    const moved = withAnnotationLayout(current, "n1", {
+    const moved = withNoteLayout(current, "n1", {
       width: 400,
       height: 120,
     });
-    const written = withAnnotationText(moved, "n1", "renamed");
-    const coloured = withAnnotationColor(written, "n1", "#b45309");
-    const removed = withoutAnnotation(coloured, "n2");
+    const written = withNoteText(moved, "n1", "renamed");
+    const coloured = withNoteColor(written, "n1", "#b45309");
+    const removed = withoutNote(coloured, "n2");
 
-    expect(removed.annotations.map((node) => node.id)).toEqual(["n1"]);
-    expect(removed.annotations[0]?.data).toMatchObject({
+    expect(removed.notes.map((node) => node.id)).toEqual(["n1"]);
+    expect(removed.notes[0]?.data).toMatchObject({
       layout: { width: 400, height: 120 },
       text: "renamed",
       color: "#b45309",
     });
-    expect(current.annotations[0]?.data?.text).toBe("note");
+    expect(current.notes[0]?.data?.text).toBe("note");
   });
 });
 
@@ -332,16 +300,14 @@ describe("duplicateArtifactCards", () => {
           }),
         ],
         bindings: [],
-        annotations: [],
+        notes: [],
       };
       const copied = duplicateArtifactCards(
         state,
         new Map([["card", "card-copy"]]),
         new Map(copyProducer ? [["producer", "producer-copy"]] : []),
       );
-      const reloaded = cardLayerFromPresentation(
-        presentationFromCardLayer(copied),
-      );
+      const reloaded = cardLayerFromCanvas(canvasFromCardLayer(copied));
       expect(reloaded.edges).toHaveLength(2);
       expect(
         reloaded.edges.find((edge) => edge.target === "card-copy"),
@@ -383,7 +349,7 @@ it("freezes the shown output onto a card without touching anything else", () => 
     ],
     edges: [cardEdge("edge", "step", "card")],
     bindings: [],
-    annotations: [],
+    notes: [],
   };
   const frozen = withCardArtifactRef(state, "card", frozenRef);
   expect(frozen.nodes[0]?.data).toEqual({
@@ -397,8 +363,10 @@ it("freezes the shown output onto a card without touching anything else", () => 
   expect(frozen.nodes[0]?.selected).toBe(true);
   expect(frozen.edges).toEqual(state.edges);
   expect(frozen.nodes[1]).toBe(state.nodes[1]);
-  // A round trip through the saved presentation keeps the frozen artifacts.
-  const reloaded = cardLayerFromPresentation(presentationFromCardLayer(frozen));
+  // The document keeps the frozen artifact once the card's line is gone.
+  const reloaded = cardLayerFromCanvas(
+    canvasFromCardLayer({ ...frozen, edges: [] }),
+  );
   expect(reloaded.nodes[0]?.data.artifactRef).toEqual(frozenRef);
 });
 
@@ -408,7 +376,7 @@ it("writes several cards at once and leaves a state nobody changed alone", () =>
     nodes: [card("a"), card("b")],
     edges: [],
     bindings: [],
-    annotations: [],
+    notes: [],
   };
   const both = withCardArtifactRefs(state, [
     { nodeId: "a", artifactRef: frozenRef },
@@ -437,7 +405,7 @@ it("duplicates interaction bindings only between copied cards", () => {
     nodes: [card("a"), card("b")],
     edges: [],
     bindings: [binding],
-    annotations: [],
+    notes: [],
   };
   const copied = duplicateArtifactCards(
     state,
@@ -447,7 +415,7 @@ it("duplicates interaction bindings only between copied cards", () => {
     ]),
     new Map(),
   );
-  const reloaded = cardLayerFromPresentation(presentationFromCardLayer(copied));
+  const reloaded = cardLayerFromCanvas(canvasFromCardLayer(copied));
   expect(reloaded.bindings).toHaveLength(2);
   expect(reloaded.bindings[1]).toMatchObject({
     sourceCardId: "a-copy",

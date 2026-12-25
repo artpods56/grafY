@@ -1,6 +1,6 @@
 import type {
   ArtifactConversionSpec,
-  SavedGraphOrigin,
+  CanvasOrigin,
   RunPortOutput,
   RunNodeResult,
   Port,
@@ -178,7 +178,7 @@ export function artifactOriginConnections(
   cards: readonly ArtifactCardNode[],
   feeds: readonly ArtifactCardEdge[],
   nodes: readonly CanvasWorkflowNode[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
   semantics?: ResolvedGraphSemantics | null,
 ): ArtifactOriginEdge[] {
   const edges: ArtifactOriginEdge[] = [];

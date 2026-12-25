@@ -250,13 +250,11 @@ describe("SchemaDraftStore", () => {
     const cardA = {
       workspaceId: "ws-1",
       projectId: "proj-1",
-      graphId: "main",
       cardId: "card-a",
     };
     const cardB = {
       workspaceId: "ws-1",
       projectId: "proj-1",
-      graphId: "main",
       cardId: "card-b",
     };
     const dirty = reduceSchemaEditor(

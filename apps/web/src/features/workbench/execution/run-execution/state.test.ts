@@ -23,12 +23,12 @@ import {
   withInstanceStates,
 } from "./state";
 
-const listGraphInstances = vi.fn();
+const listProjectInstances = vi.fn();
 const getInstanceResults = vi.fn();
 const getInstanceResult = vi.fn();
 
 vi.mock("@/lib/api/runs", () => ({
-  listGraphInstances: (...args: unknown[]) => listGraphInstances(...args),
+  listProjectInstances: (...args: unknown[]) => listProjectInstances(...args),
   getInstanceResults: (...args: unknown[]) => getInstanceResults(...args),
   getInstanceResult: (...args: unknown[]) => getInstanceResult(...args),
 }));
@@ -75,7 +75,6 @@ function instance(
   return {
     key: {
       project_id: "project-1",
-      graph_id: "graph-1",
       node_id: nodeId,
       call_path: overrides.callPath ?? [],
       map_index: overrides.mapIndex ?? null,
@@ -353,15 +352,15 @@ describe("publishing instances onto the canvas", () => {
   });
 });
 
-describe("reading a Graph's instances", () => {
+describe("reading a Project's instances", () => {
   beforeEach(() => {
-    listGraphInstances.mockReset();
+    listProjectInstances.mockReset();
     getInstanceResults.mockReset();
     getInstanceResult.mockReset();
   });
 
   it("reads the list once and the results the list points at", async () => {
-    listGraphInstances.mockResolvedValue({
+    listProjectInstances.mockResolvedValue({
       instances: [instance("a", "fresh"), instance("b", "stale")],
     });
     getInstanceResults.mockResolvedValue([
@@ -369,16 +368,11 @@ describe("reading a Graph's instances", () => {
       instanceResult("b"),
     ]);
 
-    const snapshot = await loadInstanceSnapshot(
-      "workspace-1",
-      "project-1",
-      "graph-1",
-    );
+    const snapshot = await loadInstanceSnapshot("workspace-1", "project-1");
 
-    expect(listGraphInstances).toHaveBeenCalledWith(
+    expect(listProjectInstances).toHaveBeenCalledWith(
       "workspace-1",
       "project-1",
-      "graph-1",
       undefined,
     );
     expect(snapshot.instances).toHaveLength(2);
@@ -390,49 +384,45 @@ describe("reading a Graph's instances", () => {
     expect(getInstanceResults).toHaveBeenCalledWith(
       "workspace-1",
       "project-1",
-      { graph_id: "graph-1", node_ids: ["a", "b"] },
+      { node_ids: ["a", "b"] },
       undefined,
     );
   });
 
   it("bounds result batches and forwards cancellation to every request", async () => {
     const ids = Array.from({ length: 102 }, (_, index) => String(index));
-    listGraphInstances.mockResolvedValue({
+    listProjectInstances.mockResolvedValue({
       instances: ids.map((id) => instance(id, "fresh")),
     });
     getInstanceResults.mockResolvedValue([]);
     const { signal } = new AbortController();
-    await loadInstanceSnapshot("workspace", "project", "graph-1", { signal });
+    await loadInstanceSnapshot("workspace", "project", { signal });
     expect(getInstanceResults.mock.calls).toEqual(
       [ids.slice(0, 100), ids.slice(100)].map((node_ids) => [
         "workspace",
         "project",
-        { graph_id: "graph-1", node_ids },
+        { node_ids },
         signal,
       ]),
     );
   });
 
   it("does not read an instance that stored no result, or one addressed through a call node", async () => {
-    listGraphInstances.mockResolvedValue({
+    listProjectInstances.mockResolvedValue({
       instances: [
         instance("a", "stale", { fingerprint: null }),
         instance("b", "fresh", { callPath: ["call"] }),
       ],
     });
 
-    const snapshot = await loadInstanceSnapshot(
-      "workspace-1",
-      "project-1",
-      "graph-1",
-    );
+    const snapshot = await loadInstanceSnapshot("workspace-1", "project-1");
 
     expect(getInstanceResult).not.toHaveBeenCalled();
     expect(snapshot.results).toEqual([]);
   });
 
   it("reads only the nodes a caller named, and only the results that moved", async () => {
-    listGraphInstances.mockResolvedValue({
+    listProjectInstances.mockResolvedValue({
       instances: [instance("a", "fresh"), instance("b", "fresh")],
     });
     getInstanceResult.mockImplementation(
@@ -443,7 +433,7 @@ describe("reading a Graph's instances", () => {
       ) => instanceResult(key.node_id),
     );
 
-    await loadInstanceSnapshot("workspace-1", "project-1", "graph-1", {
+    await loadInstanceSnapshot("workspace-1", "project-1", {
       onlyNodeIds: new Set(["a"]),
       loadedFingerprints: new Map([["b", "result-b"]]),
     });
@@ -453,7 +443,7 @@ describe("reading a Graph's instances", () => {
   });
 
   it("re-reads a result the moment its fingerprint moves", async () => {
-    listGraphInstances.mockResolvedValue({
+    listProjectInstances.mockResolvedValue({
       instances: [instance("a", "stale", { fingerprint: "result-a-2" })],
     });
     getInstanceResult.mockImplementation(
@@ -464,14 +454,9 @@ describe("reading a Graph's instances", () => {
       ) => instanceResult(key.node_id, { fingerprint: "result-a-2" }),
     );
 
-    const snapshot = await loadInstanceSnapshot(
-      "workspace-1",
-      "project-1",
-      "graph-1",
-      {
-        loadedFingerprints: new Map([["a", "result-a"]]),
-      },
-    );
+    const snapshot = await loadInstanceSnapshot("workspace-1", "project-1", {
+      loadedFingerprints: new Map([["a", "result-a"]]),
+    });
 
     expect(snapshot.results[0]?.result_fingerprint).toBe("result-a-2");
   });

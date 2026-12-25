@@ -9,6 +9,7 @@ import {
 import type { NodeSpec, Port, RunNodeResult } from "@/lib/api";
 import {
   runTargetsFor,
+  wholeRunSteps,
   executionSubgraphFor,
   executionValidationIssue,
   missingRequiredInputsFor,
@@ -90,6 +91,7 @@ function unsupportedCompatibility(
       config: {},
       position: { x: 0, y: 0 },
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
     },
   };
@@ -206,6 +208,63 @@ describe("execution subgraphs", () => {
       "target",
     ]);
     expect(execution.edges.map((edge) => edge.id)).toEqual(["enabled"]);
+  });
+
+  describe("of the whole canvas", () => {
+    const reader = nodeSpec("reader", [port("input", "input")]);
+    const inGraph = (id: string, graphId: string | null, spec?: NodeSpec) => ({
+      ...workflowNode(id, spec),
+      graphId,
+    });
+    // "waiting" is what a caller feeds; "after" reads it, "beside" does not.
+    const nodes = [
+      inGraph("waiting", "reports", reader),
+      inGraph("after", "reports", reader),
+      inGraph("beside", "reports"),
+      inGraph("outside", "other", reader),
+      inGraph("loose", null, reader),
+    ];
+    const edges = [
+      workflowEdge("waiting", "after"),
+      workflowEdge("waiting", "outside"),
+    ];
+
+    it("leaves out the steps of a Graph that wait for a call", () => {
+      const steps = wholeRunSteps(nodes, edges, []);
+
+      expect(steps.map((step) => step.id)).toEqual([
+        "beside",
+        "outside",
+        "loose",
+      ]);
+    });
+
+    it("counts a value put on the port as an answer", () => {
+      const steps = wholeRunSteps(nodes, edges, [
+        {
+          id: "origin-1",
+          to_node: "waiting",
+          to_port: "input",
+          to_plug: null,
+          role: "example",
+          value: artifactValue,
+          collection_mode: "direct",
+          conversion_path: [],
+        },
+      ]);
+
+      expect(steps).toHaveLength(nodes.length);
+    });
+
+    it("asks for every step of a Graph named on its own", () => {
+      const steps = wholeRunSteps(nodes, edges, [], "reports");
+
+      expect(steps.map((step) => step.id)).toEqual([
+        "waiting",
+        "after",
+        "beside",
+      ]);
+    });
   });
 
   it("keeps active incoming edges but excludes outgoing edges for a selection", () => {
@@ -668,6 +727,7 @@ describe("settings an edge or an origin fills", () => {
             to_port: "config.instructions",
             collection_mode: "direct",
             conversion_path: [],
+            role: "constant",
             value: { ...artifactValue, artifact_type: "scalar.text" },
           },
         ],

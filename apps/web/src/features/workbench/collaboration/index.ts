@@ -21,15 +21,11 @@ export {
 export { projectRoomWebSocketUrl } from "./project-room-url";
 export {
   applyRoomCommandsToHead,
-  commandBatchGraphId,
-  defaultGraphId,
-  savedGraphFromProjectHead,
   toLocalGraphCommand,
   toRoomGraphCommand,
   toRoomRenameGraphCommand,
   toRoomRenameProjectCommand,
-  toRoomReplaceDocumentCommand,
-  type RoomGraphBodyCommand,
+  toRoomReplaceCanvasCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
 export { presenceInlineLabel, presenceLabel } from "./presence-label";

@@ -54,15 +54,12 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import type {
-  CollaborativeHead,
-  GraphDefinition,
-  SavedGraphDocument,
-  SavedGraphNode,
-} from "@/lib/api";
+import type { CollaborativeHead, CanvasDocument, CanvasNode } from "@/lib/api";
 
-import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "../authoring/graph-document";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import {
   AuthoringCommitError,
@@ -75,10 +72,7 @@ import type {
   ProjectCommandSubmitMessage,
   RoomProjectCommand,
 } from "./protocol";
-import {
-  useWorkbenchSyncReducer,
-  type PresentationRoomSync,
-} from "./useWorkbenchSyncReducer";
+import { useWorkbenchSyncReducer } from "./useWorkbenchSyncReducer";
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000007";
 const WORKSPACE_SLUG = "test-ws";
@@ -96,7 +90,7 @@ const ACTOR = {
   color: "emerald",
 };
 
-function decisionNode(decisionsArtifactId: string): SavedGraphNode {
+function decisionNode(decisionsArtifactId: string): CanvasNode {
   return {
     id: DECISION_NODE_ID,
     kind: "builtin",
@@ -108,26 +102,23 @@ function decisionNode(decisionsArtifactId: string): SavedGraphNode {
       decisions_artifact_id: decisionsArtifactId,
     },
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
   };
 }
 
-function graphDocument(
-  decisionsArtifactId = "art-initial",
-): SavedGraphDocument {
+function canvasDocument(decisionsArtifactId = "art-initial"): CanvasDocument {
   return {
-    schema_version: 7,
+    ...emptyCanvasDocument(),
+    graphs: [
+      {
+        id: GRAPH_ID,
+        name: "Decisions",
+        color: "#475569",
+        empty_position: { x: 0, y: 0 },
+      },
+    ],
     nodes: [decisionNode(decisionsArtifactId)],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      views: [],
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-    },
   };
 }
 
@@ -135,11 +126,6 @@ function projectHead(
   overrides: Partial<CollaborativeHead> = {},
   decisionsArtifactId = "art-initial",
 ): CollaborativeHead {
-  const graph: GraphDefinition = {
-    id: GRAPH_ID,
-    name: "Main",
-    document: graphDocument(decisionsArtifactId),
-  };
   return {
     project_id: PROJECT_ID,
     room_epoch: ROOM_EPOCH,
@@ -148,7 +134,7 @@ function projectHead(
     checkpoint_revision: 1,
     name: "Room project",
     updated_at: "2026-08-07T10:00:00Z",
-    document: { graphs: [graph] },
+    document: canvasDocument(decisionsArtifactId),
     ...overrides,
   };
 }
@@ -164,7 +150,7 @@ function roomReady(
   ],
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: head.project_id,
@@ -179,7 +165,6 @@ function roomReady(
       {
         project_room_session_id: SESSION_ID,
         actor: ACTOR,
-        graph_id: GRAPH_ID,
         presence_sequence: 0,
         cursor: null,
         selected_node_ids: [],
@@ -201,7 +186,7 @@ function commandAccepted(
   commands: readonly RoomProjectCommand[],
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -225,7 +210,7 @@ function commandReceipt(
   } = {},
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: overrides.outcome ?? "accepted",
@@ -245,7 +230,7 @@ function commandRejected(
   currentSequence = 5,
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.rejected",
     command_id: commandId,
     error_code: errorCode,
@@ -346,18 +331,6 @@ function useTrackedCommitHarness(props: {
   const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
     submitLocal: () => undefined,
   });
-  const presentationRoomSyncRef = React.useRef<PresentationRoomSync>({
-    submitReplace: () => undefined,
-    submitMove: () => undefined,
-    submitMoveAnnotations: () => undefined,
-  });
-  const [, setCardLayer] = React.useState<ArtifactCardCanvasState>({
-    nodes: [],
-    edges: [],
-    bindings: [],
-    annotations: [],
-    views: [],
-  });
   const [runError, setRunError] = React.useState<string | null>(null);
 
   const authoring = useWorkbenchAuthoringReducer({
@@ -365,7 +338,6 @@ function useTrackedCommitHarness(props: {
     localAuthoringBlockedMessageRef,
     nodeRegistry: null,
     roomCommandSyncRef,
-    setCardLayer,
     setRunError,
   });
 
@@ -379,7 +351,7 @@ function useTrackedCommitHarness(props: {
   );
   const updateDocumentName = React.useCallback(
     (name: string) => {
-      applyAuthoringCommands([{ kind: "rename_graph", name }], {
+      applyAuthoringCommands([{ kind: "rename_project", name }], {
         syncRoom: false,
       });
     },
@@ -407,7 +379,6 @@ function useTrackedCommitHarness(props: {
     document: authoring.authoredDocument,
     isExecutionRunning,
     replaceDocument,
-    replacePresentation: noop,
     updateDocumentName,
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses: noop,
@@ -417,7 +388,6 @@ function useTrackedCommitHarness(props: {
     requestCanvasRefit: authoring.requestCanvasRefit,
     refreshNodeRegistry: noop,
     applyAuthoringCommands,
-    setCardLayer,
     authoredDocumentRef: authoring.authoredDocumentRef,
     setRunError,
     executionRunning: props.executionRunning,
@@ -428,7 +398,6 @@ function useTrackedCommitHarness(props: {
     screenToCanvasPoint,
     cellToWorldOrigin,
     roomCommandSyncRef,
-    presentationRoomSyncRef,
   });
 
   React.useLayoutEffect(() => {
@@ -477,11 +446,11 @@ describe("tracked authoring commits over the Project room outbox", () => {
     let promise!: Promise<AuthoringCommitResult>;
     act(() => {
       promise = hook.result.current.authoring.commitAuthoringCommands([
-        { kind: "rename_graph", name: "Draft rename" },
+        { kind: "rename_project", name: "Draft rename" },
       ]);
     });
 
-    await expect(promise).resolves.toEqual({ kind: "local", graphId: null });
+    await expect(promise).resolves.toEqual({ kind: "local" });
     expect(hook.result.current.authoring.authoredDocument.name).toBe(
       "Draft rename",
     );
@@ -498,7 +467,7 @@ describe("tracked authoring commits over the Project room outbox", () => {
 
     act(() => {
       hook.result.current.authoring.applyAuthoringCommands([
-        { kind: "rename_graph", name: "Edited during a Run" },
+        { kind: "rename_project", name: "Edited during a Run" },
       ]);
     });
 
@@ -545,7 +514,6 @@ describe("tracked authoring commits over the Project room outbox", () => {
     });
     await expect(commitPromise).resolves.toEqual({
       kind: "confirmed",
-      graphId: GRAPH_ID,
       commandId: submit.command_id,
       roomEpoch: ROOM_EPOCH,
       sequence: 5,
@@ -598,7 +566,6 @@ describe("tracked authoring commits over the Project room outbox", () => {
 
     await expect(commitPromise).resolves.toEqual({
       kind: "confirmed",
-      graphId: GRAPH_ID,
       commandId: submit.command_id,
       roomEpoch: ROOM_EPOCH,
       sequence: 5,
@@ -760,7 +727,7 @@ describe("tracked authoring commits over the Project room outbox", () => {
     let commitPromise!: Promise<AuthoringCommitResult>;
     act(() => {
       commitPromise = hook.result.current.authoring.commitAuthoringCommands([
-        { kind: "rename_graph", name: "Offline rename" },
+        { kind: "rename_project", name: "Offline rename" },
       ]);
     });
 
@@ -842,7 +809,7 @@ describe("tracked authoring commits over the Project room outbox", () => {
           variable: "T",
         },
         // Second command mutated the local document optimistically.
-        { kind: "rename_graph", name: "Optimistic rename" },
+        { kind: "rename_project", name: "Optimistic rename" },
       ]);
     });
 
@@ -857,7 +824,9 @@ describe("tracked authoring commits over the Project room outbox", () => {
       refresh.resolve(projectHead({ collaboration_sequence: 4 }));
       await refresh.promise;
     });
-    expect(hook.result.current.authoring.authoredDocument.name).toBe("Main");
+    expect(hook.result.current.authoring.authoredDocument.name).toBe(
+      "Room project",
+    );
     await hook.unmount();
   });
 
@@ -919,5 +888,154 @@ describe("tracked authoring commits over the Project room outbox", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("sends only the edited Graph when a frame is added, renamed or taken away", async () => {
+    const { hook, socket } = await connectReadyRoom();
+
+    let graphId = "";
+    act(() => {
+      graphId = hook.result.current.sync.addProjectGraph({
+        members: [{ kind: "node", id: DECISION_NODE_ID }],
+      });
+    });
+    const created = socket.sentSubmits()[0]!;
+    await act(async () => {
+      socket.receive(commandAccepted(created.command_id, 5, created.commands));
+      socket.receive(commandReceipt(created.command_id, 5));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.sync.renameProjectGraph(graphId, "Review");
+    });
+    const renamed = socket.sentSubmits()[1]!;
+    await act(async () => {
+      socket.receive(commandAccepted(renamed.command_id, 6, renamed.commands));
+      socket.receive(commandReceipt(renamed.command_id, 6));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.sync.dissolveProjectGraph(graphId);
+    });
+    const dissolved = socket.sentSubmits()[2]!;
+
+    expect(created.commands).toEqual([
+      expect.objectContaining({
+        kind: "create_graph",
+        graph_id: graphId,
+        name: "Graph 2",
+      }),
+    ]);
+    expect(renamed.commands).toEqual([
+      expect.objectContaining({
+        kind: "rename_graph",
+        graph_id: graphId,
+        name: "Review",
+        expected_name: "Graph 2",
+      }),
+    ]);
+    expect(dissolved.commands).toEqual([
+      expect.objectContaining({ kind: "dissolve_graph", graph_id: graphId }),
+    ]);
+    const document = hook.result.current.authoring.authoredDocument;
+    expect(document.graphs.map(({ id }) => id)).toEqual([GRAPH_ID]);
+    expect(document.nodes.map(({ id }) => id)).toEqual([DECISION_NODE_ID]);
+    await hook.unmount();
+  });
+
+  it("draws a peer's edit without sending it back", async () => {
+    const { hook, socket } = await connectReadyRoom();
+    const note: CanvasDocument["notes"][number] = {
+      id: "annotation-1",
+      graph_id: null,
+      text: "Check the 1905 sheet",
+      position: { x: 10, y: 20 },
+      color: "#475569",
+      layout: { width: 220, height: 120 },
+    };
+
+    act(() => {
+      socket.receive({
+        ...commandAccepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [
+          { kind: "add_note", note },
+        ]),
+        project_room_session_id: "55555555-5555-4555-8555-555555555555",
+      });
+    });
+
+    expect(hook.result.current.authoring.authoredDocument.notes).toMatchObject([
+      { id: "annotation-1", text: "Check the 1905 sheet" },
+    ]);
+    expect(socket.sentSubmits()).toEqual([]);
+    await hook.unmount();
+  });
+
+  it("draws a batch the canvas did not show once the room says where it went", async () => {
+    const { hook, socket } = await connectReadyRoom();
+    const placed: CanvasNode = {
+      ...decisionNode("art-new"),
+      id: "placed-by-server",
+      position: { x: 640, y: 480 },
+    };
+    const { position: _position, ...unplaced } = placed;
+
+    let commit!: Promise<unknown>;
+    act(() => {
+      commit = hook.result.current.sync.commitProjectBatch([
+        { kind: "add_node", node: unplaced },
+      ]);
+    });
+    const drawnBeforeAnswer =
+      hook.result.current.authoring.authoredDocument.nodes.length;
+    const submit = socket.sentSubmits()[0]!;
+    await act(async () => {
+      socket.receive(
+        commandAccepted(submit.command_id, 5, [
+          { kind: "add_node", node: placed },
+        ]),
+      );
+      socket.receive(commandReceipt(submit.command_id, 5));
+      await commit;
+    });
+
+    expect(drawnBeforeAnswer).toBe(1);
+    expect(
+      hook.result.current.authoring.authoredDocument.nodes.map(
+        ({ id, position }) => ({ id, position }),
+      ),
+    ).toEqual([
+      { id: DECISION_NODE_ID, position: { x: 100, y: 120 } },
+      { id: "placed-by-server", position: { x: 640, y: 480 } },
+    ]);
+    await hook.unmount();
+  });
+
+  it("leaves an opened call once its step is gone, on the same canvas", async () => {
+    const callNode: CanvasNode = {
+      ...decisionNode("art-initial"),
+      id: "call-1",
+      kind: "call",
+      operator_id: GRAPH_ID,
+      config: {},
+    };
+    const document = canvasDocument();
+    const { hook } = await connectReadyRoom(
+      projectHead({
+        document: { ...document, nodes: [...document.nodes, callNode] },
+      }),
+    );
+
+    act(() => hook.result.current.sync.openCall("call-1"));
+    const opened = hook.result.current.sync.callPath;
+    act(() => {
+      hook.result.current.authoring.applyAuthoringCommands([
+        { kind: "remove_nodes", node_ids: ["call-1"] },
+      ]);
+    });
+
+    expect(opened).toEqual(["call-1"]);
+    expect(hook.result.current.sync.callPath).toEqual([]);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await hook.unmount();
   });
 });

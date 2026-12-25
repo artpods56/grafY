@@ -1,20 +1,18 @@
 import { createUuid } from "../authoring/uuid";
-import type {
-  AnnotationColor,
-  AnnotationLayout,
-} from "../authoring/annotations";
+import type { CanvasColor, NoteLayout } from "../authoring/annotations";
 import type { ArtifactCardValue } from "./artifact-card";
-import type {
-  ArtifactCardCanvasState,
-  ArtifactCardEdgeUpdate,
+import {
+  cardEdgeId,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdgeUpdate,
 } from "./card-presentation";
-import { pruneSavedViews } from "./saved-views";
+import { pruneViews } from "./saved-views";
 import type { WorkflowEdgeRouteOffset } from "../authoring/types";
 
 /**
- * The presentation-only edits a person makes to artifact cards and sticky notes on the
- * canvas. Each one takes the current presentation and returns the next one: no fetching,
- * no room traffic, no React. Workbench.tsx owns when they run and where they are sent.
+ * The edits a person makes to artifact cards and notes on the canvas. Each one takes the
+ * card layer and returns the next one: no fetching, no room traffic, no React.
+ * `cardLayerCommands` turns the difference into the commands that write it.
  */
 
 export function withCardLayout(
@@ -67,10 +65,9 @@ export interface CardArtifactRefUpdate {
 
 /**
  * Writes the output a linked card shows onto the card itself, which is how an
- * unlink keeps the picture while dropping the live link. Nothing is saved to
- * the Workspace Library: the card carries the reference, and a card that keeps
- * its link resolves its producer instead. Title, position, layout, mode and
- * every other field of the card are left exactly as they were.
+ * unlink keeps the picture. The reference counts once the card's line is gone:
+ * a card that keeps its line shows its producer instead. Nothing is saved to
+ * the Workspace Library, and every other field of the card is left as it was.
  */
 export function withCardArtifactRef(
   state: ArtifactCardCanvasState,
@@ -191,94 +188,56 @@ export function withoutCard(
       (binding) =>
         binding.sourceCardId !== nodeId && binding.targetCardId !== nodeId,
     ),
-    views: pruneSavedViews(state.views, { card: (id) => id === nodeId }),
+    views: pruneViews(state.views, [], { cardIds: new Set([nodeId]) }),
   };
 }
 
-/**
- * A deleted workflow node leaves its card links and saved-view panes behind because
- * nothing else prunes them.
- * Every `remove_nodes` goes through this, whichever gesture produced it, so a card never
- * keeps pointing at a node the document dropped. It mirrors what the room does to its own
- * head in `GraphPresentationDocument.prune_for_removed_nodes`.
- */
-export function withoutCardEdgesFromNodes(
-  state: ArtifactCardCanvasState,
-  removedNodeIds: Iterable<string>,
-): ArtifactCardCanvasState {
-  const removed = new Set(removedNodeIds);
-  if (!removed.size) return state;
-  const edges = state.edges.filter((edge) => !removed.has(edge.source));
-  const views = pruneSavedViews(
-    state.views,
-    { node: (id) => removed.has(id) },
-    state,
-  );
-  if (edges.length === state.edges.length && views === state.views) {
-    return state;
-  }
-  return { ...state, edges, views };
-}
-
-export function withAnnotationLayout(
+export function withNoteLayout(
   state: ArtifactCardCanvasState,
   nodeId: string,
-  layout: AnnotationLayout,
+  layout: NoteLayout,
 ): ArtifactCardCanvasState {
   return {
     ...state,
-    annotations: state.annotations.map((node) =>
+    notes: state.notes.map((node) =>
       node.id === nodeId ? { ...node, data: { ...node.data, layout } } : node,
     ),
   };
 }
 
-export function withAnnotationText(
+export function withNoteText(
   state: ArtifactCardCanvasState,
   nodeId: string,
   text: string,
 ): ArtifactCardCanvasState {
   return {
     ...state,
-    annotations: state.annotations.map((node) =>
+    notes: state.notes.map((node) =>
       node.id === nodeId ? { ...node, data: { ...node.data, text } } : node,
     ),
   };
 }
 
-export function withAnnotationTitle(
+export function withNoteColor(
   state: ArtifactCardCanvasState,
   nodeId: string,
-  title: string,
+  color: CanvasColor,
 ): ArtifactCardCanvasState {
   return {
     ...state,
-    annotations: state.annotations.map((node) =>
-      node.id === nodeId ? { ...node, data: { ...node.data, title } } : node,
-    ),
-  };
-}
-
-export function withAnnotationColor(
-  state: ArtifactCardCanvasState,
-  nodeId: string,
-  color: AnnotationColor,
-): ArtifactCardCanvasState {
-  return {
-    ...state,
-    annotations: state.annotations.map((node) =>
+    notes: state.notes.map((node) =>
       node.id === nodeId ? { ...node, data: { ...node.data, color } } : node,
     ),
   };
 }
 
-export function withoutAnnotation(
+export function withoutNote(
   state: ArtifactCardCanvasState,
   nodeId: string,
 ): ArtifactCardCanvasState {
   return {
     ...state,
-    annotations: state.annotations.filter((node) => node.id !== nodeId),
+    notes: state.notes.filter((node) => node.id !== nodeId),
   };
 }
 
@@ -313,7 +272,7 @@ export function duplicateArtifactCards(
         return [
           {
             ...edge,
-            id: `card-link-${createUuid()}`,
+            id: cardEdgeId(target),
             source: nodeIds.get(edge.source) ?? edge.source,
             target,
             selected: false,

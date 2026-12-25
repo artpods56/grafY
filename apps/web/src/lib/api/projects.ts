@@ -4,7 +4,6 @@ import type {
   CheckpointProjectResponse,
   CollaborativeHead,
   CreateProjectRequest,
-  GraphDefinition,
   CopyExactHeadRequest,
   ImportProjectRequest,
   ImportProjectResponse,
@@ -19,15 +18,11 @@ import type {
   ProjectNodeSecrets,
   SubmitProjectCommandRequest,
   SubmitProjectCommandResponse,
-  SavedGraph,
   UserProjectState,
 } from "./contract";
 import { projectPath, workspacePath } from "./project-path";
 
-/**
- * Create a Project with its first Graph. The caller names both: the Project is
- * what a person opens, the Graph is the canvas inside it.
- */
+/** Create a Project, empty or from a whole canvas. */
 export function createProject(workspaceId: string, body: CreateProjectRequest) {
   return request<Project>("POST", workspacePath(workspaceId, "/projects"), {
     body,
@@ -88,7 +83,7 @@ export function deleteProject(
   );
 }
 
-/** The head the author's document is projected from, with the whole Project document. */
+/** The head the author's document is projected from, with the whole canvas. */
 export function getCollaborativeHead(
   workspaceId: string,
   projectId: string,
@@ -99,31 +94,6 @@ export function getCollaborativeHead(
     projectPath(workspaceId, projectId, "/head"),
     { signal },
   );
-}
-
-/**
- * One Graph of a Project's document, as the canvas sees it.
- *
- * A Project document holds every Graph, so opening a Workbench is a projection,
- * not a request: the revision the canvas saves against is the Project head's
- * collaboration sequence, shared by all of its Graphs.
- */
-export function graphFromProjectHead(
-  head: CollaborativeHead,
-  graphId: string,
-): SavedGraph | null {
-  const graph = head.document.graphs.find(
-    (candidate: GraphDefinition) => candidate.id === graphId,
-  );
-  if (!graph) return null;
-  return {
-    id: graph.id,
-    name: graph.name,
-    revision: head.collaboration_sequence,
-    created_at: head.updated_at,
-    updated_at: head.updated_at,
-    document: graph.document,
-  };
 }
 
 export function submitProjectCommand(
@@ -293,13 +263,11 @@ export function restoreProjectCheckpoint(
 export function getProjectNodeSecrets(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   signal?: AbortSignal,
 ) {
-  const query = new URLSearchParams({ graph_id: graphId });
   return request<ProjectNodeSecrets>(
     "GET",
-    `${projectPath(workspaceId, projectId, "/node-secrets")}?${query}`,
+    projectPath(workspaceId, projectId, "/node-secrets"),
     { signal },
   );
 }

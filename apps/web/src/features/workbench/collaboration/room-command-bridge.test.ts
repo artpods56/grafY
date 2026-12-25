@@ -1,931 +1,699 @@
 import { describe, expect, it } from "vitest";
 
+import type { CanvasDocument, CollaborativeHead } from "@/lib/api";
+
 import {
-  applyRoomCommandToHead,
+  applyGraphCommandNormalized,
+  authoredGraphDocument,
+  type AuthoredGraphDocument,
+  type GraphCommand,
+} from "../authoring/graph-document";
+import {
   applyRoomCommandsToHead,
-  commandBatchGraphId,
-  defaultGraphId,
-  savedGraphFromProjectHead,
-  toInGraphCommand,
   toLocalGraphCommand,
-  toRoomGraphBodyCommand,
   toRoomGraphCommand,
   toRoomRenameGraphCommand,
   toRoomRenameProjectCommand,
-  toRoomReplaceDocumentCommand,
+  toRoomReplaceCanvasCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
-import type {
-  CollaborativeHead,
-  GraphDefinition,
-  SavedGraphDocument,
-} from "@/lib/api";
 
-/** The Graph the caller has open in its canvas. */
-const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
-/** Another Graph of the same Project. */
-const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
-/** A Graph this head does not hold. */
-const UNKNOWN_GRAPH_ID = "77777777-7777-4777-8777-777777777777";
-const PROJECT_ID = "99999999-9999-4999-8999-999999999991";
+const TABLE = { id: "table.data", schema_version: 2 };
+const LAYOUT = { width: 420, body_height: 180, appendix_height: 260 };
 
-function graphDocument(
-  overrides: Partial<SavedGraphDocument> = {},
-): SavedGraphDocument {
-  return {
-    schema_version: 7,
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      views: [],
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
+/**
+ * One Graph ("reports") that holds a step, a card and a note, an empty Graph,
+ * and a step outside both.
+ */
+const canvas: CanvasDocument = {
+  schema_version: 8,
+  graphs: [
+    { id: "reports", name: "Reports", color: "#475569", empty_position: null },
+    {
+      id: "empty",
+      name: "Empty",
+      color: "#475569",
+      empty_position: { x: 900, y: 900 },
     },
-    ...overrides,
-  };
-}
-
-function graph(
-  graphId: string,
-  name: string,
-  document: SavedGraphDocument = graphDocument(),
-): GraphDefinition {
-  return { id: graphId, name, document };
-}
-
-const document: AuthoredGraphDocument = {
-  name: "Demo",
+  ],
   nodes: [
     {
-      id: "a",
+      id: "inside",
+      graph_id: "reports",
       kind: "builtin",
-      operator_id: "demo.op",
+      operator_id: "reports.render",
+      operator_version: 7,
+      position: { x: 100, y: 100 },
+      config: { threshold: 1, keep: "yes" },
+      input_plugs: [
+        { id: "plug-1", port: "rows" },
+        { id: "plug-2", port: "rows" },
+      ],
+      refresh_generation: 4,
+      artifact_type_bindings: [{ variable: "T", artifact_type: TABLE }],
+    },
+    {
+      id: "outside",
+      graph_id: null,
+      kind: "builtin",
+      operator_id: "demo.source",
       operator_version: 1,
-      position: { x: 10, y: 20 },
-      config: { threshold: 1 },
+      position: { x: 500, y: 100 },
+      config: {},
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
     },
   ],
-  edges: [],
-  origins: [],
-};
-
-/** The head of the Project the caller is editing: it holds both Graphs. */
-const head: CollaborativeHead = {
-  project_id: PROJECT_ID,
-  room_epoch: "22222222-2222-4222-8222-222222222222",
-  collaboration_sequence: 3,
-  checkpoint_sequence: 3,
-  checkpoint_revision: 1,
-  name: "Room project",
-  updated_at: "2026-08-07T12:00:00Z",
-  document: {
-    graphs: [
-      graph(GRAPH_ID, "Demo", graphDocument({ nodes: document.nodes })),
-      graph(OTHER_GRAPH_ID, "Other"),
-    ],
-  },
-};
-
-function graphOf(
-  target: CollaborativeHead,
-  graphId: string,
-): GraphDefinition | undefined {
-  return target.document.graphs.find((candidate) => candidate.id === graphId);
-}
-
-function nodesOf(target: CollaborativeHead, graphId: string) {
-  return graphOf(target, graphId)?.document.nodes ?? [];
-}
-
-function cardsOf(target: CollaborativeHead, graphId: string) {
-  return graphOf(target, graphId)?.document.presentation?.cards ?? [];
-}
-
-const scopedNode: AuthoredGraphDocument["nodes"][number] = {
-  artifact_type_bindings: [
+  edges: [
     {
-      variable: "T",
-      artifact_type: { id: "table.data", schema_version: 2 },
+      id: "edge-1",
+      from_node: "outside",
+      from_port: "rows",
+      to_node: "inside",
+      to_port: "rows",
+      to_plug: "plug-1",
+      enabled: true,
+      collection_mode: "direct",
+      conversion_path: [],
     },
   ],
-  config: { nested: { threshold: 3 } },
-  id: "scoped",
-  kind: "builtin",
-  input_plugs: [{ id: "plug-1", port: "rows" }],
-  layout: { width: 420, body_height: 180, appendix_height: 260 },
-  operator_id: "reports.render",
-  operator_version: 7,
-  position: { x: 80, y: 120 },
-};
-
-/** The authored shape a scoped node keeps after a room round trip. */
-const scopedNodeOnTheWire = {
-  artifact_type_bindings: [
+  origins: [
     {
-      variable: "T",
-      artifact_type: { id: "table.data", schema_version: 2 },
-    },
-  ],
-  config: { nested: { threshold: 3 } },
-  id: "scoped",
-  kind: "builtin",
-  input_plugs: [{ id: "plug-1", port: "rows" }],
-  layout: { width: 420, body_height: 180, appendix_height: 260 },
-  operator_id: "reports.render",
-  operator_version: 7,
-  position: { x: 80, y: 120 },
-};
-
-describe("room-command-bridge", () => {
-  it("addresses every Graph command at the Graph it edits, both ways", () => {
-    const room = toRoomGraphCommand(
-      {
-        kind: "move_nodes",
-        positions: [{ node_id: "a", x: 40, y: 50 }],
-      },
-      document,
-      GRAPH_ID,
-    );
-    // A Project holds several Graphs: an unaddressed edit names none of them.
-    expect(room).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: {
-        kind: "move_nodes",
-        positions: [{ node_id: "a", x: 40, y: 50 }],
-      },
-    });
-    expect(toLocalGraphCommand(room!, document, GRAPH_ID)).toEqual({
-      kind: "move_nodes",
-      positions: [{ node_id: "a", x: 40, y: 50 }],
-    });
-    // The same accepted command is not applicable to a canvas on another Graph.
-    expect(toLocalGraphCommand(room!, document, OTHER_GRAPH_ID)).toBeNull();
-    // The Graph-scoped half, without its Project wrapper.
-    expect(
-      toRoomGraphBodyCommand(
-        {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 40, y: 50 }],
-        },
-        document,
-      ),
-    ).toEqual({
-      kind: "move_nodes",
-      positions: [{ node_id: "a", x: 40, y: 50 }],
-    });
-  });
-
-  it("unsets a cleared config field instead of sending a value JSON drops", () => {
-    const cleared = {
-      ...document,
-      nodes: [
-        {
-          ...document.nodes[0]!,
-          config: { threshold: 1, keep: "yes" },
-          input_plugs: [{ id: "plug-1", port: "rows" }],
-        },
-      ],
-    };
-    const body = toRoomGraphBodyCommand(
-      {
-        kind: "update_node_configuration",
-        node_id: "a",
-        field: "threshold",
-        value: undefined,
-      },
-      cleared,
-    );
-    // The wire frame keeps every key it names: a missing `value` fails the
-    // server's model and used to close the room with protocol_error.
-    expect(JSON.parse(JSON.stringify(body))).toEqual({
-      kind: "update_node_configuration_and_input_plugs",
-      node_id: "a",
-      config: { keep: "yes" },
-      input_plugs: [{ id: "plug-1", port: "rows" }],
-      expected_config: { threshold: 1, keep: "yes" },
-      expected_plug_ids: ["plug-1"],
-    });
-    // A number still travels as a single-field update.
-    expect(
-      toRoomGraphBodyCommand(
-        {
-          kind: "update_node_configuration",
-          node_id: "a",
-          field: "threshold",
-          value: 9,
-        },
-        cleared,
-      ),
-    ).toEqual({
-      kind: "update_node_configuration",
-      node_id: "a",
-      field: "threshold",
-      value: 9,
-      expected_value: 1,
-    });
-  });
-
-  it("names a Graph at the Project level, never inside one", () => {
-    const room = toRoomGraphCommand(
-      { kind: "rename_graph", name: "Next" },
-      document,
-      GRAPH_ID,
-    );
-
-    // A Graph is named by the Project that holds it, so this is not an edit
-    // inside a Graph and carries no `in_graph` wrapper.
-    expect(room).toEqual({
-      kind: "rename_graph",
-      graph_id: GRAPH_ID,
-      name: "Next",
-      expected_name: "Demo",
-    });
-    expect(room).toEqual(toRoomRenameGraphCommand(GRAPH_ID, "Next", "Demo"));
-    // There is no in-graph form of a rename to map to.
-    expect(
-      toRoomGraphBodyCommand({ kind: "rename_graph", name: "Next" }, document),
-    ).toBeNull();
-    // And the canvas vocabulary has no project-level edits to map back to.
-    expect(toLocalGraphCommand(room!, document, GRAPH_ID)).toBeNull();
-    expect(toRoomRenameProjectCommand("Project", "Room project")).toEqual({
-      kind: "rename_project",
-      name: "Project",
-      expected_name: "Room project",
-    });
-  });
-
-  it("maps every authored node field and scoped pin into an addressed add_node", () => {
-    const room = toRoomGraphCommand(
-      { kind: "add_node", node: scopedNode },
-      document,
-      GRAPH_ID,
-    );
-
-    expect(room).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: { kind: "add_node", node: scopedNodeOnTheWire },
-    });
-    expect(toLocalGraphCommand(room!, document, GRAPH_ID)).toEqual({
-      kind: "add_node",
-      node: scopedNode,
-    });
-  });
-
-  it("isolates room and local nodes while excluding runtime fields", () => {
-    const node = {
-      ...scopedNode,
-      config: { nested: { threshold: 3 } },
-      position: { x: 80, y: 120, selected: true },
-      selected: true,
-      onClick: () => undefined,
-    };
-    const room = toRoomGraphCommand(
-      { kind: "add_node", node },
-      document,
-      GRAPH_ID,
-    );
-    if (room?.kind !== "in_graph" || room.command.kind !== "add_node") {
-      throw new Error("Expected an addressed add_node");
-    }
-    const roomNode = room.command.node;
-    const local = toLocalGraphCommand(room, document, GRAPH_ID);
-    if (local?.kind !== "add_node") throw new Error("Expected local add_node");
-    const replay = applyRoomCommandToHead(head, room, 4);
-    const replayedNode = nodesOf(replay, GRAPH_ID).find(
-      (candidate) => candidate.id === node.id,
-    );
-
-    node.config.nested.threshold = 99;
-    node.position.x = 999;
-    expect(roomNode.config).toEqual({ nested: { threshold: 3 } });
-    expect(local.node.config).toEqual({ nested: { threshold: 3 } });
-    expect(replayedNode?.config).toEqual({ nested: { threshold: 3 } });
-    expect(roomNode.position).toEqual({ x: 80, y: 120 });
-    expect(local.node.position).toEqual({ x: 80, y: 120 });
-    for (const projected of [roomNode, local.node, replayedNode]) {
-      expect(projected).not.toHaveProperty("selected");
-      expect(projected).not.toHaveProperty("onClick");
-      expect(projected?.position).not.toHaveProperty("selected");
-    }
-    Object.assign(roomNode.config ?? {}, { nested: { threshold: 77 } });
-    expect(local.node.config).toEqual({ nested: { threshold: 3 } });
-    expect(replayedNode?.config).toEqual({ nested: { threshold: 3 } });
-    expect(replayedNode).not.toHaveProperty("plugin_release_pin");
-    expect(replayedNode).not.toHaveProperty("plugin_release");
-    // The replay landed in the Graph the command addressed, nowhere else.
-    expect(nodesOf(replay, OTHER_GRAPH_ID)).toEqual([]);
-  });
-
-  it("maps family nodes through replace_document in both directions", () => {
-    const room = toRoomGraphCommand(
-      {
-        kind: "replace_document",
-        document: {
-          name: "Replacement",
-          nodes: [scopedNode],
-          edges: [],
-          origins: [],
-        },
-      },
-      document,
-      GRAPH_ID,
-    );
-
-    // The Graph's name is not part of its document, so the wire carries only
-    // the body; renaming it is a Project command of its own.
-    expect(room).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: {
-        kind: "replace_document",
-        document: {
-          schema_version: 7,
-          nodes: [scopedNodeOnTheWire],
-          edges: [],
-          origins: [],
-          agents: [],
-          presentation: {
-            cards: [],
-            links: [],
-            bindings: [],
-            annotations: [],
-            views: [],
-          },
-        },
-      },
-    });
-    // The local projection names the Graph the caller has open, which is the
-    // only Graph this command could replace for it.
-    expect(toLocalGraphCommand(room!, document, GRAPH_ID)).toMatchObject({
-      kind: "replace_document",
-      document: {
-        name: "Demo",
-        nodes: [{ id: "scoped" }],
-      },
-    });
-    expect(applyRoomCommandsToHead(head, [room!], 8)).toMatchObject({
-      name: "Room project",
-      collaboration_sequence: 8,
-      document: {
-        graphs: [
-          {
-            id: GRAPH_ID,
-            name: "Demo",
-            document: { nodes: [{ id: "scoped" }] },
-          },
-          { id: OTHER_GRAPH_ID, name: "Other" },
-        ],
-      },
-    });
-  });
-
-  it("projects the canonical saved document into an addressed replace_document", () => {
-    const room = toRoomReplaceDocumentCommand(
-      {
-        name: "Replacement",
-        document: {
-          schema_version: 7,
-          nodes: [scopedNode],
-          edges: [],
-          origins: [],
-          agents: [],
-          presentation: {
-            views: [],
-            cards: [],
-            links: [],
-            bindings: [],
-            annotations: [],
-          },
-        },
-      },
-      GRAPH_ID,
-    );
-
-    expect(room).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: {
-        kind: "replace_document",
-        document: {
-          schema_version: 7,
-          nodes: [scopedNodeOnTheWire],
-          edges: [],
-          origins: [],
-          agents: [],
-          presentation: {
-            cards: [],
-            links: [],
-            bindings: [],
-            annotations: [],
-            views: [],
-          },
-        },
-      },
-    });
-  });
-
-  it("maps an accepted room duplicate back to the authored shape", () => {
-    const add = toRoomGraphCommand(
-      { kind: "add_node", node: scopedNode },
-      document,
-      GRAPH_ID,
-    );
-    if (add?.kind !== "in_graph" || add.command.kind !== "add_node") {
-      throw new Error("Expected an addressed add_node");
-    }
-
-    expect(
-      toLocalGraphCommand(
-        toInGraphCommand(GRAPH_ID, {
-          kind: "duplicate_node",
-          source_node_id: "a",
-          node: { ...add.command.node, id: "scoped-copy" },
-        }),
-        document,
-        GRAPH_ID,
-      ),
-    ).toMatchObject({
-      kind: "add_node",
-      node: { id: "scoped-copy" },
-    });
-  });
-
-  it("maps origin commands through the room protocol in both directions", () => {
-    const origin = {
       id: "origin-1",
-      to_node: "a",
-      to_port: "input",
+      to_node: "inside",
+      to_port: "title",
       to_plug: null,
+      role: "constant",
       value: {
         artifact_id: "00000000-0000-4000-8000-000000000001",
         artifact_type: "scalar.text",
         schema_version: 1,
       },
-      collection_mode: "direct" as const,
+      collection_mode: "direct",
       conversion_path: [],
-    };
-    const withOrigin = { ...document, origins: [origin] };
+    },
+  ],
+  cards: [
+    {
+      id: "card-1",
+      graph_id: "reports",
+      position: { x: 100, y: 400 },
+      source: null,
+      layout: null,
+      mode: null,
+    },
+  ],
+  bindings: [
+    {
+      id: "card-binding-1",
+      source_card_id: "card-1",
+      target_card_id: "card-2",
+      mappings: [{ source_field: "sheet", target_field: "sheet" }],
+      effects: ["filter"],
+      empty_selection: "show_all",
+    },
+  ],
+  notes: [
+    {
+      id: "annotation-1",
+      graph_id: "reports",
+      position: { x: 300, y: 400 },
+      layout: { width: 240, height: 120 },
+      text: "Check the dates",
+      color: "#475569",
+    },
+  ],
+  views: [],
+};
 
-    expect(
-      toRoomGraphCommand({ kind: "add_origin", origin }, document, GRAPH_ID),
-    ).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: { kind: "add_origin", origin },
-    });
-    expect(
-      toLocalGraphCommand(
-        toInGraphCommand(GRAPH_ID, { kind: "add_origin", origin }),
-        document,
-        GRAPH_ID,
-      ),
-    ).toEqual({
-      kind: "add_origin",
-      origin,
-    });
-    expect(
-      toRoomGraphCommand(
-        {
-          kind: "update_origin",
-          origin_id: "origin-1",
-          update: { to_plug: "plug-1" },
-        },
-        withOrigin,
-        GRAPH_ID,
-      ),
-    ).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: {
-        kind: "update_origin",
-        expected_origin: origin,
-        origin: { ...origin, to_plug: "plug-1" },
+const document: AuthoredGraphDocument = authoredGraphDocument({
+  name: "Archive",
+  document: canvas,
+});
+
+const head: CollaborativeHead = {
+  project_id: "99999999-9999-4999-8999-999999999991",
+  room_epoch: "22222222-2222-4222-8222-222222222222",
+  collaboration_sequence: 3,
+  checkpoint_sequence: 3,
+  checkpoint_revision: 1,
+  name: "Archive",
+  updated_at: "2026-08-07T12:00:00Z",
+  document: canvas,
+};
+
+/** A step as authored, without a run's or the canvas's own state. */
+const newNode: AuthoredGraphDocument["nodes"][number] = {
+  id: "copy",
+  graph_id: "reports",
+  kind: "builtin",
+  operator_id: "reports.render",
+  operator_version: 7,
+  position: { x: 80, y: 120 },
+  config: { nested: { threshold: 3 } },
+  input_plugs: [{ id: "plug-3", port: "rows" }],
+  refresh_generation: 0,
+  artifact_type_bindings: [{ variable: "T", artifact_type: TABLE }],
+  layout: LAYOUT,
+};
+
+/** What each local edit says to the room, with what it replaces. */
+const edits: readonly {
+  readonly local: GraphCommand;
+  readonly room: Record<string, unknown>;
+}[] = [
+  {
+    local: { kind: "rename_project", name: "Atlas" },
+    room: { name: "Atlas", expected_name: "Archive" },
+  },
+  {
+    local: {
+      kind: "create_graph",
+      graph: {
+        id: "maps",
+        name: " Maps ",
+        color: "#ef4444",
+        empty_position: { x: 0, y: 0 },
       },
-    });
-    expect(
-      toLocalGraphCommand(
-        toInGraphCommand(GRAPH_ID, {
-          kind: "update_origin",
-          expected_origin: origin,
-          origin: { ...origin, to_port: "other", source_card_ids: ["copy-b"] },
-        }),
-        document,
-        GRAPH_ID,
-      ),
-    ).toEqual({
+      members: [
+        { kind: "node", id: "outside" },
+        { kind: "card", id: "card-1" },
+      ],
+    },
+    room: {
+      graph_id: "maps",
+      name: "Maps",
+      color: "#EF4444",
+      empty_position: { x: 0, y: 0 },
+      member_assignments: [
+        { kind: "node", id: "outside", expected_graph_id: null },
+        { kind: "card", id: "card-1", expected_graph_id: "reports" },
+      ],
+    },
+  },
+  {
+    local: { kind: "rename_graph", graph_id: "reports", name: "Yearbooks" },
+    room: {
+      graph_id: "reports",
+      name: "Yearbooks",
+      expected_name: "Reports",
+    },
+  },
+  {
+    local: {
+      kind: "update_graph_style",
+      graph_id: "reports",
+      color: "#EF4444",
+    },
+    room: {
+      graph_id: "reports",
+      color: "#EF4444",
+      expected_color: "#475569",
+    },
+  },
+  {
+    local: {
+      kind: "move_empty_graph",
+      graph_id: "empty",
+      position: { x: 5, y: 6 },
+    },
+    room: { graph_id: "empty", position: { x: 5, y: 6 } },
+  },
+  {
+    local: {
+      kind: "assign_to_graph",
+      graph_id: null,
+      members: [
+        { kind: "node", id: "inside" },
+        { kind: "card", id: "card-1" },
+        { kind: "note", id: "annotation-1" },
+      ],
+    },
+    room: {
+      graph_id: null,
+      assignments: [
+        { kind: "node", id: "inside", expected_graph_id: "reports" },
+        { kind: "card", id: "card-1", expected_graph_id: "reports" },
+        { kind: "note", id: "annotation-1", expected_graph_id: "reports" },
+      ],
+    },
+  },
+  {
+    local: { kind: "dissolve_graph", graph_id: "reports" },
+    room: {
+      graph_id: "reports",
+      expected_member_ids: ["inside", "card-1", "annotation-1"],
+    },
+  },
+  {
+    local: { kind: "remove_graph", graph_id: "reports" },
+    room: {
+      graph_id: "reports",
+      expected_member_ids: ["inside", "card-1", "annotation-1"],
+    },
+  },
+  { local: { kind: "add_node", node: newNode }, room: { node: newNode } },
+  {
+    local: {
+      kind: "duplicate_nodes",
+      duplicates: [{ source_node_id: "inside", node: newNode }],
+    },
+    room: { duplicates: [{ source_node_id: "inside", node: newNode }] },
+  },
+  {
+    local: { kind: "remove_nodes", node_ids: ["inside"] },
+    room: { node_ids: ["inside"] },
+  },
+  {
+    local: {
+      kind: "move_nodes",
+      positions: [{ node_id: "inside", x: 40, y: 50 }],
+    },
+    room: { positions: [{ node_id: "inside", x: 40, y: 50 }] },
+  },
+  {
+    local: {
+      kind: "update_node_configuration",
+      node_id: "inside",
+      field: "threshold",
+      value: 9,
+    },
+    room: {
+      node_id: "inside",
+      field: "threshold",
+      value: 9,
+      expected_value: 1,
+    },
+  },
+  {
+    local: { kind: "update_node_layout", node_id: "inside", layout: LAYOUT },
+    room: { node_id: "inside", layout: LAYOUT, expected_layout: null },
+  },
+  {
+    local: {
+      kind: "update_node_configuration_and_input_plugs",
+      node_id: "inside",
+      config: { threshold: 2 },
+      input_plugs: [{ id: "plug-1", port: "rows" }],
+    },
+    room: {
+      node_id: "inside",
+      config: { threshold: 2 },
+      input_plugs: [{ id: "plug-1", port: "rows" }],
+      expected_config: { threshold: 1, keep: "yes" },
+      expected_plug_ids: ["plug-1", "plug-2"],
+    },
+  },
+  {
+    local: { kind: "refresh_node", node_id: "inside" },
+    room: { node_id: "inside", expected_generation: 4 },
+  },
+  {
+    local: {
+      kind: "add_edge",
+      edge: { ...document.edges[0]!, id: "edge-2", to_plug: "plug-2" },
+    },
+    room: {
+      edge: { ...document.edges[0]!, id: "edge-2", to_plug: "plug-2" },
+    },
+  },
+  {
+    local: {
+      kind: "update_edge",
+      edge_id: "edge-1",
+      update: { to_plug: "plug-2" },
+    },
+    room: {
+      expected_edge: document.edges[0],
+      edge: { ...document.edges[0]!, to_plug: "plug-2" },
+    },
+  },
+  {
+    local: { kind: "remove_edges", edge_ids: ["edge-1"] },
+    room: { edge_ids: ["edge-1"] },
+  },
+  {
+    local: {
+      kind: "add_origin",
+      origin: { ...document.origins[0]!, id: "origin-2", to_port: "subtitle" },
+    },
+    room: {
+      origin: { ...document.origins[0]!, id: "origin-2", to_port: "subtitle" },
+    },
+  },
+  {
+    local: {
       kind: "update_origin",
       origin_id: "origin-1",
-      update: {
-        to_node: "a",
-        to_port: "other",
-        to_plug: null,
-        value: origin.value,
-        source_card_ids: ["copy-b"],
-        collection_mode: "direct" as const,
-        conversion_path: [],
-      },
-    });
-    expect(
-      toRoomGraphCommand(
-        {
-          kind: "update_origin",
-          origin_id: "missing-origin",
-          update: { to_port: "other" },
-        },
-        document,
-        GRAPH_ID,
-      ),
-    ).toBeNull();
-    expect(
-      toRoomGraphCommand(
-        { kind: "remove_origins", origin_ids: ["origin-1"] },
-        withOrigin,
-        GRAPH_ID,
-      ),
-    ).toEqual({
-      kind: "in_graph",
-      graph_id: GRAPH_ID,
-      command: { kind: "remove_origins", origin_ids: ["origin-1"] },
-    });
-    expect(
-      toLocalGraphCommand(
-        toInGraphCommand(GRAPH_ID, {
-          kind: "remove_origins",
-          origin_ids: ["origin-1"],
-        }),
-        document,
-        GRAPH_ID,
-      ),
-    ).toEqual({ kind: "remove_origins", origin_ids: ["origin-1"] });
-  });
+      update: { role: "example" },
+    },
+    room: {
+      expected_origin: document.origins[0],
+      origin: { ...document.origins[0]!, role: "example" },
+    },
+  },
+  {
+    local: { kind: "remove_origins", origin_ids: ["origin-1"] },
+    room: { origin_ids: ["origin-1"] },
+  },
+  {
+    local: { kind: "add_card", card: { ...document.cards[0]!, id: "card-3" } },
+    room: { card: { ...document.cards[0]!, id: "card-3" } },
+  },
+  {
+    local: {
+      kind: "move_cards",
+      positions: [{ card_id: "card-1", x: 8, y: 9 }],
+    },
+    room: { positions: [{ card_id: "card-1", x: 8, y: 9 }] },
+  },
+  {
+    local: { kind: "remove_cards", card_ids: ["card-1"] },
+    room: { card_ids: ["card-1"] },
+  },
+  {
+    local: {
+      kind: "upsert_binding",
+      binding: { ...document.bindings[0]!, effects: ["highlight"] },
+    },
+    room: {
+      binding: { ...document.bindings[0]!, effects: ["highlight"] },
+      expected_binding: document.bindings[0],
+    },
+  },
+  {
+    local: { kind: "remove_bindings", binding_ids: ["card-binding-1"] },
+    room: { binding_ids: ["card-binding-1"] },
+  },
+  {
+    local: {
+      kind: "add_note",
+      note: { ...document.notes[0]!, id: "annotation-2" },
+    },
+    room: { note: { ...document.notes[0]!, id: "annotation-2" } },
+  },
+  {
+    local: {
+      kind: "update_note",
+      note_id: "annotation-1",
+      update: { text: "Dates are fine" },
+    },
+    room: {
+      note_id: "annotation-1",
+      patch: { text: "Dates are fine" },
+      expected: { text: "Check the dates" },
+    },
+  },
+  {
+    local: {
+      kind: "move_notes",
+      positions: [{ note_id: "annotation-1", x: 8, y: 9 }],
+    },
+    room: { positions: [{ note_id: "annotation-1", x: 8, y: 9 }] },
+  },
+  {
+    local: { kind: "remove_notes", note_ids: ["annotation-1"] },
+    room: { note_ids: ["annotation-1"] },
+  },
+  {
+    local: { kind: "remove_view", view_id: "view-1" },
+    room: { view_id: "view-1" },
+  },
+];
 
-  it("applies accepted move_nodes onto the Graph it addressed", () => {
-    const otherBefore = graphOf(head, OTHER_GRAPH_ID);
-    const next = applyRoomCommandToHead(
-      head,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "move_nodes",
-        positions: [{ node_id: "a", x: 99, y: 11 }],
-      }),
-      4,
-    );
-    expect(next.collaboration_sequence).toBe(4);
-    expect(nodesOf(next, GRAPH_ID)[0]?.position).toEqual({ x: 99, y: 11 });
-    // The other Graph of the Project is not rewritten on the way past.
-    expect(graphOf(next, OTHER_GRAPH_ID)).toBe(otherBefore);
-  });
-
-  it("applies replace_document onto one Graph of the Project document", () => {
-    const next = applyRoomCommandToHead(
-      head,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "replace_document",
-        document: graphDocument(),
-      }),
-      5,
-    );
-    expect(next).toMatchObject({
-      name: "Room project",
-      collaboration_sequence: 5,
-      document: {
-        graphs: [
-          { id: GRAPH_ID, name: "Demo", document: { nodes: [], edges: [] } },
-          { id: OTHER_GRAPH_ID, name: "Other" },
-        ],
-      },
-    });
-  });
-
-  it("applies accepted add and duplicate commands without losing scoped pins", () => {
-    const add = toRoomGraphCommand(
-      { kind: "add_node", node: scopedNode },
-      document,
-      GRAPH_ID,
-    );
-    if (add?.kind !== "in_graph" || add.command.kind !== "add_node") {
-      throw new Error("Expected an addressed add_node");
-    }
-
-    const afterAdd = applyRoomCommandToHead(head, add, 4);
-    expect(nodesOf(afterAdd, GRAPH_ID)[1]).toMatchObject({ id: "scoped" });
-    const afterDuplicate = applyRoomCommandToHead(
-      afterAdd,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "duplicate_node",
-        source_node_id: "scoped",
-        node: { ...add.command.node, id: "scoped-copy" },
-      }),
-      5,
-    );
-    expect(nodesOf(afterDuplicate, GRAPH_ID)[2]).toMatchObject({
-      id: "scoped-copy",
-    });
-    // The pins travelled: a replayed node is still bound to its release.
-    expect(nodesOf(afterDuplicate, GRAPH_ID)[2]).toMatchObject({
-      artifact_type_bindings: [
-        {
-          variable: "T",
-          artifact_type: { id: "table.data", schema_version: 2 },
-        },
+/** The same commands under the name the room knows them by. */
+const renamedEdits: readonly {
+  readonly local: GraphCommand;
+  readonly room: RoomProjectCommand;
+}[] = [
+  {
+    local: {
+      kind: "reorder_input_plug",
+      node_id: "inside",
+      port: "rows",
+      plug_id: "plug-2",
+      to_index: 0,
+    },
+    room: {
+      kind: "set_node_input_plugs",
+      node_id: "inside",
+      input_plugs: [
+        { id: "plug-2", port: "rows" },
+        { id: "plug-1", port: "rows" },
       ],
+      expected_plug_ids: ["plug-1", "plug-2"],
+    },
+  },
+  {
+    local: {
+      kind: "bind_artifact_type",
+      node_id: "inside",
+      variable: "T",
+      artifact_type: { id: "scalar.text", schema_version: 1 },
+    },
+    room: {
+      kind: "set_node_artifact_type_binding",
+      node_id: "inside",
+      binding: {
+        variable: "T",
+        artifact_type: { id: "scalar.text", schema_version: 1 },
+      },
+      expected_binding: { variable: "T", artifact_type: TABLE },
+    },
+  },
+  {
+    local: {
+      kind: "reset_artifact_type_binding",
+      node_id: "inside",
+      variable: "T",
+    },
+    room: {
+      kind: "clear_node_artifact_type_binding",
+      node_id: "inside",
+      variable: "T",
+      expected_binding: { variable: "T", artifact_type: TABLE },
+    },
+  },
+];
+
+const cases = [
+  ...edits.map(({ local, room }) => ({
+    local,
+    room: { kind: local.kind, ...room } as RoomProjectCommand,
+  })),
+  ...renamedEdits,
+];
+
+describe("room command bridge", () => {
+  it.each(cases)(
+    "says $local.kind to the room with what it replaces",
+    ({ local, room }) => {
+      const sent = toRoomGraphCommand(local, document);
+
+      expect(sent).toEqual(room);
+    },
+  );
+
+  it.each(cases)(
+    "gives the head the canvas a local $local.kind gave its sender",
+    ({ local, room }) => {
+      const { name, ...edited } = applyGraphCommandNormalized(document, local);
+
+      const next = applyRoomCommandsToHead(head, [room], 4);
+
+      expect(next).toEqual({
+        ...head,
+        name,
+        document: { schema_version: 8, ...edited },
+        collaboration_sequence: 4,
+      });
+    },
+  );
+
+  it.each<{ what: string; command: GraphCommand }>([
+    {
+      what: "a missing Graph",
+      command: { kind: "rename_graph", graph_id: "gone", name: "Next" },
+    },
+    {
+      what: "a missing member",
+      command: {
+        kind: "assign_to_graph",
+        graph_id: "reports",
+        members: [{ kind: "node", id: "gone" }],
+      },
+    },
+    {
+      what: "a missing step",
+      command: { kind: "refresh_node", node_id: "gone" },
+    },
+    {
+      what: "a missing wire",
+      command: { kind: "update_edge", edge_id: "gone", update: {} },
+    },
+    { what: "no items", command: { kind: "remove_nodes", node_ids: [] } },
+  ])("says nothing about $what", ({ command }) => {
+    const sent = toRoomGraphCommand(command, document);
+
+    expect(sent).toBeNull();
+  });
+
+  it("unsets a cleared config field instead of sending a value JSON drops", () => {
+    const sent = toRoomGraphCommand(
+      {
+        kind: "update_node_configuration",
+        node_id: "inside",
+        field: "threshold",
+        value: undefined,
+      },
+      document,
+    );
+
+    // The frame keeps every key it names: a missing `value` fails the server's
+    // model and used to close the room with protocol_error.
+    expect(JSON.parse(JSON.stringify(sent))).toEqual({
+      kind: "update_node_configuration_and_input_plugs",
+      node_id: "inside",
+      config: { keep: "yes" },
+      input_plugs: [
+        { id: "plug-1", port: "rows" },
+        { id: "plug-2", port: "rows" },
+      ],
+      expected_config: { threshold: 1, keep: "yes" },
+      expected_plug_ids: ["plug-1", "plug-2"],
     });
-    expect(nodesOf(afterDuplicate, OTHER_GRAPH_ID)).toEqual([]);
   });
 
-  it("applies replace_presentation and move_cards onto the addressed Graph", () => {
-    const withCard = applyRoomCommandToHead(
+  it("sends a card's change with the fields it replaces and no others", () => {
+    const sent = toRoomGraphCommand(
+      {
+        kind: "update_card",
+        card_id: "card-1",
+        update: { title: " Sheet 27 " },
+      },
+      document,
+    );
+
+    expect(sent).toEqual({
+      kind: "update_card",
+      card_id: "card-1",
+      patch: { title: "Sheet 27" },
+      expected: { title: document.cards[0]!.title },
+    });
+  });
+
+  it("keeps the canvas's own fields off the wire", () => {
+    const node = {
+      ...newNode,
+      position: { x: 80, y: 120, selected: true },
+      selected: true,
+      onClick: () => undefined,
+    };
+
+    const sent = toRoomGraphCommand({ kind: "add_node", node }, document);
+
+    expect(sent).toStrictEqual({ kind: "add_node", node: newNode });
+  });
+
+  it("copies a step, so editing it later does not change what was sent", () => {
+    const node = { ...newNode, config: { nested: { threshold: 3 } } };
+    const sent = toRoomGraphCommand({ kind: "add_node", node }, document);
+
+    node.config.nested.threshold = 99;
+
+    expect(sent).toMatchObject({
+      node: { config: { nested: { threshold: 3 } } },
+    });
+  });
+
+  it("replaces the whole canvas and leaves the Project its name", () => {
+    const replacement: CanvasDocument = {
+      ...canvas,
+      graphs: [],
+      nodes: [newNode].map((node) => ({ ...node, graph_id: null })),
+      edges: [],
+      origins: [],
+      cards: [],
+      bindings: [],
+      notes: [],
+    };
+
+    const sent = toRoomReplaceCanvasCommand({
+      name: "Imported",
+      document: replacement,
+    });
+    const next = applyRoomCommandsToHead(head, [sent], 8);
+
+    expect(sent).toEqual({ kind: "replace_canvas", document: replacement });
+    expect(next.name).toBe("Archive");
+    expect(next.document).toEqual(replacement);
+  });
+
+  it("puts a step where the server placed it", () => {
+    const accepted: RoomProjectCommand = {
+      kind: "add_node",
+      node: { ...newNode, position: { x: 640, y: 480 } },
+    };
+
+    const local = toLocalGraphCommand(accepted, "Archive");
+
+    expect(local).toEqual({
+      kind: "add_node",
+      node: { ...newNode, position: { x: 640, y: 480 } },
+    });
+  });
+
+  it("folds a batch in order and advances one sequence for all of it", () => {
+    const next = applyRoomCommandsToHead(
       head,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "replace_presentation",
-        presentation: {
-          views: [],
-          cards: [
-            {
-              id: "card-1",
-              position: { x: 1, y: 2 },
-              layout: null,
-              mode: null,
-            },
-          ],
-          links: [],
-          bindings: [],
-          annotations: [],
+      [
+        {
+          kind: "create_graph",
+          graph_id: "maps",
+          name: "Maps",
+          color: "#475569",
+          empty_position: { x: 0, y: 0 },
+          member_assignments: [],
         },
-      }),
-      4,
+        { kind: "add_node", node: { ...newNode, graph_id: "maps" } },
+        toRoomRenameGraphCommand("maps", "Atlas", "Maps"),
+        toRoomRenameProjectCommand("Atlases", "Archive"),
+      ],
+      9,
     );
-    expect(cardsOf(withCard, GRAPH_ID)).toHaveLength(1);
-    expect(cardsOf(withCard, OTHER_GRAPH_ID)).toEqual([]);
-    const moved = applyRoomCommandToHead(
-      withCard,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "move_cards",
-        positions: [{ card_id: "card-1", x: 8, y: 9 }],
-      }),
-      5,
-    );
-    expect(cardsOf(moved, GRAPH_ID)[0]?.position).toEqual({ x: 8, y: 9 });
-    expect(moved.collaboration_sequence).toBe(5);
-  });
 
-  it("folds a command batch and advances the sequence once for the whole batch", () => {
-    const batch: readonly RoomProjectCommand[] = [
-      toRoomRenameGraphCommand(GRAPH_ID, "Renamed", "Demo"),
-      toInGraphCommand(GRAPH_ID, {
-        kind: "move_nodes",
-        positions: [{ node_id: "a", x: 40, y: 50 }],
-      }),
-      toInGraphCommand(OTHER_GRAPH_ID, {
-        kind: "replace_presentation",
-        presentation: {
-          views: [],
-          cards: [
-            {
-              id: "card-other",
-              position: { x: 3, y: 4 },
-              layout: null,
-              mode: null,
-            },
-          ],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
-      }),
-    ];
-
-    const next = applyRoomCommandsToHead(head, batch, 9);
-
-    // One batch is one unit of work: three commands, one sequence number.
     expect(next.collaboration_sequence).toBe(9);
-    expect(graphOf(next, GRAPH_ID)?.name).toBe("Renamed");
-    expect(nodesOf(next, GRAPH_ID)[0]?.position).toEqual({ x: 40, y: 50 });
-    expect(cardsOf(next, OTHER_GRAPH_ID)).toHaveLength(1);
-    // A batch may rename a Graph without renaming the Project that holds it.
-    expect(next.name).toBe("Room project");
-  });
-
-  it("reaches one Graph of the Project the way a canvas does", () => {
-    expect(defaultGraphId(head)).toBe(GRAPH_ID);
-
-    const saved = savedGraphFromProjectHead(head, OTHER_GRAPH_ID);
-    expect(saved).toEqual({
-      id: OTHER_GRAPH_ID,
-      name: "Other",
-      // A save is compared against the Project's collaboration sequence.
-      revision: head.collaboration_sequence,
-      created_at: head.updated_at,
-      updated_at: head.updated_at,
-      document: graphDocument(),
+    expect(next.name).toBe("Atlases");
+    expect(next.document.graphs.at(-1)).toEqual({
+      id: "maps",
+      name: "Atlas",
+      color: "#475569",
+      empty_position: { x: 0, y: 0 },
     });
-    expect(savedGraphFromProjectHead(head, UNKNOWN_GRAPH_ID)).toBeNull();
-    // A Graph with no authored Graphs leaves the canvas with nothing to open.
-    expect(defaultGraphId({ ...head, document: { graphs: [] } })).toBeNull();
-  });
-
-  it("reports the Graph a batch is addressed to, and none when it is mixed", () => {
-    expect(
-      commandBatchGraphId([
-        toInGraphCommand(GRAPH_ID, {
-          kind: "remove_nodes",
-          node_ids: ["a"],
-        }),
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "b", x: 1, y: 1 }],
-        }),
-      ]),
-    ).toBe(GRAPH_ID);
-    // Two Graphs in one batch name no single Graph for a canvas to apply.
-    expect(
-      commandBatchGraphId([
-        toInGraphCommand(GRAPH_ID, { kind: "remove_nodes", node_ids: ["a"] }),
-        toInGraphCommand(OTHER_GRAPH_ID, {
-          kind: "remove_nodes",
-          node_ids: ["b"],
-        }),
-      ]),
-    ).toBeNull();
-    // A Project-level batch addresses the Project, not a Graph.
-    expect(
-      commandBatchGraphId([
-        toRoomRenameProjectCommand("Project", "Room project"),
-      ]),
-    ).toBeNull();
-  });
-
-  it("applies Project-level commands to the Project, not into a Graph", () => {
-    const renamed = applyRoomCommandToHead(
-      head,
-      toRoomRenameProjectCommand("Renamed project", "Room project"),
-      4,
-    );
-    expect(renamed.name).toBe("Renamed project");
-    expect(renamed.collaboration_sequence).toBe(4);
-    // The Graphs and their documents are untouched by a Project rename.
-    expect(renamed.document.graphs).toEqual(head.document.graphs);
-
-    const added = applyRoomCommandToHead(
-      renamed,
-      {
-        kind: "add_graph",
-        graph_id: UNKNOWN_GRAPH_ID,
-        name: "Third",
-      },
-      5,
-    );
-    expect(added.document.graphs.map((candidate) => candidate.name)).toEqual([
-      "Demo",
-      "Other",
-      "Third",
-    ]);
-    expect(graphOf(added, UNKNOWN_GRAPH_ID)?.document.nodes).toEqual([]);
-
-    // A refresh raises the generation a node's inputs are pinned to; the
-    // document itself does not change, and the instance state comes from the Run.
-    const refreshed = applyRoomCommandToHead(
-      added,
-      {
-        kind: "refresh_node",
-        graph_id: GRAPH_ID,
-        node_id: "a",
-        expected_generation: 0,
-      },
-      6,
-    );
-    expect(refreshed.collaboration_sequence).toBe(6);
-    expect(graphOf(refreshed, GRAPH_ID)).toEqual(graphOf(added, GRAPH_ID));
-
-    const removed = applyRoomCommandToHead(
-      refreshed,
-      { kind: "remove_graph", graph_id: OTHER_GRAPH_ID },
-      7,
-    );
-    expect(removed.document.graphs.map((candidate) => candidate.id)).toEqual([
-      GRAPH_ID,
-      UNKNOWN_GRAPH_ID,
-    ]);
-    expect(removed.collaboration_sequence).toBe(7);
-  });
-
-  it("appends a call node without wiping the Graph's presentation", () => {
-    const withCard = applyRoomCommandToHead(
-      head,
-      toInGraphCommand(GRAPH_ID, {
-        kind: "replace_presentation",
-        presentation: {
-          views: [],
-          cards: [
-            {
-              id: "card-1",
-              position: { x: 1, y: 2 },
-              layout: null,
-              mode: null,
-            },
-          ],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
-      }),
-      4,
-    );
-
-    const next = applyRoomCommandToHead(
-      withCard,
-      {
-        kind: "add_call_node",
-        graph_id: GRAPH_ID,
-        node_id: "call-1",
-        callee_graph_id: OTHER_GRAPH_ID,
-        position: { x: 30, y: 40 },
-      },
-      5,
-    );
-
-    // The server appends a node; it never converts the one already there.
-    const callNode = nodesOf(next, GRAPH_ID).find(
-      (candidate) => candidate.id === "call-1",
-    );
-    expect(callNode).toEqual({
-      id: "call-1",
-      kind: "call",
-      operator_id: OTHER_GRAPH_ID,
-      operator_version: 1,
-      position: { x: 30, y: 40 },
-      config: {},
-      input_plugs: [],
-      artifact_type_bindings: [],
+    expect(next.document.nodes.at(-1)).toMatchObject({
+      id: "copy",
+      graph_id: "maps",
     });
-    expect(
-      nodesOf(next, GRAPH_ID).find((candidate) => candidate.id === "a"),
-    ).toEqual(document.nodes[0]);
-    // The Graph keeps the cards it already had: placing a call is not a
-    // reason to drop the rest of the Graph's presentation.
-    expect(cardsOf(next, GRAPH_ID)).toHaveLength(1);
-    expect(next.collaboration_sequence).toBe(5);
+    expect(next.document.nodes.slice(0, 2)).toMatchObject(canvas.nodes);
   });
 
-  it("leaves the Graph alone when an added call node repeats a node id", () => {
-    const nodesBefore = nodesOf(head, GRAPH_ID);
+  it("refuses a batch that does not fit the head", () => {
+    const fold = () =>
+      applyRoomCommandsToHead(
+        head,
+        [toRoomRenameGraphCommand("gone", "Ghost", "Whatever")],
+        4,
+      );
 
-    const next = applyRoomCommandToHead(
-      head,
-      {
-        kind: "add_call_node",
-        graph_id: GRAPH_ID,
-        node_id: "a",
-        callee_graph_id: OTHER_GRAPH_ID,
-        position: { x: 30, y: 40 },
-      },
-      5,
-    );
-
-    // The server rejects a duplicate id, so the accepted batch this client
-    // heard cannot have rewritten the node it already held: the nodes stay.
-    expect(nodesOf(next, GRAPH_ID)).toBe(nodesBefore);
-    expect(graphOf(next, GRAPH_ID)).toBe(graphOf(head, GRAPH_ID));
-    // ...and the sequence still moves, which is what lets the next command apply.
-    expect(next.collaboration_sequence).toBe(5);
+    expect(fold).toThrow();
   });
 
-  it("leaves every Graph untouched by a command for a Graph the head lacks, and still advances", () => {
-    const graphsBefore = head.document.graphs;
+  it("refuses a command kind it does not know", () => {
+    const unknown = { kind: "fold_graph" } as unknown as RoomProjectCommand;
 
-    const afterInGraph = applyRoomCommandToHead(
-      head,
-      toInGraphCommand(UNKNOWN_GRAPH_ID, {
-        kind: "move_nodes",
-        positions: [{ node_id: "ghost", x: 1, y: 1 }],
-      }),
-      4,
-    );
-    // Inventing the Graph would hide a protocol fault the caller must resolve
-    // by rehydrating, so no Graph is created and none is rewritten...
-    expect(afterInGraph.document.graphs).toBe(graphsBefore);
-    // ...but the sequence still moves, which is the difference between waiting
-    // for a snapshot and stalling on this command forever.
-    expect(afterInGraph.collaboration_sequence).toBe(4);
+    const map = () => toLocalGraphCommand(unknown, "Archive");
 
-    const afterRename = applyRoomCommandToHead(
-      afterInGraph,
-      toRoomRenameGraphCommand(UNKNOWN_GRAPH_ID, "Ghost", "Whatever"),
-      5,
-    );
-    expect(
-      afterRename.document.graphs.map((candidate) => candidate.name),
-    ).toEqual(["Demo", "Other"]);
-    expect(afterRename.document.graphs[0]).toBe(graphsBefore[0]);
-    expect(afterRename.document.graphs[1]).toBe(graphsBefore[1]);
-    expect(afterRename.collaboration_sequence).toBe(5);
+    expect(map).toThrow("fold_graph");
   });
 });

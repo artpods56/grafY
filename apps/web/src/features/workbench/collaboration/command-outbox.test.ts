@@ -5,6 +5,7 @@ import {
   ProjectRoomCommandOutbox,
   type ProjectRoomHeadPointer,
 } from "./command-outbox";
+import { emptyCanvasDocument } from "../authoring/graph-document";
 import type {
   ProjectCommandAcceptedMessage,
   ProjectCommandReceiptMessage,
@@ -12,26 +13,27 @@ import type {
   RoomProjectCommand,
 } from "./protocol";
 
-const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
 const EPOCH_ONE = "33333333-3333-4333-8333-333333333333";
 const EPOCH_TWO = "44444444-4444-4444-8444-444444444444";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 
-/** A Project-level command: it renames the Project, not one of its Graphs. */
 function renameProject(name: string): RoomProjectCommand {
   return { kind: "rename_project", name, expected_name: "Room project" };
 }
 
-/** One command addressed inside a Graph, as a batch entry. */
 function moveNode(nodeId: string, x: number): RoomProjectCommand {
-  return {
-    kind: "in_graph",
-    graph_id: GRAPH_ID,
-    command: { kind: "move_nodes", positions: [{ node_id: nodeId, x, y: 0 }] },
-  };
+  return { kind: "move_nodes", positions: [{ node_id: nodeId, x, y: 0 }] };
 }
 
-/** A save batch: the Graph's new name and its new document travel together. */
+function moveCard(cardId: string, x: number): RoomProjectCommand {
+  return { kind: "move_cards", positions: [{ card_id: cardId, x, y: 0 }] };
+}
+
+function moveNote(noteId: string, x: number): RoomProjectCommand {
+  return { kind: "move_notes", positions: [{ note_id: noteId, x, y: 0 }] };
+}
+
+/** A name and a move that travel together. */
 function batch(name: string): readonly RoomProjectCommand[] {
   return [renameProject(name), moveNode("a", 10)];
 }
@@ -51,7 +53,7 @@ function acceptedMessage(
   overrides: Partial<ProjectCommandAcceptedMessage> = {},
 ): ProjectCommandAcceptedMessage {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: EPOCH_ONE,
@@ -72,7 +74,7 @@ function receiptMessage(
   overrides: Partial<ProjectCommandReceiptMessage> = {},
 ): ProjectCommandReceiptMessage {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -91,7 +93,7 @@ function rejectedMessage(
   overrides: Partial<ProjectCommandRejectedMessage> = {},
 ): ProjectCommandRejectedMessage {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.rejected",
     command_id: commandId,
     error_code: "head_conflict",
@@ -383,7 +385,7 @@ describe("ProjectRoomCommandOutbox", () => {
     });
   });
 
-  it("supersedes an unsent snapshot batch by its inner kind, addressed or bare", async () => {
+  it("supersedes an unsent canvas with a newer one", async () => {
     let head: ProjectRoomHeadPointer | null = {
       room_epoch: EPOCH_ONE,
       collaboration_sequence: 4,
@@ -393,26 +395,21 @@ describe("ProjectRoomCommandOutbox", () => {
       createCommandId: nextId(["command-a", "command-b", "command-c"]),
     });
 
-    const replaceDocument = (cardId: string): readonly RoomProjectCommand[] => [
+    const replaceCanvas = (noteId: string): readonly RoomProjectCommand[] => [
       {
-        kind: "in_graph",
-        graph_id: GRAPH_ID,
-        command: {
-          kind: "replace_document",
-          document: {
-            schema_version: 7,
-            nodes: [],
-            edges: [],
-            origins: [],
-            agents: [],
-            presentation: {
-              views: [],
-              cards: [{ id: cardId, position: { x: 1, y: 1 } }],
-              links: [],
-              bindings: [],
-              annotations: [],
+        kind: "replace_canvas",
+        document: {
+          ...emptyCanvasDocument(),
+          notes: [
+            {
+              id: noteId,
+              graph_id: null,
+              position: { x: 1, y: 1 },
+              layout: { width: 200, height: 100 },
+              text: "",
+              color: "#475569",
             },
-          },
+          ],
         },
       },
     ];
@@ -420,10 +417,8 @@ describe("ProjectRoomCommandOutbox", () => {
     const first = outbox.submit([renameProject("In flight")]);
     expect(first.sends).toHaveLength(1);
 
-    // A save snapshot replaces a whole body, so an unsent one is worthless as
-    // soon as a newer snapshot of the same kind is queued.
-    const stale = outbox.submit(replaceDocument("stale"));
-    const latest = outbox.submit(replaceDocument("latest"));
+    const stale = outbox.submit(replaceCanvas("note-stale"));
+    const latest = outbox.submit(replaceCanvas("note-latest"));
     await expect(stale.promise).rejects.toMatchObject({
       errorCode: "superseded",
     });
@@ -435,7 +430,7 @@ describe("ProjectRoomCommandOutbox", () => {
 
     // The in-flight Project rename settles, then the surviving snapshot goes.
     const released = outbox.applyReceipt(receiptMessage("command-a"));
-    expect(released[0]?.message.commands).toEqual(replaceDocument("latest"));
+    expect(released[0]?.message.commands).toEqual(replaceCanvas("note-latest"));
     await expect(first.promise).resolves.toMatchObject({
       receipt: { accepted_sequence: 5 },
     });
@@ -489,5 +484,107 @@ describe("ProjectRoomCommandOutbox", () => {
       observed_sequence: 0,
     });
     second.promise.catch(() => undefined);
+  });
+
+  describe("while the room is busy with another batch", () => {
+    function busyOutbox() {
+      let head: ProjectRoomHeadPointer = {
+        room_epoch: EPOCH_ONE,
+        collaboration_sequence: 4,
+      };
+      const outbox = new ProjectRoomCommandOutbox({
+        headPointer: () => head,
+        createCommandId: nextId(["busy", "command-b", "command-c"]),
+      });
+      void outbox.submit([renameProject("In flight")]).promise;
+      return {
+        outbox,
+        /** The batch in flight lands; returns what is sent after it. */
+        release: () => {
+          head = { ...head, collaboration_sequence: 5 };
+          return outbox.applyReceipt(receiptMessage("busy"));
+        },
+      };
+    }
+
+    it("sends one batch for repeated moves of the same items and settles each caller", async () => {
+      const { outbox, release } = busyOutbox();
+
+      const first = outbox.submit([
+        moveNode("a", 1),
+        moveCard("card-a", 1),
+        moveNote("note-a", 1),
+      ]);
+      const second = outbox.submit([
+        moveNote("note-a", 2),
+        moveNode("a", 2),
+        moveCard("card-a", 2),
+      ]);
+      const pending = outbox.pendingCount();
+      const sends = release();
+      outbox.applyReceipt(receiptMessage("command-b"));
+
+      expect(pending).toBe(2);
+      expect(sends.map((send) => send.message.commands)).toEqual([
+        [moveNote("note-a", 2), moveNode("a", 2), moveCard("card-a", 2)],
+      ]);
+      const results = await Promise.all([first.promise, second.promise]);
+      expect(results.map((result) => result.receipt.command_id)).toEqual([
+        "command-b",
+        "command-b",
+      ]);
+      expect(outbox.pendingCount()).toBe(0);
+    });
+
+    it.each([
+      { what: "other steps", next: [moveNode("b", 2)] },
+      { what: "more steps", next: [moveNode("a", 2), moveNode("b", 2)] },
+      { what: "a card with the step's id", next: [moveCard("a", 2)] },
+      {
+        what: "the same step beside another edit",
+        next: [moveNode("a", 2), renameProject("Moved")],
+      },
+    ])("keeps a move apart from one of $what", ({ next }) => {
+      const { outbox } = busyOutbox();
+      outbox.submit([moveNode("a", 1)]).promise.catch(() => undefined);
+
+      outbox.submit(next).promise.catch(() => undefined);
+
+      expect(outbox.pendingCount()).toBe(3);
+    });
+
+    it("keeps moves apart that have another edit between them", () => {
+      const { outbox, release } = busyOutbox();
+      const edits = [
+        [moveNode("a", 1)],
+        [renameProject("Between")],
+        [moveNode("a", 2)],
+      ];
+
+      for (const edit of edits)
+        outbox.submit(edit).promise.catch(() => undefined);
+
+      expect(outbox.pendingCount()).toBe(4);
+      expect(release()[0]?.message.commands).toEqual([moveNode("a", 1)]);
+    });
+
+    it("never changes a batch that was sent once", () => {
+      let head: ProjectRoomHeadPointer | null = {
+        room_epoch: EPOCH_ONE,
+        collaboration_sequence: 4,
+      };
+      const outbox = new ProjectRoomCommandOutbox({ headPointer: () => head });
+      outbox.submit([moveNode("a", 1)]).promise.catch(() => undefined);
+      outbox.interruptInFlight();
+      const kept = head;
+      head = null;
+
+      outbox.submit([moveNode("a", 2)]).promise.catch(() => undefined);
+      head = kept;
+      const replayed = outbox.finishHeadRehydration();
+
+      expect(outbox.pendingCount()).toBe(2);
+      expect(replayed[0]?.message.commands).toEqual([moveNode("a", 1)]);
+    });
   });
 });

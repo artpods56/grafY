@@ -22,15 +22,12 @@ import {
   type ArtifactRefSequence,
   type CallNodeToolArgument,
   type CallNodeToolRequest,
-  type GraphDefinition,
   type GraphConversion,
-  type NodeRegistry,
 } from "@/lib/api";
 import { callNodeTool, callGraphTool } from "@/lib/api/runs";
 import { ApiError } from "@/lib/api/client";
 
-import type { ToolSecretStatuses } from "./types";
-import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
+import type { PaneLiveToolGraph } from "./types";
 import {
   MIN_POLYGON_VERTICES,
   type EditableTextRegion,
@@ -322,7 +319,6 @@ function throwIfAborted(signal: AbortSignal): void {
 export interface CallMatchedToolInput {
   readonly workspaceId: string;
   readonly projectId: string;
-  readonly graphId: string;
   readonly tool: MatchedGraphTool;
   readonly signal: AbortSignal;
 }
@@ -335,7 +331,6 @@ export interface CallMatchedToolInput {
 export async function callMatchedTool({
   workspaceId,
   projectId,
-  graphId,
   tool,
   signal,
 }: CallMatchedToolInput): Promise<LiveToolResult> {
@@ -359,7 +354,6 @@ export async function callMatchedTool({
     });
   }
   throwIfAborted(signal);
-  const targetGraphId = tool.graphId ?? graphId;
   const body: CallNodeToolRequest = {
     arguments: args,
     call_path: [],
@@ -371,7 +365,7 @@ export async function callMatchedTool({
       ? await callGraphTool(
           workspaceId,
           projectId,
-          targetGraphId,
+          tool.graphId,
           // Every open step is an output of a Graph; compute only the one read.
           {
             arguments: args,
@@ -379,14 +373,7 @@ export async function callMatchedTool({
           },
           signal,
         )
-      : await callNodeTool(
-          workspaceId,
-          projectId,
-          targetGraphId,
-          tool.nodeId,
-          body,
-          signal,
-        );
+      : await callNodeTool(workspaceId, projectId, tool.nodeId, body, signal);
   throwIfAborted(signal);
   return {
     tool,
@@ -400,16 +387,10 @@ export async function callMatchedTool({
 }
 
 export interface UseLiveNodeToolInput {
-  readonly projectGraphs?: readonly GraphDefinition[];
-  readonly secretStatusesByGraph?: ToolSecretStatuses;
   readonly workspaceId: string;
-  readonly projectId: string | null;
-  readonly graphId: string | null;
+  /** The canvas whose tools the pane may run; null where none is open. */
+  readonly host: PaneLiveToolGraph | null;
   readonly selection: PaneSelection | null;
-  readonly nodes: readonly WorkflowNode[];
-  readonly edges: readonly WorkflowEdge[];
-  readonly registry: NodeRegistry | null;
-  readonly canStartRun: boolean;
   /** Changing this key (e.g. artifactId + page or active record key) aborts in-flight calls and clears stale previews. */
   readonly scopeKey?: string;
   readonly onResult?: (result: LiveToolResult) => void;
@@ -439,39 +420,25 @@ export function useLiveNodeTool(
 ): UseLiveNodeToolResult {
   const {
     workspaceId,
-    projectId,
-    graphId,
+    host,
     selection,
-    projectGraphs,
-    secretStatusesByGraph,
-    nodes,
-    edges,
-    registry,
-    canStartRun,
     scopeKey: selectionScope,
     onResult,
   } = input;
+  const projectId = host?.projectId ?? null;
+  const canStartRun = host?.canStartRun ?? false;
 
   const tools = React.useMemo(() => {
-    if (!selection || !registry || !projectId || !graphId) return EMPTY_TOOLS;
+    if (!selection || !host?.registry || !host.projectId) return EMPTY_TOOLS;
     if (selection.kind === "geo-query" || selection.kind === "tiff-window")
-      return matchingProjectToolsForSelection(
-        selection,
-        { graphId, nodes, edges, secretStatusesByGraph },
-        projectGraphs,
-        registry,
-      );
-    return matchingGraphNodesForSelection(selection, nodes, edges, registry);
-  }, [
-    edges,
-    graphId,
-    nodes,
-    projectId,
-    registry,
-    selection,
-    projectGraphs,
-    secretStatusesByGraph,
-  ]);
+      return matchingProjectToolsForSelection(selection, host, host.registry);
+    return matchingGraphNodesForSelection(
+      selection,
+      host.nodes,
+      host.edges,
+      host.registry,
+    );
+  }, [host, selection]);
 
   const scopeKey =
     selection?.kind === "geo-query" || selection?.kind === "tiff-window"
@@ -529,7 +496,7 @@ export function useLiveNodeTool(
 
   const run = React.useCallback(
     async (tool: MatchedGraphTool) => {
-      if (!canStartRun || !projectId || !graphId || tool.disabledReason) return;
+      if (!canStartRun || !projectId || tool.disabledReason) return;
       if (
         selection?.kind === "tiff-window" &&
         !tools.some(
@@ -564,7 +531,6 @@ export function useLiveNodeTool(
         const result = await callMatchedTool({
           workspaceId,
           projectId,
-          graphId,
           tool,
           signal: controller.signal,
         });
@@ -591,7 +557,6 @@ export function useLiveNodeTool(
     },
     [
       canStartRun,
-      graphId,
       projectId,
       scopeKey,
       settle,

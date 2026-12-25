@@ -1,83 +1,65 @@
 import type {
+  CanvasCardPatch,
+  CanvasDocument,
+  CanvasNotePatch,
   CollaborativeHead,
-  GraphDefinition,
-  GraphDraft,
-  GraphPresentationDocument,
-  InGraphCommand,
+  GraphMemberAssignment,
   ProjectCommand,
-  SavedGraph,
-  SavedGraphDocument,
-  SavedGraphNode,
 } from "@/lib/api";
 
 import {
-  emptyGraphPresentation,
-  presentationFromGraphDocument,
-  type GraphPresentation,
-} from "../artifacts/card-presentation";
-import {
-  applyGraphCommand,
+  applyGraphCommandNormalized,
   authoredGraphDocument,
-  createGraphDraft,
-  projectSavedGraphNode,
-  projectSavedGraphEdge,
-  projectSavedGraphOrigin,
+  createCanvasDraft,
+  projectCanvasBinding,
+  projectCanvasCard,
+  projectCanvasEdge,
+  projectCanvasGraph,
+  projectCanvasNode,
+  projectCanvasNote,
+  projectCanvasOrigin,
   type AuthoredGraphDocument,
+  type AuthoredGraphNode,
+  type CanvasDraft,
   type GraphCommand,
 } from "../authoring/graph-document";
-import { CALL_NODE_OPERATOR_VERSION } from "../authoring/project-graphs";
+import {
+  graphMemberIds,
+  type CanvasMemberRef,
+} from "../authoring/graph-frames";
 
 /** One Project command batch entry, as the room carries it. */
 export type RoomProjectCommand = ProjectCommand;
 
-/** A command that addresses the inside of one Graph. */
-export type RoomGraphBodyCommand = InGraphCommand["command"];
+type Identified = { readonly id: string };
 
-function asRoomBody(value: unknown): RoomGraphBodyCommand {
-  return value as RoomGraphBodyCommand;
+function findById<Item extends Identified>(
+  items: readonly Item[],
+  id: string,
+): Item | undefined {
+  return items.find((item) => item.id === id);
 }
 
-/** Address a Graph command to the Graph it belongs to. */
-export function toInGraphCommand(
-  graphId: string,
-  command: RoomGraphBodyCommand,
-): InGraphCommand {
-  return { kind: "in_graph", graph_id: graphId, command };
+/** The document as the server stores it, without the Project's name. */
+function canvasOf(document: AuthoredGraphDocument): CanvasDocument {
+  return createCanvasDraft(document).document;
 }
 
 /**
- * Project the Workbench draft into the wire contract for one Graph.
- *
- * The Graph's own name is not part of its document: renaming it is a Project
- * command of its own, so a save that carries a new name sends both.
+ * Replace the whole canvas: an import, or a draft the room must take as it is.
+ * It overwrites whatever else changed, so the server takes it only at the exact
+ * sequence this client has read. Every other edit has a command of its own.
  */
-export function toRoomReplaceDocumentCommand(
-  draft: GraphDraft,
-  graphId: string,
+export function toRoomReplaceCanvasCommand(
+  draft: CanvasDraft,
 ): RoomProjectCommand {
-  const document = authoredGraphDocument(draft);
-  const presentation = draft.document.presentation ?? emptyGraphPresentation();
-  const command: RoomGraphBodyCommand = {
-    kind: "replace_document",
-    document: {
-      schema_version: 7,
-      nodes: document.nodes.map(projectSavedGraphNode),
-      edges: document.edges.map(projectSavedGraphEdge),
-      origins: document.origins.map(projectSavedGraphOrigin),
-      agents: [],
-      presentation: {
-        annotations: [...presentation.annotations],
-        bindings: [...presentation.bindings],
-        links: [...presentation.links],
-        cards: [...presentation.cards],
-        views: [...presentation.views],
-      },
-    },
+  return {
+    kind: "replace_canvas",
+    document: canvasOf(authoredGraphDocument(draft)),
   };
-  return toInGraphCommand(graphId, command);
 }
 
-/** Rename the Graph itself. Graphs are named by the Project that holds them. */
+/** Rename one Graph of the Project. */
 export function toRoomRenameGraphCommand(
   graphId: string,
   name: string,
@@ -99,70 +81,153 @@ export function toRoomRenameProjectCommand(
   return { kind: "rename_project", name, expected_name: expectedName };
 }
 
+/** Each member with the Graph it stands in now; null when one is missing. */
+function memberAssignments(
+  document: AuthoredGraphDocument,
+  members: readonly CanvasMemberRef[],
+): GraphMemberAssignment[] | null {
+  const items = {
+    node: document.nodes,
+    card: document.cards,
+    note: document.notes,
+  };
+  const assignments: GraphMemberAssignment[] = [];
+  for (const { kind, id } of members) {
+    const item = findById<Identified & { graph_id?: string | null }>(
+      items[kind],
+      id,
+    );
+    if (!item) return null;
+    assignments.push({ kind, id, expected_graph_id: item.graph_id ?? null });
+  }
+  return assignments;
+}
+
+/**
+ * A patch and what it replaces, naming the same fields. A field the patch
+ * leaves out is neither compared nor changed.
+ */
+function patchWithExpected<Patch extends object>(
+  before: Required<Patch>,
+  after: Required<Patch>,
+  update: Patch,
+): { patch: Patch; expected: Patch } | null {
+  const patch: Partial<Patch> = {};
+  const expected: Partial<Patch> = {};
+  let named = false;
+  for (const field of Object.keys(update) as (keyof Patch)[]) {
+    if (update[field] === undefined) continue;
+    named = true;
+    patch[field] = after[field];
+    expected[field] = before[field];
+  }
+  return named ? { patch: patch as Patch, expected: expected as Patch } : null;
+}
+
+function plugIds(node: AuthoredGraphNode): string[] {
+  return node.input_plugs.map((plug) => plug.id);
+}
+
 /**
  * Map a local authoring command to the Project command that carries it.
  *
- * Every Graph command is addressed to one Graph, so `graphId` is required: a
- * Project holds several Graphs and an unaddressed edit names none of them.
- * Renaming a Graph is the exception that proves the rule — the name belongs to
- * the Project, so it leaves as a Project command, not as an edit inside one.
+ * `document` is the canvas right before this command: the server compares what
+ * an edit replaces with what its sender saw. Null means the command has nothing
+ * to say to the room, because what it edits is not on that canvas.
  */
 export function toRoomGraphCommand(
   command: GraphCommand,
   document: AuthoredGraphDocument,
-  graphId: string,
 ): RoomProjectCommand | null {
-  if (command.kind === "rename_graph") {
-    return toRoomRenameGraphCommand(graphId, command.name, document.name);
-  }
-  const body = toRoomGraphBodyCommand(command, document);
-  if (body === null) return null;
-  return toInGraphCommand(graphId, body);
-}
-
-/** The Graph-scoped half of the mapping, without its Project wrapper. */
-export function toRoomGraphBodyCommand(
-  command: GraphCommand,
-  document: AuthoredGraphDocument,
-): RoomGraphBodyCommand | null {
   switch (command.kind) {
-    case "move_nodes":
-      return asRoomBody({
-        kind: "move_nodes",
-        positions: command.positions.map((position) => ({
-          node_id: position.node_id,
-          x: position.x,
-          y: position.y,
-        })),
-      });
-    case "add_node":
-      return { kind: "add_node", node: projectSavedGraphNode(command.node) };
-    case "remove_nodes":
-      return asRoomBody({
-        kind: "remove_nodes",
-        node_ids: [...command.node_ids],
-      });
-    case "add_edge":
-      return { kind: "add_edge", edge: projectSavedGraphEdge(command.edge) };
-    case "remove_edges":
-      return asRoomBody({
-        kind: "remove_edges",
-        edge_ids: [...command.edge_ids],
-      });
-    case "add_origin":
+    case "rename_project":
+      return toRoomRenameProjectCommand(command.name, document.name.trim());
+    case "replace_document":
       return {
-        kind: "add_origin",
-        origin: projectSavedGraphOrigin(command.origin),
+        kind: "replace_canvas",
+        document: canvasOf(command.document),
       };
-    case "remove_origins":
-      return asRoomBody({
-        kind: "remove_origins",
-        origin_ids: [...command.origin_ids],
-      });
+
+    // Graphs
+    case "create_graph": {
+      const assignments = memberAssignments(document, command.members);
+      if (!assignments) return null;
+      const graph = projectCanvasGraph(command.graph);
+      return {
+        kind: "create_graph",
+        graph_id: graph.id,
+        name: graph.name,
+        color: graph.color,
+        empty_position: graph.empty_position ?? null,
+        member_assignments: assignments,
+      };
+    }
+    case "rename_graph": {
+      const graph = findById(document.graphs, command.graph_id);
+      if (!graph) return null;
+      return toRoomRenameGraphCommand(graph.id, command.name, graph.name);
+    }
+    case "update_graph_style": {
+      const graph = findById(document.graphs, command.graph_id);
+      if (!graph) return null;
+      return {
+        kind: "update_graph_style",
+        graph_id: graph.id,
+        color: command.color,
+        expected_color: graph.color,
+      };
+    }
+    case "move_empty_graph":
+      return {
+        kind: "move_empty_graph",
+        graph_id: command.graph_id,
+        position: { x: command.position.x, y: command.position.y },
+      };
+    case "assign_to_graph": {
+      const assignments = memberAssignments(document, command.members);
+      if (!assignments?.length) return null;
+      return {
+        kind: "assign_to_graph",
+        graph_id: command.graph_id,
+        assignments,
+      };
+    }
+    case "dissolve_graph":
+    case "remove_graph":
+      if (!findById(document.graphs, command.graph_id)) return null;
+      return {
+        kind: command.kind,
+        graph_id: command.graph_id,
+        expected_member_ids: graphMemberIds(document, command.graph_id),
+      };
+
+    // Steps
+    case "add_node":
+      return { kind: "add_node", node: projectCanvasNode(command.node) };
+    case "duplicate_nodes":
+      if (command.duplicates.length === 0) return null;
+      return {
+        kind: "duplicate_nodes",
+        duplicates: command.duplicates.map(({ source_node_id, node }) => ({
+          source_node_id,
+          node: projectCanvasNode(node),
+        })),
+      };
+    case "remove_nodes":
+      if (command.node_ids.length === 0) return null;
+      return { kind: "remove_nodes", node_ids: [...command.node_ids] };
+    case "move_nodes":
+      if (command.positions.length === 0) return null;
+      return {
+        kind: "move_nodes",
+        positions: command.positions.map(({ node_id, x, y }) => ({
+          node_id,
+          x,
+          y,
+        })),
+      };
     case "update_node_configuration": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
+      const node = findById(document.nodes, command.node_id);
       if (!node) return null;
       if (command.value === undefined) {
         // A cleared field is unset, not null: JSON drops an undefined `value`,
@@ -172,619 +237,455 @@ export function toRoomGraphBodyCommand(
         const current = node.config ?? {};
         const config = { ...current };
         delete config[command.field];
-        return asRoomBody({
+        return {
           kind: "update_node_configuration_and_input_plugs",
-          node_id: command.node_id,
+          node_id: node.id,
           config,
           input_plugs: [...node.input_plugs],
           expected_config: { ...current },
-          expected_plug_ids: node.input_plugs.map((plug) => plug.id),
-        });
+          expected_plug_ids: plugIds(node),
+        };
       }
-      return asRoomBody({
+      return {
         kind: "update_node_configuration",
-        node_id: command.node_id,
+        node_id: node.id,
         field: command.field,
         value: command.value,
         expected_value: node.config?.[command.field] ?? null,
-      });
+      };
     }
     case "update_node_layout": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
+      const node = findById(document.nodes, command.node_id);
       if (!node) return null;
-      return asRoomBody({
+      return {
         kind: "update_node_layout",
-        node_id: command.node_id,
+        node_id: node.id,
         layout: command.layout ?? null,
         expected_layout: node.layout ?? null,
-      });
+      };
+    }
+    case "add_input_plug":
+    case "remove_input_plug":
+    case "reorder_input_plug":
+    case "set_input_plugs": {
+      const node = findById(document.nodes, command.node_id);
+      if (!node) return null;
+      const next = findById(
+        applyGraphCommandNormalized(document, command).nodes,
+        node.id,
+      );
+      if (!next) return null;
+      return {
+        kind: "set_node_input_plugs",
+        node_id: node.id,
+        input_plugs: [...next.input_plugs],
+        expected_plug_ids: plugIds(node),
+      };
     }
     case "update_node_configuration_and_input_plugs": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
+      const node = findById(document.nodes, command.node_id);
       if (!node) return null;
-      return asRoomBody({
+      return {
         kind: "update_node_configuration_and_input_plugs",
-        node_id: command.node_id,
+        node_id: node.id,
         config: { ...command.config },
         input_plugs: [...command.input_plugs],
-        expected_config: { ...(node.config ?? {}) },
-        expected_plug_ids: node.input_plugs.map((plug) => plug.id),
-      });
+        expected_config: { ...node.config },
+        expected_plug_ids: plugIds(node),
+      };
     }
     case "bind_artifact_type": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
+      const node = findById(document.nodes, command.node_id);
       if (!node) return null;
-      const current = node.artifact_type_bindings.find(
-        (binding) => binding.variable === command.variable,
-      );
-      return asRoomBody({
+      return {
         kind: "set_node_artifact_type_binding",
-        node_id: command.node_id,
+        node_id: node.id,
         binding: {
           variable: command.variable,
           artifact_type: command.artifact_type,
         },
-        expected_binding: current ?? null,
-      });
+        expected_binding:
+          node.artifact_type_bindings.find(
+            (binding) => binding.variable === command.variable,
+          ) ?? null,
+      };
     }
     case "reset_artifact_type_binding": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
-      const current = node?.artifact_type_bindings.find(
+      const current = findById(
+        document.nodes,
+        command.node_id,
+      )?.artifact_type_bindings.find(
         (binding) => binding.variable === command.variable,
       );
       if (!current) return null;
-      return asRoomBody({
+      return {
         kind: "clear_node_artifact_type_binding",
         node_id: command.node_id,
         variable: command.variable,
         expected_binding: current,
-      });
+      };
     }
+    case "refresh_node": {
+      const node = findById(document.nodes, command.node_id);
+      if (!node) return null;
+      return {
+        kind: "refresh_node",
+        node_id: node.id,
+        expected_generation: node.refresh_generation,
+      };
+    }
+
+    // Wires and values
+    case "add_edge":
+      return { kind: "add_edge", edge: projectCanvasEdge(command.edge) };
     case "update_edge": {
-      const edge = document.edges.find(
-        (candidate) => candidate.id === command.edge_id,
-      );
+      const edge = findById(document.edges, command.edge_id);
       if (!edge) return null;
       return {
         kind: "update_edge",
-        expected_edge: projectSavedGraphEdge(edge),
-        edge: projectSavedGraphEdge({ ...edge, ...command.update }),
+        expected_edge: projectCanvasEdge(edge),
+        edge: projectCanvasEdge({ ...edge, ...command.update }),
       };
     }
+    case "remove_edges":
+      if (command.edge_ids.length === 0) return null;
+      return { kind: "remove_edges", edge_ids: [...command.edge_ids] };
+    case "add_origin":
+      return {
+        kind: "add_origin",
+        origin: projectCanvasOrigin(command.origin),
+      };
     case "update_origin": {
-      const origin = document.origins.find(
-        (candidate) => candidate.id === command.origin_id,
-      );
+      const origin = findById(document.origins, command.origin_id);
       if (!origin) return null;
       return {
         kind: "update_origin",
-        expected_origin: projectSavedGraphOrigin(origin),
-        origin: projectSavedGraphOrigin({ ...origin, ...command.update }),
+        expected_origin: projectCanvasOrigin(origin),
+        origin: projectCanvasOrigin({ ...origin, ...command.update }),
       };
     }
-    case "replace_document": {
-      // The authored document holds no presentation: replacing the body of a
-      // Graph is the same projection a local apply performs.
-      return asRoomBody({
-        kind: "replace_document",
-        document: createGraphDraft(command.document).document,
-      });
-    }
-    case "add_input_plug":
-    case "remove_input_plug":
-    case "reorder_input_plug": {
-      const node = document.nodes.find(
-        (candidate) => candidate.id === command.node_id,
+    case "remove_origins":
+      if (command.origin_ids.length === 0) return null;
+      return { kind: "remove_origins", origin_ids: [...command.origin_ids] };
+
+    // Cards, notes, selection links and Views
+    case "add_card":
+      return { kind: "add_card", card: projectCanvasCard(command.card) };
+    case "update_card": {
+      const card = findById(document.cards, command.card_id);
+      if (!card) return null;
+      const change = patchWithExpected<CanvasCardPatch>(
+        projectCanvasCard(card) as Required<CanvasCardPatch>,
+        projectCanvasCard({
+          ...card,
+          ...command.update,
+        }) as Required<CanvasCardPatch>,
+        command.update,
       );
-      if (!node) return null;
-      const nextDocument = applyGraphCommand(document, command);
-      const nextNode = nextDocument.nodes.find(
-        (candidate) => candidate.id === command.node_id,
-      );
-      if (!nextNode) return null;
-      return asRoomBody({
-        kind: "set_node_input_plugs",
-        node_id: command.node_id,
-        input_plugs: [...nextNode.input_plugs],
-        expected_plug_ids: node.input_plugs.map((plug) => plug.id),
-      });
+      return change && { kind: "update_card", card_id: card.id, ...change };
     }
+    case "move_cards":
+      if (command.positions.length === 0) return null;
+      return {
+        kind: "move_cards",
+        positions: command.positions.map(({ card_id, x, y }) => ({
+          card_id,
+          x,
+          y,
+        })),
+      };
+    case "remove_cards":
+      if (command.card_ids.length === 0) return null;
+      return { kind: "remove_cards", card_ids: [...command.card_ids] };
+    case "upsert_binding": {
+      const current = findById(document.bindings, command.binding.id);
+      return {
+        kind: "upsert_binding",
+        binding: projectCanvasBinding(command.binding),
+        expected_binding: current ? projectCanvasBinding(current) : null,
+      };
+    }
+    case "remove_bindings":
+      if (command.binding_ids.length === 0) return null;
+      return { kind: "remove_bindings", binding_ids: [...command.binding_ids] };
+    case "add_note":
+      return { kind: "add_note", note: projectCanvasNote(command.note) };
+    case "update_note": {
+      const note = findById(document.notes, command.note_id);
+      if (!note) return null;
+      const change = patchWithExpected<CanvasNotePatch>(
+        projectCanvasNote(note) as Required<CanvasNotePatch>,
+        projectCanvasNote({
+          ...note,
+          ...command.update,
+        }) as Required<CanvasNotePatch>,
+        command.update,
+      );
+      return change && { kind: "update_note", note_id: note.id, ...change };
+    }
+    case "move_notes":
+      if (command.positions.length === 0) return null;
+      return {
+        kind: "move_notes",
+        positions: command.positions.map(({ note_id, x, y }) => ({
+          note_id,
+          x,
+          y,
+        })),
+      };
+    case "remove_notes":
+      if (command.note_ids.length === 0) return null;
+      return { kind: "remove_notes", note_ids: [...command.note_ids] };
+    case "upsert_view":
+      return {
+        kind: "upsert_view",
+        view: command.view,
+        expected_view: findById(document.views, command.view.id) ?? null,
+      };
+    case "remove_view":
+      return { kind: "remove_view", view_id: command.view_id };
   }
-  // Renaming a Graph is a Project command and a local replace_document is
-  // mapped above: anything else has no in-graph wire form to map to.
-  return null;
 }
+
+/** Where an item lands when the server did not say; it always says. */
+const NOWHERE = { x: 0, y: 0 };
 
 /**
  * Map an accepted Project command onto the local authoring vocabulary.
  *
- * `document` is the Graph the caller has open: an accepted command addressed to
- * another Graph of the same Project is reported as not-applicable here rather
- * than applied to the wrong canvas.
+ * An accepted command carries every place the server chose, so it applies here
+ * without asking for the whole head. A kind this client does not know throws:
+ * only a fresh head can tell what it did. `projectName` is the name that stays
+ * when the canvas is replaced under it.
  */
 export function toLocalGraphCommand(
   command: RoomProjectCommand,
-  document?: AuthoredGraphDocument,
-  graphId?: string,
-): GraphCommand | null {
-  const body = inGraphBody(command, graphId);
-  if (body === null) return null;
-  switch (body.kind) {
-    case "move_nodes":
+  projectName: string,
+): GraphCommand {
+  switch (command.kind) {
+    case "rename_project":
+      return { kind: "rename_project", name: command.name };
+    case "replace_canvas":
       return {
-        kind: "move_nodes",
-        positions: body.positions.map((position) => ({
-          node_id: position.node_id,
-          x: position.x,
-          y: position.y,
+        kind: "replace_document",
+        document: authoredGraphDocument({
+          name: projectName,
+          document: command.document,
+        }),
+      };
+
+    // Graphs
+    case "create_graph":
+      return {
+        kind: "create_graph",
+        graph: {
+          id: command.graph_id,
+          name: command.name,
+          color: command.color,
+          empty_position: command.empty_position ?? null,
+        },
+        members: (command.member_assignments ?? []).map(({ kind, id }) => ({
+          kind,
+          id,
         })),
       };
+    case "rename_graph":
+      return {
+        kind: "rename_graph",
+        graph_id: command.graph_id,
+        name: command.name,
+      };
+    case "update_graph_style":
+      return {
+        kind: "update_graph_style",
+        graph_id: command.graph_id,
+        color: command.color,
+      };
+    case "move_empty_graph":
+      return {
+        kind: "move_empty_graph",
+        graph_id: command.graph_id,
+        position: command.position,
+      };
+    case "assign_to_graph":
+      return {
+        kind: "assign_to_graph",
+        graph_id: command.graph_id,
+        members: command.assignments.map(({ kind, id }) => ({ kind, id })),
+      };
+    case "dissolve_graph":
+    case "remove_graph":
+      return { kind: command.kind, graph_id: command.graph_id };
+
+    // Steps
     case "add_node":
-      return { kind: "add_node", node: projectSavedGraphNode(body.node) };
+      return { kind: "add_node", node: placedNode(command.node) };
+    case "duplicate_nodes":
+      return {
+        kind: "duplicate_nodes",
+        duplicates: command.duplicates.map(({ source_node_id, node }) => ({
+          source_node_id,
+          node: placedNode(node),
+        })),
+      };
     case "remove_nodes":
-      return { kind: "remove_nodes", node_ids: body.node_ids };
-    case "add_edge":
-      return { kind: "add_edge", edge: body.edge };
-    case "remove_edges":
-      return { kind: "remove_edges", edge_ids: body.edge_ids };
+      return { kind: "remove_nodes", node_ids: command.node_ids };
+    case "move_nodes":
+      return { kind: "move_nodes", positions: command.positions };
     case "update_node_configuration":
       return {
         kind: "update_node_configuration",
-        node_id: body.node_id,
-        field: body.field,
-        value: body.value,
+        node_id: command.node_id,
+        field: command.field,
+        value: command.value,
       };
     case "update_node_layout":
       return {
         kind: "update_node_layout",
-        node_id: body.node_id,
-        layout: body.layout,
+        node_id: command.node_id,
+        layout: command.layout,
+      };
+    case "set_node_input_plugs":
+      return {
+        kind: "set_input_plugs",
+        node_id: command.node_id,
+        input_plugs: command.input_plugs,
       };
     case "update_node_configuration_and_input_plugs":
       return {
         kind: "update_node_configuration_and_input_plugs",
-        node_id: body.node_id,
-        config: body.config,
-        input_plugs: body.input_plugs,
+        node_id: command.node_id,
+        config: command.config,
+        input_plugs: command.input_plugs,
       };
     case "set_node_artifact_type_binding":
       return {
         kind: "bind_artifact_type",
-        node_id: body.node_id,
-        variable: body.binding.variable,
-        artifact_type: body.binding.artifact_type,
+        node_id: command.node_id,
+        variable: command.binding.variable,
+        artifact_type: command.binding.artifact_type,
       };
     case "clear_node_artifact_type_binding":
       return {
         kind: "reset_artifact_type_binding",
-        node_id: body.node_id,
-        variable: body.variable,
+        node_id: command.node_id,
+        variable: command.variable,
       };
-    case "set_node_input_plugs": {
-      const node = document?.nodes.find(
-        (candidate) => candidate.id === body.node_id,
-      );
-      if (!node) return null;
-      return {
-        kind: "update_node_configuration_and_input_plugs",
-        node_id: body.node_id,
-        config: { ...(node.config ?? {}) },
-        input_plugs: body.input_plugs,
-      };
+    case "refresh_node":
+      return { kind: "refresh_node", node_id: command.node_id };
+
+    // Wires and values
+    case "add_edge":
+      return { kind: "add_edge", edge: projectCanvasEdge(command.edge) };
+    case "update_edge": {
+      const { id, ...update } = projectCanvasEdge(command.edge);
+      return { kind: "update_edge", edge_id: id, update };
     }
-    case "update_edge":
-      return {
-        kind: "update_edge",
-        edge_id: body.edge.id,
-        update: {
-          enabled: body.edge.enabled,
-          collection_mode: body.edge.collection_mode,
-          projection: body.edge.projection,
-          conversion_path: body.edge.conversion_path,
-          route_offset: body.edge.route_offset,
-        },
-      };
+    case "remove_edges":
+      return { kind: "remove_edges", edge_ids: command.edge_ids };
     case "add_origin":
-      return { kind: "add_origin", origin: body.origin };
-    case "update_origin":
       return {
-        kind: "update_origin",
-        origin_id: body.origin.id,
-        update: {
-          to_node: body.origin.to_node,
-          to_port: body.origin.to_port,
-          to_plug: body.origin.to_plug,
-          value: body.origin.value,
-          source_card_ids: body.origin.source_card_ids ?? null,
-          collection_mode: body.origin.collection_mode,
-          conversion_path: body.origin.conversion_path,
-        },
+        kind: "add_origin",
+        origin: projectCanvasOrigin(command.origin),
       };
+    case "update_origin": {
+      const { id, ...update } = projectCanvasOrigin(command.origin);
+      return { kind: "update_origin", origin_id: id, update };
+    }
     case "remove_origins":
-      return { kind: "remove_origins", origin_ids: body.origin_ids };
-    case "replace_document":
+      return { kind: "remove_origins", origin_ids: command.origin_ids };
+
+    // Cards, notes, selection links and Views
+    case "add_card":
       return {
-        kind: "replace_document",
-        document: authoredGraphDocument({
-          name: document?.name ?? "",
-          document: body.document,
+        kind: "add_card",
+        card: projectCanvasCard({
+          ...command.card,
+          position: command.card.position ?? NOWHERE,
         }),
       };
-    case "duplicate_node":
-      return { kind: "add_node", node: projectSavedGraphNode(body.node) };
-    case "replace_presentation":
+    case "update_card":
+      return {
+        kind: "update_card",
+        card_id: command.card_id,
+        update: command.patch,
+      };
     case "move_cards":
-    case "move_annotations":
-      return null;
+      return { kind: "move_cards", positions: command.positions };
+    case "remove_cards":
+      return { kind: "remove_cards", card_ids: command.card_ids };
+    case "upsert_binding":
+      return { kind: "upsert_binding", binding: command.binding };
+    case "remove_bindings":
+      return { kind: "remove_bindings", binding_ids: command.binding_ids };
+    case "add_note":
+      return { kind: "add_note", note: projectCanvasNote(command.note) };
+    case "update_note": {
+      // A note cannot go without its text, layout or color, so none is null.
+      const { layout, text, color } = command.patch;
+      return {
+        kind: "update_note",
+        note_id: command.note_id,
+        update: {
+          ...(layout ? { layout } : {}),
+          ...(typeof text === "string" ? { text } : {}),
+          ...(color ? { color } : {}),
+        },
+      };
+    }
+    case "move_notes":
+      return { kind: "move_notes", positions: command.positions };
+    case "remove_notes":
+      return { kind: "remove_notes", note_ids: command.note_ids };
+    case "upsert_view":
+      return { kind: "upsert_view", view: command.view };
+    case "remove_view":
+      return { kind: "remove_view", view_id: command.view_id };
+    default: {
+      const unknown: never = command;
+      throw new Error(
+        `The room accepted a command this client does not know: ${(unknown as { kind?: unknown }).kind}`,
+      );
+    }
   }
 }
 
-/**
- * The Graph-scoped half of an accepted command, or null when it belongs to
- * another Graph or to the Project as a whole.
- */
-function inGraphBody(
-  command: RoomProjectCommand,
-  graphId?: string,
-): RoomGraphBodyCommand | null {
-  if (command.kind !== "in_graph") return null;
-  if (graphId !== undefined && command.graph_id !== graphId) return null;
-  return command.command;
-}
-
-/** The Graph a command batch is addressed to, when every entry names the same one. */
-export function commandBatchGraphId(
-  commands: readonly RoomProjectCommand[],
-): string | null {
-  const graphIds = new Set(
-    commands
-      .filter((command) => command.kind === "in_graph")
-      .map((command) =>
-        command.kind === "in_graph" ? command.graph_id : null,
-      ),
-  );
-  if (graphIds.size !== 1) return null;
-  const [graphId] = [...graphIds];
-  return typeof graphId === "string" ? graphId : null;
-}
-
-function prunePresentationLinks(
-  presentation: GraphPresentation,
-  removedNodeIds: ReadonlySet<string>,
-): GraphPresentation {
-  if (!removedNodeIds.size) return presentation;
-  return {
-    ...presentation,
-    links: presentation.links.filter(
-      (link) => !removedNodeIds.has(link.source_node_id),
-    ),
-  };
-}
-
-/** One Graph of a Project document, as the canvas sees it. */
-export function savedGraphFromProjectHead(
-  head: CollaborativeHead,
-  graphId: string,
-): SavedGraph | null {
-  const graph = head.document.graphs.find(
-    (candidate: GraphDefinition) => candidate.id === graphId,
-  );
-  if (!graph) return null;
-  return {
-    id: graph.id,
-    name: graph.name,
-    revision: head.collaboration_sequence,
-    created_at: head.updated_at,
-    updated_at: head.updated_at,
-    document: graph.document,
-  };
-}
-
-/** The Graph a Workbench opens: the one it was showing, else the first one. */
-export function defaultGraphId(head: CollaborativeHead): string | null {
-  const [first] = head.document.graphs;
-  return first ? first.id : null;
+function placedNode(
+  node: Extract<RoomProjectCommand, { kind: "add_node" }>["node"],
+): AuthoredGraphNode {
+  return projectCanvasNode({
+    ...node,
+    config: node.config ?? {},
+    position: node.position ?? NOWHERE,
+  });
 }
 
 /**
  * Replay an accepted command batch onto the confirmed head.
  *
- * A batch is one unit: the head advances by one sequence for the whole of it,
- * and a command addressed to a Graph this client does not hold still counts
- * against that Graph's document, because the document is the shared fact.
+ * A batch is one unit: the head advances by one sequence for the whole of it.
+ * Throws when a command does not fit the head this client holds, which the
+ * caller answers with a fresh one.
  */
 export function applyRoomCommandsToHead(
   head: CollaborativeHead,
   commands: readonly RoomProjectCommand[],
   sequence: number,
 ): CollaborativeHead {
-  let next = head;
-  for (const command of commands) {
-    next = applyRoomCommandToHead(next, command, sequence);
-  }
-  return next;
-}
-
-/** Replay one accepted Project command onto the confirmed head. */
-export function applyRoomCommandToHead(
-  head: CollaborativeHead,
-  command: RoomProjectCommand,
-  sequence: number,
-): CollaborativeHead {
-  if (command.kind === "rename_project") {
-    return {
-      ...head,
-      name: command.name,
-      collaboration_sequence: sequence,
-    };
-  }
-
-  if (command.kind === "add_graph") {
-    if (head.document.graphs.some((graph) => graph.id === command.graph_id)) {
-      return { ...head, collaboration_sequence: sequence };
-    }
-    const graph: GraphDefinition = {
-      id: command.graph_id,
-      name: command.name,
-      document:
-        command.document ??
-        ({
-          schema_version: 7,
-          nodes: [],
-          edges: [],
-          origins: [],
-          agents: [],
-          presentation: emptyGraphPresentation(),
-        } satisfies SavedGraphDocument),
-    };
-    return {
-      ...head,
-      document: { graphs: [...head.document.graphs, graph] },
-      collaboration_sequence: sequence,
-    };
-  }
-
-  if (command.kind === "remove_graph") {
-    return {
-      ...head,
-      document: {
-        graphs: head.document.graphs.filter(
-          (graph) => graph.id !== command.graph_id,
-        ),
-      },
-      collaboration_sequence: sequence,
-    };
-  }
-
-  if (command.kind === "rename_graph") {
-    return {
-      ...head,
-      document: {
-        graphs: head.document.graphs.map((graph) =>
-          graph.id === command.graph_id
-            ? { ...graph, name: command.name }
-            : graph,
-        ),
-      },
-      collaboration_sequence: sequence,
-    };
-  }
-
-  if (command.kind === "refresh_node") {
-    // A refresh raises the generation the node's inputs are pinned to; the
-    // instance's derived state comes from the Run, not from this document.
-    return { ...head, collaboration_sequence: sequence };
-  }
-
-  if (command.kind === "add_call_node") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) => {
-        // The server appends a node and rejects a duplicate id, so a replay
-        // that sees the id already there has nothing left to do: re-converting
-        // the existing node would move a node the author never placed.
-        if (graph.document.nodes.some((node) => node.id === command.node_id)) {
-          return graph;
-        }
-        const callNode: SavedGraphNode = {
-          id: command.node_id,
-          kind: "call",
-          operator_id: command.callee_graph_id,
-          operator_version: CALL_NODE_OPERATOR_VERSION,
-          position: command.position,
-          config: {},
-          input_plugs: [],
-          artifact_type_bindings: [],
-        };
-        return withGraphDocument(graph, {
-          ...graph.document,
-          nodes: [...graph.document.nodes, callNode],
-        });
-      },
-      sequence,
+  let canvas = authoredGraphDocument({
+    name: head.name,
+    document: head.document,
+  });
+  for (const command of commands)
+    canvas = applyGraphCommandNormalized(
+      canvas,
+      toLocalGraphCommand(command, canvas.name),
     );
-  }
-
-  if (command.kind !== "in_graph") {
-    return { ...head, collaboration_sequence: sequence };
-  }
-
-  const body = command.command;
-
-  if (body.kind === "replace_document") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) =>
-        withGraphDocument(graph, {
-          ...body.document,
-          presentation:
-            body.document.presentation ?? graph.document.presentation,
-        }),
-      sequence,
-    );
-  }
-
-  if (body.kind === "replace_presentation") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) =>
-        withGraphDocument(graph, {
-          ...graph.document,
-          presentation: body.presentation,
-        }),
-      sequence,
-    );
-  }
-
-  if (body.kind === "move_cards") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) => {
-        const positions = new Map(
-          body.positions.map((position) => [
-            position.card_id,
-            { x: position.x, y: position.y },
-          ]),
-        );
-        const presentation = presentationFromGraphDocument(graph.document);
-        return withGraphDocument(
-          graph,
-          presentationIntoDocument(graph.document, {
-            ...presentation,
-            cards: presentation.cards.map((card) => {
-              const position = positions.get(card.id);
-              return position ? { ...card, position } : card;
-            }),
-          }),
-        );
-      },
-      sequence,
-    );
-  }
-
-  if (body.kind === "move_annotations") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) => {
-        const positions = new Map(
-          body.positions.map((position) => [
-            position.annotation_id,
-            { x: position.x, y: position.y },
-          ]),
-        );
-        const presentation = presentationFromGraphDocument(graph.document);
-        return withGraphDocument(
-          graph,
-          presentationIntoDocument(graph.document, {
-            ...presentation,
-            annotations: presentation.annotations.map((annotation) => {
-              const position = positions.get(annotation.id);
-              return position ? { ...annotation, position } : annotation;
-            }),
-          }),
-        );
-      },
-      sequence,
-    );
-  }
-
-  if (body.kind === "set_node_input_plugs") {
-    return mapGraphDocument(
-      head,
-      command.graph_id,
-      (graph) =>
-        withGraphDocument(graph, {
-          ...graph.document,
-          nodes: graph.document.nodes.map((node) =>
-            node.id === body.node_id
-              ? { ...node, input_plugs: [...body.input_plugs] }
-              : node,
-          ),
-        }),
-      sequence,
-    );
-  }
-
-  return mapGraphDocument(
-    head,
-    command.graph_id,
-    (graph) => {
-      const base = authoredGraphDocument({
-        name: graph.name,
-        document: graph.document,
-      });
-      const local = toLocalGraphCommand(command, base, graph.id);
-      if (!local) return graph;
-      const nextDocument = applyGraphCommand(base, local);
-      let presentation = presentationFromGraphDocument(graph.document);
-      if (local.kind === "remove_nodes") {
-        presentation = prunePresentationLinks(
-          presentation,
-          new Set(local.node_ids),
-        );
-      }
-      const draft = createGraphDraft(nextDocument, presentation);
-      return withGraphDocument(graph, draft.document);
-    },
-    sequence,
-  );
-}
-
-function mapGraphDocument(
-  head: CollaborativeHead,
-  graphId: string,
-  update: (graph: GraphDefinition) => GraphDefinition,
-  sequence: number,
-): CollaborativeHead {
-  const graphs = head.document.graphs;
-  const exists = graphs.some((graph) => graph.id === graphId);
-  if (!exists) {
-    // A command for a Graph this head does not hold is a protocol fault the
-    // caller resolves by rehydrating; keeping the sequence moving is what lets
-    // the next accepted command apply.
-    return { ...head, collaboration_sequence: sequence };
-  }
+  const { name, ...document } = canvas;
   return {
     ...head,
-    document: {
-      graphs: graphs.map((graph) =>
-        graph.id === graphId ? update(graph) : graph,
-      ),
-    },
+    name,
+    document: { schema_version: 8, ...document },
     collaboration_sequence: sequence,
   };
-}
-
-function withGraphDocument(
-  graph: GraphDefinition,
-  document: SavedGraphDocument,
-): GraphDefinition {
-  return { ...graph, document };
-}
-
-function presentationIntoDocument(
-  document: SavedGraphDocument,
-  presentation: GraphPresentation,
-): SavedGraphDocument {
-  const body: GraphPresentationDocument = {
-    cards: [...presentation.cards],
-    links: [...presentation.links],
-    bindings: [...presentation.bindings],
-    annotations: [...presentation.annotations],
-    views: [...presentation.views],
-  };
-  return { ...document, presentation: body };
 }

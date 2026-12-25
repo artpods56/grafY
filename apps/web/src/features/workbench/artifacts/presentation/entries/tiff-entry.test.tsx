@@ -7,6 +7,7 @@ import { callNodeTool } from "@/lib/api/runs";
 import { TiffWindowContext } from "../../../authoring/tiff-window-context";
 import { createWorkflowNodeData } from "../../../authoring/types";
 import { nodeSpecFixture, artifactPortFixture } from "../../../test-fixtures";
+import { canvasOf } from "../live-tool-fixtures";
 import type { TiffArtifactView } from "../../TiffArtifactView";
 import { PaneShell } from "../PaneShell";
 import { TIFF_ENTRY } from "./tiff-entry";
@@ -63,12 +64,18 @@ function mount(compatible: boolean, canStartRun = true) {
       ],
     }),
   );
+  const nodes = compatible
+    ? [{ id: "detect", position: { x: 0, y: 0 }, data }]
+    : [];
   const liveTools = {
     projectId: "project",
-    graphId: "graph",
+    canvas: canvasOf(nodes),
     canStartRun,
-    registry: { artifact_conversions: [] } as unknown as NodeRegistry,
-    nodes: compatible ? [{ id: "detect", position: { x: 0, y: 0 }, data }] : [],
+    registry: {
+      artifact_conversions: [],
+      nodes: [],
+    } as unknown as NodeRegistry,
+    nodes,
     edges: [],
     onOpenArtifactBeside: vi.fn(),
   };

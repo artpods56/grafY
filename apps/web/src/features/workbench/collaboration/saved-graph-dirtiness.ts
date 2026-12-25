@@ -1,16 +1,11 @@
 import { t } from "@/lib/i18n";
-import type { GraphPresentation } from "../artifacts/card-presentation";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 
 /** A new Project's name until someone names it (`project.untitled`). */
 export const NEW_GRAPH_NAME = t("project.untitled");
 
-/** The first Graph of a new Project (`graph.main`). */
-export const FIRST_GRAPH_NAME = t("graph.main");
-
 interface SavedGraphDirtinessInput {
   readonly document: AuthoredGraphDocument;
-  readonly presentation: GraphPresentation;
   readonly hasActiveGraph: boolean;
   readonly hasUnsyncedRoomEdits: boolean;
   readonly hasPendingRoomCommands: boolean;
@@ -20,15 +15,10 @@ interface SavedGraphDirtinessInput {
 }
 
 export function savedGraphDirtiness(input: SavedGraphDirtinessInput) {
+  const { name, ...canvas } = input.document;
   const hasUnsavedDraft =
-    input.document.nodes.length > 0 ||
-    input.document.edges.length > 0 ||
-    input.document.origins.length > 0 ||
-    input.presentation.cards.length > 0 ||
-    input.presentation.links.length > 0 ||
-    input.presentation.bindings.length > 0 ||
-    input.presentation.annotations.length > 0 ||
-    input.document.name.trim() !== NEW_GRAPH_NAME;
+    name.trim() !== NEW_GRAPH_NAME ||
+    Object.values(canvas).some((items) => items.length > 0);
 
   const isDirty = input.hasActiveGraph
     ? input.hasUnsyncedRoomEdits || input.hasPendingRoomCommands

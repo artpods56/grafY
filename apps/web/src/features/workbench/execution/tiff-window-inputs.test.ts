@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { SavedGraphOrigin } from "@/lib/api/contract";
+import type { CanvasOrigin } from "@/lib/api/contract";
 import { nodeSpecFixture } from "../test-fixtures";
 import { createWorkflowNodeData, type WorkflowNode } from "../authoring/types";
 import { effectiveSize, tiffWindowIssue } from "./tiff-window-inputs";
@@ -28,10 +28,11 @@ const value = {
   ordered: true,
   index_key: "order_index",
 };
-const origin: SavedGraphOrigin = {
+const origin: CanvasOrigin = {
   id: "origin",
   to_node: "detect",
   to_port: "window",
+  role: "constant" as const,
   value,
   collection_mode: "map",
   conversion_path: [],
@@ -94,6 +95,7 @@ it("ignores disabled edges and checks the effective whole page rather than hidde
     ...origin,
     to_node: "select",
     to_port: "tiff",
+    role: "constant" as const,
     value: {
       artifact_id: "scan",
       artifact_type: "file.tiff",
@@ -183,6 +185,7 @@ it("checks the input window itself for Whole area even with the page field wired
     to_node: "select",
     to_port: "tiff",
     collection_mode: "direct" as const,
+    role: "constant" as const,
     value: { ...type, artifact_id: "b" },
   };
 
@@ -289,6 +292,7 @@ it.each(["Whole area", "Selected area"])(
       ...origin,
       to_node: "select",
       to_port: "tiff",
+      role: "constant" as const,
       value: { ...value, item_refs: value.item_refs.slice(0, 2) },
     };
     const pages = new Map([

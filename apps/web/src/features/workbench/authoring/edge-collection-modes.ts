@@ -2,7 +2,7 @@ import type {
   EdgeCollectionMode,
   NodeRegistry,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 import { artifactCardValue } from "../artifacts/artifact-card";
 import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
@@ -38,7 +38,7 @@ export interface CollectionModeOrigin {
   readonly id?: string;
   readonly to_node: string;
   readonly to_port?: string;
-  readonly value?: SavedGraphOrigin["value"];
+  readonly value?: CanvasOrigin["value"];
   readonly collection_mode: EdgeCollectionMode;
 }
 

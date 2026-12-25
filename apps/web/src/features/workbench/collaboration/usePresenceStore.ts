@@ -8,11 +8,7 @@ import type { ProjectRoomPresenceStore } from "./presence-store";
 /** Everyone else in the Project, kept current from the presence store. */
 export function usePresencePeople(
   store: ProjectRoomPresenceStore,
-  openGraphId: string | null,
 ): readonly PresencePerson[] {
-  const getSnapshot = React.useCallback(
-    () => store.getPeople(openGraphId),
-    [openGraphId, store],
-  );
+  const getSnapshot = React.useCallback(() => store.getPeople(), [store]);
   return React.useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }

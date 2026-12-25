@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeRegistry, NodeSpec, SavedGraph } from "@/lib/api";
+import type { NodeRegistry, NodeSpec } from "@/lib/api";
 import { addNodeCommand } from "./graph-document-adapter";
 import { hydrateSavedGraph } from "./saved-graph";
 import { createWorkflowNodeData, serializeRunNode } from "./types";
-import { createGraphDraft } from "./graph-document";
+import {
+  createCanvasDraft,
+  emptyCanvasDocument,
+  type CanvasDraft,
+} from "./graph-document";
 import { catalogNodeSpecs } from "./node-catalog";
 import { toRoomGraphCommand } from "../collaboration/room-command-bridge";
 
@@ -36,15 +40,11 @@ const registry: NodeRegistry = {
   nodes: [raster],
 };
 
-function savedGraph(operatorId = raster.operator_id): SavedGraph {
+function savedGraph(operatorId = raster.operator_id): CanvasDraft {
   return {
-    id: "00000000-0000-4000-8000-000000000001",
     name: "Historical GIS graph",
-    revision: 1,
-    created_at: "2026-10-01T00:00:00Z",
-    updated_at: "2026-10-01T00:00:00Z",
     document: {
-      schema_version: 7,
+      ...emptyCanvasDocument(),
       nodes: [
         {
           id: "import-1",
@@ -57,13 +57,11 @@ function savedGraph(operatorId = raster.operator_id): SavedGraph {
             preset_id: "split-text",
           },
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 25, y: 45 },
         },
       ],
-      edges: [],
-      origins: [],
-      agents: [],
     },
   };
 }
@@ -78,28 +76,20 @@ describe("in-process family authoring", () => {
       config: { max_zoom: 12 },
     });
     const document = {
-      name: "Raster graph",
+      ...emptyCanvasDocument(),
+      name: "Raster project",
       nodes: [command.node],
-      edges: [],
-      origins: [],
-      agents: [],
     };
-    const saved = createGraphDraft(document);
-    // A room command is addressed: a Project holds several Graphs, so an
-    // unaddressed edit would name none of them.
-    const room = toRoomGraphCommand(command, document, "graph-main");
+    const saved = createCanvasDraft(document);
+    const room = toRoomGraphCommand(command, document);
     const run = serializeRunNode("raster-1", data);
     for (const node of [command.node, saved.document.nodes[0], run]) {
       expect(node).toHaveProperty("kind", "builtin");
       expect(node).not.toHaveProperty("plugin_release");
       expect(node).not.toHaveProperty("plugin_release_pin");
     }
-    expect(room).toEqual({
-      kind: "in_graph",
-      graph_id: "graph-main",
-      command,
-    });
-    expect(saved.document.schema_version).toBe(7);
+    expect(room).toEqual(command);
+    expect(saved.document.schema_version).toBe(8);
   });
 
   it("matches a historical family node to its deployed operator without rewriting its input", () => {

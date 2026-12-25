@@ -1,4 +1,4 @@
-import type { ArtifactTypeKey, NodeSpec, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactTypeKey, NodeSpec, CanvasOrigin } from "@/lib/api";
 import {
   artifactCardValue,
   cardArtifactRefs,
@@ -48,7 +48,7 @@ export function collectionMembers(
   node: CollectionGraphNode,
   nodes: readonly CollectionGraphNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ): CollectionMember[] {
   return inputPlugsForPort(node.data.inputPlugs, COLLECTION_PORT).map(
     (plug): CollectionMember => {
@@ -114,7 +114,7 @@ export function collectionSparePlugId(
 export function collectionsWithoutSpare(
   nodes: readonly CollectionGraphNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ): string[] {
   return nodes
     .filter(isCollectionNode)
@@ -209,11 +209,14 @@ export function collectDisabledReason(
 export function collectCardsCommands({
   sources,
   nodes,
+  graphId,
   collectSpec,
   createNodeData,
 }: {
   sources: readonly CollectionSource[];
   nodes: readonly CollectionGraphNode[];
+  /** The Graph the collection joins, or null for the open canvas. */
+  graphId: string | null;
   collectSpec: NodeSpec;
   createNodeData: (
     spec: NodeSpec,
@@ -248,10 +251,15 @@ export function collectCardsCommands({
     artifactTypeBindings: bindings,
   };
   const commands: GraphCommand[] = [
-    addNodeCommand(collectionId, data, {
-      x: Math.min(...sources.map((source) => source.position.x)),
-      y: Math.min(...sources.map((source) => source.position.y)),
-    }),
+    addNodeCommand(
+      collectionId,
+      data,
+      {
+        x: Math.min(...sources.map((source) => source.position.x)),
+        y: Math.min(...sources.map((source) => source.position.y)),
+      },
+      graphId,
+    ),
   ];
   for (const { source, plugId } of members) {
     if (source.kind === "library") {
@@ -262,6 +270,7 @@ export function collectCardsCommands({
           to_node: collectionId,
           to_port: COLLECTION_PORT,
           to_plug: plugId,
+          role: "constant",
           value: source.value,
           collection_mode: "direct",
           conversion_path: [],

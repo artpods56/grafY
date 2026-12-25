@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InstanceResult, InstanceStateList } from "@/lib/api";
 
 const api = vi.hoisted(() => ({
-  listGraphInstances: vi.fn(),
   getInstanceResult: vi.fn(),
 }));
 vi.mock("@/lib/api/runs", () => api);
@@ -56,15 +55,22 @@ describe("storedOutputs", () => {
 });
 
 describe("instancesByNode", () => {
-  it("keeps the open Graph's own instance of each step", () => {
-    const list = {
-      instances: [
-        { key: { node_id: "a", call_path: [], map_index: null } },
-        { key: { node_id: "b", call_path: ["call"], map_index: null } },
-        { key: { node_id: "c", call_path: [], map_index: 2 } },
-      ],
-    } as unknown as InstanceStateList;
-    expect([...instancesByNode(list).keys()]).toEqual(["a"]);
+  const list = {
+    instances: [
+      { key: { node_id: "a", call_path: [], map_index: null } },
+      { key: { node_id: "b", call_path: ["call"], map_index: null } },
+      { key: { node_id: "c", call_path: [], map_index: 2 } },
+    ],
+  } as unknown as InstanceStateList;
+
+  it.each([
+    ["the canvas", undefined, ["a"]],
+    ["one call", ["call"], ["b"]],
+    ["another call", ["other"], []],
+  ])("keeps each step's own instance in %s", (_, callPath, expected) => {
+    const byNode = instancesByNode(list, callPath);
+
+    expect([...byNode.keys()]).toEqual(expected);
   });
 });
 
@@ -85,7 +91,6 @@ describe("useInstanceOutputs", () => {
       const { outputs } = useInstanceOutputs({
         workspaceId: "w",
         projectId: "p",
-        graphId: "g",
         nodeId: "read",
         resultFingerprint: "f",
         refreshToken: token,
@@ -115,7 +120,6 @@ describe("useInstanceOutputs", () => {
       useInstanceOutputs({
         workspaceId: "w",
         projectId: "p",
-        graphId: "g",
         nodeId: "read",
         resultFingerprint: null,
         refreshToken: 0,

@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { parseServerRoomMessage } from "./protocol";
+import { emptyCanvasDocument } from "../authoring/graph-document";
+import { instanceKeyText, parseServerRoomMessage } from "./protocol";
 
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "room.ready",
     workspace_id: "workspace",
     project_id: "project",
@@ -22,15 +25,7 @@ function roomReady(overrides: Record<string, unknown> = {}) {
       checkpoint_revision: 1,
       name: "Project",
       updated_at: "2026-08-07T10:00:00Z",
-      document: {
-        graphs: [
-          {
-            id: "graph",
-            name: "Main",
-            document: { nodes: [], edges: [], origins: [] },
-          },
-        ],
-      },
+      document: emptyCanvasDocument(),
     },
     participants: [],
     active_runs: [],
@@ -45,11 +40,10 @@ function progressFrame(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
     instance: {
       project_id: "project",
-      graph_id: "graph",
       call_path: [],
       node_id: "ocr",
       map_index: null,
@@ -64,6 +58,73 @@ function progressFrame(
     ...overrides,
   };
 }
+
+/** What the server's own contract test writes. */
+const SERVER_READY = readFileSync(
+  path.resolve(
+    __dirname,
+    "../../../../../api/tests/features/collaboration/fixtures/project_room_ready.v3.json",
+  ),
+  "utf8",
+);
+
+describe("parseServerRoomMessage room.ready", () => {
+  it("reads the frame the server's contract fixture holds", () => {
+    const frame = JSON.parse(SERVER_READY);
+
+    const parsed = parseServerRoomMessage(frame);
+
+    if (parsed?.type !== "room.ready") throw new Error("not ready");
+    expect(parsed.head).toEqual(frame.head);
+    expect(parsed.participants).toHaveLength(2);
+    expect(parsed.participants[1]).not.toHaveProperty("graph_id");
+    expect(parsed.active_runs.map((run) => run.scope_graph_id)).toEqual([
+      "flow",
+    ]);
+    expect(parsed.instances).toHaveLength(2);
+    for (const instance of parsed.instances)
+      expect(instance).not.toHaveProperty("graph_id");
+    expect(new Set(parsed.instances.map(instanceKeyText)).size).toBe(2);
+  });
+
+  it("refuses the frame of a server that still speaks protocol 2", () => {
+    const parsed = parseServerRoomMessage(roomReady({ protocol_version: 2 }));
+
+    expect(parsed).toBeNull();
+  });
+
+  it("refuses a head that is not one canvas", () => {
+    const { document, ...head } = roomReady().head;
+    const { notes: _notes, ...withoutNotes } = document;
+
+    const parsed = [{ graphs: [] }, withoutNotes].map((canvas) =>
+      parseServerRoomMessage(
+        roomReady({ head: { ...head, document: canvas } }),
+      ),
+    );
+
+    expect(parsed).toEqual([null, null]);
+  });
+
+  it("reads a Run of picked steps as a Run without a Graph", () => {
+    const run = {
+      run_id: "run",
+      scope_graph_id: null,
+      targets: [{ node_id: "ocr", call_path: [] }],
+      starter: null,
+      started_at: "2026-08-07T10:00:00Z",
+      cancellable: true,
+    };
+
+    const parsed = parseServerRoomMessage({
+      protocol_version: 3,
+      type: "run.started",
+      run,
+    });
+
+    expect(parsed).toEqual({ protocol_version: 3, type: "run.started", run });
+  });
+});
 
 describe("parseServerRoomMessage room.ready node_progress", () => {
   it("reads a missing or null list as no frames", () => {
@@ -133,7 +194,6 @@ describe("parseServerRoomMessage room.ready node_progress", () => {
 describe("parseServerRoomMessage failure codes", () => {
   const failed = {
     project_id: "project",
-    graph_id: "graph",
     call_path: [],
     node_id: "ocr",
     map_index: null,
@@ -178,7 +238,7 @@ describe("parseServerRoomMessage failure codes", () => {
 
   it("keeps an unknown code as written so the reader can call it internal", () => {
     const parsed = parseServerRoomMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.finished",
       run_id: "run",
       status: "failed",

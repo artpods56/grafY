@@ -13,10 +13,6 @@ import type {
 const EMPTY_PARTICIPANTS: readonly PresenceParticipant[] = [];
 /** A leave frame can be dropped under load, so an expiry is also kept here. */
 const EXPIRY_GRACE_MS = 2_000;
-const EMPTY_CURSOR_SAMPLES: readonly PresenceCursorSample[] = [];
-const EMPTY_SELECTION_COLORS: ReadonlyMap<string, string> = new Map();
-const EMPTY_DRAG_TARGETS: ReadonlyMap<string, TransientNodePosition> =
-  new Map();
 
 export interface PresenceCursorSample {
   readonly sessionId: string;
@@ -42,7 +38,7 @@ interface PresenceStoreScope {
 
 /**
  * One room session's presence. The wire snapshot stays here; React consumers
- * subscribe to cached, graph-scoped projections instead of waking the room owner.
+ * subscribe to cached projections instead of waking the room owner.
  */
 export class ProjectRoomPresenceStore {
   private participants = new Map<string, PresenceParticipant>();
@@ -57,22 +53,14 @@ export class ProjectRoomPresenceStore {
     string,
     ReturnType<typeof setTimeout>
   >();
-  private readonly peopleCache = new Map<
-    string | null,
-    ProjectionCache<readonly PresencePerson[]>
-  >();
-  private readonly cursorCache = new Map<
-    string,
-    ProjectionCache<readonly PresenceCursorSample[]>
-  >();
-  private readonly selectionCache = new Map<
-    string,
-    ProjectionCache<ReadonlyMap<string, string>>
-  >();
-  private readonly dragCache = new Map<
-    string,
-    ProjectionCache<ReadonlyMap<string, TransientNodePosition>>
-  >();
+  private people: ProjectionCache<readonly PresencePerson[]> | null = null;
+  private cursors: ProjectionCache<readonly PresenceCursorSample[]> | null =
+    null;
+  private selections: ProjectionCache<ReadonlyMap<string, string>> | null =
+    null;
+  private drags: ProjectionCache<
+    ReadonlyMap<string, TransientNodePosition>
+  > | null = null;
 
   readonly scope: PresenceStoreScope | null;
 
@@ -141,32 +129,27 @@ export class ProjectRoomPresenceStore {
   }
 
   /**
-   * Everyone else in the Project, those on `openGraphId` first. A moving cursor
-   * does not change the snapshot, so a list of people does not re-render on it.
+   * Everyone else in the Project. A moving cursor does not change the snapshot,
+   * so a list of people does not re-render on it.
    */
-  getPeople(openGraphId: string | null): readonly PresencePerson[] {
-    const cached = this.peopleCache.get(openGraphId);
+  getPeople(): readonly PresencePerson[] {
+    const cached = this.people;
     if (cached?.revision === this.revision) return cached.snapshot;
-    const next = presencePeople(
-      this.visualParticipants,
-      this.localSessionId,
-      openGraphId,
-    );
+    const next = presencePeople(this.visualParticipants, this.localSessionId);
     const snapshot =
       cached && samePresencePeople(cached.snapshot, next)
         ? cached.snapshot
         : next;
-    this.peopleCache.set(openGraphId, { revision: this.revision, snapshot });
+    this.people = { revision: this.revision, snapshot };
     return snapshot;
   }
 
-  getCursorSamples(graphId: string | null): readonly PresenceCursorSample[] {
-    if (graphId === null) return EMPTY_CURSOR_SAMPLES;
-    const cached = this.cursorCache.get(graphId);
+  getCursorSamples(): readonly PresenceCursorSample[] {
+    const cached = this.cursors;
     if (cached?.revision === this.revision) return cached.snapshot;
 
     const next: PresenceCursorSample[] = [];
-    for (const participant of this.remoteParticipantsOnGraph(graphId)) {
+    for (const participant of this.remoteParticipants()) {
       if (participant.cursor === null) continue;
       next.push({
         sessionId: participant.project_room_session_id,
@@ -182,22 +165,16 @@ export class ProjectRoomPresenceStore {
       cached && sameCursorSamples(cached.snapshot, next)
         ? cached.snapshot
         : next;
-    this.cursorCache.set(graphId, {
-      revision: this.revision,
-      snapshot,
-    });
+    this.cursors = { revision: this.revision, snapshot };
     return snapshot;
   }
 
-  getRemoteSelectionColors(
-    graphId: string | null,
-  ): ReadonlyMap<string, string> {
-    if (graphId === null) return EMPTY_SELECTION_COLORS;
-    const cached = this.selectionCache.get(graphId);
+  getRemoteSelectionColors(): ReadonlyMap<string, string> {
+    const cached = this.selections;
     if (cached?.revision === this.revision) return cached.snapshot;
 
     const next = new Map<string, string>();
-    for (const participant of this.remoteParticipantsOnGraph(graphId)) {
+    for (const participant of this.remoteParticipants()) {
       const color = actorColor(participant.actor.color);
       for (const nodeId of participant.selected_node_ids) {
         if (!next.has(nodeId)) next.set(nodeId, color);
@@ -205,22 +182,16 @@ export class ProjectRoomPresenceStore {
     }
     const snapshot =
       cached && sameMap(cached.snapshot, next) ? cached.snapshot : next;
-    this.selectionCache.set(graphId, {
-      revision: this.revision,
-      snapshot,
-    });
+    this.selections = { revision: this.revision, snapshot };
     return snapshot;
   }
 
-  getRemoteDragTargets(
-    graphId: string | null,
-  ): ReadonlyMap<string, TransientNodePosition> {
-    if (graphId === null) return EMPTY_DRAG_TARGETS;
-    const cached = this.dragCache.get(graphId);
+  getRemoteDragTargets(): ReadonlyMap<string, TransientNodePosition> {
+    const cached = this.drags;
     if (cached?.revision === this.revision) return cached.snapshot;
 
     const next = new Map<string, TransientNodePosition>();
-    for (const participant of this.remoteParticipantsOnGraph(graphId)) {
+    for (const participant of this.remoteParticipants()) {
       for (const position of participant.transient_node_positions) {
         // Keep the existing rule: the later participant owns a contested node.
         next.set(position.node_id, position);
@@ -228,10 +199,7 @@ export class ProjectRoomPresenceStore {
     }
     const snapshot =
       cached && sameDragTargets(cached.snapshot, next) ? cached.snapshot : next;
-    this.dragCache.set(graphId, {
-      revision: this.revision,
-      snapshot,
-    });
+    this.drags = { revision: this.revision, snapshot };
     return snapshot;
   }
 
@@ -277,13 +245,10 @@ export class ProjectRoomPresenceStore {
     for (const listener of this.listeners) listener();
   }
 
-  private remoteParticipantsOnGraph(
-    graphId: string,
-  ): readonly PresenceParticipant[] {
+  private remoteParticipants(): readonly PresenceParticipant[] {
     return this.visualParticipants.filter(
       (participant) =>
-        participant.project_room_session_id !== this.localSessionId &&
-        participant.graph_id === graphId,
+        participant.project_room_session_id !== this.localSessionId,
     );
   }
 }
@@ -311,7 +276,6 @@ function sameVisualParticipant(
     left.actor.display_name === right.actor.display_name &&
     left.actor.color === right.actor.color &&
     (left.source ?? "browser") === (right.source ?? "browser") &&
-    left.graph_id === right.graph_id &&
     samePoint(left.cursor, right.cursor) &&
     sameStrings(left.selected_node_ids, right.selected_node_ids) &&
     sameStrings(left.selected_edge_ids, right.selected_edge_ids) &&

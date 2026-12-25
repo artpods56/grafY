@@ -19,7 +19,7 @@ export function projectScopeKey(
 }
 
 export function cardScopeKey(scope: ArtifactPaneEditScope): string {
-  return `${scope.workspaceId}\0${scope.projectId ?? ""}\0${scope.graphId ?? ""}\0${scope.cardId}`;
+  return `${scope.workspaceId}\0${scope.projectId ?? ""}\0${scope.cardId}`;
 }
 
 export function draftStorageKey(

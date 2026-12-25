@@ -6,9 +6,10 @@ import { listReviewDecisions, submitReviewDecisions } from "./reviews";
 import { renderGeoArtifacts } from "./renders";
 import {
   callGraphTool,
+  callNodeTool,
   cancelRun,
   getInstanceResult,
-  listGraphInstances,
+  listProjectInstances,
   listRuns,
   startRun,
 } from "./runs";
@@ -20,7 +21,6 @@ import {
   restoreProjectFromTrash,
   getCollaborativeHead,
   getProjectNodeSecrets,
-  graphFromProjectHead,
   markProjectOpened,
   submitProjectCommand,
 } from "./projects";
@@ -69,7 +69,6 @@ function bodyOf(init: RequestInit): Record<string, unknown> {
 const head = (overrides: Partial<CollaborativeHead> = {}): CollaborativeHead =>
   ({
     project_id: PROJECT_ID,
-    workspace_id: WORKSPACE_ID,
     name: "Intake",
     room_epoch: "epoch-1",
     collaboration_sequence: 7,
@@ -78,26 +77,19 @@ const head = (overrides: Partial<CollaborativeHead> = {}): CollaborativeHead =>
     updated_at: "2026-08-07T00:00:00Z",
     document: {
       graphs: [
-        {
-          id: GRAPH_ID,
-          name: "Main",
-          document: {
-            schema_version: 7,
-            nodes: [],
-            edges: [],
-            origins: [],
-            presentation: {
-              cards: [],
-              links: [],
-              bindings: [],
-              annotations: [],
-            },
-          },
-        },
+        { id: GRAPH_ID, name: "Main", color: "#475569", empty_position: null },
       ],
+      nodes: [],
+      edges: [],
+      origins: [],
+      cards: [],
+      bindings: [],
+      notes: [],
+      views: [],
+      schema_version: 8,
     },
     ...overrides,
-  }) as unknown as CollaborativeHead;
+  }) satisfies CollaborativeHead;
 
 describe("project HTTP API", () => {
   it("calls a Graph with inline arguments in the given Workspace and Project", async () => {
@@ -126,25 +118,33 @@ describe("project HTTP API", () => {
     expect(init.signal).toBe(signal);
     expect(bodyOf(init)).toEqual(body);
   });
-  it("creates a Project with its first Graph, naming both", async () => {
+
+  it("calls a step at the Project's own address", async () => {
+    json({ fingerprint: "fp", outputs: {} });
+    const body = { arguments: [], call_path: [], outputs: [] };
+
+    await callNodeTool(WORKSPACE_ID, PROJECT_ID, "node/1", body);
+    const [url, init] = lastCall();
+
+    expect(url).toBe(
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/nodes/node%2F1/call`,
+    );
+    expect(init.method).toBe("POST");
+  });
+
+  it("creates an empty Project under an id the caller names", async () => {
     json({ id: PROJECT_ID });
+
     await createProject(WORKSPACE_ID, {
       project_id: PROJECT_ID,
-      graph_id: GRAPH_ID,
       name: "Intake",
-      graph_name: "Main",
     });
     const [url, init] = lastCall();
     expect(url).toBe("/api/v1/workspaces/workspace%2F1/projects");
     expect(init.method).toBe("POST");
-    // The caller names both ids, so the address a person is taken to is known
+    // The caller names the id, so the address a person is taken to is known
     // before the write is confirmed.
-    expect(bodyOf(init)).toEqual({
-      project_id: PROJECT_ID,
-      graph_id: GRAPH_ID,
-      name: "Intake",
-      graph_name: "Main",
-    });
+    expect(bodyOf(init)).toEqual({ project_id: PROJECT_ID, name: "Intake" });
   });
 
   it("lists and restores projects in the selected workspace trash", async () => {
@@ -197,19 +197,6 @@ describe("project head and commands", () => {
     expect(read.document.graphs).toHaveLength(1);
   });
 
-  it("projects one Graph out of the head, saving against the head's sequence", () => {
-    const graph = graphFromProjectHead(head(), GRAPH_ID);
-    expect(graph).toMatchObject({
-      id: GRAPH_ID,
-      name: "Main",
-      revision: 7,
-      updated_at: "2026-08-07T00:00:00Z",
-    });
-    // A Graph the Project does not hold is not there; the canvas shows a
-    // missing Graph rather than editing the wrong one.
-    expect(graphFromProjectHead(head(), "nope")).toBeNull();
-  });
-
   it("submits a command batch as one unit and returns the receipt", async () => {
     json({
       receipt: {
@@ -222,11 +209,7 @@ describe("project head and commands", () => {
       head: head({ collaboration_sequence: 8 }),
     });
     const commands = [
-      {
-        kind: "in_graph" as const,
-        graph_id: GRAPH_ID,
-        command: { kind: "add_node" as const, node: { id: NODE_ID } },
-      },
+      { kind: "add_node" as const, node: { id: NODE_ID } },
       {
         kind: "rename_project" as const,
         name: "Intake v2",
@@ -261,21 +244,25 @@ describe("project head and commands", () => {
 });
 
 describe("runs and instances", () => {
-  it("asks for freshness by naming the targets of one Graph", async () => {
-    json({ run_id: "run-1" });
-    await startRun(WORKSPACE_ID, PROJECT_ID, {
-      graph_id: GRAPH_ID,
-      targets: [{ node_id: NODE_ID, call_path: [] }],
-    });
+  it.each([
+    [
+      "picked steps",
+      { targets: [{ node_id: NODE_ID, call_path: [] }], graph_id: null },
+    ],
+    ["one Graph", { targets: [], graph_id: GRAPH_ID }],
+    ["the whole canvas", { targets: [], graph_id: null }],
+  ])("asks for %s to become fresh", async (_scope, body) => {
+    json({ id: "run-1", skipped_node_ids: ["waiting"] });
+
+    const run = await startRun(WORKSPACE_ID, PROJECT_ID, body);
     const [url, init] = lastCall();
+
     expect(url).toBe(
       `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/runs`,
     );
     expect(init.method).toBe("POST");
-    expect(bodyOf(init)).toEqual({
-      graph_id: GRAPH_ID,
-      targets: [{ node_id: NODE_ID, call_path: [] }],
-    });
+    expect(bodyOf(init)).toEqual(body);
+    expect(run.skipped_node_ids).toEqual(["waiting"]);
   });
 
   it("says which Runs it wants: the open ones, or the record", async () => {
@@ -313,21 +300,19 @@ describe("runs and instances", () => {
     );
   });
 
-  it("lists derived state for every instance of one Graph", async () => {
+  it("lists derived state for every instance of the Project", async () => {
     json({ instances: [] });
-    await listGraphInstances(WORKSPACE_ID, PROJECT_ID, "graph/1");
+    await listProjectInstances(WORKSPACE_ID, PROJECT_ID);
     expect(lastCall()[0]).toBe(
-      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}` +
-        `/graphs/graph%2F1/instances`,
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/instances`,
     );
   });
 
   it("reads a result by the instance that owns it, call path and all", async () => {
     json({ state: "fresh" });
     await getInstanceResult(WORKSPACE_ID, PROJECT_ID, {
-      graph_id: GRAPH_ID,
       node_id: NODE_ID,
-      call_path: [GRAPH_ID, NODE_ID],
+      call_path: ["call-a", "call-b"],
     });
     const [url] = lastCall();
     expect(
@@ -336,20 +321,20 @@ describe("runs and instances", () => {
       ),
     ).toBe(true);
     const query = new URL(url, "https://grafy.test").searchParams;
-    expect(query.get("graph_id")).toBe(GRAPH_ID);
+    expect(query.has("graph_id")).toBe(false);
     expect(query.get("node_id")).toBe(NODE_ID);
     // The call path survives as the path it names, not as a flattened guess.
-    expect(query.getAll("call_path")).toEqual([GRAPH_ID, NODE_ID]);
+    expect(query.getAll("call_path")).toEqual(["call-a", "call-b"]);
   });
 });
 
 describe("node secrets", () => {
-  it("lists the secrets of one Graph's nodes", async () => {
+  it("lists the secrets of the Project's nodes", async () => {
     json({ secrets: [] });
-    await getProjectNodeSecrets(WORKSPACE_ID, PROJECT_ID, "graph/1");
+    await getProjectNodeSecrets(WORKSPACE_ID, PROJECT_ID);
     const [url] = lastCall();
     expect(url).toBe(
-      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/node-secrets?graph_id=graph%2F1`,
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/node-secrets`,
     );
   });
 });
@@ -382,9 +367,9 @@ describe("workspace-scoped requests", () => {
   });
 
   it("reads and submits decisions at the same queue with all identifiers escaped", async () => {
-    const queue = [WORKSPACE_ID, "atlas east", "a/b", "node#2"] as const;
+    const queue = [WORKSPACE_ID, "atlas east", "node#2"] as const;
     const endpoint =
-      "/api/v1/workspaces/workspace%2F1/projects/atlas%20east/graphs/a%2Fb/reviews/node%232/decisions";
+      "/api/v1/workspaces/workspace%2F1/projects/atlas%20east/reviews/node%232/decisions";
     json({});
     await listReviewDecisions(...queue);
     expect(lastCall()).toEqual([
