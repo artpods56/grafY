@@ -1,5 +1,10 @@
-import type { GraphDefinition, NodeRegistry } from "@/lib/api";
+import type { NodeRegistry } from "@/lib/api";
 
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../../authoring/graph-document";
+import type { GraphCanvas } from "../../authoring/graph-interface";
 import { registryWithProjectGraphs } from "../../authoring/project-graphs";
 import { withSettingsParam } from "../../routes";
 
@@ -49,20 +54,18 @@ export function workbenchPermissions(
 }
 
 /**
- * What the open Project adds to the node catalog: one call node per sibling
- * Graph. `key` changes only when the entries the open Graph can place do, not
- * on every accepted command (`projectCatalogKey`).
+ * What the open Project adds to the node catalog: one call node per Graph on
+ * its canvas. `key` changes only when those entries do, not on every accepted
+ * command (`projectCatalogKey`).
  */
 export interface ProjectCatalog {
   readonly key: string;
-  readonly graphs: readonly GraphDefinition[];
-  readonly openGraphId: string | null;
+  readonly canvas: GraphCanvas;
 }
 
 export const EMPTY_PROJECT_CATALOG: ProjectCatalog = {
   key: "",
-  graphs: [],
-  openGraphId: null,
+  canvas: authoredGraphDocument({ name: "", document: emptyCanvasDocument() }),
 };
 
 /** The catalog to hold next: the one held while the entries are the same. */
@@ -82,15 +85,11 @@ export function projectRegistry(
   catalog: ProjectCatalog,
 ): NodeRegistry | undefined {
   return apiRegistry
-    ? registryWithProjectGraphs(
-        apiRegistry,
-        catalog.graphs,
-        catalog.openGraphId,
-      )
+    ? registryWithProjectGraphs(apiRegistry, catalog.canvas)
     : apiRegistry;
 }
 
-/** A saved Graph runs when it exists, the person may run it, and nothing is unsaved. */
+/** A saved Project runs when it exists, the person may run it, and nothing is unsaved. */
 export function canRunSavedGraph({
   hasActiveGraph,
   canStartRun,

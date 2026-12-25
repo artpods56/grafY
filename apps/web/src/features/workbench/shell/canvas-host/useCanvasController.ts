@@ -29,15 +29,13 @@ import type {
   ContextualDiscoverySession,
 } from "../../cell-canvas/ContextualNodeDiscovery";
 import type { CellSelectionSnapshot } from "../../cell-canvas/cell-contracts";
-import { isAnnotationCard } from "../../cell-canvas/section-containment";
+import { isBackdropCard } from "../../cell-canvas/graph-membership";
 import {
   cellToWorldOrigin,
+  type CellCoord,
   type WorldPoint,
 } from "../../cell-canvas/cell-model";
-import type {
-  PresentationRoomSync,
-  useWorkbenchSyncReducer,
-} from "../../collaboration/useWorkbenchSyncReducer";
+import type { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { useWorkbenchRunReducer } from "../../execution/useWorkbenchRunReducer";
 import type { CanvasMenuRequest } from "../canvas-menu/canvas-menu-target";
@@ -59,6 +57,11 @@ import { useCanvasCleanup } from "./useCanvasCleanup";
 import { useCanvasConnections } from "./useCanvasConnections";
 import { useCanvasDeletion } from "./useCanvasDeletion";
 import { useCanvasDiscovery } from "./useCanvasDiscovery";
+import {
+  graphIdAtPoint,
+  graphIdOfCard,
+  type PlacedCard,
+} from "./graph-placement";
 import { useGisLayerPlacement } from "./useGisLayerPlacement";
 import {
   useCanvasFilePlacement,
@@ -95,7 +98,6 @@ export interface CanvasControllerInput {
   projectName: string;
   /** Open the Add files dialog for several files or a folder. */
   requestAddFiles: (request: CanvasAddFilesRequest) => void;
-  openGraphId: string | null;
   registry: NodeRegistry | undefined;
   mutateCache: MutateCache;
   toastManager: ToastManager;
@@ -114,15 +116,13 @@ export interface CanvasControllerInput {
   edges: WorkflowEdge[];
   nodesRef: React.RefObject<WorkflowNode[]>;
   edgesRef: React.RefObject<WorkflowEdge[]>;
-  /** The artifact-card layer, its live ref, and its setter. */
+  /** The artifact-card layer and its live ref. */
   cardLayer: ArtifactCardCanvasState;
   cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
-  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
   cardLayerCommands: CardLayerCommands;
   cardCommands: CardCommands;
   nodeCommands: NodeCommands;
   canvasSelection: CanvasSelection;
-  presentationRoomSyncRef: React.RefObject<PresentationRoomSync>;
   canvasSectionRef: React.RefObject<HTMLElement | null>;
   cellCanvasHandle: CellCanvasHandle | null;
   setCellCanvasHandle: (handle: CellCanvasHandle | null) => void;
@@ -148,7 +148,7 @@ export interface CanvasControllerInput {
   updateConfig: (nodeId: string, name: string, value: unknown) => void;
   onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
   revealCanvasCard: (id: string) => void;
-  visibleCards?: readonly { readonly id: string }[];
+  visibleCards?: readonly PlacedCard[];
   /** Opens Review in the editor at one item of a step's output (§8.1). */
   openReviewToEdit?: (stepId: string, port: string, index: number) => boolean;
   /** Opens the held cards or steps in the Stage. */
@@ -165,7 +165,6 @@ export function useCanvasController({
   projectId,
   projectName,
   requestAddFiles,
-  openGraphId,
   registry,
   mutateCache,
   toastManager,
@@ -185,12 +184,10 @@ export function useCanvasController({
   edgesRef,
   cardLayer,
   cardLayerRef,
-  setCardLayer,
   cardLayerCommands,
   cardCommands,
   nodeCommands,
   canvasSelection,
-  presentationRoomSyncRef,
   canvasSectionRef,
   cellCanvasHandle,
   setCellCanvasHandle,
@@ -220,8 +217,7 @@ export function useCanvasController({
   openReviewToEdit,
   onOpenInStage,
 }: CanvasControllerInput) {
-  const { authoredDocumentRef, selectedNodeIdSet, applyAuthoringCommands } =
-    authoring;
+  const { authoredDocumentRef, applyAuthoringCommands } = authoring;
   const {
     setCanvasUpload,
     collapsedAppendices,
@@ -245,14 +241,9 @@ export function useCanvasController({
   } = shellUi;
   const {
     commitCardLayer,
-    removeAnnotation,
-    removeArtifactCard,
-    updateAnnotationColor,
-    updateAnnotationLayout,
-    updateAnnotationText,
-    updateAnnotationTitle,
+    updateNoteColor,
+    updateNoteText,
     updateArtifactCardEdge,
-    updateArtifactCardLayout,
     updateArtifactCardTitle,
   } = cardLayerCommands;
   const {
@@ -312,7 +303,7 @@ export function useCanvasController({
   // which unmounts the field and its words. A card that is gone holds nothing.
   const inlineEditorOpen =
     inlineEditingCardId !== null &&
-    (cardLayer.annotations.some((note) => note.id === inlineEditingCardId) ||
+    (cardLayer.notes.some((note) => note.id === inlineEditingCardId) ||
       cardLayer.nodes.some((card) => card.id === inlineEditingCardId));
   React.useLayoutEffect(() => {
     setAutosaveHold("textDraft", "inline-editor", inlineEditorOpen);
@@ -324,6 +315,18 @@ export function useCanvasController({
       setAutosaveHold("upload", uploadId, active);
     },
     [setAutosaveHold],
+  );
+
+  const graphAtPoint = React.useCallback(
+    (point: { x: number; y: number }) =>
+      cellScene
+        ? graphIdAtPoint(
+            point,
+            visibleCards ?? cellScene.graph.cards,
+            cellScene.surfaceById,
+          )
+        : null,
+    [cellScene, visibleCards],
   );
 
   const {
@@ -349,6 +352,7 @@ export function useCanvasController({
     edgesRef,
     authoredDocumentRef,
     cellScene,
+    graphAtPoint,
     addArtifactCards,
     canvasSectionRef,
     screenToCanvasPoint,
@@ -398,7 +402,12 @@ export function useCanvasController({
   const handleArtifactEditorSaved = React.useCallback(
     (ref: ArtifactRef, session: ArtifactEditorSession) => {
       if (session.kind === "create") {
-        addArtifactCard(ref, session.position);
+        addArtifactCard(
+          ref,
+          session.position,
+          null,
+          graphAtPoint(session.position),
+        );
       } else if (session.kind === "edit") {
         replaceArtifactCardRef(session.cardId, ref);
       } else {
@@ -406,7 +415,23 @@ export function useCanvasController({
       }
       setArtifactEditor(null);
     },
-    [addArtifactCard, duplicateArtifactCard, replaceArtifactCardRef],
+    [
+      addArtifactCard,
+      duplicateArtifactCard,
+      graphAtPoint,
+      replaceArtifactCardRef,
+    ],
+  );
+
+  const extractItem = React.useCallback(
+    (cardId: string, index: number, cell?: CellCoord) =>
+      extractArtifactCardItem(
+        cardId,
+        index,
+        cell,
+        cell && graphAtPoint(cellToWorldOrigin(cell.col, cell.row)),
+      ),
+    [extractArtifactCardItem, graphAtPoint],
   );
 
   const {
@@ -418,13 +443,15 @@ export function useCanvasController({
     addTaskAssembly,
     placeOutputCard,
     addAnnotation,
+    addComment,
   } = useCanvasPlacement({
-    openGraphId,
+    openGraphId: projectId,
     registry,
     localAuthoringEnabled,
     localAuthoringEnabledRef,
     selectedNodeIds,
     cellScene,
+    graphAtPoint,
     canvasSectionRef,
     screenToCanvasPoint,
     nodesRef,
@@ -454,6 +481,7 @@ export function useCanvasController({
     edgesRef,
     authoredDocumentRef,
     cellScene,
+    graphAtPoint,
     applyAuthoringCommands,
     commitCardLayer,
     canvasSelection,
@@ -464,7 +492,7 @@ export function useCanvasController({
   const discoveryObstacles = React.useMemo(
     () =>
       cellScene?.graph.cards.filter(
-        (card) => !isAnnotationCard(card.id, cellScene.surfaceById),
+        (card) => !isBackdropCard(card.id, cellScene.surfaceById),
       ),
     [cellScene],
   );
@@ -478,7 +506,7 @@ export function useCanvasController({
     activeServicePort,
   } = useCanvasDiscovery({
     workspaceId,
-    openGraphId,
+    openGraphId: projectId,
     registry,
     canEditProject,
     localAuthoringEnabled,
@@ -490,6 +518,7 @@ export function useCanvasController({
     authoredDocumentRef,
     activeCardLayer: cardLayer,
     cards: discoveryObstacles,
+    graphAtPoint,
     libraryItemsByArtifactId,
     canvasTargetRef,
     contextualDiscovery,
@@ -509,6 +538,7 @@ export function useCanvasController({
     duplicateSelectedNodes,
     removeCellElements,
     removeWithUndo,
+    deleteGraph,
     deleteSelectedNodes,
     deleteSelection,
     deleteUndo,
@@ -524,8 +554,7 @@ export function useCanvasController({
     canvasSelection,
     applyAuthoringCommands,
     commitCardLayer,
-    removeArtifactCard,
-    removeAnnotation,
+    updateArtifactCardActivity: cardLayerCommands.updateArtifactCardActivity,
     pruneInspectedPipes,
     localAuthoringEnabled,
     localAuthoringEnabledRef,
@@ -541,23 +570,22 @@ export function useCanvasController({
 
   const listCellFieldOptions = React.useCallback(
     async (cardId: string, fieldName: string, includeAll: boolean) => {
-      if (!projectId || !openGraphId)
-        throw new Error("Save this Graph before listing field options.");
+      if (!projectId)
+        throw new Error("Save this Project before listing field options.");
       return listNodeFieldOptions({
         workspaceId,
         projectId,
-        graphId: openGraphId,
         nodeId: cardId,
         fieldName,
         includeAll,
       });
     },
-    [openGraphId, projectId, workspaceId],
+    [projectId, workspaceId],
   );
 
   const { openNodeSwap, swapNode } = useCanvasNodeSwap({
     registry,
-    openGraphId,
+    openGraphId: projectId,
     nodesRef,
     edgesRef,
     authoredDocumentRef,
@@ -591,7 +619,6 @@ export function useCanvasController({
   const cleanup = useCanvasCleanup({
     workspaceId,
     projectId,
-    openGraphId,
     registry,
     running,
     localAuthoringEnabledRef,
@@ -599,8 +626,7 @@ export function useCanvasController({
     cardLayerRef,
     nodesRef,
     applyAuthoringCommands,
-    commitCardLayer,
-    selectedNodeIdSet,
+    selectedIds: [...selectionScope.cardIds],
     nodeInstanceStates,
     collapsedAppendices,
     configSections,
@@ -618,7 +644,6 @@ export function useCanvasController({
   const { inspectedPipeId, pipeInspector, livePreview } =
     useCanvasPipeInspector({
       projectId,
-      openGraphId,
       localAuthoringEnabled,
       running,
       inspectedPipe,
@@ -648,7 +673,6 @@ export function useCanvasController({
     localAuthoringEnabled,
     localAuthoringEnabledRef,
     applyAuthoringCommands,
-    commitCardLayer,
     selectOnly: canvasSelection.selectOnly,
     onConverted: (cardId) => {
       setInlineEditingCardId((current) =>
@@ -662,6 +686,7 @@ export function useCanvasController({
   const onPlaceOutputPort = usePlaceOutputPort({
     cardLayer,
     cards: sceneCards,
+    graphOf: (cardId) => graphIdOfCard(authoredDocumentRef.current, cardId),
     canvasSelection,
     cellCanvasHandle,
     placeOutputCard,
@@ -684,7 +709,7 @@ export function useCanvasController({
 
   const { canvasProps, pickServiceEngine, selectEdgeAttachment } =
     useCanvasBindings({
-      openGraphId,
+      projectId,
       projectRoom,
       cellScene,
       onCellArtifactImageLoad,
@@ -696,8 +721,6 @@ export function useCanvasController({
       authoredDocumentRef,
       nodes,
       cardLayer,
-      setCardLayer,
-      presentationRoomSyncRef,
       selectedNodeIds,
       selectedEdgeIdSet,
       inspectedPipeId,
@@ -717,18 +740,15 @@ export function useCanvasController({
       toggleAppendix,
       onOutputPortClick,
       onPlaceOutputPort,
-      updateAnnotationColor,
-      updateAnnotationText,
-      updateAnnotationTitle,
-      updateAnnotationLayout,
-      updateArtifactCardLayout,
+      updateNoteColor,
+      updateNoteText,
       updateArtifactCardTitle,
       canMergeArtifactCards,
       mergeArtifactCards,
       reorderArtifactCardItem,
       mergeArtifactCardRun,
       insertArtifactCardIntoSequence,
-      extractArtifactCardItem,
+      extractArtifactCardItem: extractItem,
       removeArtifactCardItem,
       ungroupArtifacts,
       cardVerbs,
@@ -817,16 +837,19 @@ export function useCanvasController({
     discovery,
     pipeInspector,
     canvasCenter,
+    visibleCanvasPoint,
     addCatalogNode,
     addTaskAssembly,
     placeTiffWindow,
     newStepBeside,
     replaceArtifactCardRef,
     addAnnotation,
+    addComment,
     uploadFilesOntoCanvas,
     duplicateSelectedNodes,
     deleteSelectedNodes,
     deleteSelection,
+    deleteGraph,
     removeCellElements,
     removeWithUndo,
     deleteUndo,

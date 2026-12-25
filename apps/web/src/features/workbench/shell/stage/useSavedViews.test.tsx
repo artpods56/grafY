@@ -67,7 +67,7 @@ function makeHarness(
     nodes: [],
     edges: [],
     bindings: [],
-    annotations: [],
+    notes: [],
     views: [...savedViews],
   };
   let committed = true;

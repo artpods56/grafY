@@ -11,6 +11,7 @@ import {
   type CopiedNodeSettings,
 } from "../../authoring/node-settings-clipboard";
 import type { WorkflowNodeConfig } from "../../authoring/types";
+import { graphIdOfFrameCard } from "../../cell-canvas/graph-frame-cards";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import {
   cleanupEligibility,
@@ -185,6 +186,7 @@ export function useSelectionModel({
     localAuthoringEnabled,
     foregroundCardCount,
     selectedForegroundCount,
+    holdsFrame: selectedNodeIds.some((id) => graphIdOfFrameCard(id) !== null),
   });
 
   return {

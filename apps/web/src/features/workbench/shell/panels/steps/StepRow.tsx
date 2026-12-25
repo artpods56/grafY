@@ -296,7 +296,6 @@ export function StepRow({
   const { outputs, createdAt, loading, error } = useInstanceOutputs({
     workspaceId: panel.workspaceId,
     projectId: panel.projectId,
-    graphId: panel.graphId,
     nodeId: row.id,
     resultFingerprint: row.kind === "step" ? row.resultFingerprint : null,
     refreshToken: panel.refreshToken,

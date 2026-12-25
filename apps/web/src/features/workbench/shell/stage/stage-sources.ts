@@ -4,8 +4,9 @@ import type {
   ArtifactRef,
   ArtifactTypeSpec,
   NodeRegistry,
-  GraphDefinition,
 } from "@/lib/api";
+
+import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 
 import {
   isServiceProviderNode,
@@ -18,6 +19,7 @@ import {
   isGeoQueryNode,
   isPlaceLookupOutputType,
   matchingProjectToolsForSelection,
+  titleInGraph,
 } from "../../artifacts/presentation/selection-tools";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
@@ -136,8 +138,7 @@ function lookupAnswerTypeId(node: WorkflowNode): string | null {
  * output's detail also says what feeds the step (`features · from …`).
  */
 export function stageSourceOptions(input: {
-  readonly graphId?: string | null;
-  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly canvas?: PaneLiveToolGraph["canvas"];
   readonly registry?: NodeRegistry | null;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
@@ -186,13 +187,25 @@ export function stageSourceOptions(input: {
     });
   }
   const conversions = input.registry?.artifact_conversions ?? [];
+  const graphTools = input.canvas
+    ? matchingProjectToolsForSelection(
+        { kind: "geo-query", name: "", near: { lon: 0, lat: 0 } },
+        { canvas: input.canvas, nodes: input.nodes, edges: input.edges },
+        input.registry ?? { artifact_conversions: [], nodes: [] },
+      ).filter((tool) => tool.targetKind === "graph")
+    : [];
+  // A Graph that is a lookup is offered once, not again for each of its steps.
+  const lookupGraphIds = new Set(graphTools.map((tool) => tool.graphId));
   for (const node of steps) {
     if (!isPlaceLookupStep(node, conversions)) continue;
+    if (node.graphId && lookupGraphIds.has(node.graphId)) continue;
     options.push({
       id: `live-tool:${node.id}`,
       group: "tools",
       mark: { kind: "artifact", artifactTypeId: lookupAnswerTypeId(node) },
-      label: node.data.spec.title,
+      label: input.canvas
+        ? titleInGraph(input.canvas, node)
+        : node.data.spec.title,
       detail:
         node.data.spec.has_http_egress === false
           ? "Follows the record in hand"
@@ -200,34 +213,22 @@ export function stageSourceOptions(input: {
       source: { kind: "live-tool", nodeId: node.id },
     });
   }
-  if (input.projectGraphs) {
-    const siblings = matchingProjectToolsForSelection(
-      { kind: "geo-query", name: "", near: { lon: 0, lat: 0 } },
-      { graphId: input.graphId ?? null, nodes: [], edges: [] },
-      input.projectGraphs,
-      input.registry ?? { artifact_conversions: [] },
-    );
-    for (const tool of siblings) {
-      options.push({
-        id: `live-tool:${tool.toolKey}`,
-        group: "tools",
-        mark: {
-          kind: "artifact",
-          // `id@version`, and the mark names the type alone.
-          artifactTypeId:
-            tool.binding.primaryOutputTypeKey?.split("@")[0] ?? null,
-        },
-        label: tool.title,
-        detail: tool.automatic
-          ? "Follows the record in hand"
-          : "Search on request",
-        source: {
-          kind: "live-tool",
-          graphId: tool.graphId,
-          nodeId: tool.nodeId,
-        },
-      });
-    }
+  for (const tool of graphTools) {
+    options.push({
+      id: `live-tool:${tool.toolKey}`,
+      group: "tools",
+      mark: {
+        kind: "artifact",
+        // `id@version`, and the mark names the type alone.
+        artifactTypeId:
+          tool.binding.primaryOutputTypeKey?.split("@")[0] ?? null,
+      },
+      label: tool.title,
+      detail: tool.automatic
+        ? "Follows the record in hand"
+        : "Search on request",
+      source: { kind: "live-tool", graphId: tool.graphId, nodeId: null },
+    });
   }
   for (const node of steps) {
     options.push({

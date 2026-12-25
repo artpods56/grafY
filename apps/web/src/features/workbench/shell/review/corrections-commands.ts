@@ -1,8 +1,8 @@
 import type {
   ArtifactRef,
-  SavedGraphEdge,
-  SavedGraphNode,
-  SavedGraphOrigin,
+  CanvasEdge,
+  CanvasNode,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import { artifactCardValue } from "../../artifacts/artifact-card";
@@ -41,12 +41,9 @@ export interface CorrectionEntry {
 }
 
 export interface CorrectionsDocument {
-  readonly nodes: readonly Pick<
-    SavedGraphNode,
-    "id" | "operator_id" | "config"
-  >[];
-  readonly edges: readonly SavedGraphEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly nodes: readonly Pick<CanvasNode, "id" | "operator_id" | "config">[];
+  readonly edges: readonly CanvasEdge[];
+  readonly origins: readonly CanvasOrigin[];
 }
 
 /** A Corrections step as the document holds it. */
@@ -58,7 +55,7 @@ export interface CorrectionsStep {
   /** The edge from the producer into the step. */
   readonly inputEdgeId: string;
   readonly entries: readonly CorrectionEntry[];
-  readonly origin: SavedGraphOrigin | null;
+  readonly origin: CanvasOrigin | null;
   /** The corrected refs, aligned with `entries`. */
   readonly refs: readonly ArtifactRef[];
 }
@@ -83,7 +80,7 @@ function readEntries(config: unknown): CorrectionEntry[] {
   });
 }
 
-function originRefs(origin: SavedGraphOrigin | null): ArtifactRef[] {
+function originRefs(origin: CanvasOrigin | null): ArtifactRef[] {
   if (!origin) return [];
   const value = origin.value;
   return "item_refs" in value ? [...value.item_refs] : [value];
@@ -190,8 +187,8 @@ export function entryFor(item: CorrectionItem): CorrectionEntry {
 function correctedValue(
   refs: readonly ArtifactRef[],
   isList: boolean,
-  previous: SavedGraphOrigin | null,
-): SavedGraphOrigin["value"] | null {
+  previous: CanvasOrigin | null,
+): CanvasOrigin["value"] | null {
   if (refs.length === 0) return null;
   if (!isList) return refs[0] ?? null;
   return artifactCardValue(refs, previous?.value ?? null, { asSequence: true });
@@ -227,6 +224,7 @@ function writeCorrections(
         source_card_ids: null,
         collection_mode: "direct",
         conversion_path: [],
+        role: "constant",
       },
     });
   }
@@ -245,7 +243,7 @@ export interface AddCorrectionsStepInput {
   readonly port: string;
   readonly isList: boolean;
   /** The new step, already placed and bound (its id, position, `T`). */
-  readonly node: SavedGraphNode;
+  readonly node: CanvasNode;
   readonly ref: ArtifactRef;
   readonly entry: CorrectionEntry;
   readonly newEdgeId: () => string;
@@ -474,7 +472,7 @@ export function correctionCounts(
 /** Every step downstream of `nodeId` along enabled edges, itself included. */
 export function stepsFrom(
   nodeId: string,
-  edges: readonly Pick<SavedGraphEdge, "from_node" | "to_node" | "enabled">[],
+  edges: readonly Pick<CanvasEdge, "from_node" | "to_node" | "enabled">[],
 ): string[] {
   const seen = new Set([nodeId]);
   const queue = [nodeId];

@@ -98,10 +98,7 @@ export interface VersionSummary {
 export function summarizeDocument(document: ProjectDocument): VersionSummary {
   return {
     graphs: document.graphs.length,
-    steps: document.graphs.reduce(
-      (total, graph) => total + graph.document.nodes.length,
-      0,
-    ),
+    steps: document.nodes.length,
   };
 }
 
@@ -115,11 +112,7 @@ export interface VersionDiff {
 }
 
 function stepIds(document: ProjectDocument): Set<string> {
-  const ids = new Set<string>();
-  for (const graph of document.graphs) {
-    for (const node of graph.document.nodes) ids.add(`${graph.id}/${node.id}`);
-  }
-  return ids;
+  return new Set(document.nodes.map((node) => node.id));
 }
 
 function countMissing(from: Set<string>, in_: Set<string>): number {
@@ -129,8 +122,7 @@ function countMissing(from: Set<string>, in_: Set<string>): number {
 }
 
 /**
- * The selected version compared with now, by Graph ids and by node ids within
- * a Graph: what the version has that now lacks is "added", and the reverse
+ * The selected version compared with now, by Graph ids and by node ids: what the version has that now lacks is "added", and the reverse
  * "removed", so the sentence says what a restore would change.
  */
 export function diffVersion(

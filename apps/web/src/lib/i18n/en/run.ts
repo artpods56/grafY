@@ -102,6 +102,10 @@ export const run = {
     one: "Run finished: {count} step up to date.",
     other: "Run finished: {count} steps up to date.",
   },
+  "notice.run.skipped": {
+    one: "{count} step waits for a call and was left out.",
+    other: "{count} steps wait for a call and were left out.",
+  },
   "notice.run.failed": {
     one: "Run finished with {count} failed step.",
     other: "Run finished with {count} failed steps.",

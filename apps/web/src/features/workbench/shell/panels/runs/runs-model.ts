@@ -44,7 +44,7 @@ export interface RunRow {
   readonly tone: RunTone;
   readonly statusWord: string;
   readonly what: string;
-  /** Present in All-graphs scope. */
+  /** The Graph this Run was asked of, named in All-graphs scope only. */
   readonly graphName: string | null;
   readonly by: string;
   readonly when: string;
@@ -57,9 +57,10 @@ export interface RunRow {
   readonly finishedAtMs: number | null;
   /** The day an Earlier row is grouped under. */
   readonly day: string;
-  /** Empty = all out of date. A nested target cannot be replayed as a local selection. */
+  /** Empty = everything in the Run's scope. Null when a target is inside a call. */
   readonly targetIds: readonly string[] | null;
-  readonly graphId: string;
+  /** The Graph this Run was asked of; null for the canvas or named steps. */
+  readonly graphId: string | null;
   /** The raw error, kept only for Technical details. */
   readonly error: string | null;
   /** The outcome sentence and its action, for a failed or interrupted Run. */
@@ -77,6 +78,7 @@ export interface RunRowItems extends RunItemsProgress {
 export interface RunsModelInput {
   readonly runs: readonly Run[];
   readonly scope: RunsScope;
+  /** The Graph "This graph" lists. */
   readonly openGraphId: string | null;
   readonly currentUserId: string | null;
   readonly nodeTitles: Readonly<Record<string, string>>;
@@ -133,11 +135,11 @@ export function runBy(
   return t("runs.by.member");
 }
 
+/** The failed step on the canvas; null when it ran inside a call. */
 function failedStepId(run: Run): string | null {
   const step = run.error_detail?.step;
   if (step === null || typeof step !== "object") return null;
-  const { graph_id, node_id, call_path } = step as Record<string, unknown>;
-  if (typeof graph_id === "string" && graph_id !== run.graph_id) return null;
+  const { node_id, call_path } = step as Record<string, unknown>;
   if (Array.isArray(call_path) && call_path.length > 0) return null;
   return typeof node_id === "string" ? node_id : null;
 }
@@ -165,7 +167,7 @@ export function runFailure(
       titleOf: (id) => titles[id],
     },
   );
-  // A called graph's engine key can collide with an engine on the open canvas.
+  // A step that ran inside a call is not the one drawn on the canvas.
   return localFailure ? copy : { ...copy, engineNodeId: undefined };
 }
 
@@ -214,8 +216,8 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
   const startedAtMs = Date.parse(run.created_at);
   const finishedAtMs = run.finished_at ? Date.parse(run.finished_at) : null;
   const durationMs = runDurationMs(run);
-  // Only the open graph's node titles are available. Ids are local to a graph.
-  const nodeTitles = run.graph_id === input.openGraphId ? input.nodeTitles : {};
+  const { nodeTitles } = input;
+  const graphId = run.scope_graph_id;
   return {
     id: run.id,
     active,
@@ -223,8 +225,8 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
     statusWord: t(status.key),
     what: runWhat(run, nodeTitles),
     graphName:
-      input.scope === "all"
-        ? (input.graphNames[run.graph_id] ?? t("runs.graph.other"))
+      input.scope === "all" && graphId !== null
+        ? (input.graphNames[graphId] ?? t("runs.graph.other"))
         : null,
     by: runBy(run, input.currentUserId),
     when: formatRelative(run.created_at, input.now),
@@ -240,7 +242,7 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
     targetIds: run.targets.every((target) => target.call_path.length === 0)
       ? run.targets.map((target) => target.node_id)
       : null,
-    graphId: run.graph_id,
+    graphId,
     error: run.error,
     failure: runFailure(run, nodeTitles),
     failedNodeId: failedStepId(run),
@@ -256,7 +258,7 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
 export function runsModel(input: RunsModelInput): RunsModel {
   const runs =
     input.scope === "graph" && input.openGraphId
-      ? input.runs.filter((run) => run.graph_id === input.openGraphId)
+      ? input.runs.filter((run) => run.scope_graph_id === input.openGraphId)
       : input.runs;
   const rows = runs.map((run) => runRow(run, input));
   const now = rows.filter((row) => row.active);

@@ -35,6 +35,7 @@ export function planWorkbenchCanvasCleanup({
   collapsedAppendices,
   configSections,
   imageNaturalSizes,
+  scopeGraphIds,
   selectedCardIds,
   resizeCards,
   params,
@@ -48,6 +49,8 @@ export function planWorkbenchCanvasCleanup({
   collapsedAppendices: ReadonlySet<string>;
   configSections?: Readonly<Record<string, Readonly<Record<string, boolean>>>>;
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>;
+  /** Graphs to arrange inside; every other card keeps its place. */
+  scopeGraphIds?: ReadonlySet<string>;
   selectedCardIds?: ReadonlySet<string>;
   resizeCards?: boolean;
   params?: Partial<CellCleanupParams>;
@@ -90,7 +93,8 @@ export function planWorkbenchCanvasCleanup({
     }
   }
 
-  return planCellGraphCleanup(document, cardLayer, registry, {
+  return planCellGraphCleanup(document, registry, {
+    scopeGraphIds,
     selectedCardIds,
     resizeCards,
     params,

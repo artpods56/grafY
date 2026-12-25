@@ -12,17 +12,10 @@ const laterDraft: CanvasPlacementTarget = { kind: "draft", sessionId: "2" };
 const projectA: CanvasPlacementTarget = {
   kind: "saved",
   projectId: "project-a",
-  graphId: "main",
 };
 const projectB: CanvasPlacementTarget = {
   kind: "saved",
   projectId: "project-b",
-  graphId: "main",
-};
-const projectAOtherGraph: CanvasPlacementTarget = {
-  kind: "saved",
-  projectId: "project-a",
-  graphId: "other",
 };
 
 describe("mayPlaceOnInitiatingCanvas", () => {
@@ -30,7 +23,6 @@ describe("mayPlaceOnInitiatingCanvas", () => {
     expect(
       canvasPlacementTarget({
         projectId: null,
-        graphId: null,
         draftSessionId: "1",
       }),
     ).toEqual(draft);
@@ -60,7 +52,7 @@ describe("mayPlaceOnInitiatingCanvas", () => {
     ).toBe(false);
   });
 
-  it("refuses a late card from one Project's main graph onto another's", () => {
+  it("refuses a late card from one Project onto another's canvas", () => {
     expect(
       mayPlaceOnInitiatingCanvas({
         authoringEnabled: true,
@@ -87,7 +79,7 @@ describe("mayPlaceOnInitiatingCanvas", () => {
     ).toBe(false);
   });
 
-  it("places on the same saved Project and graph", () => {
+  it("places on the same saved Project canvas", () => {
     expect(
       mayPlaceOnInitiatingCanvas({
         authoringEnabled: true,
@@ -95,16 +87,6 @@ describe("mayPlaceOnInitiatingCanvas", () => {
         initiating: projectA,
       }),
     ).toBe(true);
-  });
-
-  it("refuses after the open graph changes inside one Project", () => {
-    expect(
-      mayPlaceOnInitiatingCanvas({
-        authoringEnabled: true,
-        active: projectAOtherGraph,
-        initiating: projectA,
-      }),
-    ).toBe(false);
   });
 
   it("refuses a card started on an earlier visit to the draft", () => {
@@ -119,14 +101,13 @@ describe("mayPlaceOnInitiatingCanvas", () => {
     ).toBe(false);
   });
 
-  it("does not treat a saved Project with no open graph as the draft", () => {
+  it("does not treat a saved Project as the draft", () => {
     expect(
       canvasPlacementTarget({
         projectId: "project-a",
-        graphId: null,
         draftSessionId: "1",
       }),
-    ).toBeNull();
+    ).toEqual(projectA);
     expect(
       mayPlaceOnInitiatingCanvas({
         authoringEnabled: true,
@@ -140,7 +121,6 @@ describe("mayPlaceOnInitiatingCanvas", () => {
 describe("a draft that has been saved", () => {
   const adopted = canvasPlacementTarget({
     projectId: "project-a",
-    graphId: "main",
     draftSessionId: "1",
     createdFromDraftProjectId: "project-a",
   });
@@ -178,7 +158,6 @@ describe("a draft that has been saved", () => {
   it("is not adopted by another Project", () => {
     const other = canvasPlacementTarget({
       projectId: "project-b",
-      graphId: "main",
       draftSessionId: "1",
       createdFromDraftProjectId: "project-a",
     });

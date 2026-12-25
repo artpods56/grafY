@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRef, ArtifactTypeSpec, SavedGraphNode } from "@/lib/api";
+import type { ArtifactRef, ArtifactTypeSpec, CanvasNode } from "@/lib/api";
 
 import type { GraphCommand } from "../../authoring/graph-document";
 import {
@@ -130,7 +130,7 @@ const ARTIFACT: ArtifactRef = {
 function reviewNode(
   id: string,
   config: Record<string, unknown> = {},
-): SavedGraphNode {
+): CanvasNode {
   return {
     id,
     kind: "builtin",
@@ -140,6 +140,7 @@ function reviewNode(
     artifact_type_bindings: [],
     input_plugs: [],
     config,
+    refresh_generation: 0,
   };
 }
 

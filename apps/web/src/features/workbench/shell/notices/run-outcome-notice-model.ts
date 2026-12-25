@@ -28,10 +28,13 @@ import {
 export interface RunOutcomeSnapshot {
   readonly quiet?: boolean;
   readonly runId: string;
-  readonly graphId: string;
+  /** The Graph this Run was asked of; null for the canvas or named steps. */
+  readonly scopeGraphId: string | null;
   readonly progressSnapshot: readonly string[];
   readonly status: RunStatus;
   readonly documentMoved: boolean;
+  /** Steps a whole-canvas Run left out because they wait for a call. */
+  readonly skippedNodeIds?: readonly string[];
 }
 
 /** The node fields a failed Run's sentence and actions read. */
@@ -122,7 +125,6 @@ export function resolveRunCanCompare(
 
 export interface BuildRunOutcomeNoticeInput {
   readonly runOutcome: RunOutcomeSnapshot | null;
-  readonly graphId: string | null;
   readonly runsInView: boolean;
   readonly runStates: Readonly<
     Record<string, { readonly state: string } | undefined>
@@ -143,7 +145,8 @@ export interface BuildRunOutcomeNoticeInput {
     port: string,
     options?: { readonly compare?: string },
   ) => void;
-  readonly onRunOutOfDate: () => void;
+  /** Runs that Graph again, or the canvas when it is null. */
+  readonly onRunAgain: (graphId: string | null) => void;
   readonly openAddKey: (engineId: string) => void;
   readonly openSettings: (section: SettingsSectionId) => void;
   readonly pickEngineFor: (nodeId: string) => void;
@@ -151,13 +154,12 @@ export interface BuildRunOutcomeNoticeInput {
   readonly showStep: (nodeId: string) => void;
 }
 
-/** The outcome toast, or null when its Graph is closed or the panel already shows it. */
+/** The outcome toast, or null when a panel already shows it. */
 export function buildRunOutcomeNotice(
   input: BuildRunOutcomeNoticeInput,
 ): Notice | null {
   const {
     runOutcome,
-    graphId,
     runsInView,
     runStates,
     nodes,
@@ -170,7 +172,7 @@ export function buildRunOutcomeNotice(
     clearRunOutcome,
     openDecisionQueue,
     openReviewAt,
-    onRunOutOfDate,
+    onRunAgain,
     openAddKey,
     openSettings,
     pickEngineFor,
@@ -179,7 +181,6 @@ export function buildRunOutcomeNotice(
   } = input;
   if (
     !runOutcome ||
-    runOutcome.graphId !== graphId ||
     (runOutcome.quiet && runOutcome.status === "succeeded") ||
     runsInView ||
     (runOutcome.documentMoved &&
@@ -234,11 +235,14 @@ export function buildRunOutcomeNotice(
       }
       actions = review;
     }
+    const skipped = runOutcome.skippedNodeIds?.length ?? 0;
     return {
       key,
       channel: "run",
       kind: "success",
       title: t("notice.run.done", { count: done }),
+      description:
+        skipped > 0 ? t("notice.run.skipped", { count: skipped }) : undefined,
       actions,
       ...dismiss,
     };
@@ -263,7 +267,7 @@ export function buildRunOutcomeNotice(
           label: t("failure.action.runAgain"),
           onClick: () => {
             clearRunOutcome();
-            onRunOutOfDate();
+            onRunAgain(runOutcome.scopeGraphId);
           },
         },
       ],

@@ -4,26 +4,31 @@ import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ARTIFACT_CARD_EDGE_TYPE,
-  CARD_INPUT_HANDLE_ID,
-  ARTIFACT_CARD_NODE_TYPE,
-  type ArtifactCardCanvasState,
-} from "../../artifacts/card-presentation";
-import { createAnnotationNode } from "../../authoring/annotations";
-import type { AuthoredGraphNode } from "../../authoring/graph-document";
+import type {
+  AuthoredGraphDocument,
+  AuthoredGraphNode,
+  GraphCommand,
+} from "../../authoring/graph-document";
 import { CellCanvas } from "../../cell-canvas/CellCanvas";
 import { CELL_SIZE, type CellGraph } from "../../cell-canvas/cell-model";
+import { frameCardId } from "../../cell-canvas/graph-frame-cards";
+import type { GraphFrameSurfaceData } from "../../cell-canvas/cell-contracts";
 import { renderHook } from "../../test/renderHook";
 import {
-  headAfterDelete,
+  documentAfterDelete,
   snapshotDelete,
   undoBatch,
 } from "../commands/delete-undo";
-import { changeGraphMembers } from "./canvas-graph-members";
 import { useCanvasGraphs } from "./useCanvasGraphs";
 
-const step = (id: string, x: number): AuthoredGraphNode => ({
+const GRAPH_ID = "names";
+const FRAME_ID = frameCardId(GRAPH_ID);
+
+const step = (
+  id: string,
+  x: number,
+  graphId: string | null,
+): AuthoredGraphNode => ({
   id,
   kind: "builtin",
   operator_id: "text.split",
@@ -32,32 +37,38 @@ const step = (id: string, x: number): AuthoredGraphNode => ({
   config: {},
   input_plugs: [],
   artifact_type_bindings: [],
+  refresh_generation: 0,
+  graph_id: graphId,
 });
 
 function setup() {
   const title = "Names from the map";
-  const frame = createAnnotationNode(
-    "section",
-    { x: 0, y: 0 },
-    "annotation-names",
-  );
-  const note = createAnnotationNode(
-    "text",
-    { x: 0, y: 300 },
-    "annotation-note",
-  );
-  frame.data.title = title;
-  frame.data.memberIds = ["ocr", "clean", note.id];
-  const presentation: ArtifactCardCanvasState = {
-    views: [],
-    nodes: [],
+  const nodes = [
+    step("ocr", 0, GRAPH_ID),
+    step("clean", 320, GRAPH_ID),
+    step("match", 640, null),
+    step("verify", 960, null),
+  ];
+  const document: AuthoredGraphDocument = {
+    name: "Main",
+    graphs: [{ id: GRAPH_ID, name: title, color: "#475569" }],
+    nodes,
     edges: [],
+    origins: [],
+    cards: [],
     bindings: [],
-    annotations: [frame, note],
+    notes: [
+      {
+        id: "annotation-note",
+        graph_id: GRAPH_ID,
+        position: { x: 0, y: 300 },
+        layout: { width: 150, height: 100 },
+        text: "Note",
+        color: "#475569",
+      },
+    ],
+    views: [],
   };
-  const nodes = ["ocr", "clean", "match", "verify"].map((id, i) =>
-    step(id, i * 320),
-  );
   const edges = [
     ["ocr", "clean"],
     ["clean", "match"],
@@ -69,35 +80,59 @@ function setup() {
     sourcePort: "out",
     targetPort: "in",
   }));
+  const ports = [
+    {
+      id: "in",
+      name: "Original",
+      direction: "input" as const,
+      rowOffset: 1,
+      artifactTypeId: "text",
+      shape: "one" as const,
+    },
+    {
+      id: "out",
+      name: "Recognised text",
+      direction: "output" as const,
+      rowOffset: 1,
+      artifactTypeId: "text",
+      artifactSchemaVersion: 2,
+      shape: "many" as const,
+    },
+  ];
   const scene: CellGraph = {
-    cards: [...nodes, note, frame].map(({ id }, col) => ({
-      id,
-      title: id,
-      subtitle: "",
-      col,
-      row: 0,
-      widthCells: 14,
-      heightCells: 8,
-      ports: [
-        {
-          id: "in",
-          name: "Original",
-          direction: "input" as const,
-          rowOffset: 1,
-          artifactTypeId: "text",
-          shape: "one" as const,
-        },
-        {
-          id: "out",
-          name: "Recognised text",
-          direction: "output" as const,
-          rowOffset: 1,
-          artifactTypeId: "text",
-          artifactSchemaVersion: 2,
-          shape: "many" as const,
-        },
-      ],
-    })),
+    cards: [
+      {
+        id: FRAME_ID,
+        title,
+        subtitle: "",
+        kind: "graph",
+        col: 0,
+        row: 0,
+        widthCells: 40,
+        heightCells: 16,
+        ports: [],
+      },
+      ...nodes.map(({ id }, col) => ({
+        id,
+        title: id,
+        subtitle: "",
+        col: col * 16,
+        row: 2,
+        widthCells: 14,
+        heightCells: 8,
+        ports,
+      })),
+      {
+        id: "annotation-note",
+        title: "Note",
+        subtitle: "",
+        col: 0,
+        row: 12,
+        widthCells: 8,
+        heightCells: 4,
+        ports: [],
+      },
+    ],
     pipes: edges.map(({ id, source, target }) => ({
       id,
       sourceCardId: source,
@@ -106,29 +141,39 @@ function setup() {
       targetPortId: "in",
     })),
   };
-  let saved = presentation;
+  const frameSurface: GraphFrameSurfaceData = {
+    kind: "graph",
+    graphId: GRAPH_ID,
+    name: title,
+    color: "#475569",
+    memberIds: ["ocr", "clean", "annotation-note"],
+    callerCount: 0,
+    callability: [],
+    ports: [],
+  };
+  const commands: unknown[] = [];
   const input = {
     definitionKey: "main",
-    document: { name: "Main", nodes, edges: [], origins: [], agents: [] },
-    presentation,
+    document,
     edges,
     scene,
+    surfaces: { [FRAME_ID]: frameSurface },
     canEdit: true,
     canRun: true,
-    ownRunsOnOpenGraph: [],
+    ownRuns: [],
     selectedIds: ["ocr"],
     selectedPipeIds: new Set<string>(),
-    commit: vi.fn(
-      (update: (state: ArtifactCardCanvasState) => ArtifactCardCanvasState) => {
-        saved = update(saved);
-        return true;
-      },
-    ),
+    applyAuthoringCommands: vi.fn((next: readonly unknown[]) => {
+      commands.push(...next);
+    }),
     selection: { selectOnly: vi.fn(), clearWorkflowSelection: vi.fn() },
     fit: vi.fn(),
     runGraph: vi.fn(),
+    tidyGraph: vi.fn(),
+    deleteGraph: vi.fn(),
+    showStep: vi.fn(),
   };
-  return { input, title, frame, note, saved: () => saved };
+  return { input, title, commands };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -138,27 +183,30 @@ describe("the live canvas and the Graphs outline", () => {
     {
       change: "onToggleHidden",
       nodes: ["match", "verify"],
-      annotations: [],
+      notes: [] as string[],
+      frames: [] as string[],
       pipes: ["2"],
       selectAllPipes: ["2"],
     },
     {
       change: "onToggleIsolate",
       nodes: ["ocr", "clean"],
-      annotations: ["annotation-names", "annotation-note"],
+      notes: ["annotation-note"],
+      frames: [FRAME_ID],
       pipes: ["0"],
       selectAllPipes: ["0"],
     },
     {
       change: "onToggleCollapsed",
       nodes: ["match", "verify"],
-      annotations: ["annotation-names"],
+      notes: [] as string[],
+      frames: [FRAME_ID],
       pipes: ["1", "2"],
       selectAllPipes: ["2"],
     },
   ] as const)(
     "limits Select All, Delete and Undo after $change",
-    async ({ change, nodes, annotations, pipes, selectAllPipes }) => {
+    async ({ change, nodes, notes, frames, pipes, selectAllPipes }) => {
       vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) =>
         fn(0),
       );
@@ -174,12 +222,12 @@ describe("the live canvas and the Graphs outline", () => {
       act(() => result.current.controls[change](group));
 
       expect(new Set(result.current.selectedIds)).toEqual(
-        new Set([...nodes, ...annotations]),
+        new Set([...nodes, ...notes, ...frames]),
       );
       expect(input.selection.selectOnly).toHaveBeenLastCalledWith(
         expect.objectContaining({
           nodeIds: nodes,
-          annotationIds: annotations,
+          noteIds: notes,
           edgeIds: pipes,
         }),
       );
@@ -187,76 +235,68 @@ describe("the live canvas and the Graphs outline", () => {
       input.selection.selectOnly.mockClear();
       result.current.selectAll();
 
-      expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
-        nodeIds: nodes,
-        annotationIds: annotations,
-        edgeIds: selectAllPipes,
-        artifactCardIds: [],
-      });
+      expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          nodeIds: nodes,
+          noteIds: notes,
+          edgeIds: selectAllPipes,
+        }),
+      );
       const selected = input.selection.selectOnly.mock.calls[0]![0];
-      const after = headAfterDelete(
-        input,
-        [...selected.nodeIds, ...selected.annotationIds],
-        selected.edgeIds,
+      const after = documentAfterDelete(
+        input.document,
+        [...(selected.nodeIds ?? []), ...(selected.noteIds ?? [])],
+        selected.edgeIds ?? [],
       );
 
-      expect(after.document.nodes.map((node) => node.id)).toEqual(
+      expect(after.nodes.map((node) => node.id)).toEqual(
         input.document.nodes
           .map((node) => node.id)
           .filter((id) => !(nodes as readonly string[]).includes(id)),
       );
-      expect(after.presentation.annotations.map((note) => note.id)).toEqual(
-        input.presentation.annotations
+      expect(after.notes.map((note) => note.id)).toEqual(
+        input.document.notes
           .map((note) => note.id)
-          .filter((id) => !(annotations as readonly string[]).includes(id)),
+          .filter((id) => !(notes as readonly string[]).includes(id)),
       );
 
-      const snapshot = snapshotDelete(input, after);
+      const snapshot = snapshotDelete(input.document, after);
       expect(snapshot).not.toBeNull();
 
       const undo = undoBatch(snapshot!, after);
 
       expect(undo?.restored).toMatchObject({
         nodeIds: nodes,
-        annotationIds: annotations,
+        noteIds: notes,
       });
     },
   );
 
   async function setupPreviewFeed() {
-    const { input, frame } = setup();
-    frame.data.memberIds = ["ocr", "preview"];
-    const presentation: ArtifactCardCanvasState = {
-      ...input.presentation,
-      nodes: [
+    const { input } = setup();
+    const document: AuthoredGraphDocument = {
+      ...input.document,
+      cards: [
         {
           id: "preview",
-          type: ARTIFACT_CARD_NODE_TYPE,
+          graph_id: GRAPH_ID,
           position: { x: 700, y: 0 },
-          data: { layout: null, mode: "artifact", title: "Preview" },
-        },
-      ],
-      edges: [
-        {
-          id: "feed",
-          type: ARTIFACT_CARD_EDGE_TYPE,
-          source: "match",
-          target: "preview",
-          targetHandle: CARD_INPUT_HANDLE_ID,
-          data: { sourcePortName: "out" },
+          source: { kind: "output", node_id: "match", port: "out" },
+          mode: "artifact",
+          title: "Preview",
         },
       ],
     };
-    const source = input.scene.cards[2]!;
+    const source = input.scene.cards[3]!;
     const scene: CellGraph = {
       cards: [
         source,
         { ...source, id: "preview", col: 28 },
-        { ...source, id: frame.id, col: 28 },
+        { ...source, id: FRAME_ID, kind: "graph", col: 28, ports: [] },
       ],
       pipes: [
         {
-          id: "feed",
+          id: "card-link-preview",
           sourceCardId: "match",
           sourcePortId: "out",
           targetCardId: "preview",
@@ -264,12 +304,19 @@ describe("the live canvas and the Graphs outline", () => {
         },
       ],
     };
+    const surfaces = {
+      [FRAME_ID]: {
+        ...input.surfaces[FRAME_ID]!,
+        memberIds: ["ocr", "preview"],
+      },
+    };
     const { result } = await renderHook(useCanvasGraphs, {
       ...input,
+      document,
       scene,
-      presentation,
+      surfaces,
     });
-    return { input, presentation, result };
+    return { input: { ...input, document, scene, surfaces }, result };
   }
 
   it.each([
@@ -281,7 +328,7 @@ describe("the live canvas and the Graphs outline", () => {
   ])(
     "keeps a folded empty preview after a marquee with $held held ($end)",
     async ({ held, end }) => {
-      const { input, presentation, result } = await setupPreviewFeed();
+      const { input, result } = await setupPreviewFeed();
       const { controls } = result.current;
       const foldDuringMarquee = held !== "nothing";
       if (!foldDuringMarquee)
@@ -300,7 +347,9 @@ describe("the live canvas and the Graphs outline", () => {
               surfaceById={{ match: { kind: "operator", configFields: [] } }}
               autoFitOnMount={false}
               selectedCardIds={new Set(held === "preview" ? ["preview"] : [])}
-              selectedPipeIds={new Set(held === "feed" ? ["feed"] : [])}
+              selectedPipeIds={
+                new Set(held === "feed" ? ["card-link-preview"] : [])
+              }
               wholePipeIds={scope.wholePipeIds}
               onRemoveCards={(ids) => removedCards.push(...ids)}
               onRemovePipes={(ids) => removedPipes.push(...ids)}
@@ -337,32 +386,31 @@ describe("the live canvas and the Graphs outline", () => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
       );
       act(() => root.unmount());
-      const after = headAfterDelete(
-        { document: input.document, presentation },
+      const after = documentAfterDelete(
+        input.document,
         removedCards,
         removedPipes,
       );
 
-      expect(after.presentation.nodes).toEqual(presentation.nodes);
-      expect(after.presentation.edges).toEqual(presentation.edges);
+      expect(after.cards).toEqual(input.document.cards);
     },
   );
 
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
-    const { input, frame, title } = setup();
+    const { input, title } = setup();
     const { result, rerender } = await renderHook(useCanvasGraphs, input);
     const [named, other] = result.current.controls.groups;
     expect(result.current.title).toBe(title);
     act(() => result.current.controls.onToggleIsolate(named!));
     expect(result.current.visibleGraph).toBe(input.scene);
     expect(result.current.mutedCardIds).toEqual(new Set(["match", "verify"]));
-    expect(result.current.controls.isolatedId).toBe(frame.id);
+    expect(result.current.controls.isolatedId).toBe(GRAPH_ID);
     expect(input.selection.selectOnly).toHaveBeenCalledWith({
-      annotationIds: [frame.id],
+      graphIds: [GRAPH_ID],
     });
     expect(input.fit).toHaveBeenCalledWith(
-      expect.objectContaining({ nodes: [{ id: frame.id }] }),
+      expect.objectContaining({ nodes: [{ id: FRAME_ID }] }),
     );
     act(() => result.current.reveal("verify"));
     expect(result.current.mutedCardIds.size).toBe(0);
@@ -375,44 +423,44 @@ describe("the live canvas and the Graphs outline", () => {
     expect(result.current.visibleGraph?.pipes.map((p) => p.id)).toEqual(["2"]);
     await rerender({ ...input, definitionKey: "legacy-copy", selectedIds: [] });
     expect(result.current.visibleGraph).toBe(input.scene);
-    expect(input.commit).not.toHaveBeenCalled();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
   });
 
   it("folds a read-only graph without losing its execution scope, type or original layout", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
-    const { input, frame } = setup();
+    const { input } = setup();
     const copyLink = vi.fn();
     const readOnly = {
       ...input,
       canEdit: false,
-      selectedIds: [frame.id],
+      selectedIds: [FRAME_ID],
       copyLink,
       artifactTypes: [
         { key: { id: "text", schema_version: 2 }, title: "Text" },
       ],
     };
     const { result, rerender } = await renderHook(useCanvasGraphs, readOnly);
-    const capsule = () => result.current.namedGraphs.get(frame.id)!;
+    const capsule = () => result.current.namedGraphs.get(GRAPH_ID)!;
     act(() => capsule().onToggleCollapsed());
     expect(capsule().collapsed).toBe(true);
     expect(result.current.activeGraph?.nodeIds).toEqual(["ocr", "clean"]);
     expect(result.current.visibleGraph?.cards.map((card) => card.id)).toEqual([
+      FRAME_ID,
       "match",
       "verify",
-      frame.id,
     ]);
-    const [port] = result.current.visibleGraph!.cards.at(-1)!.ports;
+    const [port] = result.current.visibleGraph!.cards[0]!.ports;
     expect(port?.name).toBe("Recognised text");
     expect(capsule().portTypeLabel(port!)).toBe("List of Text · v2");
-    expect(result.current.visibleGraph?.pipes[0]?.sourceCardId).toBe(frame.id);
+    expect(result.current.visibleGraph?.pipes[0]?.sourceCardId).toBe(FRAME_ID);
     capsule().onRun();
     capsule().onCopyLink();
     expect(input.runGraph).toHaveBeenCalledWith({
       definitionKey: "main",
-      groupId: frame.id,
+      groupId: GRAPH_ID,
       nodeIds: ["ocr", "clean"],
     });
-    expect(copyLink).toHaveBeenCalledWith(frame.id);
+    expect(copyLink).toHaveBeenCalledWith(GRAPH_ID);
     act(() => capsule().onToggleIsolate());
     expect(result.current.mutedCardIds).toEqual(new Set(["match", "verify"]));
     act(() => result.current.showAll?.());
@@ -423,20 +471,20 @@ describe("the live canvas and the Graphs outline", () => {
     act(() => capsule().onToggleCollapsed());
     await rerender({ ...readOnly, definitionKey: "other" });
     expect(capsule().collapsed).toBe(false);
-    expect(input.commit).not.toHaveBeenCalled();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
   });
 
   it("follows a shared boundary once after the scene has loaded", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
-    const { input, frame } = setup();
+    const { input } = setup();
     const onMissingGraph = vi.fn();
     const initial: Parameters<typeof useCanvasGraphs>[0] = input;
     const { rerender } = await renderHook(useCanvasGraphs, initial);
-    const withLink = { ...input, linkTarget: frame.id, onMissingGraph };
+    const withLink = { ...input, linkTarget: GRAPH_ID, onMissingGraph };
     await rerender(withLink);
     await rerender({ ...withLink, selectedIds: [] });
     expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
-      annotationIds: [frame.id],
+      graphIds: [GRAPH_ID],
     });
     await rerender({ ...withLink, linkTarget: "gone" });
     expect(onMissingGraph).toHaveBeenCalledOnce();
@@ -444,48 +492,59 @@ describe("the live canvas and the Graphs outline", () => {
   });
 
   it("runs just the steps, names a connected component, and releases cards without rewiring them", async () => {
-    const { input, saved, frame } = setup();
+    const { input, commands } = setup();
     const { result, rerender } = await renderHook(useCanvasGraphs, input);
     const [named, anonymous] = result.current.controls.groups;
     result.current.controls.onRun(named!);
     expect(input.runGraph).toHaveBeenCalledWith({
       definitionKey: "main",
-      groupId: frame.id,
+      groupId: GRAPH_ID,
       nodeIds: ["ocr", "clean"],
     });
     result.current.controls.onRename(named!, "Index");
-    expect(saved().annotations[0]?.id).toBe(frame.id);
-    expect(saved().annotations[0]?.data.title).toBe("Index");
+    expect(commands).toContainEqual({
+      kind: "rename_graph",
+      graph_id: GRAPH_ID,
+      name: "Index",
+    });
     act(() => result.current.controls.onRename(anonymous!, "Review"));
-    const fresh = saved().annotations.at(-1)!;
-    expect(fresh.data.memberIds).toEqual(["match", "verify"]);
-    expect(saved().annotations.filter((a) => a.selected)).toEqual([fresh]);
-    expect(input.selection.clearWorkflowSelection).toHaveBeenCalledOnce();
+    const created = commands.at(-1) as Extract<
+      GraphCommand,
+      { kind: "create_graph" }
+    >;
+    expect(created).toMatchObject({
+      kind: "create_graph",
+      graph: { name: "Review" },
+    });
+    expect(input.selection.selectOnly).toHaveBeenLastCalledWith({
+      graphIds: [created.graph.id],
+    });
     await rerender({
       ...input,
-      presentation: saved(),
-      selectedIds: [fresh.id],
+      selectedIds: ["match"],
     });
-    expect(result.current.title).toBe("Review");
     act(() => result.current.controls.onDissolve(named!));
-    expect(saved().annotations.some((a) => a.id === frame.id)).toBe(false);
+    expect(commands).toContainEqual({
+      kind: "dissolve_graph",
+      graph_id: GRAPH_ID,
+    });
     expect(input.scene.pipes).toHaveLength(3);
     expect(input.document.nodes).toHaveLength(4);
   });
 
   it("runs an inactive zone or outline row without changing selection or camera", async () => {
-    const { input, frame } = setup();
+    const { input } = setup();
     const { result } = await renderHook(useCanvasGraphs, {
       ...input,
       selectedIds: ["match"],
     });
     const [named, active] = result.current.controls.groups;
     expect(result.current.activeGraph?.id).toBe(active?.id);
-    result.current.namedGraphs.get(frame.id)?.onRun();
+    result.current.namedGraphs.get(GRAPH_ID)?.onRun();
     result.current.controls.onRun(named!);
     const target = {
       definitionKey: "main",
-      groupId: frame.id,
+      groupId: GRAPH_ID,
       nodeIds: ["ocr", "clean"],
     };
     expect(input.runGraph.mock.calls).toEqual([[target], [target]]);
@@ -494,40 +553,16 @@ describe("the live canvas and the Graphs outline", () => {
     expect(result.current.activeGraph?.id).toBe(active?.id);
   });
 
-  it("moves only the selected members and never nests frames", () => {
-    const { frame, note } = setup();
-    const target = createAnnotationNode(
-      "section",
-      { x: 400, y: 0 },
-      "annotation-next",
-    );
-    const moved = changeGraphMembers(
-      [frame, target, note],
-      target.id,
-      ["clean", note.id, frame.id],
-      "add",
-    );
-    expect(moved[0]?.data.memberIds).toEqual(["ocr"]);
-    expect(moved[1]?.data.memberIds).toEqual(["clean", note.id]);
-    const released = changeGraphMembers(
-      moved,
-      target.id,
-      ["clean", "ocr"],
-      "remove",
-    );
-    expect(released[1]?.data.memberIds).toEqual([note.id]);
-    expect(released[0]?.data.memberIds).toEqual(["ocr"]);
-  });
-
   it("blocks only the group's exact active targets on both the canvas and outline", async () => {
-    const { input, frame } = setup();
+    const { input } = setup();
     const { result } = await renderHook(useCanvasGraphs, {
       ...input,
-      ownRunsOnOpenGraph: [
+      ownRuns: [
         {
           runId: "run-1",
-          graphId: "main",
           scope: "selected",
+          scopeGraphId: GRAPH_ID,
+          skippedNodeIds: [],
           targets: [
             { node_id: "ocr", call_path: [] },
             { node_id: "clean", call_path: [] },
@@ -546,7 +581,7 @@ describe("the live canvas and the Graphs outline", () => {
     controls.onRun(active!);
     controls.onRun(idle!);
 
-    expect(namedGraphs.get(frame.id)?.canRun).toBe(false);
+    expect(namedGraphs.get(GRAPH_ID)?.canRun).toBe(false);
     expect(controls.canRun(active!)).toBe(false);
     expect(controls.canRun(idle!)).toBe(true);
     expect(input.runGraph).toHaveBeenCalledExactlyOnceWith({
@@ -570,7 +605,7 @@ describe("the live canvas and the Graphs outline", () => {
     controls.onNameSelection("New name");
     controls.onRename(named, "Rename");
     controls.onRun(named);
-    expect(input.commit).not.toHaveBeenCalled();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(input.runGraph).not.toHaveBeenCalled();
   });
 });

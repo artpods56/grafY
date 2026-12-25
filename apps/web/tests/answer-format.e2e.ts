@@ -91,23 +91,18 @@ test("pull a new Answer format out of the step that needs one", async ({
   await expect(port).toHaveAttribute("data-port-connected", "true");
   await expect(syncStatus(screen)).toHaveText(/Saved/);
 
-  // Confirm the persisted graph origin points at the saved artifact containing `city`.
+  // Confirm the persisted origin points at the saved artifact containing `city`.
   const { workspaceId, projectId } = await currentProject(browser);
   const savedHead = await api.get<{
     document: {
-      graphs: readonly {
-        id: string;
-        document: {
-          origins: readonly {
-            to_port: string;
-            value: { artifact_id: string; artifact_type: string };
-          }[];
-        };
+      origins: readonly {
+        to_port: string;
+        value: { artifact_id: string; artifact_type: string };
       }[];
     };
   }>(`/v1/workspaces/${workspaceId}/projects/${projectId}/head`);
   expect(savedHead.status).toBe(200);
-  const schemaOrigin = savedHead.body.document.graphs[0]?.document.origins.find(
+  const schemaOrigin = savedHead.body.document.origins.find(
     (origin) => origin.to_port === "json_schema",
   );
   expect(schemaOrigin?.value.artifact_type).toBe("json.schema");
@@ -162,7 +157,7 @@ test("pull a new Answer format out of the step that needs one", async ({
   ).toHaveText("New Answer format");
 });
 
-test("loads and runs a saved graph containing Schema Builder", async ({
+test("loads and runs a saved canvas containing Schema Builder", async ({
   app,
   browser,
   screen,
@@ -182,10 +177,8 @@ test("loads and runs a saved graph containing Schema Builder", async ({
     `/v1/workspaces/${workspace?.id}/projects`,
     {
       name: "Saved Schema Builder",
-      graph_id: "main",
-      graph_name: "Main",
-      graph_document: {
-        schema_version: 7,
+      document: {
+        schema_version: 8,
         nodes: [
           {
             id: "builder-1",
@@ -212,7 +205,6 @@ test("loads and runs a saved graph containing Schema Builder", async ({
         ],
         edges: [],
         origins: [],
-        agents: [],
       },
     },
   );

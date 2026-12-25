@@ -38,39 +38,33 @@ function options() {
     checkpoint_revision: 1,
     updated_at: "2026-10-10T12:00:00Z",
     document: {
+      schema_version: 8,
       graphs: ["main", "clean"].map((id) => ({
         id,
         name: id,
-        document: {
-          schema_version: 7,
-          nodes: [],
-          edges: [],
-          agents: [],
-          origins: [],
-          presentation: {
-            views: id === "main" ? main : clean,
-            cards: [],
-            links: [],
-            bindings: [],
-            annotations: [],
-          },
-        },
+        color: "#475569",
       })),
+      nodes: [],
+      edges: [],
+      origins: [],
+      cards: [],
+      bindings: [],
+      notes: [],
+      views: [...main, ...clean],
     },
   };
   return {
     savedViews: main,
     requestedViewId: null,
     requestedGraphId: null,
-    canSwitchGraph: true,
+    canvasReady: true,
     useMode: false,
     projectId: "p",
     projectHead,
     workspaceName: "Research",
     canvas: null,
-    openGraphId: "main",
     loading: false,
-    openGraph: vi.fn(),
+    focusGraph: vi.fn(),
     onManualCopy: vi.fn(),
     notify: vi.fn(),
   };
@@ -80,10 +74,9 @@ it("consumes a graph-only arrival once, including a reload of the main canvas", 
   window.history.replaceState(null, "", "/projects/p?graph=main");
   const input = options();
   const rendered = await renderLink(input);
-  await rendered.rerender({ ...input, openGraphId: "clean" });
-  expect(input.openGraph).not.toHaveBeenCalled();
-  expect(window.location.search).toBe("?graph=clean");
-  await rendered.rerender(input);
+  expect(input.focusGraph).toHaveBeenCalledWith("main");
+  await rendered.rerender({ ...input, requestedGraphId: "clean" });
+  expect(input.focusGraph).toHaveBeenCalledOnce();
   expect(window.location.search).toBe("?graph=main");
 });
 
@@ -97,39 +90,27 @@ it("finds a unique owner across the project, keeps the request while loading, an
     ...options(),
     requestedViewId: "view-register",
     useMode: true,
+    savedViews: clean,
   };
   const rendered = await renderLink({
     ...input,
     projectHead: null,
   });
   expect(rendered.result.current.viewStatus).toBe("pending");
-  expect(input.openGraph).not.toHaveBeenCalled();
-  await rendered.rerender({ ...input, canSwitchGraph: false });
-  expect(input.openGraph).not.toHaveBeenCalled();
+  expect(input.focusGraph).not.toHaveBeenCalled();
+  await rendered.rerender({ ...input, canvasReady: false });
+  expect(input.focusGraph).not.toHaveBeenCalled();
   await rendered.rerender(input);
-  expect(input.openGraph).toHaveBeenCalledWith("clean");
-  expect(rendered.result.current.viewStatus).toBe("pending");
-  expect(window.location.search).toBe("?view=view-register&mode=use");
-  await rendered.rerender({
-    ...input,
-    openGraphId: "clean",
-    savedViews: clean,
-  });
   expect(rendered.result.current.viewStatus).toBe("ready");
   expect(rendered.result.current.viewTarget).toEqual({
-    graphId: "clean",
-    graphName: "clean",
     viewId: "view-register",
     title: "Register",
   });
-  expect(new URLSearchParams(window.location.search).get("graph")).toBe(
-    "clean",
-  );
   rendered.result.current.copyViewLink?.();
   expect(input.onManualCopy).toHaveBeenCalledWith(
-    `${window.location.origin}/projects/p?graph=clean&view=view-register&mode=use`,
+    `${window.location.origin}/projects/p?view=view-register&mode=use`,
   );
-  expect(input.openGraph).toHaveBeenCalledOnce();
+  expect(input.focusGraph).not.toHaveBeenCalled();
 });
 
 it("uses the current local views, including a rename or a deletion ahead of the head", async () => {
@@ -140,36 +121,34 @@ it("uses the current local views, including a rename or a deletion ahead of the 
   const rendered = await renderLink(input);
   expect(
     rendered.result.current.projectViews.map(({ title }) => title),
-  ).toEqual(["New sheet", "Second map", "Register"]);
+  ).toEqual(["New sheet"]);
   await rendered.rerender({ ...input, savedViews: [] });
   expect(
     rendered.result.current.projectViews.map(({ title }) => title),
-  ).toEqual(["Second map", "Register"]);
+  ).toEqual([]);
 });
 
-it("requires the owner for duplicate ids and never falls back to a different definition", async () => {
+it("opens a View by id and never falls back to a different definition", async () => {
   window.history.replaceState(null, "", "/projects/p?view=view-map&mode=use");
   const input = { ...options(), requestedViewId: "view-map", useMode: true };
   const rendered = await renderLink(input);
-  expect(rendered.result.current.viewStatus).toBe("ambiguous");
-  expect(rendered.result.current.viewTarget).toBeNull();
-  expect(input.openGraph).not.toHaveBeenCalled();
+  expect(rendered.result.current.viewStatus).toBe("ready");
+  expect(rendered.result.current.viewTarget?.title).toBe("Main map");
+  expect(input.focusGraph).not.toHaveBeenCalled();
   expect(window.location.search).toBe("?view=view-map&mode=use");
-  await rendered.rerender({ ...input, requestedGraphId: "deleted" });
+  await rendered.rerender({ ...input, requestedViewId: "deleted" });
   expect(rendered.result.current.viewStatus).toBe("missing");
   expect(rendered.result.current.copyViewLink).toBeNull();
   await rendered.rerender({ ...input, requestedViewId: null });
   expect(rendered.result.current.viewStatus).toBe("missing");
-  expect(input.openGraph).not.toHaveBeenCalled();
-  await rendered.rerender({ ...input, requestedGraphId: "clean" });
-  expect(input.openGraph).toHaveBeenCalledWith("clean");
-  expect(rendered.result.current.viewTarget?.title).toBe("Second map");
+  expect(input.focusGraph).not.toHaveBeenCalled();
 });
 
 it("handles an in-project navigation after arrival without bouncing back on close", async () => {
   window.history.replaceState(null, "", "/projects/p?graph=main");
   const input = options();
   const rendered = await renderLink(input);
+  expect(input.focusGraph).toHaveBeenCalledWith("main");
   const route = {
     ...input,
     requestedGraphId: "clean",
@@ -181,16 +160,14 @@ it("handles an in-project navigation after arrival without bouncing back on clos
     "/projects/p?graph=clean&view=view-map",
   );
   await rendered.rerender(route);
-  expect(input.openGraph).toHaveBeenCalledWith("clean");
+  expect(rendered.result.current.viewStatus).toBe("ready");
   await rendered.rerender({
     ...route,
-    openGraphId: "clean",
     savedViews: clean,
   });
   expect(rendered.result.current.viewStatus).toBe("ready");
-  // The graph switch renders first, then the Stage closes the old URL.
   await rendered.rerender(route);
-  expect(input.openGraph).toHaveBeenCalledOnce();
+  expect(input.focusGraph).toHaveBeenCalledOnce();
   window.history.replaceState(null, "", "/projects/p?graph=main");
   await rendered.rerender(input);
   expect(rendered.result.current.viewStatus).toBe("none");

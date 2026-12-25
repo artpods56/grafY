@@ -11,11 +11,14 @@ import {
 
 function doc(graphs: Record<string, string[]>) {
   return {
-    graphs: Object.entries(graphs).map(([id, nodes]) => ({
+    graphs: Object.entries(graphs).map(([id]) => ({
       id,
       name: id,
-      document: { nodes: nodes.map((node) => ({ id: node })) },
+      color: "#475569",
     })),
+    nodes: Object.entries(graphs).flatMap(([graphId, nodes]) =>
+      nodes.map((id) => ({ id, graph_id: graphId })),
+    ),
   } as never;
 }
 

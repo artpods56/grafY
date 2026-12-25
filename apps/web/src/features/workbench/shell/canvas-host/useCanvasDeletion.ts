@@ -3,19 +3,19 @@
 import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 
+import { graphDeleteRefusal } from "../../authoring/project-graphs";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { t } from "@/lib/i18n";
 
 import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
-import {
-  duplicateArtifactCards,
-  withCardArtifactRefs,
-} from "../../artifacts/card-edits";
+import { duplicateArtifactCards } from "../../artifacts/card-edits";
 import type { PendingConnectionRoute } from "../../authoring/ConnectionRouteDialog";
-import type {
-  AuthoredGraphDocument,
-  GraphCommand,
+import {
+  applyGraphCommandNormalized,
+  type AuthoredGraphDocument,
+  type GraphCommand,
 } from "../../authoring/graph-document";
+import { graphMemberIds } from "../../authoring/graph-frames";
 import type { WorkflowNode } from "../../authoring/types";
 import {
   withoutPresentationSelection,
@@ -29,7 +29,6 @@ import {
 import { partitionCellRemovals } from "../workbench-cell-canvas";
 import {
   deleteNoticeFor,
-  headAfterDelete,
   snapshotDelete,
   undoBatch,
   type DeleteSnapshot,
@@ -54,8 +53,7 @@ export interface UseCanvasDeletionInput {
   readonly commitCardLayer: (
     updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
   ) => boolean;
-  readonly removeArtifactCard: (nodeId: string) => void;
-  readonly removeAnnotation: (nodeId: string) => void;
+  readonly updateArtifactCardActivity: (nodeId: string, activity: null) => void;
   readonly pruneInspectedPipes: (pipeIds: readonly string[]) => void;
   readonly localAuthoringEnabled: boolean;
   readonly localAuthoringEnabledRef: React.RefObject<boolean>;
@@ -77,11 +75,13 @@ export interface CanvasDeletion {
   readonly removeCellElements: (
     cardIds: readonly string[],
     pipeIds: readonly string[],
-  ) => void;
+  ) => unknown;
   readonly removeWithUndo: (
     cardIds: readonly string[],
     pipeIds: readonly string[],
   ) => void;
+  /** Take a Graph off the canvas with everything inside it. */
+  readonly deleteGraph: (graphId: string) => void;
   readonly deleteSelectedNodes: () => void;
   readonly deleteSelection: () => void;
   readonly deleteUndo: {
@@ -110,8 +110,7 @@ export function useCanvasDeletion({
   canvasSelection,
   applyAuthoringCommands,
   commitCardLayer,
-  removeArtifactCard,
-  removeAnnotation,
+  updateArtifactCardActivity,
   pruneInspectedPipes,
   localAuthoringEnabled,
   localAuthoringEnabledRef,
@@ -190,7 +189,7 @@ export function useCanvasDeletion({
     // they were copied from.
     canvasSelection.selectOnly({
       nodeIds: duplicatedNodes.map((node) => node.id),
-      artifactCardIds: [...duplicatedCardIds.values()],
+      cardIds: [...duplicatedCardIds.values()],
     });
     setPendingConnectionRoute(null);
     setRunError(null);
@@ -206,53 +205,52 @@ export function useCanvasDeletion({
     setRunError,
   ]);
 
+  /**
+   * One batch takes everything away, keeps what a cut preview showed and drops
+   * the values removed cards passed on, so no card paints empty in between.
+   * Answers the document it left, or null when the batch was refused.
+   */
   const removeCellElements = React.useCallback(
-    (cardIds: readonly string[], pipeIds: readonly string[]) => {
-      if (!localAuthoringEnabled) return;
-      pruneInspectedPipes(pipeIds);
+    (
+      cardIds: readonly string[],
+      pipeIds: readonly string[],
+      then: readonly GraphCommand[] = [],
+    ): AuthoredGraphDocument | null => {
+      if (!localAuthoringEnabled) return null;
+      const before = authoredDocumentRef.current;
       const removals = partitionCellRemovals(
         cardIds,
         pipeIds,
-        authoredDocumentRef.current,
-        cardLayer,
+        before,
+        cardLayerRef.current,
         artifactOriginCanvasEdges,
         nodesRef.current,
       );
-      applyAuthoringCommands(removals.graphCommands);
-      // A preview left with nothing to show leaves exactly as a selected card
-      // does: it takes the constants it fed, its bindings and its activity
-      // along with it.
-      for (const id of removals.removedCardIds) removeArtifactCard(id);
-      for (const id of removals.removedAnnotationIds) removeAnnotation(id);
-      if (removals.frozenCards.length || removals.removedCardEdgeIds.length) {
-        // Freezing the shown output onto a card and cutting its feed are one
-        // edit. Committed separately, the card paints empty for a frame.
-        const frozen = removals.frozenCards.map(({ id, artifactRef }) => ({
-          nodeId: id,
-          artifactRef,
-        }));
-        const removed = new Set(removals.removedCardEdgeIds);
-        commitCardLayer((current) => {
-          const unfrozen = withCardArtifactRefs(current, frozen);
-          if (removed.size === 0) return unfrozen;
-          const edges = unfrozen.edges.filter((edge) => !removed.has(edge.id));
-          return edges.length === unfrozen.edges.length
-            ? unfrozen
-            : { ...unfrozen, edges };
-        });
+      const commands = [...removals.graphCommands, ...then];
+      let after: AuthoredGraphDocument;
+      try {
+        after = commands.reduce(applyGraphCommandNormalized, before);
+      } catch (error) {
+        // A Graph that something still calls keeps its frame, and says why.
+        setRunError(error instanceof Error ? error.message : String(error));
+        return null;
       }
+      pruneInspectedPipes(pipeIds);
+      if (commands.length) applyAuthoringCommands(commands);
+      for (const id of removals.removedCardIds)
+        updateArtifactCardActivity(id, null);
+      return after;
     },
     [
       applyAuthoringCommands,
       artifactOriginCanvasEdges,
-      cardLayer,
-      commitCardLayer,
+      cardLayerRef,
       localAuthoringEnabled,
       authoredDocumentRef,
       nodesRef,
       pruneInspectedPipes,
-      removeAnnotation,
-      removeArtifactCard,
+      setRunError,
+      updateArtifactCardActivity,
     ],
   );
 
@@ -270,6 +268,28 @@ export function useCanvasDeletion({
       target: CanvasPlacementTarget;
     }[]
   >([]);
+  const deleteWithNotice = React.useCallback(
+    (
+      cardIds: readonly string[],
+      pipeIds: readonly string[],
+      then?: readonly GraphCommand[],
+    ) => {
+      const target = canvasTargetRef.current;
+      const before = authoredDocumentRef.current;
+      const after = removeCellElements(cardIds, pipeIds, then);
+      const snapshot = after && snapshotDelete(before, after);
+      if (!snapshot || !target) return;
+      const notice = deleteNoticeFor(snapshot, cardIds);
+      const entry = {
+        key: createUuid(),
+        lead: t(notice.kind, { count: notice.count }),
+        snapshot,
+        target,
+      };
+      setDeleteNotices((current) => [...current, entry]);
+    },
+    [authoredDocumentRef, canvasTargetRef, removeCellElements],
+  );
   const pendingDeleteRef = React.useRef<{
     cards: Set<string>;
     pipes: Set<string>;
@@ -278,7 +298,6 @@ export function useCanvasDeletion({
     const pending = pendingDeleteRef.current;
     pendingDeleteRef.current = null;
     if (!pending || !localAuthoringEnabled) return;
-    const target = canvasTargetRef.current;
     const cardIds = [...pending.cards].filter((id) =>
       selectionScope.cardIds.has(id),
     );
@@ -286,46 +305,8 @@ export function useCanvasDeletion({
       selectionScope.pipeIds.has(id),
     );
     if (!cardIds.length && !pipeIds.length) return;
-    const before = {
-      document: authoredDocumentRef.current,
-      presentation: cardLayerRef.current,
-    };
-    let snapshot: DeleteSnapshot | null = null;
-    try {
-      snapshot = snapshotDelete(
-        before,
-        headAfterDelete(
-          before,
-          cardIds,
-          pipeIds,
-          artifactOriginCanvasEdges,
-          nodesRef.current,
-        ),
-      );
-    } catch {
-      // A head the delete cannot be replayed on still deletes; it only has no Undo.
-      snapshot = null;
-    }
-    removeCellElements(cardIds, pipeIds);
-    if (!snapshot || !target) return;
-    const notice = deleteNoticeFor(snapshot, cardIds);
-    const entry = {
-      key: createUuid(),
-      lead: t(notice.kind, { count: notice.count }),
-      snapshot,
-      target,
-    };
-    setDeleteNotices((current) => [...current, entry]);
-  }, [
-    artifactOriginCanvasEdges,
-    cardLayerRef,
-    authoredDocumentRef,
-    canvasTargetRef,
-    localAuthoringEnabled,
-    nodesRef,
-    removeCellElements,
-    selectionScope,
-  ]);
+    deleteWithNotice(cardIds, pipeIds);
+  }, [deleteWithNotice, localAuthoringEnabled, selectionScope]);
   const removeWithUndo = React.useCallback(
     (cardIds: readonly string[], pipeIds: readonly string[]) => {
       if (!cardIds.length && !pipeIds.length) return;
@@ -356,32 +337,42 @@ export function useCanvasDeletion({
         authoringEnabled: localAuthoringEnabledRef.current,
       });
       const batch = canRestore
-        ? undoBatch(notice.snapshot, {
-            document: authoredDocumentRef.current,
-            presentation: cardLayerRef.current,
-          })
+        ? undoBatch(notice.snapshot, authoredDocumentRef.current)
         : null;
       if (!batch) {
         toastManager.add({ title: t("notice.undoFailed"), type: "error" });
         return;
       }
       if (batch.commands.length) applyAuthoringCommands(batch.commands);
-      const restoredPresentation = batch.presentation;
-      if (restoredPresentation) commitCardLayer(() => restoredPresentation);
       canvasSelection.selectOnly(batch.restored);
     },
     [
       applyAuthoringCommands,
-      cardLayerRef,
       authoredDocumentRef,
       canvasSelection,
       canvasTargetRef,
-      commitCardLayer,
       deleteNotices,
       dismissDeleteNotice,
       localAuthoringEnabledRef,
       toastManager,
     ],
+  );
+
+  /** The frame with everything in it, unless a call elsewhere still needs it. */
+  const deleteGraph = React.useCallback(
+    (graphId: string) => {
+      const document = authoredDocumentRef.current;
+      const refusal = graphDeleteRefusal(document, graphId);
+      setRunError(refusal);
+      if (refusal) return;
+      const members = graphMemberIds(document, graphId);
+      deleteWithNotice(
+        members,
+        [],
+        [{ kind: "remove_graph", graph_id: graphId }],
+      );
+    },
+    [authoredDocumentRef, deleteWithNotice, setRunError],
   );
 
   const deleteSelectedNodes = React.useCallback(() => {
@@ -421,6 +412,7 @@ export function useCanvasDeletion({
     duplicateSelectedNodes,
     removeCellElements,
     removeWithUndo,
+    deleteGraph,
     deleteSelectedNodes,
     deleteSelection,
     deleteUndo: {

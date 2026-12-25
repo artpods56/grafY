@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { SavedGraphOrigin } from "@/lib/api/contract";
+import type { CanvasOrigin } from "@/lib/api/contract";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { nodeSpecFixture } from "../../test-fixtures";
 import { renderHook } from "../../test/renderHook";
@@ -29,8 +29,9 @@ afterEach(() => vi.unstubAllGlobals());
 it.each(["single", "mapped"])(
   "blocks a failed %s window read and checks its size on retry",
   async (mode) => {
-    const origins: SavedGraphOrigin[] = [
+    const origins: CanvasOrigin[] = [
       {
+        role: "constant",
         id: "origin",
         to_node: "detect",
         to_port: "window",
@@ -120,8 +121,9 @@ it("unblocks a materialized whole page after its dimensions can be read", async 
       targetPort: "window",
     },
   ];
-  const origins: SavedGraphOrigin[] = [
+  const origins: CanvasOrigin[] = [
     {
+      role: "constant",
       id: "scan",
       to_node: "area",
       to_port: "tiff",
@@ -202,8 +204,9 @@ it("leaves an unrun Split to execution without requesting dimensions", async () 
 });
 
 it("reads the requested page for a virtual raster without a window", async () => {
-  const origins: SavedGraphOrigin[] = [
+  const origins: CanvasOrigin[] = [
     {
+      role: "constant",
       id: "scan",
       to_node: "detect",
       to_port: "window",
@@ -266,8 +269,9 @@ it.each([false, true])(
         targetPort: "config.page",
       },
     ];
-    const origins: SavedGraphOrigin[] = [
+    const origins: CanvasOrigin[] = [
       {
+        role: "constant",
         id: "scan",
         to_node: "area",
         to_port: "tiff",

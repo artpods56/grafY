@@ -23,9 +23,7 @@ import { getPdfInfo } from "@/lib/api/pdf";
 
 import {
   ARTIFACT_CARD_EDGE_TYPE,
-  cardLayerFromPresentation,
-  emptyGraphPresentation,
-  type GraphPresentation,
+  cardLayerFromCanvas,
   type ArtifactCardEdge,
 } from "../../artifacts/card-presentation";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
@@ -261,24 +259,23 @@ function sceneInput({
     position: { x: index * 500, y: 0 },
     data: createWorkflowNodeData(spec),
   }));
-  const sharedPresentation: GraphPresentation = {
-    ...emptyGraphPresentation(),
-    cards: ["scan", "document"].map((id, index) => ({
-      id,
-      position: { x: index * 500, y: 500 },
+  const canvasCards = ["scan", "document"].map((id, index) => ({
+    id,
+    position: { x: index * 500, y: 500 },
+    source: {
+      kind: "artifact" as const,
       artifact_ref: {
         artifact_id: id,
         artifact_type: withPdf && id === "document" ? "file.pdf" : "file.png",
         schema_version: 1,
       },
-      mode: "artifact",
-    })),
-  };
+    },
+    mode: "artifact",
+  }));
 
   return {
     workspaceId: "workspace",
     projectId: "project",
-    openGraphId: "graph",
     registry: {
       nodes: [spec],
       areas: [],
@@ -318,10 +315,19 @@ function sceneInput({
         },
       ],
       origins: [],
+      graphs: [],
+      cards: canvasCards,
+      bindings: [],
+      notes: [],
+      views: [],
     },
     graphSemantics: null,
-    sharedPresentation,
-    cardLayer: cardLayerFromPresentation(sharedPresentation),
+    cardLayer: cardLayerFromCanvas({
+      cards: canvasCards,
+      bindings: [],
+      notes: [],
+      views: [],
+    }),
     nodes,
     edges: [
       {
@@ -347,12 +353,12 @@ function sceneInput({
     credentialsSettingsHref: "",
     packsSettingsHref: undefined,
     activeGraph: null,
-    callTrail: [],
+    callPath: [],
     canRunSavedGraph,
     running: true,
     runBlockedReason: null,
     nodeInstanceStates: {},
-    openGraphRuns: [],
+    activeRuns: [],
     cancellingRunIds: new Set<string>(),
     cancelGraphRun: vi.fn(),
     localAuthoringEnabled: true,
@@ -471,7 +477,6 @@ it("replaces only the working operator and its surface when a Run starts", async
     nodeInstanceStates: {
       step: {
         project_id: "project",
-        graph_id: "graph",
         node_id: "step",
         call_path: [],
         map_index: null,
@@ -522,7 +527,6 @@ it("updates the running header without rebuilding the scene or computing resting
 }) => {
   const instance: RoomInstanceState = {
     project_id: "project",
-    graph_id: "graph",
     node_id: "step",
     call_path: [],
     map_index: null,
@@ -531,15 +535,18 @@ it("updates the running header without rebuilding the scene or computing resting
     last_result_fingerprint: null,
     error: null,
   };
-  const sharedPresentation = emptyGraphPresentation();
   const input = {
     ...sceneInput(),
-    sharedPresentation,
-    cardLayer: cardLayerFromPresentation(sharedPresentation),
+    cardLayer: cardLayerFromCanvas({
+      cards: [],
+      bindings: [],
+      notes: [],
+      views: [],
+    }),
     nodeInstanceStates: { step: instance },
   };
   const frame: NodeProgressMessage = {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "node.progress",
     instance,
     fingerprint: instance.fingerprint,

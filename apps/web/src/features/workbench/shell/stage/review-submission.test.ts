@@ -36,12 +36,12 @@ it("posts only the fields of changed reviews and sends a reset as a body key", a
     ],
   });
   await expect(
-    submitReviewDecisions("a/b", "project", "c/d", "e/f", body),
+    submitReviewDecisions("a/b", "project", "e/f", body),
   ).resolves.toEqual(saved);
   expect(fetch).toHaveBeenCalledTimes(1);
   const call = fetch.mock.calls[0];
   expect(call?.[0]).toBe(
-    "/api/v1/workspaces/a%2Fb/projects/project/graphs/c%2Fd/reviews/e%2Ff/decisions",
+    "/api/v1/workspaces/a%2Fb/projects/project/reviews/e%2Ff/decisions",
   );
   expect(call?.[1]?.method).toBe("POST");
   expect(JSON.parse(String(call?.[1]?.body))).toEqual({

@@ -23,12 +23,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
   await expectDraftSaved(handles);
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
-  await expect(browser).toHaveURL(/[?&]graph=[^&]+/);
-  const graphId = await browser.evaluate(() =>
-    new URL(window.location.href).searchParams.get("graph"),
-  );
-  if (!graphId) throw new Error("Missing graph id");
-  const graph = { project_id: projectId, graph_id: graphId };
+  const project = { project_id: projectId };
   const agent = await researchClient(
     app.baseUrl,
     await apiAs(person),
@@ -61,7 +56,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
       },
     });
     await agent.call("add_nodes", {
-      ...graph,
+      ...project,
       nodes: [
         {
           id: "review",
@@ -79,27 +74,23 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
       project_id: projectId,
       commands: [
         {
-          kind: "in_graph",
-          graph_id: graphId,
-          command: {
-            kind: "add_origin",
-            origin: {
-              id: "items-review",
-              to_node: "review",
-              to_port: "items",
-              value: {
-                artifact_id: table.artifact_id,
-                artifact_type: "table.data",
-                schema_version: 1,
-                content_hash: table.content_hash,
-              },
+          kind: "add_origin",
+          origin: {
+            id: "items-review",
+            to_node: "review",
+            to_port: "items",
+            value: {
+              artifact_id: table.artifact_id,
+              artifact_type: "table.data",
+              schema_version: 1,
+              content_hash: table.content_hash,
             },
           },
         },
       ],
     });
     await agent.call("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Settlement review",
         coordinator: { kind: "decision-queue", node_id: "review" },
@@ -149,7 +140,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
       content_base64: sheet,
     });
     const card = await agent.call<{ card_id: string }>("add_card", {
-      ...graph,
+      ...project,
       artifacts: [
         {
           artifact_id: scan.artifact_id,
@@ -161,7 +152,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
     const { view: sourceView } = await agent.call<{
       view: { id: string; version: string };
     }>("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Sheet inspection",
         panes: [
@@ -172,7 +163,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
     const session = await agent.call<{ session_id: string; revision: number }>(
       "open_view_session",
       {
-        ...graph,
+        ...project,
         view_id: sourceView.id,
         active_pane_id: "scan",
       },
@@ -245,7 +236,6 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
           ],
         },
         inspection_context: {
-          graph_id: graphId,
           view_id: sourceView.id,
           view_version: sourceView.version,
           view_title: "Sheet inspection",
@@ -257,7 +247,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
     expect(images.size).toBe(50);
     await agent.call("close_view_session", address);
     await agent.call("propose_review_decisions", {
-      ...graph,
+      ...project,
       node_id: "review",
       proposals,
     });
@@ -343,7 +333,7 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
             decision_note: string | null;
             field_overrides: Record<string, unknown>;
           }>;
-        }>("list_review_decisions", { ...graph, node_id: "review" });
+        }>("list_review_decisions", { ...project, node_id: "review" });
         const byKey = Object.fromEntries(
           listed.decisions.map((decision) => [
             decision.record_key,

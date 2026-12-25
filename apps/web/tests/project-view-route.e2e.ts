@@ -8,7 +8,7 @@ import {
   openNewProject,
 } from "./support/workbench";
 
-test("a project View opens its own definition from the main canvas and a direct Use link", async ({
+test("a Project View opens from the canvas and from a direct Use link, and names no Graph", async ({
   app,
   browser,
   screen,
@@ -29,13 +29,12 @@ test("a project View opens its own definition from the main canvas and a direct 
     workspaceId,
     ["view_project", "view_artifacts", "edit_project"],
   );
-  const graph = { project_id: projectId, graph_id: "register" };
+  const project = { project_id: projectId };
   try {
-    await writer.call("apply_project_commands", {
-      project_id: projectId,
-      commands: [
-        { kind: "add_graph", graph_id: graph.graph_id, name: "Gazetteer" },
-      ],
+    await writer.call("create_graph", {
+      ...project,
+      graph_id: "register",
+      name: "Gazetteer",
     });
     const data = await writer.call<{
       artifact_id: string;
@@ -48,7 +47,8 @@ test("a project View opens its own definition from the main canvas and a direct 
       },
     });
     const card = await writer.call<{ card_id: string }>("add_card", {
-      ...graph,
+      ...project,
+      graph_id: "register",
       artifacts: [
         {
           artifact_id: data.artifact_id,
@@ -58,7 +58,7 @@ test("a project View opens its own definition from the main canvas and a direct 
       ],
     });
     const { view } = await writer.call<{ view: { id: string } }>("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Historical index",
         panes: [
@@ -77,10 +77,13 @@ test("a project View opens its own definition from the main canvas and a direct 
       .locator('[data-stage-pane-id="index"]')
       .getByRole("cell", { name: "Mogilev", exact: true });
     await expect(seen).toBeVisible();
-    await expect(browser).toHaveURL(/[?&]graph=register(?:&|$)/);
+    await expect(browser).toHaveURL(new RegExp(`\\?view=${view.id}$`));
     await browser.locator("[data-view-canvas]").click();
     await expect(
-      browser.locator('[data-view-canvas="Gazetteer"]'),
+      browser.locator('[data-card-kind="graph"][data-graph-id="register"]'),
+    ).toContainText("Gazetteer");
+    await expect(
+      browser.locator(`[data-card-id="${card.card_id}"]`),
     ).toBeVisible();
 
     await app.open(
@@ -93,7 +96,7 @@ test("a project View opens its own definition from the main canvas and a direct 
         "&mode=use",
     );
     await expect(seen).toBeVisible();
-    await expect(browser).toHaveURL(/[?&]graph=register(?:&|$)/);
+    await expect(browser).not.toHaveURL(/[?&]graph=/);
     await expect(
       browser.locator("[data-view-canvas], [data-cell-card], [data-view-tab]"),
     ).toHaveCount(0);

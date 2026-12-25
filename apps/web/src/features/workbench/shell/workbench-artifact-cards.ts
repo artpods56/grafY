@@ -146,15 +146,17 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
         value: ArtifactCardValue;
         position: { x: number; y: number };
         layout?: ArtifactCardNode["data"]["layout"];
+        graphId?: string | null;
       }[],
     ) => {
       if (cards.length === 0) return [];
       // One commit, so a drop of several cards is one change to the canvas and
       // one presentation sync rather than a cascade the room replays.
       const added: ArtifactCardNode[] = cards.map(
-        ({ value, position, layout }) => ({
+        ({ value, position, layout, graphId = null }) => ({
           id: `card-${createUuid()}`,
           type: ARTIFACT_CARD_NODE_TYPE,
+          graphId,
           position,
           selected: true,
           data: {
@@ -184,8 +186,11 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       value: ArtifactCardValue,
       position: { x: number; y: number },
       layout?: ArtifactCardNode["data"]["layout"],
+      graphId: string | null = null,
     ) => {
-      return addArtifactCards([{ value, position, layout }])[0] ?? null;
+      return (
+        addArtifactCards([{ value, position, layout, graphId }])[0] ?? null
+      );
     },
     [addArtifactCards],
   );
@@ -194,9 +199,18 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     if (!localAuthoringEnabled) return;
     if (collection.spec) {
       if (collection.disabledReason) return;
+      // Cards of one Graph are collected in it, and a mix of them outside.
+      const graphIds = new Set(
+        collection.sources.map(
+          ({ cardId }) =>
+            cardLayer.nodes.find(({ id }) => id === cardId)?.graphId ?? null,
+        ),
+      );
+      const [graphId = null] = graphIds;
       const plan = collectCardsCommands({
         sources: collection.sources,
         nodes: collection.nodes,
+        graphId: graphIds.size === 1 ? graphId : null,
         collectSpec: collection.spec,
         createNodeData: (spec, plugs) => createWorkflowNodeData(spec, plugs),
       });
@@ -282,6 +296,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
             ...added.map(({ card, id }): ArtifactCardNode => ({
               id,
               type: ARTIFACT_CARD_NODE_TYPE,
+              graphId: node.graphId ?? null,
               position: card.position,
               selected: true,
               data:
@@ -619,7 +634,13 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
    * producer-linked sequence stays wired to its output and hands out a copy.
    */
   const extractArtifactCardItem = React.useCallback(
-    (cardId: string, index: number, targetCell?: CellCoord) => {
+    (
+      cardId: string,
+      index: number,
+      targetCell?: CellCoord,
+      /** The Graph at `targetCell`. */
+      targetGraphId: string | null = null,
+    ) => {
       if (!localAuthoringEnabled) return;
       const standalone = standaloneCard(cardId);
       const card =
@@ -648,6 +669,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
           extracted,
           cellToWorldOrigin(targetCell.col, targetCell.row),
           inheritedLayout,
+          targetGraphId,
         );
         return;
       }
@@ -659,6 +681,7 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
           y: card.position.y,
         },
         inheritedLayout,
+        card.graphId,
       );
     },
     [
@@ -746,10 +769,15 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
       const source = cardLayer.nodes.find((node) => node.id === sourceCardId);
       if (!source) return null;
       const footprint = artifactCardFootprint(source);
-      return addArtifactCard(newRef, {
-        x: source.position.x + footprint.width + CELL_SIZE,
-        y: source.position.y,
-      });
+      return addArtifactCard(
+        newRef,
+        {
+          x: source.position.x + footprint.width + CELL_SIZE,
+          y: source.position.y,
+        },
+        null,
+        source.graphId,
+      );
     },
     [addArtifactCard, cardLayer.nodes],
   );

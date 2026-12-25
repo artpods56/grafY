@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { frameCardId } from "../../../cell-canvas/graph-frame-cards";
 import { activeCanvasGraph, canvasGraphs } from "./canvas-graphs";
 import {
   graphOutline,
@@ -105,7 +106,9 @@ describe("canvas graphs", () => {
   );
 
   it("only sets a breadcrumb for one named or connected group", () => {
-    expect(activeCanvasGraph(groups, ["read"])?.title).toBe("Read");
+    expect(activeCanvasGraph(groups, [frameCardId("read")])?.title).toBe(
+      "Read",
+    );
     expect(activeCanvasGraph(groups, ["card", "note", "ocr"])?.id).toBe("read");
     expect(activeCanvasGraph(groups, ["label", "match"])?.kind).toBe(
       "anonymous",

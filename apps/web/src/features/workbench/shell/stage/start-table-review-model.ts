@@ -6,7 +6,7 @@
  * `useStartTableReview` is a thin shell over these functions.
  */
 
-import type { ArtifactRef, ArtifactTypeSpec, SavedGraphNode } from "@/lib/api";
+import type { ArtifactRef, ArtifactTypeSpec, CanvasNode } from "@/lib/api";
 
 import {
   outputReviewHints,
@@ -155,7 +155,7 @@ export function sameTableReviewScope(
 
 export interface TableReviewInsertPlanInput {
   /** The review step as `canvas.newStepBeside` produced it, with suggested config merged. */
-  readonly newNode: SavedGraphNode;
+  readonly newNode: CanvasNode;
   readonly anchor: TableReviewAnchor;
   readonly artifact: ArtifactRef;
   readonly nodes: readonly WorkflowNode[];

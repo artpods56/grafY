@@ -17,7 +17,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: "2d1f6a8e-0000-4000-8000-000000000001",
     workspace_id: "w",
     project_id: "p",
-    graph_id: "g1",
+    scope_graph_id: "g1",
     status: "succeeded",
     targets: [],
     started_by_user_id: "me",
@@ -114,7 +114,7 @@ describe("runsModel", () => {
             secret_name: "api_key",
             node_id: "ocr",
             failed_steps: 1,
-            step: { graph_id: "g1", node_id: "read", call_path: [] },
+            step: { scope_graph_id: "g1", node_id: "read", call_path: [] },
           },
         }),
       ],
@@ -182,13 +182,25 @@ describe("runsModel", () => {
   });
 
   it("filters This graph and names the Graph in All graphs", () => {
-    const runs = [run({ id: "a" }), run({ id: "b", graph_id: "g2" })];
+    const runs = [run({ id: "a" }), run({ id: "b", scope_graph_id: "g2" })];
     expect(runsModel({ ...base, runs }).earlier[0]?.rows).toHaveLength(1);
     const all = runsModel({ ...base, scope: "all", runs });
     expect(all.earlier[0]?.rows.map((row) => row.graphName)).toEqual([
       "Main",
       "Baptisms",
     ]);
+  });
+
+  it("names no Graph for a Run of the whole canvas", () => {
+    const model = runsModel({
+      ...base,
+      scope: "all",
+      runs: [run({ scope_graph_id: null })],
+    });
+
+    const row = model.earlier[0]?.rows[0];
+
+    expect(row).toMatchObject({ graphId: null, graphName: null });
   });
 });
 

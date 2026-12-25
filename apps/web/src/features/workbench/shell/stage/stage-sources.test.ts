@@ -1,4 +1,6 @@
 import {
+  canvasOf,
+  graphSteps,
   lookupGraph,
   lookupSpec,
   withStep,
@@ -271,8 +273,7 @@ describe("stageSourceOptions", () => {
 
   it("marks a sibling Graph's lookup with the type it answers with", () => {
     const options = stageSourceOptions({
-      graphId: "open",
-      projectGraphs: [lookupGraph("atlas")],
+      canvas: canvasOf([], [], [lookupGraph("atlas")]),
       nodes: [],
       edges: [],
       cards: [],
@@ -927,7 +928,7 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
   });
 });
 
-it("lists a callable sibling once and qualifies a sibling node's title", () => {
+it("lists a lookup Graph once and names the Graph of a lookup step", () => {
   const lookup = nodeSpecFixture({
     operator_id: "gis.geonames.lookup",
     title: "Lookup",
@@ -939,16 +940,16 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
   });
   // The lookup's point comes from a step that needs a table of its own.
   const two = withStep(lookupGraph("two"), "again", "rows.read");
-  const fed = {
-    ...two,
-    document: {
-      ...two.document,
+  const graphs = [
+    lookupGraph("one"),
+    {
+      ...two,
       edges: [
         {
           id: "point",
           from_node: "again",
           from_port: "kept",
-          to_node: "lookup",
+          to_node: "two-lookup",
           to_port: "near",
           enabled: true,
           collection_mode: "direct" as const,
@@ -956,22 +957,23 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
         },
       ],
     },
-  };
+  ];
+  const specs = [
+    lookup,
+    nodeSpecFixture({
+      operator_id: "rows.read",
+      inputs: [port("rows", "input", "table.data")],
+      outputs: [port("kept", "output", "geo.point")],
+    }),
+  ];
+  const nodes = graphSteps(graphs, specs);
   const options = stageSourceOptions({
-    graphId: "open",
-    nodes: [],
+    nodes,
     edges: [],
     cards: [],
-    projectGraphs: [lookupGraph("open"), lookupGraph("one"), fed],
+    canvas: canvasOf(nodes, [], graphs),
     registry: {
-      nodes: [
-        lookup,
-        nodeSpecFixture({
-          operator_id: "rows.read",
-          inputs: [port("rows", "input", "table.data")],
-          outputs: [port("kept", "output", "geo.point")],
-        }),
-      ],
+      nodes: specs,
       areas: [],
       tasks: [],
       packs: [],
@@ -982,12 +984,12 @@ it("lists a callable sibling once and qualifies a sibling node's title", () => {
   });
   expect(options.filter((o) => o.group === "tools")).toMatchObject([
     {
-      label: "Atlas one",
-      source: { kind: "live-tool", graphId: "one", nodeId: null },
+      label: "Lookup (Atlas two)",
+      source: { kind: "live-tool", nodeId: "two-lookup" },
     },
     {
-      label: "Lookup (Atlas two)",
-      source: { kind: "live-tool", graphId: "two", nodeId: "lookup" },
+      label: "Atlas one",
+      source: { kind: "live-tool", graphId: "one", nodeId: null },
     },
   ]);
 });

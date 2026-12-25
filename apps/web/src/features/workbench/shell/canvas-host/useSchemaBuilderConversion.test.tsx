@@ -5,12 +5,9 @@ import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef } from "@/lib/api";
+import type { ArtifactRef, CanvasCard } from "@/lib/api";
 
-import {
-  type ArtifactCardCanvasState,
-  type ArtifactCardNode,
-} from "../../artifacts/card-presentation";
+import { cardLayerFromCanvas } from "../../artifacts/card-presentation";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphOrigin,
@@ -78,18 +75,17 @@ describe("Schema Builder conversion on the canvas", () => {
         }),
       ],
     });
-    const original: ArtifactCardNode = {
+    const original: CanvasCard = {
       id: "card",
-      selected: true,
+      graph_id: "flow",
       position: { x: 400, y: 200 },
-      data: {
-        artifactRef: artifact,
-        layout: { width: 325, bodyHeight: 225 },
-        mode: null,
-        title: "Original format",
-      },
+      layout: { width: 325, body_height: 225 },
+      mode: null,
+      title: "Original format",
+      source: { kind: "artifact", artifact_ref: artifact },
     };
     const origin: AuthoredGraphOrigin = {
+      role: "constant",
       id: "original-origin",
       value: artifact,
       source_card_ids: [original.id],
@@ -109,23 +105,22 @@ describe("Schema Builder conversion on the canvas", () => {
       ],
       edges: [],
       origins: [origin],
-    };
-    const initialPresentation: ArtifactCardCanvasState = {
-      views: [],
-      nodes: secondCard
+      graphs: [
+        {
+          id: "flow",
+          name: "Flow",
+          color: "blue",
+        },
+      ],
+      cards: secondCard
         ? [
             original,
-            {
-              ...original,
-              id: "card-2",
-              selected: false,
-              position: { x: 400, y: 600 },
-            },
+            { ...original, id: "card-2", position: { x: 400, y: 600 } },
           ]
         : [original],
       bindings: [],
-      edges: [],
-      annotations: [],
+      notes: [],
+      views: [],
     };
     const object = {
       type: "object",
@@ -151,21 +146,27 @@ describe("Schema Builder conversion on the canvas", () => {
     const root = createRoot(host);
     let open: ReturnType<typeof useSchemaBuilderConversion>["open"] | undefined;
     let applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-    let setPresentation: React.Dispatch<
-      React.SetStateAction<ArtifactCardCanvasState>
-    >;
     let read = () => ({
       document: graph,
-      cards: initialPresentation,
       selected: [] as string[],
+      selectedCards: [] as string[],
     });
     function Probe() {
       const [document, setDocument] = React.useState(graph);
-      const [cards, setCards] = React.useState(initialPresentation);
+      const cards = cardLayerFromCanvas(document);
       const [selected, setSelected] = React.useState<ReadonlySet<string>>(
         new Set(["recipient"]),
       );
       const [, setSelectedEdges] = React.useState<ReadonlySet<string>>(
+        new Set(),
+      );
+      const [selectedCards, setSelectedCards] = React.useState<
+        ReadonlySet<string>
+      >(new Set());
+      const [, setSelectedNotes] = React.useState<ReadonlySet<string>>(
+        new Set(),
+      );
+      const [, setSelectedGraphs] = React.useState<ReadonlySet<string>>(
         new Set(),
       );
       const documentRef = React.useRef(document);
@@ -177,13 +178,14 @@ describe("Schema Builder conversion on the canvas", () => {
       });
       React.useLayoutEffect(() => {
         cardsRef.current = cards;
-      }, [cards]);
+      });
       const { selectOnly } = useCanvasSelection({
-        setCardLayer: setCards,
         setSelectedNodeIdSet: setSelected,
         setSelectedEdgeIdSet: setSelectedEdges,
+        setSelectedCardIdSet: setSelectedCards,
+        setSelectedNoteIdSet: setSelectedNotes,
+        setSelectedGraphIdSet: setSelectedGraphs,
       });
-      setPresentation = setCards;
       applyAuthoringCommands = (commands) => {
         const result = reduceWorkbenchAuthoringState(
           { document: documentRef.current, nodeOverlays: {}, error: null },
@@ -204,16 +206,16 @@ describe("Schema Builder conversion on the canvas", () => {
         localAuthoringEnabledRef: enabled,
         canvasTargetRef: target,
         applyAuthoringCommands,
-        commitCardLayer: (update) => {
-          setCards(update);
-          return true;
-        },
         selectOnly,
         onConverted: () => {},
         toastManager,
       });
       open = conversion.open;
-      read = () => ({ document, cards, selected: [...selected] });
+      read = () => ({
+        document,
+        selected: [...selected],
+        selectedCards: [...selectedCards],
+      });
       return (
         <>
           <button onClick={() => conversion.open(original.id)}>
@@ -247,10 +249,8 @@ describe("Schema Builder conversion on the canvas", () => {
     );
     return {
       graph,
-      initialPresentation,
       read: () => read(),
       applyAuthoringCommands: applyAuthoringCommands!,
-      setPresentation: setPresentation!,
       click,
       open: () => open,
       async unmount() {
@@ -261,8 +261,7 @@ describe("Schema Builder conversion on the canvas", () => {
   }
 
   it("keeps nested schemas inline, rewires consumers, and restores the original with Undo", async () => {
-    const { graph, initialPresentation, read, click, open, unmount } =
-      await mount();
+    const { graph, read, click, open, unmount } = await mount();
     try {
       const initialOpen = open();
       await click("Open conversion");
@@ -277,6 +276,7 @@ describe("Schema Builder conversion on the canvas", () => {
         (node) => node.operator_id === "schema.builder",
       );
       expect(builder?.position).toEqual({ x: 400, y: 200 });
+      expect(builder?.graph_id).toBe("flow");
       expect(converted.selected).toEqual([builder?.id]);
       expect(converted.document.edges).toMatchObject([
         {
@@ -287,7 +287,7 @@ describe("Schema Builder conversion on the canvas", () => {
           enabled: true,
         },
       ]);
-      expect(converted.cards.nodes).toEqual([]);
+      expect(converted.document.cards).toEqual([]);
       expect(converted.document.origins).toEqual([]);
       expect(builder?.input_plugs).toEqual([]);
       expect(builder?.config?.fields).toMatchObject([
@@ -307,8 +307,8 @@ describe("Schema Builder conversion on the canvas", () => {
 
       await click("Undo");
       expect(read().document).toEqual(graph);
-      expect(read().cards).toEqual(initialPresentation);
       expect(read().selected).toEqual([]);
+      expect(read().selectedCards).toEqual(["card"]);
     } finally {
       await unmount();
     }
@@ -317,7 +317,7 @@ describe("Schema Builder conversion on the canvas", () => {
   it.each(["configuration", "output connection", "card link"])(
     "keeps the older builder when its %s changed after two conversions",
     async (edit) => {
-      const { read, click, applyAuthoringCommands, setPresentation, unmount } =
+      const { read, click, applyAuthoringCommands, unmount } =
         await mount(true);
       try {
         await click("Open conversion");
@@ -346,24 +346,20 @@ describe("Schema Builder conversion on the canvas", () => {
               },
             ]);
           } else {
-            setPresentation((cards) => ({
-              ...cards,
-              nodes: [
-                {
+            applyAuthoringCommands([
+              {
+                kind: "add_card",
+                card: {
                   id: "preview",
                   position: { x: 700, y: 200 },
-                  data: { layout: null, mode: null },
+                  source: {
+                    kind: "output",
+                    node_id: connection.from_node,
+                    port: "json_schema",
+                  },
                 },
-              ],
-              edges: [
-                {
-                  id: "link",
-                  source: connection.from_node,
-                  target: "preview",
-                  data: { sourcePortName: "json_schema" },
-                },
-              ],
-            }));
+              },
+            ]);
           }
         });
         const edited = read();
@@ -400,16 +396,16 @@ describe("Schema Builder conversion on the canvas", () => {
         ),
       ].filter((button) => button.textContent === "Undo");
       expect(undo).toHaveLength(2);
-      expect(read().cards.nodes).toEqual([]);
+      expect(read().document.cards).toEqual([]);
 
       await React.act(async () => undo[1]!.click());
 
-      expect(read().cards.nodes.map((node) => node.id)).toEqual(["card"]);
+      expect(read().document.cards.map(({ id }) => id)).toEqual(["card"]);
       expect(read().document.origins).toEqual(graph.origins);
 
       await React.act(async () => undo[0]!.click());
 
-      expect(read().cards.nodes.map((node) => node.id)).toEqual([
+      expect(read().document.cards.map(({ id }) => id)).toEqual([
         "card",
         "card-2",
       ]);

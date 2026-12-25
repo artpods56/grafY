@@ -20,11 +20,12 @@ import {
   type CellCleanupParams,
   type CellCleanupUndoSnapshot,
 } from "../../cell-canvas/cleanup/contract";
+import { graphIdOfFrameCard } from "../../cell-canvas/graph-frame-cards";
 import type { EngineConnectNoticeState } from "../use-service-engine-prompt";
 import {
-  cardLayerChanged,
   cleanupLead,
   cleanupUndoLead,
+  type CleanupScope,
 } from "./canvas-controller-model";
 
 // The dock menu and the advanced panel share a tab-local preference. The
@@ -68,7 +69,6 @@ interface CleanupHistory {
 export interface UseCanvasCleanupInput {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly openGraphId: string | null;
   readonly registry: NodeRegistry | undefined;
   readonly running?: boolean;
   readonly localAuthoringEnabledRef: React.RefObject<boolean>;
@@ -76,10 +76,8 @@ export interface UseCanvasCleanupInput {
   readonly cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
   readonly nodesRef: React.RefObject<WorkflowNode[]>;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  readonly commitCardLayer: (
-    updater: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState,
-  ) => boolean;
-  readonly selectedNodeIdSet: ReadonlySet<string>;
+  /** Everything held, in scene ids. */
+  readonly selectedIds: readonly string[];
   readonly nodeInstanceStates: CleanupPlanInput["nodeInstanceStates"];
   readonly collapsedAppendices: CleanupPlanInput["collapsedAppendices"];
   readonly configSections: NonNullable<CleanupPlanInput["configSections"]>;
@@ -104,7 +102,7 @@ export interface CanvasCleanup {
   readonly params: CellCleanupParams;
   readonly setParams: (params: CellCleanupParams) => void;
   readonly run: (
-    scope: "all" | "selected",
+    scope: CleanupScope,
     paramsOverride?: CellCleanupParams,
   ) => Promise<void>;
   readonly undo: () => Promise<void>;
@@ -115,21 +113,19 @@ export interface CanvasCleanup {
 }
 
 /**
- * The canvas clean-up: the plan run, the per-graph undo stack, and the
+ * The canvas clean-up: the plan run, the undo stack of this Project, and the
  * notice that reports them.
  */
 export function useCanvasCleanup({
   workspaceId,
   projectId,
-  openGraphId,
   registry,
   localAuthoringEnabledRef,
   authoredDocumentRef,
   cardLayerRef,
   nodesRef,
   applyAuthoringCommands,
-  commitCardLayer,
-  selectedNodeIdSet,
+  selectedIds,
   nodeInstanceStates,
   collapsedAppendices,
   configSections,
@@ -153,7 +149,7 @@ export function useCanvasCleanup({
     chooseCleanupLayout(next.algorithm);
     setParams(next);
   }, []);
-  const cleanupTargetKey = `${workspaceId}:${projectId ?? "draft"}:${openGraphId ?? "none"}`;
+  const cleanupTargetKey = `${workspaceId}:${projectId ?? "draft"}`;
   const [cleanupHistory, setCleanupHistory] =
     React.useState<CleanupHistory | null>(null);
   const activeCleanupHistory =
@@ -188,7 +184,7 @@ export function useCanvasCleanup({
     };
   }, [cleanupPanelOpen, cleanupWrapRef, setCleanupPanelOpen]);
 
-  // Invalidate pending clicks when the graph changes or the
+  // Invalidate pending clicks when the Project changes or the
   // canvas unmounts. An old load must not release a newer click's lock.
   const pending = React.useRef<symbol | null>(null);
   React.useLayoutEffect(() => {
@@ -217,44 +213,38 @@ export function useCanvasCleanup({
   );
 
   const runCanvasCleanup = React.useCallback(
-    async (scope: "all" | "selected", paramsOverride?: CellCleanupParams) => {
+    async (scope: CleanupScope, paramsOverride?: CellCleanupParams) => {
       if (!registry) return;
-      const selectedIds =
-        scope === "selected"
-          ? new Set<string>([
-              ...selectedNodeIdSet,
-              ...cardLayerRef.current.nodes
-                .filter((node) => node.selected)
-                .map((node) => node.id),
-            ])
-          : undefined;
-      if (selectedIds && selectedIds.size < 2) return;
+      // One card is nothing to arrange; one frame is a whole Graph.
+      if (
+        scope === "selected" &&
+        selectedIds.length < 2 &&
+        !selectedIds.some((id) => graphIdOfFrameCard(id) !== null)
+      )
+        return;
       const requestedParams = paramsOverride ?? {
         ...params,
         algorithm: preferredLayout,
       };
       return withPlanner(({ planWorkbenchCanvasCleanup }) => {
-        const currentCards = cardLayerRef.current;
         const plan = planWorkbenchCanvasCleanup({
           workspaceId,
           document: authoredDocumentRef.current,
-          cardLayer: currentCards,
+          cardLayer: cardLayerRef.current,
           registry,
           nodes: nodesRef.current,
           nodeInstanceStates,
           collapsedAppendices,
           configSections,
           imageNaturalSizes: cellImageNaturalSizes,
-          selectedCardIds: selectedIds,
+          selectedCardIds:
+            scope === "selected" ? new Set(selectedIds) : undefined,
+          scopeGraphIds:
+            typeof scope === "object" ? new Set([scope.graphId]) : undefined,
           params: requestedParams,
         });
         if (!plan.changed) return;
-        if (plan.graphCommands.length > 0) {
-          applyAuthoringCommands(plan.graphCommands);
-        }
-        if (cardLayerChanged(currentCards, plan.nextCardLayer)) {
-          commitCardLayer(() => plan.nextCardLayer);
-        }
+        applyAuthoringCommands(plan.graphCommands);
         if (plan.bounds && cellCanvasHandle && canvasSectionRef.current) {
           const rect = canvasSectionRef.current.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
@@ -308,14 +298,13 @@ export function useCanvasCleanup({
       params,
       cleanupTargetKey,
       collapsedAppendices,
-      commitCardLayer,
       configSections,
       dismissEngineConnectNotice,
       withPlanner,
       nodeInstanceStates,
       nodesRef,
       registry,
-      selectedNodeIdSet,
+      selectedIds,
       setPendingConnectionRoute,
       workspaceId,
     ],
@@ -331,18 +320,11 @@ export function useCanvasCleanup({
             mode === "initial"
               ? stack.reduce(mergeCleanupUndoSnapshots)
               : stack[stack.length - 1]!;
-          const currentCards = cardLayerRef.current;
           const undo = buildCleanupUndoPlan(
             authoredDocumentRef.current,
-            currentCards,
             snapshot,
           );
-          if (undo.graphCommands.length > 0) {
-            applyAuthoringCommands(undo.graphCommands);
-          }
-          if (cardLayerChanged(currentCards, undo.nextCardLayer)) {
-            commitCardLayer(() => undo.nextCardLayer);
-          }
+          if (undo.changed) applyAuthoringCommands(undo.graphCommands);
           if (mode === "initial" || stack.length === 1) {
             setCleanupHistory(null);
             return;
@@ -361,10 +343,8 @@ export function useCanvasCleanup({
     [
       activeCleanupHistory,
       applyAuthoringCommands,
-      cardLayerRef,
       authoredDocumentRef,
       cleanupTargetKey,
-      commitCardLayer,
       withPlanner,
     ],
   );

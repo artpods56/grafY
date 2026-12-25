@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeSpec, Port, SavedGraphNode } from "@/lib/api";
+import type { NodeSpec, Port, CanvasNode } from "@/lib/api";
 
 import {
   createWorkflowNodeData,
@@ -131,13 +131,13 @@ const lookup = node(
 );
 
 /** The node as the server holds it once the Graph is saved. */
-function saved(current: WorkflowNode): SavedGraphNode {
+function saved(current: WorkflowNode): CanvasNode {
   return {
     id: current.id,
     operator_id: current.data.spec.operator_id,
     operator_version: current.data.spec.operator_version,
     config: current.data.config,
-  } as SavedGraphNode;
+  } as CanvasNode;
 }
 
 describe("runPreflight", () => {

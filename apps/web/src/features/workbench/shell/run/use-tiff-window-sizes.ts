@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import type { SavedGraphOrigin } from "@/lib/api/contract";
+import type { CanvasOrigin } from "@/lib/api/contract";
 import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { imagePath, getImageInfo } from "@/lib/api/images";
 import type { WorkflowNode, WorkflowEdge } from "../../authoring/types";
@@ -19,7 +19,7 @@ export function useTiffWindowSizes(
   workspaceId: string,
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ) {
   const { cache, mutate } = useSWRConfig();
   const reads = useMemo(() => {

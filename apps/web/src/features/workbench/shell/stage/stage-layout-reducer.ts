@@ -8,7 +8,7 @@
  * panes are all gone was not a view the person closed.
  */
 
-import type { GraphDefinition } from "@/lib/api";
+import type { CanvasGraph } from "@/lib/api";
 import {
   type LiveToolPatch,
   sameLiveToolTarget,
@@ -125,7 +125,7 @@ export type StageAction =
   | {
       readonly kind: "prune_missing";
       readonly singleOutputs: ReadonlySet<string>;
-      readonly projectGraphs?: readonly GraphDefinition[];
+      readonly projectGraphs?: readonly CanvasGraph[];
       readonly knownNodeIds: ReadonlySet<string>;
       readonly knownCardIds: ReadonlySet<string>;
     }
@@ -177,7 +177,7 @@ export function isSourceValid(
   source: PaneSource,
   knownNodeIds: ReadonlySet<string>,
   knownCardIds: ReadonlySet<string>,
-  projectGraphs?: readonly GraphDefinition[],
+  projectGraphs?: readonly CanvasGraph[],
 ): boolean {
   switch (source.kind) {
     case "output":
@@ -188,11 +188,9 @@ export function isSourceValid(
       if (source.graphId == null)
         return !!source.nodeId && knownNodeIds.has(source.nodeId);
       if (!projectGraphs) return true;
-      const graph = projectGraphs.find((graph) => graph.id === source.graphId);
       return (
-        !!graph &&
-        (source.nodeId == null ||
-          graph.document.nodes.some((node) => node.id === source.nodeId))
+        projectGraphs.some((graph) => graph.id === source.graphId) &&
+        (source.nodeId == null || knownNodeIds.has(source.nodeId))
       );
     }
     case "card":
@@ -742,7 +740,7 @@ function pruneMissing(
   knownCardIds: ReadonlySet<string>,
   singleOutputs: ReadonlySet<string>,
   exec: StageExec,
-  projectGraphs?: readonly GraphDefinition[],
+  projectGraphs?: readonly CanvasGraph[],
 ): StageState {
   const view = state.view;
   if (!view) return state;

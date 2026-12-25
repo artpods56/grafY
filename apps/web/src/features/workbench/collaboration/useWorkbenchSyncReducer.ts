@@ -701,20 +701,6 @@ export function useWorkbenchSyncReducer({
     },
     [applyAuthoringCommands, authoredDocumentRef],
   );
-  /** Take the frame away and leave what stood in it on the canvas. */
-  const dissolveProjectGraph = React.useCallback(
-    (graphId: string) => {
-      applyAuthoringCommands([{ kind: "dissolve_graph", graph_id: graphId }]);
-    },
-    [applyAuthoringCommands],
-  );
-  /** Remove the frame with everything that stands in it. */
-  const removeProjectGraph = React.useCallback(
-    (graphId: string) => {
-      applyAuthoringCommands([{ kind: "remove_graph", graph_id: graphId }]);
-    },
-    [applyAuthoringCommands],
-  );
   const openCall = React.useCallback(
     (nodeId: string) => dispatch({ kind: "openCall", nodeId }),
     [dispatch],
@@ -928,8 +914,6 @@ export function useWorkbenchSyncReducer({
     addProjectGraph,
     renameProjectGraph,
     duplicateProjectGraph,
-    dissolveProjectGraph,
-    removeProjectGraph,
     openCall,
     backFromCall,
     setCallPath,

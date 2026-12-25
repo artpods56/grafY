@@ -14,7 +14,7 @@ import type {
   ArtifactPreviewKind,
   ArtifactRef,
   RelatedLineageArtifact,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 import {
   getArtifactTableSchema,
@@ -395,13 +395,8 @@ function DefaultPaneLiveTools({
   );
   const liveTool = useLiveNodeTool({
     workspaceId,
-    projectId: liveTools.projectId,
-    graphId: liveTools.graphId,
+    host: liveTools,
     selection,
-    nodes: liveTools.nodes,
-    edges: liveTools.edges,
-    registry: liveTools.registry,
-    canStartRun: liveTools.canStartRun,
     scopeKey: artifact.artifact_id,
   });
   const { result, dismiss } = liveTool;
@@ -542,15 +537,15 @@ function CardBody({
         : undefined,
     [onSetPaneColumns, paneId],
   );
-  const canvasKey = `${data.workspaceId}\0${data.projectId ?? ""}\0${data.graphId ?? ""}`;
+  // The same key the Workbench gives `useArtifactCards`.
+  const canvasKey = `${data.workspaceId}\0${data.projectId ?? ""}`;
   const editScope = React.useMemo<ArtifactPaneEditScope>(
     () => ({
       workspaceId: data.workspaceId,
       projectId: data.projectId,
-      graphId: data.graphId,
       cardId,
     }),
-    [cardId, data.graphId, data.projectId, data.workspaceId],
+    [cardId, data.projectId, data.workspaceId],
   );
   const onReplaceArtifact = React.useMemo(
     () =>
@@ -896,7 +891,6 @@ function OutputBody({
   const fetched = useInstanceOutputs({
     workspaceId: data.workspaceId,
     projectId: hasOverride ? null : data.projectId,
-    graphId: data.graphId,
     nodeId,
     resultFingerprint: hasOverride
       ? null
@@ -906,7 +900,6 @@ function OutputBody({
   const history = useOutputHistory({
     workspaceId: data.workspaceId,
     projectId: historyId && !hasOverride ? data.projectId : null,
-    graphId: data.graphId,
     nodeId: historyId && !hasOverride ? nodeId : null,
     fingerprint: instance?.last_result_fingerprint ?? null,
   });
@@ -1029,7 +1022,7 @@ function inputSourcesFor(
   return sources;
 }
 
-function firstOriginRef(origin: SavedGraphOrigin): ArtifactRef | null {
+function firstOriginRef(origin: CanvasOrigin): ArtifactRef | null {
   const value = origin.value;
   return "item_refs" in value ? (value.item_refs[0] ?? null) : value;
 }
@@ -1041,7 +1034,6 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
   const stored = useInstanceOutputs({
     workspaceId: data.workspaceId,
     projectId: data.projectId,
-    graphId: data.graphId,
     nodeId,
     resultFingerprint: instance?.last_result_fingerprint ?? null,
     refreshToken: data.refreshToken,
@@ -1094,10 +1086,9 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
     () => ({
       workspaceId: data.workspaceId,
       projectId: data.projectId,
-      graphId: data.graphId,
       refreshToken: data.refreshToken,
     }),
-    [data.graphId, data.projectId, data.refreshToken, data.workspaceId],
+    [data.projectId, data.refreshToken, data.workspaceId],
   );
   const isDecisionNode =
     node?.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID;
@@ -1643,15 +1634,40 @@ function StageChooserPaneHost({
     },
     [onSetSource, pane.id],
   );
+  const liveTools = React.useMemo<PaneLiveToolHost>(
+    () => ({
+      canvas: data.canvas,
+      projectId: data.projectId,
+      secretStatuses: data.secretStatuses,
+      secretStatusesRevision: data.secretStatusesRevision,
+      nodes: data.nodes,
+      edges: data.edges,
+      registry: data.registry,
+      canStartRun: data.canStartRun,
+      onOpenArtifactBeside: (ref, toolTitle) =>
+        onSetSource(pane.id, {
+          kind: "artifact",
+          ref,
+          title: toolTitle,
+        }),
+    }),
+    [
+      data.canStartRun,
+      data.canvas,
+      data.edges,
+      data.nodes,
+      data.projectId,
+      data.registry,
+      data.secretStatuses,
+      data.secretStatusesRevision,
+      onSetSource,
+      pane.id,
+    ],
+  );
   const liveTool = useLiveNodeTool({
     workspaceId: data.workspaceId,
-    projectId: data.projectId,
-    graphId: data.graphId,
+    host: liveTools,
     selection,
-    nodes: data.nodes,
-    edges: data.edges,
-    registry: data.registry,
-    canStartRun: data.canStartRun,
     scopeKey: `chooser:${pane.id}:${originRefKey}`,
     onResult,
   });
@@ -1750,10 +1766,9 @@ function StageDataPaneHost({
   // pane, not the Graph, is what a result comes back to.
   const liveTools = React.useMemo<PaneLiveToolHost>(
     () => ({
+      canvas: data.canvas,
       projectId: data.projectId,
-      graphId: data.graphId,
-      projectGraphs: data.projectGraphs,
-      secretStatusesByGraph: data.secretStatusesByGraph,
+      secretStatuses: data.secretStatuses,
       secretStatusesRevision: data.secretStatusesRevision,
       nodes: data.nodes,
       edges: data.edges,
@@ -1768,11 +1783,10 @@ function StageDataPaneHost({
     }),
     [
       data.canStartRun,
-      data.projectGraphs,
-      data.secretStatusesByGraph,
+      data.canvas,
+      data.secretStatuses,
       data.secretStatusesRevision,
       data.edges,
-      data.graphId,
       data.nodes,
       data.projectId,
       data.registry,

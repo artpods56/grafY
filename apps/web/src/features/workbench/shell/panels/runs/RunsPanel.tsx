@@ -418,32 +418,22 @@ function ChangedStepsTimeline({
   ctx,
   workspaceId,
   projectId,
-  graphId,
   nodeTitles,
 }: {
   row: RunRow;
   ctx: NonNullable<PanelContext["runs"]>;
   workspaceId: string;
   projectId: string;
-  graphId: string;
   nodeTitles: Readonly<Record<string, string>>;
 }) {
   const steps = ctx.historySteps ?? [];
   const ids = steps.map((step) => step.nodeId).join(",");
   const { data, error, mutate, isValidating } = useSWR(
-    [
-      "run-changed-steps",
-      workspaceId,
-      projectId,
-      graphId,
-      row.id,
-      ids,
-    ] as const,
+    ["run-changed-steps", workspaceId, projectId, row.id, ids] as const,
     async () => {
       const lists = await Promise.allSettled(
         steps.map(async (step) => {
           const history = await getInstanceHistory(workspaceId, projectId, {
-            graphId,
             nodeId: step.nodeId,
           });
           return [step.nodeId, history.entries] as const;
@@ -709,9 +699,9 @@ function ChangedStepsTimeline({
 export function RunsPanel(context: PanelContext) {
   const { workspaceId, projectId, graphId, nodeTitles, runs: ctx } = context;
   const itemsOf = useItemsOf(Boolean(ctx?.getItemsByRun));
-  const [scope, setScope] = React.useState<RunsScope>(
-    ctx?.hasBackgroundRuns ? "all" : "graph",
-  );
+  const [chosenScope, setScope] = React.useState<RunsScope>("all");
+  // With no Graph active on the canvas there is no "this graph" to list.
+  const scope = graphId === null ? "all" : chosenScope;
   const [expandedRunIds, setExpandedRunIds] = React.useState<
     ReadonlySet<string>
   >(new Set());
@@ -811,7 +801,6 @@ export function RunsPanel(context: PanelContext) {
     workspaceId,
     projectId,
     nodeTitles,
-    openGraphId: graphId,
   };
 
   return (
@@ -819,15 +808,17 @@ export function RunsPanel(context: PanelContext) {
       <PanelHeader>
         <PanelHeaderTabs label={t("runs.scope.label")}>
           <PanelHeaderTab
-            selected={scope === "graph"}
-            onSelect={() => setScope("graph")}
-            label={t("runs.scope.graph")}
-          />
-          <PanelHeaderTab
             selected={scope === "all"}
             onSelect={() => setScope("all")}
             label={t("runs.scope.all")}
           />
+          {graphId !== null ? (
+            <PanelHeaderTab
+              selected={scope === "graph"}
+              onSelect={() => setScope("graph")}
+              label={t("runs.scope.graph")}
+            />
+          ) : null}
         </PanelHeaderTabs>
         <IconButton
           label={t("runs.refresh")}
@@ -966,7 +957,7 @@ function RunGroupHeading({ title }: { title: string }) {
   );
 }
 
-/** The failure actions a Runs row can take on the open Graph. */
+/** The failure actions a Runs row can take on the canvas. */
 const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
   "step.addKey",
   "run.retryFailed",
@@ -984,7 +975,6 @@ function RunRowView({
   workspaceId,
   projectId,
   nodeTitles,
-  openGraphId,
 }: {
   row: RunRow;
   expanded: boolean;
@@ -995,13 +985,9 @@ function RunRowView({
   workspaceId: string;
   projectId: string;
   nodeTitles: Readonly<Record<string, string>>;
-  openGraphId: string | null;
 }) {
   const canShowChanged =
-    !row.active &&
-    row.graphId === openGraphId &&
-    ctx !== undefined &&
-    (ctx.historySteps?.length ?? 0) > 0;
+    !row.active && ctx !== undefined && (ctx.historySteps?.length ?? 0) > 0;
   const detailsId = React.useId();
   const disclosureRef = React.useCallback(
     (button: HTMLButtonElement | null) => {
@@ -1025,11 +1011,7 @@ function RunRowView({
   const stopping = row.active && ctx?.cancellingRunIds.has(row.id);
   const targets = row.targetIds;
   const runAgain =
-    !row.active &&
-    row.graphId === openGraphId &&
-    ctx?.canStart &&
-    targets !== null &&
-    (targets.length > 0 || ctx.canRepeatAll !== false)
+    targets !== null && ctx && canRepeat(row, ctx, nodeTitles)
       ? () => ctx.onRunAgain(row.graphId, targets)
       : null;
   const inlineRunAgain =
@@ -1144,18 +1126,17 @@ function RunRowView({
           {row.failure.note ? (
             <span {...stylex.props(s.note)}>{row.failure.note}</span>
           ) : null}
-          {failureButton(row, ctx, openGraphId, runAgain)}
+          {failureButton(row, ctx, nodeTitles, runAgain)}
         </div>
       ) : null}
       {expanded ? (
         <div id={detailsId} {...stylex.props(s.body)}>
-          {canShowChanged && ctx && openGraphId ? (
+          {canShowChanged && ctx ? (
             <ChangedStepsTimeline
               row={row}
               ctx={ctx}
               workspaceId={workspaceId}
               projectId={projectId}
-              graphId={openGraphId}
               nodeTitles={nodeTitles}
             />
           ) : null}
@@ -1219,16 +1200,32 @@ function RunProgress({ row }: { row: RunRow }) {
   );
 }
 
+/** Whether the canvas still holds what this Run was asked for. */
+function canRepeat(
+  row: RunRow,
+  ctx: NonNullable<PanelContext["runs"]>,
+  nodeTitles: Readonly<Record<string, string>>,
+): boolean {
+  if (row.active || !ctx.canStart || row.targetIds === null) return false;
+  if (row.targetIds.length > 0) {
+    return row.targetIds.every((id) => id in nodeTitles);
+  }
+  if (row.graphId === null) return ctx.canRepeatAll !== false;
+  return ctx.canRepeatGraph?.(row.graphId) ?? row.graphId in ctx.graphNames;
+}
+
 /** The one action a failed Run's sentence offers, where the panel can act. */
 function failureButton(
   row: RunRow,
   ctx: PanelContext["runs"],
-  openGraphId: string | null,
+  nodeTitles: Readonly<Record<string, string>>,
   onRunAgain: (() => void) | null,
 ): React.ReactNode {
   const failure = row.failure;
   if (!failure?.action || !failure.actionLabel || !ctx) return null;
-  if (row.graphId !== openGraphId) return null;
+  if (row.failedNodeId !== null && !(row.failedNodeId in nodeTitles)) {
+    return null;
+  }
   if (!ctx.canStart && failure.action !== "step.show") return null;
   const run =
     failure.action === "run.again" || failure.action === "run.tryAgain";
@@ -1258,7 +1255,6 @@ function failureButton(
         }
         ctx.onFailureAction?.({
           action: failure.action as FailureAction,
-          graphId: row.graphId,
           nodeId: row.failedNodeId,
           engineNodeId: failure.engineNodeId ?? null,
         });

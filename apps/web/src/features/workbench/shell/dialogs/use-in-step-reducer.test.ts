@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRef, NodeSpec, Port, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactRef, NodeSpec, Port, CanvasOrigin } from "@/lib/api";
 
 import { artifactPortFixture } from "../../test-fixtures";
 import {
@@ -71,7 +71,8 @@ describe("use in a step", () => {
   });
 
   it("offers Add to it and skips files already in the list", () => {
-    const held: SavedGraphOrigin = {
+    const held: CanvasOrigin = {
+      role: "constant",
       id: "o",
       to_node: "read",
       to_port: "document",

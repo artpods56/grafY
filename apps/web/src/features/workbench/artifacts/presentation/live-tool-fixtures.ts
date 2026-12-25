@@ -72,11 +72,34 @@ export function canvasOf(
       color: "#475569",
       empty_position: null,
     })),
-    nodes: nodes.map(
-      (node) =>
-        addNodeCommand(node.id, node.data, node.position, node.graphId ?? null)
-          .node,
-    ),
+    nodes: [
+      ...nodes.map(
+        (node) =>
+          addNodeCommand(
+            node.id,
+            node.data,
+            node.position,
+            node.graphId ?? null,
+          ).node,
+      ),
+      ...graphs.flatMap((graph) =>
+        graph.steps
+          .filter((step) => !nodes.some((node) => node.id === step.id))
+          .map((step) => ({
+            id: step.id,
+            kind: "builtin" as const,
+            operator_id: step.operatorId,
+            operator_version: 1,
+            graph_id: graph.id,
+            position: { x: 0, y: 0 },
+            layout: null,
+            config: {},
+            input_plugs: [],
+            artifact_type_bindings: [],
+            refresh_generation: 0,
+          })),
+      ),
+    ],
     edges: [
       ...edges.map((edge): CanvasEdge => ({
         id: edge.id,

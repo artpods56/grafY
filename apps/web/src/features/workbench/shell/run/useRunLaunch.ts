@@ -28,6 +28,8 @@ export interface RunLaunchKeyState {
 }
 
 interface LaunchPlan {
+  /** Set when the plan is one whole Graph of the document. */
+  readonly graphId?: string | null;
   readonly targetNodeIds?: readonly string[] | null;
   readonly model: { readonly enabled: boolean; readonly kind: string };
   readonly preflight: RunPreflight;
@@ -45,6 +47,7 @@ export interface UseRunLaunchInput extends LaunchPlan {
   readonly compact: boolean;
   readonly closeDiscovery: () => void;
   readonly runAll: () => void;
+  readonly runGraph: (graphId: string) => void;
   readonly runSelected: (nodeIds: readonly string[]) => void;
   readonly focusStep: (nodeId: string) => void;
   readonly pickEngine: (nodeId: string, portName?: string) => void;
@@ -112,6 +115,9 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
       case "runAll":
         live.runAll();
         return;
+      case "runGraph":
+        live.runGraph(effect.graphId);
+        return;
       case "runSelected":
         live.runSelected(effect.nodeIds);
         return;
@@ -147,6 +153,7 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
       dispatch({
         kind: "requestRun",
         graphTarget,
+        graphId: plan.graphId ?? undefined,
         targetNodeIds: plan.targetNodeIds ?? undefined,
         enabled: plan.model.enabled,
         isRunKind: plan.model.kind === "run",
@@ -178,6 +185,7 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
     dispatch({
       kind: "requestRunReady",
       graphTarget: state.graphTarget,
+      graphId: live.graphId ?? undefined,
       targetNodeIds: live.targetNodeIds ?? undefined,
       readyNodeIds:
         live.model.enabled && live.model.kind === "run"
@@ -219,6 +227,7 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
     dispatch({
       kind: "confirmLargeRun",
       graphTarget: state.graphTarget,
+      graphId: live.graphId ?? undefined,
       targetNodeIds: live.targetNodeIds ?? undefined,
       canRun:
         live.model.enabled &&

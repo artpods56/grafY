@@ -70,6 +70,11 @@ const emptyDocument: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
+  graphs: [],
+  cards: [],
+  bindings: [],
+  notes: [],
+  views: [],
 };
 
 /** A supported node with one artifact input called "in". */
@@ -128,6 +133,7 @@ function harness(overrides: Partial<UseCanvasFilePlacementInput> = {}): {
     edgesRef: { current: [] },
     authoredDocumentRef: { current: emptyDocument },
     cellScene: null,
+    graphAtPoint: () => null,
     canvasSectionRef: { current: null },
     screenToCanvasPoint: (point: { x: number; y: number }) => point,
     pendingFolderDrop: null as PendingFolderDropState | null,
@@ -190,7 +196,11 @@ describe("useCanvasFilePlacement.placeArtifactGroups", () => {
       y: 120,
     });
     expect(spies.addArtifactCards).toHaveBeenCalledWith([
-      { value: textValue("notes"), position: { x: 185, y: 96 } },
+      {
+        value: textValue("notes"),
+        position: { x: 185, y: 96 },
+        graphId: null,
+      },
     ]);
   });
 });

@@ -3,6 +3,10 @@
 import { expect, it, vi } from "vitest";
 
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { renderHook } from "../../test/renderHook";
 import { nodeSpecFixture } from "../../test-fixtures";
@@ -23,11 +27,11 @@ it.each([
       selected,
     };
     const authoredDocument = {
-      name: "Graph",
+      ...authoredGraphDocument({
+        name: "Graph",
+        document: emptyCanvasDocument(),
+      }),
       nodes: [addNodeCommand(node.id, node.data, node.position).node],
-      edges: [],
-      origins: [],
-      agents: [],
     };
 
     const { result } = await renderHook(useSelectionModel, {
@@ -45,7 +49,7 @@ it.each([
         nodes: [],
         edges: [],
         bindings: [],
-        annotations: [],
+        notes: [],
         views: [],
       },
       selectedNodeIds: selected ? [node.id] : [],

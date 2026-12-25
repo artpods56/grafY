@@ -23,15 +23,15 @@ export function useAreaCommit({
   hasPendingCommands,
   canStartRun,
   canRunSavedGraph,
-  ownRunsOnOpenGraph,
+  ownRuns,
   nodeInstanceStates,
   runWorkflow,
   showToast,
   nodes,
   document,
-}: Pick<Run, "ownRunsOnOpenGraph" | "nodeInstanceStates" | "runWorkflow"> & {
+}: Pick<Run, "ownRuns" | "nodeInstanceStates" | "runWorkflow"> & {
   projectId: string | null;
-  graphId: string | null;
+  graphId?: string | null;
   head: CollaborativeHead | null;
   hasPendingCommands: boolean;
   canStartRun: boolean;
@@ -44,8 +44,7 @@ export function useAreaCommit({
   const [launching, setLaunching] = React.useState(false);
   const environment = useCanvasCallback(
     (nodeId: string): AreaCommitEnvironment => {
-      const graph = head?.document.graphs.find((g) => g.id === graphId);
-      const config = graph?.document.nodes.find((n) => n.id === nodeId)?.config;
+      const config = head?.document.nodes.find((n) => n.id === nodeId)?.config;
       const byId = new Map(nodes.map((node) => [node.id, node]));
       const nodeState = nodeInstanceStates[nodeId]?.state;
       const runBusy =
@@ -53,7 +52,7 @@ export function useAreaCommit({
         nodeState === "running" ||
         nodeState === "queued" ||
         byId.get(nodeId)?.data.execution.status === "cancelling" ||
-        ownRunsOnOpenGraph.some(
+        ownRuns.some(
           (run) =>
             run.progressSnapshot.includes(nodeId) ||
             run.targets.some(
@@ -62,7 +61,7 @@ export function useAreaCommit({
         );
       return {
         projectId,
-        graphId,
+        graphId: graphId ?? null,
         headRoomEpoch: head?.room_epoch ?? null,
         headSequence: head?.collaboration_sequence ?? null,
         headConfig: config ?? null,
@@ -120,7 +119,7 @@ export function useAreaCommit({
       dispatch({
         kind: "start",
         id,
-        target: { projectId, graphId, nodeId, config, run },
+        target: { projectId, graphId: graphId ?? null, nodeId, config, run },
       });
       void commit.then(
         (result) =>
@@ -152,7 +151,7 @@ export function useAreaCommit({
     canStartRun,
     canRunSavedGraph,
     launching,
-    ownRunsOnOpenGraph,
+    ownRuns,
     nodeInstanceStates,
     nodes,
     document,

@@ -26,18 +26,15 @@ import {
  */
 export function confirmedDecisionsArtifactId(input: {
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly nodeId: string | null;
   readonly head: CollaborativeHead | null;
   readonly localDecisionsArtifactId: string | null;
 }): string | null {
-  const { projectId, graphId, nodeId, head, localDecisionsArtifactId } = input;
+  const { projectId, nodeId, head, localDecisionsArtifactId } = input;
   if (!nodeId) return null;
   if (projectId === null) return localDecisionsArtifactId;
-  if (!head || !graphId) return null;
-  const graph = head.document.graphs.find((entry) => entry.id === graphId);
-  if (!graph) return null;
-  const origin = graph.document.origins.find(
+  if (!head) return null;
+  const origin = head.document.origins.find(
     (entry) =>
       entry.to_node === nodeId && entry.to_port === DECISION_DECISIONS_PORT,
   );
@@ -104,12 +101,11 @@ export function useDecisionRefresh(
     () =>
       confirmedDecisionsArtifactId({
         projectId,
-        graphId,
         nodeId: activeQueueNodeId,
         head,
         localDecisionsArtifactId,
       }),
-    [activeQueueNodeId, graphId, head, localDecisionsArtifactId, projectId],
+    [activeQueueNodeId, head, localDecisionsArtifactId, projectId],
   );
 
   // Reserve the Run synchronously from launch start until `runSelected` settles

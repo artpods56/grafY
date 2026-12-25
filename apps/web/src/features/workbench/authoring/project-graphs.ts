@@ -128,6 +128,11 @@ export function graphDeleteCallers(
   return callers.has(null) ? [...names, null] : names;
 }
 
+/** How a sentence names one of `graphDeleteCallers`. */
+export function graphCallerLabel(caller: string | null): string {
+  return caller === null ? "outside any Graph" : `“${caller}”`;
+}
+
 /** Why `graphId` cannot be dissolved or removed, or null when it can. */
 export function graphDeleteRefusal(
   canvas: Pick<CanvasDocument, "graphs" | "nodes">,
@@ -136,9 +141,7 @@ export function graphDeleteRefusal(
   const graph = canvas.graphs.find((candidate) => candidate.id === graphId);
   const callers = graphDeleteCallers(canvas, graphId);
   if (!graph || callers.length === 0) return null;
-  const named = callers
-    .map((name) => (name === null ? "outside any Graph" : `“${name}”`))
-    .join(", ");
+  const named = callers.map(graphCallerLabel).join(", ");
   return `“${graph.name}” is still called from ${named}. Remove those call nodes first.`;
 }
 

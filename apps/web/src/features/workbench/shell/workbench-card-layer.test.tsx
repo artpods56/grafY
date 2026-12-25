@@ -2,27 +2,25 @@
 
 import { act } from "react";
 import * as React from "react";
-import { annotationsFromPresentation } from "../authoring/annotations";
+import { createNoteNode } from "../authoring/annotations";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import type { ArtifactCardActivity } from "../artifacts/artifact-interactions";
 import {
-  useCardLayerCommands,
-  useCardLayerState,
-  type CardLayerRoomSync,
-} from "./workbench-card-layer";
+  authoredGraphDocument,
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type GraphCommand,
+} from "../authoring/graph-document";
+import { useCardLayer, useCardLayerCommands } from "./workbench-card-layer";
 
-const EMPTY_STATE: ArtifactCardCanvasState = {
-  views: [],
-  nodes: [],
-  edges: [],
-  bindings: [],
-  annotations: [],
-};
+const EMPTY_DOCUMENT: AuthoredGraphDocument = authoredGraphDocument({
+  name: "Project",
+  document: emptyCanvasDocument(),
+});
 
 const BLOCKED_MESSAGE =
   "Editing is unavailable until this graph is synchronized.";
@@ -31,24 +29,29 @@ type Commands = ReturnType<typeof useCardLayerCommands>;
 
 type Harness = {
   commands: Commands;
-  annotations: number;
+  notes: number;
   activities: Record<
     string,
     { activity: ArtifactCardActivity; revision: number }
   >;
   runError: string | null;
+  applied: GraphCommand[];
 };
 
-async function mountHarness(options: {
-  enabled?: boolean;
-  submits: ArtifactCardCanvasState[];
-}) {
-  const submitted: ArtifactCardCanvasState[] = options.submits;
+async function mountHarness(options: { enabled?: boolean }) {
+  const applied: GraphCommand[] = [];
   let harness: Harness | null = null;
+  let canvas = EMPTY_DOCUMENT;
 
   function HarnessComponent() {
-    const [cardLayer, setCardLayer, cardLayerRef] =
-      useCardLayerState(EMPTY_STATE);
+    const [state, setState] = React.useState({
+      document: canvas,
+      selectedCardIds: new Set<string>(),
+      selectedNoteIds: new Set<string>(),
+    });
+    const stateRef = React.useRef(state);
+    stateRef.current = state;
+    const { cardLayer, cardLayerRef } = useCardLayer(state, stateRef);
     const [activities, setArtifactCardActivities] = React.useState<
       Record<string, { activity: ArtifactCardActivity; revision: number }>
     >({});
@@ -57,13 +60,31 @@ async function mountHarness(options: {
     const localAuthoringEnabledRef = React.useRef(options.enabled ?? true);
     const localAuthoringBlockedMessageRef = React.useRef(BLOCKED_MESSAGE);
     const artifactCardActivityRevisionRef = React.useRef(0);
-    const presentationRoomSyncRef = React.useRef<CardLayerRoomSync>({
-      submitReplace: (state) => {
-        submitted.push(state);
-      },
-    });
-    const authoredDocumentRef = React.useRef<{ origins: [] }>({ origins: [] });
-    const applyAuthoringCommands = vi.fn();
+    const authoredDocumentRef = React.useRef(state.document);
+    authoredDocumentRef.current = state.document;
+    const applyAuthoringCommands = (commands: readonly GraphCommand[]) => {
+      applied.push(...commands);
+      setState((current) => {
+        let next = current.document;
+        for (const command of commands) {
+          if (command.kind === "add_note") {
+            next = { ...next, notes: [...next.notes, command.note] };
+          }
+          if (command.kind === "update_note") {
+            next = {
+              ...next,
+              notes: next.notes.map((note) =>
+                note.id === command.note_id
+                  ? { ...note, ...command.update }
+                  : note,
+              ),
+            };
+          }
+        }
+        canvas = next;
+        return { ...current, document: next };
+      });
+    };
 
     const commands = useCardLayerCommands({
       cardLayer,
@@ -73,17 +94,18 @@ async function mountHarness(options: {
       authoredDocumentRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
-      presentationRoomSyncRef,
       setArtifactCardActivities,
-      setCardLayer,
+      setSelectedCardIdSet: () => undefined,
+      setSelectedNoteIdSet: () => undefined,
       setRunError,
     });
 
     harness = {
       commands,
-      annotations: cardLayer.annotations.length,
+      notes: cardLayer.notes.length,
       activities,
       runError,
+      applied,
     };
     return null;
   }
@@ -114,57 +136,42 @@ describe("useCardLayerCommands", () => {
     vi.restoreAllMocks();
   });
 
-  it("refuses an annotation edit and reports why while authoring is blocked", async () => {
-    const submitted: ArtifactCardCanvasState[] = [];
-    const view = await mountHarness({ enabled: false, submits: submitted });
+  it("refuses a note edit and reports why while authoring is blocked", async () => {
+    const view = await mountHarness({ enabled: false });
 
     await act(async () => {
-      view.harness.commands.updateAnnotationText(
-        "note-1",
-        "typed while blocked",
-      );
+      view.harness.commands.updateNoteText("note-1", "typed while blocked");
     });
 
-    expect(submitted).toEqual([]);
+    expect(view.harness.applied).toEqual([]);
     expect(view.harness.runError).toBe(BLOCKED_MESSAGE);
     view.unmount();
   });
 
-  it("submits one presentation edit under Strict Mode", async () => {
-    const submitted: ArtifactCardCanvasState[] = [];
-    const view = await mountHarness({ submits: submitted });
+  it("submits one card-layer edit under Strict Mode", async () => {
+    const view = await mountHarness({});
 
     await act(async () => {
-      const annotations = annotationsFromPresentation({
-        annotations: [
-          {
-            id: "note-1",
-            kind: "text",
-            position: { x: 0, y: 0 },
-            text: "Note",
-            title: "",
-            color: "#ffaa33",
-            layout: { width: 240, height: 160 },
-            member_ids: [],
-          },
-        ],
-      });
+      const note = createNoteNode({ x: 0, y: 0 }, null, "note-1");
       view.harness.commands.commitCardLayer((current) => ({
         ...current,
-        annotations,
+        notes: [
+          {
+            ...note,
+            data: { ...note.data, text: "Note", color: "#ffaa33" },
+          },
+        ],
       }));
       await Promise.resolve();
     });
 
-    expect(submitted).toHaveLength(1);
-    expect(view.harness.annotations).toBe(1);
-    expect(submitted[0]?.annotations[0]?.id).toBe("note-1");
+    expect(view.harness.applied).toHaveLength(1);
+    expect(view.harness.notes).toBe(1);
     view.unmount();
   });
 
   it("numbers each activity so a stale result cannot overwrite a newer one", async () => {
-    const submitted: ArtifactCardCanvasState[] = [];
-    const view = await mountHarness({ submits: submitted });
+    const view = await mountHarness({});
     const activity = (title: string): ArtifactCardActivity => ({
       state: "working",
       title,

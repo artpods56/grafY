@@ -17,6 +17,8 @@ import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
 import {
+  canvasOf,
+  graphSteps,
   lookupGraph,
   lookupSpec,
 } from "../../artifacts/presentation/live-tool-fixtures";
@@ -247,20 +249,18 @@ function mockArtifacts(columns: TablePage["columns"] = itemsPayload.columns) {
       columns,
     }),
   );
-  api.submitReviewDecisions.mockImplementation(
-    async (_w, _p, _g, _n, body) => ({
-      room_epoch: "epoch",
-      collaboration_sequence: 123,
-      decisions_artifact_id: "dec-new",
-      content_hash: "server",
-      decisions: body.changes.map((change) => ({
-        ...change,
-        needs_review: false,
-        decided_by: "Ada",
-        decided_at: "2026-12-10",
-      })),
-    }),
-  );
+  api.submitReviewDecisions.mockImplementation(async (_w, _p, _n, body) => ({
+    room_epoch: "epoch",
+    collaboration_sequence: 123,
+    decisions_artifact_id: "dec-new",
+    content_hash: "server",
+    decisions: body.changes.map((change) => ({
+      ...change,
+      needs_review: false,
+      decided_by: "Ada",
+      decided_at: "2026-12-10",
+    })),
+  }));
 }
 
 function mockReviewColumn(
@@ -674,7 +674,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
       expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
       expect(
-        api.submitReviewDecisions.mock.calls[0]?.[4].changes,
+        api.submitReviewDecisions.mock.calls[0]?.[3].changes,
       ).toMatchObject([
         {
           record_key: "a",
@@ -728,7 +728,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await typeCell(detail, '{"page":2}');
     await press(detail, { key: "s", ctrlKey: true });
 
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3].changes).toMatchObject([
       {
         record_key: "a",
         field_overrides: { name: "Edited", detail: { page: 2 } },
@@ -805,7 +805,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(input, { key: "s", ctrlKey: true });
 
     expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3].changes).toMatchObject([
       { record_key: "a", field_overrides: { latitude: 35 } },
     ]);
   });
@@ -839,7 +839,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
           .click(),
       );
 
-      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
       expect(changes).toEqual([
         expect.objectContaining({
           record_key: "a",
@@ -865,7 +865,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await typeCell(reopened, "1.0");
     await press(reopened, { key: "s", ctrlKey: true });
 
-    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
     expect(changes).toEqual([
       expect.objectContaining({
         picked_candidate: null,
@@ -935,7 +935,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
           .click(),
       );
 
-      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
       expect(changes).toEqual([
         expect.objectContaining({
           decision_status: "manual_pin",
@@ -973,7 +973,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
           .click(),
       );
 
-      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
       expect(changes).toEqual([
         expect.objectContaining({
           decision_status: "edited",
@@ -1029,7 +1029,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
           .click(),
       );
 
-      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
       expect(changes).toEqual([
         expect.objectContaining({
           record_key: "a",
@@ -1073,7 +1073,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         .click(),
     );
 
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3].changes).toMatchObject([
       {
         record_key: "a",
         picked_candidate: "beta-id",
@@ -1210,7 +1210,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(document.body, { key: "s", metaKey: true });
 
     expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3].changes).toMatchObject([
       { record_key: "a" },
     ]);
   });
@@ -1306,7 +1306,6 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(api.submitReviewDecisions).toHaveBeenCalledWith(
       "ws",
       "project",
-      "graph",
       "step-1",
       expect.objectContaining({
         changes: [
@@ -1522,7 +1521,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(input!, { key: "Enter" });
     await settle(() => api.callNodeTool.mock.calls.length === 2);
     expect(
-      api.callNodeTool.mock.calls[1]?.[4].arguments[0].inline.payload,
+      api.callNodeTool.mock.calls[1]?.[3].arguments[0].inline.payload,
     ).toEqual({ value: "Adamówka" });
 
     expect(
@@ -1587,7 +1586,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
     expect(
-      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+      api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
     ).toMatchObject({
       record_key: "a",
       decision_status: "approved",
@@ -1684,7 +1683,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toMatchObject({
       expected_decisions_artifact_id: null,
       changes: [{ record_key: "a", based_on_hash: hashA }],
     });
@@ -1780,7 +1779,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toMatchObject({
       expected_decisions_artifact_id: "dec-1",
     });
   });
@@ -1918,7 +1917,7 @@ const lookupStep = {
 
 const liveGraph: PaneLiveToolGraph = {
   projectId: "project",
-  graphId: "graph",
+  canvas: canvasOf([lookupStep], [], []),
   nodes: [lookupStep],
   edges: [],
   registry: {
@@ -2067,7 +2066,7 @@ describe("DecisionQueueBridge lookup", () => {
       () => !!container.querySelector("[data-live-tool-pane='ready']"),
     );
 
-    expect(api.callNodeTool.mock.calls[0]?.[4].arguments).toEqual([
+    expect(api.callNodeTool.mock.calls[0]?.[3].arguments).toEqual([
       expect.objectContaining({ to_port: "query" }),
     ]);
   });
@@ -2084,7 +2083,7 @@ describe("DecisionQueueBridge lookup", () => {
 
     await React.act(async () => button.click());
 
-    expect(api.callNodeTool.mock.calls[0]?.[4].arguments).toEqual([
+    expect(api.callNodeTool.mock.calls[0]?.[3].arguments).toEqual([
       expect.objectContaining({ to_port: "query" }),
     ]);
   });
@@ -2101,7 +2100,7 @@ describe("DecisionQueueBridge lookup", () => {
     expect(button.title).toContain("for a once");
     await React.act(async () => button.click());
     expect(
-      api.callNodeTool.mock.calls[0]?.[4].arguments[0].inline.payload,
+      api.callNodeTool.mock.calls[0]?.[3].arguments[0].inline.payload,
     ).toEqual({ value: "a" });
   });
 
@@ -2114,7 +2113,7 @@ describe("DecisionQueueBridge lookup", () => {
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
     expect(api.createArtifact).not.toHaveBeenCalled();
-    const written = api.callNodeTool.mock.calls[0]?.[4].arguments.map(
+    const written = api.callNodeTool.mock.calls[0]?.[3].arguments.map(
       (arg: { inline: unknown }) => arg.inline,
     );
     expect(written).toEqual([
@@ -2127,7 +2126,7 @@ describe("DecisionQueueBridge lookup", () => {
         payload: { lon: 1, lat: 2 },
       }),
     ]);
-    const [, , , , body] = api.callNodeTool.mock.calls[0] ?? [];
+    const [, , , body] = api.callNodeTool.mock.calls[0] ?? [];
     expect(body).toMatchObject({
       arguments: [{ to_port: "query" }, { to_port: "near" }],
     });
@@ -2242,7 +2241,7 @@ function pinnedPaneData(): StagePaneData {
   return {
     workspaceId: "ws",
     projectId: "project",
-    graphId: "graph",
+    canvas: liveGraph.canvas,
     refreshToken: 0,
     artifactTypes: [],
     registry: liveGraph.registry,
@@ -2395,7 +2394,9 @@ describe("DecisionQueueBridge pinned live tool", () => {
         ...liveGraph.registry!,
         nodes: [lookupStep.data.spec],
       };
-      const graph = { ...liveGraph, projectGraphs, registry };
+      const nodes = [lookupStep, ...graphSteps(projectGraphs, registry.nodes)];
+      const canvas = canvasOf([lookupStep], [], projectGraphs);
+      const graph = { ...liveGraph, nodes, canvas, registry };
       api.callGraphTool.mockResolvedValue({
         fingerprint: "fp-archive",
         outputs: {
@@ -2413,7 +2414,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       );
       const { container } = mount({
         liveGraph: graph,
-        paneData: { ...pinnedPaneData(), registry, projectGraphs },
+        paneData: { ...pinnedPaneData(), nodes, registry, canvas },
         stageView: compareView(targets),
         mapPaneIds: ["reference", "companion"],
         companionMapSource: { kind: "card", cardId: "companion" },
@@ -2800,7 +2801,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       api.callNodeTool.mockImplementation(() => new Promise(() => {}));
       await press(window, { key: "j" });
       await settle(() => api.callNodeTool.mock.calls.length === 2);
-      const signal = api.callNodeTool.mock.calls[1]?.[5] as AbortSignal;
+      const signal = api.callNodeTool.mock.calls[1]?.[4] as AbortSignal;
       await clickFollowToggle(container, "pause");
       expect(onUpdateLiveToolSource).toHaveBeenLastCalledWith("p1", {
         paused: true,
@@ -3104,13 +3105,18 @@ describe("DecisionQueueBridge table lookups", () => {
       },
       () => {},
     ).view!;
+    const nodes = [
+      tableStep,
+      ...graphSteps(projectGraphs, siblingRegistry.nodes),
+    ];
+    const canvas = canvasOf([tableStep], [], projectGraphs);
     const { container } = mount({
-      liveGraph: { ...tableGraph, registry: siblingRegistry, projectGraphs },
+      liveGraph: { ...tableGraph, nodes, registry: siblingRegistry, canvas },
       paneData: {
         ...pinnedPaneData(),
         registry: siblingRegistry,
-        nodes: [tableStep],
-        projectGraphs,
+        nodes,
+        canvas,
       },
       stageView: view,
       mapPaneIds: ["p0"],
@@ -3682,7 +3688,7 @@ describe("DecisionQueueBridge related candidates", () => {
       await typeCell(reopened, correction);
       await press(reopened, { key: "s", ctrlKey: true });
 
-      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
       expect(changes).toEqual([
         expect.objectContaining({
           picked_candidate: "c1",
@@ -3723,7 +3729,7 @@ describe("DecisionQueueBridge related candidates", () => {
 
     await press(document.body, { key: "s", metaKey: true });
 
-    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[3].changes;
     expect(changes).toEqual([
       expect.objectContaining({
         picked_candidate: "c1",
@@ -3759,7 +3765,7 @@ describe("DecisionQueueBridge related candidates", () => {
 
     await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length === 1);
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toEqual([
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3].changes).toEqual([
       expect.objectContaining({
         record_key: "a",
         decision_status: "picked",

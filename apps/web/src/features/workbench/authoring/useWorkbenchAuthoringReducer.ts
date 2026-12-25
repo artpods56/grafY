@@ -46,6 +46,8 @@ interface LiveAuthoringDeps {
 
 export interface WorkbenchAuthoringReducerApi {
   readonly state: WorkbenchAuthoringState;
+  /** The state after the last action, before React renders it. */
+  readonly stateRef: React.RefObject<WorkbenchAuthoringState>;
   readonly dispatch: React.Dispatch<WorkbenchAuthoringAction>;
   readonly authoredDocument: AuthoredGraphDocument;
   readonly nodeOverlays: NodeOverlays;
@@ -537,6 +539,7 @@ export function useWorkbenchAuthoringReducer(
 
   return {
     state,
+    stateRef,
     dispatch: dispatchAction,
     authoredDocument: state.document,
     nodeOverlays: state.nodeOverlays,

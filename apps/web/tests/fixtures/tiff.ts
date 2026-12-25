@@ -2,6 +2,7 @@ import { expect, type Page, type APIResponse } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type {
   Project,
+  ProjectCommand,
   ProjectHead,
   UploadResponse,
   UploadTarget,
@@ -79,37 +80,29 @@ export async function savedTiffCanvas(
   }
   const headResponse = await page.request.get(`/api/v1${projectPath}/head`);
   const head: ProjectHead = await headResponse.json();
+  const commands: ProjectCommand[] = artifacts.map((artifact, index) => ({
+    kind: "add_card",
+    card: {
+      id: `card-${randomUUID()}`,
+      source: {
+        kind: "artifact",
+        artifact_ref: {
+          artifact_id: artifact.id,
+          artifact_type: "file.tiff",
+          schema_version: 1,
+        },
+      },
+      // The frame takes this height, so the card is about 390px with
+      // its label and the row step below leaves its zoom bar clear.
+      position: { x: (index % 2) * 720, y: Math.floor(index / 2) * 640 },
+      layout: { width: 550, body_height: 360 },
+    },
+  }));
   await post(page, `${projectPath}/commands`, {
     command_id: randomUUID(),
     room_epoch: head.room_epoch,
     observed_sequence: head.collaboration_sequence,
-    commands: [
-      {
-        kind: "in_graph",
-        graph_id: "main",
-        command: {
-          kind: "replace_presentation",
-          presentation: {
-            views: [],
-            cards: artifacts.map((artifact, index) => ({
-              id: `card-${randomUUID()}`,
-              artifact_ref: {
-                artifact_id: artifact.id,
-                artifact_type: "file.tiff",
-                schema_version: 1,
-              },
-              // The frame takes this height, so the card is about 390px with
-              // its label and the row step below leaves its zoom bar clear.
-              position: {
-                x: (index % 2) * 720,
-                y: Math.floor(index / 2) * 640,
-              },
-              layout: { width: 550, body_height: 360 },
-            })),
-          },
-        },
-      },
-    ],
+    commands,
   });
   const latest: ProjectHead = await (
     await page.request.get(`/api/v1${projectPath}/head`)

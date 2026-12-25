@@ -439,7 +439,6 @@ export function useDecisionQueueSession(
           "review-decisions",
           workspaceId,
           projectId,
-          graphId,
           nodeId,
           nodeConfig,
           itemsId,
@@ -452,8 +451,8 @@ export function useDecisionQueueSession(
   });
   const decisionsSwr = useSWR(
     decisionsKey,
-    async ([, workspace, project, graph, node, , items, candidates]) => {
-      const queue = await listReviewDecisions(workspace, project, graph, node);
+    async ([, workspace, project, node, , items, candidates]) => {
+      const queue = await listReviewDecisions(workspace, project, node);
       if (
         queue.items_artifact_id !== items ||
         queue.candidates_artifact_id !== candidates
@@ -1117,7 +1116,6 @@ async function persistEffects(
       response = await submitReviewDecisions(
         host.workspaceId,
         host.projectId,
-        host.graphId,
         host.nodeId,
         reviewSubmission(effect),
       );

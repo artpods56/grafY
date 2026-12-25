@@ -82,6 +82,7 @@ import {
 } from "../initiatingGraphPlacement";
 import type { WireDropEngineConnect } from "../use-service-engine-prompt";
 import { artifactCardFootprint } from "../workbench-artifact-cards";
+import { graphIdForSteps, graphIdOfCard } from "./graph-placement";
 
 /** A new Answer format opens on its field editor, which needs room for a few lines. */
 const NEW_ANSWER_FORMAT_LAYOUT = { width: 350, bodyHeight: 250 };
@@ -101,6 +102,8 @@ export interface UseCanvasDiscoveryInput {
   activeCardLayer: ArtifactCardCanvasState;
   /** The cards a new one must not land on. */
   cards: readonly CellRect[] | undefined;
+  /** The Graph whose frame is under a point, or null outside every frame. */
+  graphAtPoint: (point: XYPosition) => string | null;
   libraryItemsByArtifactId: ReadonlyMap<string, PlacedLibraryItem>;
   canvasTargetRef: React.RefObject<CanvasPlacementTarget | null>;
   contextualDiscovery: ContextualDiscoverySession | null;
@@ -110,12 +113,13 @@ export interface UseCanvasDiscoveryInput {
     value: ArtifactCardValue,
     position: XYPosition,
     layout?: ArtifactCardNode["data"]["layout"],
+    graphId?: string | null,
   ) => string | null;
   setInlineEditingCardId: React.Dispatch<React.SetStateAction<string | null>>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   canvasSelection: {
     readonly selectOnly: (
-      selection: Pick<CanvasSelection, "nodeIds" | "artifactCardIds">,
+      selection: Pick<CanvasSelection, "nodeIds" | "cardIds">,
     ) => void;
   };
   chooseProvider: (
@@ -237,6 +241,7 @@ export function useCanvasDiscovery({
   authoredDocumentRef,
   activeCardLayer,
   cards,
+  graphAtPoint,
   libraryItemsByArtifactId,
   canvasTargetRef,
   contextualDiscovery,
@@ -397,6 +402,7 @@ export function useCanvasDiscovery({
           value,
           cellToWorldOrigin(spot.col, spot.row),
           layout,
+          node.graphId,
         );
         if (!cardId) return null;
         const commands = artifactDropCommands(
@@ -600,7 +606,15 @@ export function useCanvasDiscovery({
       const { data, plugId, position: placedPosition } = placement;
       const edgeId = `edge-${createUuid()}`;
       const selection = connectionRouteSelection(choice.route);
-      const nodeCommand = addNodeCommand(id, data, placedPosition);
+      const document = authoredDocumentRef.current;
+      // Next to the frame of its source, a step still joins that Graph.
+      const graphId = graphIdForSteps(
+        document,
+        graphAtPoint(placedPosition) ??
+          graphIdOfCard(document, contextualDiscovery.sourceNodeId),
+        [data.spec],
+      );
+      const nodeCommand = addNodeCommand(id, data, placedPosition, graphId);
 
       if (contextualDiscovery.sourceEndpoint.kind === "artifact-card") {
         const card = activeCardLayer.nodes.find(
@@ -744,6 +758,7 @@ export function useCanvasDiscovery({
       connectFromWireDrop,
       contextualDiscovery,
       edgesRef,
+      graphAtPoint,
       nodesRef,
       registry,
       setRunError,

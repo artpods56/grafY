@@ -2,42 +2,36 @@
 
 /**
  * Adds the place lookup Graph Review asks for (ADR 0032) — GeoNames or the
- * SGKP dictionary — beside the Graph under review, without opening it.
+ * SGKP dictionary — as a frame on the Project canvas.
  *
- * The Graph rides one `add_graph` room command, so every open tab sees it and
- * the open Graph keeps its document and its run state. A GeoNames Graph then
- * has its API key bound; that waits for the command to commit, because the
- * server addresses a node's credential slot by Graph and node and neither
- * exists before then. SGKP needs no key, so its Graph is done once added.
+ * The Graph rides `create_graph` and `add_node` in one room batch, so every
+ * open tab sees it. A GeoNames Graph then has its API key bound; that waits
+ * for the command to commit, because the server addresses a node's credential
+ * slot by Project and node and neither exists before then. SGKP needs no key,
+ * so its Graph is done once added.
  */
 
 import * as React from "react";
 import { useSWRConfig } from "swr";
 
-import {
-  setSharedBinding,
-  type GraphDefinition,
-  type NodeSpec,
-} from "@/lib/api";
+import { setSharedBinding, type CanvasGraph, type NodeSpec } from "@/lib/api";
 import { getProjectNodeSecrets } from "@/lib/api/projects";
 import { ApiError } from "@/lib/api/client";
 
 import {
-  buildGeoNamesToolGraphDocument,
-  buildSgkpToolGraphDocument,
+  geoNamesLookupCommands,
   GEONAMES_USERNAME_SECRET,
   nextPlaceLookupGraphName,
-  PLACE_LOOKUP_NODE_IDS,
-  SGKP_NODE_IDS,
+  sgkpLookupCommands,
 } from "../authoring/place-lookup-graph";
 import { createUuid } from "../authoring/uuid";
 import type { RoomProjectCommand } from "../collaboration/protocol";
+import type { ProjectRoomSubmitResult } from "../collaboration/useProjectRoomSession";
 import type { PlaceLookupProvisionOptions } from "./stage/DecisionQueueBridge";
 
 interface BindAddress {
   readonly workspaceId: string;
   readonly projectId: string;
-  readonly graphId: string;
   readonly nodeId: string;
 }
 
@@ -55,16 +49,11 @@ export async function bindPlaceLookupAccount(
     const listing = await getProjectNodeSecrets(
       address.workspaceId,
       address.projectId,
-      address.graphId,
     );
     const slot = listing.secrets.find(
       (secret) => secret.node_id === address.nodeId && secret.name === name,
     );
-    if (
-      listing.project_id !== address.projectId ||
-      listing.graph_id !== address.graphId ||
-      !slot
-    )
+    if (listing.project_id !== address.projectId || !slot)
       throw new Error("The GeoNames API key slot is unavailable.");
     if (slot.configured) return;
     if (credentialId === null && !slot.deployment_default_available) return;
@@ -93,14 +82,15 @@ export async function bindPlaceLookupAccount(
 export interface UsePlaceLookupProvisioningInput {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphs: readonly GraphDefinition[];
+  readonly graphs: readonly CanvasGraph[];
   readonly geonamesSpec: NodeSpec | null;
   /** The installed `gis.sgkp.lookup@1`, for its config defaults. */
   readonly sgkpSpec?: NodeSpec | null;
-  readonly submitRoomBatch: (
+  readonly commitProjectBatch: (
     commands: readonly RoomProjectCommand[],
-  ) => Promise<unknown>;
+  ) => Promise<ProjectRoomSubmitResult>;
   readonly refreshSavedGraphs: () => void;
+  readonly refreshSecretStatuses?: () => Promise<unknown>;
   /** The Graph exists but its account could not be bound. */
   readonly onBindingFailed: (message: string) => void;
 }
@@ -111,8 +101,9 @@ export function usePlaceLookupProvisioning({
   graphs,
   geonamesSpec,
   sgkpSpec = null,
-  submitRoomBatch,
+  commitProjectBatch,
   refreshSavedGraphs,
+  refreshSecretStatuses,
   onBindingFailed,
 }: UsePlaceLookupProvisioningInput) {
   const { mutate } = useSWRConfig();
@@ -125,45 +116,39 @@ export function usePlaceLookupProvisioning({
       if (!projectId)
         throw new Error("Save the Project before adding a lookup.");
       const graphId = createUuid();
-      if (options.provider === "sgkp") {
-        await submitRoomBatch([
-          {
-            kind: "add_graph",
-            graph_id: graphId,
-            name:
-              options.name ??
-              nextPlaceLookupGraphName(graphsRef.current, "SGKP lookup"),
-            document: buildSgkpToolGraphDocument({
+      const nodeId = createUuid();
+      const commands =
+        options.provider === "sgkp"
+          ? sgkpLookupCommands({
+              graphId,
+              nodeId,
+              name:
+                options.name ??
+                nextPlaceLookupGraphName(graphsRef.current, "SGKP lookup"),
               spec: sgkpSpec,
               scope: options.scope,
               matchMode: options.matchMode,
               radiusKm: options.radiusKm,
               includeUnlocalized: true,
-            }),
-          },
-        ]);
-        refreshSavedGraphs();
-        return { graphId, nodeId: SGKP_NODE_IDS.lookup };
-      }
-      const nodeId = PLACE_LOOKUP_NODE_IDS.lookup;
-      await submitRoomBatch([
-        {
-          kind: "add_graph",
-          graph_id: graphId,
-          name: options.name ?? nextPlaceLookupGraphName(graphsRef.current),
-          document: buildGeoNamesToolGraphDocument({
-            spec: geonamesSpec,
-            radiusKm: options.radiusKm,
-          }),
-        },
-      ]);
+            })
+          : geoNamesLookupCommands({
+              graphId,
+              nodeId,
+              name: options.name ?? nextPlaceLookupGraphName(graphsRef.current),
+              spec: geonamesSpec,
+              radiusKm: options.radiusKm,
+            });
+      const result = await commitProjectBatch(commands);
+      if (!result.accepted)
+        throw new Error("The lookup Graph could not be added.");
       refreshSavedGraphs();
+      if (options.provider === "sgkp") return { graphId, nodeId };
       // A failed binding leaves a Graph worth keeping: its pane says the
       // API key is missing and offers to add one. Throwing here would only
       // invite a second Graph on retry.
       try {
         await bindPlaceLookupAccount(
-          { workspaceId, projectId, graphId, nodeId },
+          { workspaceId, projectId, nodeId },
           options.credentialId,
         );
       } catch (error) {
@@ -176,16 +161,18 @@ export function usePlaceLookupProvisioning({
       await mutate(
         (key) => Array.isArray(key) && key[0] === "live-tool-credentials",
       );
+      await refreshSecretStatuses?.();
       return { graphId, nodeId };
     },
     [
+      commitProjectBatch,
       geonamesSpec,
       mutate,
       onBindingFailed,
       projectId,
       refreshSavedGraphs,
+      refreshSecretStatuses,
       sgkpSpec,
-      submitRoomBatch,
       workspaceId,
     ],
   );

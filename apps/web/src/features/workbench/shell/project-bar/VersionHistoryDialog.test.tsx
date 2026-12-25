@@ -21,15 +21,15 @@ vi.mock("@/lib/api/projects", () => api);
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
 
 const nowDoc = {
-  graphs: [{ id: "main", name: "Main", document: { nodes: [{ id: "a" }] } }],
+  graphs: [{ id: "main", name: "Main" }],
+  nodes: [{ id: "a", graph_id: "main" }],
 };
 const oldDoc = {
-  graphs: [
-    {
-      id: "main",
-      name: "Main",
-      document: { nodes: [{ id: "a" }, { id: "b" }, { id: "c" }] },
-    },
+  graphs: [{ id: "main", name: "Main" }],
+  nodes: [
+    { id: "a", graph_id: "main" },
+    { id: "b", graph_id: "main" },
+    { id: "c", graph_id: null },
   ],
 };
 const head = {

@@ -15,7 +15,7 @@ where it stands. Nothing is copied: an edit inside the frame reaches every call.
 ## One canvas
 
 A Project starts empty. There is no `Main` Graph and no Graph outside the canvas. A
-step placed on the canvas is loose until someone names it into a Graph.
+step placed outside every frame is loose until someone names it into a Graph.
 
 Nodes, edges, origins, cards, bindings, notes and views are flat lists with ids
 unique in the Project. `graph_id` on a node, card or note is a foreign key to its

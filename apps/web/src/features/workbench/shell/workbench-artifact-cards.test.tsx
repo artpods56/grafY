@@ -12,10 +12,9 @@ import {
   type ArtifactCardValue,
 } from "../artifacts/artifact-card";
 import {
-  ANNOTATION_NODE_TYPE,
-  DEFAULT_ANNOTATION_COLOR,
-  DEFAULT_ANNOTATION_LAYOUT,
-  type AnnotationNode,
+  DEFAULT_CANVAS_COLOR,
+  DEFAULT_NOTE_LAYOUT,
+  type NoteNode,
 } from "../authoring/annotations";
 import {
   ARTIFACT_CARD_EDGE_TYPE,
@@ -23,15 +22,21 @@ import {
   type ArtifactCardCanvasState,
   type ArtifactCardNode,
 } from "../artifacts/card-presentation";
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
+import {
+  COLLECTION_OPERATOR_ID,
+  COLLECTION_PORT,
+} from "../authoring/collection";
 import type { GraphCommand } from "../authoring/graph-document";
 import { CELL_SIZE } from "../cell-canvas/cell-model";
+import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import {
   ARTIFACT_CARD_DROP_GUTTER,
   artifactCardDropPosition,
   artifactCardDropPositions,
   artifactCardFootprint,
   useArtifactCardCommands,
+  type CollectionCommandDeps,
 } from "./workbench-artifact-cards";
 
 function single(artifactId: string) {
@@ -63,49 +68,47 @@ function card(id: string, selected = false): ArtifactCardNode {
   };
 }
 
-function annotation(id: string, selected = false): AnnotationNode {
+function annotation(id: string, selected = false): NoteNode {
   return {
     id,
-    type: ANNOTATION_NODE_TYPE,
     position: { x: 0, y: 0 },
     selected,
     data: {
-      kind: "text",
-      layout: DEFAULT_ANNOTATION_LAYOUT.text,
+      layout: DEFAULT_NOTE_LAYOUT,
       text: "",
-      title: "",
-      color: DEFAULT_ANNOTATION_COLOR,
+      color: DEFAULT_CANVAS_COLOR,
     },
   };
 }
 
 function state(
   nodes: readonly ArtifactCardNode[],
-  annotations: readonly AnnotationNode[] = [],
+  annotations: readonly NoteNode[] = [],
 ): ArtifactCardCanvasState {
   return {
     views: [],
     nodes: [...nodes],
     edges: [],
     bindings: [],
-    annotations: [...annotations],
+    notes: [...annotations],
   };
 }
 
 async function mount(options: {
   nodes?: readonly ArtifactCardNode[];
-  annotations?: readonly AnnotationNode[];
+  notes?: readonly NoteNode[];
   edges?: ArtifactCardCanvasState["edges"];
-  origins?: readonly SavedGraphOrigin[];
+  origins?: readonly CanvasOrigin[];
   canvasKey?: string;
   localAuthoringEnabled?: boolean;
   groupingDisabledReason?: string | null;
+  collection?: Partial<CollectionCommandDeps>;
   resolveCardValue?: (
     node: ArtifactCardNode,
   ) => NonNullable<ArtifactCardNode["data"]["artifactRef"]> | null;
 }) {
   const base = {
-    ...state(options.nodes ?? [], options.annotations ?? []),
+    ...state(options.nodes ?? [], options.notes ?? []),
     edges: [...(options.edges ?? [])],
   };
   const committed: ArtifactCardCanvasState[] = [];
@@ -135,6 +138,7 @@ async function mount(options: {
         nodes: [],
         edges: [],
         onCollected: () => {},
+        ...options.collection,
       },
       groupingDisabledReason: options.groupingDisabledReason ?? null,
       localAuthoringEnabled: options.localAuthoringEnabled ?? true,
@@ -188,14 +192,14 @@ describe("useArtifactCardCommands", () => {
   it("takes the selection off an annotation the canvas held before the drop", async () => {
     const view = await mount({
       nodes: [],
-      annotations: [annotation("note-1", true)],
+      notes: [annotation("note-1", true)],
     });
 
     await act(async () => {
       view.read().addArtifactCard(cardValue(["art-new"]), { x: 40, y: 60 });
     });
 
-    expect(view.committed.at(-1)?.annotations[0]?.selected).toBe(false);
+    expect(view.committed.at(-1)?.notes[0]?.selected).toBe(false);
     view.unmount();
   });
 
@@ -301,8 +305,9 @@ function origin(
   id: string,
   sourceCardIds: readonly string[],
   value: ArtifactCardValue,
-): SavedGraphOrigin {
+): CanvasOrigin {
   return {
+    role: "constant",
     id,
     to_node: "consumer",
     to_port: "images",
@@ -320,6 +325,56 @@ function refIds(value: ArtifactCardValue | null | undefined): string[] {
     ? value.item_refs.map((ref) => ref.artifact_id)
     : [value.artifact_id];
 }
+
+describe("Collect with the collection step", () => {
+  it.each([
+    { graphs: ["read", "read"], expected: "read" },
+    { graphs: ["read", null], expected: null },
+  ])("collects cards of $graphs in $expected", async ({ graphs, expected }) => {
+    const cards = graphs.map((graphId, index) => ({
+      ...placedCard(`card-${index}`, [`image-${index}`]),
+      graphId,
+    }));
+    const type = { id: "file.jpeg", schema_version: 1 };
+    const view = await mount({
+      nodes: cards,
+      collection: {
+        spec: nodeSpecFixture({
+          operator_id: COLLECTION_OPERATOR_ID,
+          inputs: [
+            artifactPortFixture({
+              name: COLLECTION_PORT,
+              direction: "input",
+              artifact_type: null,
+              artifact_type_variable: "T",
+              instance_plugs: true,
+              variadic: true,
+            }),
+          ],
+        }),
+        sources: cards.map(({ id, position }) => ({
+          kind: "library",
+          cardId: id,
+          position,
+          value: {
+            artifact_id: id,
+            artifact_type: type.id,
+            schema_version: type.schema_version,
+          },
+        })),
+      },
+    });
+
+    await act(async () => view.read().collectSelectedArtifacts());
+
+    const [added] = view.commands[0]!;
+    expect(added).toMatchObject({
+      kind: "add_node",
+      node: { graph_id: expected },
+    });
+    view.unmount();
+  });
+});
 
 describe("sequence authoring", () => {
   it("lets two standalone cards of one type merge, either way round", async () => {
@@ -512,12 +567,13 @@ describe("sequence authoring", () => {
     };
     const view = await mount({ nodes: [resized] });
     await act(async () => {
-      view.read().extractArtifactCardItem("s", 2, { col: 30, row: 12 });
+      view.read().extractArtifactCardItem("s", 2, { col: 30, row: 12 }, "read");
     });
     const [kept, added] = view.committed;
     expect(refIds(kept?.nodes[0]?.data.artifactRef)).toEqual(["s1", "s2"]);
     const extracted = added?.nodes.at(-1);
     expect(extracted?.data.artifactRef).toEqual(single("s3"));
+    expect(extracted?.graphId).toBe("read");
     expect(extracted?.data.layout).toEqual({ width: 250, bodyHeight: 375 });
     expect(extracted?.position).toEqual({
       x: 30 * CELL_SIZE,
@@ -876,18 +932,18 @@ describe("replaceArtifactCardRef", () => {
 
     const mismatchView = await mount({
       nodes: [placedCard("card-1", ["art-b"])],
-      canvasKey: "ws\0proj-1\0main",
+      canvasKey: "ws\0proj-1",
     });
     expect(
       mismatchView.read().replaceArtifactCardRef("card-1", nextRef, {
         expectedArtifactId: "art-a",
-        expectedCanvasKey: "ws\0proj-1\0main",
+        expectedCanvasKey: "ws\0proj-1",
       }),
     ).toEqual({ ok: false, reason: "conflict" });
     expect(
       mismatchView.read().replaceArtifactCardRef("card-1", nextRef, {
         expectedArtifactId: "art-b",
-        expectedCanvasKey: "ws\0proj-2\0main",
+        expectedCanvasKey: "ws\0proj-2",
       }),
     ).toEqual({ ok: false, reason: "conflict" });
     expect(mismatchView.read().replaceArtifactCardRef("gone", nextRef)).toEqual(
@@ -924,7 +980,7 @@ describe("duplicateArtifactCard", () => {
   it("places a new card beside the source and hands it the selection", async () => {
     const source = placedCard("source", ["s1"]);
     const view = await mount({
-      nodes: [{ ...source, selected: true }],
+      nodes: [{ ...source, graphId: "read", selected: true }],
     });
     const nextRef = {
       artifact_id: "s1-copy",
@@ -942,6 +998,7 @@ describe("duplicateArtifactCard", () => {
     const placed = next?.nodes.at(-1);
     expect(newCardId).toBe(placed?.id);
     expect(placed?.data.artifactRef).toEqual(nextRef);
+    expect(placed?.graphId).toBe("read");
     expect(placed?.selected).toBe(true);
     expect(next?.nodes[0]?.selected).toBe(false);
     expect(placed?.position).toEqual({

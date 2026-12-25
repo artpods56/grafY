@@ -19,16 +19,18 @@ import {
   type ArtifactOriginEdge,
 } from "../artifacts/artifact-origin-edge";
 import type { ArtifactCardValue } from "../artifacts/artifact-card";
+import type { CanvasCard } from "@/lib/api";
 import {
   ARTIFACT_CARD_EDGE_TYPE,
   CARD_INPUT_HANDLE_ID,
   ARTIFACT_CARD_NODE_TYPE,
-  cardLayerFromPresentation,
+  cardLayerFromCanvas,
   type ArtifactCardCanvasState,
   type ArtifactCardEdge,
   type ArtifactCardNode,
-  type GraphPresentation,
 } from "../artifacts/card-presentation";
+import { applyGraphCommandNormalized } from "../authoring/graph-document";
+import { graphCommandsFromCellMovesForDocument } from "../cell-canvas/cell-canvas-commands";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
 import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
 import { withInstanceStates } from "../execution/run-execution/state";
@@ -48,7 +50,6 @@ import {
   cellRemotePeersFromParticipants,
   classifyCardEdgeRemoval,
   resolveCellPortEndpoint,
-  partitionCellMoves,
   partitionCellRemovals,
   partitionCellSelection,
   cardRemoveActionFor,
@@ -57,6 +58,97 @@ import {
   buildCleanupUndoPlan,
   planWorkbenchCanvasCleanup,
 } from "./workbench-cell-canvas-cleanup";
+
+type LegacyCard = {
+  id: string;
+  position: { x: number; y: number };
+  artifact_ref?: ArtifactCardNode["data"]["artifactRef"];
+  mode?: string | null;
+  layout?: CanvasCard["layout"];
+  title?: string | null;
+};
+type LegacyLink = {
+  id?: string;
+  source_node_id: string;
+  source_port_name: string;
+  target_card_id: string;
+  projection?: { path: string[] };
+};
+type LegacyNote = {
+  id: string;
+  position: { x: number; y: number };
+  layout: { width: number; height: number };
+  text: string;
+  color: string;
+  kind?: string;
+  title?: string;
+  member_ids?: readonly string[];
+};
+type LegacyPresentation = {
+  views?: ArtifactCardCanvasState["views"];
+  cards: readonly LegacyCard[];
+  links?: readonly LegacyLink[];
+  notes?: readonly LegacyNote[];
+  bindings?: readonly unknown[];
+};
+
+function canvasFromLegacy(presentation: LegacyPresentation) {
+  const links = new Map(
+    (presentation.links ?? []).map((link) => [link.target_card_id, link]),
+  );
+  return {
+    cards: presentation.cards.map((card) => {
+      const link = links.get(card.id);
+      const source = link
+        ? {
+            kind: "output" as const,
+            node_id: link.source_node_id,
+            port: link.source_port_name,
+            ...(link.projection ? { projection: link.projection } : {}),
+          }
+        : card.artifact_ref
+          ? { kind: "artifact" as const, artifact_ref: card.artifact_ref }
+          : null;
+      return {
+        id: card.id,
+        position: card.position,
+        layout: card.layout ?? null,
+        mode: card.mode ?? null,
+        title: card.title ?? null,
+        source,
+      };
+    }),
+    bindings: [],
+    notes: (presentation.notes ?? []).map((note) => ({
+      id: note.id,
+      position: note.position,
+      layout: note.layout,
+      text: note.text,
+      color: note.color,
+    })),
+    views: presentation.views ?? [],
+  };
+}
+
+function layerFromPresentation(
+  presentation: LegacyPresentation,
+): ArtifactCardCanvasState {
+  return cardLayerFromCanvas(canvasFromLegacy(presentation));
+}
+
+function documentFromPresentation(
+  presentation: LegacyPresentation,
+  base: AuthoredGraphDocument = graph,
+): AuthoredGraphDocument {
+  const canvas = canvasFromLegacy(presentation);
+  return {
+    ...base,
+    cards: canvas.cards,
+    notes: canvas.notes,
+    bindings: canvas.bindings,
+    views: canvas.views,
+  };
+}
 
 const type = { id: "scalar.text", schema_version: 2 };
 const output: Port = {
@@ -136,14 +228,41 @@ const source: AuthoredGraphNode = {
   config: {},
   input_plugs: [],
   artifact_type_bindings: [],
+  refresh_generation: 0,
 };
 const artifact = {
   artifact_id: "a",
   artifact_type: type.id,
   schema_version: 2,
 };
+const graphCards = [
+  {
+    id: "card",
+    position: { x: 0, y: 300 },
+    mode: "artifact",
+    source: {
+      kind: "output" as const,
+      node_id: "source",
+      port: "result",
+    },
+  },
+];
+const graphNotes = [
+  {
+    id: "note",
+    position: { x: 0, y: 500 },
+    layout: { width: 150, height: 100 },
+    text: "Note",
+    color: "#475569",
+  },
+];
 const graph: AuthoredGraphDocument = {
   name: "Test",
+  graphs: [],
+  cards: graphCards,
+  bindings: [],
+  notes: graphNotes,
+  views: [],
   nodes: [
     source,
     {
@@ -169,7 +288,7 @@ const graph: AuthoredGraphDocument = {
   ],
   origins: [],
 };
-const presentation: GraphPresentation = {
+const presentation: LegacyPresentation = {
   views: [],
   cards: [
     {
@@ -187,7 +306,7 @@ const presentation: GraphPresentation = {
       target_card_id: "card",
     },
   ],
-  annotations: [
+  notes: [
     {
       id: "note",
       kind: "text",
@@ -201,7 +320,7 @@ const presentation: GraphPresentation = {
   ],
   bindings: [],
 };
-const cards = cardLayerFromPresentation(presentation);
+const cards = layerFromPresentation(presentation);
 const { nodes } = hydrateAuthoredGraphDocument(graph, registry);
 const [sourceNode, targetNode] = nodes;
 assert(sourceNode && targetNode);
@@ -231,7 +350,6 @@ describe("buildWorkbenchCellScene", () => {
   } satisfies NonNullable<typeof sourceNode.data.run>;
   const instance = {
     project_id: "project",
-    graph_id: "graph",
     call_path: [],
     node_id: "source",
     map_index: null,
@@ -260,7 +378,6 @@ describe("buildWorkbenchCellScene", () => {
         collapsedAppendices: new Set(),
         document: graph,
         registry,
-        presentation,
         nodes: [node],
         nodeInstanceStates: { source: { ...instance, state } },
         canRun: true,
@@ -293,7 +410,6 @@ describe("buildWorkbenchCellScene", () => {
         collapsedAppendices: new Set(),
         document: graph,
         registry,
-        presentation,
         nodes: [node],
         nodeInstanceStates: {
           source: { ...instance, call_path, last_result_fingerprint: "next" },
@@ -329,7 +445,6 @@ describe("buildWorkbenchCellScene", () => {
         collapsedAppendices: new Set(),
         document: graph,
         registry,
-        presentation,
         nodes: [node],
         nodeInstanceStates: { source: instance },
         resultByNodeId: { source: { ...run, result_fingerprint: fingerprint } },
@@ -380,12 +495,12 @@ describe("buildWorkbenchCellScene", () => {
     const hydrated = hydrateAuthoredGraphDocument(document, catalog);
     const layout = {
       ...presentation,
-      links: presentation.links.map((l) => ({
+      links: (presentation.links ?? []).map((l) => ({
         ...l,
         source_port_name: "window",
       })),
     };
-    const cards = cardLayerFromPresentation(layout);
+    const cards = layerFromPresentation(layout);
     const retained = {
       ...run,
       outputs: [{ ...run.outputs[0]!, port: "window", value: raster }],
@@ -393,10 +508,9 @@ describe("buildWorkbenchCellScene", () => {
 
     const result = buildWorkbenchCellScene({
       collapsedAppendices: new Set(),
-      document,
+      document: documentFromPresentation(layout, document),
       workspaceId: "ws",
       registry: catalog,
-      presentation: layout,
       nodes: hydrated.nodes,
       artifactCardNodes: cards.nodes,
       artifactCardEdges: cards.edges,
@@ -436,7 +550,6 @@ describe("buildWorkbenchCellScene", () => {
       collapsedAppendices: new Set(),
       document: graph,
       registry,
-      presentation,
       nodes: [node],
       nodeInstanceStates: {
         source: { ...instance, last_result_fingerprint: "next" },
@@ -454,7 +567,6 @@ describe("buildWorkbenchCellScene", () => {
     buildWorkbenchCellScene({
       document: graph,
       registry,
-      presentation,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       nodeInstanceStates: {
         source: {
@@ -496,7 +608,6 @@ describe("buildWorkbenchCellScene", () => {
     const fresh = buildWorkbenchCellScene({
       document: graph,
       registry,
-      presentation,
       nodes: [sourceNode, targetNode],
       nodeInstanceStates: {
         source: { ...instance, state: "stale", last_result_fingerprint: null },
@@ -936,7 +1047,7 @@ describe("buildWorkbenchCellScene", () => {
           {
             key: {
               project_id: "project",
-              graph_id: "graph",
+              scope_graph_id: "graph",
               node_id: sourceNode.id,
               call_path: [],
               map_index: null,
@@ -1017,14 +1128,12 @@ describe("buildWorkbenchCellScene", () => {
   it("attaches live progress and cancel only while the node is running on this call trail", () => {
     const key = instanceKeyText({
       project_id: "project",
-      graph_id: "graph",
       call_path: [],
       node_id: "source",
       map_index: null,
     });
     const otherKey = instanceKeyText({
       project_id: "project",
-      graph_id: "graph",
       call_path: ["other"],
       node_id: "source",
       map_index: null,
@@ -1065,7 +1174,7 @@ describe("buildWorkbenchCellScene", () => {
     const runs = [
       {
         run_id: "run-1",
-        graph_id: "graph",
+        scope_graph_id: "graph",
         targets: [{ node_id: "source", call_path: [] as string[] }],
         starter: null,
         started_at: "2026-08-07T10:00:00Z",
@@ -1075,7 +1184,6 @@ describe("buildWorkbenchCellScene", () => {
     const cancelled: string[] = [];
     const liveRun = {
       projectId: "project",
-      graphId: "graph",
       callPath: [] as readonly string[],
       progress,
       runs,
@@ -1087,7 +1195,6 @@ describe("buildWorkbenchCellScene", () => {
       buildWorkbenchCellScene({
         document: graph,
         registry,
-        presentation,
         nodes: [
           { ...sourceNode, data: { ...sourceNode.data, run } },
           targetNode,
@@ -1136,7 +1243,6 @@ describe("buildWorkbenchCellScene", () => {
     const mismatched = buildWorkbenchCellScene({
       document: graph,
       registry,
-      presentation,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       nodeInstanceStates: {
         source: { ...instance, state: "running", fingerprint: "next" },
@@ -1152,7 +1258,6 @@ describe("buildWorkbenchCellScene", () => {
     const otherTrail = buildWorkbenchCellScene({
       document: graph,
       registry,
-      presentation,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       nodeInstanceStates: {
         source: { ...instance, state: "running" },
@@ -1168,7 +1273,6 @@ describe("buildWorkbenchCellScene", () => {
   it("counts a mapped step from its items frame and keeps inner frames in the trail", () => {
     const key = instanceKeyText({
       project_id: "project",
-      graph_id: "graph",
       call_path: [],
       node_id: "source",
       map_index: null,
@@ -1191,7 +1295,6 @@ describe("buildWorkbenchCellScene", () => {
       buildWorkbenchCellScene({
         document: graph,
         registry,
-        presentation,
         nodes: [
           { ...sourceNode, data: { ...sourceNode.data, run } },
           targetNode,
@@ -1203,7 +1306,6 @@ describe("buildWorkbenchCellScene", () => {
         canRun: true,
         liveRun: {
           projectId: "project",
-          graphId: "graph",
           callPath: [] as readonly string[],
           progress: new Map([[key, { entries: [inner], items }]]),
           runs: [],
@@ -1229,7 +1331,7 @@ describe("buildWorkbenchCellScene", () => {
     const runs = [
       {
         run_id: "run-1",
-        graph_id: "graph",
+        scope_graph_id: "graph",
         targets: [{ node_id: "target", call_path: [] as string[] }],
         starter: null,
         started_at: "2026-08-07T10:00:00Z",
@@ -1239,7 +1341,6 @@ describe("buildWorkbenchCellScene", () => {
     const base = {
       document: graph,
       registry,
-      presentation,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       collapsedAppendices: new Set<string>(),
       canRun: true,
@@ -1262,7 +1363,6 @@ describe("buildWorkbenchCellScene", () => {
         nodeInstanceStates: instances,
         liveRun: {
           projectId: "project",
-          graphId: "graph",
           callPath: [],
           runs: nextRuns,
           cancellingRunIds,
@@ -1310,7 +1410,6 @@ describe("buildWorkbenchCellScene", () => {
     const scene = buildWorkbenchCellScene({
       document: graph,
       registry,
-      presentation,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       collapsedAppendices: new Set<string>(),
       canRun: true,
@@ -1325,12 +1424,11 @@ describe("buildWorkbenchCellScene", () => {
       },
       liveRun: {
         projectId: "project",
-        graphId: "graph",
         callPath: [],
         runs: [
           {
             run_id: "run-1",
-            graph_id: "graph",
+            scope_graph_id: "graph",
             targets: [{ node_id: "source", call_path: [] }],
             starter: null,
             started_at: "2026-08-07T10:00:00Z",
@@ -1338,7 +1436,7 @@ describe("buildWorkbenchCellScene", () => {
           },
           {
             run_id: "run-2",
-            graph_id: "graph",
+            scope_graph_id: "graph",
             targets: [{ node_id: "target", call_path: [] }],
             starter: null,
             started_at: "2026-08-07T10:01:00Z",
@@ -1366,7 +1464,6 @@ it("maps only remote sessions on the open graph", () => {
   const peer: PresenceParticipant = {
     project_room_session_id: "remote",
     actor: { actor_id: "person", display_name: "Ada", color: "teal" },
-    graph_id: "graph",
     presence_sequence: 1,
     cursor: { x: 20, y: 40 },
     selected_node_ids: ["target"],
@@ -1380,15 +1477,26 @@ it("maps only remote sessions on the open graph", () => {
       [
         peer,
         { ...peer, project_room_session_id: "local" },
-        { ...peer, project_room_session_id: "other", graph_id: "other" },
+        { ...peer, project_room_session_id: "other" },
       ],
       "local",
-      "graph",
     ),
   ).toEqual([
     {
       actorId: "person",
       sessionId: "remote",
+      displayName: "Ada",
+      agent: false,
+      focusedCardIds: ["target"],
+      color: "#0f766e",
+      cursor: { x: 20, y: 40 },
+      selectedCardIds: ["target"],
+      activity: "moving_nodes",
+      draggingCards: { target: { col: 1, row: -2 } },
+    },
+    {
+      actorId: "person",
+      sessionId: "other",
       displayName: "Ada",
       agent: false,
       focusedCardIds: ["target"],
@@ -1482,45 +1590,42 @@ it("translates connections into and out of artifact cards", () => {
   });
 });
 
-it("partitions mixed selection across authoring and presentation", () => {
+it("partitions mixed selection across steps, cards, notes and pipes", () => {
   expect(
     partitionCellSelection(
       {
         cardIds: new Set(["source", "card", "note", "unknown"]),
-        pipeIds: new Set(["edge", "link"]),
+        pipeIds: new Set(["edge", "card-link-card"]),
       },
       graph,
-      cards,
     ),
   ).toEqual({
     nodeIds: ["source"],
-    artifactCardIds: ["card"],
-    annotationIds: ["note"],
-    edgeIds: ["edge", "link"],
+    cardIds: ["card"],
+    noteIds: ["note"],
+    graphIds: [],
+    edgeIds: ["edge", "card-link-card"],
   });
 });
 
-it("partitions mixed moves and converts cells to world coordinates", () => {
+it("writes mixed moves as one batch of world coordinates", () => {
   expect(
-    partitionCellMoves(
+    graphCommandsFromCellMovesForDocument(
+      graph,
       ["source", "card", "note", "unknown"].map((cardId) => ({
         cardId,
         col: 3,
         row: -2,
       })),
-      graph,
-      cards,
     ),
-  ).toEqual({
-    graphCommands: [
-      { kind: "move_nodes", positions: [{ node_id: "source", x: 75, y: -50 }] },
-    ],
-    cardPositions: [{ card_id: "card", x: 75, y: -50 }],
-    annotationPositions: [{ annotation_id: "note", x: 75, y: -50 }],
-  });
+  ).toEqual([
+    { kind: "move_nodes", positions: [{ node_id: "source", x: 75, y: -50 }] },
+    { kind: "move_cards", positions: [{ card_id: "card", x: 75, y: -50 }] },
+    { kind: "move_notes", positions: [{ note_id: "note", x: 75, y: -50 }] },
+  ]);
 });
 
-it("partitions removals and includes links incident to removed cards", () => {
+it("partitions removals of steps, cards and notes", () => {
   expect(
     partitionCellRemovals(
       ["source", "card", "note", "unknown"],
@@ -1532,17 +1637,13 @@ it("partitions removals and includes links incident to removed cards", () => {
     graphCommands: [
       { kind: "remove_edges", edge_ids: ["edge"] },
       { kind: "remove_nodes", node_ids: ["source"] },
+      { kind: "remove_cards", card_ids: ["card"] },
+      { kind: "remove_notes", note_ids: ["note"] },
     ],
-    removedWorkflowNodeIds: ["source"],
     removedCardIds: ["card"],
-    removedAnnotationIds: ["note"],
-    removedCardEdgeIds: ["link"],
     frozenCards: [],
     removedEmptyPreviewCardIds: [],
   });
-  expect(
-    partitionCellRemovals([], ["link"], graph, cards).removedCardEdgeIds,
-  ).toEqual(["link"]);
 });
 
 /**
@@ -1616,7 +1717,7 @@ describe("unlinking an output preview", () => {
     nodes: [node],
     edges: [...edges],
     bindings: [],
-    annotations: [],
+    notes: [],
   });
 
   const originEdge = (
@@ -1703,6 +1804,7 @@ describe("unlinking an output preview", () => {
       ...graph,
       origins: [
         {
+          role: "constant",
           id: "origin-1",
           to_node: "target",
           to_port: "items",
@@ -1732,7 +1834,7 @@ describe("unlinking an output preview", () => {
       nodes: [],
       edges: [feed],
       bindings: [],
-      annotations: [],
+      notes: [],
     };
     expect(classify(empty, [sourceNode])).toEqual({
       kind: "unlink-only",
@@ -1760,18 +1862,22 @@ describe("unlinking an output preview", () => {
       [runProducing(sequence)],
       [originEdge()],
     );
-    expect(removal.removedCardEdgeIds).toEqual(["link"]);
     expect(removal.removedCardIds).toEqual([]);
     expect(removal.removedEmptyPreviewCardIds).toEqual([]);
     expect(removal.frozenCards).toEqual([
       { id: "card", artifactRef: sequence },
     ]);
-    expect(removal.graphCommands).toEqual([]);
+    expect(removal.graphCommands).toEqual([
+      {
+        kind: "update_card",
+        card_id: "card",
+        update: { source: { kind: "artifact", artifact_ref: sequence } },
+      },
+    ]);
   });
 
   it("removes the empty preview along with its feed", () => {
     const removal = partition(preview(card()), [sourceNode]);
-    expect(removal.removedCardEdgeIds).toEqual(["link"]);
     expect(removal.removedCardIds).toEqual(["card"]);
     expect(removal.removedEmptyPreviewCardIds).toEqual(["card"]);
     expect(removal.frozenCards).toEqual([]);
@@ -1810,7 +1916,6 @@ describe("unlinking an output preview", () => {
     expect(removal.frozenCards).toEqual([]);
     expect(removal.removedEmptyPreviewCardIds).toEqual([]);
     // The card lost the step it followed, so its feed went with it — and only it.
-    expect(removal.removedCardEdgeIds).toEqual(["link"]);
     expect(removal.removedCardIds).toEqual([]);
   });
 
@@ -1849,7 +1954,7 @@ describe("unlinking an output preview", () => {
   });
 
   it("assigns Remove empty preview on an unrun preview pipe in buildWorkbenchCellScene", () => {
-    const emptyPresentation: GraphPresentation = {
+    const emptyPresentation: LegacyPresentation = {
       ...presentation,
       cards: [
         {
@@ -1868,15 +1973,14 @@ describe("unlinking an output preview", () => {
         },
       ],
     };
-    const cards = cardLayerFromPresentation(emptyPresentation);
+    const cards = layerFromPresentation(emptyPresentation);
     const { nodes: hydratedNodes } = hydrateAuthoredGraphDocument(
       graph,
       registry,
     );
     const built = buildWorkbenchCellScene({
-      document: graph,
+      document: documentFromPresentation(emptyPresentation),
       registry,
-      presentation: emptyPresentation,
       nodes: hydratedNodes,
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
@@ -1884,7 +1988,9 @@ describe("unlinking an output preview", () => {
       artifactCardNodes: cards.nodes,
       artifactCardEdges: cards.edges,
     });
-    expect(built.graph.pipes.find((p) => p.id === "link")).toMatchObject({
+    expect(
+      built.graph.pipes.find((p) => p.id === "card-link-card"),
+    ).toMatchObject({
       removeLabel: "Remove empty preview",
     });
   });
@@ -1928,23 +2034,7 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
     operator_id: "test.provider",
     operator_version: 1,
   };
-  const followingDoc: AuthoredGraphDocument = {
-    ...graph,
-    nodes: [...graph.nodes, providerDocNode],
-    origins: [
-      {
-        id: "origin-1",
-        to_node: "target",
-        to_port: "items",
-        to_plug: "plug-a",
-        source_card_ids: ["card"],
-        value: artifact,
-        collection_mode: "direct",
-        conversion_path: [],
-      },
-    ],
-  };
-  const followingPresentation: GraphPresentation = {
+  const followingPresentation: LegacyPresentation = {
     ...presentation,
     cards: [
       {
@@ -1956,17 +2046,33 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
       {
         id: "card-proj",
         position: { x: 300, y: 300 },
-        artifact_ref: artifact,
         mode: "artifact",
       },
     ],
     links: [
-      ...presentation.links,
+      ...(presentation.links ?? []),
       {
         id: "link-proj",
         source_node_id: "source",
         source_port_name: "result",
         target_card_id: "card-proj",
+      },
+    ],
+  };
+  const followingDoc: AuthoredGraphDocument = {
+    ...documentFromPresentation(followingPresentation),
+    nodes: [...graph.nodes, providerDocNode],
+    origins: [
+      {
+        role: "constant",
+        id: "origin-1",
+        to_node: "target",
+        to_port: "items",
+        to_plug: "plug-a",
+        source_card_ids: ["card"],
+        value: artifact,
+        collection_mode: "direct",
+        conversion_path: [],
       },
     ],
   };
@@ -1997,7 +2103,7 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
       },
     },
   };
-  const hydratedCards = cardLayerFromPresentation(followingPresentation);
+  const hydratedCards = layerFromPresentation(followingPresentation);
   const canvasEdges: WorkflowEdge[] = [
     {
       id: "edge",
@@ -2025,7 +2131,7 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
   ];
   const cardEdges: ArtifactCardEdge[] = [
     {
-      id: "link",
+      id: "card-link-card",
       type: ARTIFACT_CARD_EDGE_TYPE,
       source: "source",
       target: "card",
@@ -2034,7 +2140,7 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
       },
     },
     {
-      id: "link-proj",
+      id: "card-link-card-proj",
       type: ARTIFACT_CARD_EDGE_TYPE,
       source: "source",
       target: "card-proj",
@@ -2063,7 +2169,6 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
   const built = buildWorkbenchCellScene({
     document: followingDoc,
     registry: serviceRegistry,
-    presentation: followingPresentation,
     nodes: [sourceWithRun, hydratedTarget, hydratedProvider],
     nodeInstanceStates: {},
     collapsedAppendices: new Set(),
@@ -2089,12 +2194,16 @@ it("wires workflow metadata, live card outputs, origin edges, service providers,
     incompatible: true,
     removeLabel: "Remove connection",
   });
-  expect(built.graph.pipes.find((p) => p.id === "link")).toMatchObject({
+  expect(
+    built.graph.pipes.find((p) => p.id === "card-link-card"),
+  ).toMatchObject({
     removeLabel: "Unlink (keep snapshot)",
   });
-  expect(built.graph.pipes.find((p) => p.id === "link-proj")).toMatchObject({
+  expect(
+    built.graph.pipes.find((p) => p.id === "card-link-card-proj"),
+  ).toMatchObject({
     projectionLabel: "Body",
-    removeLabel: "Unlink preview",
+    removeLabel: "Remove empty preview",
   });
   expect(
     built.graph.pipes.find((p) => p.id === "artifact-origin:origin-1:card"),
@@ -2159,7 +2268,7 @@ describe("artifact card downloads", () => {
   ] as const)(
     "derives export choices for $id",
     ({ id, bundle, previewKind, authorable, formats, expected }) => {
-      const presentation: GraphPresentation = {
+      const presentation: LegacyPresentation = {
         views: [],
         cards: [
           {
@@ -2174,13 +2283,13 @@ describe("artifact card downloads", () => {
           },
         ],
         links: [],
-        annotations: [],
+        notes: [],
         bindings: [],
       };
-      const cards = cardLayerFromPresentation(presentation);
+      const cards = layerFromPresentation(presentation);
       const { surfaceById } = buildWorkbenchCellScene({
         workspaceId: "ws",
-        document: graph,
+        document: documentFromPresentation(presentation),
         registry: {
           ...registry,
           artifact_types: [
@@ -2200,7 +2309,6 @@ describe("artifact card downloads", () => {
             },
           ],
         },
-        presentation,
         nodes: [],
         nodeInstanceStates: {},
         collapsedAppendices: new Set(),
@@ -2222,7 +2330,7 @@ describe("artifact card pictures", () => {
     artifact_type: "file.png",
     schema_version: 1,
   });
-  const pictures: GraphPresentation = {
+  const pictures: LegacyPresentation = {
     views: [],
     cards: [
       {
@@ -2288,10 +2396,10 @@ describe("artifact card pictures", () => {
         target_card_id: "follow",
       },
     ],
-    annotations: [],
+    notes: [],
     bindings: [],
   };
-  const pictureCardLayer = cardLayerFromPresentation(pictures);
+  const pictureCardLayer = layerFromPresentation(pictures);
   const produced = png("live");
   const run = {
     node_id: "source",
@@ -2317,9 +2425,8 @@ describe("artifact card pictures", () => {
       libraryItemsByArtifactId,
       imageNaturalSizes,
       workspaceId,
-      document: graph,
+      document: documentFromPresentation(pictures),
       registry,
-      presentation: pictures,
       nodes: [{ ...sourceNode, data: { ...sourceNode.data, run } }, targetNode],
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
@@ -2393,7 +2500,7 @@ describe("artifact card pictures", () => {
       artifact_type: "ocr.tiff_recognized_text",
       schema_version: 1,
     };
-    const textPresentation: GraphPresentation = {
+    const textPresentation: LegacyPresentation = {
       views: [],
       cards: [
         {
@@ -2411,10 +2518,10 @@ describe("artifact card pictures", () => {
           target_card_id: "regions",
         },
       ],
-      annotations: [],
+      notes: [],
       bindings: [],
     };
-    const textCards = cardLayerFromPresentation(textPresentation);
+    const textCards = layerFromPresentation(textPresentation);
     const textRun = {
       node_id: "source",
       status: "succeeded",
@@ -2444,9 +2551,8 @@ describe("artifact card pictures", () => {
 
     const { surfaceById } = buildWorkbenchCellScene({
       workspaceId: "ws",
-      document: graph,
+      document: documentFromPresentation(textPresentation),
       registry,
-      presentation: textPresentation,
       nodes: [producer, targetNode],
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
@@ -2511,7 +2617,7 @@ describe("artifact card pictures", () => {
         },
       };
       const document: AuthoredGraphDocument = {
-        ...graph,
+        ...documentFromPresentation(pictures),
         edges: [
           {
             id: "regions",
@@ -2530,7 +2636,6 @@ describe("artifact card pictures", () => {
         workspaceId: "ws",
         document,
         registry,
-        presentation: pictures,
         nodes: [recognize, detect],
         nodeInstanceStates: {},
         collapsedAppendices: new Set(),
@@ -2554,15 +2659,7 @@ describe("artifact card pictures", () => {
       outputs: [{ ...output, artifact_type: textType }],
     };
     const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };
-    const textGraph: AuthoredGraphDocument = {
-      ...graph,
-      nodes: graph.nodes.map((node) =>
-        node.id === "source"
-          ? { ...node, operator_id: textSpec.operator_id, operator_version: 2 }
-          : node,
-      ),
-    };
-    const waiting: GraphPresentation = {
+    const waiting: LegacyPresentation = {
       views: [],
       cards: [
         {
@@ -2580,8 +2677,16 @@ describe("artifact card pictures", () => {
           target_card_id: "regions",
         },
       ],
-      annotations: [],
+      notes: [],
       bindings: [],
+    };
+    const textGraph: AuthoredGraphDocument = {
+      ...documentFromPresentation(waiting),
+      nodes: graph.nodes.map((node) =>
+        node.id === "source"
+          ? { ...node, operator_id: textSpec.operator_id, operator_version: 2 }
+          : node,
+      ),
     };
     const { nodes: hydrated } = hydrateAuthoredGraphDocument(
       textGraph,
@@ -2590,12 +2695,11 @@ describe("artifact card pictures", () => {
     const textSource = hydrated.find((node) => node.id === "source");
     const textTarget = hydrated.find((node) => node.id === "target");
     assert(textSource && textTarget);
-    const cards = cardLayerFromPresentation(waiting);
+    const cards = layerFromPresentation(waiting);
     const input = {
       workspaceId: "ws",
       document: textGraph,
       registry: textRegistry,
-      presentation: waiting,
       nodes: [textSource, textTarget],
       nodeInstanceStates: {},
       collapsedAppendices: new Set<string>(),
@@ -2640,6 +2744,7 @@ describe("artifact card pictures", () => {
         ...textGraph,
         origins: [
           {
+            role: "constant",
             id: "fed-regions",
             to_node: "source",
             to_port: "regions",
@@ -2855,25 +2960,26 @@ describe("artifact card pictures", () => {
     };
     const ready = buildWorkbenchCellScene({
       workspaceId: "ws",
-      document: { ...graph, nodes: [], edges: [] },
-      registry: pdfRegistry,
-      presentation: {
-        views: [],
-        bindings: [],
+      document: {
+        ...graph,
+        nodes: [],
+        edges: [],
         cards: [
           {
             id: "pdf-card",
             position: { x: 0, y: 0 },
-            artifact_ref: {
-              artifact_id: "doc-1",
-              artifact_type: "file.pdf",
-              schema_version: 1,
+            source: {
+              kind: "artifact",
+              artifact_ref: {
+                artifact_id: "doc-1",
+                artifact_type: "file.pdf",
+                schema_version: 1,
+              },
             },
           },
         ],
-        links: [],
-        annotations: [],
       },
+      registry: pdfRegistry,
       nodes: [],
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
@@ -2908,25 +3014,26 @@ describe("artifact card pictures", () => {
 
     const failed = buildWorkbenchCellScene({
       workspaceId: "ws",
-      document: { ...graph, nodes: [], edges: [] },
-      registry: pdfRegistry,
-      presentation: {
-        views: [],
-        bindings: [],
+      document: {
+        ...graph,
+        nodes: [],
+        edges: [],
         cards: [
           {
             id: "pdf-card",
             position: { x: 0, y: 0 },
-            artifact_ref: {
-              artifact_id: "doc-1",
-              artifact_type: "file.pdf",
-              schema_version: 1,
+            source: {
+              kind: "artifact",
+              artifact_ref: {
+                artifact_id: "doc-1",
+                artifact_type: "file.pdf",
+                schema_version: 1,
+              },
             },
           },
         ],
-        links: [],
-        annotations: [],
       },
+      registry: pdfRegistry,
       nodes: [],
       nodeInstanceStates: {},
       collapsedAppendices: new Set(),
@@ -2958,6 +3065,8 @@ describe("planWorkbenchCanvasCleanup", () => {
   it("plans left-to-right cleanup with live node state and restores via buildCleanupUndoPlan", () => {
     const scrambled: AuthoredGraphDocument = {
       ...graph,
+      cards: [],
+      notes: [],
       nodes: [
         { ...source, id: "source", position: { x: 920, y: 640 } },
         {
@@ -2984,8 +3093,7 @@ describe("planWorkbenchCanvasCleanup", () => {
         },
       ],
     };
-    const hydrated = hydrateAuthoredGraphDocument(scrambled, registry);
-    const cards = cardLayerFromPresentation({
+    const stray = {
       views: [],
       cards: [
         {
@@ -2998,12 +3106,18 @@ describe("planWorkbenchCanvasCleanup", () => {
       ],
       links: [],
       bindings: [],
-      annotations: [],
-    });
+      notes: [],
+    };
+    const cards = layerFromPresentation(stray);
+    const document = {
+      ...scrambled,
+      cards: canvasFromLegacy(stray).cards,
+    };
+    const hydrated = hydrateAuthoredGraphDocument(document, registry);
 
     const plan = planWorkbenchCanvasCleanup({
       workspaceId: "ws-1",
-      document: scrambled,
+      document,
       cardLayer: cards,
       registry,
       nodes: hydrated.nodes,
@@ -3021,27 +3135,23 @@ describe("planWorkbenchCanvasCleanup", () => {
     assert(sourcePos && targetPos);
     expect(sourcePos.x).toBeLessThan(targetPos.x);
 
-    const movedDocument: AuthoredGraphDocument = {
-      ...scrambled,
-      nodes: scrambled.nodes.map((node) => {
-        const moved = moveCmd.positions.find((p) => p.node_id === node.id);
-        return moved ? { ...node, position: { x: moved.x, y: moved.y } } : node;
-      }),
-      edges: scrambled.edges.map((edge) => ({ ...edge, route_offset: null })),
-    };
-    const undo = buildCleanupUndoPlan(
-      movedDocument,
-      plan.nextCardLayer,
-      plan.undoSnapshot,
+    const movedDocument = plan.graphCommands.reduce(
+      applyGraphCommandNormalized,
+      document,
     );
+    const undo = buildCleanupUndoPlan(movedDocument, plan.undoSnapshot);
     expect(undo.changed).toBe(true);
-    expect(undo.nextCardLayer.nodes[0]?.position).toEqual({
+    const restored = undo.graphCommands.reduce(
+      applyGraphCommandNormalized,
+      movedDocument,
+    );
+    expect(restored.cards[0]?.position).toEqual({
       x: 1400,
       y: 900,
     });
-    expect(undo.nextCardLayer.nodes[0]?.data.layout).toMatchObject({
+    expect(restored.cards[0]?.layout).toMatchObject({
       width: 900,
-      bodyHeight: 700,
+      body_height: 700,
     });
   });
 });

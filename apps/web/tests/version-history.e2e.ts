@@ -91,7 +91,7 @@ test("restore an earlier version of a Project", async ({
     .getByRole("button");
   await expect(versions).toHaveCount(beforeRestore);
   await versions.last().click();
-  await expect(history.getByText("1 graph · 1 step")).toBeVisible();
+  await expect(history.getByText("0 graphs · 1 step")).toBeVisible();
   await expect(
     history.getByText("Compared with now: 1 step removed"),
   ).toBeVisible();

@@ -96,8 +96,7 @@ export const areaCommitReducer: EffectReducer<
     if (!target.run || result.kind === "local" || !target.projectId)
       return idle;
     if (result.kind === "noop" && env.nodeState === "fresh") return idle;
-    if (result.kind === "confirmed" && result.graphId !== target.graphId)
-      return idle;
+    if (result.kind === "confirmed" && target.projectId === null) return idle;
     if (!env.canStartRun) {
       exec({ kind: "notice", notice: "savedWithoutRun" });
       return idle;

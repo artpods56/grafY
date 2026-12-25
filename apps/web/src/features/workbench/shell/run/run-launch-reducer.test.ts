@@ -195,6 +195,17 @@ describe("runLaunchReducer", () => {
       expect(open.state).toBe(INITIAL_RUN_LAUNCH_STATE);
       expect(open.effects).toEqual<RunLaunchEffect[]>([{ kind: "runAll" }]);
     });
+
+    it("runs a whole Graph as that Graph, not as a list of its steps", () => {
+      const result = step(
+        INITIAL_RUN_LAUNCH_STATE,
+        requestRun({ graphId: "invoices", targetNodeIds: ["read", "sum"] }),
+      );
+
+      expect(result.effects).toEqual<RunLaunchEffect[]>([
+        { kind: "runGraph", graphId: "invoices" },
+      ]);
+    });
   });
 
   describe("requestRunReady", () => {
@@ -227,6 +238,19 @@ describe("runLaunchReducer", () => {
         throw new Error("expected runSelected");
       }
       expect(effect.nodeIds).not.toBe(readyNodeIds);
+    });
+
+    it("names the ready steps of a blocked Graph, never the whole Graph", () => {
+      const scope = { graphId: "invoices", targetNodeIds: ["read", "sum"] };
+
+      const result = step(
+        { kind: "preflight", ...scope },
+        { kind: "requestRunReady", ...scope, readyNodeIds: ["read"] },
+      );
+
+      expect(result.effects).toEqual<RunLaunchEffect[]>([
+        { kind: "runSelected", nodeIds: ["read"] },
+      ]);
     });
 
     it("closes the dialog without a run when nothing is ready", () => {

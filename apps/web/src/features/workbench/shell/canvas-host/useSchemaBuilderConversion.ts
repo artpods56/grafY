@@ -18,10 +18,7 @@ import type {
 } from "../../authoring/graph-document";
 import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import { createUuid } from "../../authoring/uuid";
-import {
-  withoutPresentationSelection,
-  type CanvasSelection,
-} from "../../authoring/workbench-canvas-selection";
+import type { CanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { ConvertSchemaBuilderDialogProps } from "../dialogs/ConvertSchemaBuilderDialog";
 import {
   mayPlaceOnInitiatingCanvas,
@@ -65,7 +62,6 @@ export function useSchemaBuilderConversion({
   localAuthoringEnabled,
   localAuthoringEnabledRef,
   applyAuthoringCommands,
-  commitCardLayer,
   selectOnly,
   onConverted,
   toastManager,
@@ -80,9 +76,6 @@ export function useSchemaBuilderConversion({
   localAuthoringEnabled: boolean;
   localAuthoringEnabledRef: React.RefObject<boolean>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
-  commitCardLayer: (
-    update: (state: ArtifactCardCanvasState) => ArtifactCardCanvasState,
-  ) => boolean;
   selectOnly: (selection: CanvasSelection) => void;
   onConverted: (cardId: string) => void;
   toastManager: ReturnType<typeof Toast.createToastManager>;
@@ -119,7 +112,11 @@ export function useSchemaBuilderConversion({
       };
       const convert = () => {
         if (!spec) throw new Error(t("canvas.convertSchema.unavailable"));
-        const card = source();
+        const { id: cardId } = source();
+        const card = authoredDocumentRef.current.cards.find(
+          (candidate) => candidate.id === cardId,
+        );
+        if (!card) throw new Error(t("canvas.convertSchema.canvasChanged"));
         const nodeId = `node-${createUuid()}`;
         const { commands, undo } = prepareSchemaBuilderCommands({
           nodeId,
@@ -135,13 +132,6 @@ export function useSchemaBuilderConversion({
           nodeId,
         );
         if (!converted) throw new Error(t("canvas.convertSchema.rejected"));
-        commitCardLayer((current) => {
-          const cleared = withoutPresentationSelection(current);
-          return {
-            ...cleared,
-            nodes: cleared.nodes.filter((cardNode) => cardNode.id !== card.id),
-          };
-        });
         selectOnly({ nodeIds: [nodeId] });
         onConverted(card.id);
         const toastId = toastManager.add({
@@ -179,14 +169,7 @@ export function useSchemaBuilderConversion({
                 )
               )
                 return;
-              commitCardLayer((cards) => {
-                const cleared = withoutPresentationSelection(cards);
-                return {
-                  ...cleared,
-                  nodes: [...cleared.nodes, { ...card, selected: true }],
-                };
-              });
-              selectOnly({ artifactCardIds: [card.id] });
+              selectOnly({ cardIds: [card.id] });
               toastManager.close(toastId);
             },
           },

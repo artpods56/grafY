@@ -220,6 +220,7 @@ function input(overrides: Partial<GisLayerPlanInput> = {}): GisLayerPlanInput {
     edges: [],
     origins: [],
     cards: [],
+    graphId: null,
     anchor: { x: 600, y: 280 },
     makeId,
     ...overrides,

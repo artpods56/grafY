@@ -1,5 +1,5 @@
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
-import { DEFAULT_ANNOTATION_LAYOUT } from "../../authoring/annotations";
+import { DEFAULT_NOTE_LAYOUT } from "../../authoring/annotations";
 import type { XYPosition } from "../../authoring/types";
 import {
   MAX_AUTO_ARTIFACT_HEIGHT_CELLS,
@@ -15,9 +15,15 @@ import {
   type CellRect,
 } from "../../cell-canvas/cell-model";
 import {
+  FRAME_HEADER_CELLS,
+  FRAME_PADDING_CELLS,
+} from "../../cell-canvas/cleanup/model";
+import {
   nearestFreeRect,
   skeletonFitsOnCanvas,
 } from "../../cell-canvas/discovery-slot";
+import { frameCardId } from "../../cell-canvas/graph-frame-cards";
+import { obstaclesInGraph, type PlacedCard } from "./graph-placement";
 
 /**
  * Where a new step lands when nothing says where: one cell to the right of the
@@ -66,9 +72,11 @@ export type StepPlacementInput = {
   /** The visible centre of the canvas, in world coordinates. */
   readonly centre: XYPosition;
   /** Every card on the canvas, in cells. */
-  readonly cards: readonly (CellRect & { readonly id: string })[];
+  readonly cards: readonly PlacedCard[];
   /** The one selected card, when exactly one is selected. */
   readonly selectedCardId: string | null;
+  /** The Graph the step joins. Its frame grows around the step. */
+  readonly graphId?: string | null;
   readonly footprint?: {
     readonly widthCells: number;
     readonly heightCells: number;
@@ -80,8 +88,15 @@ export function planStepPlacement({
   centre,
   cards,
   selectedCardId,
+  graphId = null,
   footprint = NEW_STEP_FOOTPRINT_CELLS,
 }: StepPlacementInput): XYPosition {
+  const obstacles = obstaclesInGraph(cards, graphId);
+  const ownFrame = graphId === null ? null : frameCardId(graphId);
+  if (selectedCardId !== null && selectedCardId === ownFrame) {
+    const frame = cards.find((card) => card.id === ownFrame);
+    if (frame) return planInsideFrame(frame, obstacles, footprint);
+  }
   const selected =
     selectedCardId === null
       ? undefined
@@ -100,7 +115,31 @@ export function planStepPlacement({
           ...footprint,
         };
       })();
-  const slot = nearestFreeRect(start, cards);
+  const slot = nearestFreeRect(start, obstacles);
+  return cellToWorldOrigin(slot.col, slot.row);
+}
+
+/** Right of what the frame holds, or in its corner when it holds nothing. */
+function planInsideFrame(
+  frame: CellRect,
+  obstacles: readonly CellRect[],
+  footprint: Pick<CellRect, "widthCells" | "heightCells">,
+): XYPosition {
+  const inside: CellRect = {
+    col: frame.col + FRAME_PADDING_CELLS,
+    row: frame.row + FRAME_HEADER_CELLS + FRAME_PADDING_CELLS,
+    widthCells: frame.widthCells - 2 * FRAME_PADDING_CELLS,
+    heightCells:
+      frame.heightCells - 2 * FRAME_PADDING_CELLS - FRAME_HEADER_CELLS,
+  };
+  const isEmpty = skeletonFitsOnCanvas(inside, obstacles);
+  const col = isEmpty
+    ? inside.col
+    : inside.col + inside.widthCells + NEXT_STEP_GAP_CELLS;
+  const slot = nearestFreeRect(
+    { ...footprint, col, row: inside.row },
+    obstacles,
+  );
   return cellToWorldOrigin(slot.col, slot.row);
 }
 
@@ -108,11 +147,12 @@ export function planStepPlacement({
 export function planCommentPlacement(
   cards: StepPlacementInput["cards"],
   selectedIds: readonly string[],
+  graphId: string | null = null,
 ): XYPosition | null {
   const selected = new Set(selectedIds);
   const held = cards.filter(({ id }) => selected.has(id));
   if (!held.length) return null;
-  const { width, height } = DEFAULT_ANNOTATION_LAYOUT.text;
+  const { width, height } = DEFAULT_NOTE_LAYOUT;
   const slot = nearestFreeRect(
     {
       col:
@@ -122,7 +162,7 @@ export function planCommentPlacement(
       widthCells: Math.ceil(width / CELL_SIZE),
       heightCells: Math.ceil(height / CELL_SIZE),
     },
-    cards,
+    obstaclesInGraph(cards, graphId),
   );
   return cellToWorldOrigin(slot.col, slot.row);
 }

@@ -22,6 +22,10 @@ import {
 } from "@/features/workspaces/workspace-context";
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import {
+  canvasOf,
+  lookupGraph,
+} from "../../artifacts/presentation/live-tool-fixtures";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import { artifactCardValue } from "../../artifacts/artifact-card";
@@ -41,7 +45,6 @@ import {
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import {
   ViewSessionPaneProvider,
   type ViewSessionPane,
@@ -192,7 +195,6 @@ const cardNode: ArtifactCardNode = {
 
 const running: RoomInstanceState = {
   project_id: "project",
-  graph_id: "graph",
   call_path: [],
   node_id: "step-1",
   map_index: null,
@@ -218,7 +220,7 @@ function data(overrides: Partial<StagePaneData> = {}): StagePaneData {
   return {
     workspaceId: "workspace",
     projectId: null,
-    graphId: null,
+    canvas: canvasOf([], [], []),
     refreshToken: 0,
     artifactTypes: [],
     registry: null,
@@ -396,7 +398,6 @@ const liveOutput: ArtifactRef = {
 function liveData(overrides: Partial<StagePaneData> = {}): StagePaneData {
   return data({
     projectId: "project",
-    graphId: "graph",
     registry: catalog,
     nodes: [transcriber],
     ...overrides,
@@ -1045,7 +1046,7 @@ describe("StagePaneHost", () => {
     replace?.(saved, fileRef.artifact_id);
     expect(onReplaceCardArtifact).toHaveBeenCalledWith("card-1", saved, {
       expectedArtifactId: fileRef.artifact_id,
-      expectedCanvasKey: "workspace\0\0",
+      expectedCanvasKey: "workspace\0",
     });
 
     show({ canEdit: false });
@@ -1334,7 +1335,9 @@ describe("StagePaneHost", () => {
     ] as const;
     const container = mount(
       <StagePaneProvider
-        {...stagePaneProps(data({ projectGraphs: [lookupGraph("atlas")] }))}
+        {...stagePaneProps(
+          data({ canvas: canvasOf([], [], [lookupGraph("atlas")]) }),
+        )}
       >
         {sources.map((source, index) => (
           <StagePaneHost
@@ -1542,12 +1545,11 @@ describe("StagePaneHost", () => {
     await click(container, "Transcribe pages");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
-    const [workspace, project, graph, nodeId, body] =
+    const [workspace, project, nodeId, body] =
       api.callNodeTool.mock.calls[0] ?? [];
-    expect([workspace, project, graph, nodeId]).toEqual([
+    expect([workspace, project, nodeId]).toEqual([
       "workspace",
       "project",
-      "graph",
       "step-live",
     ]);
     expect(body).toMatchObject({
@@ -2135,7 +2137,7 @@ describe("StagePaneHost chooser pane", () => {
     await settle(() => onSetSource.mock.calls.length > 0);
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
-    expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
+    expect(api.callNodeTool.mock.calls[0]?.[3]).toMatchObject({
       arguments: [{ to_port: "scan", value: fileRef }],
     });
     expect(onSetSource).toHaveBeenCalledExactlyOnceWith("pane-a", {
@@ -2474,7 +2476,7 @@ describe("StagePaneProvider context split", () => {
   const splitState: StagePaneState = {
     workspaceId: "workspace",
     projectId: null,
-    graphId: null,
+    canvas: canvasOf([], [], []),
     refreshToken: 0,
     artifactTypes: [],
     registry: null,
@@ -2639,13 +2641,18 @@ describe("Stage TIFF area actions", () => {
         nodes: [],
         edges: [],
         origins: paneData.origins,
+        graphs: [],
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
       },
       cards: {
         nodes: [...paneData.cards],
         edges: [...paneData.cardEdges],
         views: [],
         bindings: [],
-        annotations: [],
+        notes: [],
       },
       open: true,
       place: vi.fn(),
@@ -2740,7 +2747,7 @@ describe("Stage TIFF area actions", () => {
         },
       },
     ],
-    origins: [origin],
+    origins: [{ ...origin, role: "constant" }],
     instanceStates: { selector: fresh },
     cardEdges: [
       {
@@ -2792,7 +2799,10 @@ describe("Stage TIFF area actions", () => {
       "externally bound",
       windowOutput,
       {
-        origins: [origin, { ...origin, id: "bound", to_port: "config.width" }],
+        origins: [
+          { ...origin, role: "constant" },
+          { ...origin, id: "bound", to_port: "config.width", role: "constant" },
+        ],
       },
     ],
     ["detached", { kind: "artifact", ref: area }, {}],

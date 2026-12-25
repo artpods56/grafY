@@ -189,20 +189,18 @@ describe("useDecisionQueueSession", () => {
         return typeof payload === "string" ? parseJson(payload) : payload;
       },
     );
-    api.submitReviewDecisions.mockImplementation(
-      async (_w, _p, _g, _n, body) => ({
-        room_epoch: "epoch",
-        collaboration_sequence: 123,
-        decisions_artifact_id: "dec-new",
-        content_hash: "server",
-        decisions: body.changes.map((change) => ({
-          ...change,
-          needs_review: false,
-          decided_by: "Ada",
-          decided_at: "2026-12-10",
-        })),
-      }),
-    );
+    api.submitReviewDecisions.mockImplementation(async (_w, _p, _n, body) => ({
+      room_epoch: "epoch",
+      collaboration_sequence: 123,
+      decisions_artifact_id: "dec-new",
+      content_hash: "server",
+      decisions: body.changes.map((change) => ({
+        ...change,
+        needs_review: false,
+        decided_by: "Ada",
+        decided_at: "2026-12-10",
+      })),
+    }));
 
     let latest: UseDecisionQueueSessionResult | null = null;
     const cache = new Map();
@@ -320,7 +318,6 @@ describe("useDecisionQueueSession", () => {
     expect(api.submitReviewDecisions).toHaveBeenCalledWith(
       "ws",
       "proj-1",
-      "graph-1",
       "step-1",
       {
         expected_decisions_artifact_id: null,
@@ -348,7 +345,7 @@ describe("useDecisionQueueSession", () => {
       harness.session().reject();
       await harness.session().saveAll();
     });
-    expect(api.submitReviewDecisions.mock.calls[1]?.[4]).toMatchObject({
+    expect(api.submitReviewDecisions.mock.calls[1]?.[3]).toMatchObject({
       expected_decisions_artifact_id: "first",
       reset_keys: [],
       changes: [{ record_key: "b", decision_status: "rejected" }],
@@ -390,7 +387,7 @@ describe("useDecisionQueueSession", () => {
       harness.session().revertDecision();
       await harness.session().saveAll();
     });
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toEqual({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toEqual({
       expected_decisions_artifact_id: "old",
       changes: [],
       reset_keys: ["a"],
@@ -418,7 +415,7 @@ describe("useDecisionQueueSession", () => {
         await harness.session().saveAll();
       });
       expect(
-        api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+        api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
       ).toMatchObject({
         decision_note: "Sheet 9",
         based_on_hash: basedOnHash,
@@ -467,7 +464,7 @@ describe("useDecisionQueueSession", () => {
         harness.session().resolveConflict("keep_mine");
         await harness.session().saveAll();
       });
-      expect(api.submitReviewDecisions.mock.calls[1]?.[4]).toMatchObject({
+      expect(api.submitReviewDecisions.mock.calls[1]?.[3]).toMatchObject({
         expected_decisions_artifact_id: "collaborator",
         changes: [{ field_overrides: { name: "Maslaki" } }],
       });
@@ -586,7 +583,7 @@ describe("useDecisionQueueSession", () => {
       await harness.session().saveAll();
     });
     expect(
-      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+      api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
     ).toMatchObject({
       decision_status: "manual_pin",
       picked_candidate: null,
@@ -692,7 +689,7 @@ describe("useDecisionQueueSession", () => {
       await harness.session().saveAll();
     });
     expect(
-      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+      api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
     ).toMatchObject({
       record_key: "a",
       decision_status: "picked",
@@ -741,7 +738,7 @@ describe("useDecisionQueueSession", () => {
     });
 
     expect(
-      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+      api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
     ).toMatchObject({
       decision_lon: null,
       decision_lat: null,
@@ -855,7 +852,7 @@ describe("useDecisionQueueSession", () => {
           await harness.session().saveAll();
         });
         expect(
-          api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+          api.submitReviewDecisions.mock.calls[0]?.[3].changes[0],
         ).toMatchObject({
           decision_status: "approved",
           picked_candidate: null,
@@ -907,7 +904,7 @@ describe("useDecisionQueueSession", () => {
     });
 
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toEqual({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toEqual({
       expected_decisions_artifact_id: "dec-1",
       reset_keys: [],
       changes: [
@@ -933,7 +930,7 @@ describe("useDecisionQueueSession", () => {
       harness.session().editField("name", "Beta edited");
       await harness.session().saveAll();
     });
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toMatchObject({
       expected_decisions_artifact_id: null,
       changes: [{ record_key: "b", based_on_hash: hashB }],
     });
@@ -946,7 +943,7 @@ describe("useDecisionQueueSession", () => {
       harness.session().pruneOrphans();
       await harness.session().saveAll();
     });
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toEqual({
+    expect(api.submitReviewDecisions.mock.calls[0]?.[3]).toEqual({
       expected_decisions_artifact_id: "old",
       changes: [],
       reset_keys: ["orphan"],
@@ -1239,7 +1236,7 @@ describe("useDecisionQueueSession", () => {
     await React.act(async () => {
       await harness.session().saveAll();
     });
-    const change = api.submitReviewDecisions.mock.calls[0]?.[4].changes[0];
+    const change = api.submitReviewDecisions.mock.calls[0]?.[3].changes[0];
     expect(change).toMatchObject({
       record_key: "a",
       decision_status: "approved",

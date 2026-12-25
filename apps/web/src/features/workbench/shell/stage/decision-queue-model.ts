@@ -8,8 +8,8 @@
 import type {
   ArtifactRef,
   ReviewDecisionsResponse,
-  SavedGraphEdge,
-  SavedGraphNode,
+  CanvasEdge,
+  CanvasNode,
   TableIdentityHint,
 } from "@/lib/api";
 import { isStoredNumber } from "@/lib/lossless-json";
@@ -846,9 +846,9 @@ export interface InlineDecisionEdgeRef {
   readonly targetPlug?: string | null;
   readonly enabled?: boolean;
   readonly collectionMode?: "direct" | "map";
-  readonly projection?: SavedGraphEdge["projection"];
-  readonly conversionPath?: SavedGraphEdge["conversion_path"];
-  readonly routeOffset?: SavedGraphEdge["route_offset"];
+  readonly projection?: CanvasEdge["projection"];
+  readonly conversionPath?: CanvasEdge["conversion_path"];
+  readonly routeOffset?: CanvasEdge["route_offset"];
   readonly targetOperatorId?: string | null;
 }
 
@@ -858,7 +858,7 @@ export interface InlineDecisionEdgeRef {
  * flow forward automatically while the original output stays untouched.
  */
 export function buildInlineDecisionInsertCommands(input: {
-  readonly newNode: SavedGraphNode;
+  readonly newNode: CanvasNode;
   readonly sourceNodeId: string | null;
   readonly sourcePort: string | null;
   readonly candidatesPort?: string;
@@ -945,6 +945,7 @@ export function buildInlineDecisionInsertCommands(input: {
         source_card_ids: sourceCardId ? [sourceCardId] : null,
         collection_mode: "direct",
         conversion_path: [],
+        role: "constant",
       },
     });
   }

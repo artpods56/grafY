@@ -623,7 +623,7 @@ export function liveToolTitle(
 }
 
 /** A step's title, naming the Graph it belongs to: two may hold the same step. */
-function titleInGraph(
+export function titleInGraph(
   canvas: PaneLiveToolGraph["canvas"],
   node: WorkflowNode,
 ): string {

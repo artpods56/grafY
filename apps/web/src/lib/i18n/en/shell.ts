@@ -71,9 +71,8 @@ export const shell = {
   "graph.rename": "Rename graph…",
   "graph.duplicate": "Duplicate graph",
   "graph.delete": "Delete graph…",
-  "graph.main": "Main",
   "graph.delete.confirm":
-    "Delete “{name}”? You can bring it back from Version history.",
+    "Delete “{name}” and everything in it? You can undo this.",
   "graph.delete.refused":
     "“{name}” is used by {callers}. Remove those steps first.",
   "graph.switch.blocked": "Wait until your changes are saved.",
@@ -485,7 +484,7 @@ export const shell = {
   "project.presence.pending": "Looking up places…",
   "project.presence.noresults": "No matches found.",
   "project.presence.failed": "Lookup failed.",
-  "project.presence.where.here": "On this graph",
+  "project.presence.where.here": "On this canvas",
   "project.presence.where.graph": "On {graph}",
   "project.presence.where.elsewhere": "Not on a graph",
   "project.presence.doing.moving": "Moving {what}",
@@ -552,6 +551,10 @@ export const shell = {
   "notice.deletedPipes": {
     one: "Removed {count} connection.",
     other: "Removed {count} connections.",
+  },
+  "notice.ungrouped": {
+    one: "Ungrouped, steps kept.",
+    other: "Ungrouped {count} graphs, steps kept.",
   },
   "notice.unlinkedSnapshot": {
     one: "Unlinked — snapshot kept.",

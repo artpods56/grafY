@@ -30,7 +30,6 @@ function agent(
     project_room_session_id: "agent",
     actor: { actor_id: "ada", display_name: "Ada", color: "teal" },
     source: "agent",
-    graph_id: "main",
     presence_sequence: 1,
     cursor: null,
     selected_node_ids: [],
@@ -59,8 +58,6 @@ const camera = {
   }),
   fitCards: vi.fn(),
 };
-const openGraph = vi.fn();
-
 function Harness({
   store,
   viewTitle,
@@ -71,22 +68,17 @@ function Harness({
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const presence = usePresenceFollow({
     store,
-    openGraphId: "main",
     camera: camera as unknown as CellCanvasHandle,
     canvasRef,
     cards: CARDS,
-    openGraph,
     visible: true,
   });
   return (
     <div ref={canvasRef} data-testid="canvas">
       <PresenceCorner
         presence={presence}
-        openGraphId="main"
-        graphName={(id) => (id === "report" ? "Report" : null)}
         nodeName={(id) => CARDS.find((card) => card.id === id)?.title ?? null}
         viewTitle={viewTitle}
-        switchBlocked={null}
       />
     </div>
   );
@@ -236,15 +228,14 @@ describe("PresenceCorner", () => {
     expect(view.x).toBe(4000);
   });
 
-  it("offers the way to another Graph instead of opening it", async () => {
+  it("keeps following when the person moves to another card", async () => {
     const store = await mount(agent());
     await followAgent();
-    React.act(() => store.upsertParticipant(agent({ graph_id: "report" })));
+    React.act(() =>
+      store.upsertParticipant(agent({ activity_target_ids: ["far"] })),
+    );
     await frames();
-    expect(chip()).toBe("Your agent is on Report");
-    expect(openGraph).not.toHaveBeenCalled();
-    click(button(/^Go there$/));
-    expect(openGraph).toHaveBeenCalledWith("report");
+    expect(chip()).toBe("Following your agent");
   });
 
   it("goes with the person when their session ends", async () => {
@@ -272,7 +263,6 @@ function agentPerson(overrides: Partial<PresencePerson> = {}): PresencePerson {
     name: "Your agent",
     color: "teal",
     own: true,
-    graphId: "main",
     activity: null,
     focusNodeIds: [],
     hasCursor: false,
@@ -346,11 +336,8 @@ describe("PresenceCorner view sessions", () => {
       <PresenceCorner
         variant="bar"
         presence={presence}
-        openGraphId="main"
-        graphName={() => null}
         nodeName={() => null}
         viewTitle={() => "Historical sources"}
-        switchBlocked={null}
         onTakeOver={onTakeOver}
       />,
     );
@@ -373,11 +360,8 @@ describe("PresenceCorner view sessions", () => {
       <PresenceCorner
         variant="corner"
         presence={presence}
-        openGraphId="main"
-        graphName={() => null}
         nodeName={() => null}
         viewTitle={() => "Historical sources"}
-        switchBlocked={null}
         onTakeOver={vi.fn()}
       />,
     );

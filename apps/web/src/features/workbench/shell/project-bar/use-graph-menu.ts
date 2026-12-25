@@ -2,11 +2,39 @@
 
 import * as React from "react";
 
-import type { GraphDefinition } from "@/lib/api";
+import type { CanvasGraph, CanvasNode } from "@/lib/api";
 import { formatList, t } from "@/lib/i18n";
 
-import { graphDeleteCallers } from "../../authoring/project-graphs";
-import type { CallTrailEntry } from "../../collaboration/workbench-sync-reducer";
+import {
+  graphCallerLabel,
+  graphDeleteCallers,
+} from "../../authoring/project-graphs";
+
+/** One call on the way into the Graph the canvas is looking at. */
+export interface CallTrailEntry {
+  readonly graphId: string | null;
+  readonly nodeId: string;
+  readonly name: string;
+}
+
+export function callTrailFromPath(
+  nodes: readonly Pick<CanvasNode, "id" | "graph_id">[],
+  graphs: readonly Pick<CanvasGraph, "id" | "name">[],
+  callPath: readonly string[],
+): CallTrailEntry[] {
+  return callPath.flatMap((nodeId) => {
+    const node = nodes.find((candidate) => candidate.id === nodeId);
+    if (!node) return [];
+    const graph = graphs.find((candidate) => candidate.id === node.graph_id);
+    return [
+      {
+        nodeId,
+        graphId: node.graph_id ?? null,
+        name: graph?.name ?? "",
+      },
+    ];
+  });
+}
 
 /** The one call step selected on the canvas, if exactly one is. */
 export interface SelectedCall {
@@ -16,7 +44,8 @@ export interface SelectedCall {
 }
 
 export interface UseGraphMenuOptions {
-  readonly graphs: readonly GraphDefinition[];
+  readonly graphs: readonly CanvasGraph[];
+  readonly nodes: readonly CanvasNode[];
   readonly activeName?: string | null;
   readonly showGraphs?: () => void;
   readonly showAll?: () => void;
@@ -46,15 +75,15 @@ export type GraphMenuDialog =
 export interface GraphMenuModel {
   readonly open: boolean;
   readonly setOpen: (open: boolean) => void;
-  readonly graphs: readonly GraphDefinition[];
-  readonly openGraph: GraphDefinition | null;
+  readonly graphs: readonly CanvasGraph[];
+  readonly nodes: readonly CanvasNode[];
+  readonly openGraph: CanvasGraph | null;
   /** The named region selected on the canvas, or the open Graph. */
   readonly breadcrumb: string;
   readonly showGraphs?: () => void;
   readonly showAll?: () => void;
   readonly triggerLabel: string;
   readonly canEdit: boolean;
-  /** A Project keeps at least one Graph, so the last one stays. */
   readonly canDelete: boolean;
   readonly canSwitch: boolean;
   /** Why switching is refused now, or null. */
@@ -88,6 +117,7 @@ export interface GraphMenuModel {
  */
 export function useGraphMenu({
   graphs,
+  nodes,
   activeName,
   showAll,
   showGraphs,
@@ -108,9 +138,9 @@ export function useGraphMenu({
   const [open, setOpen] = React.useState(false);
   const [dialog, setDialog] = React.useState<GraphMenuDialog | null>(null);
   const openGraph = graphs.find((graph) => graph.id === openGraphId) ?? null;
-  const name = openGraph?.name ?? t("graph.main");
+  const name = openGraph?.name ?? t("mode.canvas");
   const breadcrumb = activeName ?? name;
-  const canDelete = canEdit && graphs.length > 1;
+  const canDelete = canEdit;
 
   const backTo = callTrail.at(-1);
   // A caller can be renamed while its callee is open.
@@ -131,13 +161,13 @@ export function useGraphMenu({
   const requestDelete = (graphId?: string) => {
     const target = graphFor(graphId);
     if (!target || !canDelete) return;
-    const callers = graphDeleteCallers(graphs, target.id);
+    const callers = graphDeleteCallers({ graphs, nodes }, target.id);
     if (callers.length > 0) {
       setDialog({
         kind: "refused",
         message: t("graph.delete.refused", {
           name: target.name,
-          callers: formatList(callers.map((caller) => `“${caller}”`)),
+          callers: formatList(callers.map(graphCallerLabel)),
         }),
       });
       return;
@@ -149,6 +179,7 @@ export function useGraphMenu({
     open,
     setOpen,
     graphs,
+    nodes,
     openGraph,
     breadcrumb,
     showGraphs,
@@ -165,11 +196,11 @@ export function useGraphMenu({
       : null,
     dialog,
     switchTo: (graphId) => {
-      if (graphId === openGraphId || !canSwitch) return;
+      if (!canSwitch) return;
       openGraphById(graphId);
     },
     add: () => {
-      if (canEdit && canSwitch && graphs.length) addGraph();
+      if (canEdit) addGraph();
     },
     duplicate: (graphId) => {
       const target = graphFor(graphId);

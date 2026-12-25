@@ -2,29 +2,28 @@ import * as React from "react";
 import { changeOriginCardReferences } from "../artifacts/origin-card-commands";
 
 import { originBelongsToCard } from "../artifacts/artifact-card";
-import type {
-  AnnotationColor,
-  AnnotationLayout,
-} from "../authoring/annotations";
+import type { CanvasColor, NoteLayout } from "../authoring/annotations";
 import {
-  withAnnotationColor,
-  withAnnotationLayout,
-  withAnnotationText,
-  withAnnotationTitle,
-  withoutAnnotation,
   withCardBindingSaved,
   withCardEdge,
   withCardEdgeRoute,
   withCardLayout,
   withCardMode,
   withCardTitle,
+  withNoteColor,
+  withNoteLayout,
+  withNoteText,
   withoutCard,
   withoutCardBinding,
+  withoutNote,
 } from "../artifacts/card-edits";
-import type {
-  ArtifactCardCanvasState,
-  ArtifactCardEdgeUpdate,
-  ArtifactCardNode,
+import {
+  cardLayerCommands,
+  cardLayerFromCanvas,
+  type ArtifactCardCanvasState,
+  type ArtifactCardEdgeUpdate,
+  type ArtifactCardNode,
+  type CardLayerCanvas,
 } from "../artifacts/card-presentation";
 import type {
   ArtifactCardActivity,
@@ -32,106 +31,128 @@ import type {
 } from "../artifacts/artifact-interactions";
 import type { WorkflowEdgeRouteOffset } from "../authoring/types";
 import type {
-  AuthoredGraphOrigin,
+  AuthoredGraphDocument,
   GraphCommand,
 } from "../authoring/graph-document";
+import type { WorkbenchAuthoringState } from "../authoring/workbench-authoring-reducer";
+
+/** What the authoring state holds of the card layer. */
+type CardLayerSource = Pick<
+  WorkbenchAuthoringState,
+  "document" | "selectedCardIds" | "selectedNoteIds"
+>;
+
+/** The projection of each document item, so an edit elsewhere keeps its identity. */
+const projectedCards = new WeakMap<
+  object,
+  Pick<ArtifactCardCanvasState, "nodes" | "edges" | "notes">
+>();
+const NOTHING = { cards: [], bindings: [], notes: [], views: [] };
+
+function projected(item: object, canvas: Partial<CardLayerCanvas>) {
+  const known = projectedCards.get(item);
+  if (known) return known;
+  const drawn = cardLayerFromCanvas({ ...NOTHING, ...canvas });
+  projectedCards.set(item, drawn);
+  return drawn;
+}
+
+/** The layer as the document has it, with nothing held. */
+function sceneCardLayer(document: CardLayerCanvas): ArtifactCardCanvasState {
+  const cards = document.cards.map((card) =>
+    projected(card, { cards: [card] }),
+  );
+  return {
+    ...cardLayerFromCanvas({
+      ...NOTHING,
+      bindings: document.bindings,
+      views: document.views,
+    }),
+    nodes: cards.flatMap((card) => card.nodes),
+    edges: cards.flatMap((card) => card.edges),
+    notes: document.notes.flatMap(
+      (note) => projected(note, { notes: [note] }).notes,
+    ),
+  };
+}
+
+function held<T extends { id: string; selected?: boolean }>(
+  items: T[],
+  ids: ReadonlySet<string>,
+): T[] {
+  if (ids.size === 0) return items;
+  return items.map((item) =>
+    ids.has(item.id) ? { ...item, selected: true } : item,
+  );
+}
+
+function heldCardLayer(
+  scene: ArtifactCardCanvasState,
+  selectedCardIds: ReadonlySet<string>,
+  selectedNoteIds: ReadonlySet<string>,
+): ArtifactCardCanvasState {
+  return {
+    ...scene,
+    nodes: held(scene.nodes, selectedCardIds),
+    notes: held(scene.notes, selectedNoteIds),
+  };
+}
 
 /**
- * The room side of the card layer. The workbench owns the socket and hands
- * this ref to the hook; the hook never learns how a command reaches the server.
+ * The card layer of the open canvas, read out of the authoring state.
+ *
+ * `scene` leaves the selection out, so a press does not rebuild what the canvas
+ * draws. The ref reads the latest state: a gesture that commits twice in one
+ * event sees its first commit.
  */
-export type CardLayerRoomSync = {
-  submitReplace: (state: ArtifactCardCanvasState) => void;
-};
-
-// A selection write shallow-copies an item. Every other field is significant,
-// including the new data object of a section whose memberIds changed.
-function sameSceneItem<T extends { selected?: boolean }>(item: T, prior: T) {
-  if (item === prior) return true;
-  for (const key in item) {
-    if (key === "selected") continue;
-    if (!(key in prior) || item[key] !== prior[key]) return false;
-  }
-  for (const key in prior) {
-    if (key !== "selected" && !(key in item)) return false;
-  }
-  return true;
-}
-
-function sceneItems<T extends { selected?: boolean }>(
-  items: T[],
-  previous: T[],
-): T[] {
-  if (items === previous) return previous;
-  let changed = items.length !== previous.length;
-  const next = items.map((item, index) => {
-    const prior = previous[index];
-    if (prior && sameSceneItem(item, prior)) return prior;
-    changed = true;
-    return item.selected ? { ...item, selected: false } : item;
-  });
-  return changed ? next : previous;
-}
-
-function sceneCards(
-  state: ArtifactCardCanvasState,
-  previous?: ArtifactCardCanvasState,
-): ArtifactCardCanvasState {
-  const nodes = sceneItems(state.nodes, previous?.nodes ?? []);
-  const annotations = sceneItems(
-    state.annotations,
-    previous?.annotations ?? [],
-  );
-  if (
-    previous &&
-    nodes === previous.nodes &&
-    annotations === previous.annotations &&
-    state.edges === previous.edges &&
-    state.bindings === previous.bindings &&
-    state.views === previous.views
-  )
-    return previous;
-  return { ...state, nodes, annotations };
-}
-
-/** Keep queued canvas edits visible to the next gesture in the same event. */
-export function useCardLayerState(
-  initial: ArtifactCardCanvasState | (() => ArtifactCardCanvasState),
+export function useCardLayer(
+  state: CardLayerSource,
+  stateRef: React.RefObject<CardLayerSource>,
 ) {
-  const [{ state, scene }, setState] = React.useState(() => {
-    const state = typeof initial === "function" ? initial() : initial;
-    return { state, scene: sceneCards(state) };
-  });
-  const stateRef = React.useRef(state);
-  const setCardLayer = React.useCallback<
-    React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>
-  >((action) => {
-    const next =
-      typeof action === "function" ? action(stateRef.current) : action;
-    if (Object.is(next, stateRef.current)) return;
-    stateRef.current = next;
-    setState(({ scene }) => ({
-      state: next,
-      scene: sceneCards(next, scene),
-    }));
-  }, []);
-  return [state, setCardLayer, stateRef, scene] as const;
+  const { document, selectedCardIds, selectedNoteIds } = state;
+  const { cards, bindings, notes, views } = document;
+  const scene = React.useMemo(
+    () => sceneCardLayer({ cards, bindings, notes, views }),
+    [bindings, cards, notes, views],
+  );
+  const cardLayer = React.useMemo(
+    () => heldCardLayer(scene, selectedCardIds, selectedNoteIds),
+    [scene, selectedCardIds, selectedNoteIds],
+  );
+  const [cardLayerRef] = React.useState<
+    React.RefObject<ArtifactCardCanvasState>
+  >(() => ({
+    get current() {
+      const latest = stateRef.current;
+      return heldCardLayer(
+        sceneCardLayer(latest.document),
+        latest.selectedCardIds,
+        latest.selectedNoteIds,
+      );
+    },
+  }));
+  return { cardLayer, scene, cardLayerRef };
+}
+
+type SetIds = React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
+
+function heldIds(
+  items: readonly { readonly id: string; readonly selected?: boolean }[],
+): ReadonlySet<string> {
+  return new Set(items.filter((item) => item.selected).map((item) => item.id));
 }
 
 export type CardLayerCommandDeps = {
   cardLayer: ArtifactCardCanvasState;
   cardLayerRef: React.RefObject<ArtifactCardCanvasState>;
-  /** Only `origins` is read: a removed card takes the constants it fed with it. */
-  authoredDocumentRef: React.RefObject<{
-    readonly origins: readonly AuthoredGraphOrigin[];
-  }>;
+  authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   localAuthoringEnabledRef: React.RefObject<boolean>;
   localAuthoringBlockedMessageRef: React.RefObject<string>;
-  presentationRoomSyncRef: React.RefObject<CardLayerRoomSync>;
   artifactCardActivityRevisionRef: React.RefObject<number>;
   setRunError: React.Dispatch<React.SetStateAction<string | null>>;
-  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
+  setSelectedCardIdSet: SetIds;
+  setSelectedNoteIdSet: SetIds;
   setArtifactCardActivities: React.Dispatch<
     React.SetStateAction<
       Record<string, { activity: ArtifactCardActivity; revision: number }>
@@ -144,9 +165,7 @@ export type CardLayerCommandDeps = {
  * `ArtifactCardCanvasState`, plus the per-node interaction state that travels with it.
  *
  * Every committed edit takes the same path: refuse while local authoring is blocked, then
- * publish the whole state to the room on a microtask.
- * The state itself stays in the workbench, because room synchronisation, deletion and
- * selection write to it directly; what lives here is the commit rule, not the storage.
+ * apply the commands that name what the edit changed, and hold what it holds.
  *
  * A commit answers whether it landed. Selection lives partly outside this state, so a
  * gesture that moves it after placing something needs to know that a refusal left the
@@ -162,10 +181,10 @@ export function useCardLayerCommands(deps: CardLayerCommandDeps) {
     authoredDocumentRef,
     localAuthoringBlockedMessageRef,
     localAuthoringEnabledRef,
-    presentationRoomSyncRef,
     setArtifactCardActivities,
-    setCardLayer,
     setRunError,
+    setSelectedCardIdSet,
+    setSelectedNoteIdSet,
   } = deps;
 
   const commitCardLayer = React.useCallback(
@@ -176,20 +195,27 @@ export function useCardLayerCommands(deps: CardLayerCommandDeps) {
         setRunError(localAuthoringBlockedMessageRef.current);
         return false;
       }
+      const document = authoredDocumentRef.current;
       const next = updater(cardLayerRef.current);
-      setCardLayer(next);
-      queueMicrotask(() => {
-        presentationRoomSyncRef.current.submitReplace(next);
-      });
+      const commands = cardLayerCommands(document, next);
+      if (commands.length > 0) {
+        applyAuthoringCommands(commands);
+        // The document refused the batch and reported why.
+        if (authoredDocumentRef.current === document) return false;
+      }
+      setSelectedCardIdSet(heldIds(next.nodes));
+      setSelectedNoteIdSet(heldIds(next.notes));
       return true;
     },
     [
+      applyAuthoringCommands,
+      authoredDocumentRef,
       cardLayerRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
-      presentationRoomSyncRef,
-      setCardLayer,
       setRunError,
+      setSelectedCardIdSet,
+      setSelectedNoteIdSet,
     ],
   );
 
@@ -313,39 +339,30 @@ export function useCardLayerCommands(deps: CardLayerCommandDeps) {
     ],
   );
 
-  const updateAnnotationLayout = React.useCallback(
-    (nodeId: string, layout: AnnotationLayout) => {
-      commitCardLayer((current) =>
-        withAnnotationLayout(current, nodeId, layout),
-      );
+  const updateNoteLayout = React.useCallback(
+    (nodeId: string, layout: NoteLayout) => {
+      commitCardLayer((current) => withNoteLayout(current, nodeId, layout));
     },
     [commitCardLayer],
   );
 
-  const updateAnnotationText = React.useCallback(
+  const updateNoteText = React.useCallback(
     (nodeId: string, text: string) => {
-      commitCardLayer((current) => withAnnotationText(current, nodeId, text));
+      commitCardLayer((current) => withNoteText(current, nodeId, text));
     },
     [commitCardLayer],
   );
 
-  const updateAnnotationTitle = React.useCallback(
-    (nodeId: string, title: string) => {
-      commitCardLayer((current) => withAnnotationTitle(current, nodeId, title));
+  const updateNoteColor = React.useCallback(
+    (nodeId: string, color: CanvasColor) => {
+      commitCardLayer((current) => withNoteColor(current, nodeId, color));
     },
     [commitCardLayer],
   );
 
-  const updateAnnotationColor = React.useCallback(
-    (nodeId: string, color: AnnotationColor) => {
-      commitCardLayer((current) => withAnnotationColor(current, nodeId, color));
-    },
-    [commitCardLayer],
-  );
-
-  const removeAnnotation = React.useCallback(
+  const removeNote = React.useCallback(
     (nodeId: string) => {
-      commitCardLayer((current) => withoutAnnotation(current, nodeId));
+      commitCardLayer((current) => withoutNote(current, nodeId));
     },
     [commitCardLayer],
   );
@@ -353,12 +370,11 @@ export function useCardLayerCommands(deps: CardLayerCommandDeps) {
   return {
     commitCardLayer,
     dropOriginsCarriedByCards,
-    removeAnnotation,
+    removeNote,
     removeArtifactCard,
-    updateAnnotationColor,
-    updateAnnotationLayout,
-    updateAnnotationText,
-    updateAnnotationTitle,
+    updateNoteColor,
+    updateNoteLayout,
+    updateNoteText,
     removeArtifactCardBinding,
     saveArtifactCardBinding,
     updateArtifactCardActivity,

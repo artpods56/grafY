@@ -22,6 +22,7 @@ export interface PanelContext {
   readonly workspaceId: string;
   /** Null on the unsaved draft (`/projects/new`). */
   readonly projectId: string | null;
+  /** The Graph active on the canvas; null when none is, or a loose step. */
   readonly graphId: string | null;
   readonly nodeTitles: Readonly<Record<string, string>>;
   readonly registry: NodeRegistry | null;
@@ -152,18 +153,19 @@ export interface RunsPanelContext {
   readonly graphNames: Readonly<Record<string, string>>;
   /** `start_run`: Run, Run again. */
   readonly canStart: boolean;
-  /** Availability of a repeat without explicit targets, across the open definition. */
+  /** Whether a Run of the whole canvas can be repeated now. */
   readonly canRepeatAll?: boolean;
+  /** Whether a Run of this Graph can be repeated now. */
+  readonly canRepeatGraph?: (graphId: string) => boolean;
   /** `cancel_run`: Stop on others' Runs too. */
   readonly canCancel: boolean;
   /** This tab's active Runs across the Project. */
   readonly ownRunIds: ReadonlySet<string>;
-  readonly hasBackgroundRuns: boolean;
-  /** Bumped when a background-Runs indicator asks an open panel to show All graphs. */
+  /** Bumped when a running indicator asks an open panel to show All graphs. */
   readonly allGraphsRequest?: number;
   readonly cancellingRunIds: ReadonlySet<string>;
   /**
-   * The working mapped steps of each active Run on the open Graph, with their
+   * The working mapped steps of each active Run on the canvas, with their
    * items (§7.2: "57 of 200 pages · 3 min"). Absent where nothing counts.
    */
   readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
@@ -173,15 +175,21 @@ export interface RunsPanelContext {
   readonly onStop: (runId: string) => void;
   /** Run the out-of-date steps (the empty state's Run). */
   readonly onRun: () => void;
-  /** Run these steps again (`runs.runAgain`). */
-  readonly onRunAgain: (graphId: string, nodeIds: readonly string[]) => void;
   /**
-   * A failed Run's action on the open Graph (§7.4): Add key, Pick an engine,
+   * Run these steps again (`runs.runAgain`). With no steps, the whole Graph, or
+   * the whole canvas when `graphId` is null.
+   */
+  readonly onRunAgain: (
+    graphId: string | null,
+    nodeIds: readonly string[],
+  ) => void;
+  /**
+   * A failed Run's action on the canvas (§7.4): Add key, Pick an engine,
    * Show step. Absent where the panel cannot act (tests, sandbox).
    */
   readonly onFailureAction?: (request: RunFailureActionRequest) => void;
   /**
-   * The open Graph's steps, in Steps order, with the output Review opens
+   * The canvas's steps, in Steps order, with the output Review opens
    * (null when none is reviewable): what an expanded Run asks the output
    * history about (B7). Absent where the panel cannot open Review.
    */
@@ -215,7 +223,6 @@ export interface RunItemsProgress {
 /** What a failed Run's action button asks the Workbench to do. */
 export interface RunFailureActionRequest {
   readonly action: FailureAction;
-  readonly graphId: string;
   /** The failed step, when the Run named it. */
   readonly nodeId: string | null;
   /** The engine a key failure names. */

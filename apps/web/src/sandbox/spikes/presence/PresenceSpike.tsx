@@ -34,7 +34,6 @@ import {
 
 /** A Project is one canvas (ADR 0041), so everyone here is on this one. */
 const CANVAS = "canvas";
-const stayHere = () => {};
 const ME = "me";
 
 const s = stylex.create({
@@ -139,15 +138,13 @@ function PresenceLab() {
   const stage = React.useRef<HTMLDivElement>(null);
   const presence = usePresenceFollow({
     store,
-    openGraphId: CANVAS,
     camera: canvas,
     canvasRef: stage,
     cards,
-    openGraph: stayHere,
     visible: true,
   });
   const remotePeers = React.useMemo(
-    () => cellRemotePeersFromParticipants(participants, ME, CANVAS),
+    () => cellRemotePeersFromParticipants(participants, ME),
     [participants],
   );
   React.useEffect(() => {
@@ -179,10 +176,7 @@ function PresenceLab() {
         />
         <PresenceCorner
           presence={presence}
-          openGraphId={CANVAS}
-          graphName={() => null}
           nodeName={(id) => cards.find((card) => card.id === id)?.title ?? null}
-          switchBlocked={null}
           compact={compact}
         />
       </div>

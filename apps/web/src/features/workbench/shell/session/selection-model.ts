@@ -26,6 +26,7 @@ import {
   type CopiedNodeSettings,
 } from "../../authoring/node-settings-clipboard";
 import { newNodeKind } from "../../authoring/project-graphs";
+import { frameCardId } from "../../cell-canvas/graph-frame-cards";
 import { workflowNodeIsSupported } from "../../authoring/types";
 import { validateConfig } from "../../config-ui/config-schema";
 import type { WorkflowNode } from "../../execution/execution-plan";
@@ -38,17 +39,17 @@ import { boundConfigFieldsInDocument } from "../../authoring/config-input-ports"
  * re-renders sixty times a second does not walk the graph each time.
  */
 
-/** Every held id across the selection writers, nodes first. */
+/** Every held id on the canvas, nodes first and Graph frames last, as scene ids. */
 export function selectedCardIds(
   nodes: readonly WorkflowNode[],
-  cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "annotations">,
+  cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "notes">,
+  graphIds: ReadonlySet<string>,
 ): string[] {
   return [
     ...nodes.flatMap((node) => (node.selected ? [node.id] : [])),
     ...cardLayer.nodes.flatMap((node) => (node.selected ? [node.id] : [])),
-    ...cardLayer.annotations.flatMap((node) =>
-      node.selected ? [node.id] : [],
-    ),
+    ...cardLayer.notes.flatMap((note) => (note.selected ? [note.id] : [])),
+    ...[...graphIds].map(frameCardId),
   ];
 }
 
@@ -109,7 +110,7 @@ export function settingsMenuOf({
 }): SettingsMenu | null {
   if (held === null) return null;
   const authored = authoredNodes.find((candidate) => candidate.id === held.id);
-  // A call node places a sibling Graph and owns no settings to move.
+  // A call node runs a Graph of this canvas and owns no settings to move.
   if (!authored || authored.kind === "call") return null;
   const reason = pasteSettingsReason(copiedSettings, authored);
   const patch =
@@ -345,6 +346,7 @@ export function cleanupEligibility({
   localAuthoringEnabled,
   foregroundCardCount,
   selectedForegroundCount,
+  holdsFrame,
 }: {
   registryReady: boolean;
   canvasReady: boolean;
@@ -352,10 +354,12 @@ export function cleanupEligibility({
   running?: boolean;
   foregroundCardCount: number;
   selectedForegroundCount: number;
+  /** A held Graph frame is tidied inside, however little is held beside it. */
+  holdsFrame: boolean;
 }): { canCleanUpCanvas: boolean; canTidySelection: boolean } {
   const editable = registryReady && canvasReady && localAuthoringEnabled;
   return {
     canCleanUpCanvas: editable && foregroundCardCount > 0,
-    canTidySelection: editable && selectedForegroundCount > 1,
+    canTidySelection: editable && (holdsFrame || selectedForegroundCount > 1),
   };
 }

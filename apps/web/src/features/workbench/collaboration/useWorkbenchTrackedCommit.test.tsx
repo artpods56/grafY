@@ -915,7 +915,9 @@ describe("tracked authoring commits over the Project room outbox", () => {
       await Promise.resolve();
     });
     act(() => {
-      hook.result.current.sync.dissolveProjectGraph(graphId);
+      hook.result.current.authoring.applyAuthoringCommands([
+        { kind: "dissolve_graph", graph_id: graphId },
+      ]);
     });
     const dissolved = socket.sentSubmits()[2]!;
 

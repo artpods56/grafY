@@ -88,7 +88,7 @@ function registryOf(nodes: NodeSpec[]): NodeRegistry {
 }
 
 function emptyCards(): ArtifactCardCanvasState {
-  return { views: [], nodes: [], bindings: [], edges: [], annotations: [] };
+  return { views: [], nodes: [], bindings: [], edges: [], notes: [] };
 }
 
 function artifactCard(id: string): ArtifactCardNode {
@@ -117,6 +117,11 @@ function makeProps(overrides: Partial<UseCanvasConnectionsInput> = {}) {
     nodes: [],
     edges: [],
     origins: [],
+    graphs: [],
+    cards: [],
+    bindings: [],
+    notes: [],
+    views: [],
   };
   const initialCards = overrides.cardLayer ?? emptyCards();
   let cards = initialCards;

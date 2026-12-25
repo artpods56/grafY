@@ -4,9 +4,11 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
-import { presentationFromCardLayer } from "@/features/workbench/artifacts/card-presentation";
-import { createAnnotationNode } from "@/features/workbench/authoring/annotations";
 import { addNodeCommand } from "@/features/workbench/authoring/graph-document-adapter";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "@/features/workbench/authoring/graph-document";
 import { savedGraphExecutionFingerprint } from "@/features/workbench/authoring/saved-graph";
 import { createWorkflowNodeData } from "@/features/workbench/authoring/types";
 import type { CanvasSelection } from "@/features/workbench/authoring/workbench-canvas-selection";
@@ -34,9 +36,14 @@ const registry: NodeRegistry = {
   artifact_conversions: [],
 };
 const sync = {
-  projectCatalog: { key: "" },
+  projectCatalog: {
+    key: "",
+    canvas: authoredGraphDocument({
+      name: "",
+      document: emptyCanvasDocument(),
+    }),
+  },
   activeGraph: null,
-  openGraphId: null,
   effectiveProjectId: null,
   localAuthoringEnabled: true,
   callTrail: [],
@@ -87,6 +94,7 @@ function useSessionScene() {
     selectedEdgeIdSet: authoring.selectedEdgeIdSet,
     collapsedAppendices,
     configSections,
+    callPath: session.sync.callPath,
     ...session.secrets,
     ...session.permissions,
   });
@@ -103,6 +111,7 @@ function useSessionScene() {
     canStart: false,
     draft: true,
     canRunNow: false,
+    ownRunsOnOpenGraph: run.ownRuns,
   });
   return { ...session, ...scene, cropErrors };
 }
@@ -114,14 +123,24 @@ const ref = {
 };
 const card = {
   id: "card",
-  selected: false,
   position: { x: -400, y: 0 },
-  data: { layout: null, mode: null, artifactRef: ref },
+  source: { kind: "artifact" as const, artifact_ref: ref },
+  mode: null,
 };
 const note = {
-  ...createAnnotationNode("text", { x: 0, y: 500 }, "note"),
-  selected: false,
+  id: "note",
+  position: { x: 0, y: 500 },
+  layout: { width: 240, height: 120 },
+  text: "",
+  color: "#475569",
 };
+
+function blankDocument() {
+  return authoredGraphDocument({
+    name: "Graph",
+    document: emptyCanvasDocument(),
+  });
+}
 
 it("keeps the draft session while another Project's address is held back", async () => {
   const hook = await renderHook(
@@ -148,7 +167,7 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
   const { result } = await renderHook(useSessionScene, undefined);
   await act(() => {
     result.current.authoring.replaceDocument({
-      name: "Graph",
+      ...blankDocument(),
       nodes: ["a", "b"].map(
         (id, i) =>
           addNodeCommand(id, createWorkflowNodeData(spec), { x: i * 500, y: 0 })
@@ -168,6 +187,7 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
       ],
       origins: [
         {
+          role: "constant",
           id: "origin",
           value: ref,
           source_card_ids: [card.id],
@@ -177,13 +197,8 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
           conversion_path: [],
         },
       ],
-    });
-    result.current.setCardLayer({
-      nodes: [card],
-      annotations: [note],
-      views: [],
-      edges: [],
-      bindings: [],
+      cards: [card],
+      notes: [note],
     });
   });
   const before = result.current;
@@ -194,9 +209,9 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     { nodeIds: ["b"] },
     { edgeIds: ["wire"] },
     { edgeIds: [originId] },
-    { artifactCardIds: ["card"] },
-    { annotationIds: ["note"] },
-    { nodeIds: ["a"], artifactCardIds: ["card"], annotationIds: ["note"] },
+    { cardIds: ["card"] },
+    { noteIds: ["note"] },
+    { nodeIds: ["a"], cardIds: ["card"], noteIds: ["note"] },
     {},
   ];
   vi.mocked(savedGraphExecutionFingerprint).mockClear();
@@ -213,13 +228,8 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     expect(current.sceneCardLayer).toBe(before.sceneCardLayer);
     expect(current.cellScene).toBe(before.cellScene);
     expect(current.cropErrors).toBe(before.cropErrors);
-    expect(current.storedPresentation).toBe(before.storedPresentation);
-    expect(current.sharedPresentation).toBe(before.sharedPresentation);
     expect(current.currentExecutionFingerprint).toBe(
       before.currentExecutionFingerprint,
-    );
-    expect(current.storedPresentation).toEqual(
-      presentationFromCardLayer(current.cardLayer),
     );
     expect(current.nodes.filter((n) => n.selected).map((n) => n.id)).toEqual(
       selection.nodeIds ?? [],
@@ -230,121 +240,98 @@ it("keeps scene, draft presentation and execution inputs stable as selection mov
     expect(current.artifactOriginCanvasEdges[0]?.selected).toBe(
       selection.edgeIds?.includes(originId) ?? false,
     );
-    expect(current.cardLayer.nodes[0]?.selected).toBe(
-      !!selection.artifactCardIds,
+    expect(Boolean(current.cardLayer.nodes[0]?.selected)).toBe(
+      selection.cardIds !== undefined,
     );
-    expect(current.cardLayer.annotations[0]?.selected).toBe(
-      !!selection.annotationIds,
+    expect(Boolean(current.cardLayer.notes[0]?.selected)).toBe(
+      selection.noteIds !== undefined,
     );
     expect(current.selectedNodeIds).toEqual([
       ...(selection.nodeIds ?? []),
-      ...(selection.artifactCardIds ?? []),
-      ...(selection.annotationIds ?? []),
+      ...(selection.cardIds ?? []),
+      ...(selection.noteIds ?? []),
     ]);
   }
   expect(savedGraphExecutionFingerprint).not.toHaveBeenCalled();
 });
 
-const section = createAnnotationNode("section", { x: 0, y: 0 }, "section");
-
-it("leaves an explicitly empty section empty around a card and redraws membership edits", async () => {
+it("keeps a Graph frame around a card and redraws membership edits", async () => {
   const { result } = await renderHook(useSessionScene, undefined);
 
   await act(() =>
-    result.current.setCardLayer({
-      nodes: [{ ...card, position: { x: 25, y: 25 } }],
-      annotations: [section],
-      views: [],
-      edges: [],
-      bindings: [],
+    result.current.authoring.replaceDocument({
+      ...blankDocument(),
+      graphs: [{ id: "section", name: "Section", color: "#475569" }],
+      cards: [{ ...card, position: { x: 25, y: 25 }, graph_id: "section" }],
     }),
   );
 
   const before = result.current;
-  expect(before.cardLayer.annotations[0]?.selected).toBe(true);
-  expect(before.storedPresentation.annotations[0]?.member_ids).toEqual([]);
-  expect(before.sharedPresentation).toBe(before.storedPresentation);
+  expect(before.cardLayer.nodes[0]?.graphId).toBe("section");
 
   await act(() =>
-    result.current.setCardLayer((state) => ({
-      ...state,
-      annotations: state.annotations.map((a) => ({
-        ...a,
-        data: { ...a.data, memberIds: [card.id] },
+    result.current.authoring.replaceDocument({
+      ...before.authoring.authoredDocument,
+      cards: before.authoring.authoredDocument.cards.map((item) => ({
+        ...item,
+        graph_id: null,
       })),
-    })),
+    }),
   );
 
   expect(result.current.cellScene).not.toBe(before.cellScene);
-  expect(result.current.storedPresentation.annotations[0]?.member_ids).toEqual([
-    card.id,
-  ]);
+  expect(result.current.cardLayer.nodes[0]?.graphId).toBeNull();
 });
 
 it("drops a member the document no longer holds without losing selection", async () => {
   const { result } = await renderHook(useSessionScene, undefined);
-  const grouped = {
-    ...section,
-    data: { ...section.data, memberIds: ["a", card.id] },
-  };
   const document = {
-    name: "Graph",
+    ...blankDocument(),
+    graphs: [{ id: "section", name: "Section", color: "#475569" }],
     nodes: [
-      addNodeCommand("a", createWorkflowNodeData(spec), { x: 0, y: 0 }).node,
+      {
+        ...addNodeCommand("a", createWorkflowNodeData(spec), { x: 0, y: 0 })
+          .node,
+        graph_id: "section",
+      },
     ],
-    edges: [],
-    origins: [],
-    agents: [],
+    cards: [{ ...card, graph_id: "section" }],
   };
   await act(() => {
     result.current.authoring.replaceDocument(document);
-    result.current.setCardLayer({
-      nodes: [card],
-      annotations: [grouped],
-      views: [],
-      edges: [],
-      bindings: [],
-    });
+    result.current.canvasSelection.selectOnly({ graphIds: ["section"] });
   });
-  const before = result.current.sharedPresentation.annotations[0]?.member_ids;
+  const before = result.current.authoring.authoredDocument.graphs[0]?.id;
 
   await act(() =>
     result.current.authoring.replaceDocument({ ...document, nodes: [] }),
   );
 
   const current = result.current;
-  expect(before).toEqual(["a", card.id]);
-  expect(current.cardLayer.annotations[0]).toMatchObject({
-    selected: true,
-    data: { memberIds: [card.id] },
-  });
-  expect(current.storedPresentation.annotations[0]?.member_ids).toEqual([
-    card.id,
-  ]);
-  expect(current.sharedPresentation).toBe(current.storedPresentation);
+  expect(before).toBe("section");
+  expect(current.cardLayer.nodes[0]?.graphId).toBe("section");
+  expect(current.authoring.authoredDocument.nodes).toEqual([]);
 });
 
 it("tracks card insertion, order and removal even when only their ids differ", async () => {
   const { result } = await renderHook(useSessionScene, undefined);
   const other = { ...card, id: "other" };
-  const sequences = [
-    [card],
-    [{ ...card, selected: true }, other],
-    [other, card],
-    [other],
-  ];
+  const sequences = [[card], [card, other], [other, card], [other]];
 
-  for (const nodes of sequences) {
+  for (const cards of sequences) {
     await act(() =>
-      result.current.setCardLayer((state) => ({ ...state, nodes })),
+      result.current.authoring.replaceDocument({
+        ...blankDocument(),
+        cards,
+      }),
     );
 
     const current = result.current;
-    expect(current.storedPresentation.cards.map((v) => v.id)).toEqual(
-      nodes.map((n) => n.id),
+    expect(current.authoring.authoredDocument.cards.map((v) => v.id)).toEqual(
+      cards.map((n) => n.id),
     );
-    expect(current.sceneCardLayer.nodes[0]).toBe(
-      nodes[0]?.id === card.id ? card : other,
+    expect(current.sceneCardLayer.nodes.map((n) => n.id)).toEqual(
+      cards.map((n) => n.id),
     );
   }
 });

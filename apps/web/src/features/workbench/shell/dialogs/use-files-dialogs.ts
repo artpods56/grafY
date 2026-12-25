@@ -6,7 +6,7 @@ import type {
   ArtifactRef,
   LibraryItem,
   NodeRegistry,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import { catalogNodeSpecs } from "../../authoring/node-catalog";
@@ -38,7 +38,7 @@ export function libraryItemRef(item: LibraryItem): ArtifactRef {
 export function useFilesDialogs(input: {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly registry: NodeRegistry | null;
 }) {
   const { nodes, edges, origins, registry } = input;

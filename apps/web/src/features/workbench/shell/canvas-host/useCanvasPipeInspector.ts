@@ -10,6 +10,10 @@ import type {
   GraphCommand,
 } from "../../authoring/graph-document";
 import type { WorkflowEdgeUpdate } from "../../authoring/types";
+import {
+  graphCommandsFromOriginRole,
+  originRoleInGraph,
+} from "../../cell-canvas/cell-document-adapter";
 import type {
   CellInspectedPipe,
   CellPipeInspectorProps,
@@ -28,7 +32,6 @@ type CardLayerCommands = ReturnType<typeof useCardLayerCommands>;
 
 export interface UseCanvasPipeInspectorInput {
   readonly projectId: string | null;
-  readonly openGraphId: string | null;
   readonly localAuthoringEnabled: boolean;
   readonly running?: boolean;
   readonly inspectedPipe: InspectedPipeState | null;
@@ -63,7 +66,6 @@ export interface CanvasPipeInspectorController {
  */
 export function useCanvasPipeInspector({
   projectId,
-  openGraphId,
   localAuthoringEnabled,
   inspectedPipe,
   closeInspectedPipe,
@@ -85,7 +87,7 @@ export function useCanvasPipeInspector({
     pipe: CellInspectedPipe;
     anchor: WorldPoint;
   } | null>(() => {
-    if (!inspectedPipe || inspectedPipe.graphId !== openGraphId) {
+    if (!inspectedPipe || inspectedPipe.graphId !== projectId) {
       return null;
     }
     const workflowEdge = canvasEdges.find(
@@ -121,7 +123,7 @@ export function useCanvasPipeInspector({
     artifactCardCanvasEdges,
     canvasEdges,
     inspectedPipe,
-    openGraphId,
+    projectId,
   ]);
 
   const activeInspectedServicePreview = React.useMemo<{
@@ -130,7 +132,7 @@ export function useCanvasPipeInspector({
     readonly target: NodeLivePreviewTarget;
   } | null>(() => {
     if (activeInspectedPipe?.pipe.kind !== "workflow") return null;
-    if (!projectId || !openGraphId) return null;
+    if (!projectId) return null;
     const edge = activeInspectedPipe.pipe.edge;
     const sourceNode = nodes.find((node) => node.id === edge.source);
     const targetNode = nodes.find((node) => node.id === edge.target);
@@ -146,7 +148,7 @@ export function useCanvasPipeInspector({
         subtitle: `${sourceNode.data.spec.title} → ${targetNode.data.spec.title}`,
       },
     };
-  }, [activeInspectedPipe, nodes, openGraphId, projectId]);
+  }, [activeInspectedPipe, nodes, projectId]);
 
   const pipeInspector: CellPipeInspectorProps | null = activeInspectedPipe
     ? {
@@ -172,6 +174,15 @@ export function useCanvasPipeInspector({
               update: { collection_mode: collectionMode },
             },
           ]),
+        originRole:
+          activeInspectedPipe.pipe.kind === "origin"
+            ? originRoleInGraph(
+                authoredDocument,
+                activeInspectedPipe.pipe.edge.data.originId,
+              )
+            : null,
+        onUpdateOriginRole: (originId, role) =>
+          applyAuthoringCommands(graphCommandsFromOriginRole(originId, role)),
         onUpdateCardEdge: updateArtifactCardEdge,
         cardRemoveAction:
           activeInspectedPipe.pipe.kind === "card"

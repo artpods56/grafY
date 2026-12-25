@@ -3,7 +3,7 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { NodeSpec, SavedGraphOrigin } from "@/lib/api";
+import type { NodeSpec, CanvasOrigin } from "@/lib/api";
 import {
   createWorkflowNodeData,
   type WorkflowNode,
@@ -40,7 +40,6 @@ function instance(
 ): RoomInstanceState {
   return {
     project_id: "project",
-    graph_id: "main",
     call_path: [],
     map_index: null,
     node_id,
@@ -54,7 +53,12 @@ function instance(
 
 function input(nodeIds: string[] | null): RunFlowInput {
   return {
-    activeGraph: nodeIds && { title: "Invoices", nodeIds },
+    activeGraph: nodeIds && {
+      id: "frame",
+      kind: "named",
+      title: "Invoices",
+      nodeIds,
+    },
     nodes: [
       step("source"),
       step("engine", {
@@ -149,10 +153,11 @@ const target = {
 
 function libraryBatch(
   count: number,
-  mode: SavedGraphOrigin["collection_mode"] = "map",
+  mode: CanvasOrigin["collection_mode"] = "map",
 ): RunFlowInput {
   const base = input(["source"]);
-  const origin: SavedGraphOrigin = {
+  const origin: CanvasOrigin = {
+    role: "constant",
     id: "images",
     to_node: "read",
     to_port: "document",
@@ -175,6 +180,7 @@ function launchHarness() {
   const actions = {
     runSelected: vi.fn(),
     runAll: vi.fn(),
+    runGraph: vi.fn(),
     focusStep: vi.fn(),
     pickEngine: vi.fn(),
     closeDiscovery: vi.fn(),
@@ -332,13 +338,71 @@ describe("active graph run plan", () => {
     act(() => hook.result.current.launch.startRunFlow());
     act(() => hook.result.current.launch.startRunAll());
     expect(hook.result.current.launch.state).toBe(pending);
+    expect(actions.runGraph).not.toHaveBeenCalled();
     expect(actions.runSelected).not.toHaveBeenCalled();
     expect(actions.runAll).not.toHaveBeenCalled();
     act(() => hook.result.current.launch.confirmLargeRun());
+    expect(actions.runGraph).toHaveBeenCalledExactlyOnceWith("frame");
+    expect(actions.runSelected).not.toHaveBeenCalled();
+  });
+
+  it("runs an active Graph as that Graph from the dock", async () => {
+    const { useHarness, actions } = launchHarness();
+    const hook = await renderHook(useHarness, {
+      ...libraryBatch(3),
+      activeGraph: group,
+    });
+
+    act(() => hook.result.current.launch.startRunFlow());
+
+    expect(actions.runGraph).toHaveBeenCalledExactlyOnceWith("frame");
+    expect(actions.runSelected).not.toHaveBeenCalled();
+    expect(actions.runAll).not.toHaveBeenCalled();
+  });
+
+  it("runs an unnamed group as its own steps, because no Graph holds them", async () => {
+    const { useHarness, actions } = launchHarness();
+    const hook = await renderHook(useHarness, {
+      ...libraryBatch(3),
+      canvas: {
+        definitionKey: "main",
+        groups: [{ ...group, kind: "anonymous" }],
+      },
+    });
+
+    act(() => hook.result.current.launch.startGraph(target));
+
     expect(actions.runSelected).toHaveBeenCalledExactlyOnceWith([
       "read",
       "summary",
     ]);
+    expect(actions.runGraph).not.toHaveBeenCalled();
+  });
+
+  it("offers Stop on the Graph a Run was asked of, and names it", async () => {
+    const run = {
+      runId: "graph-run",
+      scopeGraphId: "frame",
+      skippedNodeIds: [],
+      scope: "all",
+      targets: [],
+      status: "running",
+      startedFingerprint: "v1",
+      createdAt: "now",
+      progressSnapshot: ["read", "summary"],
+      stopping: false,
+    } as const;
+    const { result } = await renderHook(useRunFlow, {
+      ...libraryBatch(3),
+      ownRuns: [run],
+      ownRunsOnOpenGraph: [run],
+    });
+
+    const plan = result.current.planForGraph(target);
+
+    expect(plan?.model).toMatchObject({ kind: "stop", runId: "graph-run" });
+    expect(result.current.activity).toMatchObject({ targetName: "Invoices" });
+    expect(result.current.allRun.model.kind).toBe("run");
   });
 
   it("cannot reuse a stale zone action or confirmation after changing definitions, members or cost", async () => {
@@ -458,7 +522,8 @@ describe("active graph run plan", () => {
     const props = libraryBatch(3);
     const sourceRun = {
       runId: "source-run",
-      graphId: "main",
+      scopeGraphId: "main",
+      skippedNodeIds: [],
       scope: "selected",
       targets: [{ node_id: "source", call_path: [] }],
       status: "running",
@@ -481,16 +546,14 @@ describe("active graph run plan", () => {
     expect(flow.model).toMatchObject({ kind: "stop", runId: "source-run" });
     expect(flow.allRun.model).toMatchObject({ kind: "run", enabled: true });
     expect(plan?.model).toMatchObject({ kind: "run", enabled: true });
-    expect(actions.runSelected).toHaveBeenCalledExactlyOnceWith([
-      "read",
-      "summary",
-    ]);
+    expect(actions.runGraph).toHaveBeenCalledExactlyOnceWith("frame");
   });
 
   it("resolves mapped counts for the displayed Run from the subscriber's snapshot", async () => {
     const run = {
       runId: "read-run",
-      graphId: "main",
+      scopeGraphId: "main",
+      skippedNodeIds: [],
       scope: "selected",
       targets: [{ node_id: "read", call_path: [] }],
       status: "running",
@@ -520,7 +583,8 @@ describe("active graph run plan", () => {
     const props = libraryBatch(3);
     const invoices = {
       runId: "invoices",
-      graphId: "main",
+      scopeGraphId: "main",
+      skippedNodeIds: [],
       scope: "selected",
       targets: [
         { node_id: "summary", call_path: [] },
@@ -539,7 +603,11 @@ describe("active graph run plan", () => {
       progressSnapshot: ["source"],
       stopping: false,
     };
-    const background = { ...invoices, graphId: "copy", runId: "background" };
+    const background = {
+      ...invoices,
+      scopeGraphId: "copy",
+      runId: "background",
+    };
     const hook = await renderHook(useRunFlow, {
       ...props,
       ownRuns: [invoices, source, background],
@@ -569,7 +637,8 @@ describe("active graph run plan", () => {
     const props = libraryBatch(3);
     const background = {
       runId: "background",
-      graphId: "copy",
+      scopeGraphId: "copy",
+      skippedNodeIds: [],
       scope: "selected",
       targets: [{ node_id: "source", call_path: [] }],
       status: "running",

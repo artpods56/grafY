@@ -10,6 +10,8 @@ import type { PreflightBlock, PreflightFix } from "./run-preflight";
 interface LaunchScope {
   /** Explicit graph actions keep their own target as the selection changes. */
   readonly graphTarget?: CanvasRunTarget;
+  /** The Graph the whole request is for, so the Run is recorded as that Graph's. */
+  readonly graphId?: string;
   /** Omitted for the default canvas action. An explicit empty list never runs. */
   readonly targetNodeIds?: readonly string[];
 }
@@ -65,6 +67,7 @@ export type RunLaunchAction =
 export type RunLaunchEffect =
   | { readonly kind: "closeDiscovery" }
   | { readonly kind: "runAll" }
+  | { readonly kind: "runGraph"; readonly graphId: string }
   | { readonly kind: "runSelected"; readonly nodeIds: readonly string[] }
   | { readonly kind: "focusStep"; readonly nodeId: string }
   | {
@@ -103,7 +106,8 @@ function sameScope(previous: LaunchScope, current: LaunchScope): boolean {
   if (
     previous.graphTarget?.definitionKey !==
       current.graphTarget?.definitionKey ||
-    previous.graphTarget?.groupId !== current.graphTarget?.groupId
+    previous.graphTarget?.groupId !== current.graphTarget?.groupId ||
+    previous.graphId !== current.graphId
   )
     return false;
   const targets = previous.targetNodeIds;
@@ -115,11 +119,21 @@ function sameScope(previous: LaunchScope, current: LaunchScope): boolean {
 }
 
 function launch(
-  targets: readonly string[] | undefined,
+  { graphId, targetNodeIds }: LaunchScope,
   exec: ExecEffect<RunLaunchEffect>,
 ): void {
-  if (!targets) exec({ kind: "runAll" });
-  else if (targets.length) exec({ kind: "runSelected", nodeIds: [...targets] });
+  if (targetNodeIds?.length === 0) return;
+  if (graphId) exec({ kind: "runGraph", graphId });
+  else if (!targetNodeIds) exec({ kind: "runAll" });
+  else launchSteps(targetNodeIds, exec);
+}
+
+/** The ready part of a request is named steps, never a whole Graph. */
+function launchSteps(
+  nodeIds: readonly string[],
+  exec: ExecEffect<RunLaunchEffect>,
+): void {
+  if (nodeIds.length) exec({ kind: "runSelected", nodeIds: [...nodeIds] });
 }
 
 function requestRun(
@@ -127,7 +141,7 @@ function requestRun(
   action: Extract<RunLaunchAction, { kind: "requestRun" }>,
   exec: ExecEffect<RunLaunchEffect>,
 ): RunLaunchState {
-  const { graphTarget, targetNodeIds } = action;
+  const { graphTarget, graphId, targetNodeIds } = action;
   if (!action.enabled || !action.isRunKind || targetNodeIds?.length === 0)
     return state;
   // A Run shortcut must not replace a pending approval or its ready subset.
@@ -138,7 +152,7 @@ function requestRun(
     return state;
   if (action.hasBlockers) {
     closeDiscoveryOnCompact(action.compact, exec);
-    return { kind: "preflight", graphTarget, targetNodeIds };
+    return { kind: "preflight", graphTarget, graphId, targetNodeIds };
   }
   if (action.largeRun !== null) {
     closeDiscoveryOnCompact(action.compact, exec);
@@ -146,10 +160,11 @@ function requestRun(
       kind: "confirmLargeRun",
       run: action.largeRun,
       graphTarget,
+      graphId,
       targetNodeIds,
     };
   }
-  launch(targetNodeIds, exec);
+  launch(action, exec);
   return state.kind === "idle" ? state : INITIAL_RUN_LAUNCH_STATE;
 }
 
@@ -168,11 +183,12 @@ function requestRunReady(
       kind: "confirmLargeRun",
       run: largeRun,
       graphTarget: state.graphTarget,
+      graphId: state.graphId,
       targetNodeIds,
       readyNodeIds,
     };
   }
-  launch(readyNodeIds, exec);
+  launchSteps(readyNodeIds, exec);
   return INITIAL_RUN_LAUNCH_STATE;
 }
 
@@ -201,7 +217,8 @@ function confirmLargeRun(
 ): RunLaunchState {
   if (state.kind !== "confirmLargeRun") return state;
   if (action.canRun && sameScope(state, action)) {
-    launch(state.readyNodeIds ?? state.targetNodeIds, exec);
+    if (state.readyNodeIds) launchSteps(state.readyNodeIds, exec);
+    else launch(state, exec);
   }
   return INITIAL_RUN_LAUNCH_STATE;
 }

@@ -63,7 +63,7 @@ for (const scheme of ["light", "dark"] as const) {
     );
     const nodeId = await node.getAttribute("data-card-id");
     expect(nodeId).toBeTruthy();
-    await page.goto(`${project.path}?graph=main&pane=node:${nodeId}`);
+    await page.goto(`${project.path}?pane=node:${nodeId}`);
     await expect(
       page.getByRole("button", { name: "Show on canvas" }),
     ).toBeVisible();

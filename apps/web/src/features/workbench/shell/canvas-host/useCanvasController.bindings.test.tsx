@@ -149,17 +149,15 @@ function makeInput(overrides: Record<string, unknown> = {}) {
     edges: [],
     nodesRef: { current: [] },
     edgesRef: { current: [] },
-    cardLayer: { nodes: [], edges: [], annotations: [] },
-    cardLayerRef: { current: { nodes: [], edges: [], annotations: [] } },
+    cardLayer: { nodes: [], edges: [], notes: [] },
+    cardLayerRef: { current: { nodes: [], edges: [], notes: [] } },
     setCardLayer: vi.fn(),
     cardLayerCommands: {
       commitCardLayer: vi.fn(),
       removeAnnotation: vi.fn(),
       removeArtifactCard: vi.fn(),
-      updateAnnotationColor: vi.fn(),
-      updateAnnotationLayout: vi.fn(),
-      updateAnnotationText: vi.fn(),
-      updateAnnotationTitle: vi.fn(),
+      updateNoteColor: vi.fn(),
+      updateNoteText: vi.fn(),
       updateArtifactCardEdge: vi.fn(),
       updateArtifactCardLayout: vi.fn(),
       updateArtifactCardTitle: vi.fn(),
@@ -310,7 +308,7 @@ describe("useCanvasController canvasProps bindings", () => {
       makeInput({
         nodes: [{ id: "n1", data: {} }],
         nodesRef: { current: [{ id: "n1", data: {} }] },
-        cardLayer: { nodes: [], edges: [], annotations: [] },
+        cardLayer: { nodes: [], edges: [], notes: [] },
         projectRoom: { presenceStore: {}, localSessionId: "session-1" },
         scene: sceneWithCards([{ ...CELL_CARD, col: 3 }]),
       }),
@@ -382,7 +380,7 @@ describe("useCanvasController canvasProps bindings", () => {
 });
 
 /** The one note on the canvas, as the card layer and the scene know it. */
-const NOTE_LAYER = { nodes: [], edges: [], annotations: [{ id: "note-1" }] };
+const NOTE_LAYER = { nodes: [], edges: [], notes: [{ id: "note-1" }] };
 
 function noteScene() {
   const scene = sceneWithCards([
@@ -401,11 +399,8 @@ function noteScene() {
   scene.cellScene.surfaceById = {
     "note-1": {
       kind: "annotation",
-      variant: "note",
-      title: "",
       bodyText: "",
       color: "slate",
-      memberIds: [],
     },
   } as never;
   return scene;

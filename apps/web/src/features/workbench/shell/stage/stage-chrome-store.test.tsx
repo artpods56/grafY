@@ -102,7 +102,6 @@ function makePerson(id: string, name: string): PresencePerson {
     name,
     color: "#3b82f6",
     own: false,
-    graphId: "g1",
     activity: null,
     focusNodeIds: [],
     hasCursor: false,
@@ -491,7 +490,6 @@ describe("useStageChromeStore & real render isolation", () => {
     const presenceStore = new ProjectRoomPresenceStore();
     const chromeStore = createStageChromeStore(false);
     const canvasRef = React.createRef<HTMLElement>();
-    const openGraph = vi.fn();
 
     let bodyRenders = 0;
     let projectBarRenders = 0;
@@ -500,11 +498,9 @@ describe("useStageChromeStore & real render isolation", () => {
     function StagePresenceOwner() {
       const canvasPresence = usePresenceFollow({
         store: presenceStore,
-        openGraphId: "g1",
         camera: null,
         canvasRef,
         cards: [],
-        openGraph,
         visible: true,
       });
 
@@ -577,7 +573,6 @@ describe("useStageChromeStore & real render isolation", () => {
               color: "#3b82f6",
             },
             source: "browser",
-            graph_id: "g1",
             presence_sequence: 1,
             cursor: null,
             selected_node_ids: [],
@@ -616,7 +611,6 @@ describe("useStageChromeStore & real render isolation", () => {
               color: "#3b82f6",
             },
             source: "browser",
-            graph_id: "g1",
             presence_sequence: 2,
             cursor: null,
             selected_node_ids: [],

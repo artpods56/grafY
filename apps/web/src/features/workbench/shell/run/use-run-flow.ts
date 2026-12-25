@@ -7,11 +7,7 @@ import {
 import * as React from "react";
 
 import { t } from "@/lib/i18n";
-import type {
-  ActiveRunSummary,
-  SavedGraphNode,
-  SavedGraphOrigin,
-} from "@/lib/api";
+import type { ActiveRunSummary, CanvasNode, CanvasOrigin } from "@/lib/api";
 
 import {
   isServiceProviderNode,
@@ -48,7 +44,7 @@ import {
 /** A mapped step bound to an engine reads this many items or more: confirm first. */
 export const LARGE_RUN_ITEMS = 50;
 
-type GraphMembers = Pick<CanvasGraphGroup, "title" | "nodeIds">;
+type GraphMembers = Pick<CanvasGraphGroup, "id" | "kind" | "title" | "nodeIds">;
 
 export interface RunFlowInput {
   windowSizes?: WindowSizes;
@@ -59,8 +55,8 @@ export interface RunFlowInput {
   };
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
-  readonly savedNodes: readonly SavedGraphNode[] | null;
+  readonly origins: readonly CanvasOrigin[];
+  readonly savedNodes: readonly CanvasNode[] | null;
   readonly nodeSecretStatuses: NodeSecretStatusesByNode;
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
@@ -80,6 +76,8 @@ export interface RunPlan {
 }
 
 interface GraphRunPlan extends RunPlan {
+  /** The Graph these steps are; null for a group the canvas only works out. */
+  readonly graphId: string | null;
   readonly targetNodeIds: readonly string[];
 }
 
@@ -91,6 +89,7 @@ export interface RunFlow extends RunPlan {
   /** Project activity is independent of the selected launch scope. */
   readonly activity: RunActivityModel;
   cropErrors: ReadonlyMap<string, string>;
+  readonly graphId: string | null;
   /** null means the server's default scope. An empty graph must never send it. */
   readonly targetNodeIds: readonly string[] | null;
   /** The open Graph's steps, in canvas order. */
@@ -206,6 +205,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
         : null;
       return {
         graph,
+        graphId: group.kind === "named" ? group.id : null,
         preflight: { blocked, ready: readyTargets },
         costCandidates: readyDependencies
           ? candidates.filter((id) => readyDependencies.has(id))
@@ -352,12 +352,14 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
   };
   const graphPlan = ({
     graph,
+    graphId,
     preflight,
     costCandidates,
     targetNodeIds,
   }: ReturnType<typeof checkGraph>): GraphRunPlan => {
-    const match = ownRunForTargets(ownRunsOnOpenGraph, graph.targets);
+    const match = ownRunForTargets(ownRunsOnOpenGraph, graph.targets, graphId);
     return {
+      graphId,
       model: runButtonModel({
         ...shared,
         graph,
@@ -390,7 +392,12 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       displayed?.progressSnapshot.includes(step.id),
   );
   const targetName = (run: OwnRunState) => {
-    if (run.scope === "all") return t("run.active.all");
+    if (run.scope === "all") {
+      const graph = canvas?.groups.find(
+        (group) => group.kind === "named" && group.id === run.scopeGraphId,
+      );
+      return graph?.title ?? t("run.active.all");
+    }
     const first = run.targets[0];
     if (!first) return working?.title;
     if (run.targets.length === 1)
@@ -418,6 +425,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     activity: displayed ? { ...activity(), withItems: activity } : allRun.model,
     cropErrors,
     ...(activePlan ?? allRun),
+    graphId: activePlan?.graphId ?? null,
     targetNodeIds: activePlan?.targetNodeIds ?? null,
     planForGraph,
     steps,

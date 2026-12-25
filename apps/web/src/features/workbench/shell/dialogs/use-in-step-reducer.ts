@@ -4,7 +4,7 @@ import type {
   ArtifactTypeKey,
   NodeSpec,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
@@ -44,7 +44,7 @@ export interface UseInStepContext {
   readonly steps: readonly UseInStepStep[];
   /** Steps that may be added (the catalog). */
   readonly catalog: readonly NodeSpec[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly feeds: readonly UseInStepFeed[];
   readonly conversions: readonly ArtifactConversionSpec[];
 }

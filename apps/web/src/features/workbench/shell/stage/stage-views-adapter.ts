@@ -8,10 +8,12 @@
 
 import type { PaneSyncMode } from "../../artifacts/artifact-interactions";
 import { MAX_VISIBLE_COLUMN_COUNT } from "../../artifacts/artifact-renderers/table/constants";
+import type { ProjectView } from "@/lib/api";
+
 import {
   bindViewResults,
+  MAX_SAVED_VIEWS,
   type ResultCardForOutput,
-  type SavedPresentationView,
 } from "../../artifacts/saved-views";
 import { createUuid } from "../../authoring/uuid";
 import { clampRatio, listLeafPaneIds } from "./stage-layout-reducer";
@@ -24,10 +26,8 @@ import type {
   StageView,
 } from "./stage-types";
 
-export type { SavedPresentationView } from "../../artifacts/saved-views";
-
-/** The room refuses a presentation with more views than this. */
-export const MAX_SAVED_VIEWS = 20;
+export type SavedPresentationView = ProjectView;
+export { MAX_SAVED_VIEWS };
 export const SAVED_VIEW_TITLE_MAX_LENGTH = 120;
 /** Every saved view id starts with this, which is how `?view=` tells one apart. */
 export const SAVED_VIEW_ID_PREFIX = "view-";

@@ -3,7 +3,7 @@ import type {
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import {
@@ -82,9 +82,11 @@ export interface GisLayerPlanInput {
   /** The graph as it stands, for existing-map wiring and placement. */
   readonly nodes: readonly GisLayerPlanNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   /** Every card on the canvas, in cells, for free-cell placement. */
   readonly cards: readonly CellRect[];
+  /** The Graph everything the plan adds belongs to. */
+  readonly graphId: string | null;
   /** The visible canvas centre, in world coordinates. */
   readonly anchor: XYPosition;
   /** Injected for deterministic tests; defaults to `createUuid`. */
@@ -535,7 +537,7 @@ export function planGisLayer(input: GisLayerPlanInput): GisLayerPlan | null {
     const node = tabNodes[i];
     const pos = nodePositions[i];
     if (!node || !pos) continue;
-    commands.push(addNodeCommand(node.id, node.data, pos));
+    commands.push(addNodeCommand(node.id, node.data, pos, input.graphId));
   }
 
   // 2. Card → first node (file tabs), via artifactDropCommands.
@@ -579,6 +581,7 @@ export function planGisLayer(input: GisLayerPlanInput): GisLayerPlan | null {
           targetPlan.composeNode.id,
           targetPlan.composeNode.data,
           composePos,
+          input.graphId,
         ),
       );
     }

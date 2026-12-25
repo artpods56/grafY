@@ -6,7 +6,7 @@ import type {
   ArtifactRef,
   ArtifactTypeSpec,
   NodeRegistry,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
@@ -31,7 +31,7 @@ import type { LiveToolPatch, PaneSource, StagePane } from "./stage-types";
 
 export interface StagePaneData extends Pick<
   PaneLiveToolHost,
-  "projectGraphs" | "secretStatusesRevision" | "secretStatusesByGraph"
+  "canvas" | "secretStatusesRevision" | "secretStatuses"
 > {
   readonly onUpdateLiveToolSource?: (
     paneId: string,
@@ -39,7 +39,6 @@ export interface StagePaneData extends Pick<
   ) => void;
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly refreshToken: number;
   readonly artifactTypes: readonly ArtifactTypeSpec[];
   /** The catalog: artifact types for the config pane, conversions for live calls. */
@@ -48,7 +47,7 @@ export interface StagePaneData extends Pick<
   readonly cardEdges: readonly ArtifactCardEdge[];
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
   readonly canEdit: boolean;

@@ -23,7 +23,6 @@ function snapshot(overrides: Partial<ViewSnapshot> = {}): ViewSnapshot {
   return {
     session_id: "sess-1",
     view_id: "view-1",
-    graph_id: "main",
     revision: 3,
     active_pane_id: "places",
     view_title: "Historical sources",
@@ -36,7 +35,6 @@ function snapshot(overrides: Partial<ViewSnapshot> = {}): ViewSnapshot {
 const opening: ViewFollowState = {
   kind: "opening",
   pointer,
-  graphId: "main",
   continuous: true,
 };
 const following: ViewFollowState = {
@@ -47,16 +45,10 @@ const following: ViewFollowState = {
 describe("reduceViewFollow", () => {
   it("opens continuous and jump sessions alike", () => {
     expect(
-      run(
-        { kind: "idle" },
-        { kind: "open", pointer, graphId: "main", continuous: true },
-      ),
+      run({ kind: "idle" }, { kind: "open", pointer, continuous: true }),
     ).toEqual(opening);
     expect(
-      run(
-        { kind: "idle" },
-        { kind: "open", pointer, graphId: "main", continuous: false },
-      ),
+      run({ kind: "idle" }, { kind: "open", pointer, continuous: false }),
     ).toEqual({ ...opening, continuous: false });
     // Switching the follow target re-opens on the new pointer.
     const other = { ...pointer, session_id: "sess-2" };
@@ -64,13 +56,11 @@ describe("reduceViewFollow", () => {
       run(following, {
         kind: "open",
         pointer: other,
-        graphId: "main",
         continuous: true,
       }),
     ).toEqual({
       kind: "opening",
       pointer: other,
-      graphId: "main",
       continuous: true,
     });
   });
@@ -107,7 +97,7 @@ describe("reduceViewFollow", () => {
     ).toBe(opening);
   });
 
-  it("drops snapshots for another session, view, graph or the wrong view id", () => {
+  it("drops snapshots for another session, view or the wrong view id", () => {
     expect(
       run(following, {
         kind: "received",
@@ -118,12 +108,6 @@ describe("reduceViewFollow", () => {
       run(following, {
         kind: "received",
         snapshot: snapshot({ view_id: "view-2" }),
-      }),
-    ).toBe(following);
-    expect(
-      run(following, {
-        kind: "received",
-        snapshot: snapshot({ graph_id: "other" }),
       }),
     ).toBe(following);
     expect(

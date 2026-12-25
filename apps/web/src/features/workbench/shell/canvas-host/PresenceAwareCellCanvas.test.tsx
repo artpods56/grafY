@@ -37,7 +37,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-function participant(sessionId: string, graphId: string): PresenceParticipant {
+function participant(sessionId: string): PresenceParticipant {
   return {
     project_room_session_id: sessionId,
     actor: {
@@ -45,7 +45,6 @@ function participant(sessionId: string, graphId: string): PresenceParticipant {
       display_name: "Ada",
       color: "teal",
     },
-    graph_id: graphId,
     presence_sequence: 1,
     cursor: { x: 20, y: 40 },
     selected_node_ids: [],
@@ -56,7 +55,7 @@ function participant(sessionId: string, graphId: string): PresenceParticipant {
   };
 }
 
-async function render(store: ProjectRoomPresenceStore, graphId: string | null) {
+async function render(store: ProjectRoomPresenceStore) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -67,7 +66,7 @@ async function render(store: ProjectRoomPresenceStore, graphId: string | null) {
         {...({} as Omit<CellCanvasProps, "remotePeers">)}
         presenceStore={store}
         localSessionId="local"
-        graphId={graphId}
+        projectId="project"
       />,
     );
   });
@@ -78,42 +77,31 @@ function lastCanvasProps() {
 }
 
 describe("PresenceAwareCellCanvas", () => {
-  it("hands the canvas the remote peers on the open graph", async () => {
+  it("hands the canvas every remote peer in the Project", async () => {
     const store = new ProjectRoomPresenceStore();
     store.replaceParticipants(
-      [
-        participant("local", "graph"),
-        participant("remote", "graph"),
-        participant("elsewhere", "other"),
-      ],
+      [participant("local"), participant("remote"), participant("elsewhere")],
       "local",
     );
-    await render(store, "graph");
+    await render(store);
     const props = lastCanvasProps();
-    expect(props.remoteDragScope).toBe("graph");
+    expect(props.remoteDragScope).toBe("project");
     expect(
       (props.remotePeers as Array<{ sessionId: string }>).map(
         (peer) => peer.sessionId,
       ),
-    ).toEqual(["remote"]);
+    ).toEqual(["remote", "elsewhere"]);
     expect(props).not.toHaveProperty("presenceStore");
   });
 
   it("re-renders the canvas when presence changes", async () => {
     const store = new ProjectRoomPresenceStore();
-    await render(store, "graph");
+    await render(store);
     expect(lastCanvasProps().remotePeers).toEqual([]);
     await act(async () => {
-      store.replaceParticipants([participant("remote", "graph")], "local");
+      store.replaceParticipants([participant("remote")], "local");
     });
     expect((lastCanvasProps().remotePeers as unknown[]).length).toBe(1);
-  });
-
-  it("shows no peers without an open graph", async () => {
-    const store = new ProjectRoomPresenceStore();
-    store.replaceParticipants([participant("remote", "graph")], "local");
-    await render(store, null);
-    expect(lastCanvasProps().remotePeers).toEqual([]);
   });
 });
 

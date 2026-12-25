@@ -7,38 +7,19 @@ import type { WorldBounds } from "../../cell-canvas/use-cell-viewport";
  */
 export type PresenceFollowState =
   | { readonly kind: "idle" }
-  /** Waiting for another Graph to open before showing the person in it. */
-  | { readonly kind: "jumping"; readonly key: string; readonly graphId: string }
   | { readonly kind: "following"; readonly key: string };
 
 export type PresenceFollowAction =
-  | {
-      readonly kind: "jump";
-      readonly key: string;
-      readonly graphId: string;
-      readonly openGraphId: string | null;
-    }
-  | {
-      readonly kind: "follow";
-      readonly key: string;
-      readonly graphId: string | null;
-      readonly openGraphId: string | null;
-    }
-  /** A Graph opened and the canvas finished fitting it. */
-  | {
-      readonly kind: "graphSettled";
-      readonly graphId: string | null;
-      /** Where the followed person is, or null when nobody is followed. */
-      readonly followedGraphId: string | null;
-    }
-  /** The local person pressed, panned or zoomed the canvas, or pressed Esc. */
+  | { readonly kind: "jump"; readonly key: string }
+  | { readonly kind: "follow"; readonly key: string }
   | { readonly kind: "cameraTaken" }
   | { readonly kind: "stop" }
   | { readonly kind: "peopleChanged"; readonly keys: ReadonlySet<string> };
 
-export type PresenceFollowEffect =
-  | { readonly kind: "openGraph"; readonly graphId: string }
-  | { readonly kind: "show"; readonly key: string };
+export type PresenceFollowEffect = {
+  readonly kind: "show";
+  readonly key: string;
+};
 
 export const IDLE_FOLLOW: PresenceFollowState = { kind: "idle" };
 
@@ -51,38 +32,19 @@ export function reducePresenceFollow(
     case "jump": {
       const alreadyFollowed =
         state.kind === "following" && state.key === action.key;
-      if (action.graphId !== action.openGraphId) {
-        exec({ kind: "openGraph", graphId: action.graphId });
-        if (alreadyFollowed) return state;
-        return { kind: "jumping", key: action.key, graphId: action.graphId };
-      }
       exec({ kind: "show", key: action.key });
       return alreadyFollowed ? state : IDLE_FOLLOW;
     }
     case "follow":
-      if (action.graphId !== null && action.graphId !== action.openGraphId) {
-        exec({ kind: "openGraph", graphId: action.graphId });
-      }
       return { kind: "following", key: action.key };
-    case "graphSettled":
-      if (state.kind === "jumping" && state.graphId === action.graphId) {
-        exec({ kind: "show", key: state.key });
-        return IDLE_FOLLOW;
-      }
-      // Opening a Graph the followed person is not on is going somewhere else.
-      if (
-        state.kind === "following" &&
-        action.followedGraphId !== action.graphId
-      ) {
-        return IDLE_FOLLOW;
-      }
-      return state;
     case "cameraTaken":
+      return state.kind === "following" ? IDLE_FOLLOW : state;
     case "stop":
       return IDLE_FOLLOW;
     case "peopleChanged":
-      if (state.kind === "idle" || action.keys.has(state.key)) return state;
-      return IDLE_FOLLOW;
+      if (state.kind === "following" && !action.keys.has(state.key))
+        return IDLE_FOLLOW;
+      return state;
   }
 }
 

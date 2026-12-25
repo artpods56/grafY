@@ -27,7 +27,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: "run-1",
     workspace_id: "w",
     project_id: "p",
-    graph_id: "local",
+    scope_graph_id: "local",
     targets: [{ node_id: "read", call_path: [] }],
     status: "succeeded",
     started_by: null,
@@ -44,6 +44,7 @@ function run(overrides: Partial<Run> = {}): Run {
 async function mount(
   runs: readonly Run[],
   overrides: Partial<RunsPanelContext> = {},
+  graphId: string | null = "local",
 ) {
   const ctx: RunsPanelContext = {
     revision: 0,
@@ -54,7 +55,6 @@ async function mount(
     canStart: true,
     canCancel: false,
     ownRunIds: new Set(),
-    hasBackgroundRuns: false,
     cancellingRunIds: new Set(),
     onStop: vi.fn(),
     onRun: vi.fn(),
@@ -69,7 +69,7 @@ async function mount(
         <RunsPanel
           workspaceId="w"
           projectId="p"
-          graphId="local"
+          graphId={graphId}
           nodeTitles={{ read: "Read document", write: "Write table" }}
           registry={null}
           canSave
@@ -153,10 +153,10 @@ describe("RunsPanel", () => {
     const ctx = await mount(
       [
         active,
-        { ...active, id: "run-2", graph_id: "other" },
+        { ...active, id: "run-2", scope_graph_id: "other" },
         run({ id: "done" }),
       ],
-      { ownRunIds: new Set([active.id, "run-2"]), hasBackgroundRuns: true },
+      { ownRunIds: new Set([active.id, "run-2"]) },
     );
 
     const stops = document.querySelectorAll<HTMLButtonElement>(
@@ -229,7 +229,6 @@ describe("RunsPanel", () => {
     expect(ctx.onFailureAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "step.show",
-        graphId: "local",
         nodeId: "read",
       }),
     );
@@ -266,7 +265,6 @@ describe("RunsPanel", () => {
       expect.objectContaining({
         action: "run.retryFailed",
         nodeId: "read",
-        graphId: "local",
       }),
     );
   });
@@ -295,14 +293,14 @@ describe("RunsPanel", () => {
     ).toBeNull();
   });
 
-  it("keeps a called graph's credential remedy off the local engine", async () => {
+  it("keeps a call's credential remedy off the engine on the canvas", async () => {
     await mount([
       run({
         status: "failed",
         error_code: "missing_key",
         error_detail: {
           node_id: "write",
-          step: { node_id: "read", graph_id: "other" },
+          step: { node_id: "read", call_path: ["called"] },
         },
       }),
     ]);
@@ -311,13 +309,50 @@ describe("RunsPanel", () => {
     expect(problem.querySelector("button")).toBeNull();
   });
 
-  it("offers one retry in place and keeps the original unscoped request", async () => {
-    const ctx = await mount([run({ status: "interrupted", targets: [] })]);
+  it("offers one retry in place, of the whole canvas when that was asked for", async () => {
+    const ctx = await mount([
+      run({ status: "interrupted", scope_graph_id: null, targets: [] }),
+    ]);
     expect(
       document.querySelector('button[aria-label="Run these steps again"]'),
     ).toBeNull();
     click(button("Run again"));
-    expect(ctx.onRunAgain).toHaveBeenCalledWith("local", []);
+    expect(ctx.onRunAgain).toHaveBeenCalledExactlyOnceWith(null, []);
+  });
+
+  it("repeats a Graph's Run on that Graph while another Graph is active", async () => {
+    const ctx = await mount([run({ scope_graph_id: "other", targets: [] })], {
+      canRepeatAll: false,
+      canRepeatGraph: (graphId) => graphId === "other",
+    });
+
+    click(get('button[aria-label="Run these steps again"]'));
+
+    expect(ctx.onRunAgain).toHaveBeenCalledExactlyOnceWith("other", []);
+  });
+
+  it("lists every Run, and no Graph filter, while no Graph is active", async () => {
+    await mount(
+      [run({ scope_graph_id: null }), run({ id: "other" })],
+      {},
+      null,
+    );
+
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["All graphs"]);
+    expect(get("[data-runs-footer]").textContent).toContain("2 runs");
+    expect(api.listRuns).toHaveBeenCalledExactlyOnceWith("w", "p", {});
+  });
+
+  it("asks the server for the active Graph's Runs", async () => {
+    await mount([run()]);
+
+    await act(async () => button("This graph").click());
+
+    expect(api.listRuns).toHaveBeenLastCalledWith("w", "p", {
+      graphId: "local",
+    });
   });
 
   it("keeps a working step history and offers retry when a sibling request fails", async () => {
@@ -353,34 +388,32 @@ describe("RunsPanel", () => {
     expect(document.body.textContent).toContain("No step's output changed");
   });
 
-  it("only repeats a scope this graph can reproduce", async () => {
+  it("only repeats a Run whose steps or Graph are still on the canvas", async () => {
     const ctx = await mount(
       [
         run(),
-        run({ id: "all", targets: [] }),
+        run({ id: "all", scope_graph_id: null, targets: [] }),
         run({
           id: "nested",
           targets: [{ node_id: "read", call_path: ["called"] }],
         }),
-        run({ id: "foreign", graph_id: "other" }),
+        run({
+          id: "deleted step",
+          targets: [{ node_id: "gone", call_path: [] }],
+        }),
+        run({ id: "deleted graph", scope_graph_id: "gone", targets: [] }),
       ],
       { canRepeatAll: false },
     );
-    await act(async () => button("All graphs").click());
-    expect(get("[data-runs-footer]").textContent).toContain("4 runs");
+    expect(get("[data-runs-footer]").textContent).toContain("5 runs");
     const repeat = 'button[aria-label="Run these steps again"]';
     expect(document.querySelectorAll(repeat)).toHaveLength(1);
     click(get(repeat));
     expect(ctx.onRunAgain).toHaveBeenCalledWith("local", ["read"]);
-    const foreign = [...document.querySelectorAll("[data-run-row]")].find(
-      (row) => row.textContent?.includes("Archive"),
-    );
-    expect(foreign).toBeTruthy();
-    expect(foreign?.textContent).not.toContain("Read document");
   });
 
   it("switches an open panel to All graphs when allGraphsRequest increments", async () => {
-    const runs = [run(), run({ id: "foreign", graph_id: "other" })];
+    const runs = [run(), run({ id: "foreign", scope_graph_id: "other" })];
     api.listRuns.mockResolvedValue({ runs });
     const container = document.createElement("div");
     document.body.append(container);
@@ -394,7 +427,6 @@ describe("RunsPanel", () => {
       canStart: true,
       canCancel: false,
       ownRunIds: new Set(),
-      hasBackgroundRuns: false,
       allGraphsRequest: 0,
       cancellingRunIds: new Set(),
       onStop: vi.fn(),
@@ -420,12 +452,11 @@ describe("RunsPanel", () => {
 
     try {
       await act(async () => root.render(view(baseCtx)));
+      await act(async () => button("This graph").click());
       expect(get("[data-runs-footer]").textContent).toContain("1 run");
 
       await act(async () =>
-        root.render(
-          view({ ...baseCtx, hasBackgroundRuns: true, allGraphsRequest: 1 }),
-        ),
+        root.render(view({ ...baseCtx, allGraphsRequest: 1 })),
       );
       expect(get("[data-runs-footer]").textContent).toContain("2 runs");
     } finally {

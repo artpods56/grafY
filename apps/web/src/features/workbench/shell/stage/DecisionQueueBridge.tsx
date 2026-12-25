@@ -1225,15 +1225,8 @@ function DecisionQueue({
 
   const liveTool = useLiveNodeTool({
     workspaceId,
-    projectId: liveGraph?.projectId ?? null,
-    graphId: liveGraph?.graphId ?? null,
-    projectGraphs: liveGraph?.projectGraphs,
-    secretStatusesByGraph: liveGraph?.secretStatusesByGraph,
+    host: liveGraph ?? null,
     selection: lookupSelection,
-    nodes: liveGraph?.nodes ?? [],
-    edges: liveGraph?.edges ?? [],
-    registry: liveGraph?.registry ?? null,
-    canStartRun: liveGraph?.canStartRun ?? false,
     scopeKey: JSON.stringify([
       itemsArtifactId,
       activeItem?.key,
@@ -1349,20 +1342,20 @@ function DecisionQueue({
   // Every Project tool that answers with place candidates, whatever record is
   // in hand: a probe with a point admits tools that need one.
   const setupTools = React.useMemo<readonly PlaceLookupToolOption[]>(() => {
-    if (!liveGraph?.registry || !liveGraph.graphId) return [];
-    const openGraphId = liveGraph.graphId;
+    if (!liveGraph?.registry) return [];
     return followableLookupTools(
       matchingProjectToolsForSelection(
         { kind: "geo-query", name: "place", near: { lon: 0, lat: 0 } },
         liveGraph,
-        liveGraph.projectGraphs,
         liveGraph.registry,
       ),
     ).map((tool) => ({
-      key: tool.toolKey ?? toolKey(tool.graphId ?? openGraphId, tool.nodeId),
+      key:
+        tool.toolKey ??
+        toolKey({ graphId: tool.graphId, nodeId: tool.nodeId }) ??
+        "",
       title: tool.title,
-      graphId:
-        tool.graphId && tool.graphId !== openGraphId ? tool.graphId : null,
+      graphId: tool.graphId ?? null,
       nodeId: tool.nodeId,
     }));
   }, [liveGraph]);
@@ -1374,7 +1367,7 @@ function DecisionQueue({
     !!liveGraph &&
     (canCreateGeoNames || canCreateSgkp || setupTools.length > 0);
   const toolKeyForSource = (source: LiveToolSource) =>
-    toolKey(source.graphId ?? liveGraph?.graphId ?? "", source.nodeId);
+    toolKey({ graphId: source.graphId, nodeId: source.nodeId }) ?? "";
 
   const [preview, setPreview] = React.useState<{
     key: string;
@@ -1640,7 +1633,6 @@ function DecisionQueue({
     const tool = matchingProjectToolsForSelection(
       record.selection,
       liveGraph,
-      liveGraph.projectGraphs,
       liveGraph.registry,
     ).find((entry) => entry.toolKey === value.toolKey);
     if (!tool) return null;
@@ -1662,7 +1654,7 @@ function DecisionQueue({
   const followTools = followableLookupTools(lookupTools).filter(
     (tool) =>
       !pinned.some(({ source }) =>
-        sameLiveToolTarget(source, sourceForTool(tool, liveGraph?.graphId)),
+        sameLiveToolTarget(source, sourceForTool(tool)),
       ),
   );
   const reviewSplitRatio =
@@ -1672,12 +1664,7 @@ function DecisionQueue({
         ? 0.45
         : undefined;
   const followInPane = (tool: MatchedGraphTool) =>
-    onSplitPane(
-      queuePaneId,
-      "col",
-      sourceForTool(tool, liveGraph?.graphId),
-      reviewSplitRatio,
-    );
+    onSplitPane(queuePaneId, "col", sourceForTool(tool), reviewSplitRatio);
 
   const geonamesAccounts = React.useMemo(
     () =>
@@ -1773,10 +1760,7 @@ function DecisionQueue({
       }
       const follow = value.mode === "follow";
       const patch: LiveToolPatch = {
-        graphId:
-          target.graphId && target.graphId !== liveGraph?.graphId
-            ? target.graphId
-            : null,
+        graphId: target.graphId,
         nodeId: target.nodeId,
         ...lookupInputColumns(value),
         targetMapPaneIds: availableMaps.length

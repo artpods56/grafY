@@ -11,7 +11,8 @@ import type {
   ArtifactPreviewKind,
   CellExecutionAppendixOutput,
 } from "../../cell-canvas/cell-contracts";
-import { cellToWorldOrigin, type CellRect } from "../../cell-canvas/cell-model";
+import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
+import { obstaclesInGraph, type PlacedCard } from "./graph-placement";
 import { artifactFootprint, freeArtifactSlot } from "./placement";
 
 /** Cells between a step and the output card placed beside it. */
@@ -33,7 +34,9 @@ export type OutputPlacementInput = {
   /** The output cards on the canvas and the links that feed them. */
   readonly cardLayer: Pick<ArtifactCardCanvasState, "nodes" | "edges">;
   /** Every card on the canvas, in cells: where a placed card must not land. */
-  readonly cards: readonly (CellRect & { readonly id: string })[];
+  readonly cards: readonly PlacedCard[];
+  /** The Graph of the step, which a placed card joins. */
+  readonly graphId?: string | null;
 };
 
 /**
@@ -51,6 +54,7 @@ export function planOutputPlacement({
   previewKind,
   cardLayer,
   cards,
+  graphId = null,
 }: OutputPlacementInput): OutputPlacementPlan | null {
   const artifactCardIds = new Set(cardLayer.nodes.map((node) => node.id));
   const bound = cardLayer.edges.filter(
@@ -70,7 +74,7 @@ export function planOutputPlacement({
       row: step.row,
       ...artifactFootprint(previewKind),
     },
-    cards,
+    obstaclesInGraph(cards, graphId),
     OUTPUT_CARD_GAP_CELLS,
   );
   return { kind: "place", origin: cellToWorldOrigin(slot.col, slot.row) };
@@ -79,7 +83,9 @@ export function planOutputPlacement({
 export type OutputPlacementDeps = {
   readonly cardLayer: ArtifactCardCanvasState;
   /** The canvas's cards; null before there is a scene. */
-  readonly cards: readonly (CellRect & { readonly id: string })[] | null;
+  readonly cards: readonly PlacedCard[] | null;
+  /** The Graph an item of the canvas is in. */
+  readonly graphOf: (cardId: string) => string | null;
   readonly canvasSelection: Pick<
     ReturnType<typeof useCanvasSelection>,
     "selectOnly"
@@ -103,6 +109,7 @@ const REVEAL_PADDING = 0.3;
 export function usePlaceOutputPort({
   cardLayer,
   cards,
+  graphOf,
   canvasSelection,
   cellCanvasHandle,
   placeOutputCard,
@@ -140,6 +147,7 @@ export function usePlaceOutputPort({
         previewKind: output.preview?.kind,
         cardLayer,
         cards,
+        graphId: graphOf(stepId),
       });
       if (!plan) return;
       const id =
@@ -148,8 +156,7 @@ export function usePlaceOutputPort({
           : placeOutputCard(stepId, output.port, plan.origin);
       if (!id) return;
       reveal(id);
-      if (plan.kind === "reveal")
-        canvasSelection.selectOnly({ artifactCardIds: [id] });
+      if (plan.kind === "reveal") canvasSelection.selectOnly({ cardIds: [id] });
       pendingRevealRef.current = null;
       if (visibleCards?.some((card) => card.id === id)) centre(id);
       else pendingRevealRef.current = id;

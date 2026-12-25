@@ -103,10 +103,16 @@ function makeProps(overrides: Partial<UseCanvasNodeSwapInput> = {}) {
   ];
   const authoredDocument: AuthoredGraphDocument = {
     name: "Graph",
+    graphs: [],
     nodes: [],
     edges: [],
+    cards: [],
+    bindings: [],
+    notes: [],
+    views: [],
     origins: [
       {
+        role: "constant",
         id: "origin-1",
         value: {
           artifact_id: "artifact-1",
@@ -287,17 +293,17 @@ describe("useCanvasNodeSwap", () => {
     expect(h.applyAuthoringCommands).toHaveBeenCalledTimes(1);
     const commands = h.applyAuthoringCommands.mock
       .calls[0]?.[0] as readonly GraphCommand[];
-    // remove_nodes + add_node + one rewired edge per link + one origin per migrated origin.
+    // add_node + remove_nodes + one rewired edge per link + one origin per migrated origin.
     expect(commands.map((command) => command.kind)).toEqual([
-      "remove_nodes",
       "add_node",
+      "remove_nodes",
       "add_edge",
       "add_origin",
     ]);
-    const removed = commandOf(commands, "remove_nodes", 0);
+    const removed = commandOf(commands, "remove_nodes", 1);
     expect(removed).toEqual({ kind: "remove_nodes", node_ids: ["join"] });
 
-    const added = commandOf(commands, "add_node", 1).node;
+    const added = commandOf(commands, "add_node", 0).node;
     expect(added.id).toMatch(/^node-/);
     expect(added.operator_id).toBe("text.two");
     expect(added.position).toEqual({ x: 120, y: 240 });
@@ -324,6 +330,23 @@ describe("useCanvasNodeSwap", () => {
     expect(h.selectOnly).toHaveBeenCalledWith({ nodeIds: [added.id] });
     expect(h.closeContextualDiscovery).toHaveBeenCalledTimes(1);
     expect(h.clearRunError).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the replacement in the Graph of the node it replaces", async () => {
+    const h = makeProps({ contextualDiscovery: swapSession() });
+    h.props.nodesRef.current = h.nodes.map((node) => ({
+      ...node,
+      graphId: "clean",
+    }));
+    const hook = await renderHook(useCanvasNodeSwap, h.props);
+
+    await React.act(async () => {
+      hook.result.current.swapNode({ spec: twoSpec, choices: [] });
+    });
+
+    const commands = h.applyAuthoringCommands.mock
+      .calls[0]?.[0] as readonly GraphCommand[];
+    expect(commandOf(commands, "add_node", 0).node.graph_id).toBe("clean");
   });
 
   it("swapNode no-ops without edit permission", async () => {
