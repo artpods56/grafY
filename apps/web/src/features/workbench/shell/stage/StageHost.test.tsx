@@ -596,7 +596,6 @@ describe("StageHost", () => {
 const sessionSnapshot: ViewSnapshot = {
   session_id: "sess-1",
   view_id: "view-1",
-  graph_id: "main",
   revision: 7,
   active_pane_id: "b",
   view_title: "Historical sources",

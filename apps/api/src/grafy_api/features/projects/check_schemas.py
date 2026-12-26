@@ -70,7 +70,6 @@ class OutputCheckWriteItem(ProjectApiModel):
 class PutOutputChecksRequest(ProjectApiModel):
     """Mark or unmark items of one output, all at once or not at all."""
 
-    graph_id: GraphIdentifier
     node_id: GraphIdentifier
     port: GraphIdentifier
     items: list[OutputCheckWriteItem] = Field(min_length=1, max_length=500)

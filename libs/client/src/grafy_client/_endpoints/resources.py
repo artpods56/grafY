@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from grafy_client._endpoints.admin import AdminEndpoints
-from grafy_client._endpoints.agents import AgentsEndpoints
 from grafy_client._endpoints.artifacts import ArtifactsEndpoints
 from grafy_client._endpoints.auth import AuthEndpoints
 from grafy_client._endpoints.catalog import CatalogEndpoints
@@ -23,7 +22,6 @@ from grafy_client.transport import HttpTransport
 class Resources:
     def __init__(self, transport: HttpTransport) -> None:
         self.admin = AdminEndpoints(transport)
-        self.agents = AgentsEndpoints(transport)
         self.artifacts = ArtifactsEndpoints(transport)
         self.auth = AuthEndpoints(transport)
         self.catalog = CatalogEndpoints(transport)

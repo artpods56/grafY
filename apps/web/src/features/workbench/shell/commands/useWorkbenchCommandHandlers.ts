@@ -17,9 +17,8 @@ import type { useCanvasSelection } from "../../authoring/workbench-canvas-select
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
-import type { CallTrailEntry } from "../../collaboration/workbench-sync-reducer";
+import type { CallTrailEntry } from "../project-bar/use-graph-menu";
 import { GIS_VECTOR_LAYER_OPERATOR_ID } from "../canvas-host/gis-layer-plan";
-import { planCommentPlacement } from "../canvas-host/placement";
 import type { useCanvasController } from "../canvas-host/useCanvasController";
 import type { CanvasScene } from "../canvas-host/useCanvasScene";
 import type { GisLayerDialog } from "../dialogs/gis-layer/use-gis-layer-dialog";
@@ -292,10 +291,7 @@ export function useWorkbenchCommandHandlers(
       });
     },
     "canvas.comment": () => {
-      if (!cellScene) return;
-      const at = planCommentPlacement(cellScene.graph.cards, selectedNodeIds);
-      if (!at) return;
-      const id = canvas.addAnnotation("text", at);
+      const id = canvas.addComment();
       if (id) input.revealAndFit(id);
     },
     "canvas.addNote": ({ at }) => canvas.addAnnotation("text", at),

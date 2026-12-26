@@ -19,7 +19,6 @@ from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.shared.credential_keys import resolve_credential_encryption_key
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
-from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
@@ -61,7 +60,6 @@ VALUE = "explicit-personal-key"
 class NodeAddress(TypedDict):
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     name: str
 
@@ -201,7 +199,7 @@ async def test_credentials_cannot_be_updated_or_bound_from_another_workspace(
         json={"label": "Foreign"},
     )
     foreign_binding = api.raw.put(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key/shared-binding",
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/nodes/llm/secrets/api_key/shared-binding",
         json={
             "mode": "credential",
             "credential_id": str(foreign.data.id),
@@ -311,7 +309,6 @@ async def test_editor_binding_checks_the_head_and_tracks_owner_deletion(
     applied = api.node_secrets.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
         body=wire.SharedCredentialBindingRequest.model_validate(binding),
@@ -320,7 +317,7 @@ async def test_editor_binding_checks_the_head_and_tracks_owner_deletion(
     assert applied.data.effective_source == "shared_credential"
 
     stale_binding = api.raw.put(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key/shared-binding",
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/nodes/llm/secrets/api_key/shared-binding",
         json={**binding, "expected_head_sequence": 1},
     )
 
@@ -401,7 +398,6 @@ async def test_workspace_resolution_rotation_and_actor_independence(
         address = NodeAddress(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
         )
@@ -427,9 +423,7 @@ async def test_workspace_resolution_rotation_and_actor_independence(
             resolved = await secrets.resolve_secret(
                 **address, dependencies=dependencies, actor_user_id=actor
             )
-            status_after_binding = await secrets.status(
-                WORKSPACE_ID, project_id, MAIN_GRAPH_ID
-            )
+            status_after_binding = await secrets.status(WORKSPACE_ID, project_id)
 
             assert resolved.get_secret_value() == VALUE
             assert status_after_binding.secrets[0].configured
@@ -454,9 +448,7 @@ async def test_workspace_resolution_rotation_and_actor_independence(
         assert revision_after_rotation != before
         assert rotated_value.get_secret_value() == "rotated-key"
         await vault.delete_shared(WORKSPACE_ID, credential.id)
-        state = (await secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)).secrets[
-            0
-        ]
+        state = (await secrets.status(WORKSPACE_ID, project_id)).secrets[0]
         assert state.shared_credential_missing and not state.configured
 
 
@@ -517,7 +509,6 @@ async def test_run_resolves_workspace_binding(
             await resources.node_secrets.set_shared_binding(
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
-                graph_id=MAIN_GRAPH_ID,
                 node_id="llm",
                 name="api_key",
                 mode=SharedCredentialBindingMode.CREDENTIAL,
@@ -528,7 +519,6 @@ async def test_run_resolves_workspace_binding(
             await resources.runs.start(
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
-                graph_id=MAIN_GRAPH_ID,
                 targets=[RunTarget(node_id="llm")],
                 started_by_user_id=EDITOR,
             )

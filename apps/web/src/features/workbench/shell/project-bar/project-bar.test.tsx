@@ -64,6 +64,7 @@ function nameButton(name: string): HTMLButtonElement {
 async function graphMenu(activeName: string | null) {
   const hook = await renderHook(useGraphMenu, {
     graphs: [],
+    nodes: [],
     activeName,
     openGraphId: null,
     canEdit: true,
@@ -91,14 +92,10 @@ describe("ProjectBar", () => {
           graphMenu={menu}
           projectViews={[
             {
-              graphId: "main",
-              graphName: "Main",
               viewId: "v1",
               title: "Review totals",
             },
           ]}
-          openGraphId="main"
-          switchBlocked={null}
           openInUse={false}
           savedViews={[]}
           activeSavedViewId={null}
@@ -306,7 +303,6 @@ describe("ProjectBar", () => {
     const participant = (n: number, actor = `a${n}`): PresenceParticipant => ({
       project_room_session_id: `s${n}`,
       actor: { actor_id: actor, display_name: `Person ${n}`, color: "#123456" },
-      graph_id: null,
       presence_sequence: 1,
       cursor: null,
       selected_node_ids: [],

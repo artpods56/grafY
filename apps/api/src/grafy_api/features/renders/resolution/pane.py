@@ -6,11 +6,11 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
@@ -41,9 +41,8 @@ class PaneResolution:
         access: WorkspaceAccess,
         *,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         pane: GraphPresentationViewPane,
         rect: RenderRect,
         inspection: ViewInspection | None,
@@ -100,7 +99,6 @@ class PaneResolution:
         artifact, title = await self._content.pane_artifact_and_title(
             access,
             project_id=project_id,
-            graph_id=graph_id,
             document=document,
             pane=pane,
             instance_results=instance_results,

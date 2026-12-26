@@ -69,7 +69,7 @@ async def run_summaries(
 def _build_run_summary(run: Run, starter: ActorPresentation | None) -> ActiveRunSummary:
     return ActiveRunSummary(
         run_id=run.id,
-        graph_id=run.graph_id,
+        scope_graph_id=run.scope_graph_id,
         targets=tuple(
             RunTargetSummary(node_id=target.node_id, call_path=target.call_path)
             for target in run.targets
@@ -82,7 +82,6 @@ def _build_run_summary(run: Run, starter: ActorPresentation | None) -> ActiveRun
 def instance_key_entry(key: InstanceKey) -> InstanceKeyEntry:
     return InstanceKeyEntry(
         project_id=UUID(key.project_id),
-        graph_id=key.graph_id,
         call_path=key.call_path,
         node_id=key.node_id,
         map_index=key.map_index,
@@ -120,7 +119,6 @@ def instance_state_entry(snapshot: InstanceStateSnapshot) -> InstanceStateEntry:
 class _ProgressUpdate:
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     call_path: tuple[str, ...]
     fingerprint: str
@@ -165,7 +163,6 @@ class ProjectNodeProgress:
     ) -> None:
         if (
             context.project_id is None
-            or context.graph_id is None
             or context.node_id is None
             or context.fingerprint is None
         ):
@@ -173,7 +170,6 @@ class ProjectNodeProgress:
         update = _ProgressUpdate(
             workspace_id=context.workspace_id,
             project_id=context.project_id,
-            graph_id=context.graph_id,
             node_id=context.node_id,
             call_path=context.call_path,
             fingerprint=context.fingerprint,
@@ -256,7 +252,6 @@ class ProjectNodeProgress:
             message=NodeProgressMessage(
                 instance=InstanceKeyEntry(
                     project_id=update.project_id,
-                    graph_id=update.graph_id,
                     node_id=update.node_id,
                     call_path=update.call_path,
                 ),

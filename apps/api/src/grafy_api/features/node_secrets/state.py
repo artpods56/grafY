@@ -53,9 +53,8 @@ class NodeSecretResolutionState:
 
 
 @dataclass(frozen=True, slots=True)
-class GraphNodeSecretState:
+class ProjectNodeSecretState:
     project_id: UUID
-    graph_id: str
     head_sequence: int
     secrets: tuple[NodeSecretState, ...]
     unresolved_nodes: tuple[NodeSecretResolutionState, ...]

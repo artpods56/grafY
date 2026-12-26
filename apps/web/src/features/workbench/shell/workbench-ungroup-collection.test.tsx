@@ -10,18 +10,11 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 import type { NodeSpec, Port } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
-import {
-  ARTIFACT_CARD_EDGE_TYPE,
-  ARTIFACT_CARD_NODE_TYPE,
-  presentationFromCardLayer,
-  type ArtifactCardCanvasState,
-  type ArtifactCardEdge,
-  type ArtifactCardNode,
-} from "../artifacts/card-presentation";
+import { type ArtifactCardCanvasState } from "../artifacts/card-presentation";
 import { createWorkflowNodeData, type WorkflowEdge } from "../authoring/types";
 import {
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "../authoring/graph-document";
@@ -32,11 +25,7 @@ import {
 import type { WorkflowNode } from "../execution/execution-plan";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
 import { useCanvasSelection } from "../authoring/workbench-canvas-selection";
-import {
-  useCardLayerCommands,
-  useCardLayerState,
-  type CardLayerRoomSync,
-} from "./workbench-card-layer";
+import { useCardLayer, useCardLayerCommands } from "./workbench-card-layer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 
 const IMAGE = { id: "file.png", schema_version: 1 };
@@ -133,38 +122,11 @@ function memberEdge(plugId: string): WorkflowEdge {
   };
 }
 
-function card(id: string): ArtifactCardNode {
-  return {
-    id,
-    type: ARTIFACT_CARD_NODE_TYPE,
-    position: { x: 600, y: 0 },
-    data: { layout: null, mode: null, artifactRef: null },
-  };
-}
-
-/** A card showing the collection's own output: its link is sourced from that node. */
-function cards(): ArtifactCardCanvasState {
-  const edge: ArtifactCardEdge = {
-    id: "edge-collection-card",
-    type: ARTIFACT_CARD_EDGE_TYPE,
-    source: "collection",
-    target: "card-fed-by-collection",
-    targetHandle: "card-input",
-    data: { sourcePortName: COLLECTION_PORT },
-  };
-  return {
-    views: [],
-    nodes: [{ ...card("card-fed-by-collection"), selected: true }],
-    edges: [edge],
-    bindings: [],
-    annotations: [],
-  };
-}
-
 function initialDocument(): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createGraphDraft({
+    createCanvasDraft({
       name: "Collection feeding a card",
+      graphs: [],
       nodes: [
         {
           id: "collection",
@@ -179,6 +141,7 @@ function initialDocument(): AuthoredGraphDocument {
           artifact_type_bindings: [{ variable: "T", artifact_type: IMAGE }],
           position: { x: 0, y: 0 },
           layout: null,
+          refresh_generation: 0,
         },
         {
           id: "resize",
@@ -190,11 +153,25 @@ function initialDocument(): AuthoredGraphDocument {
           artifact_type_bindings: [],
           position: { x: 0, y: 300 },
           layout: null,
+          refresh_generation: 0,
         },
       ],
       edges: [],
       origins: [],
-      agents: [],
+      cards: [
+        {
+          id: "card-fed-by-collection",
+          position: { x: 600, y: 0 },
+          source: {
+            kind: "output",
+            node_id: "collection",
+            port: COLLECTION_PORT,
+          },
+        },
+      ],
+      bindings: [],
+      notes: [],
+      views: [],
     }),
   );
 }
@@ -223,8 +200,6 @@ async function mount() {
   let latest: Harness | null = null;
 
   function HarnessComponent() {
-    const [cardsState, setCardLayer, cardLayerRef] = useCardLayerState(cards);
-
     const roomNodeIds = React.useRef(
       new Set(baseDocument.nodes.map((node) => node.id)),
     );
@@ -238,27 +213,31 @@ async function mount() {
 
     const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
       submitLocal: (commands: readonly GraphCommand[]) => {
-        // The room has accepted the removal by the time it reads the next
-        // presentation, so its head no longer holds those nodes.
         for (const command of commands) {
-          if (command.kind !== "remove_nodes") continue;
-          for (const nodeId of command.node_ids)
-            roomNodeIds.current.delete(nodeId);
-        }
-      },
-    });
-    const presentationRoomSyncRef = React.useRef<CardLayerRoomSync>({
-      submitReplace: (state) => {
-        roomNodeIdsAtPublication.push([...roomNodeIds.current]);
-        const presentation = presentationFromCardLayer(state);
-        for (const link of presentation.links) {
-          if (!roomNodeIds.current.has(link.source_node_id)) {
-            refused.push(link.source_node_id);
+          if (command.kind === "remove_nodes") {
+            for (const nodeId of command.node_ids)
+              roomNodeIds.current.delete(nodeId);
           }
+        }
+        roomNodeIdsAtPublication.push([...roomNodeIds.current]);
+        for (const command of commands) {
+          if (command.kind !== "update_card") continue;
+          const source = command.update.source;
+          if (
+            source?.kind === "output" &&
+            !roomNodeIds.current.has(source.node_id)
+          )
+            refused.push(source.node_id);
         }
       },
     });
 
+    const authoring = useWorkbenchAuthoringReducer({
+      localAuthoringBlockedMessageRef,
+      localAuthoringEnabledRef,
+      roomCommandSyncRef,
+      setRunError: setRunErrorState,
+    });
     const {
       applyAuthoringCommands,
       authoredDocument,
@@ -267,17 +246,21 @@ async function mount() {
       selectedNodeIdSet,
       setSelectedNodeIdSet,
       setSelectedEdgeIdSet,
-    } = useWorkbenchAuthoringReducer({
-      localAuthoringBlockedMessageRef,
-      localAuthoringEnabledRef,
-      roomCommandSyncRef,
-      setCardLayer,
-      setRunError: setRunErrorState,
-    });
+      setSelectedCardIdSet,
+      setSelectedNoteIdSet,
+      setSelectedGraphIdSet,
+      state,
+      stateRef,
+    } = authoring;
+    const { cardLayer: cardsState, cardLayerRef } = useCardLayer(
+      state,
+      stateRef,
+    );
     React.useLayoutEffect(() => {
       replaceDocument(baseDocument);
       setSelectedNodeIdSet(new Set(["collection"]));
-    }, [replaceDocument, setSelectedNodeIdSet]);
+      setSelectedCardIdSet(new Set(["card-fed-by-collection"]));
+    }, [replaceDocument, setSelectedCardIdSet, setSelectedNodeIdSet]);
 
     const { commitCardLayer } = useCardLayerCommands({
       cardLayer: cardsState,
@@ -287,9 +270,9 @@ async function mount() {
       authoredDocumentRef,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
-      presentationRoomSyncRef,
       setArtifactCardActivities,
-      setCardLayer,
+      setSelectedCardIdSet,
+      setSelectedNoteIdSet,
       setRunError: setRunErrorState,
     });
 
@@ -301,9 +284,11 @@ async function mount() {
       groupingDisabledReason: null,
       localAuthoringEnabled: true,
       selection: useCanvasSelection({
-        setCardLayer,
         setSelectedEdgeIdSet,
         setSelectedNodeIdSet,
+        setSelectedCardIdSet,
+        setSelectedNoteIdSet,
+        setSelectedGraphIdSet,
       }),
       collection: {
         spec: collectSpec,
@@ -357,7 +342,8 @@ describe("ungrouping a collection that feeds a card", () => {
     );
     // Every presentation the room was handed named only nodes its head still held.
     expect(harness.refused).toEqual([]);
-    expect(harness.roomNodeIdsAtPublication).toEqual([["resize"]]);
+    expect(harness.roomNodeIdsAtPublication.length).toBeGreaterThan(0);
+    expect(harness.roomNodeIdsAtPublication.at(-1)).toEqual(["resize"]);
     view.unmount();
   });
 
@@ -389,7 +375,7 @@ describe("ungrouping a collection that feeds a card", () => {
     // Only the cards are held: the node that was collected is gone, and a person
     // who drags one card does not drag the old selection along with it.
     expect(harness.selectedNodeIds).toEqual([]);
-    expect(harness.cards.nodes.map((node) => node.selected)).toEqual([
+    expect(harness.cards.nodes.map((node) => Boolean(node.selected))).toEqual([
       false,
       true,
       true,

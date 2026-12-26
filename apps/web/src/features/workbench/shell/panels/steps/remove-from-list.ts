@@ -1,4 +1,4 @@
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 import {
@@ -28,7 +28,7 @@ export interface RemoveFromListInput {
   readonly operatorId: string;
   /** The failed page, 0-based. */
   readonly itemIndex: number;
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   /** The canvas's artifact cards and what each holds. */
   readonly cards: readonly {
     readonly id: string;

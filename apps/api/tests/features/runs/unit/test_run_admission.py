@@ -7,7 +7,6 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     WORKSPACE_ID,
@@ -42,9 +41,7 @@ async def _cancel(service: RunServiceHarness, run_id: UUID) -> Run:
 async def test_cancel_during_start_waits_for_the_only_finish_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cached: bool
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     targets = [RunTarget("value")]
     if cached:
         first = await service.start(targets=targets)
@@ -91,9 +88,7 @@ async def test_cancel_during_start_waits_for_the_only_finish_writer(
 async def test_disconnected_start_does_not_abandon_submitted_demand(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     announcing, release = _gate_start(service, monkeypatch)
     starting = asyncio.create_task(service.start(targets=[RunTarget("value")]))
     try:
@@ -115,9 +110,7 @@ async def test_disconnected_start_does_not_abandon_submitted_demand(
 async def test_disconnected_cancel_does_not_cancel_the_finish_transaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     saving, release = asyncio.Event(), asyncio.Event()
     save = service.rows.save
 
@@ -146,9 +139,7 @@ async def test_disconnected_cancel_does_not_cancel_the_finish_transaction(
 async def test_close_during_start_reaps_demand_and_leaves_restart_to_interrupt_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     announcing, release = _gate_start(service, monkeypatch)
     closing = asyncio.Event()
 
@@ -188,9 +179,7 @@ async def test_close_during_start_reaps_demand_and_leaves_restart_to_interrupt_i
 async def test_cancel_keeps_the_owner_while_reading_a_stale_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     reading, release = asyncio.Event(), asyncio.Event()
     original_get = service.rows.get
 

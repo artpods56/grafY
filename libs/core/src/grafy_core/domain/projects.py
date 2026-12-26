@@ -1,7 +1,7 @@
 """The Project aggregate: identity, checkpoints, filing and browser reads (ADR 0020).
 
 A Project is the Workspace-owned object that a collaboration room is opened on.
-It holds named Graphs; its content is its ``ProjectDocument`` and the append-only
+Its content is its one canvas, a ``CanvasDocument``, and the append-only
 checkpoints of that document. Nothing here does I/O: these are the entities the
 application layer loads and stores.
 
@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from grafy_core.domain.identity import WorkspaceKind
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 
 PROJECT_NAME_MAX_LENGTH = 160
 
@@ -81,7 +81,7 @@ class ProjectCheckpoint:
     project_id: UUID
     revision: int
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
     created_at: datetime
 
     def __post_init__(self) -> None:

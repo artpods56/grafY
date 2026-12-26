@@ -192,9 +192,7 @@ def summarize_validation_errors(
     for error in errors[:_MAX_SUMMARY_ERRORS]:
         raw_loc = error.get("loc")
         if isinstance(raw_loc, Sequence) and not isinstance(raw_loc, (str, bytes)):
-            loc = ".".join(
-                str(segment) for segment in cast(Sequence[object], raw_loc)
-            )
+            loc = ".".join(str(segment) for segment in cast(Sequence[object], raw_loc))
         else:
             loc = ""
         msg = str(error.get("msg") or "Invalid value")

@@ -1564,246 +1564,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * List Agent Conversations
-         * @description Every thread with one Agent of this Graph, newest first — whoever started them.
-         *
-         *     An Agent that has left the canvas still has threads to read: history outlives the card, and
-         *     a person who opened a thread should be able to finish reading it. What the Graph has to
-         *     exist for is the Graph, because this is the surface that lists what is on it.
-         */
-        readonly get: operations["list_agent_conversations_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations_get"];
-        readonly put?: never;
-        /**
-         * Start Agent Conversation
-         * @description Open a thread with one Agent that is on the canvas right now.
-         *
-         *     The Agent has to be there because a thread is addressed to it. Its instructions and model
-         *     are read from the head document when each turn is admitted rather than copied here, so
-         *     editing the card later does not rewrite what this thread is called or what it was told.
-         */
-        readonly post: operations["start_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Get Agent Conversation
-         * @description One thread the path addresses. The scope check is the route; there is nothing to add.
-         */
-        readonly get: operations["get_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/active-turn": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Get Active Agent Turn
-         * @description The turn running now and the text it has streamed, or nothing when the thread is idle.
-         *
-         *     This exists because streamed text is stored nowhere: a reader that joined mid-turn can read
-         *     the ending from the events, but only the process running the turn knows how far it has got.
-         *     A turn another API owner runs answers with its receipt and no partial, which is the truth
-         *     rather than an empty answer that looks finished.
-         */
-        readonly get: operations["get_active_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__active_turn_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/cancel": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Cancel Agent Turn
-         * @description Stop this thread's turn. Asking twice, or again after the answer, changes nothing.
-         *
-         *     Cancelling is a request rather than a kill: the turn's own task unwinds the run, keeps the
-         *     text that had arrived and writes its ending, so a Stop that races a finishing answer leaves
-         *     one record of how it ended instead of two. A thread with nothing running answers with its
-         *     last turn, which is what a retried Stop was asking for; a `turn_id` that belongs to another
-         *     Project, Graph or Agent is the absence it appears to be.
-         */
-        readonly post: operations["cancel_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__cancel_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/events": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * List Agent Conversation Events
-         * @description The thread's stored events, oldest first — the authoritative recovery path.
-         *
-         *     Room frames are how a thread looks live; this is what makes it right. A delta that was
-         *     dropped, a `agent.event.appended` that arrived after a disconnect and a turn that ended
-         *     while the tab was closed all resolve to reading this route, and `last_sequence` says
-         *     whether the page that came back is the whole thread or stopped at the limit.
-         */
-        readonly get: operations["list_agent_conversation_events_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__events_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/fork": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Fork Agent Conversation
-         * @description Continue this thread from one of its events, in a new thread beside the same Agent.
-         *
-         *     "Continue from here" copies; it does not trim. The source keeps going, the copy records the
-         *     conversation and the sequence it was cut at, and both keep the Project, Graph and Agent of
-         *     the source — so a fork cannot move a thread's history to another card by addressing it
-         *     somewhere else. A sequence the source does not have is refused as unprocessable, with the
-         *     source's own `last_sequence` in the response for a client to aim at instead.
-         */
-        readonly post: operations["fork_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__fork_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/turns": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Send Agent Turn
-         * @description Ask this Agent one question, and get its turn's receipt before it has answered.
-         *
-         *     The reply does not come back here: it streams on the Project room as ``agent.*`` frames and
-         *     is stored as conversation events, both of which outlive this request. That is what makes
-         *     the response a receipt — the question is durable by the time it is sent, the answer arrives
-         *     whenever the model finishes, and a tab that closes does not stop a turn that has started.
-         *
-         *     The send is idempotent by `client_turn_id`: the same id with the same text returns the same
-         *     turn with no second model call and no second event, which is why a retry after a dropped
-         *     response is safe. The same id with different text, and a fresh id against a conversation
-         *     that is already running, are both conflicts rather than surprises.
-         */
-        readonly post: operations["send_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__turns_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/key": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        /**
-         * Set Agent Key
-         * @description Give this Agent a key of its own. What comes back says only that one is there now.
-         *
-         *     The plaintext is spent on the seal and appears in no response, no event, no stored row and
-         *     no log line: the key service's failure accounts name the Agent, never the value, and a value
-         *     that is not worth sealing is refused without repeating it. Setting a key twice replaces it,
-         *     which is the reverse door `DELETE` below opens all the way.
-         */
-        readonly put: operations["set_agent_key_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__key_put"];
-        readonly post?: never;
-        /**
-         * Clear Agent Key
-         * @description Take the Agent's own key away, so a deployment-default Agent needs nothing of its own.
-         *
-         *     Clearing does not read what was stored, and it is idempotent: an Agent with no key answers
-         *     the same way whether it ever had one.
-         */
-        readonly delete: operations["clear_agent_key_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__key_delete"];
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/model": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Get Agent Model
-         * @description Which model this Agent will dial, and whether the key that needs is in place.
-         *
-         *     Never the key: the endpoint, the model name, whether the choice came from the deployment or
-         *     the Agent, and a yes-or-no about the credential is all a configuration surface can honestly
-         *     show — and the whole reason reading it is `view_project` while setting it is `edit_project`.
-         */
-        readonly get: operations["get_agent_model_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__model_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/call": {
         readonly parameters: {
             readonly query?: never;
@@ -1816,279 +1576,13 @@ export interface paths {
         /**
          * Call Graph Tool
          * @description Compute a Graph's exposed outputs without a Run or a placed call node.
+         *
+         *     The Graph runs as a call would run it: a value held as an example and a wire
+         *     from outside are not read, so an argument left out is a missing input. Only an
+         *     engine borrowed from the canvas comes along. A Graph that cannot be called is
+         *     refused as ``uninvocable_graph``.
          */
         readonly post: operations["call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/instances": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * List Graph Instances
-         * @description Derived state for every instance of one Graph: fresh, queued, running,
-         *     failed or stale. Nothing here is stored; it is read off the document, the
-         *     result store and what this API owner has in flight.
-         */
-        readonly get: operations["list_graph_instances_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__instances_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Call Node Tool
-         * @description Compute one node with arguments and scalar config, and record no instance.
-         *
-         *     Both ``view_project`` and ``start_run`` are required. Every artifact the
-         *     arguments name is read in this Workspace first: a missing id and an id that
-         *     belongs to another Workspace are the same 404.
-         */
-        readonly post: operations["call_node_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__call_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * List Node Field Options
-         * @description Choices one field of the node could hold, read from the live head.
-         *
-         *     Listing requires permission to edit the node because it can call a provider.
-         *     Set include_all to request the live catalog when the credential curates it.
-         */
-        readonly get: operations["list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Stream Node Preview
-         * @description Opt-in Server-Sent Events stream of ephemeral live preview frames for one node.
-         *
-         *     Replays the bounded in-memory ring buffer for the node's latest computation
-         *     and streams new frames as the node or its connected service providers emit
-         *     them. Requires both ``view_runs`` and ``view_artifacts`` because frames may
-         *     show cropped image regions or prompt text derived from workspace artifacts.
-         */
-        readonly get: operations["stream_node_preview_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__preview_stream_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        /** Set Shared Binding */
-        readonly put: operations["set_shared_binding_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__shared_binding_put"];
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/verify": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /** Verify Node Secret */
-        readonly post: operations["verify_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__verify_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/render": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Render Canvas
-         * @description The canvas as one PNG; ``node_ids`` focuses the named nodes and their cards.
-         */
-        readonly get: operations["render_canvas_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__render_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * List Review Decisions
-         * @description The wired decisions table and the queue counts, optionally filtered.
-         *
-         *     ``counts`` always describes the full queue (the wired ``items`` table when
-         *     it is materialized, else the decisions rows); ``decisions`` holds the
-         *     recorded rows matching ``status`` and ``record_key``. A human decision with
-         *     changed evidence keeps its saved status and sets ``needs_review``. While its
-         *     item exists it matches pending, never verified or rejected. Omit the
-         *     status filter to inspect a decision whose item has disappeared.
-         *     For the returned input artifact IDs, evidence_hashes maps each live key
-         *     to its item hash and a hash per unique related candidate ID.
-         */
-        readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
-        readonly put?: never;
-        /**
-         * Submit Review Decisions
-         * @description Merge a reviewer's edits with the decisions they read, or return 409.
-         */
-        readonly post: operations["submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions/handback": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Handback Review Decision
-         * @description Set the record to ``handback`` with the caller's note.
-         *
-         *     An agent uses this when it cannot decide. A person uses it to send the
-         *     record back for another pass, which also clears a human decision so a new
-         *     proposal is allowed. The picked candidate, coordinates, overrides, hash,
-         *     evidence and inspection context stay on the row.
-         */
-        readonly post: operations["handback_review_decision_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_handback_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/proposals": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /**
-         * Propose Review Decisions
-         * @description Propose up to 50 evidence-backed decisions as ``proposed`` rows.
-         *
-         *     A record key that already carries a human decision is refused with 409
-         *     until it is handed back. When ``session_id`` names the caller's active View
-         *     session, proposals without their own ``inspection_context`` capture that
-         *     session's snapshot server-side.
-         */
-        readonly post: operations["propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__proposals_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/panes/{pane_id}/render": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Render Pane
-         * @description One pane of a saved View as one PNG, session state included.
-         */
-        readonly get: operations["render_pane_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__panes__pane_id__render_get"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/render": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /**
-         * Render View
-         * @description A saved View's split layout as one PNG, optionally with a session's state.
-         */
-        readonly get: operations["render_view_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__render_get"];
-        readonly put?: never;
-        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2186,6 +1680,28 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/instances": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Instances
+         * @description Derived state for every instance on the canvas: fresh, queued, running,
+         *     failed or stale. Nothing here is stored; it is read off the document, the
+         *     result store and what this API owner has in flight.
+         */
+        readonly get: operations["list_instances_v1_workspaces__workspace_id__projects__project_id__instances_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/node-secrets": {
         readonly parameters: {
             readonly query?: never;
@@ -2195,15 +1711,117 @@ export interface paths {
         };
         /**
          * Get Node Secret Status
-         * @description Secret status for one Graph of the Project's live head.
-         *
-         *     A Project holds several Graphs and a secret belongs to a node of exactly one of
-         *     them, so the listing stays per-Graph and defaults to the Graph a new Project
-         *     opens on.
+         * @description Secret status of every node on the Project's live canvas.
          */
         readonly get: operations["get_node_secret_status_v1_workspaces__workspace_id__projects__project_id__node_secrets_get"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/call": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Call Node Tool
+         * @description Compute one node with arguments and scalar config, and record no instance.
+         *
+         *     Both ``view_project`` and ``start_run`` are required. Every artifact the
+         *     arguments name is read in this Workspace first: a missing id and an id that
+         *     belongs to another Workspace are the same 404.
+         */
+        readonly post: operations["call_node_tool_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__call_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/fields/{field_name}/options": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Node Field Options
+         * @description Choices one field of the node could hold, read from the live head.
+         *
+         *     Listing requires permission to edit the node because it can call a provider.
+         *     Set include_all to request the live catalog when the credential curates it.
+         */
+        readonly get: operations["list_node_field_options_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__fields__field_name__options_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/preview-stream": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Stream Node Preview
+         * @description Opt-in Server-Sent Events stream of ephemeral live preview frames for one node.
+         *
+         *     Replays the bounded in-memory ring buffer for the node's latest computation
+         *     and streams new frames as the node or its connected service providers emit
+         *     them. Requires both ``view_runs`` and ``view_artifacts`` because frames may
+         *     show cropped image regions or prompt text derived from workspace artifacts.
+         */
+        readonly get: operations["stream_node_preview_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__preview_stream_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/secrets/{name}/shared-binding": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** Set Shared Binding */
+        readonly put: operations["set_shared_binding_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__secrets__name__shared_binding_put"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/secrets/{name}/verify": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Verify Node Secret */
+        readonly post: operations["verify_node_secret_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__secrets__name__verify_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2258,6 +1876,29 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/render": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Render Canvas
+         * @description The canvas as one PNG.
+         *
+         *     ``graph_id`` shows one Graph's frame and what is in it. ``node_ids`` shows the
+         *     named nodes and the cards that show their outputs.
+         */
+        readonly get: operations["render_canvas_v1_workspaces__workspace_id__projects__project_id__render_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/restore": {
         readonly parameters: {
             readonly query?: never;
@@ -2269,6 +1910,89 @@ export interface paths {
         readonly put?: never;
         /** Restore Project From Trash */
         readonly post: operations["restore_project_from_trash_v1_workspaces__workspace_id__projects__project_id__restore_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/decisions": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Review Decisions
+         * @description The wired decisions table and the queue counts, optionally filtered.
+         *
+         *     ``counts`` always describes the full queue (the wired ``items`` table when
+         *     it is materialized, else the decisions rows); ``decisions`` holds the
+         *     recorded rows matching ``status`` and ``record_key``. A human decision with
+         *     changed evidence keeps its saved status and sets ``needs_review``. While its
+         *     item exists it matches pending, never verified or rejected. Omit the
+         *     status filter to inspect a decision whose item has disappeared.
+         *     For the returned input artifact IDs, evidence_hashes maps each live key
+         *     to its item hash and a hash per unique related candidate ID.
+         */
+        readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_get"];
+        readonly put?: never;
+        /**
+         * Submit Review Decisions
+         * @description Merge a reviewer's edits with the decisions they read, or return 409.
+         */
+        readonly post: operations["submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/decisions/handback": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Handback Review Decision
+         * @description Set the record to ``handback`` with the caller's note.
+         *
+         *     An agent uses this when it cannot decide. A person uses it to send the
+         *     record back for another pass, which also clears a human decision so a new
+         *     proposal is allowed. The picked candidate, coordinates, overrides, hash,
+         *     evidence and inspection context stay on the row.
+         */
+        readonly post: operations["handback_review_decision_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_handback_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/proposals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Propose Review Decisions
+         * @description Propose up to 50 evidence-backed decisions as ``proposed`` rows.
+         *
+         *     A record key that already carries a human decision is refused with 409
+         *     until it is handed back. When ``session_id`` names the caller's active View
+         *     session, proposals without their own ``inspection_context`` capture that
+         *     session's snapshot server-side.
+         */
+        readonly post: operations["propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__proposals_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2287,7 +2011,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Start Run
-         * @description Ask for a Graph's targets to become fresh, and start satisfying the demand.
+         * @description Ask for steps to become fresh, and start satisfying the demand.
          */
         readonly post: operations["start_run_v1_workspaces__workspace_id__projects__project_id__runs_post"];
         readonly delete?: never;
@@ -2391,6 +2115,46 @@ export interface paths {
         readonly head?: never;
         /** Update View Session */
         readonly patch: operations["update_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/views/{view_id}/panes/{pane_id}/render": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Render Pane
+         * @description One pane of a saved View as one PNG, session state included.
+         */
+        readonly get: operations["render_pane_v1_workspaces__workspace_id__projects__project_id__views__view_id__panes__pane_id__render_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/views/{view_id}/render": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Render View
+         * @description A saved View's split layout as one PNG, optionally with a session's state.
+         */
+        readonly get: operations["render_view_v1_workspaces__workspace_id__projects__project_id__views__view_id__render_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
         readonly trace?: never;
     };
     readonly "/v1/workspaces/{workspace_id}/projects/copies": {
@@ -2499,54 +2263,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * ActiveAgentTurnResponse
-         * @description The turn running now, and how far its text has got.
-         *
-         *     `partial_text` is in-flight text and may be behind a frame a reader never received, so it
-         *     is keyed by the message id the offsets belong to and ends when the stored message event
-         *     arrives. A turn this API owner does not run — another process owns it — answers with its
-         *     receipt and no partial, which is the truth rather than an empty answer that looks final.
-         */
-        readonly ActiveAgentTurnResponse: {
-            /** Message Id */
-            readonly message_id: string | null;
-            /** Partial Offset */
-            readonly partial_offset: number;
-            /** Partial Text */
-            readonly partial_text: string;
-            readonly turn: components["schemas"]["AgentTurnResponse"];
-        };
-        /** AddAgentCommand */
-        readonly AddAgentCommand: {
-            readonly agent: components["schemas"]["GraphAgent"];
+        /** AddCardCommand */
+        readonly AddCardCommand: {
+            readonly card: components["schemas"]["CanvasCardDraft"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "add_agent";
-        };
-        /**
-         * AddCallNodeCommand
-         * @description Place a sibling Graph as a node in another Graph.
-         */
-        readonly AddCallNodeCommand: {
-            /** Callee Graph Id */
-            readonly callee_graph_id: string;
-            /** Graph Id */
-            readonly graph_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "add_call_node";
-            /** Node Id */
-            readonly node_id: string;
-            readonly position: components["schemas"]["GraphPoint"];
+            readonly kind: "add_card";
         };
         /** AddEdgeCommand */
         readonly AddEdgeCommand: {
-            readonly edge: components["schemas"]["GraphEdge"];
+            readonly edge: components["schemas"]["CanvasEdge"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2574,27 +2302,26 @@ export interface components {
                 readonly [key: string]: components["schemas"]["GeoPropertyValue"];
             };
         };
-        /** AddGraphCommand */
-        readonly AddGraphCommand: {
-            readonly document?: components["schemas"]["GraphDocument"];
-            /** Graph Id */
-            readonly graph_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "add_graph";
-            /** Name */
-            readonly name: string;
-        };
-        /** AddNodeCommand */
+        /**
+         * AddNodeCommand
+         * @description Add a step, a module step or a call of a Graph.
+         */
         readonly AddNodeCommand: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             readonly kind: "add_node";
-            readonly node: components["schemas"]["GraphNode"];
+            readonly node: components["schemas"]["CanvasNodeDraft"];
+        };
+        /** AddNoteCommand */
+        readonly AddNoteCommand: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "add_note";
+            readonly note: components["schemas"]["CanvasNote-Input"];
         };
         /** AddOriginCommand */
         readonly AddOriginCommand: {
@@ -2603,7 +2330,7 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "add_origin";
-            readonly origin: components["schemas"]["GraphOrigin"];
+            readonly origin: components["schemas"]["CanvasOrigin"];
         };
         /**
          * AddRegionOp
@@ -2743,223 +2470,6 @@ export interface components {
              */
             readonly updated_at: string;
         };
-        /**
-         * AgentContextLink
-         * @description One thing connected to an Agent as context, read by reference (ADR 0021).
-         *
-         *     The three kinds name what is read, never a copy of it: the output port of a node
-         *     of this Graph, a card on this canvas, or an item of the Library. A card and a
-         *     Library item are loose references on purpose. Removing either must not be
-         *     refused because an Agent still points at it, so a missing one is skipped, and
-         *     said so, when a turn reads its context. A node is different: removing it removes
-         *     the link, as it removes the edges.
-         */
-        readonly AgentContextLink: {
-            /** Card Id */
-            readonly card_id?: string | null;
-            /** Id */
-            readonly id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            readonly kind: "node_output" | "card" | "library_item";
-            /** Library Item Id */
-            readonly library_item_id?: string | null;
-            /** Node Id */
-            readonly node_id?: string | null;
-            /** Port */
-            readonly port?: string | null;
-        };
-        /**
-         * AgentConversationEventListResponse
-         * @description The events a reader asked for, and the sequence to resume at.
-         *
-         *     `last_sequence` is what the conversation holds now, so a reader can tell a full catch-up
-         *     from a page that stopped at its limit without asking again to find out.
-         */
-        readonly AgentConversationEventListResponse: {
-            /** Events */
-            readonly events: readonly components["schemas"]["AgentConversationEventResponse"][];
-            /** Last Sequence */
-            readonly last_sequence: number;
-            /** Next Sequence */
-            readonly next_sequence: number;
-        };
-        /** AgentConversationEventResponse */
-        readonly AgentConversationEventResponse: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            readonly created_at: string;
-            /** Payload */
-            readonly payload: components["schemas"]["UserMessagePayload"] | components["schemas"]["AssistantMessagePayload"] | components["schemas"]["AssistantThinkingPayload"] | components["schemas"]["ToolCallPayload"] | components["schemas"]["ToolResultPayload"] | components["schemas"]["ConfirmationRequestedPayload"] | components["schemas"]["TurnOutcomePayload"];
-            /** Sequence */
-            readonly sequence: number;
-            /**
-             * Turn Id
-             * Format: uuid
-             */
-            readonly turn_id: string;
-        };
-        /** AgentConversationListResponse */
-        readonly AgentConversationListResponse: {
-            /** Conversations */
-            readonly conversations: readonly components["schemas"]["AgentConversationResponse"][];
-        };
-        /**
-         * AgentConversationResponse
-         * @description One thread: what it is addressed to, and where a reader resumes from.
-         */
-        readonly AgentConversationResponse: {
-            /** Agent Id */
-            readonly agent_id: string;
-            /**
-             * Author User Id
-             * Format: uuid
-             */
-            readonly author_user_id: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            readonly created_at: string;
-            /** Graph Id */
-            readonly graph_id: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            readonly id: string;
-            /** Last Sequence */
-            readonly last_sequence: number;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            readonly project_id: string;
-            /** Source Conversation Id */
-            readonly source_conversation_id: string | null;
-            /** Source Sequence */
-            readonly source_sequence: number | null;
-            /** Title */
-            readonly title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            readonly updated_at: string;
-            /**
-             * Workspace Id
-             * Format: uuid
-             */
-            readonly workspace_id: string;
-        };
-        /**
-         * AgentConversationTurnOutcome
-         * @description How one Turn ended, as the last event the Turn writes.
-         * @enum {string}
-         */
-        readonly AgentConversationTurnOutcome: "completed" | "cancelled" | "failed" | "interrupted";
-        /** AgentKeyResponse */
-        readonly AgentKeyResponse: {
-            /** Agent Id */
-            readonly agent_id: string;
-            /** Configured */
-            readonly configured: boolean;
-        };
-        /**
-         * AgentModelResponse
-         * @description What an Agent will dial, and whether it has what that needs. No key material.
-         */
-        readonly AgentModelResponse: {
-            /** Base Url */
-            readonly base_url: string;
-            /** Key Configured */
-            readonly key_configured: boolean;
-            /** Model Name */
-            readonly model_name: string;
-            /** Source */
-            readonly source: string;
-        };
-        /**
-         * AgentToolLink
-         * @description A node of this Graph an Agent may call as a tool (ADR 0021).
-         *
-         *     ``filled_ports`` are the node's open inputs the model gives a value; every other
-         *     input keeps what the Graph feeds it, so inputs wired from upstream stay fixed.
-         *     ``returned_ports`` are the outputs handed back to the model; none named means all
-         *     of them. ``name`` is what the model sees and is unique among an Agent's tools.
-         */
-        readonly AgentToolLink: {
-            /**
-             * Description
-             * @default
-             */
-            readonly description: string;
-            /**
-             * Filled Ports
-             * @default []
-             */
-            readonly filled_ports: readonly string[];
-            /** Id */
-            readonly id: string;
-            /** Name */
-            readonly name: string;
-            /** Node Id */
-            readonly node_id: string;
-            /**
-             * Returned Ports
-             * @default []
-             */
-            readonly returned_ports: readonly string[];
-        };
-        /**
-         * AgentTurnResponse
-         * @description One turn's receipt. Its text is in the conversation, not here.
-         */
-        readonly AgentTurnResponse: {
-            /** Client Turn Id */
-            readonly client_turn_id: string;
-            /**
-             * Conversation Id
-             * Format: uuid
-             */
-            readonly conversation_id: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            readonly created_at: string;
-            /** Finished At */
-            readonly finished_at: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            readonly id: string;
-            /** Model Name */
-            readonly model_name: string;
-            /** Model Source */
-            readonly model_source: string;
-            /** Outcome Detail */
-            readonly outcome_detail: string | null;
-            /**
-             * Requested By User Id
-             * Format: uuid
-             */
-            readonly requested_by_user_id: string;
-            readonly status: components["schemas"]["AgentTurnStatus"];
-            /** User Message Sequence */
-            readonly user_message_sequence: number;
-        };
-        /**
-         * AgentTurnStatus
-         * @description Where one turn stands. `running` is the only state that holds a conversation.
-         * @enum {string}
-         */
-        readonly AgentTurnStatus: "running" | "completed" | "cancelled" | "failed" | "interrupted";
         /**
          * ApiUploadTargetResponse
          * @description Upload target owned by this API; send session credentials and CSRF.
@@ -3163,32 +2673,20 @@ export interface components {
             /** Folder Id */
             readonly folder_id: string | null;
         };
-        /** AssistantMessagePayload */
-        readonly AssistantMessagePayload: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "assistant_message";
-            /** Text */
-            readonly text: string;
-        };
         /**
-         * AssistantThinkingPayload
-         * @description What the model reasoned before it spoke or called a tool.
-         *
-         *     Kept so a person can read it later, and shown collapsed: it is not part of the
-         *     answer. It is never replayed to the model, because a provider's reasoning is its own
-         *     scratch work and a model told yesterday's is no better for it.
+         * AssignToGraphCommand
+         * @description Move items into one Graph, or out of every Graph when ``graph_id`` is None.
          */
-        readonly AssistantThinkingPayload: {
+        readonly AssignToGraphCommand: {
+            /** Assignments */
+            readonly assignments: readonly components["schemas"]["GraphMemberAssignment"][];
+            /** Graph Id */
+            readonly graph_id: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "assistant_thinking";
-            /** Text */
-            readonly text: string;
+            readonly kind: "assign_to_graph";
         };
         /** Body_submit_feedback_v1_feedback_post */
         readonly Body_submit_feedback_v1_feedback_post: {
@@ -3281,12 +2779,437 @@ export interface components {
             };
         };
         /**
-         * CancelAgentTurnRequest
-         * @description Stop the conversation's turn. With no `turn_id`, whatever is running now.
+         * CanvasCard
+         * @description A card on the canvas. ``graph_id`` only puts it inside a Graph's frame.
          */
-        readonly CancelAgentTurnRequest: {
-            /** Turn Id */
-            readonly turn_id?: string | null;
+        readonly CanvasCard: {
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            readonly layout?: components["schemas"]["GraphPresentationCardLayout"] | null;
+            /** Mode */
+            readonly mode?: string | null;
+            readonly position: components["schemas"]["GraphPoint"];
+            /** Source */
+            readonly source?: (components["schemas"]["CardSourceOutput"] | components["schemas"]["CardSourceArtifact"]) | null;
+            /** Title */
+            readonly title?: string | null;
+        };
+        /**
+         * CanvasCardDraft
+         * @description A card to add. Without a position the canvas finds it a free place.
+         */
+        readonly CanvasCardDraft: {
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            readonly layout?: components["schemas"]["GraphPresentationCardLayout"] | null;
+            /** Mode */
+            readonly mode?: string | null;
+            readonly position?: components["schemas"]["GraphPoint"] | null;
+            /** Source */
+            readonly source?: (components["schemas"]["CardSourceOutput"] | components["schemas"]["CardSourceArtifact"]) | null;
+            /** Title */
+            readonly title?: string | null;
+        };
+        /** CanvasCardPatch */
+        readonly CanvasCardPatch: {
+            readonly layout?: components["schemas"]["GraphPresentationCardLayout"] | null;
+            /** Mode */
+            readonly mode?: string | null;
+            /** Source */
+            readonly source?: (components["schemas"]["CardSourceOutput"] | components["schemas"]["CardSourceArtifact"]) | null;
+            /** Title */
+            readonly title?: string | null;
+        };
+        /**
+         * CanvasDocument
+         * @description Everything on a Project's canvas.
+         */
+        readonly "CanvasDocument-Input": {
+            /**
+             * Bindings
+             * @default []
+             */
+            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
+            /**
+             * Cards
+             * @default []
+             */
+            readonly cards: readonly components["schemas"]["CanvasCard"][];
+            /**
+             * Edges
+             * @default []
+             */
+            readonly edges: readonly components["schemas"]["CanvasEdge"][];
+            /**
+             * Graphs
+             * @default []
+             */
+            readonly graphs: readonly components["schemas"]["CanvasGraph-Input"][];
+            /**
+             * Nodes
+             * @default []
+             */
+            readonly nodes: readonly components["schemas"]["CanvasNode"][];
+            /**
+             * Notes
+             * @default []
+             */
+            readonly notes: readonly components["schemas"]["CanvasNote-Input"][];
+            /**
+             * Origins
+             * @default []
+             */
+            readonly origins: readonly components["schemas"]["CanvasOrigin"][];
+            /**
+             * Schema Version
+             * @default 8
+             * @constant
+             */
+            readonly schema_version: 8;
+            /**
+             * Views
+             * @default []
+             */
+            readonly views: readonly components["schemas"]["ProjectView"][];
+        };
+        /**
+         * CanvasDocument
+         * @description Everything on a Project's canvas.
+         */
+        readonly "CanvasDocument-Output": {
+            /**
+             * Bindings
+             * @default []
+             */
+            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
+            /**
+             * Cards
+             * @default []
+             */
+            readonly cards: readonly components["schemas"]["CanvasCard"][];
+            /**
+             * Edges
+             * @default []
+             */
+            readonly edges: readonly components["schemas"]["CanvasEdge"][];
+            /**
+             * Graphs
+             * @default []
+             */
+            readonly graphs: readonly components["schemas"]["CanvasGraph-Output"][];
+            /**
+             * Nodes
+             * @default []
+             */
+            readonly nodes: readonly components["schemas"]["CanvasNode"][];
+            /**
+             * Notes
+             * @default []
+             */
+            readonly notes: readonly components["schemas"]["CanvasNote-Output"][];
+            /**
+             * Origins
+             * @default []
+             */
+            readonly origins: readonly components["schemas"]["CanvasOrigin"][];
+            /**
+             * Schema Version
+             * @default 8
+             * @constant
+             */
+            readonly schema_version: 8;
+            /**
+             * Views
+             * @default []
+             */
+            readonly views: readonly components["schemas"]["ProjectView"][];
+        };
+        /**
+         * CanvasEdge
+         * @description A wire between two steps. Its ends may belong to different Graphs.
+         */
+        readonly CanvasEdge: {
+            /**
+             * Collection Mode
+             * @default direct
+             * @enum {string}
+             */
+            readonly collection_mode: "direct" | "map";
+            /**
+             * Conversion Path
+             * @default []
+             */
+            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            /**
+             * Enabled
+             * @default true
+             */
+            readonly enabled: boolean;
+            /** From Node */
+            readonly from_node: string;
+            /** From Port */
+            readonly from_port: string;
+            /** Id */
+            readonly id: string;
+            readonly projection?: components["schemas"]["GraphProjection"] | null;
+            readonly route_offset?: components["schemas"]["GraphPoint"] | null;
+            /** To Node */
+            readonly to_node: string;
+            /** To Plug */
+            readonly to_plug?: string | null;
+            /** To Port */
+            readonly to_port: string;
+        };
+        /**
+         * CanvasGraph
+         * @description A named frame on the canvas, and what a call node or a live tool runs.
+         *
+         *     Its members name it in ``graph_id``, and its frame is drawn around them.
+         *     ``empty_position`` is the frame's top-left corner while it has no member.
+         */
+        readonly "CanvasGraph-Input": {
+            /**
+             * Color
+             * @default #475569
+             */
+            readonly color: string;
+            readonly empty_position?: components["schemas"]["GraphPoint"] | null;
+            /** Id */
+            readonly id: string;
+            /** Name */
+            readonly name: string;
+        };
+        /**
+         * CanvasGraph
+         * @description A named frame on the canvas, and what a call node or a live tool runs.
+         *
+         *     Its members name it in ``graph_id``, and its frame is drawn around them.
+         *     ``empty_position`` is the frame's top-left corner while it has no member.
+         */
+        readonly "CanvasGraph-Output": {
+            /**
+             * Color
+             * @default #475569
+             */
+            readonly color: string;
+            readonly empty_position?: components["schemas"]["GraphPoint"] | null;
+            /** Id */
+            readonly id: string;
+            /** Name */
+            readonly name: string;
+        };
+        /** @enum {string} */
+        readonly CanvasMemberKind: "node" | "card" | "note";
+        /**
+         * CanvasNode
+         * @description One step. ``graph_id`` names the Graph it belongs to; None is a loose step.
+         *
+         *     A call node has ``kind == "call"``, the called Graph's id in ``operator_id``
+         *     and ``operator_version == 1``.
+         */
+        readonly CanvasNode: {
+            /**
+             * Artifact Type Bindings
+             * @default []
+             */
+            readonly artifact_type_bindings: readonly components["schemas"]["GraphArtifactTypeBinding"][];
+            /** Config */
+            readonly config?: {
+                readonly [key: string]: unknown;
+            };
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            /**
+             * Input Plugs
+             * @default []
+             */
+            readonly input_plugs: readonly components["schemas"]["GraphInputPlug"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "builtin" | "module" | "call";
+            readonly layout?: components["schemas"]["GraphNodeLayout"] | null;
+            /** Operator Id */
+            readonly operator_id: string;
+            /** Operator Version */
+            readonly operator_version: number;
+            readonly position: components["schemas"]["GraphPoint"];
+            /**
+             * Refresh Generation
+             * @default 0
+             */
+            readonly refresh_generation: number;
+        };
+        /**
+         * CanvasNodeDraft
+         * @description A step to add. Without a position the canvas finds it a free place.
+         */
+        readonly CanvasNodeDraft: {
+            /**
+             * Artifact Type Bindings
+             * @default []
+             */
+            readonly artifact_type_bindings: readonly components["schemas"]["GraphArtifactTypeBinding"][];
+            /** Config */
+            readonly config?: {
+                readonly [key: string]: unknown;
+            };
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            /**
+             * Input Plugs
+             * @default []
+             */
+            readonly input_plugs: readonly components["schemas"]["GraphInputPlug"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "builtin" | "module" | "call";
+            readonly layout?: components["schemas"]["GraphNodeLayout"] | null;
+            /** Operator Id */
+            readonly operator_id: string;
+            /** Operator Version */
+            readonly operator_version: number;
+            readonly position?: components["schemas"]["GraphPoint"] | null;
+            /**
+             * Refresh Generation
+             * @default 0
+             */
+            readonly refresh_generation: number;
+        };
+        /**
+         * CanvasNote
+         * @description A text note. ``graph_id`` only puts it inside a Graph's frame.
+         */
+        readonly "CanvasNote-Input": {
+            /**
+             * Color
+             * @default #475569
+             */
+            readonly color: string;
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            readonly layout: components["schemas"]["GraphAnnotationLayout"];
+            readonly position: components["schemas"]["GraphPoint"];
+            /**
+             * Text
+             * @default
+             */
+            readonly text: string;
+        };
+        /**
+         * CanvasNote
+         * @description A text note. ``graph_id`` only puts it inside a Graph's frame.
+         */
+        readonly "CanvasNote-Output": {
+            /**
+             * Color
+             * @default #475569
+             */
+            readonly color: string;
+            /** Graph Id */
+            readonly graph_id?: string | null;
+            /** Id */
+            readonly id: string;
+            readonly layout: components["schemas"]["GraphAnnotationLayout"];
+            readonly position: components["schemas"]["GraphPoint"];
+            /**
+             * Text
+             * @default
+             */
+            readonly text: string;
+        };
+        /** CanvasNotePatch */
+        readonly CanvasNotePatch: {
+            /** Color */
+            readonly color?: string | null;
+            readonly layout?: components["schemas"]["GraphAnnotationLayout"] | null;
+            /** Text */
+            readonly text?: string | null;
+        };
+        /**
+         * CanvasOrigin
+         * @description Exact artifact value held on one node input with no incoming edge.
+         *
+         *     A ``constant`` is part of the Graph the step belongs to. An ``example`` feeds the
+         *     step on the canvas only, so a call and a live tool see that input as open.
+         */
+        readonly CanvasOrigin: {
+            /**
+             * Collection Mode
+             * @default direct
+             * @enum {string}
+             */
+            readonly collection_mode: "direct" | "map";
+            /**
+             * Conversion Path
+             * @default []
+             */
+            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            /** Id */
+            readonly id: string;
+            /**
+             * Role
+             * @default constant
+             * @enum {string}
+             */
+            readonly role: "constant" | "example";
+            /** Source Card Ids */
+            readonly source_card_ids?: readonly (string | null)[] | null;
+            /** To Node */
+            readonly to_node: string;
+            /** To Plug */
+            readonly to_plug?: string | null;
+            /** To Port */
+            readonly to_port: string;
+            /** Value */
+            readonly value: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
+        };
+        /**
+         * CardSourceArtifact
+         * @description A card showing stored artifacts, which runs nothing.
+         *
+         *     One reference shows one artifact; a sequence shows them in the order the card
+         *     passes them on. The reference is kept even when the artifact is gone, so the card
+         *     can show a missing state until the user removes it.
+         */
+        readonly CardSourceArtifact: {
+            /** Artifact Ref */
+            readonly artifact_ref: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "artifact";
+        };
+        /**
+         * CardSourceOutput
+         * @description A card showing what one output port of a step produced.
+         */
+        readonly CardSourceOutput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "output";
+            /** Node Id */
+            readonly node_id: string;
+            /** Port */
+            readonly port: string;
+            readonly projection?: components["schemas"]["GraphProjection"] | null;
+            readonly route_offset?: components["schemas"]["GraphPoint"] | null;
         };
         /** @enum {string} */
         readonly CatalogArea: "documents" | "ai" | "maps" | "tables" | "images" | "quality" | "graph";
@@ -3390,34 +3313,6 @@ export interface components {
          * @enum {string}
          */
         readonly CommandReceiptOutcome: "accepted" | "idempotent_replay";
-        /** ConfigureAgentCommand */
-        readonly ConfigureAgentCommand: {
-            readonly agent: components["schemas"]["GraphAgent"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "configure_agent";
-        };
-        /**
-         * ConfirmationRequestedPayload
-         * @description The turn stopped before a further tool call, and asks a person to go on.
-         *
-         *     The model wanted more calls than a turn may make unprompted. The call it asked
-         *     for is not stored and not run; a person's reply is a new turn, which carries on
-         *     from the results already in the conversation.
-         */
-        readonly ConfirmationRequestedPayload: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "confirmation_requested";
-            /** Limit */
-            readonly limit: number;
-            /** Tool Calls */
-            readonly tool_calls: number;
-        };
         /** ConfirmationRuleResponse */
         readonly ConfirmationRuleResponse: {
             /**
@@ -3528,6 +3423,34 @@ export interface components {
             };
         };
         /**
+         * CreateGraphCommand
+         * @description Draw a frame, around existing items or empty.
+         *
+         *     An empty one without a position gets a free place on the canvas.
+         */
+        readonly CreateGraphCommand: {
+            /**
+             * Color
+             * @default #475569
+             */
+            readonly color: string;
+            readonly empty_position?: components["schemas"]["GraphPoint"] | null;
+            /** Graph Id */
+            readonly graph_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "create_graph";
+            /**
+             * Member Assignments
+             * @default []
+             */
+            readonly member_assignments: readonly components["schemas"]["GraphMemberAssignment"][];
+            /** Name */
+            readonly name: string;
+        };
+        /**
          * CreateLibraryFolderRequest
          * @description Make a folder. ``parent_id: null`` makes it a root folder.
          */
@@ -3541,17 +3464,8 @@ export interface components {
         readonly CreateProjectRequest: {
             /** Command Id */
             readonly command_id?: string | null;
-            readonly graph_document?: components["schemas"]["GraphDocument"] | null;
-            /**
-             * Graph Id
-             * @default main
-             */
-            readonly graph_id: string;
-            /**
-             * Graph Name
-             * @default Main
-             */
-            readonly graph_name: string;
+            /** @description What the canvas starts with; empty when left out. */
+            readonly document?: components["schemas"]["CanvasDocument-Input"] | null;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -3640,18 +3554,6 @@ export interface components {
          * @enum {string}
          */
         readonly CredentialVerificationStatus: "unverified" | "valid" | "invalid" | "unreachable" | "egress_blocked" | "unsupported";
-        /** CustomAgentModel */
-        readonly CustomAgentModel: {
-            /** Endpoint */
-            readonly endpoint: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "custom";
-            /** Model */
-            readonly model: string;
-        };
         /** @enum {string} */
         readonly DecisionStatus: "approved" | "picked" | "manual_pin" | "edited" | "rejected" | "proposed" | "handback";
         /** DeleteFeatureOp */
@@ -3698,14 +3600,6 @@ export interface components {
             /** Row Index */
             readonly row_index: number;
         };
-        /** DeploymentAgentModel */
-        readonly DeploymentAgentModel: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "deployment";
-        };
         /** DiffAddedRegion */
         readonly DiffAddedRegion: {
             /** Index */
@@ -3751,16 +3645,30 @@ export interface components {
             /** Text Changed */
             readonly text_changed: boolean;
         };
-        /** DuplicateNodeCommand */
-        readonly DuplicateNodeCommand: {
+        /**
+         * DissolveGraphCommand
+         * @description Drop a frame and keep what was in it.
+         */
+        readonly DissolveGraphCommand: {
+            /** Expected Member Ids */
+            readonly expected_member_ids: readonly string[];
+            /** Graph Id */
+            readonly graph_id: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "duplicate_node";
-            readonly node: components["schemas"]["GraphNode"];
-            /** Source Node Id */
-            readonly source_node_id: string;
+            readonly kind: "dissolve_graph";
+        };
+        /** DuplicateNodesCommand */
+        readonly DuplicateNodesCommand: {
+            /** Duplicates */
+            readonly duplicates: readonly components["schemas"]["NodeDuplicate"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "duplicate_nodes";
         };
         /** EvidenceSource */
         readonly EvidenceSource: {
@@ -3994,16 +3902,6 @@ export interface components {
             readonly title: string;
         };
         readonly FilterScalar: string | number | boolean;
-        /**
-         * ForkAgentConversationRequest
-         * @description Continue the thread at one of its own events, in a new conversation.
-         */
-        readonly ForkAgentConversationRequest: {
-            /** At Sequence */
-            readonly at_sequence: number;
-            /** Title */
-            readonly title?: string | null;
-        };
         /** @enum {string} */
         readonly GeoArtifactKind: "feature_collection" | "raster_scan" | "map_layer" | "map_document";
         readonly GeoBounds: readonly [
@@ -4434,44 +4332,9 @@ export interface components {
             /** Title */
             readonly title: string;
         };
-        /** GraphAgent */
-        readonly GraphAgent: {
-            /**
-             * Context
-             * @default []
-             */
-            readonly context: readonly components["schemas"]["AgentContextLink"][];
-            /**
-             * Height
-             * @default 480
-             */
-            readonly height: number;
-            /** Id */
-            readonly id: string;
-            /**
-             * Instructions
-             * @default
-             */
-            readonly instructions: string;
-            /** Model */
-            readonly model?: components["schemas"]["DeploymentAgentModel"] | components["schemas"]["CustomAgentModel"];
-            /** Name */
-            readonly name: string;
-            readonly position?: components["schemas"]["GraphPoint"];
-            /**
-             * Tools
-             * @default []
-             */
-            readonly tools: readonly components["schemas"]["AgentToolLink"][];
-            /**
-             * Width
-             * @default 360
-             */
-            readonly width: number;
-        };
         /**
          * GraphAnnotationLayout
-         * @description Axis-aligned size for a presentation annotation on the canvas.
+         * @description Axis-aligned size for a note on the canvas.
          */
         readonly GraphAnnotationLayout: {
             /** Height */
@@ -4492,109 +4355,6 @@ export interface components {
             /** Version */
             readonly version: number;
         };
-        /**
-         * GraphDefinition
-         * @description One Graph of a Project: its nodes, its connections, its layout.
-         *
-         *     A call node is a ``GraphNode`` with ``kind == "call"``, ``operator_id``
-         *     set to the callee Graph's id and ``operator_version == 1``. Any other Graph
-         *     of the Project may call this one: its inputs and outputs are the ports its
-         *     nodes leave open.
-         */
-        readonly "GraphDefinition-Input": {
-            readonly document: components["schemas"]["GraphDocument"];
-            /** Id */
-            readonly id: string;
-            /** Name */
-            readonly name: string;
-            /** Refresh Generations */
-            readonly refresh_generations?: {
-                readonly [key: string]: number;
-            };
-        };
-        /**
-         * GraphDefinition
-         * @description One Graph of a Project: its nodes, its connections, its layout.
-         *
-         *     A call node is a ``GraphNode`` with ``kind == "call"``, ``operator_id``
-         *     set to the callee Graph's id and ``operator_version == 1``. Any other Graph
-         *     of the Project may call this one: its inputs and outputs are the ports its
-         *     nodes leave open.
-         */
-        readonly "GraphDefinition-Output": {
-            readonly document: components["schemas"]["GraphDocument"];
-            /** Id */
-            readonly id: string;
-            /** Name */
-            readonly name: string;
-            /** Refresh Generations */
-            readonly refresh_generations?: {
-                readonly [key: string]: number;
-            };
-        };
-        /** GraphDocument */
-        readonly GraphDocument: {
-            /**
-             * Agents
-             * @default []
-             */
-            readonly agents: readonly components["schemas"]["GraphAgent"][];
-            /**
-             * Edges
-             * @default []
-             */
-            readonly edges: readonly components["schemas"]["GraphEdge"][];
-            /**
-             * Nodes
-             * @default []
-             */
-            readonly nodes: readonly components["schemas"]["GraphNode"][];
-            /**
-             * Origins
-             * @default []
-             */
-            readonly origins: readonly components["schemas"]["GraphOrigin"][];
-            readonly presentation?: components["schemas"]["GraphPresentationDocument"];
-            /**
-             * Schema Version
-             * @default 7
-             * @constant
-             */
-            readonly schema_version: 7;
-        };
-        /** GraphEdge */
-        readonly GraphEdge: {
-            /**
-             * Collection Mode
-             * @default direct
-             * @enum {string}
-             */
-            readonly collection_mode: "direct" | "map";
-            /**
-             * Conversion Path
-             * @default []
-             */
-            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
-            /**
-             * Enabled
-             * @default true
-             */
-            readonly enabled: boolean;
-            /** From Node */
-            readonly from_node: string;
-            /** From Port */
-            readonly from_port: string;
-            /** Id */
-            readonly id: string;
-            readonly projection?: components["schemas"]["GraphProjection"] | null;
-            readonly route_offset?: components["schemas"]["GraphPoint"] | null;
-            /** To Node */
-            readonly to_node: string;
-            /** To Plug */
-            readonly to_plug?: string | null;
-            /** To Port */
-            readonly to_port: string;
-        };
         /** GraphInputPlug */
         readonly GraphInputPlug: {
             /** Id */
@@ -4602,35 +4362,16 @@ export interface components {
             /** Port */
             readonly port: string;
         };
-        /** GraphNode */
-        readonly GraphNode: {
-            /**
-             * Artifact Type Bindings
-             * @default []
-             */
-            readonly artifact_type_bindings: readonly components["schemas"]["GraphArtifactTypeBinding"][];
-            /** Config */
-            readonly config?: {
-                readonly [key: string]: unknown;
-            };
+        /**
+         * GraphMemberAssignment
+         * @description One item to move between Graphs, and the Graph it was last seen in.
+         */
+        readonly GraphMemberAssignment: {
+            /** Expected Graph Id */
+            readonly expected_graph_id: string | null;
             /** Id */
             readonly id: string;
-            /**
-             * Input Plugs
-             * @default []
-             */
-            readonly input_plugs: readonly components["schemas"]["GraphInputPlug"][];
-            /**
-             * Kind
-             * @enum {string}
-             */
-            readonly kind: "builtin" | "module" | "call";
-            readonly layout?: components["schemas"]["GraphNodeLayout"] | null;
-            /** Operator Id */
-            readonly operator_id: string;
-            /** Operator Version */
-            readonly operator_version: number;
-            readonly position: components["schemas"]["GraphPoint"];
+            readonly kind: components["schemas"]["CanvasMemberKind"];
         };
         /**
          * GraphNodeLayout
@@ -4644,76 +4385,12 @@ export interface components {
             /** Width */
             readonly width?: number | null;
         };
-        /**
-         * GraphOrigin
-         * @description Exact artifact value held on one node input with no incoming edge.
-         */
-        readonly GraphOrigin: {
-            /**
-             * Collection Mode
-             * @default direct
-             * @enum {string}
-             */
-            readonly collection_mode: "direct" | "map";
-            /**
-             * Conversion Path
-             * @default []
-             */
-            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
-            /** Id */
-            readonly id: string;
-            /** Source Card Ids */
-            readonly source_card_ids?: readonly (string | null)[] | null;
-            /** To Node */
-            readonly to_node: string;
-            /** To Plug */
-            readonly to_plug?: string | null;
-            /** To Port */
-            readonly to_port: string;
-            /** Value */
-            readonly value: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
-        };
         /** GraphPoint */
         readonly GraphPoint: {
             /** X */
             readonly x: number;
             /** Y */
             readonly y: number;
-        };
-        /**
-         * GraphPresentationAnnotation
-         * @description A canvas note or a named graph's frame, stored as a section.
-         */
-        readonly GraphPresentationAnnotation: {
-            /**
-             * Color
-             * @default #475569
-             */
-            readonly color: string;
-            /** Id */
-            readonly id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            readonly kind: "text" | "section";
-            readonly layout: components["schemas"]["GraphAnnotationLayout"];
-            /**
-             * Member Ids
-             * @default []
-             */
-            readonly member_ids: readonly string[];
-            readonly position: components["schemas"]["GraphPoint"];
-            /**
-             * Text
-             * @default
-             */
-            readonly text: string;
-            /**
-             * Title
-             * @default
-             */
-            readonly title: string;
         };
         /** GraphPresentationBinding */
         readonly GraphPresentationBinding: {
@@ -4741,19 +4418,6 @@ export interface components {
             /** Target Field */
             readonly target_field: string;
         };
-        /** GraphPresentationCard */
-        readonly GraphPresentationCard: {
-            /** Artifact Ref */
-            readonly artifact_ref?: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"] | null;
-            /** Id */
-            readonly id: string;
-            readonly layout?: components["schemas"]["GraphPresentationCardLayout"] | null;
-            /** Mode */
-            readonly mode?: string | null;
-            readonly position: components["schemas"]["GraphPoint"];
-            /** Title */
-            readonly title?: string | null;
-        };
         /**
          * GraphPresentationCardLayout
          * @description Canvas chrome sizes for an artifact card.
@@ -4765,68 +4429,6 @@ export interface components {
             readonly body_height?: number | null;
             /** Width */
             readonly width?: number | null;
-        };
-        /** GraphPresentationDocument */
-        readonly GraphPresentationDocument: {
-            /**
-             * Annotations
-             * @default []
-             */
-            readonly annotations: readonly components["schemas"]["GraphPresentationAnnotation"][];
-            /**
-             * Bindings
-             * @default []
-             */
-            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
-            /**
-             * Cards
-             * @default []
-             */
-            readonly cards: readonly components["schemas"]["GraphPresentationCard"][];
-            /**
-             * Links
-             * @default []
-             */
-            readonly links: readonly components["schemas"]["GraphPresentationLink"][];
-            /**
-             * Views
-             * @default []
-             */
-            readonly views: readonly components["schemas"]["GraphPresentationView"][];
-        };
-        /** GraphPresentationLink */
-        readonly GraphPresentationLink: {
-            /** Id */
-            readonly id: string;
-            readonly projection?: components["schemas"]["GraphProjection"] | null;
-            readonly route_offset?: components["schemas"]["GraphPoint"] | null;
-            /** Source Node Id */
-            readonly source_node_id: string;
-            /** Source Port Name */
-            readonly source_port_name: string;
-            /** Target Card Id */
-            readonly target_card_id: string;
-        };
-        /** GraphPresentationView */
-        readonly GraphPresentationView: {
-            /**
-             * Coordinator Kind
-             * @default none
-             * @enum {string}
-             */
-            readonly coordinator_kind: "none" | "sequence-review" | "decision-queue";
-            /** Coordinator Node Id */
-            readonly coordinator_node_id?: string | null;
-            /** Coordinator Port */
-            readonly coordinator_port?: string | null;
-            /** Id */
-            readonly id: string;
-            /** Panes */
-            readonly panes: readonly components["schemas"]["GraphPresentationViewPane"][];
-            /** Root */
-            readonly root: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
-            /** Title */
-            readonly title: string;
         };
         /** GraphPresentationViewPane */
         readonly GraphPresentationViewPane: {
@@ -4869,7 +4471,10 @@ export interface components {
              */
             readonly kind: "flow";
         };
-        /** GraphPresentationViewPaneSourceLiveTool */
+        /**
+         * GraphPresentationViewPaneSourceLiveTool
+         * @description A pane that runs one Graph, or one step, on what the user points at.
+         */
         readonly GraphPresentationViewPaneSourceLiveTool: {
             /** Graph Id */
             readonly graph_id?: string | null;
@@ -5052,7 +4657,7 @@ export interface components {
         readonly ImportProjectRequest: {
             /** Command Id */
             readonly command_id?: string | null;
-            readonly document: components["schemas"]["ProjectDocument-Input"];
+            readonly document: components["schemas"]["CanvasDocument-Input"];
             /**
              * Format
              * @constant
@@ -5062,7 +4667,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            readonly format_version: 3;
+            readonly format_version: 4;
             /** Name */
             readonly name: string;
             /** Project Id */
@@ -5076,21 +4681,6 @@ export interface components {
             readonly project: components["schemas"]["ProjectResponse"];
             /** Warnings */
             readonly warnings?: readonly components["schemas"]["ProjectImportWarning"][];
-        };
-        /**
-         * InGraphCommand
-         * @description Apply one per-graph command to one Graph of the Project.
-         */
-        readonly InGraphCommand: {
-            /** Command */
-            readonly command: components["schemas"]["AddAgentCommand"] | components["schemas"]["ConfigureAgentCommand"] | components["schemas"]["RemoveAgentCommand"] | components["schemas"]["AddNodeCommand"] | components["schemas"]["DuplicateNodeCommand"] | components["schemas"]["RemoveNodesCommand"] | components["schemas"]["MoveNodesCommand"] | components["schemas"]["UpdateNodeConfigurationCommand"] | components["schemas"]["UpdateNodeLayoutCommand"] | components["schemas"]["SetNodeInputPlugsCommand"] | components["schemas"]["UpdateNodeConfigurationAndInputPlugsCommand"] | components["schemas"]["SetNodeArtifactTypeBindingCommand"] | components["schemas"]["ClearNodeArtifactTypeBindingCommand"] | components["schemas"]["AddEdgeCommand"] | components["schemas"]["UpdateEdgeCommand"] | components["schemas"]["RemoveEdgesCommand"] | components["schemas"]["AddOriginCommand"] | components["schemas"]["UpdateOriginCommand"] | components["schemas"]["RemoveOriginsCommand"] | components["schemas"]["ReplaceDocumentCommand"] | components["schemas"]["ReplacePresentationCommand"] | components["schemas"]["MoveCardsCommand"] | components["schemas"]["MoveAnnotationsCommand"];
-            /** Graph Id */
-            readonly graph_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "in_graph";
         };
         /**
          * InlineToolArgument
@@ -5122,7 +4712,7 @@ export interface components {
             /** Captured At */
             readonly captured_at?: string | null;
             /** Graph Id */
-            readonly graph_id: string;
+            readonly graph_id?: string | null;
             /**
              * Panes
              * @default []
@@ -5243,8 +4833,6 @@ export interface components {
         readonly InstanceKeyResponse: {
             /** Call Path */
             readonly call_path: readonly string[];
-            /** Graph Id */
-            readonly graph_id: string;
             /** Map Index */
             readonly map_index?: number | null;
             /** Node Id */
@@ -5269,8 +4857,6 @@ export interface components {
         };
         /** InstanceResultsRequest */
         readonly InstanceResultsRequest: {
-            /** Graph Id */
-            readonly graph_id: string;
             /** Node Ids */
             readonly node_ids: readonly string[];
         };
@@ -5281,7 +4867,7 @@ export interface components {
         readonly InstanceState: "fresh" | "stale" | "queued" | "running" | "failed";
         /**
          * InstanceStateListResponse
-         * @description Every instance of one Graph of the head document, with its derived state.
+         * @description Every instance on the canvas and inside its calls, with its derived state.
          */
         readonly InstanceStateListResponse: {
             /** Instances */
@@ -5429,25 +5015,6 @@ export interface components {
             /** Text */
             readonly text?: string | null;
         };
-        /** MoveAnnotationPosition */
-        readonly MoveAnnotationPosition: {
-            /** Annotation Id */
-            readonly annotation_id: string;
-            /** X */
-            readonly x: number;
-            /** Y */
-            readonly y: number;
-        };
-        /** MoveAnnotationsCommand */
-        readonly MoveAnnotationsCommand: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "move_annotations";
-            /** Positions */
-            readonly positions: readonly components["schemas"]["MoveAnnotationPosition"][];
-        };
         /** MoveCardPosition */
         readonly MoveCardPosition: {
             /** Card Id */
@@ -5466,6 +5033,17 @@ export interface components {
             readonly kind: "move_cards";
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveCardPosition"][];
+        };
+        /** MoveEmptyGraphCommand */
+        readonly MoveEmptyGraphCommand: {
+            /** Graph Id */
+            readonly graph_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "move_empty_graph";
+            readonly position: components["schemas"]["GraphPoint"];
         };
         /**
          * MoveLibraryArtifactsRequest
@@ -5504,6 +5082,25 @@ export interface components {
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveNodePosition"][];
         };
+        /** MoveNotePosition */
+        readonly MoveNotePosition: {
+            /** Note Id */
+            readonly note_id: string;
+            /** X */
+            readonly x: number;
+            /** Y */
+            readonly y: number;
+        };
+        /** MoveNotesCommand */
+        readonly MoveNotesCommand: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "move_notes";
+            /** Positions */
+            readonly positions: readonly components["schemas"]["MoveNotePosition"][];
+        };
         /**
          * MovePointOp
          * @description Move a Point feature, keeping any Z coordinate it carries.
@@ -5520,6 +5117,12 @@ export interface components {
              * @enum {string}
              */
             readonly op: "move_point";
+        };
+        /** NodeDuplicate */
+        readonly NodeDuplicate: {
+            readonly node: components["schemas"]["CanvasNodeDraft"];
+            /** Source Node Id */
+            readonly source_node_id: string;
         };
         /** NodeFieldOptionResponse */
         readonly NodeFieldOptionResponse: {
@@ -6003,37 +5606,6 @@ export interface components {
          */
         readonly PortShape: "one" | "many";
         /**
-         * PresentationReplacement
-         * @description A whole presentation that must name its views.
-         *
-         *     A stored presentation defaults to no views. Here an omission would delete every
-         *     saved view, so the sender has to say which ones stay.
-         */
-        readonly PresentationReplacement: {
-            /**
-             * Annotations
-             * @default []
-             */
-            readonly annotations: readonly components["schemas"]["GraphPresentationAnnotation"][];
-            /**
-             * Bindings
-             * @default []
-             */
-            readonly bindings: readonly components["schemas"]["GraphPresentationBinding"][];
-            /**
-             * Cards
-             * @default []
-             */
-            readonly cards: readonly components["schemas"]["GraphPresentationCard"][];
-            /**
-             * Links
-             * @default []
-             */
-            readonly links: readonly components["schemas"]["GraphPresentationLink"][];
-            /** Views */
-            readonly views: readonly components["schemas"]["GraphPresentationView"][];
-        };
-        /**
          * ProblemDetails
          * @description RFC 9457 Problem Details envelope emitted by every HTTP error response.
          */
@@ -6150,7 +5722,7 @@ export interface components {
              * Format: date-time
              */
             readonly created_at: string;
-            readonly document: components["schemas"]["ProjectDocument-Output"];
+            readonly document: components["schemas"]["CanvasDocument-Output"];
             /** Name */
             readonly name: string;
             /** Revision */
@@ -6190,33 +5762,11 @@ export interface components {
             readonly room_epoch: string;
         };
         /**
-         * ProjectDocument
-         * @description The document of a Project: its Graphs and the calls between them.
-         */
-        readonly "ProjectDocument-Input": {
-            /**
-             * Graphs
-             * @default []
-             */
-            readonly graphs: readonly components["schemas"]["GraphDefinition-Input"][];
-        };
-        /**
-         * ProjectDocument
-         * @description The document of a Project: its Graphs and the calls between them.
-         */
-        readonly "ProjectDocument-Output": {
-            /**
-             * Graphs
-             * @default []
-             */
-            readonly graphs: readonly components["schemas"]["GraphDefinition-Output"][];
-        };
-        /**
          * ProjectExportResponse
          * @description Portable, versioned whole-Project JSON envelope.
          */
         readonly ProjectExportResponse: {
-            readonly document: components["schemas"]["ProjectDocument-Output"];
+            readonly document: components["schemas"]["CanvasDocument-Output"];
             /**
              * Format
              * @default grafy.project
@@ -6225,10 +5775,10 @@ export interface components {
             readonly format: "grafy.project";
             /**
              * Format Version
-             * @default 3
+             * @default 4
              * @constant
              */
-            readonly format_version: 3;
+            readonly format_version: 4;
             /** Name */
             readonly name: string;
         };
@@ -6273,7 +5823,7 @@ export interface components {
             readonly checkpoint_sequence: number;
             /** Collaboration Sequence */
             readonly collaboration_sequence: number;
-            readonly document: components["schemas"]["ProjectDocument-Output"];
+            readonly document: components["schemas"]["CanvasDocument-Output"];
             /** Name */
             readonly name: string;
             /**
@@ -6297,13 +5847,11 @@ export interface components {
          * @description One non-fatal compatibility or portability note produced during import.
          */
         readonly ProjectImportWarning: {
-            /** Agent Id */
-            readonly agent_id?: string | null;
             /**
              * Code
              * @enum {string}
              */
-            readonly code: "unknown_operator" | "stripped_origins" | "stripped_artifact_cards" | "stripped_library_context_links" | "stripped_card_context_links" | "stripped_legacy_config_keys" | "stripped_corrections" | "credentials_required" | "custom_agent_model";
+            readonly code: "unknown_operator" | "stripped_origins" | "stripped_artifact_cards" | "stripped_legacy_config_keys" | "stripped_corrections" | "credentials_required";
             /** Graph Id */
             readonly graph_id?: string | null;
             /** Message */
@@ -6322,11 +5870,9 @@ export interface components {
         };
         /**
          * ProjectNodeSecretsResponse
-         * @description Secret status for one Graph of a Project's live head.
+         * @description Secret status of every node on a Project's live canvas.
          */
         readonly ProjectNodeSecretsResponse: {
-            /** Graph Id */
-            readonly graph_id: string;
             /** Head Sequence */
             readonly head_sequence: number;
             /**
@@ -6406,6 +5952,30 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /**
+         * ProjectView
+         * @description A saved layout of panes over the Project's results.
+         */
+        readonly ProjectView: {
+            /**
+             * Coordinator Kind
+             * @default none
+             * @enum {string}
+             */
+            readonly coordinator_kind: "none" | "sequence-review" | "decision-queue";
+            /** Coordinator Node Id */
+            readonly coordinator_node_id?: string | null;
+            /** Coordinator Port */
+            readonly coordinator_port?: string | null;
+            /** Id */
+            readonly id: string;
+            /** Panes */
+            readonly panes: readonly components["schemas"]["GraphPresentationViewPane"][];
+            /** Root */
+            readonly root: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
+            /** Title */
+            readonly title: string;
+        };
         /** ProposalEvidence */
         readonly ProposalEvidence: {
             /** Confidence */
@@ -6443,8 +6013,6 @@ export interface components {
          * @description Mark or unmark items of one output, all at once or not at all.
          */
         readonly PutOutputChecksRequest: {
-            /** Graph Id */
-            readonly graph_id: string;
             /** Items */
             readonly items: readonly components["schemas"]["OutputCheckWriteItem"][];
             /** Node Id */
@@ -6462,8 +6030,6 @@ export interface components {
         readonly RefreshNodeCommand: {
             /** Expected Generation */
             readonly expected_generation: number;
-            /** Graph Id */
-            readonly graph_id: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -6520,15 +6086,25 @@ export interface components {
             /** Related */
             readonly related: readonly components["schemas"]["RelatedLineageArtifactResponse"][];
         };
-        /** RemoveAgentCommand */
-        readonly RemoveAgentCommand: {
-            /** Agent Id */
-            readonly agent_id: string;
+        /** RemoveBindingsCommand */
+        readonly RemoveBindingsCommand: {
+            /** Binding Ids */
+            readonly binding_ids: readonly string[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "remove_agent";
+            readonly kind: "remove_bindings";
+        };
+        /** RemoveCardsCommand */
+        readonly RemoveCardsCommand: {
+            /** Card Ids */
+            readonly card_ids: readonly string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "remove_cards";
         };
         /** RemoveEdgesCommand */
         readonly RemoveEdgesCommand: {
@@ -6540,8 +6116,13 @@ export interface components {
              */
             readonly kind: "remove_edges";
         };
-        /** RemoveGraphCommand */
+        /**
+         * RemoveGraphCommand
+         * @description Drop a frame with everything in it.
+         */
         readonly RemoveGraphCommand: {
+            /** Expected Member Ids */
+            readonly expected_member_ids: readonly string[];
             /** Graph Id */
             readonly graph_id: string;
             /**
@@ -6560,6 +6141,16 @@ export interface components {
             /** Node Ids */
             readonly node_ids: readonly string[];
         };
+        /** RemoveNotesCommand */
+        readonly RemoveNotesCommand: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "remove_notes";
+            /** Note Ids */
+            readonly note_ids: readonly string[];
+        };
         /** RemoveOriginsCommand */
         readonly RemoveOriginsCommand: {
             /**
@@ -6569,6 +6160,16 @@ export interface components {
             readonly kind: "remove_origins";
             /** Origin Ids */
             readonly origin_ids: readonly string[];
+        };
+        /** RemoveViewCommand */
+        readonly RemoveViewCommand: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "remove_view";
+            /** View Id */
+            readonly view_id: string;
         };
         /** RenameGraphCommand */
         readonly RenameGraphCommand: {
@@ -6623,23 +6224,17 @@ export interface components {
              */
             readonly op: "rename_column";
         };
-        /** ReplaceDocumentCommand */
-        readonly ReplaceDocumentCommand: {
-            readonly document: components["schemas"]["GraphDocument"];
+        /**
+         * ReplaceCanvasCommand
+         * @description Overwrite the whole canvas. Only accepted at the sequence the sender read.
+         */
+        readonly ReplaceCanvasCommand: {
+            readonly document: components["schemas"]["CanvasDocument-Input"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "replace_document";
-        };
-        /** ReplacePresentationCommand */
-        readonly ReplacePresentationCommand: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "replace_presentation";
-            readonly presentation: components["schemas"]["PresentationReplacement"];
+            readonly kind: "replace_canvas";
         };
         /** RequiresServiceFeatureResponse */
         readonly RequiresServiceFeatureResponse: {
@@ -6801,8 +6396,6 @@ export interface components {
             readonly evidence_hashes: {
                 readonly [key: string]: components["schemas"]["ReviewEvidenceHashes"];
             };
-            /** Graph Id */
-            readonly graph_id: string;
             /** Group Candidate Ids */
             readonly group_candidate_ids: readonly string[];
             /** Item Keys */
@@ -6926,15 +6519,13 @@ export interface components {
             readonly error_code: components["schemas"]["FailureCode"] | null;
             /**
              * Error Detail
-             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`graph_id`, `node_id`, `call_path` of the first one).
+             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`node_id`, `call_path` of the first one).
              */
             readonly error_detail: {
                 readonly [key: string]: unknown;
             } | null;
             /** Finished At */
             readonly finished_at: string | null;
-            /** Graph Id */
-            readonly graph_id: string;
             /**
              * Id
              * Format: uuid
@@ -6945,6 +6536,11 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /**
+             * Scope Graph Id
+             * @description The Graph the Run was started for, if it was started for one.
+             */
+            readonly scope_graph_id: string | null;
             /** @description Who started the Run; null when nobody is recorded. */
             readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
@@ -6999,15 +6595,16 @@ export interface components {
             /** Name */
             readonly name: string;
         };
-        /** SaveInstanceArtifactRequest */
+        /**
+         * SaveInstanceArtifactRequest
+         * @description One result item to keep. The Graph its step belongs to is read off the canvas.
+         */
         readonly SaveInstanceArtifactRequest: {
             /**
              * Call Path
              * @default []
              */
             readonly call_path: readonly string[];
-            /** Graph Id */
-            readonly graph_id: string;
             /** Item Index */
             readonly item_index?: number | null;
             /** Map Index */
@@ -7035,20 +6632,6 @@ export interface components {
             readonly artifact_id: string;
             /** Original Filename */
             readonly original_filename: string;
-        };
-        /**
-         * SendAgentTurnRequest
-         * @description One question, with the id that makes repeating this request the same turn.
-         *
-         *     `client_turn_id` is the caller's, chosen once per send and reused on a retry: the receipt
-         *     is keyed by it, so a retried send answers with the turn it already made instead of asking
-         *     the model twice. Different text under one id is a conflict, not a replay.
-         */
-        readonly SendAgentTurnRequest: {
-            /** Client Turn Id */
-            readonly client_turn_id: string;
-            /** Text */
-            readonly text: string;
         };
         /** ServiceContractFeaturesResponse */
         readonly ServiceContractFeaturesResponse: {
@@ -7104,14 +6687,6 @@ export interface components {
              * Format: uuid
              */
             readonly user_id: string;
-        };
-        /** SetAgentKeyRequest */
-        readonly SetAgentKeyRequest: {
-            /**
-             * Value
-             * Format: password
-             */
-            readonly value: string;
         };
         /**
          * SetGeometryOp
@@ -7295,20 +6870,75 @@ export interface components {
                 string | null
             ] | null;
         };
-        /** StartAgentConversationRequest */
-        readonly StartAgentConversationRequest: {
+        /** StartedRunResponse */
+        readonly StartedRunResponse: {
             /**
-             * Title
-             * @default
+             * Created At
+             * Format: date-time
              */
-            readonly title: string;
+            readonly created_at: string;
+            /**
+             * Error
+             * @description The failing steps' own messages, for logs and old clients.
+             */
+            readonly error: string | null;
+            /** @description Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /**
+             * Error Detail
+             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`node_id`, `call_path` of the first one).
+             */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** Finished At */
+            readonly finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            readonly project_id: string;
+            /**
+             * Scope Graph Id
+             * @description The Graph the Run was started for, if it was started for one.
+             */
+            readonly scope_graph_id: string | null;
+            /**
+             * Skipped Node Ids
+             * @description Steps a Run of the whole canvas left out: they belong to a Graph and miss an input only a caller supplies, or read such a step there.
+             */
+            readonly skipped_node_ids: readonly string[];
+            /** @description Who started the Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
+            /** Started By User Id */
+            readonly started_by_user_id: string | null;
+            readonly status: components["schemas"]["RunStatus"];
+            /** Targets */
+            readonly targets: readonly components["schemas"]["RunTargetRequest"][];
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            readonly workspace_id: string;
         };
-        /** StartRunRequest */
+        /**
+         * StartRunRequest
+         * @description The steps to run, or one Graph, or with neither the whole canvas.
+         */
         readonly StartRunRequest: {
-            /** Graph Id */
-            readonly graph_id: string;
+            /**
+             * Graph Id
+             * @description The Graph the Run is started for. Without targets, every step of it runs.
+             */
+            readonly graph_id?: string | null;
             /**
              * Targets
+             * @description Steps by id, with the call path for one inside a call. Empty means every step of `graph_id`, or of the whole canvas.
              * @default []
              */
             readonly targets: readonly components["schemas"]["RunTargetRequest"][];
@@ -7349,7 +6979,7 @@ export interface components {
              */
             readonly command_id: string;
             /** Commands */
-            readonly commands: readonly (components["schemas"]["RenameProjectCommand"] | components["schemas"]["AddGraphCommand"] | components["schemas"]["RenameGraphCommand"] | components["schemas"]["RemoveGraphCommand"] | components["schemas"]["RefreshNodeCommand"] | components["schemas"]["AddCallNodeCommand"] | components["schemas"]["InGraphCommand"])[];
+            readonly commands: readonly (components["schemas"]["RenameProjectCommand"] | components["schemas"]["CreateGraphCommand"] | components["schemas"]["RenameGraphCommand"] | components["schemas"]["UpdateGraphStyleCommand"] | components["schemas"]["MoveEmptyGraphCommand"] | components["schemas"]["AssignToGraphCommand"] | components["schemas"]["DissolveGraphCommand"] | components["schemas"]["RemoveGraphCommand"] | components["schemas"]["AddNodeCommand"] | components["schemas"]["DuplicateNodesCommand"] | components["schemas"]["RemoveNodesCommand"] | components["schemas"]["MoveNodesCommand"] | components["schemas"]["UpdateNodeConfigurationCommand"] | components["schemas"]["UpdateNodeLayoutCommand"] | components["schemas"]["SetNodeInputPlugsCommand"] | components["schemas"]["UpdateNodeConfigurationAndInputPlugsCommand"] | components["schemas"]["SetNodeArtifactTypeBindingCommand"] | components["schemas"]["ClearNodeArtifactTypeBindingCommand"] | components["schemas"]["RefreshNodeCommand"] | components["schemas"]["AddEdgeCommand"] | components["schemas"]["UpdateEdgeCommand"] | components["schemas"]["RemoveEdgesCommand"] | components["schemas"]["AddOriginCommand"] | components["schemas"]["UpdateOriginCommand"] | components["schemas"]["RemoveOriginsCommand"] | components["schemas"]["AddCardCommand"] | components["schemas"]["UpdateCardCommand"] | components["schemas"]["MoveCardsCommand"] | components["schemas"]["RemoveCardsCommand"] | components["schemas"]["UpsertBindingCommand"] | components["schemas"]["RemoveBindingsCommand"] | components["schemas"]["AddNoteCommand"] | components["schemas"]["UpdateNoteCommand"] | components["schemas"]["MoveNotesCommand"] | components["schemas"]["RemoveNotesCommand"] | components["schemas"]["UpsertViewCommand"] | components["schemas"]["RemoveViewCommand"] | components["schemas"]["ReplaceCanvasCommand"])[];
             /** Observed Sequence */
             readonly observed_sequence: number;
             /**
@@ -7878,87 +7508,19 @@ export interface components {
             readonly y: number;
         };
         /**
-         * ToolCallPayload
-         * @description The model asked to call one of the Agent's tools (ADR 0021).
-         *
-         *     ``call_id`` is the model's own id for the call, which is what the result answers.
-         *     ``arguments`` are exactly what the model gave; the artifacts built from them are
-         *     named by the result, not copied here.
+         * UpdateCardCommand
+         * @description Change some fields of a card, each compared with what the sender saw.
          */
-        readonly ToolCallPayload: {
-            /** Arguments */
-            readonly arguments?: {
-                readonly [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Call Id */
-            readonly call_id: string;
+        readonly UpdateCardCommand: {
+            /** Card Id */
+            readonly card_id: string;
+            readonly expected: components["schemas"]["CanvasCardPatch"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "tool_call";
-            /** Tool Id */
-            readonly tool_id: string;
-            /** Tool Name */
-            readonly tool_name: string;
-        };
-        /**
-         * ToolResultArtifact
-         * @description One output a tool call produced, which a person can drag out of the thread.
-         */
-        readonly ToolResultArtifact: {
-            readonly artifact: components["schemas"]["ArtifactOutputValue"];
-            /** Port */
-            readonly port: string;
-        };
-        /**
-         * ToolResultPayload
-         * @description How one tool call ended, and what the model was shown of it.
-         *
-         *     ``fingerprint`` is the temporary instance's, so the call is traceable to the
-         *     result store entry it used; ``artifacts`` carry what a person can take away.
-         *     ``model_view`` is stored because it is what the model saw: rebuilding it from the
-         *     artifacts later could differ from what it actually read.
-         */
-        readonly ToolResultPayload: {
-            /**
-             * Artifacts
-             * @default []
-             */
-            readonly artifacts: readonly components["schemas"]["ToolResultArtifact"][];
-            /** Call Id */
-            readonly call_id: string;
-            /** Error */
-            readonly error?: string | null;
-            /** Fingerprint */
-            readonly fingerprint?: string | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "tool_result";
-            /**
-             * Model View
-             * @default
-             */
-            readonly model_view: string;
-            /** Ok */
-            readonly ok: boolean;
-            /** Tool Id */
-            readonly tool_id: string;
-            /** Tool Name */
-            readonly tool_name: string;
-        };
-        /** TurnOutcomePayload */
-        readonly TurnOutcomePayload: {
-            /** Detail */
-            readonly detail?: string | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            readonly kind: "turn_outcome";
-            readonly outcome: components["schemas"]["AgentConversationTurnOutcome"];
+            readonly kind: "update_card";
+            readonly patch: components["schemas"]["CanvasCardPatch"];
         };
         /** UpdateCredentialRequest */
         readonly UpdateCredentialRequest: {
@@ -7984,13 +7546,27 @@ export interface components {
         };
         /** UpdateEdgeCommand */
         readonly UpdateEdgeCommand: {
-            readonly edge: components["schemas"]["GraphEdge"];
-            readonly expected_edge: components["schemas"]["GraphEdge"];
+            readonly edge: components["schemas"]["CanvasEdge"];
+            readonly expected_edge: components["schemas"]["CanvasEdge"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             readonly kind: "update_edge";
+        };
+        /** UpdateGraphStyleCommand */
+        readonly UpdateGraphStyleCommand: {
+            /** Color */
+            readonly color: string;
+            /** Expected Color */
+            readonly expected_color: string;
+            /** Graph Id */
+            readonly graph_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "update_graph_style";
         };
         /**
          * UpdateNodeConfigurationAndInputPlugsCommand
@@ -8045,15 +7621,33 @@ export interface components {
             /** Node Id */
             readonly node_id: string;
         };
-        /** UpdateOriginCommand */
+        /**
+         * UpdateNoteCommand
+         * @description Change some fields of a note, each compared with what the sender saw.
+         */
+        readonly UpdateNoteCommand: {
+            readonly expected: components["schemas"]["CanvasNotePatch"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "update_note";
+            /** Note Id */
+            readonly note_id: string;
+            readonly patch: components["schemas"]["CanvasNotePatch"];
+        };
+        /**
+         * UpdateOriginCommand
+         * @description Change a held value, its transport, or whether it is only an example.
+         */
         readonly UpdateOriginCommand: {
-            readonly expected_origin: components["schemas"]["GraphOrigin"];
+            readonly expected_origin: components["schemas"]["CanvasOrigin"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             readonly kind: "update_origin";
-            readonly origin: components["schemas"]["GraphOrigin"];
+            readonly origin: components["schemas"]["CanvasOrigin"];
         };
         /** UpdateTableRowOp */
         readonly UpdateTableRowOp: {
@@ -8074,15 +7668,31 @@ export interface components {
          * @description Discriminated upload target returned by reserve.
          */
         readonly UploadTargetResponse: components["schemas"]["ApiUploadTargetResponse"] | components["schemas"]["StorageUploadTargetResponse"];
-        /** UserMessagePayload */
-        readonly UserMessagePayload: {
+        /**
+         * UpsertBindingCommand
+         * @description Add a selection link between two cards, or change the one that was seen.
+         */
+        readonly UpsertBindingCommand: {
+            readonly binding: components["schemas"]["GraphPresentationBinding"];
+            readonly expected_binding?: components["schemas"]["GraphPresentationBinding"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            readonly kind: "user_message";
-            /** Text */
-            readonly text: string;
+            readonly kind: "upsert_binding";
+        };
+        /**
+         * UpsertViewCommand
+         * @description Add a view, or replace the one that was seen.
+         */
+        readonly UpsertViewCommand: {
+            readonly expected_view?: components["schemas"]["ProjectView"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "upsert_view";
+            readonly view: components["schemas"]["ProjectView"];
         };
         /** UserProjectStateResponse */
         readonly UserProjectStateResponse: {
@@ -8180,7 +7790,6 @@ export interface components {
         /** ViewSessionCreateRequest */
         readonly ViewSessionCreateRequest: {
             readonly active_pane_id?: components["schemas"]["Identifier"] | null;
-            readonly graph_id: components["schemas"]["Identifier"];
             readonly view_id: components["schemas"]["Identifier"];
         };
         /**
@@ -8280,8 +7889,6 @@ export interface components {
              * Format: date-time
              */
             readonly expires_at: string;
-            /** Graph Id */
-            readonly graph_id: string;
             /** Panes */
             readonly panes: readonly components["schemas"]["ViewSessionPane"][];
             /** Revision */
@@ -13277,408 +12884,6 @@ export interface operations {
             };
         };
     };
-    readonly list_agent_conversations_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations_get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentConversationListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly start_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["StartAgentConversationRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 201: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentConversationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly get_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentConversationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly get_active_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__active_turn_get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ActiveAgentTurnResponse"] | null;
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly cancel_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__cancel_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CancelAgentTurnRequest"] | null;
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentTurnResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly list_agent_conversation_events_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__events_get: {
-        readonly parameters: {
-            readonly query?: {
-                /** @description Skip the events up to and including this conversation sequence. A reader resumes with the highest sequence it holds, so a resync repeats nothing. */
-                readonly after_sequence?: number;
-                readonly limit?: number | null;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentConversationEventListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly fork_agent_conversation_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__fork_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["ForkAgentConversationRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 201: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentConversationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly send_agent_turn_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__conversations__conversation_id__turns_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly conversation_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["SendAgentTurnRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 201: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentTurnResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly set_agent_key_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__key_put: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["SetAgentKeyRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentKeyResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly clear_agent_key_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__key_delete: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 204: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly get_agent_model_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__agents__agent_id__model_get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly agent_id: string;
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AgentModelResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     readonly call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post: {
         readonly parameters: {
             readonly query?: never;
@@ -13713,639 +12918,6 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
-            };
-        };
-    };
-    readonly list_graph_instances_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__instances_get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["InstanceStateListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly call_node_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__call_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CallNodeToolRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CallNodeToolResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly include_all?: boolean;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly field_name: string;
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly stream_node_preview_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__preview_stream_get: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly set_shared_binding_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__shared_binding_put: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly name: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["SharedCredentialBindingRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["NodeSecretStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly verify_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__verify_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly name: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["VerifyNodeSecretRequest"] | null;
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialVerificationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly render_canvas_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__render_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly height?: number;
-                readonly node_ids?: readonly string[] | null;
-                readonly width?: number;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description A PNG; the header describes the pixels it shows */
-            readonly 200: {
-                headers: {
-                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
-                    readonly "X-Grafy-Render"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "image/png": unknown;
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description View project and view artifacts capabilities required */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Project, graph, view, pane or session not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The session's saved View changed or was removed */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render pixel budget exceeded */
-            readonly 413: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid query parameters */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render busy; retry later */
-            readonly 503: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render timed out */
-            readonly 504: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    readonly list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly record_key?: string | null;
-                readonly status?: components["schemas"]["StatusFilter"] | null;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ReviewDecisionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["SubmitReviewDecisionsRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["SubmitReviewDecisionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly handback_review_decision_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_handback_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["ReviewHandbackRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ReviewHandbackResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__proposals_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["ProposeReviewDecisionsRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ProposeReviewDecisionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly render_pane_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__panes__pane_id__render_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly height?: number;
-                readonly label_features?: "none" | "index" | "id";
-                readonly session_id?: string | null;
-                readonly width?: number;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly pane_id: string;
-                readonly project_id: string;
-                readonly view_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description A PNG; the header describes the pixels it shows */
-            readonly 200: {
-                headers: {
-                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
-                    readonly "X-Grafy-Render"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "image/png": unknown;
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description View project and view artifacts capabilities required */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Project, graph, view, pane or session not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The session's saved View changed or was removed */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render pixel budget exceeded */
-            readonly 413: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid query parameters */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render busy; retry later */
-            readonly 503: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render timed out */
-            readonly 504: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    readonly render_view_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__render_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly height?: number;
-                readonly session_id?: string | null;
-                readonly width?: number;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly project_id: string;
-                readonly view_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description A PNG; the header describes the pixels it shows */
-            readonly 200: {
-                headers: {
-                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
-                    readonly "X-Grafy-Render"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "image/png": unknown;
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description View project and view artifacts capabilities required */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Project, graph, view, pane or session not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The session's saved View changed or was removed */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render pixel budget exceeded */
-            readonly 413: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid query parameters */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render busy; retry later */
-            readonly 503: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Render timed out */
-            readonly 504: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -14384,9 +12956,8 @@ export interface operations {
     readonly get_instance_history_v1_workspaces__workspace_id__projects__project_id__instance_history_get: {
         readonly parameters: {
             readonly query: {
-                /** @description The call path of the callee, one repeated parameter per call node, in call order. Empty for an instance of the root Graph. */
+                /** @description The call path of the callee, one repeated parameter per call node, in call order. Empty for a step on the canvas. */
                 readonly call_path?: readonly string[];
-                readonly graph_id: string;
                 readonly limit?: number;
                 readonly node_id: string;
             };
@@ -14422,9 +12993,8 @@ export interface operations {
     readonly get_instance_result_v1_workspaces__workspace_id__projects__project_id__instance_result_get: {
         readonly parameters: {
             readonly query: {
-                /** @description The call path of the callee, one repeated parameter per call node, in call order. Empty for an instance of the root Graph. */
+                /** @description The call path of the callee, one repeated parameter per call node, in call order. Empty for a step on the canvas. */
                 readonly call_path?: readonly string[];
-                readonly graph_id: string;
                 readonly node_id: string;
             };
             readonly header?: never;
@@ -14492,11 +13062,41 @@ export interface operations {
             };
         };
     };
+    readonly list_instances_v1_workspaces__workspace_id__projects__project_id__instances_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["InstanceStateListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly get_node_secret_status_v1_workspaces__workspace_id__projects__project_id__node_secrets_get: {
         readonly parameters: {
-            readonly query?: {
-                readonly graph_id?: string;
-            };
+            readonly query?: never;
             readonly header?: never;
             readonly path: {
                 readonly project_id: string;
@@ -14513,6 +13113,188 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ProjectNodeSecretsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly call_node_tool_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__call_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CallNodeToolRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CallNodeToolResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_node_field_options_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__fields__field_name__options_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly include_all?: boolean;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly field_name: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly stream_node_preview_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__preview_stream_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly set_shared_binding_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__secrets__name__shared_binding_put: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly name: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SharedCredentialBindingRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeSecretStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly verify_node_secret_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__secrets__name__verify_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly name: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["VerifyNodeSecretRequest"] | null;
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CredentialVerificationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -14561,7 +13343,6 @@ export interface operations {
     readonly list_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_get: {
         readonly parameters: {
             readonly query: {
-                readonly graph_id: string;
                 readonly node_id: string;
                 readonly port: string;
             };
@@ -14628,6 +13409,92 @@ export interface operations {
             };
         };
     };
+    readonly render_canvas_v1_workspaces__workspace_id__projects__project_id__render_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly graph_id?: string | null;
+                readonly height?: number;
+                readonly node_ids?: readonly string[] | null;
+                readonly width?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A PNG; the header describes the pixels it shows */
+            readonly 200: {
+                headers: {
+                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
+                    readonly "X-Grafy-Render"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project, view, pane or session not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session's saved View changed or was removed */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render pixel budget exceeded */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid query parameters */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render timed out */
+            readonly 504: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly restore_project_from_trash_v1_workspaces__workspace_id__projects__project_id__restore_post: {
         readonly parameters: {
             readonly query?: never;
@@ -14658,6 +13525,153 @@ export interface operations {
             };
         };
     };
+    readonly list_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly record_key?: string | null;
+                readonly status?: components["schemas"]["StatusFilter"] | null;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SubmitReviewDecisionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SubmitReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly handback_review_decision_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__decisions_handback_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ReviewHandbackRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ReviewHandbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__reviews__node_id__proposals_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ProposeReviewDecisionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProposeReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly list_runs_v1_workspaces__workspace_id__projects__project_id__runs_get: {
         readonly parameters: {
             readonly query?: {
@@ -14665,7 +13679,7 @@ export interface operations {
                 readonly active?: boolean;
                 /** @description The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404. */
                 readonly before?: string | null;
-                /** @description Only the Runs of this Graph. */
+                /** @description Only the Runs started for this Graph. */
                 readonly graph_id?: string | null;
             };
             readonly header?: never;
@@ -14719,7 +13733,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunResponse"];
+                    readonly "application/json": components["schemas"]["StartedRunResponse"];
                 };
             };
             /** @description Validation Error */
@@ -14997,6 +14011,180 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    readonly render_pane_v1_workspaces__workspace_id__projects__project_id__views__view_id__panes__pane_id__render_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly height?: number;
+                readonly label_features?: "none" | "index" | "id";
+                readonly session_id?: string | null;
+                readonly width?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly pane_id: string;
+                readonly project_id: string;
+                readonly view_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A PNG; the header describes the pixels it shows */
+            readonly 200: {
+                headers: {
+                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
+                    readonly "X-Grafy-Render"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project, view, pane or session not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session's saved View changed or was removed */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render pixel budget exceeded */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid query parameters */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render timed out */
+            readonly 504: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly render_view_v1_workspaces__workspace_id__projects__project_id__views__view_id__render_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly height?: number;
+                readonly session_id?: string | null;
+                readonly width?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly view_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A PNG; the header describes the pixels it shows */
+            readonly 200: {
+                headers: {
+                    /** @description JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows */
+                    readonly "X-Grafy-Render"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View project and view artifacts capabilities required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project, view, pane or session not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session's saved View changed or was removed */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render pixel budget exceeded */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid query parameters */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Render timed out */
+            readonly 504: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

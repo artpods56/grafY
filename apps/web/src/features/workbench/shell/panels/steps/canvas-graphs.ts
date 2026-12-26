@@ -1,5 +1,7 @@
 import { t } from "@/lib/i18n";
 
+import { frameCardId } from "../../../cell-canvas/graph-frame-cards";
+
 export interface CanvasGraphGroup {
   readonly id: string;
   readonly kind: "named" | "anonymous" | "loose";
@@ -25,8 +27,6 @@ export interface CanvasGraphsControls {
   readonly onToggleCollapsed: (group: CanvasGraphGroup) => void;
   readonly onToggleIsolate: (group: CanvasGraphGroup) => void;
   readonly onDissolve: (group: CanvasGraphGroup) => void;
-  /** Copies a named graph into a Graph others can call. Absent: no room. */
-  readonly onReuseAsStep?: (group: CanvasGraphGroup) => void;
   readonly onChangeMembers: (
     group: CanvasGraphGroup,
     action: "add" | "remove",
@@ -132,7 +132,7 @@ export function activeCanvasGraph(
   for (const group of groups) {
     if (group.kind === "loose") continue;
     const members = new Set(group.memberIds ?? group.nodeIds);
-    if (group.kind === "named") members.add(group.id);
+    if (group.kind === "named") members.add(frameCardId(group.id));
     if (selectedNodeIds.every((id) => members.has(id))) return group;
   }
   return null;

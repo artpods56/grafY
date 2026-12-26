@@ -15,7 +15,6 @@ import {
   CARD_INPUT_HANDLE_ID,
   type ArtifactCardCanvasState,
   type ArtifactCardEdge,
-  type GraphPresentation,
 } from "../../artifacts/card-presentation";
 import { usePdfPageInfos } from "../../artifacts/use-pdf-page-infos";
 import {
@@ -231,13 +230,11 @@ export function artifactCardCanvasEdges(
 export interface CanvasSceneInput {
   workspaceId: string;
   projectId: string | null;
-  openGraphId: string | null;
   refreshToken?: number;
   registry: NodeRegistry | undefined;
   authoredDocument: AuthoredGraphDocument;
   graphSemantics: ResolvedGraphSemantics | null;
-  sharedPresentation: GraphPresentation;
-  /** The artifact-card layer of the open Graph. */
+  /** The artifact-card layer of the Project canvas. */
   cardLayer: ArtifactCardCanvasState;
   nodes: readonly WorkflowNode[];
   edges: readonly WorkflowEdge[];
@@ -256,14 +253,14 @@ export interface CanvasSceneInput {
   credentialsSettingsHref: string;
   packsSettingsHref: string | undefined;
   activeGraph: SyncState["activeGraph"];
-  callTrail: SyncState["callTrail"];
+  callPath: SyncState["callPath"];
   canRunSavedGraph: boolean;
   running?: boolean;
   runBlockedReason: string | null;
   resultByNodeId?: RunState["resultByNodeId"];
   updatingNodeId?: string | null;
   nodeInstanceStates: RunState["nodeInstanceStates"];
-  openGraphRuns: RunState["openGraphRuns"];
+  activeRuns: RunState["activeRuns"];
   cancellingRunIds: RunState["cancellingRunIds"];
   cancelGraphRun: RunState["cancelGraphRun"];
   localAuthoringEnabled: boolean;
@@ -291,12 +288,10 @@ function createSceneCache() {
 export function useCanvasScene({
   workspaceId,
   projectId,
-  openGraphId,
   refreshToken = 0,
   registry,
   authoredDocument,
   graphSemantics,
-  sharedPresentation,
   cardLayer: activeCardLayer,
   nodes,
   edges,
@@ -315,13 +310,13 @@ export function useCanvasScene({
   credentialsSettingsHref,
   packsSettingsHref,
   activeGraph,
-  callTrail,
+  callPath,
   canRunSavedGraph,
   runBlockedReason,
   nodeInstanceStates,
   resultByNodeId,
   updatingNodeId,
-  openGraphRuns,
+  activeRuns,
   cancellingRunIds,
   cancelGraphRun,
   localAuthoringEnabled,
@@ -440,18 +435,14 @@ export function useCanvasScene({
     [],
   );
 
-  const callPath = React.useMemo(
-    () => callTrail.map((entry) => entry.nodeId),
-    [callTrail],
-  );
   const cancelForNode = React.useCallback(
     (nodeId: string) => {
       if (!canCancelRun) return;
-      const active = activeRunForNode(openGraphRuns, nodeId, callPath);
+      const active = activeRunForNode(activeRuns, nodeId, callPath);
       if (!active?.cancellable || cancellingRunIds.has(active.run_id)) return;
       return () => cancelGraphRun(active.run_id);
     },
-    [callPath, canCancelRun, cancelGraphRun, cancellingRunIds, openGraphRuns],
+    [activeRuns, callPath, canCancelRun, cancelGraphRun, cancellingRunIds],
   );
 
   const onCancelNodeRun = React.useCallback(
@@ -460,8 +451,8 @@ export function useCanvasScene({
   );
 
   const tableColumnScope = React.useMemo(
-    () => ({ workspaceId, projectId, graphId: openGraphId, refreshToken }),
-    [workspaceId, projectId, openGraphId, refreshToken],
+    () => ({ workspaceId, projectId, refreshToken }),
+    [workspaceId, projectId, refreshToken],
   );
   const secretsVault = React.useMemo(
     () => ({
@@ -496,7 +487,6 @@ export function useCanvasScene({
       document: authoredDocument,
       registry,
       semantics: graphSemantics,
-      presentation: sharedPresentation,
       nodes,
       nodeInstanceStates,
       resultByNodeId,
@@ -507,7 +497,7 @@ export function useCanvasScene({
         statuses: nodeSecretStatuses,
         vault: secretsVault,
         savedNodes: activeGraph?.nodes ?? null,
-        scope: `${openGraphId ?? "unsaved"}:${activeGraph?.roomEpoch ?? "none"}`,
+        scope: `${projectId ?? "unsaved"}:${activeGraph?.roomEpoch ?? "none"}`,
       },
       canRun: canRunSavedGraph,
       runDisabledReason: runBlockedReason ?? undefined,
@@ -524,18 +514,16 @@ export function useCanvasScene({
         ? updateConfigPatch
         : undefined,
       tableColumnScope,
-      liveRun:
-        projectId && openGraphId
-          ? {
-              projectId,
-              graphId: openGraphId,
-              callPath,
-              runs: openGraphRuns,
-              cancellingRunIds,
-              canCancelRun,
-              onCancelNodeRun,
-            }
-          : undefined,
+      liveRun: projectId
+        ? {
+            projectId,
+            callPath,
+            runs: activeRuns,
+            cancellingRunIds,
+            canCancelRun,
+            onCancelNodeRun,
+          }
+        : undefined,
     });
     return sceneCache.stabilize(built);
   }, [
@@ -544,6 +532,7 @@ export function useCanvasScene({
     baseArtifactOriginEdges,
     cardCanvasEdges,
     authoredDocument,
+    activeRuns,
     callPath,
     canCancelRun,
     cancellingRunIds,
@@ -564,15 +553,12 @@ export function useCanvasScene({
     nodeSecretStatuses,
     nodes,
     onCancelNodeRun,
-    openGraphId,
-    openGraphRuns,
     pdfPageInfos,
     projectId,
     canRunSavedGraph,
     runBlockedReason,
     registry,
     retryPdfInfo,
-    sharedPresentation,
     updateConfigPatch,
     workspaceId,
   ]);

@@ -48,13 +48,14 @@ describe("pipeEmphasis", () => {
 
   it("traces incident wires through a selected named frame's members", () => {
     const frame = {
-      kind: "annotation",
-      variant: "section",
+      kind: "graph",
+      graphId: "frame",
+      name: "Named frame",
       color: "slate",
-      title: "Named frame",
       memberIds: ["b", "c"],
-      bodyText: "",
-      layer: "under-cards",
+      callerCount: 0,
+      callability: [],
+      ports: [],
     } satisfies CellCardSurfaceData;
 
     expect(

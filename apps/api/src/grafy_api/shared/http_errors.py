@@ -235,7 +235,9 @@ def register_http_error_handler(
     code: str | Callable[[ErrorT], str],
     title: str | Callable[[ErrorT], str],
     detail: Callable[[ErrorT], str] | None = None,
-    headers: Mapping[str, str] | Callable[[ErrorT], Mapping[str, str] | None] | None = None,
+    headers: Mapping[str, str]
+    | Callable[[ErrorT], Mapping[str, str] | None]
+    | None = None,
     extensions: Callable[[ErrorT], Mapping[str, object]] | None = None,
     on_failure: FailureAuditHook | None = None,
 ) -> None:

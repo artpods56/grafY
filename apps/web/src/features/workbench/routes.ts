@@ -33,12 +33,11 @@ export const STAGE_PANE_PARAM = "pane";
 export const STAGE_LAYOUT_PARAM = "layout";
 /** Panes beside Review's source and output (`?extra=`). */
 export const STAGE_EXTRA_PARAM = "extra";
-/** `?view=<id>`: a saved Named View of the open Graph, opened in the Stage. */
+/** `?view=<id>`: a saved Named View of the Project, opened in the Stage. */
 export const STAGE_VIEW_PARAM = "view";
 
 /** One output of one step, and the 1-based item Review shows. */
 export interface ReviewAddress {
-  readonly graphId?: string | null;
   readonly nodeId: string;
   readonly port: string;
   /** 1-based, as on screen; 1 when absent. */
@@ -47,16 +46,15 @@ export interface ReviewAddress {
 
 /**
  * A link that opens Review of one output (§2.2): the Project route with
- * `graph`, `review`, `output` and `item`. Stored indexes stay 0-based; `item`
+ * `review`, `output` and `item`. Stored indexes stay 0-based; `item`
  * is the 1-based page a person reads.
  */
 export function projectReviewHref(
   workspaceSlug: string,
   projectId: string,
-  { graphId, nodeId, port, item = 1 }: ReviewAddress,
+  { nodeId, port, item = 1 }: ReviewAddress,
 ): string {
   const params = new URLSearchParams();
-  if (graphId) params.set("graph", graphId);
   params.set(REVIEW_PARAM, nodeId);
   params.set(REVIEW_OUTPUT_PARAM, port);
   params.set(

@@ -1,4 +1,3 @@
-import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import {
@@ -48,27 +47,19 @@ export function plugIdOnPort(portName: string, cellPlugId: string): string {
     : cellPlugId;
 }
 
-/** Whether `next` replaced any card, feed or annotation of `current`. */
-export function cardLayerChanged(
-  current: ArtifactCardCanvasState,
-  next: ArtifactCardCanvasState,
-): boolean {
-  return (
-    next.nodes.some((node, index) => node !== current.nodes[index]) ||
-    next.edges.some((edge, index) => edge !== current.edges[index]) ||
-    next.annotations.some(
-      (annotation, index) => annotation !== current.annotations[index],
-    )
-  );
-}
+/** What a clean-up arranges: the canvas, what is held, or the inside of one Graph. */
+export type CleanupScope = "all" | "selected" | { readonly graphId: string };
 
 /** The sentence a clean-up's toast leads with. */
 export function cleanupLead(
-  scope: "all" | "selected",
+  scope: CleanupScope,
   plan: { affectedCardCount: number; experimentCount: number },
 ): string {
   if (scope === "selected") {
     return `Tidied ${plan.affectedCardCount} selected cards`;
+  }
+  if (typeof scope === "object") {
+    return `Tidied ${plan.affectedCardCount} card${plan.affectedCardCount === 1 ? "" : "s"} inside the graph`;
   }
   return plan.experimentCount > 0
     ? `Cleaned up ${plan.affectedCardCount} cards across ${plan.experimentCount} experiment${plan.experimentCount === 1 ? "" : "s"}`

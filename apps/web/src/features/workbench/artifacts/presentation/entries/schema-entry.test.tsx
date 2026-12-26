@@ -58,10 +58,9 @@ function format(field: string): string {
 function scope(
   cardId = "card-1",
   projectId = "proj-1",
-  graphId = "main",
   workspaceId = "ws",
 ): ArtifactPaneEditScope {
-  return { workspaceId, projectId, graphId, cardId };
+  return { workspaceId, projectId, cardId };
 }
 
 let stored: Record<string, string>;

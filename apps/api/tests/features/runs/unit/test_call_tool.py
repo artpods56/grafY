@@ -10,7 +10,6 @@ from grafy_api.features.runs.contracts import (
     ToolCallResult,
 )
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     VALUE_OPERATOR,
@@ -35,7 +34,6 @@ async def call_sink(
     return await service.service.call_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH,
         call_path=(),
         node_id=node_id,
         arguments=(origin(node_id, to_port="value", mark=mark),),
@@ -45,18 +43,14 @@ async def call_sink(
 async def test_a_tool_call_never_moves_the_instance_pointer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     run = await service.start()
     await service.started()
     await service.running("value")
     service.release("value")
     await service.running("sink")
     await service.complete("sink", run_id=run.id)
-    sink = InstanceKey(
-        project_id=str(PROJECT_ID), graph_id=GRAPH, call_path=(), node_id="sink"
-    )
+    sink = InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id="sink")
     pointer_before = await service.store.get_pointer(sink)
     state_before = service.state_of(await service.states(), "sink")
     assert pointer_before is not None
@@ -86,9 +80,7 @@ async def test_a_tool_call_never_moves_the_instance_pointer(
 async def test_two_identical_tool_calls_compute_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     # In flight together: the second joins the first rather than computing again.
     first = asyncio.create_task(call_sink(service, "same-arguments"))
@@ -111,9 +103,7 @@ async def test_two_identical_tool_calls_compute_once(
 async def test_a_tool_call_with_other_arguments_is_another_computation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.release("sink")
 
     one = await call_sink(service, "argument-one")
@@ -127,9 +117,7 @@ async def test_a_tool_call_with_other_arguments_is_another_computation(
 async def test_a_failing_tool_call_reports_the_computations_own_words(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     service.runner.fail_with("sink", "the table has no such column")
     service.release("sink")
 
@@ -146,9 +134,7 @@ async def test_a_failing_tool_call_reports_the_computations_own_words(
 async def test_cancelling_the_awaiting_task_withdraws_a_tool_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     call = asyncio.create_task(call_sink(service, "argument"))
     await service.running("sink")
@@ -165,9 +151,7 @@ async def test_cancelling_the_awaiting_task_withdraws_a_tool_call(
 async def test_a_tool_call_for_a_node_the_project_does_not_hold_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as raised:
         await call_sink(service, "argument", node_id="ghost")
@@ -182,7 +166,7 @@ async def test_a_tool_call_on_a_service_node_is_rejected_with_its_node_id(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
+        project=main_graph(),
         service_operators=[(VALUE_OPERATOR, 1)],
     )
 
@@ -212,7 +196,6 @@ async def test_a_tool_call_that_needs_a_call_with_a_lost_input_is_rejected(
         await service.service.call_tool(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id=GRAPH,
             call_path=(),
             node_id=node_id,
             arguments=arguments,
@@ -235,7 +218,6 @@ async def test_a_tool_call_on_the_reader_of_a_lost_output_needs_an_argument_for_
         await service.service.call_tool(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id=GRAPH,
             call_path=(),
             node_id="reader",
             arguments=(),

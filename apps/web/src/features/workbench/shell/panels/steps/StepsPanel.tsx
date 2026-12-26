@@ -26,7 +26,10 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import { formatList, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { graphDeleteCallers } from "../../../authoring/project-graphs";
+import {
+  graphCallerLabel,
+  graphDeleteCallers,
+} from "../../../authoring/project-graphs";
 import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import { ConfirmDialog } from "../../dialogs/ConfirmDialog";
 import type { GraphMenuModel } from "../../project-bar/use-graph-menu";
@@ -194,9 +197,7 @@ function ProjectGraphsSection({
   readonly graphMenu: GraphMenuModel;
 }) {
   const { graphs, backLabel } = graphMenu;
-  if (graphs.length === 0 || (graphs.length === 1 && !graphMenu.canEdit)) {
-    return null;
-  }
+  if (graphs.length <= 1 && !graphMenu.canEdit) return null;
   return (
     <div
       data-project-graphs=""
@@ -219,7 +220,10 @@ function ProjectGraphsSection({
       ) : null}
       {graphs.map((graph) => {
         const current = graph.id === graphMenu.openGraph?.id;
-        const callers = graphDeleteCallers(graphs, graph.id);
+        const callers = graphDeleteCallers(
+          { graphs, nodes: graphMenu.nodes },
+          graph.id,
+        );
         return (
           <div
             key={graph.id}
@@ -241,7 +245,7 @@ function ProjectGraphsSection({
                 <span
                   data-graph-used-in={callers.length}
                   title={t("graph.usedBy", {
-                    callers: formatList(callers.map((name) => `“${name}”`)),
+                    callers: formatList(callers.map(graphCallerLabel)),
                   })}
                   {...stylex.props(s.graphUse)}
                 >

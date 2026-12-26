@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING, Self, override
 if TYPE_CHECKING:
     from grafy_core.ports.uploads import UploadRepositoryPort
 
-from grafy_core.ports.agent_conversations import AgentConversationRepositoryPort
-from grafy_core.ports.agent_turns import AgentTurnRepositoryPort
 from grafy_core.ports.artifacts import ArtifactRepositoryPort, UnitOfWorkPort
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from grafy_core.ports.library_folders import LibraryFolderRepositoryPort
@@ -17,10 +15,6 @@ from grafy_core.ports.projects import ProjectRepositoryPort
 from grafy_core.ports.runs import ResultStoreRepositoryPort, RunRepositoryPort
 from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
 
-from grafy_core.runtime.in_memory.agents import (
-    InMemoryAgentConversationRepository,
-    InMemoryAgentTurnRepository,
-)
 from grafy_core.runtime.in_memory.artifacts import (
     InMemoryArtifactRepository,
     InMemoryLibraryFolderRepository,
@@ -47,8 +41,6 @@ class _InMemoryUnitOfWorkState:
     collaboration: CollaborationRepositoryPort
     runs: RunRepositoryPort
     results: ResultStoreRepositoryPort
-    agent_conversations: AgentConversationRepositoryPort
-    agent_turns: AgentTurnRepositoryPort
     workspace_packs: WorkspacePackRepositoryPort
     output_checks: OutputCheckRepositoryPort
 
@@ -93,14 +85,6 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
         return self._entered_state().results
 
     @property
-    def agent_conversations(self) -> AgentConversationRepositoryPort:
-        return self._entered_state().agent_conversations
-
-    @property
-    def agent_turns(self) -> AgentTurnRepositoryPort:
-        return self._entered_state().agent_turns
-
-    @property
     def workspace_packs(self) -> WorkspacePackRepositoryPort:
         return self._entered_state().workspace_packs
 
@@ -131,10 +115,6 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
                     collaboration=InMemoryCollaborationRepository(working_store),
                     runs=InMemoryRunRepository(working_store),
                     results=InMemoryResultStoreRepository(working_store),
-                    agent_conversations=InMemoryAgentConversationRepository(
-                        working_store
-                    ),
-                    agent_turns=InMemoryAgentTurnRepository(working_store),
                     output_checks=InMemoryOutputCheckRepository(working_store),
                 )
             )

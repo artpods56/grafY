@@ -9,7 +9,7 @@ from grafy_api.features.renders.models import (
     CanvasRenderMeta,
     RenderError,
 )
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.kernel.project import CanvasDocument
 
 from apps.api.tests.features.renders.integration.render_support import (
     decode,
@@ -28,7 +28,6 @@ async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
     render = await harness.service.render_canvas(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         width=640,
         height=480,
@@ -40,7 +39,9 @@ async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
     assert meta.node_count == 2
     assert meta.card_count == 4
     assert meta.edge_count == 1
-    assert meta.annotation_count == 2
+    assert meta.graph_count == 1
+    assert meta.note_count == 1
+    assert meta.graph_id is None
     assert meta.visible_node_ids == ("a", "b")
     assert set(meta.visible_card_ids) == {
         "card-1",
@@ -58,7 +59,6 @@ async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> No
     render = await harness.service.render_canvas(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         width=320,
         height=256,
@@ -68,13 +68,12 @@ async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> No
     assert meta.visible_node_ids == ("b",)
     assert meta.node_count == 1
     assert meta.edge_count == 0  # the only edge leaves the focus set
-    assert meta.card_count == 0  # no links from b
+    assert meta.card_count == 0  # no card shows an output of b
     assert non_uniform(decode(render.png))
     with pytest.raises(RenderError) as error:
         await harness.service.render_canvas(
             access=OWNER_ACCESS,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             document=harness.document,
             width=320,
             height=256,
@@ -83,13 +82,56 @@ async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> No
     assert error.value.status_code == 404
 
 
-async def test_canvas_render_empty_graph(tmp_path: Path) -> None:
+async def test_canvas_render_of_one_graph_leaves_the_rest_out(tmp_path: Path) -> None:
+    harness = make_service(tmp_path)
+
+    render = await harness.service.render_canvas(
+        access=OWNER_ACCESS,
+        project_id=PROJECT_ID,
+        document=harness.document,
+        width=320,
+        height=256,
+        graph_id=GRAPH_ID,
+    )
+
+    meta = cast(CanvasRenderMeta, render.meta)
+    assert meta.graph_id == GRAPH_ID
+    assert meta.graph_count == 1
+    assert meta.visible_node_ids == ("a",)
+    assert meta.visible_card_ids == ("card-plain",)
+    assert meta.edge_count == 0  # the only edge leaves the frame
+    assert meta.note_count == 0
+
+
+@pytest.mark.parametrize(
+    ("graph_id", "node_ids", "status_code"),
+    [("nope", None, 404), (GRAPH_ID, ["a"], 422)],
+)
+async def test_canvas_render_refuses_an_unknown_graph_and_two_scopes(
+    tmp_path: Path, graph_id: str, node_ids: list[str] | None, status_code: int
+) -> None:
+    harness = make_service(tmp_path)
+
+    with pytest.raises(RenderError) as error:
+        await harness.service.render_canvas(
+            access=OWNER_ACCESS,
+            project_id=PROJECT_ID,
+            document=harness.document,
+            width=320,
+            height=256,
+            graph_id=graph_id,
+            node_ids=node_ids,
+        )
+
+    assert error.value.status_code == status_code
+
+
+async def test_canvas_render_empty_canvas(tmp_path: Path) -> None:
     harness = make_service(tmp_path)
     render = await harness.service.render_canvas(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
-        document=GraphDocument(),
+        document=CanvasDocument(),
         width=320,
         height=256,
     )
@@ -105,7 +147,6 @@ async def test_render_pixel_budget_exceeded(tmp_path: Path) -> None:
         await harness.service.render_canvas(
             access=OWNER_ACCESS,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             document=harness.document,
             width=1600,
             height=1300,

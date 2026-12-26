@@ -1,11 +1,9 @@
-import {
-  type GraphDraft,
-  type NodeRegistry,
-  type NodeSpec,
-  type RunNodeResult,
-  type SavedGraph,
-  type SavedGraphEdge,
-  type SavedGraphNode,
+import type {
+  CanvasEdge,
+  CanvasNode,
+  NodeRegistry,
+  NodeSpec,
+  RunNodeResult,
 } from "@/lib/api";
 import {
   operatorSpecKey,
@@ -24,7 +22,11 @@ import {
   type WorkflowNode,
   workflowNodeIsSupported,
 } from "./types";
-import { createGraphDraft, type AuthoredGraphDocument } from "./graph-document";
+import {
+  createCanvasDraft,
+  type AuthoredGraphDocument,
+  type CanvasDraft,
+} from "./graph-document";
 import { findInputPort } from "./config-input-ports";
 
 export type SavedGraphWorkflowNode = WorkflowNode;
@@ -41,13 +43,7 @@ export function hydrateAuthoredGraphDocument(
   semantics?: ResolvedGraphSemantics,
 ): HydratedSavedGraph {
   return hydrateSavedGraph(
-    {
-      id: "00000000-0000-4000-8000-000000000000",
-      revision: 0,
-      created_at: "1970-01-01T00:00:00.000Z",
-      updated_at: "1970-01-01T00:00:00.000Z",
-      ...createGraphDraft(document),
-    },
+    createCanvasDraft(document),
     registry,
     nodeRuns,
     semantics,
@@ -84,7 +80,7 @@ export class SavedGraphHydrationError extends Error {
   }
 }
 
-function unavailableNodeSpec(savedNode: SavedGraphNode): NodeSpec {
+function unavailableNodeSpec(savedNode: CanvasNode): NodeSpec {
   const identity = operatorSpecKey(
     savedNode.operator_id,
     savedNode.operator_version,
@@ -124,74 +120,52 @@ function sortedRecord(value: unknown): unknown {
   return sorted;
 }
 
-export function savedGraphFingerprint(graph: GraphDraft): string {
-  const presentation = graph.document.presentation ?? {
-    cards: [],
-    links: [],
-    bindings: [],
-    annotations: [],
-    views: [],
-  };
-  const normalized = {
-    name: graph.name,
-    schema_version: graph.document.schema_version,
-    nodes: [...graph.document.nodes].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    edges: [...graph.document.edges].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    origins: [...(graph.document.origins ?? [])].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    agents: [...(graph.document.agents ?? [])].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    presentation: {
-      cards: [...presentation.cards].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
-      links: [...presentation.links].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
-      bindings: [...presentation.bindings].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
-      annotations: [...presentation.annotations].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
-      views: [...(presentation.views ?? [])].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
-    },
-  };
-  return JSON.stringify(sortedRecord(normalized));
+function sortedById<Item extends { readonly id: string }>(
+  items: readonly Item[],
+): Item[] {
+  return [...items].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/** Two drafts read the same when nothing but the order of their items differs. */
+export function savedGraphFingerprint({ name, document }: CanvasDraft): string {
+  return JSON.stringify(
+    sortedRecord({
+      name,
+      schema_version: document.schema_version,
+      graphs: sortedById(document.graphs),
+      nodes: sortedById(document.nodes),
+      edges: sortedById(document.edges),
+      origins: sortedById(document.origins),
+      cards: sortedById(document.cards),
+      bindings: sortedById(document.bindings),
+      notes: sortedById(document.notes),
+      views: sortedById(document.views),
+    }),
+  );
 }
 
 /**
- * Fingerprint of execution-relevant graph structure only.
- * Presentation (cards/annotations) must not block materialization.
+ * Fingerprint of what a Run reads. Frames, cards, notes and Views stand beside
+ * the steps and must not block materialization.
  */
-export function savedGraphExecutionFingerprint(graph: GraphDraft): string {
-  const normalized = {
-    name: graph.name,
-    schema_version: graph.document.schema_version,
-    nodes: [...graph.document.nodes].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    edges: [...graph.document.edges].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-    origins: [...(graph.document.origins ?? [])].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ),
-  };
-  return JSON.stringify(sortedRecord(normalized));
+export function savedGraphExecutionFingerprint({
+  name,
+  document,
+}: CanvasDraft): string {
+  return JSON.stringify(
+    sortedRecord({
+      name,
+      schema_version: document.schema_version,
+      nodes: sortedById(document.nodes),
+      edges: sortedById(document.edges),
+      origins: sortedById(document.origins),
+    }),
+  );
 }
 
 function requireEdgeEndpoint(
-  savedGraph: SavedGraph,
-  edge: SavedGraphEdge,
+  savedGraph: CanvasDraft,
+  edge: CanvasEdge,
   nodeById: ReadonlyMap<string, SavedGraphWorkflowNode>,
 ): {
   sourceNode: SavedGraphWorkflowNode;
@@ -213,7 +187,7 @@ function requireEdgeEndpoint(
 }
 
 function connectionRouteIsValid(
-  edge: SavedGraphEdge,
+  edge: CanvasEdge,
   sourceNode: SavedGraphWorkflowNode,
   targetNode: SavedGraphWorkflowNode,
   registry: NodeRegistry,
@@ -249,7 +223,7 @@ function connectionRouteIsValid(
 }
 
 export function hydrateSavedGraph(
-  savedGraph: SavedGraph,
+  savedGraph: CanvasDraft,
   registry: NodeRegistry,
   nodeRuns: readonly RunNodeResult[] = [],
   providedSemantics?: ResolvedGraphSemantics,
@@ -269,7 +243,7 @@ export function hydrateSavedGraph(
     providedSemantics ?? resolveGraphSemantics(savedGraph.document, registry);
 
   const nodes: SavedGraphWorkflowNode[] = savedGraph.document.nodes.map(
-    (savedNode: SavedGraphNode) => {
+    (savedNode: CanvasNode) => {
       const resolved = semantics.nodes.get(savedNode.id);
       const spec = resolved?.spec ?? unavailableNodeSpec(savedNode);
       const data = createWorkflowNodeData(spec, savedNode.input_plugs);
@@ -284,6 +258,7 @@ export function hydrateSavedGraph(
           : hydrateNodeLayout(savedNode.layout);
       return {
         id: savedNode.id,
+        graphId: savedNode.graph_id ?? null,
         position: {
           x: savedNode.position.x,
           y: savedNode.position.y,
@@ -296,7 +271,7 @@ export function hydrateSavedGraph(
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
 
   const savedEdgesToRead = semantics.edgeModeRepairs.size
-    ? savedEdges.map((savedEdge: SavedGraphEdge) => {
+    ? savedEdges.map((savedEdge: CanvasEdge) => {
         const collectionMode = semantics.edgeModeRepairs.get(savedEdge.id);
         return collectionMode
           ? { ...savedEdge, collection_mode: collectionMode }
@@ -304,7 +279,7 @@ export function hydrateSavedGraph(
       })
     : savedEdges;
 
-  const mapEdgeByTargetInput = new Map<string, SavedGraphEdge>();
+  const mapEdgeByTargetInput = new Map<string, CanvasEdge>();
   const callNodeIds = new Set(
     savedGraph.document.nodes
       .filter((node) => node.kind === "call")
@@ -324,7 +299,7 @@ export function hydrateSavedGraph(
   const edgeIds = new Set<string>();
   const occupiedTargetPlugIds = new Set<string>();
 
-  const edges = savedEdgesToRead.map((savedEdge: SavedGraphEdge) => {
+  const edges = savedEdgesToRead.map((savedEdge: CanvasEdge) => {
     if (edgeIds.has(savedEdge.id)) {
       throw new SavedGraphHydrationError(
         `Cannot open “${savedGraph.name}”. This file has two connections with the same identity.`,

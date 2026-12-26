@@ -3,7 +3,6 @@
 from datetime import datetime
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import WorkspaceKind
 from grafy_core.domain.projects import (
     Project,
@@ -12,6 +11,7 @@ from grafy_core.domain.projects import (
     ProjectOrganization,
     UserProjectState,
 )
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field, field_validator, model_validator
 
 from grafy_api.features.projects.contracts import ProjectApiModel
@@ -19,13 +19,13 @@ from grafy_api.features.projects.contracts import ProjectApiModel
 
 class CreateProjectRequest(ProjectApiModel):
     name: str = Field(min_length=1, max_length=160)
-    graph_id: str = Field(default="main", min_length=1)
-    graph_name: str = Field(default="Main", min_length=1)
-    graph_document: GraphDocument | None = None
+    document: CanvasDocument | None = Field(
+        default=None, description="What the canvas starts with; empty when left out."
+    )
     project_id: UUID | None = None
     command_id: UUID | None = None
 
-    @field_validator("name", "graph_name", mode="before")
+    @field_validator("name", mode="before")
     @classmethod
     def normalize_name(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value

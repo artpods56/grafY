@@ -31,13 +31,9 @@ const SHOWN_COMPACT = 2;
 
 export interface PresenceCornerProps {
   readonly presence: PresenceFollow;
-  readonly openGraphId: string | null;
-  readonly graphName: (graphId: string) => string | null;
   readonly nodeName: (nodeId: string) => string | null;
-  /** Titles of the open Graph's saved Views, for a view session's detail. */
+  /** Titles of the Project's saved Views, for a view session's detail. */
   readonly viewTitle?: (viewId: string) => string | null;
-  /** Why another Graph cannot be opened now, or null. */
-  readonly switchBlocked: string | null;
   readonly compact?: boolean;
   /**
    * Inline in the project bar (while the Stage covers the canvas's corner)
@@ -236,15 +232,7 @@ function whatOf(
 /** Where a person is and what they are doing there, in a few words. */
 export function presenceDetail(
   person: PresencePerson,
-  {
-    openGraphId,
-    graphName,
-    nodeName,
-    viewTitle,
-  }: Pick<
-    PresenceCornerProps,
-    "openGraphId" | "graphName" | "nodeName" | "viewTitle"
-  >,
+  { nodeName, viewTitle }: Pick<PresenceCornerProps, "nodeName" | "viewTitle">,
 ): string {
   // A shared View session says what it is viewing, by the saved View's title.
   if (person.viewSession != null) {
@@ -252,13 +240,6 @@ export function presenceDetail(
     return title
       ? t("project.presence.view", { title })
       : t("project.presence.inspecting");
-  }
-  if (person.graphId === null) return t("project.presence.where.elsewhere");
-  if (person.graphId !== openGraphId) {
-    const graph = graphName(person.graphId);
-    return graph
-      ? t("project.presence.where.graph", { graph })
-      : t("project.presence.where.elsewhere");
   }
   const what = whatOf(person, nodeName);
   if (what === null) return t("project.presence.where.here");
@@ -281,11 +262,8 @@ export function presenceDetail(
  */
 export function PresenceCorner({
   presence,
-  openGraphId,
-  graphName,
   nodeName,
   viewTitle,
-  switchBlocked,
   compact = false,
   variant = "corner",
   onClearInspection = null,
@@ -300,7 +278,7 @@ export function PresenceCorner({
   ) : null;
   if (people.length === 0) return clearInspection;
 
-  const places = { openGraphId, graphName, nodeName, viewTitle };
+  const places = { nodeName, viewTitle };
   const shown = compact ? SHOWN_COMPACT : SHOWN;
   const extra = people.length - shown;
   const act = (action: (person: PresencePerson) => void) => {
@@ -332,9 +310,6 @@ export function PresenceCorner({
         {following ? (
           <FollowingChip
             person={following}
-            places={places}
-            switchBlocked={switchBlocked}
-            onGoThere={() => jumpTo(following)}
             onStop={stop}
             onTakeOver={takeover}
           />
@@ -383,7 +358,6 @@ export function PresenceCorner({
                       key={person.key}
                       person={person}
                       places={places}
-                      switchBlocked={switchBlocked}
                       followed={following?.key === person.key}
                       onJump={act(jumpTo)}
                       onFollow={act(follow)}
@@ -400,26 +374,11 @@ export function PresenceCorner({
   );
 }
 
-type Places = Pick<
-  PresenceCornerProps,
-  "openGraphId" | "graphName" | "nodeName" | "viewTitle"
->;
-
-/** Another Graph that can be named is one that can be opened. */
-function canReach(
-  person: PresencePerson,
-  { openGraphId, graphName }: Places,
-  switchBlocked: string | null,
-): boolean {
-  if (person.graphId === null) return false;
-  if (person.graphId === openGraphId) return true;
-  return switchBlocked === null && graphName(person.graphId) !== null;
-}
+type Places = Pick<PresenceCornerProps, "nodeName" | "viewTitle">;
 
 function PersonRow({
   person,
   places,
-  switchBlocked,
   followed,
   onJump,
   onFollow,
@@ -427,28 +386,22 @@ function PersonRow({
 }: {
   person: PresencePerson;
   places: Places;
-  switchBlocked: string | null;
   followed: boolean;
   onJump: (person: PresencePerson) => void;
   onFollow: (person: PresencePerson) => void;
   onStop: (person: PresencePerson) => void;
 }) {
   const name = presenceLabel(person);
-  const here = person.graphId === places.openGraphId;
-  const reachable = canReach(person, places, switchBlocked);
   // A shared View session is a place to go even with no focus or cursor.
   const hasPlace =
     person.focusNodeIds.length > 0 ||
     person.hasCursor ||
     person.viewSession != null;
-  const blocked =
-    !here && person.graphId !== null ? (switchBlocked ?? undefined) : undefined;
   return (
     <li {...stylex.props(s.row)}>
       <button
         type="button"
-        disabled={!reachable || (here && !hasPlace)}
-        title={blocked}
+        disabled={!hasPlace}
         {...stylex.props(s.jump)}
         onClick={() => onJump(person)}
       >
@@ -456,7 +409,7 @@ function PersonRow({
           <ParticipantAvatar person={person} />
           <span
             aria-hidden="true"
-            {...stylex.props(s.dot, here ? s.dotHere : s.dotAway)}
+            {...stylex.props(s.dot, hasPlace ? s.dotHere : s.dotAway)}
           />
         </span>
         <span {...stylex.props(s.words)}>
@@ -474,8 +427,7 @@ function PersonRow({
         aria-label={t("project.presence.follow.person", {
           name: presenceInlineLabel(person),
         })}
-        title={blocked}
-        disabled={!followed && !reachable}
+        disabled={!followed && !hasPlace}
         xstyle={s.touch}
         onClick={() => (followed ? onStop(person) : onFollow(person))}
       >
@@ -489,49 +441,21 @@ function PersonRow({
 
 function FollowingChip({
   person,
-  places,
-  switchBlocked,
-  onGoThere,
   onStop,
   onTakeOver = null,
 }: {
   person: PresencePerson;
-  places: Places;
-  switchBlocked: string | null;
-  onGoThere: () => void;
   onStop: () => void;
   /** Set while following a shared View session: the chip offers Take over. */
   onTakeOver?: (() => void) | null;
 }) {
-  const name = presenceLabel(person);
   const inlineName = presenceInlineLabel(person);
-  const away = person.graphId !== places.openGraphId;
-  const graph =
-    person.graphId === null ? null : places.graphName(person.graphId);
-  let text = t("project.presence.following.person", { name: inlineName });
-  if (away) {
-    text = graph
-      ? t("project.presence.following.away", { name, graph })
-      : t("project.presence.following.awayNowhere", { name });
-  }
+  const text = t("project.presence.following.person", { name: inlineName });
   return (
     <div {...stylex.props(s.following)} style={{ borderColor: person.color }}>
       <span role="status" title={text} {...stylex.props(s.followingText)}>
         {text}
       </span>
-      {away && graph ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={switchBlocked !== null}
-          title={switchBlocked ?? undefined}
-          xstyle={s.touch}
-          onClick={onGoThere}
-        >
-          {t("project.presence.following.goThere")}
-        </Button>
-      ) : null}
       {onTakeOver ? (
         <Button
           type="button"

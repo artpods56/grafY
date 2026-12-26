@@ -1,12 +1,8 @@
 import type * as React from "react";
 
-import type {
-  ArtifactPreviewKind,
-  ArtifactRef,
-  GraphDefinition,
-  NodeRegistry,
-} from "@/lib/api";
+import type { ArtifactPreviewKind, ArtifactRef, NodeRegistry } from "@/lib/api";
 
+import type { GraphCanvas } from "../../authoring/graph-interface";
 import type { WorkflowNodeSecretStatuses } from "../../authoring/node-secrets";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type { ArtifactCardInteractionContext } from "../artifact-interactions";
@@ -52,7 +48,6 @@ export interface ReplaceArtifactOptions {
 export interface ArtifactPaneEditScope {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly cardId: string;
 }
 
@@ -102,7 +97,7 @@ export interface ArtifactPaneRendererProps {
    * presentation leaves it unused.
    */
   readonly mapEditOverlay?: GeoMapEditOverlay;
-  /** Set when a Graph is open behind this pane, so its steps can run here. */
+  /** Set when a canvas is open behind this pane, so its steps can run here. */
   readonly liveTools?: PaneLiveToolHost;
   /** Ordered visible columns saved on this pane, when it draws a table. */
   readonly visibleColumns?: readonly string[] | null;
@@ -110,23 +105,23 @@ export interface ArtifactPaneRendererProps {
   readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }
 
+/** What the server says of each step's credential slots, by node id. */
 export type ToolSecretStatuses = Readonly<
-  Record<string, Readonly<Record<string, WorkflowNodeSecretStatuses>>>
+  Record<string, WorkflowNodeSecretStatuses>
 >;
 
 /**
- * The Graph a pane can run one of its steps on, and the way back into the Stage
- * with what that step produced.
+ * The canvas a pane can run a step or a Graph of, and the way back into the
+ * Stage with what that produced.
  *
- * Absent where a presentation is not hosted by something that owns a Graph — a
+ * Absent where a presentation is not hosted by something that owns a canvas — a
  * canvas card, a dialog — and a presentation runs no live tool then.
  */
 export interface PaneLiveToolHost {
-  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly canvas: GraphCanvas;
   readonly secretStatusesRevision?: string;
-  readonly secretStatusesByGraph?: ToolSecretStatuses;
+  readonly secretStatuses?: ToolSecretStatuses;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly registry: NodeRegistry | null;
@@ -135,7 +130,7 @@ export interface PaneLiveToolHost {
   readonly onOpenArtifactBeside: (ref: ArtifactRef, title?: string) => void;
 }
 
-/** The same Graph for a host that chooses its own pane to split — the queue. */
+/** The same canvas for a host that chooses its own pane to split — the queue. */
 export type PaneLiveToolGraph = Omit<PaneLiveToolHost, "onOpenArtifactBeside">;
 
 export interface ArtifactPresentationEntry extends ArtifactPresentationMetadata {

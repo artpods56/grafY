@@ -54,12 +54,11 @@ from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn, TableValu
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPresentationView,
     GraphPresentationViewPane,
+    ProjectView,
 )
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import StoredResult
 from grafy_core.kernel.state import InstanceState
 from grafy_core.ports.storage import SaveFileCommand
@@ -73,7 +72,6 @@ from pydantic import HttpUrl, SecretStr
 
 from apps.api.tests.features.renders.render_documents import (
     GEO_ID,
-    GRAPH_ID,
     IMAGE_ID,
     PROJECT_ID,
     TABLE_ID,
@@ -562,7 +560,7 @@ class Harness:
     service: HeadlessRenderService
     uow: InMemoryUnitOfWork
     storage: LocalFileObjectStore
-    document: GraphDocument
+    document: CanvasDocument
     head: ProjectHead
 
 
@@ -635,11 +633,7 @@ def make_service(
             checkpoint_sequence=1,
             checkpoint_revision=1,
             name="demo",
-            document=ProjectDocument(
-                graphs=(
-                    GraphDefinition(id=GRAPH_ID, name="Main", document=make_document()),
-                )
-            ),
+            document=make_document(),
         ),
     )
 
@@ -680,26 +674,24 @@ def non_uniform(image: Image.Image) -> bool:
     return colors is None or len(colors) > 1
 
 
-def view_of(document: GraphDocument, view_id: str) -> GraphPresentationView:
-    view = next(v for v in document.presentation.views if v.id == view_id)
+def view_of(document: CanvasDocument, view_id: str) -> ProjectView:
+    view = next(v for v in document.views if v.id == view_id)
     return view
 
 
-def pane_of(view: GraphPresentationView, pane_id: str) -> GraphPresentationViewPane:
+def pane_of(view: ProjectView, pane_id: str) -> GraphPresentationViewPane:
     return next(p for p in view.panes if p.id == pane_id)
 
 
 def make_inspection(
-    view: GraphPresentationView,
+    view: ProjectView,
     *,
     active_pane_id: str | None = None,
     patches: tuple[ViewSessionPanePatch, ...] = (),
 ) -> ViewInspection:
     inspection = open_inspection(
         view,
-        ViewSessionCreateRequest(
-            graph_id=GRAPH_ID, view_id=view.id, active_pane_id=active_pane_id
-        ),
+        ViewSessionCreateRequest(view_id=view.id, active_pane_id=active_pane_id),
     )
     revision = inspection.state.revision
     for patch in patches:

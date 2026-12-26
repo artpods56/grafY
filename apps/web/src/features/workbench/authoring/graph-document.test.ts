@@ -1,23 +1,34 @@
 import { describe, expect, it } from "vitest";
 
-import type { GraphDraft, SavedGraphDocument } from "@/lib/api";
+import type {
+  CanvasBinding,
+  CanvasCard,
+  CanvasDocument,
+  CanvasGraph,
+  CanvasNote,
+  CanvasOrigin,
+  ProjectView,
+} from "@/lib/api";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   executionInvalidatedNodeIds,
-  projectSavedGraphAgent,
-  type AuthoredGraphAgent,
   type AuthoredGraphDocument,
+  type CanvasDraft,
 } from "./graph-document";
+import { FRAME_HEADER, FRAME_PADDING } from "./graph-frames";
 
-const node = (id: string) => ({
+const node = (id: string, graphId: string | null = null) => ({
   id,
+  graph_id: graphId,
   kind: "builtin" as const,
   operator_id: `test.${id}`,
   operator_version: 1,
   config: { label: id },
   input_plugs: [],
+  refresh_generation: 0,
   artifact_type_bindings: [],
   position: { x: 0, y: 0 },
   layout: null,
@@ -38,25 +49,20 @@ const edge = {
 };
 
 function document(): AuthoredGraphDocument {
-  return authoredGraphDocument(
-    createGraphDraft({
-      name: "Draft",
-      nodes: [node("source"), node("target")],
-      edges: [edge],
-      origins: [],
-      agents: [],
-    }),
-  );
+  return {
+    ...emptyCanvasDocument(),
+    name: "Draft",
+    nodes: [node("source"), node("target")],
+    edges: [edge],
+  };
 }
 
 describe("authored graph document", () => {
   it("preserves a call node kind through document projection", () => {
-    const request = createGraphDraft({
+    const request = createCanvasDraft({
+      ...emptyCanvasDocument(),
       name: "Draft",
       nodes: [{ ...node("call"), kind: "call" }],
-      edges: [],
-      origins: [],
-      agents: [],
     });
     expect(authoredGraphDocument(request).nodes[0]?.kind).toBe("call");
     expect(request.document.nodes[0]?.kind).toBe("call");
@@ -64,23 +70,20 @@ describe("authored graph document", () => {
 
   it("round-trips only saved graph fields", () => {
     const value = document();
-    const request = createGraphDraft(value);
+    const request = createCanvasDraft(value);
 
     expect(request).toEqual({
       name: value.name,
       document: {
-        schema_version: 7,
+        schema_version: 8,
+        graphs: [],
         nodes: value.nodes,
         edges: value.edges,
         origins: [],
-        agents: value.agents,
-        presentation: {
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-          views: [],
-        },
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
       },
     });
     expect(JSON.stringify(value)).not.toContain("callback");
@@ -92,13 +95,22 @@ describe("authored graph document", () => {
   });
 
   it("round-trips the complete normalized durable graph payload", () => {
-    const input: GraphDraft = {
+    const input: CanvasDraft = {
       name: "Operator-agnostic graph",
       document: {
-        schema_version: 7,
+        schema_version: 8,
+        graphs: [
+          {
+            id: "flow",
+            name: "Flow",
+            color: "#475569",
+            empty_position: null,
+          },
+        ],
         nodes: [
           {
             id: "legacy-node",
+            graph_id: "flow",
             kind: "builtin",
             operator_id: "unavailable.operator",
             operator_version: 7,
@@ -112,6 +124,7 @@ describe("authored graph document", () => {
               { id: "plug-first", port: "items" },
               { id: "plug-second", port: "items" },
             ],
+            refresh_generation: 0,
             artifact_type_bindings: [
               {
                 variable: "Z",
@@ -145,52 +158,31 @@ describe("authored graph document", () => {
           },
         ],
         origins: [],
-        agents: [
-          {
-            id: "legacy-agent",
-            name: "Scribe",
-            instructions: "Read the table back to me",
-            model: {
-              kind: "custom",
-              endpoint: "https://models.example/v1",
-              model: "some-model",
-            },
-            context: [],
-            tools: [],
-            position: { x: 40, y: 60 },
-            width: 320,
-            height: 240,
-          },
-          {
-            id: "deployment-agent",
-            name: "Assistant",
-            instructions: "",
-            model: { kind: "deployment" },
-            context: [],
-            tools: [],
-            width: 360,
-            height: 480,
-          },
-        ],
-        presentation: {
-          views: [],
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
       },
     };
 
     const canonical = authoredGraphDocument(input);
 
-    expect(createGraphDraft(canonical)).toEqual({
+    expect(createCanvasDraft(canonical)).toEqual({
       name: "Operator-agnostic graph",
       document: {
-        schema_version: 7,
+        schema_version: 8,
+        graphs: [
+          {
+            id: "flow",
+            name: "Flow",
+            color: "#475569",
+            empty_position: null,
+          },
+        ],
         nodes: [
           {
             id: "legacy-node",
+            graph_id: "flow",
             kind: "builtin",
             operator_id: "unavailable.operator",
             operator_version: 7,
@@ -204,6 +196,7 @@ describe("authored graph document", () => {
               { id: "plug-first", port: "items" },
               { id: "plug-second", port: "items" },
             ],
+            refresh_generation: 0,
             artifact_type_bindings: [
               {
                 variable: "Z",
@@ -237,40 +230,10 @@ describe("authored graph document", () => {
           },
         ],
         origins: [],
-        agents: [
-          {
-            id: "legacy-agent",
-            name: "Scribe",
-            instructions: "Read the table back to me",
-            model: {
-              kind: "custom",
-              endpoint: "https://models.example/v1",
-              model: "some-model",
-            },
-            context: [],
-            tools: [],
-            position: { x: 40, y: 60 },
-            width: 320,
-            height: 240,
-          },
-          {
-            id: "deployment-agent",
-            name: "Assistant",
-            instructions: "",
-            model: { kind: "deployment" },
-            context: [],
-            tools: [],
-            width: 360,
-            height: 480,
-          },
-        ],
-        presentation: {
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-          views: [],
-        },
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
       },
     });
   });
@@ -305,26 +268,17 @@ describe("authored graph document", () => {
       presence: { userId: "other-user" },
       privateFieldDraft: "draft-only value",
     };
-    const input: GraphDraft = {
+    const input: CanvasDraft = {
       name: "Adversarial graph",
       document: {
-        schema_version: 7,
-        nodes: [runtimeNode as unknown as SavedGraphDocument["nodes"][number]],
-        edges: [runtimeEdge as unknown as SavedGraphDocument["edges"][number]],
-        origins: [],
-        agents: [],
-        presentation: {
-          views: [],
-          cards: [],
-          links: [],
-          bindings: [],
-          annotations: [],
-        },
+        ...emptyCanvasDocument(),
+        nodes: [runtimeNode as unknown as CanvasDocument["nodes"][number]],
+        edges: [runtimeEdge as unknown as CanvasDocument["edges"][number]],
       },
     };
 
     const canonical = authoredGraphDocument(input);
-    const request = createGraphDraft(canonical);
+    const request = createCanvasDraft(canonical);
     const serialized = JSON.stringify({ canonical, request });
 
     expect(canonical.nodes[0]?.config).toEqual({
@@ -387,6 +341,7 @@ describe("authored graph document", () => {
           callbackLike: { name: "onPlugChange" },
         },
       ],
+      refresh_generation: 0,
       artifact_type_bindings: [
         {
           variable: "T",
@@ -555,31 +510,10 @@ describe("authored graph document", () => {
     );
 
     const replacement = {
+      ...emptyCanvasDocument(),
       name: "Replacement",
-      origins: [],
       nodes: [runtimeNode],
       edges: [runtimeEdge],
-      agents: [
-        {
-          id: "replacement-agent",
-          name: "Scribe",
-          instructions: "Read the table back",
-          model: {
-            kind: "custom",
-            endpoint: "https://models.example/v1",
-            model: "some-model",
-            selected: true,
-          },
-          context: [],
-          tools: [],
-          position: { x: 40, y: 60, selected: true, dragging: true },
-          width: 320,
-          height: 240,
-          selected: true,
-          presence: { userId: "other-user" },
-          internals: { measured: true },
-        },
-      ],
     };
     result = applyGraphCommand(result, {
       kind: "replace_document",
@@ -598,28 +532,6 @@ describe("authored graph document", () => {
     expectNoRuntimeFields(result.edges[0]?.projection as object);
     expectNoRuntimeFields(result.edges[0]?.conversion_path?.[0] as object);
     expectNoRuntimeFields(result.edges[0]?.route_offset as object);
-    // An Agent is document content like a node, so it crosses the same boundary: the card's
-    // own selection, measured size and peer presence stay on this tab.
-    expectNoRuntimeFields(result.agents[0] as object);
-    expectNoRuntimeFields(result.agents[0]?.position as object);
-    expectNoRuntimeFields(result.agents[0]?.model as object);
-    expect(result.agents).toEqual([
-      {
-        id: "replacement-agent",
-        name: "Scribe",
-        instructions: "Read the table back",
-        model: {
-          kind: "custom",
-          endpoint: "https://models.example/v1",
-          model: "some-model",
-        },
-        context: [],
-        tools: [],
-        position: { x: 40, y: 60 },
-        width: 320,
-        height: 240,
-      },
-    ]);
   });
 
   it("applies a compound node removal and its incident edges atomically", () => {
@@ -677,6 +589,7 @@ describe("authored graph document", () => {
         to_node: "target",
         to_port: "input",
         to_plug: null,
+        role: "constant" as const,
         value: {
           artifact_id: "00000000-0000-4000-8000-000000000001",
           artifact_type: "scalar.text",
@@ -693,6 +606,7 @@ describe("authored graph document", () => {
         to_node: "target",
         to_port: "input",
         to_plug: null,
+        role: "constant" as const,
         value: {
           artifact_id: "00000000-0000-4000-8000-000000000001",
           artifact_type: "scalar.text",
@@ -700,6 +614,7 @@ describe("authored graph document", () => {
         },
         collection_mode: "direct" as const,
         conversion_path: [],
+        source_card_ids: null,
       },
     ]);
 
@@ -729,6 +644,7 @@ describe("authored graph document", () => {
         to_node: "target",
         to_port: "input",
         to_plug: null,
+        role: "constant" as const,
         value: {
           artifact_id: "00000000-0000-4000-8000-000000000001",
           artifact_type: "scalar.text",
@@ -761,6 +677,7 @@ describe("authored graph document", () => {
       to_node: "target",
       to_port: "input",
       to_plug: null,
+      role: "constant" as const,
       value: {
         artifact_id: "00000000-0000-4000-8000-000000000001",
         artifact_type: "scalar.text",
@@ -846,333 +763,378 @@ describe("authored graph document", () => {
   });
 });
 
-type Presentation = NonNullable<SavedGraphDocument["presentation"]>;
+function graph(id: string, name = id): CanvasGraph {
+  return { id, name, color: "#475569", empty_position: null };
+}
 
-function cardNode(id: string): Presentation["cards"][number] {
+function outputCard(id: string, nodeId: string): CanvasCard {
   return {
     id,
+    graph_id: null,
     position: { x: 0, y: 0 },
     layout: null,
     mode: null,
-    artifact_ref: null,
+    title: null,
+    source: {
+      kind: "output",
+      node_id: nodeId,
+      port: "output",
+      projection: null,
+      route_offset: null,
+    },
   };
 }
 
-function link(
-  id: string,
-  sourceNodeId: string,
-  targetCardId: string,
-): Presentation["links"][number] {
+function note(id: string, graphId: string | null = null): CanvasNote {
   return {
     id,
-    source_node_id: sourceNodeId,
-    source_port_name: "output",
-    target_card_id: targetCardId,
-    projection: null,
-    route_offset: null,
+    graph_id: graphId,
+    position: { x: 0, y: 0 },
+    layout: { width: 200, height: 100 },
+    text: "Check this",
+    color: "#475569",
   };
 }
 
-function binding(
-  id: string,
-  sourceCardId: string,
-  targetCardId: string,
-): Presentation["bindings"][number] {
+function binding(id: string, source: string, target: string): CanvasBinding {
   return {
     id,
-    source_card_id: sourceCardId,
-    target_card_id: targetCardId,
+    source_card_id: source,
+    target_card_id: target,
     mappings: [{ source_field: "name", target_field: "title" }],
     effects: ["highlight"],
     empty_selection: "show_all",
   };
 }
 
-describe("saved graph request presentation", () => {
-  it("binds a legacy pane to its named result before dropping the missing producer link", () => {
-    const card = {
-      ...cardNode("card-result"),
-      title: "Verified settlements",
-    };
-    const presentation: Presentation = {
-      cards: [card],
-      links: [link("card-link-result", "former", card.id)],
-      bindings: [],
-      annotations: [],
-      views: [
-        {
-          id: "view-places",
-          title: "Place names",
-          root: { kind: "leaf", pane_id: "p" },
-          panes: [
-            {
-              id: "p",
-              source: { kind: "output", node_id: "former", port: "output" },
-              visible_columns: ["name", "county"],
-            },
-          ],
-          coordinator_kind: "none",
-        },
-      ],
-    };
-    const request = createGraphDraft(document(), presentation);
-    expect(request.document.presentation?.links).toEqual([]);
-    expect(request.document.presentation?.views[0]).toEqual({
-      ...presentation.views[0],
-      panes: [
-        {
-          id: "p",
-          source: { kind: "card", card_id: card.id },
-          visible_columns: ["name", "county"],
-        },
+function cardView(id: string, cardId: string): ProjectView {
+  return {
+    id,
+    title: id,
+    root: { kind: "leaf", pane_id: "p" },
+    panes: [{ id: "p", source: { kind: "card", card_id: cardId } }],
+    coordinator_kind: "none",
+  };
+}
+
+function handedOver(id: string, owners: (string | null)[]): CanvasOrigin {
+  return {
+    id,
+    to_node: "target",
+    to_port: "input",
+    to_plug: null,
+    role: "constant",
+    value: {
+      artifact_id: "00000000-0000-4000-8000-000000000001",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+    },
+    collection_mode: "direct",
+    conversion_path: [],
+    source_card_ids: owners,
+  };
+}
+
+describe("Graph commands", () => {
+  it("frames items that are already on the canvas", () => {
+    const canvas = { ...document(), notes: [note("note-1")] };
+
+    const framed = applyGraphCommand(canvas, {
+      kind: "create_graph",
+      graph: graph("flow"),
+      members: [
+        { kind: "node", id: "source" },
+        { kind: "note", id: "note-1" },
       ],
     });
-    expect(presentation.views[0]?.panes[0]?.source.kind).toBe("output");
+
+    expect(framed.graphs).toEqual([graph("flow")]);
+    expect(framed.nodes.map((item) => item.graph_id)).toEqual(["flow", null]);
+    expect(framed.notes[0]?.graph_id).toBe("flow");
+    expect(framed.edges).toEqual(canvas.edges);
   });
 
-  it("drops card links whose source node the document does not hold", () => {
-    const request = createGraphDraft(
-      {
-        name: "Fresh graph",
-        nodes: [node("source")],
-        edges: [],
-        origins: [],
-        agents: [],
-      },
-      {
-        views: [],
-        cards: [cardNode("card-1"), cardNode("card-2")],
-        links: [
-          link("card-link-1", "source", "card-1"),
-          // A link from a graph that is no longer on the canvas.
-          link("card-link-2", "node-from-another-graph", "card-2"),
-        ],
-        bindings: [],
-        annotations: [],
-      },
-    );
+  it("refuses a second Graph with the same name, whatever its case", () => {
+    const canvas = { ...document(), graphs: [graph("flow", "Lookup")] };
 
-    expect(request.document.presentation?.links).toEqual([
-      link("card-link-1", "source", "card-1"),
+    expect(() =>
+      applyGraphCommand(canvas, {
+        kind: "create_graph",
+        graph: graph("other", "lookup"),
+        members: [],
+      }),
+    ).toThrow("already called “Lookup”");
+  });
+
+  it("renames, recolours and places a Graph", () => {
+    const canvas = { ...document(), graphs: [graph("flow")] };
+
+    const renamed = applyGraphCommand(canvas, {
+      kind: "rename_graph",
+      graph_id: "flow",
+      name: " Lookup ",
+    });
+    const recoloured = applyGraphCommand(renamed, {
+      kind: "update_graph_style",
+      graph_id: "flow",
+      color: "#dc2626",
+    });
+    const moved = applyGraphCommand(recoloured, {
+      kind: "move_empty_graph",
+      graph_id: "flow",
+      position: { x: 10, y: 20 },
+    });
+
+    expect(moved.graphs).toEqual([
+      {
+        id: "flow",
+        name: "Lookup",
+        color: "#DC2626",
+        empty_position: { x: 10, y: 20 },
+      },
+    ]);
+    expect(moved.name).toBe("Draft");
+  });
+
+  it.each([
+    {
+      how: "removed",
+      command: { kind: "remove_nodes", node_ids: ["inside"] } as const,
+    },
+    {
+      how: "moved out",
+      command: {
+        kind: "assign_to_graph",
+        graph_id: null,
+        members: [{ kind: "node", id: "inside" }],
+      } as const,
+    },
+  ])(
+    "keeps the frame where it stood when its last member is $how",
+    ({ command }) => {
+      const canvas = {
+        ...document(),
+        graphs: [graph("flow")],
+        nodes: [
+          { ...node("inside", "flow"), position: { x: 300, y: 400 } },
+          node("outside"),
+        ],
+        edges: [],
+      };
+
+      const emptied = applyGraphCommand(canvas, command);
+
+      expect(emptied.graphs[0]?.empty_position).toEqual({
+        x: 300 - FRAME_PADDING,
+        y: 400 - FRAME_PADDING - FRAME_HEADER,
+      });
+    },
+  );
+
+  it("leaves the frame of a Graph that still has a member alone", () => {
+    const canvas = {
+      ...document(),
+      graphs: [graph("flow")],
+      nodes: [node("source", "flow"), node("target", "flow")],
+    };
+
+    const smaller = applyGraphCommand(canvas, {
+      kind: "remove_nodes",
+      node_ids: ["source"],
+    });
+
+    expect(smaller.graphs).toEqual([graph("flow")]);
+  });
+
+  it("dissolves a Graph and leaves its members and their wires", () => {
+    const canvas = {
+      ...document(),
+      graphs: [graph("flow")],
+      nodes: [node("source", "flow"), node("target", "flow")],
+    };
+
+    const loose = applyGraphCommand(canvas, {
+      kind: "dissolve_graph",
+      graph_id: "flow",
+    });
+
+    expect(loose.graphs).toEqual([]);
+    expect(loose.nodes).toEqual([node("source"), node("target")]);
+    expect(loose.edges).toEqual(canvas.edges);
+  });
+
+  it("removes a Graph with everything in it", () => {
+    const canvas = {
+      ...document(),
+      graphs: [graph("flow")],
+      nodes: [node("source", "flow"), node("target")],
+      notes: [note("note-in", "flow"), note("note-out")],
+    };
+
+    const removed = applyGraphCommand(canvas, {
+      kind: "remove_graph",
+      graph_id: "flow",
+    });
+
+    expect(removed.graphs).toEqual([]);
+    expect(removed.nodes.map((item) => item.id)).toEqual(["target"]);
+    expect(removed.edges).toEqual([]);
+    expect(removed.notes.map((item) => item.id)).toEqual(["note-out"]);
+  });
+
+  it.each(["dissolve_graph", "remove_graph"] as const)(
+    "refuses %s while a step calls the Graph",
+    (kind) => {
+      const canvas = {
+        ...document(),
+        graphs: [graph("flow", "Lookup")],
+        nodes: [
+          { ...node("call"), kind: "call" as const, operator_id: "flow" },
+        ],
+        edges: [],
+      };
+
+      expect(() =>
+        applyGraphCommand(canvas, { kind, graph_id: "flow" }),
+      ).toThrow("“Lookup” is still called");
+    },
+  );
+});
+
+describe("card, note, link and View commands", () => {
+  it("leaves the card of a removed step empty", () => {
+    const canvas = {
+      ...document(),
+      cards: [outputCard("card-1", "source"), outputCard("card-2", "target")],
+    };
+
+    const result = applyGraphCommand(canvas, {
+      kind: "remove_nodes",
+      node_ids: ["source"],
+    });
+
+    expect(result.cards).toEqual([
+      { ...outputCard("card-1", "source"), source: null },
+      outputCard("card-2", "target"),
     ]);
   });
 
-  it("drops wiring whose card is gone and keeps the cards themselves", () => {
-    const request = createGraphDraft(
-      {
-        name: "Cards",
-        nodes: [node("source")],
-        edges: [],
-        origins: [],
-        agents: [],
-      },
-      {
-        views: [],
-        cards: [cardNode("card-1")],
-        links: [
-          link("card-link-1", "source", "card-1"),
-          link("card-link-2", "source", "card-gone"),
-        ],
-        bindings: [binding("card-binding-1", "card-1", "card-gone")],
-        annotations: [],
-      },
-    );
-
-    expect(request.document.presentation?.links.map((item) => item.id)).toEqual(
-      ["card-link-1"],
-    );
-    expect(request.document.presentation?.bindings).toEqual([]);
-    expect(request.document.presentation?.cards.map((item) => item.id)).toEqual(
-      ["card-1"],
-    );
-  });
-
-  it("keeps a presentation the document agrees with untouched", () => {
-    const presentation: Presentation = {
-      views: [],
-      cards: [cardNode("card-1")],
-      links: [link("card-link-1", "source", "card-1")],
-      bindings: [],
-      annotations: [],
+  it("removes a card with its selection links and Views, not the value it handed over", () => {
+    const canvas = {
+      ...document(),
+      cards: [outputCard("card-1", "source"), outputCard("card-2", "target")],
+      bindings: [binding("card-binding-1", "card-1", "card-2")],
+      origins: [handedOver("origin-1", ["card-1", "card-2"])],
+      views: [cardView("first", "card-1"), cardView("second", "card-2")],
     };
 
-    const request = createGraphDraft(
-      {
-        name: "Agreeing",
-        nodes: [node("source")],
-        edges: [],
-        origins: [],
-        agents: [],
-      },
-      presentation,
-    );
+    const result = applyGraphCommand(canvas, {
+      kind: "remove_cards",
+      card_ids: ["card-1"],
+    });
 
-    expect(request.document.presentation).toBe(presentation);
+    expect(result.cards.map((card) => card.id)).toEqual(["card-2"]);
+    expect(result.bindings).toEqual([]);
+    expect(result.origins).toEqual([handedOver("origin-1", [null, "card-2"])]);
+    expect(result.views.map((view) => view.id)).toEqual(["second"]);
+  });
+
+  it("changes only the card fields an update names", () => {
+    const card = { ...outputCard("card-1", "source"), title: "Places" };
+    const canvas = { ...document(), cards: [card] };
+
+    const updated = applyGraphCommand(canvas, {
+      kind: "update_card",
+      card_id: "card-1",
+      update: { source: null },
+    });
+    const moved = applyGraphCommand(updated, {
+      kind: "move_cards",
+      positions: [{ card_id: "card-1", x: 5, y: 6 }],
+    });
+
+    expect(moved.cards).toEqual([
+      { ...card, source: null, position: { x: 5, y: 6 } },
+    ]);
+  });
+
+  it("adds, edits, moves and removes a note", () => {
+    const added = applyGraphCommand(document(), {
+      kind: "add_note",
+      note: note("note-1"),
+    });
+    const edited = applyGraphCommand(added, {
+      kind: "update_note",
+      note_id: "note-1",
+      update: { text: "Done" },
+    });
+    const moved = applyGraphCommand(edited, {
+      kind: "move_notes",
+      positions: [{ note_id: "note-1", x: 7, y: 8 }],
+    });
+    const removed = applyGraphCommand(moved, {
+      kind: "remove_notes",
+      note_ids: ["note-1"],
+    });
+
+    expect(moved.notes).toEqual([
+      { ...note("note-1"), text: "Done", position: { x: 7, y: 8 } },
+    ]);
+    expect(removed.notes).toEqual([]);
+  });
+
+  it("puts a selection link and a View in place of the one with their id", () => {
+    const canvas = {
+      ...document(),
+      cards: [outputCard("card-1", "source"), outputCard("card-2", "target")],
+      bindings: [binding("card-binding-1", "card-1", "card-2")],
+      views: [cardView("first", "card-1"), cardView("second", "card-2")],
+    };
+    const nextBinding: CanvasBinding = {
+      ...binding("card-binding-1", "card-1", "card-2"),
+      effects: ["filter"],
+    };
+    const nextView = { ...cardView("first", "card-2"), title: "Renamed" };
+
+    const relinked = applyGraphCommand(canvas, {
+      kind: "upsert_binding",
+      binding: nextBinding,
+    });
+    const result = applyGraphCommand(relinked, {
+      kind: "upsert_view",
+      view: nextView,
+    });
+
+    expect(result.bindings).toEqual([nextBinding]);
+    expect(result.views).toEqual([nextView, cardView("second", "card-2")]);
   });
 });
 
-describe("agent commands", () => {
-  const scribe = {
-    id: "agent-scribe",
-    name: "Scribe",
-    instructions: "Read the table back to me",
-    model: {
-      kind: "custom" as const,
-      endpoint: "https://models.example/v1",
-      model: "some-model",
-    },
-    context: [],
-    tools: [],
-    position: { x: 320, y: 40 },
-    width: 360,
-    height: 480,
-  };
-
-  function graphWith(
-    agents: AuthoredGraphDocument["agents"],
-  ): AuthoredGraphDocument {
-    return {
-      name: "With agents",
-      nodes: [node("source")],
-      edges: [],
-      origins: [],
-      agents,
-    };
-  }
-
-  it("adds a card and keeps the cards that were already there", () => {
-    const result = applyGraphCommand(graphWith([]), {
-      kind: "add_agent",
-      agent: scribe,
+describe("refreshing a step", () => {
+  it("counts up on the step and starts over on its copy", () => {
+    const refreshed = applyGraphCommand(document(), {
+      kind: "refresh_node",
+      node_id: "source",
     });
-
-    expect(result.agents).toEqual([scribe]);
-  });
-
-  it("refuses a second card with an id the canvas already carries", () => {
-    expect(() =>
-      applyGraphCommand(graphWith([scribe]), {
-        kind: "add_agent",
-        agent: { ...scribe, name: "Impostor" },
-      }),
-    ).toThrow(/duplicate agent/);
-  });
-
-  it("switches a card's model choice whole, dropping the endpoint it no longer uses", () => {
-    const other = { ...scribe, id: "agent-other", name: "Other" };
-    const result = applyGraphCommand(graphWith([scribe, other]), {
-      kind: "configure_agent",
-      agent: {
-        ...scribe,
-        name: "Scribe the second",
-        model: { kind: "deployment" as const },
-      },
-    });
-
-    // The deployment choice carries no endpoint and no model name: keeping the custom pair
-    // would leave a card that says one thing on its face and dials another.
-    expect(result.agents).toEqual([
-      {
-        ...scribe,
-        name: "Scribe the second",
-        model: { kind: "deployment" },
-      },
-      other,
-    ]);
-  });
-
-  it("keeps what is connected to an Agent when the card is configured", () => {
-    const agentWithLinks: AuthoredGraphAgent = {
-      ...scribe,
-      context: [
-        { id: "c1", kind: "node_output", node_id: "n1", port: "text" },
-        { id: "c2", kind: "card", card_id: "card-1" },
-      ],
-      tools: [
+    const copied = applyGraphCommand(refreshed, {
+      kind: "duplicate_nodes",
+      duplicates: [
         {
-          id: "t1",
-          node_id: "n1",
-          name: "read_text",
-          description: "",
-          filled_ports: ["query"],
-          returned_ports: ["text"],
+          source_node_id: "source",
+          node: { ...node("copy"), refresh_generation: 1 },
         },
       ],
-    };
-    const renamed: AuthoredGraphAgent = { ...agentWithLinks, name: "Renamed" };
-
-    const result = applyGraphCommand(graphWith([agentWithLinks]), {
-      kind: "configure_agent",
-      agent: renamed,
     });
 
-    expect(result.agents).toEqual([renamed]);
-
-    // The projection copies, so a card edited after the command left must not rewrite what
-    // the document already holds.
-    const projected = projectSavedGraphAgent(agentWithLinks);
-    expect(projected.context).not.toBe(agentWithLinks.context);
-    expect(projected.context).toEqual(agentWithLinks.context);
-  });
-
-  it("refuses to configure a card that is not on the canvas", () => {
-    expect(() =>
-      applyGraphCommand(graphWith([]), {
-        kind: "configure_agent",
-        agent: scribe,
-      }),
-    ).toThrow(/missing agent/);
-  });
-
-  it("removes one card and is silent about a card that is already gone", () => {
-    const other = { ...scribe, id: "agent-other" };
-    const once = applyGraphCommand(graphWith([scribe, other]), {
-      kind: "remove_agent",
-      agent_id: scribe.id,
-    });
-    const twice = applyGraphCommand(once, {
-      kind: "remove_agent",
-      agent_id: scribe.id,
-    });
-
-    expect(once.agents.map((agent) => agent.id)).toEqual(["agent-other"]);
-    expect(twice.agents.map((agent) => agent.id)).toEqual(["agent-other"]);
-  });
-
-  it("leaves every node's freshness alone when a card changes", () => {
-    const graph = graphWith([scribe]);
-
-    for (const command of [
-      { kind: "add_agent" as const, agent: { ...scribe, id: "agent-new" } },
-      { kind: "configure_agent" as const, agent: scribe },
-      { kind: "remove_agent" as const, agent_id: scribe.id },
-    ]) {
-      expect(executionInvalidatedNodeIds(graph, command)).toEqual(new Set());
-    }
-  });
-
-  it("saves the cards a person was looking at, and no conversation", () => {
-    const request = createGraphDraft(graphWith([scribe]));
-
-    expect(request.document.agents).toEqual([scribe]);
-    // A thread is a record the server keeps, not canvas content: nothing here may carry one.
-    expect(JSON.stringify(request)).not.toContain("conversation");
-    expect(JSON.stringify(request)).not.toContain("turn");
-    expect(JSON.stringify(request)).not.toContain("key");
-  });
-
-  it("re-reads the cards a saved document carries", () => {
-    const saved: GraphDraft = {
-      name: "From the server",
-      document: {
-        schema_version: 7,
-        nodes: [node("source")],
-        edges: [],
-        origins: [],
-        agents: [scribe],
-      } as SavedGraphDocument,
-    };
-
-    expect(authoredGraphDocument(saved).agents).toEqual([scribe]);
+    expect(
+      copied.nodes.map(({ id, refresh_generation }) => [
+        id,
+        refresh_generation,
+      ]),
+    ).toEqual([
+      ["source", 1],
+      ["target", 0],
+      ["copy", 0],
+    ]);
   });
 });

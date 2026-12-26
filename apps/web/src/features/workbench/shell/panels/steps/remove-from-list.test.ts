@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 
 import {
   isIndexSensitive,
@@ -24,20 +24,18 @@ const list = (ids: string[]) => ({
   sequence_id: "seq-1",
 });
 
-function origin(
-  ids: string[],
-  owners: (string | null)[] | null,
-): SavedGraphOrigin {
+function origin(ids: string[], owners: (string | null)[] | null): CanvasOrigin {
   return {
     id: "origin-1",
     to_node: "read",
     to_port: "page",
     to_plug: null,
     collection_mode: "map",
+    role: "constant",
     conversion_path: [],
     source_card_ids: owners,
     value: list(ids),
-  } as SavedGraphOrigin;
+  } as CanvasOrigin;
 }
 
 describe("planRemoveFromList", () => {

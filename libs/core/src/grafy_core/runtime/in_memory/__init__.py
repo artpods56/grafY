@@ -20,10 +20,6 @@ raises the same error on the same key. What it cannot imitate is a real row lock
 serialises writers here.
 """
 
-from grafy_core.runtime.in_memory.agents import (
-    InMemoryAgentConversationRepository as InMemoryAgentConversationRepository,
-    InMemoryAgentTurnRepository as InMemoryAgentTurnRepository,
-)
 from grafy_core.runtime.in_memory.artifacts import (
     InMemoryArtifactRepository as InMemoryArtifactRepository,
     InMemoryLibraryFolderRepository as InMemoryLibraryFolderRepository,
@@ -51,8 +47,6 @@ from grafy_core.runtime.in_memory.workspace_packs import (
 )
 
 __all__ = [
-    "InMemoryAgentConversationRepository",
-    "InMemoryAgentTurnRepository",
     "InMemoryArtifactRepository",
     "InMemoryCollaborationRepository",
     "InMemoryDataStore",

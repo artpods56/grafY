@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GraphDefinition, NodeRegistry, SavedGraphNode } from "@/lib/api";
+import type { NodeRegistry, CanvasNode } from "@/lib/api";
 
 import {
   artifactPortFixture,
@@ -8,7 +8,10 @@ import {
   servicePortFixture,
 } from "../test-fixtures";
 import { collectionModeRepairCommands } from "./edge-collection-modes";
-import type { AuthoredGraphDocument } from "./graph-document";
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "./graph-document";
 import {
   effectiveOutputPortShape,
   resolveGraphSemantics,
@@ -95,6 +98,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: { shape: "many" },
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
@@ -105,6 +109,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 9,
             config: { shape: "many" },
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 200, y: 0 },
           },
@@ -181,6 +186,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
@@ -191,6 +197,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 300, y: 0 },
           },
@@ -203,6 +210,7 @@ describe("resolveGraphSemantics", () => {
             to_plug: null,
             collection_mode: "direct",
             conversion_path: [],
+            role: "constant",
             value: {
               artifact_type: "image.jpeg",
               schema_version: 1,
@@ -301,6 +309,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
@@ -311,6 +320,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 200, y: 0 },
           },
@@ -366,6 +376,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 0, y: 0 },
           },
@@ -376,6 +387,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 100, y: 0 },
           },
@@ -386,6 +398,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [{ id: "p1", port: "text" }],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 200, y: 0 },
           },
@@ -396,6 +409,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [
               {
                 variable: "T",
@@ -411,6 +425,7 @@ describe("resolveGraphSemantics", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 400, y: 0 },
           },
@@ -469,6 +484,7 @@ describe("a call node whose callee changed", () => {
     operator_version: 1,
     config: {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
   };
@@ -477,6 +493,7 @@ describe("a call node whose callee changed", () => {
     const node = {
       ...call,
       input_plugs: [{ id: "slot", port: "rows@collect" }],
+      refresh_generation: 0,
       artifact_type_bindings: [
         {
           variable: "T@collect",
@@ -510,6 +527,7 @@ describe("a call node whose callee changed", () => {
             to_node: "call",
             to_port: "text",
             to_plug: "slot",
+            role: "constant",
             value,
             collection_mode: "direct",
             conversion_path: [],
@@ -559,33 +577,20 @@ describe("a call node whose callee has two independent steps", () => {
   const node = (
     id: string,
     operator_id: string,
-    kind: SavedGraphNode["kind"] = "builtin",
-  ): SavedGraphNode => ({
+    kind: CanvasNode["kind"] = "builtin",
+    graph_id: string | null = null,
+  ): CanvasNode => ({
     id,
+    graph_id,
     kind,
     operator_id,
     operator_version: 1,
     config: {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
   });
-  const callee: GraphDefinition = {
-    id: "callee",
-    name: "Callee",
-    document: {
-      schema_version: 7,
-      nodes: [node("a", "echo"), node("b", "echo")],
-      edges: [],
-      origins: [],
-      agents: [],
-    },
-  };
-  const registry = registryWithProjectGraphs(
-    registryWith([source, echo]),
-    [callee],
-    "main",
-  );
   const edge = (
     id: string,
     [from_node, from_port]: [string, string],
@@ -603,8 +608,14 @@ describe("a call node whose callee has two independent steps", () => {
     conversion_path: [],
   });
   const document: AuthoredGraphDocument = {
-    name: "main",
+    ...emptyCanvasDocument(),
+    name: "Project",
+    graphs: [
+      { id: "callee", name: "Callee", color: "#475569", empty_position: null },
+    ],
     nodes: [
+      node("a", "echo", "builtin", "callee"),
+      node("b", "echo", "builtin", "callee"),
       node("feed", "source"),
       node("call", "callee", "call"),
       node("first", "echo"),
@@ -615,9 +626,11 @@ describe("a call node whose callee has two independent steps", () => {
       edge("mapped", ["call", "result@a"], ["first", "text"], "map"),
       edge("single", ["call", "result@b"], ["second", "text"], "direct"),
     ],
-    origins: [],
-    agents: [],
   };
+  const registry = registryWithProjectGraphs(
+    registryWith([source, echo]),
+    document,
+  );
 
   it("repeats only the step the list is mapped into", () => {
     const semantics = resolveGraphSemantics(document, registry);

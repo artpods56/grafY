@@ -11,12 +11,12 @@ from uuid import UUID
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.graph_documents import CanvasOrigin
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.facts import FingerprintFacts
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import ResultStore, StoredResult
 from grafy_core.kernel.scheduler import ComputationRunner
 from grafy_core.kernel.state import InstanceState
@@ -27,6 +27,7 @@ class RunRejectedError(GrafyCoreError):
 
     ``code`` is a stable machine-readable slug: ``unknown_graph``,
     ``unknown_target``, ``unknown_operator``, ``invalid_document``,
+    ``uninvocable_graph`` (a Graph that runs on the canvas but not as a step),
     ``invalid_config_override``, ``invalid_argument``, ``nothing_to_compute``,
     ``missing_input``, ``missing_engine``.
     ``node_id`` and ``field`` identify the offending node and config field
@@ -64,6 +65,17 @@ class RunRejectedError(GrafyCoreError):
         if self.field is not None:
             extra["field"] = self.field
         return extra
+
+
+@dataclass(frozen=True, slots=True)
+class StartedRun:
+    """A Run, and the steps a Run of the whole canvas left out on purpose.
+
+    Those belong to a Graph and miss an input that only a caller supplies.
+    """
+
+    run: Run
+    skipped_node_ids: tuple[str, ...] = ()
 
 
 class ToolCallFailedError(RuntimeError):
@@ -108,7 +120,7 @@ class ProjectDocumentSource(Protocol):
         self,
         workspace_id: UUID,
         project_id: UUID,
-    ) -> ProjectDocument: ...
+    ) -> CanvasDocument: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +174,7 @@ class FingerprintFactsFactory(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        document: ProjectDocument,
+        document: CanvasDocument,
     ) -> FingerprintFacts: ...
 
 
@@ -190,10 +202,9 @@ class RunAccess(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         call_path: Sequence[str],
         node_id: str,
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         config_overrides: Mapping[str, object] | None = None,
         outputs: Sequence[str] = (),
     ) -> ToolCallResult: ...
@@ -204,7 +215,7 @@ class RunAccess(Protocol):
         workspace_id: UUID,
         project_id: UUID,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: UUID | None = None,
         limit: int = 50,
     ) -> list[Run]: ...
@@ -214,7 +225,6 @@ class RunAccess(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str | None = None,
     ) -> list[InstanceStateSnapshot]: ...
 
     async def instance_result(

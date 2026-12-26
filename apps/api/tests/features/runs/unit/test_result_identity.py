@@ -4,7 +4,10 @@ from pathlib import Path
 
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.runs.facts import ApplicationFacts
-from grafy_core.domain.graph_documents import GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 
 UV_LOCK = next(
@@ -25,7 +28,7 @@ def test_run_keys_follow_the_registry_and_execution_epoch() -> None:
     assert registry.nodes
     for registration in registry.nodes:
         operator, version = registration.key
-        node = GraphNode(
+        node = CanvasNode(
             kind="builtin",
             id="n",
             operator_id=operator,

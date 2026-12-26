@@ -6,11 +6,11 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
@@ -24,6 +24,7 @@ from grafy_api.features.renders.contracts import (
     ArtifactThumbnailService,
 )
 from grafy_api.features.renders.draw.canvas import CanvasSpec
+from grafy_api.features.renders.layout import CanvasPart
 from grafy_api.features.renders.models import RenderRect, WorldBoundsResponse
 from grafy_api.features.renders.resolution.canvas import CanvasResolution
 from grafy_api.features.renders.resolution.common import (
@@ -73,22 +74,22 @@ class RenderResolution:
     async def canvas_spec(
         self,
         access: WorkspaceAccess,
-        document: GraphDocument,
+        document: CanvasDocument,
         *,
-        focus: Sequence[str] | None,
+        part: CanvasPart,
         world_bounds: WorldBoundsResponse,
     ) -> CanvasSpec:
         return await self._canvas_resolution.canvas_spec(
             access,
             document,
-            focus=focus,
+            part=part,
             world_bounds=world_bounds,
         )
 
     async def card_artifacts_for_panes(
         self,
         access: WorkspaceAccess,
-        document: GraphDocument,
+        document: CanvasDocument,
         panes: Sequence[GraphPresentationViewPane],
     ) -> dict[UUID, ArtifactObject]:
         """Fetch every referenced card artifact once, preserving missing ids."""
@@ -101,9 +102,8 @@ class RenderResolution:
         access: WorkspaceAccess,
         *,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
+        document: CanvasDocument,
+        view: ProjectView,
         pane: GraphPresentationViewPane,
         rect: RenderRect,
         inspection: ViewInspection | None,
@@ -115,7 +115,6 @@ class RenderResolution:
         return await self._pane_resolution.resolve_pane(
             access,
             project_id=project_id,
-            graph_id=graph_id,
             document=document,
             view=view,
             pane=pane,

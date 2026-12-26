@@ -31,7 +31,6 @@ class RunsEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         node_id: str,
         workspace_id: UUID | str,
         body: wire.CallNodeToolRequest,
@@ -40,7 +39,7 @@ class RunsEndpoints(BaseEndpoints):
         return await self._request(
             "call_node_tool",
             "POST",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/nodes/{segment(node_id)}/call",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/call",
             wire.CallNodeToolResponse,
             body=body,
             headers=headers,
@@ -67,7 +66,6 @@ class RunsEndpoints(BaseEndpoints):
         *,
         project_id: UUID | str,
         workspace_id: UUID | str,
-        graph_id: str,
         node_id: str,
         call_path: list[str] | None = None,
         limit: int | None = None,
@@ -78,12 +76,7 @@ class RunsEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/instance-history",
             wire.InstanceHistoryResponse,
-            params={
-                "graph_id": graph_id,
-                "node_id": node_id,
-                "call_path": call_path,
-                "limit": limit,
-            },
+            params={"node_id": node_id, "call_path": call_path, "limit": limit},
             headers=headers,
         )
 
@@ -92,7 +85,6 @@ class RunsEndpoints(BaseEndpoints):
         *,
         project_id: UUID | str,
         workspace_id: UUID | str,
-        graph_id: str,
         node_id: str,
         call_path: list[str] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -102,7 +94,7 @@ class RunsEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/instance-result",
             wire.InstanceResultResponse,
-            params={"graph_id": graph_id, "node_id": node_id, "call_path": call_path},
+            params={"node_id": node_id, "call_path": call_path},
             headers=headers,
         )
 
@@ -139,18 +131,17 @@ class RunsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
-    async def list_graph_instances(
+    async def list_instances(
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         workspace_id: UUID | str,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[wire.InstanceStateListResponse]:
         return await self._request(
-            "list_graph_instances",
+            "list_instances",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/instances",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/instances",
             wire.InstanceStateListResponse,
             headers=headers,
         )
@@ -181,12 +172,12 @@ class RunsEndpoints(BaseEndpoints):
         workspace_id: UUID | str,
         body: wire.StartRunRequest,
         headers: Mapping[str, str] | None = None,
-    ) -> ApiResponse[wire.RunResponse]:
+    ) -> ApiResponse[wire.StartedRunResponse]:
         return await self._request(
             "start_run",
             "POST",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/runs",
-            wire.RunResponse,
+            wire.StartedRunResponse,
             body=body,
             headers=headers,
         )
@@ -195,7 +186,6 @@ class RunsEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         node_id: str,
         workspace_id: UUID | str,
         headers: Mapping[str, str] | None = None,
@@ -203,7 +193,7 @@ class RunsEndpoints(BaseEndpoints):
         return await self._request(
             "stream_node_preview",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/nodes/{segment(node_id)}/preview-stream",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/preview-stream",
             bytes,
             headers=headers,
         )

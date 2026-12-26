@@ -13,6 +13,7 @@ import type {
   ContextualCandidate,
   ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { placeOperatorAtPort } from "../../cell-canvas/cell-operator-adapter";
 import type {
@@ -83,14 +84,18 @@ const document: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
+  graphs: [],
+  cards: [],
+  bindings: [],
+  notes: [],
+  views: [],
 };
 
 const cards: ArtifactCardCanvasState = {
   nodes: [],
   edges: [],
   bindings: [],
-  annotations: [],
+  notes: [],
   views: [],
 };
 
@@ -152,6 +157,7 @@ function input(
     authoredDocumentRef: { current: document },
     activeCardLayer: cards,
     cards: [],
+    graphAtPoint: () => null,
     libraryItemsByArtifactId: new Map(),
     canvasTargetRef: {
       current: { kind: "draft", sessionId: "draft" },
@@ -530,6 +536,7 @@ describe("useCanvasDiscovery", () => {
       ...document,
       origins: [
         {
+          role: "constant",
           id: "origin-peer",
           to_node: "source-card",
           to_port: "text",
@@ -842,6 +849,7 @@ describe("useCanvasDiscovery", () => {
     to_plug: null,
     collection_mode: "direct" as const,
     conversion_path: [],
+    role: "constant" as const,
     value: {
       artifact_id: "artifact-format",
       artifact_type: "json.schema",
@@ -912,11 +920,45 @@ describe("useCanvasDiscovery", () => {
     expect(props.closeContextualDiscovery).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { under: "tables", expected: "tables" },
+    { under: null, expected: "read" },
+  ])(
+    "adds a step to the Graph under it ($under), else to its source's",
+    async ({ under, expected }) => {
+      const { applyAuthoringCommands, props, placement } =
+        confirmMakeTableDownstream({ ...document });
+      const source = addNodeCommand(
+        props.contextualDiscovery!.sourceNodeId,
+        createWorkflowNodeData(nodeSpecFixture({ operator_id: "extract" })),
+        { x: 0, y: 0 },
+        "read",
+      ).node;
+      const { result } = await renderHook(useCanvasDiscovery, {
+        ...props,
+        authoredDocumentRef: { current: { ...document, nodes: [source] } },
+        graphAtPoint: () => under,
+      });
+
+      result.current.confirmContextualDiscovery(
+        makeTableCandidate,
+        makeTableChoice,
+        placement,
+      );
+
+      const [added] = applyAuthoringCommands.mock.calls[0]?.[0] ?? [];
+      expect(added).toMatchObject({
+        kind: "add_node",
+        node: { graph_id: expected },
+      });
+    },
+  );
+
   it("copies a dropped format origin into the same batch", async () => {
     const { applyAuthoringCommands, props, placement } =
       confirmMakeTableDownstream({
         ...document,
-        origins: [formatOrigin],
+        origins: [{ ...formatOrigin, role: "constant" }],
       });
     const { result } = await renderHook(
       (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),

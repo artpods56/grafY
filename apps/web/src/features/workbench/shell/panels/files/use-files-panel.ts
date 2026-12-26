@@ -6,13 +6,11 @@ import useSWR from "swr";
 import {
   libraryFoldersApi,
   renameLibraryArtifact,
-  type GraphDefinition,
+  type CanvasGraph,
   type NodeRegistry,
   type PlacedLibraryItem,
-  type SavedGraphOrigin,
+  type CanvasOrigin,
 } from "@/lib/api";
-import { listGraphInstances } from "@/lib/api/runs";
-import { t } from "@/lib/i18n";
 
 import {
   cardArtifactRefs,
@@ -26,7 +24,6 @@ import {
   libraryFileDisplayName,
   libraryTypeTitles,
 } from "../../../artifacts/side-panel/library-tree";
-import { instancesByNode } from "../../../artifacts/use-graph-outputs";
 import { isProjectGraphCallSpec } from "../../../authoring/project-graphs";
 import type { WorkflowNode } from "../../../authoring/types";
 import type { RoomInstanceState } from "../../../collaboration";
@@ -44,16 +41,19 @@ import {
   type ProjectFilesInput,
 } from "./project-files-model";
 
+/** Loose steps and cards sit in a section of their own on the Project canvas. */
+export const LOOSE_FILES_GRAPH_ID = "";
+
 export interface FilesPanelInput {
   readonly workspaceId: string;
   readonly projectId: string | null;
   readonly projectName?: string | null;
   readonly openGraphId: string | null;
   /** Every Graph of the head document. */
-  readonly graphs: readonly GraphDefinition[];
-  /** The open Graph as the canvas holds it now (ahead of the head). */
+  readonly graphs: readonly CanvasGraph[];
+  /** The canvas as it holds it now (ahead of the head). */
   readonly openNodes: readonly WorkflowNode[];
-  readonly openOrigins: readonly SavedGraphOrigin[];
+  readonly openOrigins: readonly CanvasOrigin[];
   readonly openCards: readonly ArtifactCardNode[];
   readonly openLinks: readonly ArtifactCardEdge[];
   readonly onNameResult?: FilesPanelContext["onNameResult"];
@@ -66,15 +66,14 @@ export interface FilesPanelInput {
   readonly uploading: string | null;
   readonly offline: boolean;
   readonly placeItems: (items: readonly PlacedLibraryItem[]) => void;
-  /** Select a card on the open Graph and pan it into view. */
+  /** Select a card on the canvas and pan it into view. */
   readonly showCard: (cardId: string) => void;
   readonly showStep: (nodeId: string) => void;
-  /** Switch the canvas to another Graph of this Project (`?graph=`). Returns `false` if refused. */
+  /** Focus a Graph frame on the Project canvas. Returns `false` if refused. */
   readonly openGraph: (graphId: string) => boolean | void;
   /**
-   * Optional leave-guarded entry for jumping to a use on another Graph. When
-   * supplied, `pending` is not recorded until the caller invokes
-   * `revealCrossGraphUse` after the guard permits the switch.
+   * Optional leave-guarded entry for jumping to a use. When supplied,
+   * `pending` is not recorded until the caller invokes `revealCrossGraphUse`.
    */
   readonly requestCrossGraphUse?: (use: FileUse) => void;
   readonly addFiles: () => void;
@@ -87,46 +86,6 @@ export interface FilesPanelInput {
   ) => void;
 }
 
-type GraphStates = Readonly<
-  Record<string, Readonly<Record<string, FilesStepState>>>
->;
-
-type OtherInstancesKey = readonly [
-  "project-files-instances",
-  string,
-  string,
-  ...string[],
-];
-
-async function loadOtherStates([
-  ,
-  workspaceId,
-  projectId,
-  ...graphIds
-]: OtherInstancesKey): Promise<GraphStates> {
-  const lists = await Promise.all(
-    graphIds.map((graphId) =>
-      listGraphInstances(workspaceId, projectId, graphId),
-    ),
-  );
-  const out: Record<string, Record<string, FilesStepState>> = {};
-  graphIds.forEach((graphId, index) => {
-    const list = lists[index];
-    if (!list) return;
-    const states: Record<string, FilesStepState> = {};
-    for (const [nodeId, instance] of instancesByNode(list)) {
-      states[nodeId] = {
-        state: instance.state,
-        lastResultFingerprint: instance.last_result_fingerprint,
-        errorCode: instance.error_code ?? null,
-        errorDetail: instance.error_detail ?? null,
-      };
-    }
-    out[graphId] = states;
-  });
-  return out;
-}
-
 function refIds(value: ArtifactCardValue | null | undefined): string[] {
   return cardArtifactRefs(value).map((ref) => ref.artifact_id);
 }
@@ -135,7 +94,7 @@ function refType(value: ArtifactCardValue | null | undefined): string {
   return value?.artifact_type ?? "";
 }
 
-function originsOf(origins: readonly SavedGraphOrigin[]): FilesOrigin[] {
+function originsOf(origins: readonly CanvasOrigin[]): FilesOrigin[] {
   return origins.map((origin) => ({
     toNode: origin.to_node,
     sourceCardIds: origin.source_card_ids ?? null,
@@ -190,10 +149,13 @@ function cardsOf(
   return { cards: sources, outputCards };
 }
 
-/** The open canvas can be ahead of its saved definition. Other definitions
- * come from the project head, with one instance list per definition. */
+function memberGraphId(graphId: string | null | undefined): string {
+  return graphId ?? LOOSE_FILES_GRAPH_ID;
+}
+
+/** The canvas is one document: files come from the live nodes and cards. */
 export type FilesPanelController = FilesPanelContext & {
-  /** Records a cross-graph reveal target and switches to its Graph. */
+  /** Records a reveal target and focuses its Graph frame. */
   readonly revealCrossGraphUse: (
     use: Pick<FileUse, "graphId" | "cardId" | "nodeId">,
   ) => void;
@@ -202,7 +164,6 @@ export type FilesPanelController = FilesPanelContext & {
 export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
   const {
     workspaceId,
-    projectId,
     openGraphId,
     graphs,
     openNodes,
@@ -212,7 +173,6 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     instanceStates,
     statesLoaded,
     registry,
-    refreshToken,
   } = input;
 
   // The same key the Library panel and the canvas read, so a rename lands
@@ -220,31 +180,6 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
   const library = useSWR(["library-tree", workspaceId], () =>
     libraryFoldersApi.listTree(workspaceId),
   );
-
-  const otherGraphIds = graphs
-    .map((graph) => graph.id)
-    .filter((id) => id !== openGraphId);
-  const otherKey: OtherInstancesKey | null =
-    projectId && otherGraphIds.length > 0
-      ? ["project-files-instances", workspaceId, projectId, ...otherGraphIds]
-      : null;
-  // A new SWR key can start its own read in the same commit as room.ready.
-  // Only a read started under this revision can satisfy the refresh.
-  const lastReadToken = React.useRef(refreshToken);
-  const others = useSWR<GraphStates, Error, OtherInstancesKey | null>(
-    otherKey,
-    (key) => {
-      lastReadToken.current = refreshToken;
-      return loadOtherStates(key);
-    },
-    { keepPreviousData: true },
-  );
-  const { mutate: mutateOthers } = others;
-  React.useEffect(() => {
-    if (lastReadToken.current === refreshToken) return;
-    lastReadToken.current = refreshToken;
-    void mutateOthers();
-  }, [mutateOthers, refreshToken]);
 
   const typeTitles = React.useMemo(
     () => libraryTypeTitles(registry?.artifact_types ?? []),
@@ -276,11 +211,6 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     );
   }, [items, library.data?.folders, typeTitles]);
 
-  const operatorSpecs = React.useMemo(
-    () =>
-      new Map((registry?.nodes ?? []).map((spec) => [spec.operator_id, spec])),
-    [registry],
-  );
   const graphNames = React.useMemo(
     () => new Map(graphs.map((graph) => [graph.id, graph.name])),
     [graphs],
@@ -301,50 +231,42 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
   }, [instanceStates, statesLoaded]);
 
   const graphInputs = React.useMemo<FilesGraphInput[]>(() => {
-    const out: FilesGraphInput[] = [];
-    for (const graph of graphs) {
-      if (graph.id === openGraphId) continue;
-      const document = graph.document;
-      out.push({
-        id: graph.id,
-        name: graph.name,
-        stepTitles: Object.fromEntries(
-          document.nodes.map((node) => [
-            node.id,
-            node.kind === "call"
-              ? (graphNames.get(node.operator_id) ?? t("runs.what.unknown"))
-              : (operatorSpecs.get(node.operator_id)?.title ??
-                t("runs.what.unknown")),
-          ]),
-        ),
-        origins: originsOf(document.origins),
-        ...cardsOf(
-          (document.presentation?.cards ?? []).map((card) => ({
-            id: card.id,
-            value: card.artifact_ref,
-            title: card.title,
-          })),
-          (document.presentation?.links ?? []).map((link) => ({
-            source: link.source_node_id,
-            target: link.target_card_id,
-            port: link.source_port_name,
-          })),
-          new Map(
-            document.nodes.map((node) => [
-              node.id,
-              operatorSpecs.get(node.operator_id)?.outputs,
-            ]),
-          ),
-        ),
-        states: others.data?.[graph.id] ?? null,
+    const groups = [
+      ...graphs.map((graph) => ({ id: graph.id, name: graph.name })),
+    ];
+    const hasLoose =
+      openNodes.some(
+        (node) => memberGraphId(node.graphId) === LOOSE_FILES_GRAPH_ID,
+      ) ||
+      openCards.some(
+        (card) => memberGraphId(card.graphId) === LOOSE_FILES_GRAPH_ID,
+      );
+    if (hasLoose) {
+      groups.push({
+        id: LOOSE_FILES_GRAPH_ID,
+        name: input.projectName ?? "",
       });
     }
-    if (openGraphId !== null) {
-      out.unshift({
-        id: openGraphId,
-        name: graphNames.get(openGraphId) ?? "",
+    return groups.map((group) => {
+      const nodes = openNodes.filter(
+        (node) => memberGraphId(node.graphId) === group.id,
+      );
+      const cards = openCards.filter(
+        (card) => memberGraphId(card.graphId) === group.id,
+      );
+      const nodeIds = new Set(nodes.map((node) => node.id));
+      const cardIds = new Set(cards.map((card) => card.id));
+      const origins = openOrigins.filter((origin) =>
+        nodeIds.has(origin.to_node),
+      );
+      const links = openLinks.filter(
+        (edge) => nodeIds.has(edge.source) || cardIds.has(edge.target),
+      );
+      return {
+        id: group.id,
+        name: group.name,
         stepTitles: Object.fromEntries(
-          openNodes.map((node) => [
+          nodes.map((node) => [
             node.id,
             isProjectGraphCallSpec(node.data.spec)
               ? (graphNames.get(node.data.spec.operator_id) ??
@@ -352,35 +274,32 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
               : node.data.spec.title,
           ]),
         ),
-        origins: originsOf(openOrigins),
+        origins: originsOf(origins),
         ...cardsOf(
-          openCards.map((card) => ({
+          cards.map((card) => ({
             id: card.id,
             value: card.data.artifactRef,
             title: card.data.title,
           })),
-          openLinks.map((edge) => ({
+          links.map((edge) => ({
             source: edge.source,
             target: edge.target,
             port: edge.data?.sourcePortName,
           })),
-          new Map(openNodes.map((node) => [node.id, node.data.spec.outputs])),
+          new Map(nodes.map((node) => [node.id, node.data.spec.outputs])),
         ),
         states: openStates,
-      });
-    }
-    return out;
+      };
+    });
   }, [
     graphNames,
     graphs,
+    input.projectName,
     openCards,
-    openGraphId,
     openLinks,
     openNodes,
     openOrigins,
     openStates,
-    operatorSpecs,
-    others.data,
   ]);
 
   const modelInput = React.useMemo<ProjectFilesInput>(
@@ -400,67 +319,26 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     [modelInput],
   );
 
-  // Show where it's used on another Graph: switch, then reveal once the
-  // canvas holds that Graph's cards.
-  const pending = React.useRef<
-    | (Pick<FileUse, "graphId" | "cardId" | "nodeId"> & {
-        readonly fromGraphId: string | null;
-      })
-    | null
-  >(null);
   const { showCard, showStep, openGraph, requestCrossGraphUse } = input;
-  React.useEffect(() => {
-    pending.current = null;
-  }, [input.projectId]);
-  React.useEffect(() => {
-    const use = pending.current;
-    if (!use) return;
-    if (openGraphId !== use.fromGraphId && openGraphId !== use.graphId) {
-      pending.current = null;
-      return;
-    }
-    if (use.graphId !== openGraphId) return;
-    const targetGraph = graphs.find((graph) => graph.id === use.graphId);
-    const targetExistsInHead = targetGraph
-      ? use.cardId
-        ? (targetGraph.document.presentation?.cards?.some(
-            (card) => card.id === use.cardId,
-          ) ?? false)
-        : targetGraph.document.nodes.some((node) => node.id === use.nodeId)
-      : false;
-    const ready = use.cardId
-      ? openCards.some((card) => card.id === use.cardId)
-      : openNodes.some((node) => node.id === use.nodeId);
-    if (!ready) {
-      if (targetGraph && !targetExistsInHead) pending.current = null;
-      return;
-    }
-    pending.current = null;
-    if (use.cardId) showCard(use.cardId);
-    else if (use.nodeId) showStep(use.nodeId);
-  }, [graphs, openCards, openGraphId, openNodes, showCard, showStep]);
 
   const revealCrossGraphUse = React.useCallback(
     (use: Pick<FileUse, "graphId" | "cardId" | "nodeId">) => {
-      pending.current = null;
-      const accepted = openGraph(use.graphId);
-      if (accepted === false) return;
-      pending.current = { ...use, fromGraphId: openGraphId };
+      if (use.graphId) {
+        const accepted = openGraph(use.graphId);
+        if (accepted === false) return;
+      }
+      if (use.cardId) showCard(use.cardId);
+      else if (use.nodeId) showStep(use.nodeId);
     },
-    [openGraph, openGraphId],
+    [openGraph, showCard, showStep],
   );
 
   const showUse = (use: FileUse) => {
-    if (use.graphId !== openGraphId) {
-      if (requestCrossGraphUse) {
-        requestCrossGraphUse(use);
-        return;
-      }
-      revealCrossGraphUse(use);
+    if (requestCrossGraphUse) {
+      requestCrossGraphUse(use);
       return;
     }
-    if (use.cardId) showCard(use.cardId);
-    else if (use.nodeId) showStep(use.nodeId);
+    revealCrossGraphUse(use);
   };
 
   return {

@@ -24,10 +24,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
 def test_batch_proposals_round_trip_evidence_and_hashes(builtin_sdk: TestSDK) -> None:
     project_id, items_artifact_id = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     proposals = builtin_sdk.reviews.propose_review_decisions(
@@ -123,10 +120,7 @@ def test_proposals_accept_a_batch_of_fifty(builtin_sdk: TestSDK) -> None:
     assert project_response.status_code == 201, project_response.text
     project_id = project_response.data.id
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     rows = [dict(ITEMS_ROWS[0], seat_id=f"r-{index:02d}") for index in range(50)]
     create_table_response = builtin_sdk.artifacts.create_artifact(
@@ -174,10 +168,7 @@ def test_duplicate_record_keys_in_one_batch_are_refused(builtin_sdk: TestSDK) ->
     assert response.status_code == 422, response.text
 
     remaining = builtin_sdk.reviews.list_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     assert remaining.data.decisions == []
@@ -188,10 +179,7 @@ def test_reproposing_over_a_proposed_or_handback_row_is_allowed(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     first = builtin_sdk.reviews.propose_review_decisions(
         **target,
@@ -257,10 +245,7 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     human = human_decisions_artifact(
         builtin_sdk,
@@ -299,10 +284,7 @@ def test_proposals_use_the_selected_related_candidate_and_verify_read_hash(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     candidate_id = "related:" + "x" * 247
     columns = [
@@ -385,10 +367,7 @@ def test_an_unacceptable_proposal_is_a_422_and_stores_nothing(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     table_response = builtin_sdk.artifacts.create_artifact(
         workspace_id=WORKSPACE_ID,
@@ -478,10 +457,7 @@ def test_proposing_an_unfit_related_coordinate_is_a_422_and_stores_nothing(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     _wire_table(
         builtin_sdk,
@@ -549,10 +525,7 @@ def test_a_correction_replaces_an_unfit_related_coordinate_in_a_proposal(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     _wire_table(
         builtin_sdk,

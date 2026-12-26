@@ -17,6 +17,7 @@ import { RecognitionHistoryScope } from "../recognition-history";
 import { PaneShell } from "../presentation/PaneShell";
 import type { PaneLiveToolHost } from "../presentation/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { canvasOf } from "../presentation/live-tool-fixtures";
 
 import { TiffTextArtifact } from "./tiff-text-renderer";
 
@@ -160,7 +161,7 @@ const catalog = {
 function hostOf(overrides: Partial<PaneLiveToolHost> = {}): PaneLiveToolHost {
   return {
     projectId: "project",
-    graphId: "graph",
+    canvas: canvasOf([detector]),
     nodes: [detector],
     edges: [],
     registry: catalog,
@@ -309,12 +310,11 @@ describe("TiffTextArtifact live tools", () => {
     const { container, liveTools } = mount();
     await runDetector(container);
 
-    const [workspace, project, graph, nodeId, body] =
+    const [workspace, project, nodeId, body] =
       api.callNodeTool.mock.calls[0] ?? [];
-    expect([workspace, project, graph, nodeId]).toEqual([
+    expect([workspace, project, nodeId]).toEqual([
       WORKSPACE,
       "project",
-      "graph",
       "step-detect",
     ]);
     expect(body).toMatchObject({
@@ -447,7 +447,7 @@ describe("TiffTextArtifact preprocessed raster", () => {
 
     await runDetector(container);
 
-    const body = api.callNodeTool.mock.calls[0]?.[4];
+    const body = api.callNodeTool.mock.calls[0]?.[3];
     expect(body).toMatchObject({
       arguments: [
         {
@@ -634,7 +634,7 @@ describe("Stage scan details", () => {
       ),
     );
     await runDetector(container);
-    const signal = api.callNodeTool.mock.calls[0]?.[5] as AbortSignal;
+    const signal = api.callNodeTool.mock.calls[0]?.[4] as AbortSignal;
     expect(signal.aborted).toBe(false);
 
     await click(container, "Next page");
@@ -652,7 +652,7 @@ describe("Stage scan details", () => {
     );
     await runDetector(container);
 
-    expect(api.callNodeTool.mock.calls[1]?.[4]).toMatchObject({
+    expect(api.callNodeTool.mock.calls[1]?.[3]).toMatchObject({
       arguments: [
         {
           to_port: "window",
@@ -704,7 +704,7 @@ describe("Stage scan details", () => {
 
     await runDetector(container);
 
-    expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
+    expect(api.callNodeTool.mock.calls[0]?.[3]).toMatchObject({
       arguments: [
         {
           to_port: "window",
@@ -733,7 +733,6 @@ describe("Stage scan details", () => {
       const scope = {
         workspaceId: WORKSPACE,
         projectId: "project",
-        graphId: "graph",
         callPath: [],
       };
       const origin = { nodeId: "reader", port: "text", fingerprint: "fp" };

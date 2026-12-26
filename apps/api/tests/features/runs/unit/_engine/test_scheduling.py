@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from grafy_core.domain.runs import RunStatus
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     graph,
     harness,
@@ -28,7 +27,7 @@ async def test_a_mapped_step_is_handed_the_base_its_items_are_remembered_under(
             )
         ],
     )
-    service = harness(tmp_path, monkeypatch, project=ProjectDocument(graphs=(mapped,)))
+    service = harness(tmp_path, monkeypatch, project=mapped)
 
     await service.start()
     await service.running("value")

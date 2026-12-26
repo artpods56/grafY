@@ -11,11 +11,13 @@ waits for admission and reads the durable outcome even on a cache hit.
 
 ## How a Run goes
 
-1. `start` reads the live head document, expands the root Graph (call nodes inlined),
-   fingerprints every instance, and plans only the stale part of the targets' upstream
+1. `start` reads the live head document, expands the part of the canvas its
+   targets depend on (call nodes inlined), fingerprints every instance, and plans only the stale part of the targets' upstream
    closure. A target set that is already fresh finishes the Run immediately. A call
-   node is no instance: targeting one, or running the whole Graph, demands the steps
-   behind the callee's exposed artifact outputs (ADR 0040).
+   node is no instance: targeting one demands the steps behind the callee's
+   exposed artifact outputs (ADR 0040). A Run without targets asks for one Graph or the
+   whole canvas, and then leaves out and names the steps of a Graph that miss an input
+   (ADR 0041).
 2. The Run row is persisted as `running`, the plan is submitted to the Project's
    scheduler, and the room hears `run.started`.
 3. Computations are single-flight per fingerprint across the Project's Runs. The
@@ -32,8 +34,8 @@ waits for admission and reads the durable outcome even on a cache hit.
 
 ## Tool calls
 
-`call_tool` is how an Agent runs a node (ADR 0021). It is `start` with three
-differences: the node's instance is copied with the model's arguments as origins on
+`call_tool` is how a live tool call runs a node (ADR 0032). It is `start` with three
+differences: the node's instance is copied with the caller's arguments as origins on
 the argument ports (`kernel/tool_calls.py`), no Run row is written or announced, and
 the planned computation for the copy records no instance, so no pointer moves and the
 node keeps showing its own result. Everything else is the same path: the copy is
@@ -48,7 +50,7 @@ caches the overridden call and the live pointer still does not move. Only fields
 HTTP egress origins, port shape fields, hidden or auto-id settings, and
 non-scalars stay on the saved node. A call node accepts arguments (they land on
 the callee's inputs) and rejects a non-empty override. The HTTP route is
-`POST /v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`.
+`POST /v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/call`.
 It requires `view_project` and `start_run`, and every artifact id in the
 arguments must belong to that Workspace.
 
@@ -56,7 +58,7 @@ arguments must belong to that Workspace.
 
 - Fingerprints exclude node ids, the instance key and layout; identical content with
   identical upstream computes once.
-- Secret revisions resolve by `(project, graph, node)` secret state, never by call path,
+- Secret revisions resolve by `(project, node)` secret state, never by call path,
   and are opaque digests, never the secret.
 - An operator the build does not register rejects the Run (`unknown_operator`). Nothing
   defaults to the `NEVER` cache policy.

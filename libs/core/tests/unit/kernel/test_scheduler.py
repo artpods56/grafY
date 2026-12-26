@@ -31,12 +31,11 @@ from grafy_core.kernel.scheduler import (
 )
 from grafy_core.kernel.state import InstanceState, derive_instance_state
 from grafy_testkit.kernel.builders import (
-    DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
     FakeFacts,
-    expand_document,
     make_edge,
     make_node,
+    expand_document,
 )
 
 #: Turns a scheduler that stops dispatching into a failed test, never a wedged one.
@@ -46,7 +45,6 @@ HANG_GUARD_SECONDS = 10
 def _key(node_id: str) -> InstanceKey:
     return InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=(),
         node_id=node_id,
     )

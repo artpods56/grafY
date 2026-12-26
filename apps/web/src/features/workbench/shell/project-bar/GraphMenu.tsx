@@ -146,7 +146,7 @@ export function GraphMenu({
           <MenuSeparator />
           <MenuItem
             icon={<Plus size={13} />}
-            disabled={!menu.canEdit || !menu.canSwitch || !menu.graphs.length}
+            disabled={!menu.canEdit}
             onClick={menu.add}
           >
             {t("graph.add")}

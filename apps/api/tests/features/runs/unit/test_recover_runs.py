@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
-from grafy_core.kernel.project import ProjectDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -19,9 +18,7 @@ from grafy_testkit.api.run_harness import (
 async def test_close_leaves_an_unfinished_run_running_for_the_next_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     run = await service.start()
     await service.started()
     await service.running("value")
@@ -39,9 +36,7 @@ async def test_close_leaves_an_unfinished_run_running_for_the_next_owner(
 async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     value_target = RunTarget("value")
     done_before = await service.start(targets=[value_target])
     await service.started()
@@ -49,7 +44,7 @@ async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
     abandoned = Run(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="main",
+        scope_graph_id="main",
         targets=(),
         started_by_user_id=USER_ID,
         status=RunStatus.RUNNING,
@@ -84,9 +79,7 @@ async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
 async def test_recovery_leaves_finished_runs_and_their_records_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     await service.start()
     await service.started()
     await service.complete("value", "sink")

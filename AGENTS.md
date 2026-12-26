@@ -90,7 +90,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | The Python REST SDK, wire types or a test actor | `libs/client/src/grafy_client/{client,transport}.py`, `scripts/generate_sdk.py`, `libs/testkit/src/grafy_testkit/api/sdk.py` and [ADR 0035](docs/adr/0035-typed-sdk-client-and-testkit.md) |
 | Authentication, PAT scope or Project access | `features/auth/`, `shared/auth_dependencies.py`, `shared/project_scope.py` |
 | Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration/review.py` |
-| Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
+| Run admission or cancellation | `features/runs/`, then its `_engine/` |
 | Room state, backpressure or post-commit delivery | `realtime/` and `features/collaboration/` |
 | What a trace exports, or where it goes | `libs/telemetry/src/grafy_telemetry/{redaction,export}.py`, `bootstrap/tracing.py` and [ADR 0039](docs/adr/0039-observability-opentelemetry-tracing.md) |
 | Adapters, router registration or startup | `ports/`, `adapters/`, `bootstrap/` |

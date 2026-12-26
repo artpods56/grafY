@@ -169,7 +169,6 @@ async def test_a_mark_is_read_back_naming_who_checked_it(checks: Checks) -> None
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -180,11 +179,7 @@ async def test_a_mark_is_read_back_naming_who_checked_it(checks: Checks) -> None
 
     assert written.status_code == 204, written.text
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -204,7 +199,6 @@ async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> Non
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -214,11 +208,7 @@ async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> Non
     )
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -234,7 +224,6 @@ async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -248,7 +237,6 @@ async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[wire.OutputCheckWriteItem(item_key="scan-1", seen_artifact_id=None)],
@@ -258,11 +246,7 @@ async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
     assert removed.status_code == 204, removed.text
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -276,7 +260,6 @@ async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -288,7 +271,6 @@ async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -300,11 +282,7 @@ async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
     )
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -320,7 +298,6 @@ async def test_a_position_mark_reports_the_list_it_was_made_on(
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -334,11 +311,7 @@ async def test_a_position_mark_reports_the_list_it_was_made_on(
     )
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -377,11 +350,7 @@ async def test_a_malformed_put_is_refused_and_writes_nothing(
     assert response.status_code == 422
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -409,11 +378,7 @@ async def test_a_project_of_another_workspace_is_not_found(checks: Checks) -> No
     assert read.status_code == 404
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -427,7 +392,6 @@ async def test_a_viewer_reads_marks_and_cannot_write_them(checks: Checks) -> Non
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -450,11 +414,7 @@ async def test_a_viewer_reads_marks_and_cannot_write_them(checks: Checks) -> Non
     assert refused.status_code == 403
 
     listing = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert listing.status_code == 200, listing.text
@@ -468,7 +428,6 @@ async def test_a_token_reads_and_writes_only_within_its_scope(checks: Checks) ->
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[
@@ -489,11 +448,7 @@ async def test_a_token_reads_and_writes_only_within_its_scope(checks: Checks) ->
     checks.use_token(WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_RUNS)
 
     allowed = await checks.client.endpoints.projects.list_output_checks(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT.id,
-        graph_id="main",
-        node_id="read",
-        port="text",
+        workspace_id=WORKSPACE, project_id=PROJECT.id, node_id="read", port="text"
     )
 
     assert allowed.status_code == 200
@@ -513,7 +468,6 @@ async def test_a_token_reads_and_writes_only_within_its_scope(checks: Checks) ->
         workspace_id=WORKSPACE,
         project_id=PROJECT.id,
         body=wire.PutOutputChecksRequest(
-            graph_id="main",
             node_id="read",
             port="text",
             items=[wire.OutputCheckWriteItem(item_key="whole", seen_artifact_id=None)],

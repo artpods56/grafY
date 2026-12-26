@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  SavedGraphEdge,
-  SavedGraphNode,
-  SavedGraphOrigin,
-} from "@/lib/api";
+import type { CanvasEdge, CanvasNode, CanvasOrigin } from "@/lib/api";
 
 import {
   CORRECTED_PORT,
@@ -34,7 +30,7 @@ function edge(
   fromPort: string,
   to: string,
   toPort: string,
-): SavedGraphEdge {
+): CanvasEdge {
   return {
     id,
     from_node: from,
@@ -62,7 +58,7 @@ function withStep(
   entries: { source_id: string | null; based_on: string }[],
   refs: string[],
 ): CorrectionsDocument {
-  const origin: SavedGraphOrigin = {
+  const origin: CanvasOrigin = {
     id: "o1",
     to_node: "fix",
     to_port: CORRECTED_PORT,
@@ -76,8 +72,9 @@ function withStep(
     },
     source_card_ids: null,
     collection_mode: "direct",
+    role: "constant",
     conversion_path: [],
-  } as SavedGraphOrigin;
+  };
   return {
     nodes: [read, node("fix", LIST_CORRECTIONS_OPERATOR, { entries }), tables],
     edges: [
@@ -145,7 +142,7 @@ describe("planAddCorrectionsStep", () => {
     const stepNode = {
       id: "fix",
       operator_id: LIST_CORRECTIONS_OPERATOR,
-    } as SavedGraphNode;
+    } as CanvasNode;
     const commands = planAddCorrectionsStep({
       doc,
       producerId: "read",

@@ -66,6 +66,7 @@ import {
   type useArtifactCardCommands,
 } from "../workbench-artifact-cards";
 import { fitObstacles } from "./fit-obstacles";
+import { obstaclesInGraph } from "./graph-placement";
 import {
   artifactFootprint,
   shiftOntoFreeCells,
@@ -109,6 +110,8 @@ export type UseCanvasFilePlacementInput = {
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   /** The canvas's cards, for free-cell placement; null before there is a scene. */
   cellScene: CanvasScene["cellScene"];
+  /** The Graph whose frame is under a point, or null outside every frame. */
+  graphAtPoint: (point: XYPosition) => string | null;
   /** Places one card per group in one commit. */
   addArtifactCards: AddArtifactCards;
   canvasSectionRef: React.RefObject<HTMLElement | null>;
@@ -143,6 +146,7 @@ export function useCanvasFilePlacement({
   edgesRef,
   authoredDocumentRef,
   cellScene,
+  graphAtPoint,
   addArtifactCards,
   canvasSectionRef,
   screenToCanvasPoint,
@@ -196,6 +200,7 @@ export function useCanvasFilePlacement({
           height: footprint.heightCells * CELL_SIZE,
         };
       });
+      const graphId = graphAtPoint(point);
       const dropped = artifactCardDropPositions(point, sizes);
       const positions =
         onFreeCells || groups.length > 1
@@ -204,17 +209,18 @@ export function useCanvasFilePlacement({
                 ...position,
                 ...sizes[index]!,
               })),
-              cellScene?.graph.cards ?? [],
+              obstaclesInGraph(cellScene?.graph.cards ?? [], graphId),
             )
           : dropped;
       addArtifactCards(
         groups.map((group, index) => ({
           value: group.value,
           position: positions[index] ?? point,
+          graphId,
         })),
       );
     },
-    [addArtifactCards, cellScene, registry?.artifact_types],
+    [addArtifactCards, cellScene, graphAtPoint, registry?.artifact_types],
   );
 
   /** The middle of the part of the canvas a person can see, in world space. */

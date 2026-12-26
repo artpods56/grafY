@@ -20,14 +20,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
 from grafy_core.domain.graph_documents import (
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
 )
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
-from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
 from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
@@ -55,7 +54,7 @@ from grafy_api.features.renders.models import (
 )
 
 router = APIRouter(
-    prefix="/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}",
+    prefix="/workspaces/{workspace_id}/projects/{project_id}",
     tags=["projects"],
 )
 
@@ -86,7 +85,7 @@ PNG_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     401: {"description": "Authentication required"},
     403: {"description": "View project and view artifacts capabilities required"},
-    404: {"description": "Project, graph, view, pane or session not found"},
+    404: {"description": "Project, view, pane or session not found"},
     409: {"description": "The session's saved View changed or was removed"},
     413: {"description": "Render pixel budget exceeded"},
     422: {"description": "Invalid query parameters"},
@@ -114,13 +113,12 @@ def _http_error(exc: RenderError) -> HTTPException:
     )
 
 
-async def _graph(
+async def _canvas(
     collaboration: CollaborationDependency,
     access: WorkspaceAccess,
     project_id: UUID,
-    graph_id: str,
-) -> tuple[ProjectHead, GraphDefinition]:
-    """The head and one Graph of it; anything missing is a plain 404."""
+) -> CanvasDocument:
+    """The Project's canvas now; a missing Project is a plain 404."""
     try:
         head = await collaboration.get_head(
             actor=access.actor,
@@ -129,20 +127,17 @@ async def _graph(
         )
     except (NotFoundError, MissingProjectHeadError) as exc:
         raise HTTPException(404, "Project not found") from exc
-    try:
-        return head, head.document.get_graph(graph_id)
-    except UnknownGraphError as exc:
-        raise HTTPException(404, "Graph not found") from exc
+    return head.document
 
 
-def _view(graph: GraphDefinition, view_id: str) -> GraphPresentationView:
-    for view in graph.document.presentation.views:
+def _view(canvas: CanvasDocument, view_id: str) -> ProjectView:
+    for view in canvas.views:
         if view.id == view_id:
             return view
     raise HTTPException(404, "View not found")
 
 
-def _pane(view: GraphPresentationView, pane_id: str) -> GraphPresentationViewPane:
+def _pane(view: ProjectView, pane_id: str) -> GraphPresentationViewPane:
     for pane in view.panes:
         if pane.id == pane_id:
             return pane
@@ -164,8 +159,7 @@ async def _inspection(
     access: WorkspaceAccess,
     project_id: UUID,
     session_id: UUID,
-    graph_id: str,
-    view: GraphPresentationView,
+    view: ProjectView,
 ) -> ViewInspection:
     reference = _owner_reference(access)
     try:
@@ -174,7 +168,7 @@ async def _inspection(
         )
     except SessionMissing as exc:
         raise HTTPException(404, "View session not found") from exc
-    if inspection.state.graph_id != graph_id or inspection.view != view:
+    if inspection.view != view:
         raise HTTPException(409, "View changed or was removed. Open a new session")
     return inspection
 
@@ -182,26 +176,30 @@ async def _inspection(
 @router.get("/render", response_class=Response, responses=PNG_RESPONSES)
 async def render_canvas(
     project_id: UUID,
-    graph_id: str,
     access: Access,
     artifacts_access: ArtifactsAccess,
     collaboration: CollaborationDependency,
     renders: RenderServiceDependency,
     width: Edge = DEFAULT_CANVAS_WIDTH,
     height: Edge = DEFAULT_CANVAS_HEIGHT,
+    graph_id: Annotated[str | None, Query(min_length=1, max_length=255)] = None,
     node_ids: Annotated[list[str] | None, Query(max_length=MAX_FOCUS_NODE_IDS)] = None,
 ) -> Response:
-    """The canvas as one PNG; ``node_ids`` focuses the named nodes and their cards."""
+    """The canvas as one PNG.
+
+    ``graph_id`` shows one Graph's frame and what is in it. ``node_ids`` shows the
+    named nodes and the cards that show their outputs.
+    """
     del artifacts_access
-    _, graph = await _graph(collaboration, access, project_id, graph_id)
+    canvas = await _canvas(collaboration, access, project_id)
     try:
         render = await renders.render_canvas(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
-            document=graph.document,
+            document=canvas,
             width=width,
             height=height,
+            graph_id=graph_id,
             node_ids=node_ids,
         )
     except RenderError as exc:
@@ -212,7 +210,6 @@ async def render_canvas(
 @router.get("/views/{view_id}/render", response_class=Response, responses=PNG_RESPONSES)
 async def render_view(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     access: Access,
     artifacts_access: ArtifactsAccess,
@@ -226,10 +223,10 @@ async def render_view(
 ) -> Response:
     """A saved View's split layout as one PNG, optionally with a session's state."""
     del artifacts_access
-    _, graph = await _graph(collaboration, access, project_id, graph_id)
-    view = _view(graph, view_id)
+    canvas = await _canvas(collaboration, access, project_id)
+    view = _view(canvas, view_id)
     inspection = (
-        await _inspection(hub, access, project_id, session_id, graph_id, view)
+        await _inspection(hub, access, project_id, session_id, view)
         if session_id is not None
         else None
     )
@@ -237,8 +234,7 @@ async def render_view(
         render = await renders.render_view(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
-            document=graph.document,
+            document=canvas,
             view=view,
             width=width,
             height=height,
@@ -257,7 +253,6 @@ async def render_view(
 )
 async def render_pane(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     pane_id: str,
     access: Access,
@@ -273,11 +268,11 @@ async def render_pane(
 ) -> Response:
     """One pane of a saved View as one PNG, session state included."""
     del artifacts_access
-    _, graph = await _graph(collaboration, access, project_id, graph_id)
-    view = _view(graph, view_id)
+    canvas = await _canvas(collaboration, access, project_id)
+    view = _view(canvas, view_id)
     pane = _pane(view, pane_id)
     inspection = (
-        await _inspection(hub, access, project_id, session_id, graph_id, view)
+        await _inspection(hub, access, project_id, session_id, view)
         if session_id is not None
         else None
     )
@@ -285,8 +280,7 @@ async def render_pane(
         render = await renders.render_pane(
             access=access,
             project_id=project_id,
-            graph_id=graph_id,
-            document=graph.document,
+            document=canvas,
             view=view,
             pane=pane,
             width=width,

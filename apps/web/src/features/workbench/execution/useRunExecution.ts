@@ -10,7 +10,8 @@ import {
   type RunNodeResult,
   type RunStatus,
   type RunTargetInput,
-  type SavedGraphOrigin,
+  type StartedRun,
+  type CanvasOrigin,
 } from "@/lib/api";
 import { cancelRun, getRun, listRuns, startRun } from "@/lib/api/runs";
 import { ApiError } from "@/lib/api/client";
@@ -24,6 +25,7 @@ import {
   executionSubgraphFor,
   executionValidationIssue,
   runTargetsFor,
+  wholeRunSteps,
   type RunScope,
   type WorkflowNode,
 } from "./execution-plan";
@@ -46,12 +48,12 @@ export const RUN_SURFACE_POLL_INTERVAL_MS = 2_000;
 interface UseRunExecutionOptions {
   windowSizes?: WindowSizes;
   workspaceId: string;
-  /** A Run is a demand inside a Project, so nothing here is addressed by Graph alone. */
+  /** A Run is a demand inside a Project. */
   projectId: string | null;
   registryAvailable: boolean;
   nodes: readonly WorkflowNode[];
   edges: readonly WorkflowEdge[];
-  origins?: readonly SavedGraphOrigin[];
+  origins?: readonly CanvasOrigin[];
   activeGraph: ActiveSavedGraph | null;
   currentExecutionFingerprint: string;
   /** The canvas' topology matches the head it was read from, so a Run may start. */
@@ -77,7 +79,8 @@ interface UseRunExecutionOptions {
 /** How this tab's last Run ended, for the outcome notice (§7.1 Finished). */
 export interface OwnRunOutcome {
   readonly quiet?: boolean;
-  readonly graphId: string;
+  /** The Graph this Run was asked of; null for the canvas or named steps. */
+  readonly scopeGraphId: string | null;
   readonly progressSnapshot: readonly string[];
   readonly runId: string;
   readonly status: RunStatus;
@@ -86,13 +89,17 @@ export interface OwnRunOutcome {
   /** The canvas moved while it ran, so "up to date" would not be true. */
   readonly documentMoved: boolean;
   readonly scope: RunScope;
+  /** Steps a Run of the canvas left out, because they wait for a call. */
+  readonly skippedNodeIds: readonly string[];
+  readonly launchOrder: number;
 }
 
 /** What this tab asked for, while it asked for it. */
 export interface OwnRunState {
   readonly runId: string;
   readonly scope: RunScope;
-  readonly graphId: string;
+  readonly scopeGraphId: string | null;
+  readonly skippedNodeIds: readonly string[];
   readonly targets: readonly RunTargetInput[];
   readonly startedFingerprint: string;
   readonly status: RunStatus;
@@ -163,6 +170,10 @@ function isTerminalRunStatus(status: RunStatus): boolean {
   );
 }
 
+function endedBadly(status: RunStatus): boolean {
+  return status === "failed" || status === "interrupted";
+}
+
 function runFailureMessage(run: Run): string {
   if (run.error) return run.error;
   switch (run.status) {
@@ -222,9 +233,7 @@ export function useRunExecution({
   }, [activeGraph, currentExecutionFingerprint]);
 
   const [announcement, setAnnouncement] = React.useState("");
-  const [outcomesByGraph, setOutcomesByGraph] = React.useState<
-    Readonly<Record<string, OwnRunOutcome>>
-  >({});
+  const [outcome, setOutcome] = React.useState<OwnRunOutcome | null>(null);
   const [settlementRetryCount, setSettlementRetryCount] = React.useState(0);
   const syncSettlementRetry = React.useCallback(() => {
     setSettlementRetryCount(runsRef.current.retrySettlement.size);
@@ -249,7 +258,7 @@ export function useRunExecution({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOwnRuns([]);
     setActiveRuns([]);
-    setOutcomesByGraph({});
+    setOutcome(null);
     setSettlementRetryCount(0);
     setAnnouncement("");
     return () => {
@@ -260,19 +269,12 @@ export function useRunExecution({
     };
   }, [projectId, workspaceId]);
 
-  // What this surface is reading: a Graph, inside a Project. Both halves matter,
-  // because a Project holds several Graphs and their instances are separate.
-  const graphKey =
-    projectId && activeGraph
-      ? `${workspaceId}\u0000${projectId}\u0000${activeGraph.graphId}`
+  // What this surface is reading: the canvas of one Project, once it is open.
+  const canvasKey =
+    projectId && activeGraph?.id === projectId
+      ? `${workspaceId}\u0000${projectId}`
       : null;
-
-  const graphId = activeGraph?.graphId;
-  const ownRunsOnOpenGraph = React.useMemo(
-    () => ownRuns.filter((run) => run.graphId === graphId),
-    [graphId, ownRuns],
-  );
-  const ownRun = ownRunsOnOpenGraph.at(-1) ?? null;
+  const ownRun = ownRuns.at(-1) ?? null;
   const stoppingRunIds = React.useMemo<ReadonlySet<string>>(
     () =>
       new Set(ownRuns.filter((run) => run.stopping).map((run) => run.runId)),
@@ -283,8 +285,8 @@ export function useRunExecution({
     async (options: { onlyNodeIds?: ReadonlySet<string> } = {}) => {
       if (
         !projectId ||
-        !graphId ||
-        snapshotRef.current.activeGraph?.graphId !== graphId
+        canvasKey === null ||
+        snapshotRef.current.activeGraph?.id !== projectId
       )
         return;
       const request = ++instanceRequestRef.current;
@@ -292,7 +294,7 @@ export function useRunExecution({
       const stillCurrent = () =>
         mountedRef.current &&
         generation === generationRef.current &&
-        snapshotRef.current.activeGraph?.graphId === graphId &&
+        snapshotRef.current.activeGraph?.id === projectId &&
         request === instanceRequestRef.current;
 
       const loaded = loadedFingerprintsRef.current;
@@ -301,7 +303,6 @@ export function useRunExecution({
       const snapshot = await loadInstanceSnapshot(
         workspaceId,
         projectId,
-        graphId,
         // The fingerprints already held are always offered: a refresh that finds
         // an instance pointing at the result it pointed at last time has nothing
         // new to show, and re-reading it would make the surface's read rate grow
@@ -353,7 +354,7 @@ export function useRunExecution({
         withInstanceResults(withInstanceStates(current, byNodeId), results),
       );
     },
-    [projectId, graphId, setNodes, setRunError, workspaceId],
+    [canvasKey, projectId, setNodes, setRunError, workspaceId],
   );
 
   const refreshActiveRuns = React.useCallback(async () => {
@@ -386,25 +387,31 @@ export function useRunExecution({
       runs.own.delete(runId);
       if (runs.retrySettlement.delete(runId)) syncSettlementRetry();
       publishOwnRuns();
-      const snapshot = snapshotRef.current;
-      const onOpenGraph = snapshot.activeGraph?.graphId === pending.graphId;
       const documentMoved =
-        onOpenGraph && snapshot.fingerprint !== pending.startedFingerprint;
-      if (onOpenGraph) void publishInstances();
-      setOutcomesByGraph((current) => ({
-        ...current,
-        [pending.graphId]: {
-          runId,
-          graphId: pending.graphId,
-          progressSnapshot: pending.progressSnapshot,
-          status: run.status,
-          error: run.error,
-          documentMoved,
-          scope: pending.scope,
-          ...(pending.quiet ? { quiet: true } : {}),
-        },
-      }));
-      if (run.status === "failed" || run.status === "interrupted") {
+        snapshotRef.current.fingerprint !== pending.startedFingerprint;
+      void publishInstances();
+      const next: OwnRunOutcome = {
+        runId,
+        scopeGraphId: pending.scopeGraphId,
+        progressSnapshot: pending.progressSnapshot,
+        status: run.status,
+        error: run.error,
+        documentMoved,
+        scope: pending.scope,
+        skippedNodeIds: pending.skippedNodeIds,
+        launchOrder: pending.launchOrder,
+        ...(pending.quiet ? { quiet: true } : {}),
+      };
+      // An older Run that ends well must not hide that a newer one failed.
+      setOutcome((current) =>
+        current !== null &&
+        endedBadly(current.status) &&
+        !endedBadly(run.status) &&
+        current.launchOrder > pending.launchOrder
+          ? current
+          : next,
+      );
+      if (endedBadly(run.status)) {
         // Never let an unrelated edit conceal a real failure or interruption.
         setAnnouncement(runFailureMessage(run));
         return;
@@ -484,23 +491,23 @@ export function useRunExecution({
 
   // The opening head and its room revision can arrive in the same render.
   // Read once for that render, then reconcile every later push or reconnect.
-  const previousGraphKey = React.useRef<string | null>(null);
+  const previousCanvasKey = React.useRef<string | null>(null);
   React.useEffect(() => {
-    const opening = previousGraphKey.current !== graphKey;
-    previousGraphKey.current = graphKey;
+    const opening = previousCanvasKey.current !== canvasKey;
+    previousCanvasKey.current = canvasKey;
     if (opening) {
       generationRef.current += 1;
       loadedFingerprintsRef.current = new Map();
       resultByNodeIdRef.current = {};
-      // Clear the previous Graph's results before the new read can finish.
+      // Clear the previous canvas's results before the new read can finish.
       setInstanceStates({});
       setResultByNodeId({});
     }
-    if (!graphKey) return;
+    if (!canvasKey) return;
     if (opening || (roomConnected && roomInstancesRevision > 0)) {
       void publishInstances();
     }
-  }, [graphKey, publishInstances, roomConnected, roomInstancesRevision]);
+  }, [canvasKey, publishInstances, roomConnected, roomInstancesRevision]);
 
   // Reconcile on reconnect even if the new room has no revisions yet.
   React.useEffect(() => {
@@ -508,8 +515,6 @@ export function useRunExecution({
     void refreshActiveRuns();
   }, [refreshActiveRuns, roomConnected, roomRunsRevision]);
 
-  // Settlement follows the Graph that will display the outcome. Selecting
-  // another Graph leaves the Project-wide list above unchanged.
   React.useEffect(() => {
     void settleOwnRuns();
   }, [roomConnected, roomRunsRevision, settleOwnRuns]);
@@ -540,6 +545,8 @@ export function useRunExecution({
       explicitNodeIds?: readonly string[],
       progressSnapshot: readonly string[] = [],
       quiet = false,
+      /** With the scope `all`, only the steps of this Graph. */
+      graphId: string | null = null,
     ) => {
       if (!registryAvailable) return;
       if (!projectId || !activeGraph) {
@@ -550,9 +557,19 @@ export function useRunExecution({
         setRunError(runBlockedReason ?? RUN_BLOCKED_WAITING_FOR_SAVE);
         return;
       }
+      const asked =
+        scope === "all" ? wholeRunSteps(nodes, edges, origins, graphId) : nodes;
+      if (asked.length === 0 && nodes.length > 0) {
+        setRunError(
+          graphId === null
+            ? "Every step here waits for a value from a call. Call the Graph, or run one step."
+            : "This Graph has no steps to run.",
+        );
+        return;
+      }
       const execution = executionSubgraphFor(
         scope,
-        nodes,
+        asked,
         edges,
         explicitNodeIds ? new Set(explicitNodeIds) : undefined,
       );
@@ -637,13 +654,13 @@ export function useRunExecution({
         return;
       }
 
-      // "Run all out of date" names nothing: the server reads an empty list
-      // as every root instance except engines, and plans only the stale part.
+      // "Run all out of date" names no step: the server reads an empty list as
+      // the whole canvas, or the whole Graph, and plans only the stale part.
       const targets = scope === "all" ? [] : runTargetsFor(execution);
       const runs = runsRef.current;
       const targetIds = new Set(targets.map((target) => target.node_id));
       const key = JSON.stringify([
-        activeGraph.graphId,
+        graphId,
         scope === "all" ? "all" : [...targetIds].sort(),
       ]);
       if (runs.launching.has(key)) return;
@@ -652,21 +669,16 @@ export function useRunExecution({
       const startedFingerprint = snapshotRef.current.fingerprint;
       setRunError(null);
       setAnnouncement("");
-      let run: Run;
+      let run: StartedRun;
       try {
         run = await startRun(workspaceId, projectId, {
-          graph_id: activeGraph.graphId,
           targets,
+          ...(scope === "all" && graphId !== null ? { graph_id: graphId } : {}),
         });
       } catch (error) {
         if (!mountedRef.current || runs !== runsRef.current) return;
         if (error instanceof ApiError) {
-          const rejection = runRejection(
-            error,
-            snapshotRef.current.activeGraph?.graphId === activeGraph.graphId
-              ? nodes
-              : undefined,
-          );
+          const rejection = runRejection(error, nodes);
           if (rejection.nodeId) {
             setRunError(rejection.message, rejection.nodeId);
           } else {
@@ -688,7 +700,8 @@ export function useRunExecution({
       runs.own.set(run.id, {
         runId: run.id,
         scope,
-        graphId: run.graph_id,
+        scopeGraphId: run.scope_graph_id,
+        skippedNodeIds: run.skipped_node_ids,
         targets: run.targets,
         startedFingerprint,
         status: run.status,
@@ -773,27 +786,11 @@ export function useRunExecution({
     ],
   );
 
-  const outcome = graphId ? (outcomesByGraph[graphId] ?? null) : null;
+  /** Dismiss the last outcome, or only this Run's. */
   const clearOutcome = React.useCallback((runId?: string) => {
-    const openId = snapshotRef.current.activeGraph?.graphId;
-    setOutcomesByGraph((current) => {
-      if (runId) {
-        let changed = false;
-        const next: Record<string, OwnRunOutcome> = {};
-        for (const [id, entry] of Object.entries(current)) {
-          if (entry.runId === runId) {
-            changed = true;
-          } else {
-            next[id] = entry;
-          }
-        }
-        return changed ? next : current;
-      }
-      if (!openId || !(openId in current)) return current;
-      const next = { ...current };
-      delete next[openId];
-      return next;
-    });
+    setOutcome((current) =>
+      runId === undefined || current?.runId === runId ? null : current,
+    );
   }, []);
   const running = ownRuns.length > 0;
   const runningScope = ownRun?.scope ?? null;
@@ -807,7 +804,7 @@ export function useRunExecution({
       if (summaries.has(run.id)) continue;
       summaries.set(run.id, {
         run_id: run.id,
-        graph_id: run.graph_id,
+        scope_graph_id: run.scope_graph_id,
         targets: run.targets,
         starter: null,
         started_at: run.created_at,
@@ -818,7 +815,7 @@ export function useRunExecution({
       if (summaries.has(pending.runId)) continue;
       summaries.set(pending.runId, {
         run_id: pending.runId,
-        graph_id: pending.graphId,
+        scope_graph_id: pending.scopeGraphId,
         targets: pending.targets,
         starter: null,
         started_at: pending.createdAt,
@@ -832,8 +829,7 @@ export function useRunExecution({
     running,
     runningScope,
     ownRuns,
-    ownRunsOnOpenGraph,
-    /** Newest launch on this Graph. Background Runs have no Stop button here. */
+    /** Newest launch of this tab. */
     ownRun,
     ownRunStatus: ownRun?.status ?? null,
     stoppingRunIds,
@@ -923,12 +919,12 @@ const SERVICE_NODE_DETAIL = /\bis a service node\b/;
 
 /**
  * The server's `invalid_document` sentence for a step that is not on this
- * canvas, without the raw node id it opens with. Such a step belongs to another
- * graph of the Project, so the id means nothing to a person here.
+ * canvas, without the raw node id it opens with. Such a step is gone from here,
+ * so the id means nothing to a person.
  */
 function formatOffCanvasInvalidMessage(error: ApiError): string | null {
   const detail = error.detail?.trim();
-  const otherGraphStep = "A step in another graph";
+  const missingStep = "A step that is no longer on this canvas";
   if (detail) {
     const config = detail.match(
       /^Node\s+'[^']+'\s+config does not satisfy operator\s+[^:]+:\s*(.+)$/,
@@ -936,18 +932,12 @@ function formatOffCanvasInvalidMessage(error: ApiError): string | null {
     if (config?.[1]) {
       const summary = config[1].trim().replace(/\.+$/, "");
       return error.nodeId
-        ? `${otherGraphStep} has an invalid setting: ${summary}.`
+        ? `${missingStep} has an invalid setting: ${summary}.`
         : `${summary}.`;
-    }
-    const ofGraph = detail.match(
-      /^Node\s+'[^']+'\s+of graph\s+'[^']+'\s+(.+)$/,
-    );
-    if (ofGraph?.[1]) {
-      return `${otherGraphStep} ${ofGraph[1].trim().replace(/\.+$/, "")}.`;
     }
   }
   if (error.nodeId && (!detail || detail.includes(error.nodeId))) {
-    return `${otherGraphStep} cannot be run as it is configured.`;
+    return `${missingStep} cannot be run as it is configured.`;
   }
   return detail || null;
 }
@@ -990,7 +980,7 @@ export function runRejection(
     case "unknown_graph":
       return {
         message:
-          "This canvas is no longer in the project. Reload before running.",
+          "This Graph is no longer on the canvas. Reload before running.",
         nodeId: null,
       };
     case "unknown_target":

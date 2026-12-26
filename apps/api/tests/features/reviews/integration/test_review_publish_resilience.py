@@ -37,10 +37,7 @@ def test_proposal_survives_publication_failure(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     use_pat(
         builtin_sdk,

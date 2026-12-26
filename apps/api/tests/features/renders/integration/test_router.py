@@ -170,21 +170,16 @@ def _route_client(
 def _canvas_url(
     workspace_id: UUID = WORKSPACE_ID, project_id: UUID = PROJECT_ID
 ) -> str:
-    return (
-        f"/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{GRAPH_ID}/render"
-    )
+    return f"/v1/workspaces/{workspace_id}/projects/{project_id}/render"
 
 
 def _view_url(view_id: str = "view-main") -> str:
-    return (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/{GRAPH_ID}"
-        f"/views/{view_id}/render"
-    )
+    return f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/views/{view_id}/render"
 
 
 def _pane_url(view_id: str, pane_id: str) -> str:
     return (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/{GRAPH_ID}"
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
         f"/views/{view_id}/panes/{pane_id}/render"
     )
 
@@ -196,7 +191,6 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     response = api.renders.render_canvas(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         width=320,
         height=256,
     )
@@ -212,13 +206,24 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     focused = api.renders.render_canvas(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         width=320,
         height=256,
-        node_ids=["a"],
+        node_ids=["b"],
     )
     assert focused.status_code == 200
     meta = CanvasRenderMeta.model_validate_json(focused.headers[RENDER_HEADER])
+    assert meta.visible_node_ids == ("b",)
+
+    framed = api.renders.render_canvas(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        width=320,
+        height=256,
+    )
+    assert framed.status_code == 200
+    meta = CanvasRenderMeta.model_validate_json(framed.headers[RENDER_HEADER])
+    assert meta.graph_id == GRAPH_ID
     assert meta.visible_node_ids == ("a",)
 
 
@@ -305,7 +310,6 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     response = api.renders.render_view(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         view_id=view.id,
         width=320,
         height=256,
@@ -321,7 +325,6 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     pane_response = api.renders.render_pane(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         view_id=view.id,
         pane_id="table-pane",
         width=320,
@@ -343,9 +346,7 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     hub.inspections[inspection.state.session_id] = (f"pat:{TOKEN_ID}", inspection)
     # A different view object under the same id: the saved View changed.
     changed_view = view.model_copy(update={"title": "Renamed"})
-    changed = open_inspection(
-        changed_view, ViewSessionCreateRequest(graph_id=GRAPH_ID, view_id=view.id)
-    )
+    changed = open_inspection(changed_view, ViewSessionCreateRequest(view_id=view.id))
     hub.inspections[changed.state.session_id] = (None, changed)
 
     client = _route_client(tmp_path, harness, hub=hub)
@@ -359,7 +360,6 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     browser = api.renders.render_view(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         view_id=view.id,
         session_id=session_id,
     )
@@ -395,7 +395,6 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     owner = TestSDK(owner_client).renders.render_view(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         view_id=view.id,
         session_id=session_id,
     )
@@ -429,14 +428,14 @@ def test_openapi_operation_ids_are_unchanged() -> None:
     app = FastAPI()
     app.include_router(renders_router, prefix="/v1")
     schema = app.openapi()
-    graph = "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
+    graph = "/v1/workspaces/{workspace_id}/projects/{project_id}"
     expected = {
         graph
-        + "/render": "render_canvas_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__render_get",
+        + "/render": "render_canvas_v1_workspaces__workspace_id__projects__project_id__render_get",
         graph
-        + "/views/{view_id}/render": "render_view_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__render_get",
+        + "/views/{view_id}/render": "render_view_v1_workspaces__workspace_id__projects__project_id__views__view_id__render_get",
         graph
-        + "/views/{view_id}/panes/{pane_id}/render": "render_pane_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__panes__pane_id__render_get",
+        + "/views/{view_id}/panes/{pane_id}/render": "render_pane_v1_workspaces__workspace_id__projects__project_id__views__view_id__panes__pane_id__render_get",
     }
     for path, operation_id in expected.items():
         assert schema["paths"][path]["get"]["operationId"] == operation_id

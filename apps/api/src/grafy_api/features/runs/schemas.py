@@ -29,8 +29,21 @@ class RunTargetRequest(RunApiModel):
 
 
 class StartRunRequest(RunApiModel):
-    graph_id: GraphIdentifier
-    targets: tuple[RunTargetRequest, ...] = ()
+    """The steps to run, or one Graph, or with neither the whole canvas."""
+
+    graph_id: GraphIdentifier | None = Field(
+        default=None,
+        description=(
+            "The Graph the Run is started for. Without targets, every step of it runs."
+        ),
+    )
+    targets: tuple[RunTargetRequest, ...] = Field(
+        default=(),
+        description=(
+            "Steps by id, with the call path for one inside a call. Empty means "
+            "every step of `graph_id`, or of the whole canvas."
+        ),
+    )
 
 
 class RunStarterResponse(RunApiModel):
@@ -49,7 +62,9 @@ class RunResponse(RunApiModel):
     id: UUID
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
+    scope_graph_id: str | None = Field(
+        description="The Graph the Run was started for, if it was started for one."
+    )
     targets: tuple[RunTargetRequest, ...]
     started_by_user_id: UUID | None
     started_by: RunStarterResponse | None = Field(
@@ -71,7 +86,7 @@ class RunResponse(RunApiModel):
     error_detail: dict[str, object] | None = Field(
         description=(
             "The first failed step's detail, plus `failed_steps` (how many failed) "
-            "and `step` (`graph_id`, `node_id`, `call_path` of the first one)."
+            "and `step` (`node_id`, `call_path` of the first one)."
         )
     )
 
@@ -83,7 +98,7 @@ class RunResponse(RunApiModel):
             id=run.id,
             workspace_id=run.workspace_id,
             project_id=run.project_id,
-            graph_id=run.graph_id,
+            scope_graph_id=run.scope_graph_id,
             targets=tuple(
                 RunTargetRequest(node_id=target.node_id, call_path=target.call_path)
                 for target in run.targets
@@ -99,6 +114,21 @@ class RunResponse(RunApiModel):
         )
 
 
+class StartedRunResponse(RunResponse):
+    skipped_node_ids: tuple[str, ...] = Field(
+        description=(
+            "Steps a Run of the whole canvas left out: they belong to a Graph and "
+            "miss an input only a caller supplies, or read such a step there."
+        )
+    )
+
+    @classmethod
+    def from_started(
+        cls, response: RunResponse, skipped_node_ids: tuple[str, ...]
+    ) -> "StartedRunResponse":
+        return cls(**dict(response), skipped_node_ids=skipped_node_ids)
+
+
 class RunListResponse(RunApiModel):
     """The Runs of one Project newest first: active ones, one Graph's, or a page."""
 
@@ -107,7 +137,6 @@ class RunListResponse(RunApiModel):
 
 class InstanceKeyResponse(RunApiModel):
     project_id: UUID
-    graph_id: str
     call_path: tuple[str, ...]
     node_id: str
     map_index: int | None = Field(default=None, ge=0)
@@ -116,7 +145,6 @@ class InstanceKeyResponse(RunApiModel):
     def from_key(cls, key: InstanceKey) -> "InstanceKeyResponse":
         return cls(
             project_id=UUID(key.project_id),
-            graph_id=key.graph_id,
             call_path=key.call_path,
             node_id=key.node_id,
             map_index=key.map_index,
@@ -151,13 +179,12 @@ class InstanceStateResponse(RunApiModel):
 
 
 class InstanceStateListResponse(RunApiModel):
-    """Every instance of one Graph of the head document, with its derived state."""
+    """Every instance on the canvas and inside its calls, with its derived state."""
 
     instances: list[InstanceStateResponse]
 
 
 class InstanceResultsRequest(RunApiModel):
-    graph_id: GraphIdentifier
     node_ids: list[GraphIdentifier] = Field(min_length=1, max_length=100)
 
 

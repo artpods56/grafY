@@ -72,9 +72,7 @@ async def test_room_ready_replays_only_the_active_instance_oldest_first() -> Non
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="ocr"
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -87,9 +85,7 @@ async def test_room_ready_replays_only_the_active_instance_oldest_first() -> Non
         workspace_id=workspace_id,
         project_id=other_project,
         message=NodeProgressMessage(
-            instance=InstanceKeyEntry(
-                project_id=other_project, graph_id="graph", node_id="ocr"
-            ),
+            instance=InstanceKeyEntry(project_id=other_project, node_id="ocr"),
             fingerprint="fp",
             computation_id=uuid4(),
             sequence=9,
@@ -100,18 +96,10 @@ async def test_room_ready_replays_only_the_active_instance_oldest_first() -> Non
     )
     active = (
         InstanceStateEntry(
-            project_id=project_id,
-            graph_id="graph",
-            node_id="ocr",
-            state="running",
-            fingerprint="fp",
+            project_id=project_id, node_id="ocr", state="running", fingerprint="fp"
         ),
         InstanceStateEntry(
-            project_id=project_id,
-            graph_id="graph",
-            node_id="done",
-            state="fresh",
-            fingerprint="fp",
+            project_id=project_id, node_id="done", state="fresh", fingerprint="fp"
         ),
     )
 
@@ -143,9 +131,7 @@ async def test_a_new_computation_replaces_that_instance() -> None:
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="ocr"
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
                 fingerprint=fingerprint,
                 computation_id=computation,
                 sequence=1,
@@ -160,11 +146,7 @@ async def test_a_new_computation_replaces_that_instance() -> None:
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="queued",
-                fingerprint="next",
+                project_id=project_id, node_id="ocr", state="queued", fingerprint="next"
             ),
         ),
     )
@@ -184,9 +166,7 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="ocr"
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -200,11 +180,7 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="fp",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="fp"
             ),
         ),
     )
@@ -216,7 +192,7 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
             project_id=project_id,
             message=NodeProgressMessage(
                 instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id=f"n{index:03d}"
+                    project_id=project_id, node_id=f"n{index:03d}"
                 ),
                 fingerprint=f"fp-{index}",
                 computation_id=uuid4(),
@@ -229,7 +205,6 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
     active = tuple(
         InstanceStateEntry(
             project_id=project_id,
-            graph_id="graph",
             node_id=f"n{index:03d}",
             state="running",
             fingerprint=f"fp-{index}",
@@ -267,9 +242,7 @@ async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> No
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="ocr"
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -291,11 +264,7 @@ async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> No
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="fp",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="fp"
             ),
         ),
     )
@@ -321,9 +290,7 @@ async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="ocr"
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -340,11 +307,7 @@ async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="fp",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="fp"
             ),
         ),
     )
@@ -366,9 +329,7 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id=node_id
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id=node_id),
                 fingerprint=fingerprint,
                 computation_id=uuid4(),
                 sequence=sequence,
@@ -389,7 +350,6 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
             changed=(
                 InstanceStateEntry(
                     project_id=project_id,
-                    graph_id="graph",
                     node_id="ocr",
                     state="fresh",
                     fingerprint="fp",
@@ -405,15 +365,10 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="fresh",
-                fingerprint="fp",
+                project_id=project_id, node_id="ocr", state="fresh", fingerprint="fp"
             ),
             InstanceStateEntry(
                 project_id=project_id,
-                graph_id="graph",
                 node_id="label",
                 state="running",
                 fingerprint="label-fp",
@@ -433,9 +388,7 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
             workspace_id=workspace_id,
             project_id=project_id,
             message=NodeProgressMessage(
-                instance=InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id=node_id
-                ),
+                instance=InstanceKeyEntry(project_id=project_id, node_id=node_id),
                 fingerprint=fingerprint,
                 computation_id=uuid4(),
                 sequence=sequence,
@@ -449,11 +402,7 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
         project_id=project_id,
         message=InstancesChangedMessage(
             changed=(),
-            removed=(
-                InstanceKeyEntry(
-                    project_id=project_id, graph_id="graph", node_id="gone"
-                ),
-            ),
+            removed=(InstanceKeyEntry(project_id=project_id, node_id="gone"),),
             head_sequence=4,
         ),
     )
@@ -463,11 +412,7 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="new",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="new"
             ),
         ),
     )
@@ -476,18 +421,10 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="gone",
-                state="running",
-                fingerprint="fp",
+                project_id=project_id, node_id="gone", state="running", fingerprint="fp"
             ),
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="old",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="old"
             ),
         ),
     )
@@ -503,9 +440,7 @@ async def test_the_buffer_does_not_replace_live_delivery() -> None:
     session = _session(workspace_id, project_id)
     await hub.join(session)
     frame = NodeProgressMessage(
-        instance=InstanceKeyEntry(
-            project_id=project_id, graph_id="graph", node_id="ocr"
-        ),
+        instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
         fingerprint="fp",
         computation_id=uuid4(),
         sequence=1,
@@ -529,7 +464,6 @@ async def test_the_buffer_does_not_replace_live_delivery() -> None:
             changed=(
                 InstanceStateEntry(
                     project_id=project_id,
-                    graph_id="graph",
                     node_id="ocr",
                     state="fresh",
                     fingerprint="fp",
@@ -551,9 +485,7 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
         workspace_id=workspace_id,
         project_id=project_id,
         message=NodeProgressMessage(
-            instance=InstanceKeyEntry(
-                project_id=project_id, graph_id="graph", node_id="ocr"
-            ),
+            instance=InstanceKeyEntry(project_id=project_id, node_id="ocr"),
             fingerprint="fp",
             computation_id=uuid4(),
             sequence=1,
@@ -570,11 +502,7 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
         project_id,
         active_instances=(
             InstanceStateEntry(
-                project_id=project_id,
-                graph_id="graph",
-                node_id="ocr",
-                state="running",
-                fingerprint="fp",
+                project_id=project_id, node_id="ocr", state="running", fingerprint="fp"
             ),
         ),
     )
@@ -582,15 +510,13 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
 
 
 def test_room_ready_accepts_a_payload_that_omits_node_progress() -> None:
-    payload = json.loads((FIXTURES / "project_room_ready.v2.json").read_text())
+    payload = json.loads((FIXTURES / "project_room_ready.v3.json").read_text())
     ready = RoomReadyMessage.model_validate(payload)
     assert ready.node_progress == ()
     assert ready.model_dump(mode="json")["node_progress"] == []
 
     frame = NodeProgressMessage(
-        instance=InstanceKeyEntry(
-            project_id=ready.project_id, graph_id="graph", node_id="first"
-        ),
+        instance=InstanceKeyEntry(project_id=ready.project_id, node_id="first"),
         fingerprint="fp",
         computation_id=uuid4(),
         sequence=1,

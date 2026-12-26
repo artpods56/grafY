@@ -208,7 +208,6 @@ export function DialogHost({
           }}
           workspaceId={workspaceId}
           projectId={projectId}
-          graphId={graphId}
           target={livePreviewTarget}
         />
       </DialogBoundary>

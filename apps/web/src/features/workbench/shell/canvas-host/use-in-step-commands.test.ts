@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRef, Port, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactRef, Port, CanvasOrigin } from "@/lib/api";
 
 import { artifactPortFixture } from "../../test-fixtures";
 import { planUseInStep, type UseInStepPlanInput } from "./use-in-step-commands";
@@ -60,7 +60,8 @@ describe("planUseInStep", () => {
   });
 
   it("replaces in place: the card that feeds the input takes the refs", () => {
-    const origin: SavedGraphOrigin = {
+    const origin: CanvasOrigin = {
+      role: "constant",
       id: "o",
       to_node: "read",
       to_port: "document",

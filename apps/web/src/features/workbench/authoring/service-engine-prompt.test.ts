@@ -231,11 +231,11 @@ function pick(
   next: ServiceEngineConsumer = consumer(),
   scene: ServiceEngineWorld | null = world([mistral, reducto]),
   portName = "engine",
-  gates: { canEdit?: boolean; running?: boolean; graphId?: string } = {},
+  gates: { canEdit?: boolean; running?: boolean; projectId?: string } = {},
 ): ServiceEnginePromptAction {
   return {
     type: "pick_engine",
-    graphId: gates.graphId ?? "graph-1",
+    projectId: gates.projectId ?? "project-1",
     canEdit: gates.canEdit ?? true,
     running: gates.running ?? false,
     consumer: next,
@@ -250,11 +250,12 @@ function wireDrop(input: {
   placedPosition: { readonly x: number; readonly y: number };
   portName?: string;
   choice?: ContextualRouteChoice;
-  gates?: { canEdit?: boolean; running?: boolean; graphId?: string };
+  gates?: { canEdit?: boolean; running?: boolean; projectId?: string };
 }): ServiceEnginePromptAction {
   return {
     type: "connect_from_wire_drop",
-    graphId: input.gates?.graphId ?? "graph-1",
+    graphId: null,
+    projectId: input.gates?.projectId ?? "project-1",
     canEdit: input.gates?.canEdit ?? true,
     running: input.gates?.running ?? false,
     consumerNodeId: "node-ocr",
@@ -316,7 +317,7 @@ describe("service engine prompt", () => {
 
   it("stays idle when editing is closed or the graph id is empty", () => {
     const scene = world([mistral]);
-    for (const gates of [{ canEdit: false }, { graphId: "" }]) {
+    for (const gates of [{ canEdit: false }, { projectId: "" }]) {
       const picked = step(IDLE, pick(consumer(), scene, "engine", gates));
       expect(picked.state).toBe(IDLE);
       expect(picked.effects).toEqual([]);
@@ -379,7 +380,7 @@ describe("service engine prompt", () => {
     expect(
       step(prompting, {
         type: "gates",
-        graphId: "graph-1",
+        projectId: "project-1",
         canEdit: true,
         running: false,
       }).state,
@@ -387,7 +388,7 @@ describe("service engine prompt", () => {
     expect(
       step(prompting, {
         type: "gates",
-        graphId: "other",
+        projectId: "other",
         canEdit: true,
         running: false,
       }),
@@ -398,7 +399,7 @@ describe("service engine prompt", () => {
     expect(
       step(prompting, {
         type: "gates",
-        graphId: "graph-1",
+        projectId: "project-1",
         canEdit: false,
         running: false,
       }).effects,
@@ -406,7 +407,7 @@ describe("service engine prompt", () => {
     expect(
       step(prompting, {
         type: "gates",
-        graphId: "graph-1",
+        projectId: "project-1",
         canEdit: true,
         running: true,
       }),
@@ -474,7 +475,7 @@ describe("service engine prompt", () => {
     expect(effect.selectNodeId).toBe("node-ocr");
     expect(effect.toast).toBe(pendingWorkspaceKeyNotice("Reducto"));
     expect(effect.providerTitle).toBe("Reducto");
-    expect(effect.graphId).toBe("graph-1");
+    expect(effect.projectId).toBe("project-1");
     expect(effect.bindings).toEqual([
       {
         secretName: "api_key",
@@ -573,8 +574,9 @@ describe("service engine prompt", () => {
     }
     const chosen = step(opened.state, {
       type: "provider_chosen",
+      graphId: null,
       placedPosition: leftSlot(),
-      graphId: "graph-1",
+      projectId: "project-1",
       canEdit: true,
       running: false,
       spec: candidate.spec,
@@ -615,8 +617,9 @@ describe("service engine prompt", () => {
     }
     const chosen = step(prompting.state, {
       type: "provider_chosen",
+      graphId: null,
       placedPosition: leftSlot(),
-      graphId: "graph-1",
+      projectId: "project-1",
       canEdit: true,
       running: false,
       spec: candidate.spec,
@@ -643,8 +646,9 @@ describe("service engine prompt", () => {
     }
     const chosen = step(prompting.state, {
       type: "provider_chosen",
+      graphId: null,
       placedPosition: leftSlot(),
-      graphId: "graph-1",
+      projectId: "project-1",
       canEdit: true,
       running: true,
       spec: candidate.spec,
@@ -672,8 +676,9 @@ describe("service engine prompt", () => {
     const effect = connectOf(
       step(prompting.state, {
         type: "provider_chosen",
+        graphId: null,
         placedPosition: leftSlot(),
-        graphId: "graph-1",
+        projectId: "project-1",
         canEdit: true,
         running: false,
         spec: candidate.spec,
@@ -700,8 +705,9 @@ describe("service engine prompt", () => {
     const scene = world([mistral]);
     const result = step(IDLE, {
       type: "provider_chosen",
+      graphId: null,
       placedPosition: leftSlot(),
-      graphId: "graph-1",
+      projectId: "project-1",
       canEdit: true,
       running: false,
       spec: mistral,
@@ -762,7 +768,8 @@ describe("service engine prompt", () => {
     });
     const chosen = step(opened.state, {
       type: "provider_chosen",
-      graphId: "graph-1",
+      graphId: null,
+      projectId: "project-1",
       canEdit: true,
       running: false,
       spec: localEngine,
@@ -791,7 +798,7 @@ describe("pending shared binding", () => {
     credentialId: "cred-1",
     providerTitle: "Reducto",
     credentialLabel: "Team Reducto",
-    graphId: "graph-1",
+    projectId: "project-1",
   };
   const canvas = new Set(["node-ocr", "node-provider"]);
   const savedWithout = new Set(["node-ocr"]);
@@ -801,7 +808,7 @@ describe("pending shared binding", () => {
     expect(
       decidePendingBinding({
         binding,
-        graphId: "graph-1",
+        projectId: "project-1",
         canvasNodeIds: canvas,
         savedNodeIds: savedWithout,
       }),
@@ -809,7 +816,7 @@ describe("pending shared binding", () => {
     expect(
       decidePendingBinding({
         binding,
-        graphId: "graph-1",
+        projectId: "project-1",
         canvasNodeIds: canvas,
         savedNodeIds: savedWith,
       }),
@@ -820,7 +827,7 @@ describe("pending shared binding", () => {
     const queued = [binding];
     const undone = partitionPendingBindings({
       pending: queued,
-      graphId: "graph-1",
+      projectId: "project-1",
       canvasNodeIds: new Set(["node-ocr"]),
       savedNodeIds: savedWith,
     });
@@ -829,7 +836,7 @@ describe("pending shared binding", () => {
 
     const switched = partitionPendingBindings({
       pending: queued,
-      graphId: "graph-2",
+      projectId: "project-2",
       canvasNodeIds: canvas,
       savedNodeIds: savedWith,
     });
@@ -838,7 +845,7 @@ describe("pending shared binding", () => {
     expect(
       decidePendingBinding({
         binding,
-        graphId: null,
+        projectId: null,
         canvasNodeIds: canvas,
         savedNodeIds: savedWith,
       }),

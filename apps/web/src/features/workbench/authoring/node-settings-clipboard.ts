@@ -1,4 +1,4 @@
-import type { NodeSpec, SavedGraphNode } from "@/lib/api";
+import type { NodeSpec, CanvasNode } from "@/lib/api";
 
 import type { WorkflowNodeConfig } from "./types";
 
@@ -29,7 +29,7 @@ export interface CopiedNodeSettings {
  */
 export function pasteSettingsReason(
   clipboard: CopiedNodeSettings | null,
-  target: Pick<SavedGraphNode, "kind" | "operator_id">,
+  target: Pick<CanvasNode, "kind" | "operator_id">,
 ): string | null {
   if (target.kind === "call") return "A call to a Graph has no settings.";
   if (clipboard === null) return "Copy settings from a node first.";
@@ -44,7 +44,7 @@ export function pasteSettingsReason(
  * node places a sibling Graph and carries no configuration of its own.
  */
 export function copyNodeSettings(
-  node: Pick<SavedGraphNode, "kind" | "operator_id" | "config">,
+  node: Pick<CanvasNode, "kind" | "operator_id" | "config">,
 ): CopiedNodeSettings | null {
   if (node.kind === "call") return null;
   return {
@@ -61,7 +61,7 @@ export function copyNodeSettings(
  */
 export function settingsPastePatch(
   clipboard: CopiedNodeSettings,
-  target: Pick<SavedGraphNode, "kind" | "operator_id">,
+  target: Pick<CanvasNode, "kind" | "operator_id">,
   targetSpec: Pick<NodeSpec, "config_schema">,
 ): WorkflowNodeConfig | null {
   if (pasteSettingsReason(clipboard, target) !== null) return null;

@@ -209,8 +209,14 @@ export function useCanvasNodeSwap({
           };
       }
       const commands: GraphCommand[] = [
+        // The new one first, so its Graph is at no point empty.
+        addNodeCommand(
+          id,
+          data,
+          found.node.position,
+          found.node.graphId ?? null,
+        ),
         { kind: "remove_nodes", node_ids: [nodeId] },
-        addNodeCommand(id, data, found.node.position),
       ];
       for (const { link, choice } of swap.links) {
         const selection = connectionRouteSelection(choice.route);

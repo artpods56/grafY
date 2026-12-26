@@ -45,7 +45,6 @@ from grafy_testkit.factories.identity import IdentitySeeder
 from httpx import Response
 from pydantic import SecretStr
 
-MAIN = "main"
 # A personal access token that can see the Workspace and nothing of its Projects.
 PAT_WITHOUT_PROJECTS: wire.PersonalAccessTokenScope = "view_artifacts"
 
@@ -397,7 +396,7 @@ FOREIGN: tuple[Call, ...] = (
     Call(
         "set shared credential binding",
         lambda s: s.api.raw.put(
-            f"/v1/workspaces/{s.b}/projects/{s.project_a}/graphs/{MAIN}/nodes/llm/secrets/api_key/shared-binding",
+            f"/v1/workspaces/{s.b}/projects/{s.project_a}/nodes/llm/secrets/api_key/shared-binding",
             json={"mode": "none", "credential_id": None, "expected_head_sequence": 0},
             headers=s.as_("both"),
         ),
@@ -457,7 +456,7 @@ VIEWER_DENIED: tuple[Call, ...] = (
     Call(
         "set shared credential binding",
         lambda s: s.api.raw.put(
-            f"/v1/workspaces/{s.a}/projects/{s.project_a}/graphs/{MAIN}/nodes/llm/secrets/api_key/shared-binding",
+            f"/v1/workspaces/{s.a}/projects/{s.project_a}/nodes/llm/secrets/api_key/shared-binding",
             json={"mode": "none", "credential_id": None, "expected_head_sequence": 0},
             headers=s.as_("viewer_a"),
         ),

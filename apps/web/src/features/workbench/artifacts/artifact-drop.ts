@@ -2,7 +2,7 @@ import type {
   ArtifactConversionSpec,
   ArtifactTypeKey,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 import { artifactCardValue, cardArtifactRefs } from "./artifact-card";
 import { artifactTypeKey } from "./artifact-type-key";
@@ -31,7 +31,7 @@ export const ARTIFACT_GROUPS_DATA_TYPE = "application/x-grafy-artifact-groups";
  */
 export const ARTIFACT_FOLDER_DATA_TYPE = "application/x-grafy-artifact-folder";
 
-export type ArtifactDropValue = SavedGraphOrigin["value"];
+export type ArtifactDropValue = CanvasOrigin["value"];
 
 export interface ArtifactDropPayload {
   readonly value: ArtifactDropValue;
@@ -47,12 +47,12 @@ export interface ArtifactDropTarget {
 export interface ArtifactDropResolution {
   readonly conversionPath: readonly { id: string; version: number }[];
   /** `map` when a sequence feeds an input that takes one item at a time. */
-  readonly collectionMode: SavedGraphOrigin["collection_mode"];
+  readonly collectionMode: CanvasOrigin["collection_mode"];
 }
 
 export interface ArtifactDropGraphState {
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly conversions: readonly ArtifactConversionSpec[];
 }
 
@@ -206,7 +206,7 @@ export function resolveArtifactDrop(
 function dropCollectionMode(
   port: Port,
   shape: ArtifactDropPayload["shape"],
-): SavedGraphOrigin["collection_mode"] | null {
+): CanvasOrigin["collection_mode"] | null {
   return originCollectionModes(port, shape)[0] ?? null;
 }
 
@@ -231,7 +231,7 @@ function sequenceOfOne(dropped: ArtifactDropValue): ArtifactDropValue {
 function collectedOriginValue(
   payload: ArtifactDropPayload,
   port: Port,
-  existing: SavedGraphOrigin | undefined,
+  existing: CanvasOrigin | undefined,
   conversionPath: ArtifactDropResolution["conversionPath"],
 ): ArtifactDropValue {
   const dropped = payload.value;
@@ -376,6 +376,7 @@ export function artifactDropCommands(
       to_node: target.nodeId,
       to_port: target.portName,
       to_plug: target.plugId,
+      role: "constant",
       value,
       source_card_ids: sourceCardIds,
       collection_mode: collectionMode,

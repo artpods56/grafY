@@ -9,7 +9,7 @@ import { configPatchCommands } from "../authoring/config-commands";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
 } from "../authoring/graph-document";
 import { SchemaBuilderFields } from "./SchemaBuilderFields";
 
@@ -216,7 +216,7 @@ describe("SchemaBuilderFields", () => {
     // And building the room command against the collaborator's latest document
     // preserves B's plug and wire.
     const latestDoc = authoredGraphDocument(
-      createGraphDraft({
+      createCanvasDraft({
         name: "Formats",
         nodes: [
           {
@@ -231,6 +231,7 @@ describe("SchemaBuilderFields", () => {
               { id: "b", port: "schemas" },
             ],
             artifact_type_bindings: [],
+            refresh_generation: 0,
           },
           {
             id: "child",
@@ -241,6 +242,7 @@ describe("SchemaBuilderFields", () => {
             position: { x: 0, y: 0 },
             input_plugs: [],
             artifact_type_bindings: [],
+            refresh_generation: 0,
           },
         ],
         edges: [
@@ -257,7 +259,11 @@ describe("SchemaBuilderFields", () => {
           },
         ],
         origins: [],
-        agents: [],
+        graphs: [],
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
       }),
     );
     const commands = configPatchCommands(latestDoc, "builder", {

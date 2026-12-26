@@ -16,13 +16,24 @@ their result pointer recorded; ``representative`` is the first of those.
 ``depends_on`` lists only the upstream fingerprints that are themselves
 planned computations: fresh upstreams are already satisfied by the store and
 never enter it, and neither does the computation's own fingerprint.
+
+``canvas_run_targets`` picks what a Run of the whole canvas asks for.
 """
 
 from collections import deque
-from uuid import UUID
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from uuid import UUID
 
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, InstanceKey
+from grafy_core.kernel.interface import CanvasInterfaces, PortResolver
+from grafy_core.kernel.project import (
+    CanvasDocument,
+    GraphCallCycleError,
+    UnknownGraphError,
+    is_call_node,
+)
 from grafy_core.kernel.results import ResultStore
 from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
 
@@ -31,10 +42,7 @@ def _describe(key: InstanceKey) -> str:
     """Name one instance in an error message."""
     call_path = "/".join(key.call_path) if key.call_path else "(root)"
     map_index = "" if key.map_index is None else f" map_index={key.map_index}"
-    return (
-        f"instance node={key.node_id!r} graph={key.graph_id!r} "
-        f"call_path={call_path}{map_index}"
-    )
+    return f"instance node={key.node_id!r} call_path={call_path}{map_index}"
 
 
 async def plan_run(
@@ -215,4 +223,98 @@ async def plan_run(
     return RunPlan(targets=tuple(deduped_targets), computations=computations)
 
 
-__all__ = ["plan_run"]
+@dataclass(frozen=True, slots=True)
+class CanvasRunTargets:
+    """What a Run of a canvas asks for, and the steps it leaves out on purpose."""
+
+    targets: tuple[InstanceKey, ...]
+    skipped_node_ids: tuple[str, ...]
+
+
+def canvas_run_targets(
+    canvas: CanvasDocument,
+    *,
+    project_id: str,
+    ports: PortResolver,
+    scope_graph_id: str | None = None,
+) -> CanvasRunTargets:
+    """The steps and call nodes a Run of the canvas, or of one Graph on it, asks for.
+
+    A Graph drawn only to be called leaves its inputs open, so running its steps
+    where they stand must fail. A Run of the whole canvas leaves those steps out,
+    with every step of the same Graph that reads them, and names them. A loose step
+    with an open input is still asked for, because there it is a mistake to report.
+    Asking for one Graph by name asks for all of it.
+    """
+    if scope_graph_id is not None:
+        asked = canvas.members_of(scope_graph_id).nodes
+        skipped: set[str] = set()
+    else:
+        asked = canvas.nodes
+        skipped = _template_steps(canvas, ports)
+    return CanvasRunTargets(
+        targets=tuple(
+            InstanceKey(project_id, (), node.id)
+            for node in asked
+            if node.id not in skipped
+        ),
+        skipped_node_ids=tuple(node.id for node in asked if node.id in skipped),
+    )
+
+
+def _template_steps(canvas: CanvasDocument, ports: PortResolver) -> set[str]:
+    """Steps of a Graph with a required input open, and those there that read them."""
+    fed: dict[str, set[str]] = {}
+    readers: dict[str, list[str]] = {}
+    for edge in canvas.edges:
+        if edge.enabled:
+            fed.setdefault(edge.to_node, set()).add(edge.to_port)
+            readers.setdefault(edge.from_node, []).append(edge.to_node)
+    for origin in canvas.origins:
+        fed.setdefault(origin.to_node, set()).add(origin.to_port)
+
+    graph_of = {node.id: node.graph_id for node in canvas.nodes}
+    interfaces = CanvasInterfaces(canvas, ports)
+    frontier: deque[str] = deque()
+    for node in canvas.nodes:
+        if node.graph_id is None:
+            continue
+        settled = fed.get(node.id, set())
+        if _has_open_required_input(node, settled, ports, interfaces):
+            frontier.append(node.id)
+    skipped: set[str] = set()
+    while frontier:
+        node_id = frontier.popleft()
+        if node_id in skipped:
+            continue
+        skipped.add(node_id)
+        frontier.extend(
+            reader
+            for reader in readers.get(node_id, ())
+            if graph_of[reader] == graph_of[node_id]
+        )
+    return skipped
+
+
+def _has_open_required_input(
+    node: CanvasNode,
+    settled: set[str],
+    ports: PortResolver,
+    interfaces: CanvasInterfaces,
+) -> bool:
+    if is_call_node(node):
+        try:
+            derived = interfaces.interface(node.operator_id)
+        except (GraphCallCycleError, UnknownGraphError):
+            return False
+        return any(
+            port.contract.required and port.name not in settled
+            for port in derived.inputs
+        )
+    resolved = ports.ports_of(node)
+    if resolved is None:
+        return False
+    return any(port.required and port.name not in settled for port in resolved.inputs)
+
+
+__all__ = ["CanvasRunTargets", "canvas_run_targets", "plan_run"]

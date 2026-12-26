@@ -3,16 +3,16 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { NodeRegistry, SavedGraphDocument } from "@/lib/api";
+import type { NodeRegistry } from "@/lib/api";
 
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../authoring/graph-document";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 import { renderHook } from "../test/renderHook";
 import { NEW_GRAPH_NAME } from "./saved-graph-dirtiness";
-import {
-  useWorkbenchSyncReducer,
-  type PresentationRoomSync,
-} from "./useWorkbenchSyncReducer";
+import { useWorkbenchSyncReducer } from "./useWorkbenchSyncReducer";
 
 const api = vi.hoisted(() => ({
   createProject: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 vi.mock("@/lib/api/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/runs")>()),
-  listGraphInstances: vi.fn().mockResolvedValue({ instances: [] }),
+  listProjectInstances: vi.fn().mockResolvedValue({ instances: [] }),
 }));
 
 vi.mock("@/hooks/use-api", () => {
@@ -72,13 +72,10 @@ const registry: NodeRegistry = {
   nodes: [],
 };
 
-const draft: AuthoredGraphDocument = {
+const draft = authoredGraphDocument({
   name: "My draft",
-  nodes: [],
-  edges: [],
-  origins: [],
-  agents: [],
-};
+  document: emptyCanvasDocument(),
+});
 
 const noop = () => undefined;
 const refreshNodeSecretStatuses = async () => true;
@@ -94,11 +91,6 @@ function useHarness({ projectId, executionRunning, name }: HarnessProps) {
   const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
     submitLocal: noop,
   });
-  const presentationRoomSyncRef = React.useRef<PresentationRoomSync>({
-    submitReplace: noop,
-    submitMove: noop,
-    submitMoveAnnotations: noop,
-  });
   return useWorkbenchSyncReducer({
     workspaceId: "workspace-1",
     workspaceSlug: "team",
@@ -107,7 +99,6 @@ function useHarness({ projectId, executionRunning, name }: HarnessProps) {
     document: name === undefined ? draft : { ...draft, name },
     executionRunning,
     replaceDocument,
-    replacePresentation: noop,
     updateDocumentName: noop,
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses: noop,
@@ -117,7 +108,6 @@ function useHarness({ projectId, executionRunning, name }: HarnessProps) {
     requestCanvasRefit: noop,
     refreshNodeRegistry: noop,
     applyAuthoringCommands: noop,
-    setCardLayer: noop,
     authoredDocumentRef,
     setRunError: noop,
     canEditProject: true,
@@ -127,7 +117,6 @@ function useHarness({ projectId, executionRunning, name }: HarnessProps) {
     screenToCanvasPoint: () => null,
     cellToWorldOrigin: (col, row) => ({ x: col, y: row }),
     roomCommandSyncRef,
-    presentationRoomSyncRef,
   });
 }
 
@@ -144,20 +133,6 @@ beforeEach(() => {
   replaceDocument.mockReset();
   vi.stubGlobal("WebSocket", SilentWebSocket);
   api.createProject.mockReset().mockResolvedValue({ id: PROJECT_ID });
-  const document: SavedGraphDocument = {
-    schema_version: 7,
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-      views: [],
-    },
-  };
   api.getCollaborativeHead.mockReset().mockResolvedValue({
     project_id: PROJECT_ID,
     name: "My draft",
@@ -166,7 +141,7 @@ beforeEach(() => {
     checkpoint_sequence: 1,
     checkpoint_revision: 1,
     updated_at: "2026-12-01T00:00:00Z",
-    document: { graphs: [{ id: "main", name: "Main", document }] },
+    document: emptyCanvasDocument(),
   });
 });
 

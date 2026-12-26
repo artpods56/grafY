@@ -4,7 +4,7 @@ import { changeOriginCardReferences } from "./origin-card-commands";
 
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactConversionSpec, Port, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactConversionSpec, Port, CanvasOrigin } from "@/lib/api";
 import { artifactPortFixture } from "../test-fixtures";
 import type { WorkflowEdge } from "../authoring/types";
 import {
@@ -22,7 +22,7 @@ import {
   type ArtifactDropTarget,
 } from "./artifact-drop";
 
-type DropValue = SavedGraphOrigin["value"];
+type DropValue = CanvasOrigin["value"];
 type ArtifactRef = Extract<DropValue, { artifact_id: string }>;
 type ArtifactRefSequence = Extract<
   DropValue,
@@ -83,12 +83,13 @@ function conversion(
   };
 }
 
-function origin(overrides: Partial<SavedGraphOrigin> = {}): SavedGraphOrigin {
+function origin(overrides: Partial<CanvasOrigin> = {}): CanvasOrigin {
   return {
     id: "origin-1",
     to_node: "node-a",
     to_port: "input",
     to_plug: null,
+    role: "constant",
     value: ref("table"),
     collection_mode: "direct",
     conversion_path: [],

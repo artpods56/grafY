@@ -6,7 +6,7 @@ import {
   type GraphConnection,
   type WorkflowEdge,
 } from "./types";
-import type { NodeSpec, Port, SavedGraphOrigin } from "@/lib/api";
+import type { NodeSpec, Port, CanvasOrigin } from "@/lib/api";
 import {
   collectionModeForConnection,
   collectionModesForConnection,
@@ -270,11 +270,12 @@ describe("connection collection policy", () => {
       [port("output", "output", "one")],
     );
     const target = node("target", [port("input", "input", "one")], []);
-    const origin: SavedGraphOrigin = {
+    const origin: CanvasOrigin = {
       id: "origin",
       to_node: mapped.id,
       to_port: "input",
       to_plug: null,
+      role: "constant",
       value: {
         artifact_type: "scalar.text",
         schema_version: 1,

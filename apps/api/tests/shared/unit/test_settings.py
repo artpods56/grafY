@@ -10,7 +10,6 @@ from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
 from grafy_core.providers.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE
 from grafy_shared.config import (
-    AgentsConfig,
     AppConfig,
     AuthConfig,
     EgressConfig,
@@ -106,22 +105,6 @@ def test_credential_encryption_key_is_redacted_from_serialized_settings() -> Non
     assert encryption_key not in repr(settings)
     assert encryption_key not in str(settings.model_dump())
     assert encryption_key not in settings.model_dump_json()
-
-
-def test_the_agent_default_key_is_redacted_from_serialized_settings() -> None:
-    deployment_key = "sensitive-deployment-agent-key"
-    settings = Settings(
-        agents=AgentsConfig(
-            _env_file=None,  # pyright: ignore[reportCallIssue]
-            agent_default_base_url="https://models.example/v1",
-            agent_default_model="gpt-5-mini",
-            agent_default_api_key=SecretStr(deployment_key),
-        )
-    )
-
-    assert deployment_key not in repr(settings)
-    assert deployment_key not in str(settings.model_dump())
-    assert deployment_key not in settings.model_dump_json()
 
 
 def test_realtime_presence_bounds_are_independent_of_execution(

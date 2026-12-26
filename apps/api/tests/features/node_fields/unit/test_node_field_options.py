@@ -19,8 +19,11 @@ from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 from grafy_core.domain.errors import NotFoundError
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes.field_options import (
     FieldOption,
     FieldOptionsResult,
@@ -39,17 +42,15 @@ ACTOR = UUID(int=403)
 
 
 class NodeAddress(TypedDict):
-    graph_id: str
     node_id: str
 
 
-NODE_ADDRESS: NodeAddress = {"graph_id": "main", "node_id": "llm"}
+NODE_ADDRESS: NodeAddress = {"node_id": "llm"}
 
 
 class FieldOptionsArguments(TypedDict):
     field_name: str
     actor_user_id: UUID
-    graph_id: str
     node_id: str
 
 
@@ -64,23 +65,15 @@ class FieldOptionsUow(NodeSecretsUnitOfWork):
                 checkpoint_sequence=0,
                 checkpoint_revision=1,
                 name="Options",
-                document=ProjectDocument(
-                    graphs=(
-                        GraphDefinition(
-                            id="main",
-                            name="Main",
-                            document=GraphDocument(
-                                nodes=(
-                                    GraphNode(
-                                        id="llm",
-                                        kind="builtin",
-                                        operator_id="llm.structured_extractor.provider",
-                                        operator_version=1,
-                                        position=GraphPoint(x=0, y=0),
-                                        config={},
-                                    ),
-                                )
-                            ),
+                document=CanvasDocument(
+                    nodes=(
+                        CanvasNode(
+                            id="llm",
+                            kind="builtin",
+                            operator_id="llm.structured_extractor.provider",
+                            operator_version=1,
+                            position=GraphPoint(x=0, y=0),
+                            config={},
                         ),
                     )
                 ),
@@ -121,7 +114,6 @@ async def bind_default(node_secrets: NodeSecretService) -> None:
     await node_secrets.set_shared_binding(
         workspace_id=WORKSPACE,
         project_id=PROJECT,
-        graph_id="main",
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.DEPLOYMENT_DEFAULT,
@@ -135,7 +127,6 @@ def ask(field_name: str = "model", *, node_id: str = "llm") -> FieldOptionsArgum
     return {
         "field_name": field_name,
         "actor_user_id": ACTOR,
-        "graph_id": NODE_ADDRESS["graph_id"],
         "node_id": node_id,
     }
 
@@ -338,7 +329,7 @@ def test_redact_secrets_handles_case_percent_encoding_labels_messages_and_short_
 
 async def test_invalid_saved_config_is_not_reported_as_unsupported() -> None:
     uow = FieldOptionsUow()
-    bad_node = GraphNode(
+    bad_node = CanvasNode(
         id="llm",
         kind="builtin",
         operator_id="llm.structured_extractor.provider",
@@ -354,15 +345,7 @@ async def test_invalid_saved_config_is_not_reported_as_unsupported() -> None:
         checkpoint_sequence=uow.head.checkpoint_sequence,
         checkpoint_revision=uow.head.checkpoint_revision,
         name=uow.head.name,
-        document=ProjectDocument(
-            graphs=(
-                GraphDefinition(
-                    id="main",
-                    name="Main",
-                    document=GraphDocument(nodes=(bad_node,)),
-                ),
-            )
-        ),
+        document=CanvasDocument(nodes=(bad_node,)),
     )
     _, service = build_service(
         uow,

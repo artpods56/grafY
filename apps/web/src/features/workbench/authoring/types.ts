@@ -8,7 +8,7 @@ import type {
   NodeSpec,
   Port,
   RunNodeResult,
-  SavedGraphNode,
+  CanvasNode,
   ServiceContractKey,
 } from "@/lib/api";
 import { isConfigInputPort } from "./config-input-ports";
@@ -85,6 +85,8 @@ export interface CanvasFitViewOptions {
 
 export interface WorkflowNode {
   id: string;
+  /** The Graph the step stands in, or null for a loose one. */
+  graphId?: string | null;
   position: XYPosition;
   data: WorkflowNodeData;
   selected?: boolean;
@@ -223,7 +225,7 @@ export type WorkflowNodeCompatibility =
       inputs: readonly WorkflowCompatibilityEndpoint[];
       outputs: readonly WorkflowCompatibilityEndpoint[];
       /** Exact API transport retained while the live contract is unavailable. */
-      persistedNode: SavedGraphNode;
+      persistedNode: CanvasNode;
     };
 
 export interface WorkflowNodeData {
@@ -332,7 +334,7 @@ export function serializeRunNode(
   id: string,
   data: WorkflowNodeData,
   activeInputPlugIds?: ReadonlySet<string>,
-): SavedGraphNode {
+): CanvasNode {
   if (!workflowNodeIsSupported(data)) {
     throw new Error(
       `Cannot serialize unsupported node ${id} (${data.spec.operator_id}@${data.spec.operator_version}) for execution`,
@@ -350,6 +352,7 @@ export function serializeRunNode(
       ? inputPlugs.filter((plug) => activeInputPlugIds.has(plug.id))
       : inputPlugs,
     artifact_type_bindings: serializeArtifactTypeBindings(data),
+    refresh_generation: 0,
   };
 }
 
@@ -487,7 +490,11 @@ export interface CallPortSteps {
 }
 
 /** The catalog entry of a sibling Graph, built in the Web and never on wire. */
-export type CallNodeSpec = NodeSpec & { readonly port_steps?: CallPortSteps };
+export type CallNodeSpec = NodeSpec & {
+  readonly port_steps?: CallPortSteps;
+  /** Why the Graph runs on the canvas but not as this step; null when it can. */
+  readonly uncallable_reason?: string | null;
+};
 
 /**
  * Whether `output` is a list because its step runs once per item, given the

@@ -5,63 +5,50 @@ import type { ArtifactCardCanvasState } from "../artifacts/card-presentation";
 /**
  * What is held on the canvas, in the ids of the things a person can select.
  *
- * The canvas draws three kinds of thing — nodes, artifact cards, annotations — out of
- * three stores, and a rubber-band takes any mix of them into one selection. So the
- * answer to "what is selected" has four writers: the node id set, the edge id set, and
- * the `selected` flag on a card and on an annotation.
+ * The canvas draws nodes, cards, notes and Graph frames, and a rubber-band takes
+ * any mix of them into one selection. Each kind has its own id set.
  */
 export type CanvasSelection = {
-  readonly agentIds?: readonly string[];
-  readonly annotationIds?: readonly string[];
-  readonly edgeIds?: readonly string[];
   readonly nodeIds?: readonly string[];
-  readonly artifactCardIds?: readonly string[];
+  readonly edgeIds?: readonly string[];
+  readonly cardIds?: readonly string[];
+  readonly noteIds?: readonly string[];
+  readonly graphIds?: readonly string[];
 };
 
+type SetIds = React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
+
 export type CanvasSelectionDeps = {
-  setSelectedAgentIds?: React.Dispatch<
-    React.SetStateAction<ReadonlySet<string>>
-  >;
-  setCardLayer: React.Dispatch<React.SetStateAction<ArtifactCardCanvasState>>;
-  setSelectedEdgeIdSet: React.Dispatch<
-    React.SetStateAction<ReadonlySet<string>>
-  >;
-  setSelectedNodeIdSet: React.Dispatch<
-    React.SetStateAction<ReadonlySet<string>>
-  >;
+  readonly setSelectedNodeIdSet: SetIds;
+  readonly setSelectedEdgeIdSet: SetIds;
+  readonly setSelectedCardIdSet: SetIds;
+  readonly setSelectedNoteIdSet: SetIds;
+  readonly setSelectedGraphIdSet: SetIds;
 };
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set();
 
-/** Nodes that hold nothing, keeping every other field — and every untouched node — as it was. */
-function deselect<T extends { id: string; selected?: boolean }>(
-  nodes: T[],
-  held: ReadonlySet<string>,
-): T[] {
-  let changed = false;
-  const next = nodes.map((node) => {
-    const selected = held.has(node.id);
-    if (Boolean(node.selected) === selected) return node;
-    changed = true;
-    return { ...node, selected };
-  });
-  return changed ? next : nodes;
+function deselect<T extends { selected?: boolean }>(nodes: T[]): T[] {
+  if (!nodes.some((node) => node.selected)) return nodes;
+  return nodes.map((node) =>
+    node.selected ? { ...node, selected: false } : node,
+  );
 }
 
 /**
- * Cards and annotations that hold nothing.
+ * Cards and notes that hold nothing.
  *
- * A commit that places a card or an annotation writes its own selection, and the
- * committed state is what the room hears, so the deselection travels with the thing
- * placed rather than as a second write behind it.
+ * A commit that places a card or a note writes its own selection, so the
+ * deselection travels with the thing placed rather than as a second write
+ * behind it.
  */
 export function withoutPresentationSelection(
   state: ArtifactCardCanvasState,
 ): ArtifactCardCanvasState {
-  const nodes = deselect(state.nodes, EMPTY_SELECTION);
-  const annotations = deselect(state.annotations, EMPTY_SELECTION);
-  if (nodes === state.nodes && annotations === state.annotations) return state;
-  return { ...state, annotations, nodes };
+  const nodes = deselect(state.nodes);
+  const notes = deselect(state.notes);
+  if (nodes === state.nodes && notes === state.notes) return state;
+  return { ...state, notes, nodes };
 }
 
 /**
@@ -72,51 +59,43 @@ export function withoutPresentationSelection(
  */
 export function useCanvasSelection(deps: CanvasSelectionDeps) {
   const {
-    setSelectedAgentIds,
-    setCardLayer,
-    setSelectedEdgeIdSet,
     setSelectedNodeIdSet,
+    setSelectedEdgeIdSet,
+    setSelectedCardIdSet,
+    setSelectedNoteIdSet,
+    setSelectedGraphIdSet,
   } = deps;
 
   /**
-   * Let go of every node and edge.
+   * Let go of every node, edge and Graph frame.
    *
-   * For a gesture that commits cards or annotations itself: the commit already leaves
-   * nothing else in the presentation state held, and a refusal there must not move a
-   * selection, so the caller clears this layer only when its commit landed.
+   * For a gesture that commits cards or notes itself: the commit already leaves
+   * no other card or note held, and a refusal there must not move a selection,
+   * so the caller clears this layer only when its commit landed.
    */
   const clearWorkflowSelection = React.useCallback(() => {
-    setSelectedAgentIds?.(EMPTY_SELECTION);
     setSelectedNodeIdSet(EMPTY_SELECTION);
     setSelectedEdgeIdSet(EMPTY_SELECTION);
-  }, [setSelectedAgentIds, setSelectedEdgeIdSet, setSelectedNodeIdSet]);
+    setSelectedGraphIdSet(EMPTY_SELECTION);
+  }, [setSelectedEdgeIdSet, setSelectedGraphIdSet, setSelectedNodeIdSet]);
 
   /** Hold nothing but `selection`, in every layer the canvas draws from. */
   const selectOnly = React.useCallback(
     (selection: CanvasSelection) => {
-      setSelectedAgentIds?.(new Set(selection.agentIds ?? []));
-      const artifactCardIds = new Set(selection.artifactCardIds ?? []);
-      const annotationIds = new Set(selection.annotationIds ?? []);
-      setSelectedNodeIdSet(
-        selection.nodeIds ? new Set(selection.nodeIds) : EMPTY_SELECTION,
-      );
-      setSelectedEdgeIdSet(
-        selection.edgeIds ? new Set(selection.edgeIds) : EMPTY_SELECTION,
-      );
-      setCardLayer((current) => {
-        const nodes = deselect(current.nodes, artifactCardIds);
-        const annotations = deselect(current.annotations, annotationIds);
-        if (nodes === current.nodes && annotations === current.annotations) {
-          return current;
-        }
-        return { ...current, annotations, nodes };
-      });
+      const held = (ids: readonly string[] | undefined) =>
+        ids ? new Set(ids) : EMPTY_SELECTION;
+      setSelectedNodeIdSet(held(selection.nodeIds));
+      setSelectedEdgeIdSet(held(selection.edgeIds));
+      setSelectedCardIdSet(held(selection.cardIds));
+      setSelectedNoteIdSet(held(selection.noteIds));
+      setSelectedGraphIdSet(held(selection.graphIds));
     },
     [
-      setSelectedAgentIds,
-      setCardLayer,
+      setSelectedCardIdSet,
       setSelectedEdgeIdSet,
+      setSelectedGraphIdSet,
       setSelectedNodeIdSet,
+      setSelectedNoteIdSet,
     ],
   );
 

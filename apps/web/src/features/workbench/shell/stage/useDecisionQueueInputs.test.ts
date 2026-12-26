@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRef, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactRef, CanvasOrigin } from "@/lib/api";
 
 import type { WorkflowEdge } from "../../authoring/types";
 
@@ -30,12 +30,9 @@ function edge(
   };
 }
 
-function origin(
-  id: string,
-  toPort: string,
-  value: ArtifactRef,
-): SavedGraphOrigin {
+function origin(id: string, toPort: string, value: ArtifactRef): CanvasOrigin {
   return {
+    role: "constant",
     id,
     to_node: "decide",
     to_port: toPort,

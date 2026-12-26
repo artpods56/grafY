@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from grafy_core.domain.graph_documents import GraphPresentationView
+from grafy_core.domain.graph_documents import ProjectView
 
 from grafy_api.features.view_sessions.contracts import (
     SESSION_TTL_SECONDS,
@@ -26,7 +26,7 @@ def _expires_at() -> datetime:
 
 
 def open_inspection(
-    view: GraphPresentationView, request: ViewSessionCreateRequest
+    view: ProjectView, request: ViewSessionCreateRequest
 ) -> ViewInspection:
     if request.active_pane_id is not None and request.active_pane_id not in {
         p.id for p in view.panes
@@ -36,7 +36,6 @@ def open_inspection(
         view,
         ViewSessionResponse(
             session_id=uuid4(),
-            graph_id=request.graph_id,
             view_id=view.id,
             view_title=view.title,
             revision=1,

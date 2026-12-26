@@ -61,11 +61,7 @@ test("headless MCP renders match the Workbench split layout without a connected 
   await expectDraftSaved(handles);
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
-  await expect(browser).toHaveURL(/[?&]graph=[^&]+/);
-  const graphId = await browser.evaluate(() =>
-    new URL(window.location.href).searchParams.get("graph"),
-  );
-  const graph = { project_id: projectId, graph_id: graphId };
+  const project = { project_id: projectId };
   const agent = await researchClient(
     app.baseUrl,
     await apiAs(person),
@@ -101,9 +97,7 @@ test("headless MCP renders match the Workbench split layout without a connected 
       ? scan.artifact_type
       : `${scan.artifact_type}@1`;
     const tableCard = await agent.call<{ card_id: string }>("add_card", {
-      ...graph,
-      x: 420,
-      y: 120,
+      ...project,
       artifacts: [
         {
           artifact_id: table.artifact_id,
@@ -113,9 +107,7 @@ test("headless MCP renders match the Workbench split layout without a connected 
       ],
     });
     const scanCard = await agent.call<{ card_id: string }>("add_card", {
-      ...graph,
-      x: 780,
-      y: 120,
+      ...project,
       artifacts: [
         {
           artifact_id: scan.artifact_id,
@@ -127,7 +119,7 @@ test("headless MCP renders match the Workbench split layout without a connected 
     const { view } = await agent.call<{
       view: { id: string; version: string };
     }>("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Comparison view",
         layout: {
@@ -151,7 +143,7 @@ test("headless MCP renders match the Workbench split layout without a connected 
 
     const session = await agent.call<{ session_id: string; revision: number }>(
       "open_view_session",
-      { ...graph, view_id: view.id, active_pane_id: "places" },
+      { ...project, view_id: view.id, active_pane_id: "places" },
     );
     await agent.call("update_view_session", {
       project_id: projectId,
@@ -175,14 +167,14 @@ test("headless MCP renders match the Workbench split layout without a connected 
 
     const canvasRender = await agent.callImage<CanvasRenderMeta>(
       "render_canvas",
-      { ...graph, width: 1200, height: 750 },
+      { ...project, width: 1200, height: 750 },
     );
     expect(canvasRender.png.subarray(0, 8)).toEqual(PNG_MAGIC);
     expect(canvasRender.meta.node_count).toBeGreaterThanOrEqual(1);
     expect(canvasRender.meta.card_count).toBe(2);
 
     const viewRender = await agent.callImage<ViewRenderMeta>("render_view", {
-      ...graph,
+      ...project,
       view_id: view.id,
       width: 1200,
       height: 750,

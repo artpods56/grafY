@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeRegistry, NodeSpec, Port, SavedGraphOrigin } from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port, CanvasOrigin } from "@/lib/api";
 import {
   collectionModeRepairCommands,
   collectionModesToRepair,
@@ -12,7 +12,8 @@ import {
 } from "./edge-collection-modes";
 import {
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
 } from "./graph-document";
 
@@ -187,7 +188,7 @@ describe("collection modes the graph leaves behind", () => {
   });
 
   it("counts a map origin as a step running per item", () => {
-    const origins: Pick<SavedGraphOrigin, "to_node" | "collection_mode">[] = [
+    const origins: Pick<CanvasOrigin, "to_node" | "collection_mode">[] = [
       { to_node: "reader", collection_mode: "map" },
     ];
 
@@ -212,7 +213,7 @@ describe("collection modes the graph leaves behind", () => {
   });
 
   it("propagates map across origins and downstream edges when a single-item origin becomes a sequence", () => {
-    const sequenceValue: SavedGraphOrigin["value"] = {
+    const sequenceValue: CanvasOrigin["value"] = {
       artifact_type: "file.jpeg",
       schema_version: 1,
       item_refs: [
@@ -263,7 +264,7 @@ describe("collection modes the graph leaves behind", () => {
   });
 
   it("reverts origins and downstream edges to direct when a sequence origin is unstacked to one item", () => {
-    const singleValue: SavedGraphOrigin["value"] = {
+    const singleValue: CanvasOrigin["value"] = {
       artifact_id: "scan-1",
       artifact_type: "file.jpeg",
       schema_version: 1,
@@ -344,8 +345,9 @@ function documentOf(
   origins: AuthoredGraphDocument["origins"] = [],
 ): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createGraphDraft({
-      name: "Main",
+    createCanvasDraft({
+      ...emptyCanvasDocument(),
+      name: "Project",
       nodes: [
         {
           id: "sequence",
@@ -354,6 +356,7 @@ function documentOf(
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 0, y: 0 },
         },
@@ -364,6 +367,7 @@ function documentOf(
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 300, y: 0 },
         },
@@ -374,13 +378,13 @@ function documentOf(
           operator_version: 1,
           config: {},
           input_plugs: [],
+          refresh_generation: 0,
           artifact_type_bindings: [],
           position: { x: 600, y: 0 },
         },
       ],
       edges,
       origins,
-      agents: [],
     }),
   );
 }
@@ -438,7 +442,7 @@ describe("collection mode repairs as authored commands", () => {
   });
 
   it("emits origin and downstream edge repairs and folds them into the origin update batch", () => {
-    const sequenceValue: SavedGraphOrigin["value"] = {
+    const sequenceValue: CanvasOrigin["value"] = {
       artifact_type: "file.jpeg",
       schema_version: 1,
       item_refs: [
@@ -474,6 +478,7 @@ describe("collection mode repairs as authored commands", () => {
           to_node: "reader",
           to_port: "document",
           to_plug: null,
+          role: "constant",
           value: sequenceValue,
           source_card_ids: ["card-a", "card-a"],
           collection_mode: "direct",
@@ -484,6 +489,7 @@ describe("collection mode repairs as authored commands", () => {
           to_node: "boxes",
           to_port: "image",
           to_plug: null,
+          role: "constant",
           value: sequenceValue,
           source_card_ids: ["card-a", "card-a"],
           collection_mode: "direct",

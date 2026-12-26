@@ -31,17 +31,16 @@ from grafy_core.contracts.artifacts import (
 )
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphConversion,
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
     GraphPoint,
 )
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import Node, NodeExecutionContext, service_contract
 from grafy_core.plugins import Plugin, PluginRegistry, PluginRuntimeContext
@@ -321,21 +320,21 @@ def harness(tmp_path: Path) -> Harness:
     return Harness(uow=uow, values=values, store=store, runner=runner)
 
 
-GREETING_NODE = GraphNode(
+GREETING_NODE = CanvasNode(
     kind="builtin",
     id="greet",
     operator_id="test.greet",
     operator_version=1,
     position=GraphPoint(x=0, y=0),
 )
-PREFIX_PROVIDER = GraphNode(
+PREFIX_PROVIDER = CanvasNode(
     kind="builtin",
     id="engine",
     operator_id="test.prefix_provider",
     operator_version=1,
     position=GraphPoint(x=0, y=0),
 )
-PREFIX_CONSUMER = GraphNode(
+PREFIX_CONSUMER = CanvasNode(
     kind="builtin",
     id="use",
     operator_id="test.use_prefix",
@@ -356,8 +355,8 @@ def _edge(
     *,
     collection_mode: str = "direct",
     conversions: Sequence[str] = (),
-) -> GraphEdge:
-    return GraphEdge(
+) -> CanvasEdge:
+    return CanvasEdge(
         id=f"{from_node}-{to_node}-{to_port}",
         from_node=from_node,
         from_port=from_port,
@@ -375,8 +374,8 @@ def _origin(
     *,
     collection_mode: str = "direct",
     conversions: Sequence[str] = (),
-) -> GraphOrigin:
-    return GraphOrigin(
+) -> CanvasOrigin:
+    return CanvasOrigin(
         id=f"origin-{to_node}-{to_port}",
         to_node=to_node,
         to_port=to_port,
@@ -387,17 +386,15 @@ def _origin(
 
 
 def _expand(
-    *nodes: GraphNode,
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    *nodes: CanvasNode,
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
 ) -> ExpandedGraph:
-    document = GraphDocument(
+    document = CanvasDocument(
         nodes=tuple(nodes), edges=tuple(edges), origins=tuple(origins)
     )
-    project = ProjectDocument(
-        graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=document),),
-    )
-    return expand_graph(project, GRAPH_ID, project_id=PROJECT_KEY)
+    project = document
+    return expand_canvas(project, project_id=PROJECT_KEY)
 
 
 # --- An operator's own settings -------------------------------------------------
@@ -407,7 +404,7 @@ async def test_library_origins_set_every_scalar_kind_of_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="greet",
             operator_id="test.greet",
@@ -478,7 +475,7 @@ async def test_a_markdown_wire_converted_to_text_sets_a_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="note",
             operator_id="test.markdown_pin",
@@ -526,7 +523,7 @@ async def test_an_integer_origin_widens_into_a_number_setting(
 
 async def test_an_upstream_output_sets_a_setting(harness: Harness) -> None:
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="word",
             operator_id="test.word",
@@ -534,7 +531,7 @@ async def test_an_upstream_output_sets_a_setting(harness: Harness) -> None:
             config={"word": "hello"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="greet",
             operator_id="test.greet",
@@ -613,7 +610,7 @@ async def test_an_unknown_setting_is_refused(harness: Harness) -> None:
 
 async def test_a_library_origin_sets_a_provider_setting(harness: Harness) -> None:
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="engine",
             operator_id="test.prefix_provider",
@@ -621,7 +618,7 @@ async def test_a_library_origin_sets_a_provider_setting(harness: Harness) -> Non
             config={"label": "typed"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="use",
             operator_id="test.use_prefix",
@@ -664,7 +661,7 @@ async def test_a_converted_origin_sets_a_provider_setting(harness: Harness) -> N
 
 async def test_an_upstream_output_sets_a_provider_setting(harness: Harness) -> None:
     graph = _expand(
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="word",
             operator_id="test.word",
@@ -672,7 +669,7 @@ async def test_an_upstream_output_sets_a_provider_setting(harness: Harness) -> N
             config={"word": "wired"},
             position=GraphPoint(x=0, y=0),
         ),
-        GraphNode(
+        CanvasNode(
             kind="builtin",
             id="engine",
             operator_id="test.prefix_provider",

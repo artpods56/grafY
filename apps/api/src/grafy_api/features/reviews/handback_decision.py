@@ -42,7 +42,6 @@ class HandbackDecision:
         workspace_id: UUID,
         project_id: UUID,
         actor: ActorContext,
-        graph_id: str,
         node_id: str,
         record_key: str,
         note: str,
@@ -50,16 +49,15 @@ class HandbackDecision:
     ) -> AcceptedReviewWrite[ReviewHandbackResponse]:
         last_error: ReviewConflictError | None = None
         for attempt in range(WRITE_ATTEMPTS):
-            head, graph, node = await review_node(
+            head, canvas, node = await review_node(
                 collaboration,
                 workspace_id=workspace_id,
                 project_id=project_id,
                 actor=actor,
-                graph_id=graph_id,
                 node_id=node_id,
             )
-            writable_decisions_id(graph, node)
-            origin = decisions_origin(graph, node_id)
+            writable_decisions_id(canvas, node)
+            origin = decisions_origin(canvas, node_id)
             prior_artifact_id, records = await self.reader.decisions(
                 workspace_id, origin
             )
@@ -70,7 +68,7 @@ class HandbackDecision:
                     runs=runs,
                     workspace_id=workspace_id,
                     project_id=project_id,
-                    graph=graph,
+                    canvas=canvas,
                     node=node,
                 )
                 evidence = inputs.require_evidence()
@@ -97,7 +95,7 @@ class HandbackDecision:
                 records=merged,
                 prior_artifact_id=prior_artifact_id,
             )
-            command = origin_command(graph_id, node_id, origin, artifact.ref())
+            command = origin_command(node_id, origin, artifact.ref())
             try:
                 submission = await collaboration.submit_commands(
                     actor=actor,

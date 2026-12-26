@@ -160,7 +160,6 @@ class RoomPresence:
                     participant = PresenceParticipant(
                         project_room_session_id=session.project_room_session_id,
                         actor=session.actor_presentation,
-                        graph_id=message.graph_id,
                         presence_sequence=message.presence_sequence,
                         cursor=message.cursor,
                         selected_node_ids=message.selected_node_ids,

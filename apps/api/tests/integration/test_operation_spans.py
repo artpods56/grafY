@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
-from grafy_testkit.api.runs import FLOW_GRAPH_ID, RoomHarness, room_harness
+from grafy_testkit.api.runs import RoomHarness, room_harness
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -70,10 +70,7 @@ def test_a_node_runs_in_the_trace_of_the_request_that_started_it(
         started = harness.api.runs.start_run(
             workspace_id=harness.workspace_id,
             project_id=harness.project_id,
-            body=wire.StartRunRequest(
-                graph_id=FLOW_GRAPH_ID,
-                targets=[wire.RunTargetRequest(node_id="first")],
-            ),
+            body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id="first")]),
         )
         room.until("run.finished")
 

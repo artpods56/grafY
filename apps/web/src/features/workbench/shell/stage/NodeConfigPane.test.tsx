@@ -798,7 +798,6 @@ describe("NodeConfigPane sections", () => {
             tableColumnScope: {
               workspaceId: "ws-1",
               projectId: "proj-1",
-              graphId: "graph-1",
               refreshToken: 0,
             },
           })}

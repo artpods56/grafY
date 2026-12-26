@@ -1,117 +1,115 @@
-"""The Project document: Graphs and the calls between them.
+"""The canvas document: Graphs, their members and the calls between them.
 
-Every document here is hand-built from the graph document value types so a test
-moves exactly one thing: one call node, one name, one refresh generation. The
-rules under test are ADR 0020's: the call relation is acyclic and a Graph with
-callers cannot be removed. What a Graph exposes to its callers is derived, and
-tested in ``test_interface.py``. No I/O, no clocks, no sleeps.
+Every document here is hand-built so a test moves exactly one thing: one call node,
+one name, one membership. The rules under test are those of ADR 0020 and ADR 0041:
+the call relation is acyclic, a Graph with callers cannot be removed, and an emptied
+Graph keeps its frame. What a Graph exposes to its callers is derived, and tested in
+``test_interface.py``. No I/O, no clocks, no sleeps.
 """
-
-from collections.abc import Mapping
 
 import pytest
 from pydantic import ValidationError
 
+from grafy_testkit.kernel.builders import (
+    in_graph,
+    make_call,
+    make_graph,
+)
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
+    CanvasCard,
+    CanvasEdge,
+    CanvasNode,
+    CanvasNote,
+    CanvasOrigin,
+    CardSourceOutput,
     GraphNodeKind,
+    GraphPoint,
+    GraphPresentationBinding,
+    GraphPresentationBindingMapping,
+    GraphPresentationCardLayout,
+    GraphAnnotationLayout,
+    ProjectView,
 )
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
-    CallSite,
+    CanvasDocument,
     DuplicateGraphError,
     GraphCallCycleError,
-    GraphDefinition,
     GraphHasCallersError,
     MissingCalleeError,
-    ProjectDocument,
     ProjectDocumentError,
     UnknownGraphError,
+    UnknownNodeError,
 )
-from grafy_testkit.kernel.builders import make_edge, make_node
-
-# Graph and node builders
+from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
 
 
-def call_node(
-    node_id: str,
-    callee: str,
+def make_card(
+    card_id: str,
     *,
-    operator_version: int = 1,
-    position: tuple[float, float] = (0.0, 100.0),
-) -> GraphNode:
-    return make_node(
-        node_id,
-        kind=CALL_NODE_KIND,
-        operator_id=callee,
-        operator_version=operator_version,
-        position=position,
+    graph_id: str | None = None,
+    source_node_id: str | None = None,
+    position: tuple[float, float] = (0.0, 0.0),
+) -> CanvasCard:
+    return CanvasCard(
+        id=card_id,
+        graph_id=graph_id,
+        position=GraphPoint(x=position[0], y=position[1]),
+        layout=GraphPresentationCardLayout(width=300),
+        source=(
+            None
+            if source_node_id is None
+            else CardSourceOutput(node_id=source_node_id, port="result")
+        ),
     )
 
 
-def leaf(node_id: str = "leaf") -> GraphNode:
-    return make_node(node_id)
-
-
-def make_document(*nodes: GraphNode) -> GraphDocument:
-    return GraphDocument(nodes=nodes)
-
-
-def make_graph(
-    graph_id: str = "g1",
-    *nodes: GraphNode,
-    name: str | None = None,
-    refresh_generations: Mapping[str, int] | None = None,
-) -> GraphDefinition:
-    return GraphDefinition(
-        id=graph_id,
-        name=graph_id if name is None else name,
-        document=make_document(*nodes),
-        refresh_generations=dict(refresh_generations or {}),
-    )
-
-
-def simple_graph(
-    graph_id: str = "g1",
+def make_note(
+    note_id: str,
     *,
-    name: str | None = None,
-    refresh_generations: Mapping[str, int] | None = None,
-) -> GraphDefinition:
-    """A Graph of two plain steps, which is all it takes to be callable."""
-    return make_graph(
-        graph_id,
-        leaf(f"{graph_id}-first"),
-        leaf(f"{graph_id}-leaf"),
-        name=name,
-        refresh_generations=refresh_generations,
+    graph_id: str | None = None,
+    position: tuple[float, float] = (0.0, 0.0),
+) -> CanvasNote:
+    return CanvasNote(
+        id=note_id,
+        graph_id=graph_id,
+        position=GraphPoint(x=position[0], y=position[1]),
+        layout=GraphAnnotationLayout(width=300, height=200),
+        text="note",
+        color="#4A7DFF",
     )
 
 
-def caller_graph(
-    graph_id: str, callee: str, *, node_id: str = "call"
-) -> GraphDefinition:
-    return make_graph(graph_id, leaf(f"{graph_id}-leaf"), call_node(node_id, callee))
+def chain_of_calls() -> CanvasDocument:
+    """``a`` calls ``b``, which calls ``c``."""
+    return CanvasDocument(
+        graphs=(make_graph("a"), make_graph("b"), make_graph("c")),
+        nodes=(
+            *in_graph("a", make_call("call-b", "b")),
+            *in_graph("b", make_call("call-c", "c")),
+            *in_graph("c", make_node("leaf")),
+        ),
+    )
 
 
-# GraphDefinition
+# Graphs
 
 
 def test_graph_name_is_stripped_and_bounded() -> None:
-    graph = make_graph(name="  Prep  ")
-    assert graph.name == "Prep"
+    graph = make_graph("g1", name="  Prep  ")
 
+    assert graph.name == "Prep"
     with pytest.raises(ValidationError):
-        make_graph(name="   ")
+        make_graph("g1", name="   ")
     with pytest.raises(ValidationError):
-        make_graph(name="n" * 161)
+        make_graph("g1", name="n" * 161)
 
 
 @pytest.mark.parametrize("operator_id", ["graph.input", "graph.output"])
 @pytest.mark.parametrize(
     ("kind", "version"), [("builtin", 1), ("builtin", 2), ("module", 1), ("call", 1)]
 )
-def test_graph_rejects_an_operator_that_used_to_declare_its_ports(
+def test_canvas_rejects_an_operator_that_used_to_declare_graph_ports(
     operator_id: str, kind: GraphNodeKind, version: int
 ) -> None:
     node = make_node(
@@ -123,281 +121,419 @@ def test_graph_rejects_an_operator_that_used_to_declare_its_ports(
     )
 
     with pytest.raises(ValidationError) as raised:
-        make_graph("g1", node)
+        CanvasDocument(nodes=(node,))
 
     assert (
-        f"Graph g1 node in-a uses {operator_id}, which no longer exists. A Graph's "
-        "inputs and outputs are the ports its steps leave open (ADR 0040)."
+        f"Node in-a uses {operator_id}, which no longer exists. A Graph's inputs "
+        "and outputs are the ports its steps leave open (ADR 0040)."
     ) in str(raised.value)
 
 
-def test_graph_refresh_generations_must_name_a_node_and_be_non_negative() -> None:
-    graph = simple_graph("g1", refresh_generations={"g1-leaf": 3})
-    assert graph.refresh_generations == {"g1-leaf": 3}
+def test_canvas_rejects_a_duplicate_graph_id() -> None:
+    first, second = make_graph("g1"), make_graph("g1", name="Other")
 
-    with pytest.raises(ValidationError, match="unknown node"):
-        simple_graph("g1", refresh_generations={"ghost": 1})
-    with pytest.raises(ValidationError, match="greater than or equal"):
-        simple_graph("g1", refresh_generations={"g1-leaf": -1})
-
-
-def test_graph_refresh_generations_serializes_as_a_plain_dict() -> None:
-    graph = simple_graph("g1", refresh_generations={"g1-leaf": 2})
-    assert graph.model_dump()["refresh_generations"] == {"g1-leaf": 2}
-
-
-# ProjectDocument validation
-
-
-def test_project_rejects_duplicate_graph_id() -> None:
     with pytest.raises(ValidationError, match="appears twice"):
-        ProjectDocument(graphs=(simple_graph("g1"), simple_graph("g1", name="Other")))
+        CanvasDocument(graphs=(first, second))
     with pytest.raises(DuplicateGraphError, match="appears twice"):
-        ProjectDocument(graphs=(simple_graph("g1"),)).add_graph(
-            simple_graph("g1", name="Other")
-        )
+        CanvasDocument(graphs=(first,)).add_graph(second)
 
 
-def test_project_rejects_duplicate_name_differing_only_in_case() -> None:
-    first = simple_graph("g1", name="Daily load")
-    second = simple_graph("g2", name="daily LOAD")
+def test_canvas_rejects_a_graph_name_differing_only_in_case() -> None:
+    first = make_graph("g1", name="Daily load")
+    second = make_graph("g2", name="daily LOAD")
+
     with pytest.raises(ValidationError, match="is used by both"):
-        ProjectDocument(graphs=(first, second))
+        CanvasDocument(graphs=(first, second))
     with pytest.raises(DuplicateGraphError, match="is used by both"):
-        ProjectDocument(graphs=(first,)).add_graph(second)
+        CanvasDocument(graphs=(first,)).add_graph(second)
     with pytest.raises(DuplicateGraphError):
-        ProjectDocument(
-            graphs=(first, simple_graph("g2", name="Nightly"))
-        ).rename_graph("g2", " daily load ")
+        CanvasDocument(graphs=(first, make_graph("g2", name="Nightly"))).rename_graph(
+            "g2", " daily load "
+        )
 
 
-def test_project_rejects_a_call_to_a_graph_it_does_not_hold() -> None:
-    with pytest.raises(ValidationError, match="calls unknown graph 'gone'"):
-        ProjectDocument(graphs=(caller_graph("g1", "gone"),))
-    with pytest.raises(
-        MissingCalleeError, match="Graph g1 node call calls unknown graph 'gone'"
-    ):
-        ProjectDocument(graphs=()).add_graph(caller_graph("g1", "gone"))
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        (
+            {"nodes": in_graph("ghost", make_node("n1"))},
+            "Node n1 belongs to unknown graph 'ghost'",
+        ),
+        (
+            {"cards": (make_card("card-1", graph_id="ghost"),)},
+            "Card card-1 belongs to unknown graph 'ghost'",
+        ),
+        (
+            {"notes": (make_note("note-1", graph_id="ghost"),)},
+            "Note note-1 belongs to unknown graph 'ghost'",
+        ),
+    ],
+)
+def test_a_member_must_name_a_graph_of_this_canvas(
+    document: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        CanvasDocument.model_validate(document)
 
 
-def test_project_rejects_a_self_call() -> None:
+# Calls
+
+
+def test_canvas_rejects_a_call_to_a_graph_it_does_not_hold() -> None:
+    call = make_call("call", "gone")
+
+    with pytest.raises(ValidationError, match="Node call calls unknown graph 'gone'"):
+        CanvasDocument(nodes=(call,))
+    with pytest.raises(MissingCalleeError, match="calls unknown graph 'gone'"):
+        CanvasDocument().with_changes(nodes=(call,))
+
+
+def test_canvas_rejects_a_self_call() -> None:
+    nodes = in_graph("g1", make_call("call", "g1"))
+
     with pytest.raises(ValidationError, match="Graph call cycle: g1 -> g1"):
-        ProjectDocument(graphs=(make_graph("g1", call_node("call", "g1")),))
+        CanvasDocument(graphs=(make_graph("g1"),), nodes=nodes)
     with pytest.raises(GraphCallCycleError, match="g1 -> g1"):
-        ProjectDocument().add_graph(make_graph("g1", call_node("call", "g1")))
+        CanvasDocument(graphs=(make_graph("g1"),)).with_changes(nodes=nodes)
 
 
-def test_project_rejects_a_two_graph_cycle() -> None:
-    a_to_b = caller_graph("a", "b")
-    b_to_a = caller_graph("b", "a")
-    with pytest.raises(ValidationError, match="a -> b -> a"):
-        ProjectDocument(graphs=(a_to_b, b_to_a))
-    # The same loop reached one edit at a time: the command is refused, not
-    # applied and reported.
-    chain = ProjectDocument(graphs=(a_to_b, simple_graph("b")))
-    with pytest.raises(GraphCallCycleError, match="a -> b -> a"):
-        chain.replace_graph_document("b", make_document(call_node("call", "a")))
+def test_a_loose_call_node_closes_no_cycle() -> None:
+    canvas = chain_of_calls()
+
+    placed = canvas.with_changes(nodes=(*canvas.nodes, make_call("loose", "a")))
+
+    assert placed.callers_of("a") == (placed.get_node("loose"),)
 
 
-def test_project_rejects_a_three_graph_cycle() -> None:
-    chain = ProjectDocument(
-        graphs=(
-            caller_graph("a", "b"),
-            make_graph("b", call_node("call", "c")),
-            simple_graph("c"),
-        )
-    )
+def test_moving_a_call_into_the_graph_it_runs_is_refused() -> None:
+    canvas = chain_of_calls()
+    canvas = canvas.with_changes(nodes=(*canvas.nodes, make_call("loose", "a")))
+
     with pytest.raises(GraphCallCycleError, match="a -> b -> c -> a"):
-        chain.replace_graph_document("c", make_document(call_node("call", "a")))
+        canvas.assign_to_graph("c", node_ids={"loose"})
 
 
-def test_project_allows_a_diamond_of_calls() -> None:
-    project = ProjectDocument(
-        graphs=(
-            make_graph("a", call_node("call-b", "b"), call_node("call-c", "c")),
-            make_graph("b", call_node("call-d", "d")),
-            make_graph("c", call_node("call-d", "d")),
-            simple_graph("d"),
-        )
-    )
-    assert project.callees_of("a") == ("b", "c")
-    assert project.callers_of("d") == (
-        CallSite(graph_id="b", node_id="call-d"),
-        CallSite(graph_id="c", node_id="call-d"),
+def test_canvas_allows_a_diamond_of_calls() -> None:
+    canvas = CanvasDocument(
+        graphs=tuple(make_graph(graph_id) for graph_id in "abcd"),
+        nodes=(
+            *in_graph("a", make_call("a-b", "b"), make_call("a-c", "c")),
+            *in_graph("b", make_call("b-d", "d")),
+            *in_graph("c", make_call("c-d", "d")),
+        ),
     )
 
+    assert canvas.callees_of("a") == ("b", "c")
+    assert [node.id for node in canvas.callers_of("d")] == ["b-d", "c-d"]
 
-def test_project_rejects_a_call_node_at_the_wrong_version() -> None:
-    graph = make_graph("g1", call_node("call", "callee", operator_version=2))
-    with pytest.raises(ValidationError, match="operator_version 1"):
-        ProjectDocument(graphs=(graph, simple_graph("callee")))
+
+def test_canvas_rejects_a_call_node_at_the_wrong_version() -> None:
+    call = make_node(
+        "call", kind=CALL_NODE_KIND, operator_id="callee", operator_version=2
+    )
+    canvas = CanvasDocument(graphs=(make_graph("callee"),))
+
     with pytest.raises(ProjectDocumentError, match="must use operator_version 1"):
-        ProjectDocument(graphs=(simple_graph("callee"),)).add_graph(graph)
+        canvas.with_changes(nodes=(call,))
 
 
-# Mutations
+def test_callers_and_callees_answer_for_the_current_document() -> None:
+    canvas = chain_of_calls()
+    canvas = canvas.with_changes(
+        nodes=(*canvas.nodes, *in_graph("a", make_call("call-b2", "b")))
+    )
+
+    # Two calls of one Graph report the callee once, both callers separately.
+    assert canvas.callees_of("a") == ("b",)
+    assert [node.id for node in canvas.callers_of("b")] == ["call-b", "call-b2"]
+    assert canvas.callers_of("a") == ()
+    assert canvas.callees_of("c") == ()
+    with pytest.raises(UnknownGraphError, match="no graph 'ghost'"):
+        canvas.callers_of("ghost")
+    with pytest.raises(UnknownGraphError):
+        canvas.callees_of("ghost")
+
+
+# Editing Graphs
 
 
 def test_add_graph_leaves_the_original_alone() -> None:
-    empty = ProjectDocument()
-    with_callee = empty.add_graph(simple_graph("g2"))
-    assert [graph.id for graph in empty.graphs] == []
-    assert [graph.id for graph in with_callee.graphs] == ["g2"]
+    empty = CanvasDocument()
 
-    with_caller = with_callee.add_graph(caller_graph("g1", "g2"))
-    assert [graph.id for graph in with_callee.graphs] == ["g2"]
-    assert [graph.id for graph in with_caller.graphs] == ["g2", "g1"]
-    assert with_caller.get_graph("g1").name == "g1"
-    # A caller cannot be placed before the Graph it calls exists.
-    with pytest.raises(MissingCalleeError):
-        empty.add_graph(caller_graph("g3", "g2"))
+    added = empty.add_graph(make_graph("g1"))
+
+    assert empty.graphs == ()
+    assert added.get_graph("g1").name == "g1"
 
 
 def test_rename_graph_keeps_everything_else() -> None:
-    original = simple_graph("g1", refresh_generations={"g1-leaf": 4})
-    project = ProjectDocument(graphs=(original,))
-    renamed = project.rename_graph("g1", "  Daily load  ")
+    canvas = CanvasDocument(
+        graphs=(make_graph("g1"),), nodes=in_graph("g1", make_node("leaf"))
+    )
+
+    renamed = canvas.rename_graph("g1", "  Daily load  ")
+
     assert renamed.get_graph("g1").name == "Daily load"
-    assert renamed.get_graph("g1").document is original.document
-    assert renamed.get_graph("g1").refresh_generations == {"g1-leaf": 4}
-    assert project.get_graph("g1").name == "g1"
+    assert renamed.nodes == canvas.nodes
+    assert canvas.get_graph("g1").name == "g1"
     with pytest.raises(UnknownGraphError):
         renamed.rename_graph("ghost", "Anything")
 
 
-def test_replace_graph_document_drops_generations_for_removed_nodes() -> None:
-    project = ProjectDocument(
-        graphs=(simple_graph("g1", refresh_generations={"g1-leaf": 2, "g1-first": 5}),)
+def test_a_graph_that_loses_its_last_member_keeps_its_frame() -> None:
+    canvas = CanvasDocument(
+        graphs=(make_graph("g1"), make_graph("g2")),
+        nodes=in_graph("g1", make_node("leaf", position=(500.0, 300.0))),
+        cards=(make_card("card-1", graph_id="g1", position=(400.0, 700.0)),),
     )
-    replacement = make_document(leaf("g1-first"), leaf("other"))
-    updated = project.replace_graph_document("g1", replacement)
-    assert updated.get_graph("g1").refresh_generations == {"g1-first": 5}
-    assert project.get_graph("g1").refresh_generations == {"g1-leaf": 2, "g1-first": 5}
+
+    emptied = canvas.assign_to_graph("g2", node_ids={"leaf"}, card_ids={"card-1"})
+
+    assert emptied.get_graph("g1").empty_position == GraphPoint(x=350.0, y=225.0)
+    assert emptied.members_of("g2").ids == ("leaf", "card-1")
 
 
-def test_replace_graph_document_that_would_close_a_cycle_is_refused() -> None:
-    clean = ProjectDocument(
-        graphs=(
-            caller_graph("a", "b"),
-            make_graph("b", call_node("call", "c")),
-            simple_graph("c"),
-        )
+def test_a_graph_with_a_member_left_keeps_no_empty_position() -> None:
+    canvas = CanvasDocument(
+        graphs=(make_graph("g1"),),
+        nodes=in_graph("g1", make_node("first"), make_node("second")),
     )
-    with pytest.raises(GraphCallCycleError, match="a -> b -> c -> a"):
-        clean.replace_graph_document("c", make_document(call_node("call", "a")))
-    # The refused edit left nothing behind: the chain still reads as it did.
-    assert clean.callees_of("c") == ()
-    with pytest.raises(UnknownGraphError):
-        clean.replace_graph_document("ghost", make_document(leaf()))
 
+    moved = canvas.assign_to_graph(None, node_ids={"first"})
 
-def test_set_refresh_generation_moves_one_number() -> None:
-    project = ProjectDocument(graphs=(simple_graph("g1"),))
-    bumped = project.set_refresh_generation("g1", "g1-leaf", 1)
-    assert bumped.get_graph("g1").refresh_generations == {"g1-leaf": 1}
-    assert project.get_graph("g1").refresh_generations == {}
-    again = bumped.set_refresh_generation("g1", "g1-leaf", 2)
-    assert again.get_graph("g1").refresh_generations == {"g1-leaf": 2}
-    assert bumped.get_graph("g1").refresh_generations == {"g1-leaf": 1}
-
-    with pytest.raises(UnknownGraphError):
-        project.set_refresh_generation("ghost", "g1-leaf", 1)
-    with pytest.raises(ProjectDocumentError, match="has no node 'ghost'"):
-        project.set_refresh_generation("g1", "ghost", 1)
-    with pytest.raises(ProjectDocumentError, match="must not be negative"):
-        project.set_refresh_generation("g1", "g1-leaf", -1)
-    with pytest.raises(ProjectDocumentError, match="must be an integer"):
-        project.set_refresh_generation("g1", "g1-leaf", True)  # type: ignore[arg-type]
+    assert moved.get_graph("g1").empty_position is None
+    assert moved.get_node("first").graph_id is None
 
 
 def test_remove_graph_is_refused_while_a_caller_holds_it() -> None:
-    project = ProjectDocument(
-        graphs=(caller_graph("a", "b", node_id="call-b"), simple_graph("b"))
+    canvas = chain_of_calls()
+
+    with pytest.raises(GraphHasCallersError, match="call-b") as raised:
+        canvas.remove_graph("b")
+
+    assert raised.value.caller_node_ids == ("call-b",)
+
+
+def test_remove_graph_takes_its_members_along() -> None:
+    canvas = chain_of_calls()
+
+    removed = canvas.remove_items(node_ids={"call-b"}).remove_graph("b")
+
+    assert [graph.id for graph in removed.graphs] == ["a", "c"]
+    assert [node.id for node in removed.nodes] == ["leaf"]
+
+
+def test_dissolve_graph_leaves_its_members_loose() -> None:
+    canvas = CanvasDocument(
+        graphs=(make_graph("g1"),),
+        nodes=in_graph("g1", make_node("leaf")),
+        cards=(make_card("card-1", graph_id="g1"),),
+        notes=(make_note("note-1", graph_id="g1"),),
     )
-    with pytest.raises(GraphHasCallersError) as raised:
-        project.remove_graph("b")
-    assert raised.value.callers == (CallSite(graph_id="a", node_id="call-b"),)
-    assert "a/call-b" in str(raised.value)
 
-    # The way out is to drop the call node first, then removal stands.
-    caller = project.get_graph("a")
-    unhooked = project.replace_graph_document(
-        "a",
-        make_document(leaf("a-leaf")),
+    loose = canvas.dissolve_graph("g1")
+
+    assert loose.graphs == ()
+    assert loose.get_node("leaf").graph_id is None
+    assert loose.cards[0].graph_id is None
+    assert loose.notes[0].graph_id is None
+
+
+def test_dissolve_graph_is_refused_while_a_caller_holds_it() -> None:
+    with pytest.raises(GraphHasCallersError):
+        chain_of_calls().dissolve_graph("c")
+
+
+# Editing nodes
+
+
+def test_set_refresh_generation_moves_one_number() -> None:
+    canvas = CanvasDocument(nodes=(make_node("leaf"), make_node("other")))
+
+    bumped = canvas.set_refresh_generation("leaf", 2)
+
+    assert bumped.get_node("leaf").refresh_generation == 2
+    assert bumped.get_node("other").refresh_generation == 0
+    assert canvas.get_node("leaf").refresh_generation == 0
+
+
+def test_set_refresh_generation_refuses_what_is_no_generation() -> None:
+    canvas = CanvasDocument(nodes=(make_node("leaf"),))
+
+    with pytest.raises(UnknownNodeError, match="no node 'ghost'"):
+        canvas.set_refresh_generation("ghost", 1)
+    with pytest.raises(ProjectDocumentError, match="must not be negative"):
+        canvas.set_refresh_generation("leaf", -1)
+    with pytest.raises(ProjectDocumentError, match="must be an integer"):
+        canvas.set_refresh_generation("leaf", True)
+
+
+def test_removing_a_node_takes_its_wires_and_empties_its_cards() -> None:
+    view = ProjectView.model_validate(
+        {
+            "id": "view-1",
+            "title": "Both",
+            "root": {
+                "kind": "split",
+                "id": "split-1",
+                "axis": "row",
+                "first": {"kind": "leaf", "pane_id": "pane-1"},
+                "second": {"kind": "leaf", "pane_id": "pane-2"},
+            },
+            "panes": [
+                {
+                    "id": "pane-1",
+                    "source": {
+                        "kind": "output",
+                        "node_id": "gone",
+                        "port": "result",
+                    },
+                },
+                {
+                    "id": "pane-2",
+                    "source": {
+                        "kind": "output",
+                        "node_id": "kept",
+                        "port": "result",
+                    },
+                },
+            ],
+        }
     )
-    assert caller.document.nodes[1].kind == CALL_NODE_KIND
-    removed = unhooked.remove_graph("b")
-    assert [graph.id for graph in removed.graphs] == ["a"]
+    canvas = CanvasDocument(
+        nodes=(make_node("gone"), make_node("kept")),
+        edges=(make_edge("e1", "gone", "kept"),),
+        origins=(make_origin("o1", "gone"),),
+        cards=(make_card("card-1", source_node_id="gone"),),
+        views=(view,),
+    )
+
+    removed = canvas.remove_items(node_ids={"gone"})
+
+    assert [node.id for node in removed.nodes] == ["kept"]
+    assert removed.edges == ()
+    assert removed.origins == ()
+    assert [(card.id, card.source) for card in removed.cards] == [("card-1", None)]
+    assert [pane.id for pane in removed.views[0].panes] == ["pane-2"]
 
 
-def test_remove_graph_of_a_caller_loses_nothing_but_its_own_call() -> None:
-    project = ProjectDocument(
-        graphs=(
-            make_graph("a", call_node("call-b", "b")),
-            simple_graph("b"),
+def test_removing_a_card_takes_its_bindings_and_leaves_what_it_handed_over() -> None:
+    origin = CanvasOrigin.model_validate(
+        {
+            **make_origin("o1", "step").model_dump(mode="json"),
+            "source_card_ids": ["card-1"],
+        }
+    )
+    canvas = CanvasDocument(
+        nodes=(make_node("step"),),
+        origins=(origin,),
+        cards=(make_card("card-1"), make_card("card-2")),
+        bindings=(
+            GraphPresentationBinding(
+                id="card-binding-1",
+                source_card_id="card-1",
+                target_card_id="card-2",
+                mappings=(
+                    GraphPresentationBindingMapping(
+                        source_field="id", target_field="id"
+                    ),
+                ),
+                effects=("filter",),
+            ),
+        ),
+    )
+
+    removed = canvas.remove_items(card_ids={"card-1"})
+
+    assert removed.bindings == ()
+    assert removed.origins[0].value == origin.value
+    assert removed.origins[0].source_card_ids == (None,)
+
+
+# Wiring
+
+
+def test_two_enabled_wires_on_one_port_stay_readable() -> None:
+    """The Run refuses them with a reason; the document must still open."""
+    canvas = CanvasDocument(
+        nodes=(make_node("a"), make_node("b"), make_node("target")),
+        edges=(make_edge("e1", "a", "target"), make_edge("e2", "b", "target")),
+    )
+
+    assert [edge.id for edge in canvas.edges] == ["e1", "e2"]
+
+
+def test_an_origin_on_a_wired_input_is_refused() -> None:
+    with pytest.raises(ValidationError, match="is already satisfied by e1"):
+        CanvasDocument(
+            nodes=(make_node("a"), make_node("target")),
+            edges=(make_edge("e1", "a", "target"),),
+            origins=(make_origin("o1", "target"),),
         )
-    )
-    removed = project.remove_graph("a")
-    assert [graph.id for graph in removed.graphs] == ["b"]
 
 
-def test_get_graph_and_lookups_answer_for_the_current_document() -> None:
-    project = ProjectDocument(
-        graphs=(
-            make_graph("a", call_node("call-b", "b"), call_node("call-b2", "b")),
-            make_graph("b", call_node("call-c", "c")),
-            simple_graph("c"),
-        )
+def test_a_dead_owner_of_an_origin_is_cleared_when_the_canvas_is_read() -> None:
+    raw = {
+        "nodes": [make_node("step").model_dump(mode="json")],
+        "origins": [
+            {
+                **make_origin("o1", "step").model_dump(mode="json"),
+                "source_card_ids": ["card-gone"],
+            }
+        ],
+    }
+
+    canvas = CanvasDocument.model_validate(raw)
+
+    assert canvas.origins[0].source_card_ids == (None,)
+
+
+def test_an_origin_is_a_constant_unless_it_says_it_is_an_example() -> None:
+    constant = make_origin("o1", "step")
+    example = CanvasOrigin.model_validate(
+        {**constant.model_dump(mode="json"), "role": "example"}
     )
-    assert project.get_graph("b").id == "b"
-    with pytest.raises(UnknownGraphError, match="no graph 'ghost'"):
-        project.get_graph("ghost")
-    # Two calls of one Graph report the callee once, both callers separately.
-    assert project.callees_of("a") == ("b",)
-    assert project.callers_of("b") == (
-        CallSite(graph_id="a", node_id="call-b"),
-        CallSite(graph_id="a", node_id="call-b2"),
-    )
-    assert project.callers_of("a") == ()
-    assert project.callees_of("c") == ()
-    with pytest.raises(UnknownGraphError):
-        project.callers_of("ghost")
-    with pytest.raises(UnknownGraphError):
-        project.callees_of("ghost")
+
+    assert constant.role == "constant"
+    assert example.role == "example"
 
 
 # Storage shape
 
 
-def test_project_round_trips_through_json() -> None:
-    project = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="a",
-                name="a",
-                document=GraphDocument(
-                    nodes=(leaf("source"), call_node("call", "b"), leaf("sink")),
-                    edges=(
-                        make_edge("e-in", "source", "call"),
-                        make_edge("e-out", "call", "sink", from_port="result@b-leaf"),
-                    ),
-                ),
-                refresh_generations={"source": 3},
+def test_canvas_round_trips_through_json() -> None:
+    canvas = CanvasDocument(
+        graphs=(make_graph("b", name="Callee"),),
+        nodes=(
+            make_node("source").model_copy(update={"refresh_generation": 3}),
+            make_call("call", "b"),
+            make_node("sink"),
+            *in_graph("b", make_node("leaf")),
+        ),
+        edges=(
+            make_edge("e-in", "source", "call"),
+            make_edge(
+                "e-out", "call", "sink", from_port="result", collection_mode="map"
             ),
-            simple_graph("b", name="Callee"),
-        )
+        ),
     )
 
-    dumped = project.model_dump(mode="json")
-    restored = ProjectDocument.model_validate(dumped)
+    dumped = canvas.model_dump(mode="json")
+    restored = CanvasDocument.model_validate(dumped)
 
-    assert dumped["graphs"][0]["refresh_generations"] == {"source": 3}
-    assert dumped["graphs"][0]["document"]["nodes"][1]["kind"] == CALL_NODE_KIND
-    assert restored == project
+    assert dumped["schema_version"] == 8
+    assert dumped["nodes"][0]["refresh_generation"] == 3
+    assert dumped["nodes"][3]["graph_id"] == "b"
+    assert restored == canvas
 
 
-def test_a_call_node_is_an_ordinary_saved_graph_node() -> None:
-    node = GraphNode.model_validate(
+def test_an_older_document_is_not_read_as_this_one() -> None:
+    with pytest.raises(ValidationError):
+        CanvasDocument.model_validate({"schema_version": 7, "graphs": []})
+
+
+def test_a_call_node_is_an_ordinary_saved_node() -> None:
+    node = CanvasNode.model_validate(
         {
             "kind": CALL_NODE_KIND,
             "id": "call",
@@ -406,5 +542,14 @@ def test_a_call_node_is_an_ordinary_saved_graph_node() -> None:
             "position": {"x": 0, "y": 0},
         }
     )
+
     assert node.kind == CALL_NODE_KIND
     assert node.config == {}
+
+
+def test_an_edge_keeps_its_collection_mode() -> None:
+    edge = CanvasEdge.model_validate(
+        make_edge("e1", "a", "b", collection_mode="map").model_dump(mode="json")
+    )
+
+    assert edge.collection_mode == "map"

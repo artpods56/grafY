@@ -55,7 +55,6 @@ const SAMPLE_EVIDENCE: ProposalEvidence = {
 };
 
 const SAMPLE_CONTEXT: InspectionContext = {
-  graph_id: "graph-1",
   view_id: "view-1",
   view_version: "3",
   view_title: "Historical sources",

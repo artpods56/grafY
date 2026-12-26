@@ -9,7 +9,7 @@ import { ConfirmDialog } from "../dialogs/ConfirmDialog";
 import {
   type ArtifactRef,
   type Credential,
-  type GraphDefinition,
+  type CanvasGraph,
   type NodeRegistry,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -151,12 +151,11 @@ const ReviewStageEmpty = React.lazy(() =>
 
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 
-const NO_GRAPHS: readonly GraphDefinition[] = [];
+const NO_GRAPHS: readonly CanvasGraph[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 const NO_ARTIFACT_TYPES: NonNullable<NodeRegistry["artifact_types"]> = [];
 
 export interface StageSessionOwnerProps {
-  readonly requestedViewGraphId: string | null;
   readonly viewStatus: ProjectViewStatus;
   readonly canSubmitDecisions: boolean;
   readonly store: StageChromeStore;
@@ -168,8 +167,9 @@ export interface StageSessionOwnerProps {
   readonly documentLoaded: boolean;
   readonly compact: boolean;
   readonly projectRoom: SyncState["projectRoom"];
-  readonly submitRoomBatch: SyncState["projectRoom"]["submitCommands"];
+  readonly commitProjectBatch: SyncState["commitProjectBatch"];
   readonly refreshSavedGraphs: SyncState["refreshSavedGraphs"];
+  readonly refreshCredentials: () => Promise<void>;
   readonly knownNodeIds: ReadonlySet<string>;
   readonly knownCardIds: ReadonlySet<string>;
   readonly savedViews: readonly SavedPresentationView[];
@@ -203,7 +203,6 @@ export interface StageSessionOwnerProps {
   readonly camera: CellCanvasHandle | null;
   readonly canvasSectionRef: React.RefObject<HTMLElement | null>;
   readonly presenceCards: readonly CellCardModel[];
-  readonly switchGraphFromPresence: (graphId: string) => void;
   readonly selectCanvasNodes: (nodeIds: readonly string[]) => void;
   readonly clearCanvasSelection: () => void;
   readonly newStepBeside: UseStartTableReviewInput["newStepBeside"];
@@ -250,11 +249,10 @@ export interface StageSessionOwnerProps {
     type: string;
   }) => void;
   readonly toastManager: WorkbenchToastManager;
-  readonly openGraphDirect: (graphId: string) => boolean;
   readonly openProjectGraph: (graphId: string) => void;
   readonly addProjectGraph: () => void;
   readonly duplicateProjectGraph: (graphId: string) => void;
-  readonly removeProjectGraph: (graphId: string) => void;
+  readonly deleteGraph: (graphId: string) => void;
   readonly openCall: (nodeId: string, calleeGraphId: string) => void;
   readonly backFromCall: () => void;
   readonly navigateGuarded: (href: string) => void;
@@ -278,7 +276,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 ) {
   const useMode = useStageMode() === "use";
   const {
-    requestedViewGraphId,
     viewStatus,
     canSubmitDecisions,
     store,
@@ -290,8 +287,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     documentLoaded,
     compact,
     projectRoom,
-    submitRoomBatch,
+    commitProjectBatch,
     refreshSavedGraphs,
+    refreshCredentials,
     knownNodeIds,
     knownCardIds,
     savedViews,
@@ -315,7 +313,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     camera,
     canvasSectionRef,
     presenceCards,
-    switchGraphFromPresence,
     selectCanvasNodes,
     clearCanvasSelection,
     newStepBeside,
@@ -342,11 +339,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     showStep,
     showToast,
     toastManager,
-    openGraphDirect,
     openProjectGraph,
     addProjectGraph,
     duplicateProjectGraph,
-    removeProjectGraph,
+    deleteGraph,
     openCall,
     backFromCall,
     navigateGuarded,
@@ -464,13 +460,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     const previous = reviewGraphRef.current;
     reviewGraphRef.current = openGraphId;
     // The open Graph arriving on load is not a switch: a reloaded view stays.
-    if (
-      previous !== null &&
-      viewStatus !== "pending" &&
-      requestedViewGraphId !== openGraphId
-    )
-      dismissStage();
-  }, [dismissStage, openGraphId, requestedViewGraphId, viewStatus]);
+    if (previous !== null && viewStatus !== "pending") dismissStage();
+  }, [dismissStage, openGraphId, viewStatus]);
 
   const {
     setReviewIndex,
@@ -491,7 +482,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const decisionQueueInputs = useDecisionQueueInputs({
     workspaceId,
     projectId,
-    graphId: openGraphId,
     refreshToken: projectRoom.instancesRevision,
     nodeId: decisionQueueNodeId,
     edges,
@@ -700,23 +690,19 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const canvasPresence = usePresenceFollow({
     store: projectRoom.presenceStore,
-    openGraphId,
     camera,
     canvasRef: canvasSectionRef,
     cards: presenceCards,
-    openGraph: switchGraphFromPresence,
     visible: !stageOpen,
   });
 
   const viewFollow = useViewFollow({
     workspaceId,
     projectId,
-    graphId: openGraphId,
-    graphReady: documentLoaded,
+    canvasReady: documentLoaded,
     canvas: canvasPresence,
     stage: stageSession,
     views: savedViews,
-    switchGraph: openGraphDirect,
     guard: guardViewFollow,
     notify: showToast,
     closeEmpty: clearEmptyReview,
@@ -853,8 +839,12 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const stageOptions = React.useMemo(
     () =>
       stageSourceOptions({
-        graphId: openGraphId,
-        projectGraphs,
+        canvas: {
+          graphs: authoredDocument.graphs,
+          nodes: authoredDocument.nodes,
+          edges: authoredDocument.edges,
+          origins: authoredDocument.origins,
+        },
         registry,
         nodes,
         edges,
@@ -862,13 +852,14 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         origins: authoredDocument.origins,
       }),
     [
-      openGraphId,
-      projectGraphs,
+      authoredDocument.edges,
+      authoredDocument.graphs,
+      authoredDocument.nodes,
+      authoredDocument.origins,
       registry,
       nodes,
       edges,
       cardLayer.nodes,
-      authoredDocument.origins,
     ],
   );
   const splitBeside = React.useCallback(
@@ -886,11 +877,25 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const stagePaneGraph = React.useMemo(
     () => ({
+      canvas: {
+        graphs: authoredDocument.graphs,
+        nodes: authoredDocument.nodes,
+        edges: authoredDocument.edges,
+        origins: authoredDocument.origins,
+      },
       nodes,
       cards: cardLayer.nodes,
       cardEdges: cardLayer.edges,
     }),
-    [cardLayer.edges, cardLayer.nodes, nodes],
+    [
+      authoredDocument.edges,
+      authoredDocument.graphs,
+      authoredDocument.nodes,
+      authoredDocument.origins,
+      cardLayer.edges,
+      cardLayer.nodes,
+      nodes,
+    ],
   );
   const stageLineagePanes = React.useMemo(() => {
     if (!stageView) return [];
@@ -1168,18 +1173,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     [decisionLeave],
   );
 
-  const { secretStatusesRevision, secretStatusesByGraph } =
-    useLiveToolCredentials({
-      workspaceId,
-      projectId,
-      graphId: openGraphId,
-      projectGraphs,
-      registry: registry ?? null,
-      credentials,
-      nodeSecretStatuses,
-      active: !!decisionQueueNodeId,
-      sequence: projectRoom.head?.collaboration_sequence,
-    });
+  const { secretStatusesRevision, secretStatuses } = useLiveToolCredentials({
+    credentials,
+    nodeSecretStatuses,
+  });
   const geonamesSpec = React.useMemo(
     () => registry?.nodes.find(isGeoNamesLookupSpec) ?? null,
     [registry],
@@ -1190,11 +1187,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   );
   const placeLookupDefaults = React.useMemo(
     () =>
-      geoNamesDeploymentDefaults(
-        projectGraphs ?? NO_GRAPHS,
-        secretStatusesByGraph,
-      ),
-    [projectGraphs, secretStatusesByGraph],
+      geoNamesDeploymentDefaults(authoredDocument.nodes, secretStatuses ?? {}),
+    [authoredDocument.nodes, secretStatuses],
   );
   const provisionPlaceLookupGraph = usePlaceLookupProvisioning({
     workspaceId,
@@ -1202,8 +1196,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     graphs: projectGraphs ?? NO_GRAPHS,
     geonamesSpec,
     sgkpSpec,
-    submitRoomBatch,
+    commitProjectBatch,
     refreshSavedGraphs,
+    refreshSecretStatuses: refreshCredentials,
     onBindingFailed: setRunError,
   });
 
@@ -1264,12 +1259,16 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const stagePaneState = React.useMemo<StagePaneState>(
     () => ({
-      projectGraphs,
+      canvas: {
+        graphs: authoredDocument.graphs,
+        nodes: authoredDocument.nodes,
+        edges: authoredDocument.edges,
+        origins: authoredDocument.origins,
+      },
       secretStatusesRevision,
-      secretStatusesByGraph,
+      secretStatuses,
       workspaceId,
       projectId,
-      graphId: openGraphId,
       refreshToken: projectRoom.instancesRevision,
       artifactTypes,
       registry: registry ?? null,
@@ -1297,14 +1296,15 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       edges,
       nodeInstanceStates,
       nodes,
-      openGraphId,
       paneSyncFor,
-      projectGraphs,
+      authoredDocument.edges,
+      authoredDocument.graphs,
+      authoredDocument.nodes,
       projectId,
       projectRoom.instancesRevision,
       registry,
       resolvedSurfaces,
-      secretStatusesByGraph,
+      secretStatuses,
       secretStatusesRevision,
       selectionInteractionFor,
       stageView?.panes,
@@ -1315,25 +1315,31 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const liveToolGraph: PaneLiveToolGraph = React.useMemo(
     () => ({
-      projectGraphs,
+      canvas: {
+        graphs: authoredDocument.graphs,
+        nodes: authoredDocument.nodes,
+        edges: authoredDocument.edges,
+        origins: authoredDocument.origins,
+      },
       secretStatusesRevision,
-      secretStatusesByGraph,
+      secretStatuses,
       projectId,
-      graphId: openGraphId,
       nodes,
       edges,
       registry: registry ?? null,
       canStartRun,
     }),
     [
+      authoredDocument.edges,
+      authoredDocument.graphs,
+      authoredDocument.nodes,
+      authoredDocument.origins,
       canStartRun,
       edges,
       nodes,
-      openGraphId,
-      projectGraphs,
       projectId,
       registry,
-      secretStatusesByGraph,
+      secretStatuses,
       secretStatusesRevision,
     ],
   );
@@ -1486,7 +1492,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           return;
         case "deleteGraph":
           dismissStage();
-          removeProjectGraph(intent.graphId);
+          deleteGraph(intent.graphId);
           return;
         case "openCall":
           dismissStage();

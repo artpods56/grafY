@@ -3,7 +3,7 @@ import {
   type WindowSizes,
 } from "../../execution/tiff-window-inputs";
 import { t } from "@/lib/i18n";
-import type { SavedGraphNode, SavedGraphOrigin } from "@/lib/api";
+import type { CanvasNode, CanvasOrigin } from "@/lib/api";
 
 import {
   nodeSecretBindingReady,
@@ -77,7 +77,7 @@ export type EngineKeyState =
  */
 export function engineKeyStates(
   nodes: readonly WorkflowNode[],
-  savedNodes: readonly SavedGraphNode[] | null,
+  savedNodes: readonly CanvasNode[] | null,
   statuses: NodeSecretStatusesByNode,
 ): Readonly<Record<string, EngineKeyState>> {
   const out: Record<string, EngineKeyState> = {};
@@ -120,7 +120,7 @@ export interface PreflightInput {
   windowSizes?: WindowSizes;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins?: readonly SavedGraphOrigin[];
+  readonly origins?: readonly CanvasOrigin[];
   /** The steps the Run would compute, in canvas order (never engines). */
   readonly candidates: readonly string[];
   readonly keys: Readonly<Record<string, EngineKeyState>>;
@@ -156,7 +156,7 @@ function keyBlock(
 function ownBlockers(
   node: WorkflowNode,
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
   byId: ReadonlyMap<string, WorkflowNode>,
   keys: Readonly<Record<string, EngineKeyState>>,
 ): PreflightBlock[] {

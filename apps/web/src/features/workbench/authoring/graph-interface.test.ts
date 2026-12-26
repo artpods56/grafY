@@ -3,12 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type {
-  GraphDefinition,
-  NodeSpec,
-  Port,
-  SavedGraphNode,
-} from "@/lib/api";
+import type { CanvasDocument, CanvasNode, NodeSpec, Port } from "@/lib/api";
 
 import {
   artifactPortFixture,
@@ -16,8 +11,11 @@ import {
   servicePortFixture,
 } from "../test-fixtures";
 import {
+  callabilityIssues,
+  CanvasInterfaces,
   graphInterface,
-  graphInterfaces,
+  type CallabilityIssue,
+  type GraphCanvas,
   type InterfacePort,
 } from "./graph-interface";
 
@@ -35,13 +33,16 @@ const FIXTURE = JSON.parse(
   ),
 ) as {
   readonly catalog: readonly NodeSpec[];
-  readonly project: { readonly graphs: readonly GraphDefinition[] };
+  readonly project: CanvasDocument;
   readonly interfaces: Readonly<
     Record<string, { inputs: unknown[]; outputs: unknown[] }>
   >;
+  /** Why each Graph that is named here cannot be called; the rest can be. */
+  readonly callability: Readonly<Record<string, unknown[]>>;
 };
 
-const GRAPHS = FIXTURE.project.graphs;
+const CANVAS = FIXTURE.project;
+const GRAPH_IDS = CANVAS.graphs.map((graph) => graph.id);
 const REGISTRY = { nodes: FIXTURE.catalog };
 
 function wire({ port, nodeId, source }: InterfacePort) {
@@ -51,7 +52,6 @@ function wire({ port, nodeId, source }: InterfacePort) {
     node_id: nodeId,
     source: {
       call_path: source.callPath,
-      graph_id: source.graphId,
       node_id: source.nodeId,
       port: source.port,
     },
@@ -70,33 +70,51 @@ function wire({ port, nodeId, source }: InterfacePort) {
   };
 }
 
-describe("graphInterface against the shared fixture", () => {
+function wireIssue(issue: CallabilityIssue) {
+  return {
+    kind: issue.kind,
+    node_id: issue.nodeId,
+    port: issue.port,
+    edge_id: issue.edgeId,
+    origin_id: issue.originId,
+  };
+}
+
+describe("the shared fixture", () => {
   it("states an interface for every Graph", () => {
-    expect(Object.keys(FIXTURE.interfaces)).toEqual(
-      GRAPHS.map((graph) => graph.id),
+    expect(Object.keys(FIXTURE.interfaces).sort()).toEqual(
+      [...GRAPH_IDS].sort(),
+    );
+    expect(GRAPH_IDS).toEqual(
+      expect.arrayContaining(Object.keys(FIXTURE.callability)),
     );
   });
 
-  it.each(GRAPHS.map((graph) => graph.id))(
-    "derives what %s exposes",
-    (graphId) => {
-      const face = graphInterface(GRAPHS, graphId, REGISTRY);
+  it.each(GRAPH_IDS)("agrees on what %s exposes", (graphId) => {
+    const face = graphInterface(CANVAS, graphId, REGISTRY);
 
-      expect({
-        inputs: face.inputs.map(wire),
-        outputs: face.outputs.map(wire),
-      }).toEqual(FIXTURE.interfaces[graphId]);
-    },
-  );
+    expect({
+      inputs: face.inputs.map(wire),
+      outputs: face.outputs.map(wire),
+    }).toEqual(FIXTURE.interfaces[graphId]);
+  });
+
+  it.each(GRAPH_IDS)("agrees on whether %s can be called", (graphId) => {
+    const issues = callabilityIssues(CANVAS, graphId, REGISTRY);
+
+    expect(issues.map(wireIssue)).toEqual(FIXTURE.callability[graphId] ?? []);
+  });
 });
 
 function node(
   id: string,
+  graph_id: string,
   operator_id: string,
-  kind: SavedGraphNode["kind"] = "builtin",
-): SavedGraphNode {
+  kind: CanvasNode["kind"] = "builtin",
+): CanvasNode {
   return {
     id,
+    graph_id,
     kind,
     operator_id,
     operator_version: 1,
@@ -104,20 +122,26 @@ function node(
     config: {},
     input_plugs: [],
     artifact_type_bindings: [],
+    refresh_generation: 0,
   };
 }
 
-function graph(id: string, nodes: SavedGraphNode[]): GraphDefinition {
+function canvas(
+  graphIds: readonly string[],
+  nodes: readonly CanvasNode[],
+  parts: Partial<GraphCanvas> = {},
+): GraphCanvas {
   return {
-    id,
-    name: `Graph ${id}`,
-    document: {
-      schema_version: 7,
-      nodes,
-      edges: [],
-      origins: [],
-      agents: [],
-    },
+    graphs: graphIds.map((id) => ({
+      id,
+      name: `Graph ${id}`,
+      color: "#475569",
+      empty_position: null,
+    })),
+    nodes,
+    edges: [],
+    origins: [],
+    ...parts,
   };
 }
 
@@ -155,9 +179,12 @@ describe("facts that name a sibling port", () => {
   );
 
   it("follows each port to its public name", () => {
-    const graphs = [graph("g", [node("a", "step"), node("b", "step")])];
+    const placed = canvas(
+      ["g"],
+      [node("a", "g", "step"), node("b", "g", "step")],
+    );
 
-    const [rows] = graphInterface(graphs, "g", { nodes: [spec] }).outputs;
+    const [rows] = graphInterface(placed, "g", { nodes: [spec] }).outputs;
 
     expect(rows?.port).toMatchObject({
       name: "rows@a",
@@ -168,30 +195,24 @@ describe("facts that name a sibling port", () => {
   });
 
   it("drops a fact about a port that is wired inside", () => {
-    const wired: GraphDefinition = graph("g", [
-      node("a", "step"),
-      node("feed", "source"),
-    ]);
-    const graphs: GraphDefinition[] = [
+    const placed = canvas(
+      ["g"],
+      [node("a", "g", "step"), node("feed", "g", "source")],
       {
-        ...wired,
-        document: {
-          ...wired.document,
-          edges: ["page", "engine"].map((port) => ({
-            id: port,
-            from_node: "feed",
-            from_port: "value",
-            to_node: "a",
-            to_port: port,
-            enabled: true,
-            collection_mode: "direct",
-            conversion_path: [],
-          })),
-        },
+        edges: ["page", "engine"].map((port) => ({
+          id: port,
+          from_node: "feed",
+          from_port: "value",
+          to_node: "a",
+          to_port: port,
+          enabled: true,
+          collection_mode: "direct",
+          conversion_path: [],
+        })),
       },
-    ];
+    );
 
-    const [rows] = graphInterface(graphs, "g", { nodes: [spec] }).outputs;
+    const [rows] = graphInterface(placed, "g", { nodes: [spec] }).outputs;
 
     expect(rows?.port.requires_input).toBeNull();
     expect(rows?.port.requires_service_feature).toBeNull();
@@ -204,33 +225,43 @@ describe("a draft that holds a call cycle", () => {
     [],
     [artifactPortFixture({ name: "value", direction: "output" })],
   );
-  const graphs = [
-    graph("a", [node("s", "step"), node("to-b", "b", "call")]),
-    graph("b", [node("s", "step"), node("to-a", "a", "call")]),
-    graph("self", [node("s", "step"), node("to-self", "self", "call")]),
-  ];
+  const placed = canvas(
+    ["a", "b", "self"],
+    [
+      node("a-step", "a", "step"),
+      node("to-b", "a", "b", "call"),
+      node("b-step", "b", "step"),
+      node("to-a", "b", "a", "call"),
+      node("self-step", "self", "step"),
+      node("to-self", "self", "self", "call"),
+    ],
+  );
 
   it.each(["a", "b", "self"])(
     "gives the call of %s that closes it no ports",
     (graphId) => {
-      const face = graphInterface(graphs, graphId, { nodes: [spec] });
+      const face = graphInterface(placed, graphId, { nodes: [spec] });
 
       expect(face.outputs.map(({ port }) => port.name)).toEqual(["value"]);
     },
   );
 
   it("answers the same whichever Graph is derived first", () => {
-    const forward = graphInterfaces(graphs, ["a", "b"], { nodes: [spec] });
+    const forward = new CanvasInterfaces(placed, { nodes: [spec] });
+    const backward = new CanvasInterfaces(placed, { nodes: [spec] });
 
-    const backward = graphInterfaces(graphs, ["b", "a"], { nodes: [spec] });
+    const forwardA = forward.interface("a");
+    const forwardB = forward.interface("b");
+    const backwardB = backward.interface("b");
+    const backwardA = backward.interface("a");
 
-    expect(forward.get("a")).toEqual(backward.get("a"));
-    expect(forward.get("b")).toEqual(backward.get("b"));
+    expect(forwardA).toEqual(backwardA);
+    expect(forwardB).toEqual(backwardB);
   });
 });
 
 it("gives a Graph the Project does not hold no ports", () => {
-  const face = graphInterface([], "gone", { nodes: [] });
+  const face = graphInterface(canvas([], []), "gone", { nodes: [] });
 
   expect(face).toEqual({ inputs: [], outputs: [] });
 });

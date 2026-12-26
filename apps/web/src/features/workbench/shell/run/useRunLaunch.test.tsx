@@ -62,6 +62,7 @@ function baseInput(
     compact: false,
     closeDiscovery: vi.fn(),
     runAll: vi.fn(),
+    runGraph: vi.fn(),
     runSelected: vi.fn(),
     focusStep: vi.fn(),
     pickEngine: vi.fn(),

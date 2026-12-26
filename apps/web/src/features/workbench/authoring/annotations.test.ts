@@ -1,143 +1,69 @@
 import { describe, expect, it } from "vitest";
 
+import type { CanvasNote } from "@/lib/api";
+
 import {
-  ANNOTATION_NODE_TYPE,
-  ANNOTATION_Z_INDEX,
-  DEFAULT_ANNOTATION_COLOR,
-  annotationsFromPresentation,
-  createAnnotationNode,
-  normalizeAnnotationColor,
-  serializeAnnotations,
+  canvasNoteFromNode,
+  createNoteNode,
+  DEFAULT_CANVAS_COLOR,
+  noteNodeFromCanvas,
+  normalizeCanvasColor,
 } from "./annotations";
 
-describe("canvas annotations", () => {
-  it("round-trips notes, sections and shapes", () => {
-    const text = createAnnotationNode(
-      "text",
-      { x: 12, y: 34 },
-      "annotation-text",
-    );
-    const section = createAnnotationNode(
-      "section",
-      { x: 0, y: 0 },
-      "annotation-section",
-    );
-    // A note is born empty and a section unnamed: both are written in place.
-    expect(text.data.text).toBe("");
-    expect(section.data.title).toBe("");
-    const written = {
-      ...section,
-      data: { ...section.data, title: "Page ingestion" },
-    };
-    const serialized = serializeAnnotations([text, written]);
-    expect(serialized).toEqual([
-      {
-        id: "annotation-text",
-        kind: "text",
-        position: { x: 12, y: 34 },
-        layout: { width: 240, height: 120 },
-        text: "",
-        title: "",
-        color: DEFAULT_ANNOTATION_COLOR,
-        member_ids: [],
-      },
-      {
-        id: "annotation-section",
-        kind: "section",
-        position: { x: 0, y: 0 },
-        layout: { width: 640, height: 400 },
-        text: "",
-        title: "Page ingestion",
-        color: DEFAULT_ANNOTATION_COLOR,
-        member_ids: [],
-      },
-    ]);
+describe("canvas notes", () => {
+  it("is born empty, selected and in the Graph it was dropped on", () => {
+    const note = createNoteNode({ x: 12, y: 34 }, "flow", "annotation-a");
 
-    const hydrated = annotationsFromPresentation({ annotations: serialized });
-    expect(hydrated.map(({ id, data }) => [id, data.kind, data.title])).toEqual(
-      [
-        ["annotation-text", "text", ""],
-        ["annotation-section", "section", "Page ingestion"],
-      ],
-    );
-    expect(hydrated[0]).toEqual({
-      id: "annotation-text",
-      type: ANNOTATION_NODE_TYPE,
+    expect(note).toEqual({
+      id: "annotation-a",
+      graphId: "flow",
       position: { x: 12, y: 34 },
-      zIndex: ANNOTATION_Z_INDEX,
+      selected: true,
       data: {
-        kind: "text",
         layout: { width: 240, height: 120 },
         text: "",
-        title: "",
-        color: DEFAULT_ANNOTATION_COLOR,
+        color: DEFAULT_CANVAS_COLOR,
       },
     });
   });
 
-  it("round-trips the explicit members of empty and populated graphs", () => {
-    const frame = {
-      id: "annotation-empty",
-      kind: "section" as const,
-      layout: { width: 640, height: 400 },
-      position: { x: 0, y: 0 },
-      text: "",
-      title: "Page ingestion",
-      color: DEFAULT_ANNOTATION_COLOR,
-      member_ids: [],
+  it("round-trips a saved note", () => {
+    const saved: CanvasNote = {
+      id: "annotation-a",
+      graph_id: "flow",
+      position: { x: 12, y: 34 },
+      layout: { width: 300, height: 90 },
+      text: "Check the 1901 sheet",
+      color: "#b45309",
     };
-    const annotations = [
-      frame,
-      {
-        ...frame,
-        id: "annotation-full",
-        member_ids: ["ocr", "annotation-note"],
-      },
-    ];
-    const hydrated = annotationsFromPresentation({ annotations });
-    expect(hydrated.map((node) => node.data.memberIds)).toEqual([
-      [],
-      ["ocr", "annotation-note"],
-    ]);
-    expect(serializeAnnotations(hydrated)).toStrictEqual(annotations);
+
+    const written = canvasNoteFromNode(noteNodeFromCanvas(saved));
+
+    expect(written).toEqual(saved);
   });
 
-  it("keeps words and members only on the kind that carries them", () => {
-    const section = createAnnotationNode(
-      "section",
-      { x: 0, y: 0 },
-      "annotation-s",
-    );
-    const note = createAnnotationNode("text", { x: 0, y: 0 }, "annotation-n");
-    const [serializedSection, serializedNote] = serializeAnnotations([
-      { ...section, data: { ...section.data, text: "stray", title: "Named" } },
-      {
-        ...note,
-        data: {
-          ...note.data,
-          text: "Body",
-          title: "stray",
-          memberIds: ["stray"],
-        },
+  it("keeps a note inside the size and length the server accepts", () => {
+    const note = createNoteNode({ x: 0, y: 0 }, null, "annotation-a");
+
+    const written = canvasNoteFromNode({
+      ...note,
+      data: {
+        ...note.data,
+        layout: { width: 1, height: 99_999 },
+        text: "x".repeat(8_001),
       },
-    ]);
-    expect(serializedSection).toMatchObject({ text: "", title: "Named" });
-    expect(serializedNote).toMatchObject({
-      text: "Body",
-      title: "",
-      member_ids: [],
     });
+
+    expect(written.layout).toEqual({ width: 24, height: 16_384 });
+    expect(written.text).toHaveLength(8_000);
   });
 
-  it("keeps selected annotations under default workflow node z-index", () => {
-    // React Flow adds SELECTED_NODE_Z (1000) when elevateNodesOnSelect is on.
-    expect(ANNOTATION_Z_INDEX + 1000).toBeLessThan(0);
-  });
-
-  it("normalizes hex colors and rejects anything else", () => {
-    expect(normalizeAnnotationColor("#b45309")).toBe("#b45309");
-    expect(normalizeAnnotationColor("#AbCDeF")).toBe("#abcdef");
-    expect(normalizeAnnotationColor("amber")).toBe(DEFAULT_ANNOTATION_COLOR);
-    expect(normalizeAnnotationColor("nope")).toBe(DEFAULT_ANNOTATION_COLOR);
+  it.each([
+    ["#b45309", "#b45309"],
+    ["#AbCDeF", "#abcdef"],
+    ["amber", DEFAULT_CANVAS_COLOR],
+    [null, DEFAULT_CANVAS_COLOR],
+  ])("reads the color %s as %s", (color, normalized) => {
+    expect(normalizeCanvasColor(color)).toBe(normalized);
   });
 });

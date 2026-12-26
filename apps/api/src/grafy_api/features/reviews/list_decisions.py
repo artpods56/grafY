@@ -33,27 +33,25 @@ class ListDecisions:
         workspace_id: UUID,
         project_id: UUID,
         actor: ActorContext,
-        graph_id: str,
         node_id: str,
         status: str | None = None,
         record_key: str | None = None,
     ) -> ReviewDecisionsResponse:
-        head, graph, node = await review_node(
+        head, canvas, node = await review_node(
             collaboration,
             workspace_id=workspace_id,
             project_id=project_id,
             actor=actor,
-            graph_id=graph_id,
             node_id=node_id,
         )
         del head
-        origin = decisions_origin(graph, node_id)
+        origin = decisions_origin(canvas, node_id)
         artifact_id, records = await self.reader.decisions(workspace_id, origin)
         inputs = await self.reader.inputs(
             runs=runs,
             workspace_id=workspace_id,
             project_id=project_id,
-            graph=graph,
+            canvas=canvas,
             node=node,
         )
         evidence = inputs.evidence
@@ -93,7 +91,6 @@ class ListDecisions:
             if evidence
             else (),
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             decisions_artifact_id=artifact_id,
             counts=counts,

@@ -1,12 +1,12 @@
-"""Collaborative Project head, commands, receipts and checkpoints (ADR 0020).
+"""Collaborative Project head, commands, receipts and checkpoints (ADR 0020, 0041).
 
-One room, one head, one command sequence per Project. Commands come in two
-layers: the per-graph commands that edit one Graph's ``GraphDocument``, and the
-project-level commands that rename the Project, add, rename and remove Graphs,
-place a call node, refresh a node, or wrap a per-graph command and point it at
-one Graph. The application layer accepts a batch, so
-``apply_project_commands`` is the one place that decides whether a whole batch
-goes in: it is atomic, and the rejection names the batch index that broke it.
+One room, one head, one command sequence per Project. A command edits one thing on
+the Project's canvas and says what it expects to find there, so two people editing
+different things never get in each other's way. Moves and removals carry no
+expectation: the last one wins, and removing what is already gone changes nothing.
+The application layer accepts a batch, so ``apply_project_commands`` is the one place
+that decides whether a whole batch goes in: it is atomic, and the rejection names the
+batch index that broke it.
 
 Everything here is a pure function of the values it is handed: no clock beyond
 ``_utc_now`` defaults, no I/O, no locks.
@@ -14,55 +14,67 @@ Everything here is a pure function of the values it is handed: no clock beyond
 
 import hmac
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
-from typing import Annotated, ClassVar, Literal, Self, cast
+from typing import Annotated, ClassVar, Literal, Self, assert_never, cast
 from uuid import UUID, uuid4
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidationError,
     field_validator,
+    model_serializer,
+    model_validator,
 )
 
+from grafy_core.domain.canvas_placement import (
+    place_card,
+    place_empty_graph,
+    place_node,
+)
 from grafy_core.domain.errors import CollaborationCommandRejectedError
 from grafy_core.domain.graph_documents import (
-    GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
-    GraphPoint,
-    GraphPresentationAnnotation,
-    GraphPresentationDocument,
-    GraphPresentationView,
-    GraphPresentationCard,
+    DEFAULT_ANNOTATION_COLOR,
+    AnnotationColor,
+    CanvasCard,
+    CanvasCardDraft,
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasNodeDraft,
+    CanvasNote,
+    CanvasOrigin,
+    CardSource,
+    GraphAnnotationLayout,
     GraphArtifactTypeBinding,
-    GraphDocument,
-    AgentContextLink,
-    GraphAgent,
-    GraphEdge,
     GraphIdentifier,
     GraphInputPlug,
-    GraphNode,
+    GraphName,
     GraphNodeLayout,
-    GraphOrigin,
+    GraphPoint,
+    GraphPresentationBinding,
+    GraphPresentationCardLayout,
+    ProjectView,
 )
 from grafy_core.domain.projects import validated_project_name
 from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    CALL_NODE_OPERATOR_VERSION,
+    CanvasDocument,
+    CanvasMemberKind,
     DuplicateGraphError,
     GraphCallCycleError,
-    GraphDefinition,
     GraphHasCallersError,
-    GraphName,
     MissingCalleeError,
-    ProjectDocument,
     ProjectDocumentError,
     UnknownGraphError,
+    UnknownNodeError,
+    is_call_node,
 )
 
 
@@ -80,12 +92,19 @@ class CommandReceiptOutcome(StrEnum):
     IDEMPOTENT_REPLAY = "idempotent_replay"
 
 
-class GraphCommandKind(StrEnum):
-    ADD_AGENT = "add_agent"
-    CONFIGURE_AGENT = "configure_agent"
-    REMOVE_AGENT = "remove_agent"
+class ProjectCommandKind(StrEnum):
+    RENAME_PROJECT = "rename_project"
+
+    CREATE_GRAPH = "create_graph"
+    RENAME_GRAPH = "rename_graph"
+    UPDATE_GRAPH_STYLE = "update_graph_style"
+    MOVE_EMPTY_GRAPH = "move_empty_graph"
+    ASSIGN_TO_GRAPH = "assign_to_graph"
+    DISSOLVE_GRAPH = "dissolve_graph"
+    REMOVE_GRAPH = "remove_graph"
+
     ADD_NODE = "add_node"
-    DUPLICATE_NODE = "duplicate_node"
+    DUPLICATE_NODES = "duplicate_nodes"
     REMOVE_NODES = "remove_nodes"
     MOVE_NODES = "move_nodes"
     UPDATE_NODE_CONFIGURATION = "update_node_configuration"
@@ -99,26 +118,29 @@ class GraphCommandKind(StrEnum):
     )
     SET_NODE_ARTIFACT_TYPE_BINDING = "set_node_artifact_type_binding"
     CLEAR_NODE_ARTIFACT_TYPE_BINDING = "clear_node_artifact_type_binding"
+    REFRESH_NODE = "refresh_node"
+
     ADD_EDGE = "add_edge"
     UPDATE_EDGE = "update_edge"
     REMOVE_EDGES = "remove_edges"
     ADD_ORIGIN = "add_origin"
     UPDATE_ORIGIN = "update_origin"
     REMOVE_ORIGINS = "remove_origins"
-    REPLACE_DOCUMENT = "replace_document"
-    REPLACE_PRESENTATION = "replace_presentation"
+
+    ADD_CARD = "add_card"
+    UPDATE_CARD = "update_card"
     MOVE_CARDS = "move_cards"
-    MOVE_ANNOTATIONS = "move_annotations"
+    REMOVE_CARDS = "remove_cards"
+    UPSERT_BINDING = "upsert_binding"
+    REMOVE_BINDINGS = "remove_bindings"
+    ADD_NOTE = "add_note"
+    UPDATE_NOTE = "update_note"
+    MOVE_NOTES = "move_notes"
+    REMOVE_NOTES = "remove_notes"
+    UPSERT_VIEW = "upsert_view"
+    REMOVE_VIEW = "remove_view"
 
-
-class ProjectCommandKind(StrEnum):
-    RENAME_PROJECT = "rename_project"
-    ADD_GRAPH = "add_graph"
-    RENAME_GRAPH = "rename_graph"
-    REMOVE_GRAPH = "remove_graph"
-    REFRESH_NODE = "refresh_node"
-    ADD_CALL_NODE = "add_call_node"
-    IN_GRAPH = "in_graph"
+    REPLACE_CANVAS = "replace_canvas"
 
 
 class CollaborationValue(BaseModel):
@@ -127,228 +149,6 @@ class CollaborationValue(BaseModel):
         frozen=True,
         allow_inf_nan=False,
     )
-
-
-class AddAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.ADD_AGENT] = GraphCommandKind.ADD_AGENT
-    agent: GraphAgent
-
-
-class ConfigureAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.CONFIGURE_AGENT] = GraphCommandKind.CONFIGURE_AGENT
-    agent: GraphAgent
-
-
-class RemoveAgentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REMOVE_AGENT] = GraphCommandKind.REMOVE_AGENT
-    agent_id: GraphIdentifier
-
-
-class AddNodeCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.ADD_NODE] = GraphCommandKind.ADD_NODE
-    node: GraphNode
-
-
-class DuplicateNodeCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.DUPLICATE_NODE] = GraphCommandKind.DUPLICATE_NODE
-    source_node_id: str
-    node: GraphNode
-
-
-class RemoveNodesCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REMOVE_NODES] = GraphCommandKind.REMOVE_NODES
-    node_ids: tuple[str, ...] = Field(min_length=1)
-
-
-class MoveNodePosition(CollaborationValue):
-    node_id: str
-    x: float
-    y: float
-
-
-class MoveNodesCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.MOVE_NODES] = GraphCommandKind.MOVE_NODES
-    positions: tuple[MoveNodePosition, ...] = Field(min_length=1)
-
-
-class UpdateNodeConfigurationCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.UPDATE_NODE_CONFIGURATION] = (
-        GraphCommandKind.UPDATE_NODE_CONFIGURATION
-    )
-    node_id: str
-    field: str
-    value: object
-    expected_value: object | None = None
-
-
-class UpdateNodeLayoutCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.UPDATE_NODE_LAYOUT] = (
-        GraphCommandKind.UPDATE_NODE_LAYOUT
-    )
-    node_id: str
-    layout: GraphNodeLayout | None
-    expected_layout: GraphNodeLayout | None = None
-
-
-class SetNodeInputPlugsCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.SET_NODE_INPUT_PLUGS] = (
-        GraphCommandKind.SET_NODE_INPUT_PLUGS
-    )
-    node_id: str
-    input_plugs: tuple[GraphInputPlug, ...]
-    expected_plug_ids: tuple[str, ...]
-
-
-class UpdateNodeConfigurationAndInputPlugsCommand(CollaborationValue):
-    """Atomic Schema Builder (and similar) config+plug compound gesture."""
-
-    kind: Literal[GraphCommandKind.UPDATE_NODE_CONFIGURATION_AND_INPUT_PLUGS] = (
-        GraphCommandKind.UPDATE_NODE_CONFIGURATION_AND_INPUT_PLUGS
-    )
-    node_id: str
-    config: dict[str, object]
-    input_plugs: tuple[GraphInputPlug, ...]
-    expected_config: dict[str, object]
-    expected_plug_ids: tuple[str, ...]
-
-
-class SetNodeArtifactTypeBindingCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.SET_NODE_ARTIFACT_TYPE_BINDING] = (
-        GraphCommandKind.SET_NODE_ARTIFACT_TYPE_BINDING
-    )
-    node_id: str
-    binding: GraphArtifactTypeBinding
-    expected_binding: GraphArtifactTypeBinding | None = None
-
-
-class ClearNodeArtifactTypeBindingCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.CLEAR_NODE_ARTIFACT_TYPE_BINDING] = (
-        GraphCommandKind.CLEAR_NODE_ARTIFACT_TYPE_BINDING
-    )
-    node_id: str
-    variable: str
-    expected_binding: GraphArtifactTypeBinding
-
-
-class AddEdgeCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.ADD_EDGE] = GraphCommandKind.ADD_EDGE
-    edge: GraphEdge
-
-
-class UpdateEdgeCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.UPDATE_EDGE] = GraphCommandKind.UPDATE_EDGE
-    edge: GraphEdge
-    expected_edge: GraphEdge
-
-
-class RemoveEdgesCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REMOVE_EDGES] = GraphCommandKind.REMOVE_EDGES
-    edge_ids: tuple[str, ...] = Field(min_length=1)
-
-
-class AddOriginCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.ADD_ORIGIN] = GraphCommandKind.ADD_ORIGIN
-    origin: GraphOrigin
-
-
-class UpdateOriginCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.UPDATE_ORIGIN] = GraphCommandKind.UPDATE_ORIGIN
-    origin: GraphOrigin
-    expected_origin: GraphOrigin
-
-
-class RemoveOriginsCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REMOVE_ORIGINS] = GraphCommandKind.REMOVE_ORIGINS
-    origin_ids: tuple[str, ...] = Field(min_length=1)
-
-
-class ReplaceDocumentCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REPLACE_DOCUMENT] = GraphCommandKind.REPLACE_DOCUMENT
-    document: GraphDocument
-
-
-class PresentationReplacement(GraphPresentationDocument):
-    """A whole presentation that must name its views.
-
-    A stored presentation defaults to no views. Here an omission would delete every
-    saved view, so the sender has to say which ones stay.
-    """
-
-    # Dropping the inherited default is the point, and Pydantic fields are keyword-only.
-    views: tuple[GraphPresentationView, ...] = Field(  # pyright: ignore[reportGeneralTypeIssues]
-        max_length=GRAPH_PRESENTATION_VIEWS_MAX_COUNT
-    )
-
-    @classmethod
-    def from_document(cls, presentation: GraphPresentationDocument) -> Self:
-        if "views" not in presentation.model_fields_set:
-            raise ValueError(
-                "A presentation replacement must include views: pass the saved "
-                "views to keep them, or views=() to delete them"
-            )
-        return cls.model_validate(dict(presentation))
-
-    def to_document(self) -> GraphPresentationDocument:
-        return GraphPresentationDocument.model_validate(dict(self))
-
-
-class ReplacePresentationCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.REPLACE_PRESENTATION] = (
-        GraphCommandKind.REPLACE_PRESENTATION
-    )
-    presentation: PresentationReplacement
-
-
-class MoveCardPosition(CollaborationValue):
-    card_id: str
-    x: float
-    y: float
-
-
-class MoveCardsCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.MOVE_CARDS] = GraphCommandKind.MOVE_CARDS
-    positions: tuple[MoveCardPosition, ...] = Field(min_length=1)
-
-
-class MoveAnnotationPosition(CollaborationValue):
-    annotation_id: str
-    x: float
-    y: float
-
-
-class MoveAnnotationsCommand(CollaborationValue):
-    kind: Literal[GraphCommandKind.MOVE_ANNOTATIONS] = GraphCommandKind.MOVE_ANNOTATIONS
-    positions: tuple[MoveAnnotationPosition, ...] = Field(min_length=1)
-
-
-GraphCommand = Annotated[
-    AddAgentCommand
-    | ConfigureAgentCommand
-    | RemoveAgentCommand
-    | AddNodeCommand
-    | DuplicateNodeCommand
-    | RemoveNodesCommand
-    | MoveNodesCommand
-    | UpdateNodeConfigurationCommand
-    | UpdateNodeLayoutCommand
-    | SetNodeInputPlugsCommand
-    | UpdateNodeConfigurationAndInputPlugsCommand
-    | SetNodeArtifactTypeBindingCommand
-    | ClearNodeArtifactTypeBindingCommand
-    | AddEdgeCommand
-    | UpdateEdgeCommand
-    | RemoveEdgesCommand
-    | AddOriginCommand
-    | UpdateOriginCommand
-    | RemoveOriginsCommand
-    | ReplaceDocumentCommand
-    | ReplacePresentationCommand
-    | MoveCardsCommand
-    | MoveAnnotationsCommand,
-    Field(discriminator="kind"),
-]
-
-GRAPH_COMMAND_ADAPTER: TypeAdapter[GraphCommand] = TypeAdapter(GraphCommand)
 
 
 class RenameProjectCommand(CollaborationValue):
@@ -362,11 +162,29 @@ class RenameProjectCommand(CollaborationValue):
         return validated_project_name(value)
 
 
-class AddGraphCommand(CollaborationValue):
-    kind: Literal[ProjectCommandKind.ADD_GRAPH] = ProjectCommandKind.ADD_GRAPH
+# --- Graphs -----------------------------------------------------------------------
+
+
+class GraphMemberAssignment(CollaborationValue):
+    """One item to move between Graphs, and the Graph it was last seen in."""
+
+    kind: CanvasMemberKind
+    id: GraphIdentifier
+    expected_graph_id: GraphIdentifier | None
+
+
+class CreateGraphCommand(CollaborationValue):
+    """Draw a frame, around existing items or empty.
+
+    An empty one without a position gets a free place on the canvas.
+    """
+
+    kind: Literal[ProjectCommandKind.CREATE_GRAPH] = ProjectCommandKind.CREATE_GRAPH
     graph_id: GraphIdentifier
     name: GraphName
-    document: GraphDocument = Field(default_factory=GraphDocument)
+    color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
+    empty_position: GraphPoint | None = None
+    member_assignments: tuple[GraphMemberAssignment, ...] = ()
 
 
 class RenameGraphCommand(CollaborationValue):
@@ -376,9 +194,144 @@ class RenameGraphCommand(CollaborationValue):
     expected_name: GraphName
 
 
+class UpdateGraphStyleCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.UPDATE_GRAPH_STYLE] = (
+        ProjectCommandKind.UPDATE_GRAPH_STYLE
+    )
+    graph_id: GraphIdentifier
+    color: AnnotationColor
+    expected_color: AnnotationColor
+
+
+class MoveEmptyGraphCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.MOVE_EMPTY_GRAPH] = (
+        ProjectCommandKind.MOVE_EMPTY_GRAPH
+    )
+    graph_id: GraphIdentifier
+    position: GraphPoint
+
+
+class AssignToGraphCommand(CollaborationValue):
+    """Move items into one Graph, or out of every Graph when ``graph_id`` is None."""
+
+    kind: Literal[ProjectCommandKind.ASSIGN_TO_GRAPH] = (
+        ProjectCommandKind.ASSIGN_TO_GRAPH
+    )
+    graph_id: GraphIdentifier | None
+    assignments: tuple[GraphMemberAssignment, ...] = Field(min_length=1)
+
+
+class DissolveGraphCommand(CollaborationValue):
+    """Drop a frame and keep what was in it."""
+
+    kind: Literal[ProjectCommandKind.DISSOLVE_GRAPH] = ProjectCommandKind.DISSOLVE_GRAPH
+    graph_id: GraphIdentifier
+    expected_member_ids: tuple[GraphIdentifier, ...]
+
+
 class RemoveGraphCommand(CollaborationValue):
+    """Drop a frame with everything in it."""
+
     kind: Literal[ProjectCommandKind.REMOVE_GRAPH] = ProjectCommandKind.REMOVE_GRAPH
     graph_id: GraphIdentifier
+    expected_member_ids: tuple[GraphIdentifier, ...]
+
+
+# --- Nodes ------------------------------------------------------------------------
+
+
+class AddNodeCommand(CollaborationValue):
+    """Add a step, a module step or a call of a Graph."""
+
+    kind: Literal[ProjectCommandKind.ADD_NODE] = ProjectCommandKind.ADD_NODE
+    node: CanvasNodeDraft
+
+
+class NodeDuplicate(CollaborationValue):
+    source_node_id: GraphIdentifier
+    node: CanvasNodeDraft
+
+
+class DuplicateNodesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.DUPLICATE_NODES] = (
+        ProjectCommandKind.DUPLICATE_NODES
+    )
+    duplicates: tuple[NodeDuplicate, ...] = Field(min_length=1)
+
+
+class RemoveNodesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_NODES] = ProjectCommandKind.REMOVE_NODES
+    node_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class MoveNodePosition(CollaborationValue):
+    node_id: str
+    x: float
+    y: float
+
+
+class MoveNodesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.MOVE_NODES] = ProjectCommandKind.MOVE_NODES
+    positions: tuple[MoveNodePosition, ...] = Field(min_length=1)
+
+
+class UpdateNodeConfigurationCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.UPDATE_NODE_CONFIGURATION] = (
+        ProjectCommandKind.UPDATE_NODE_CONFIGURATION
+    )
+    node_id: str
+    field: str
+    value: object
+    expected_value: object | None = None
+
+
+class UpdateNodeLayoutCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.UPDATE_NODE_LAYOUT] = (
+        ProjectCommandKind.UPDATE_NODE_LAYOUT
+    )
+    node_id: str
+    layout: GraphNodeLayout | None
+    expected_layout: GraphNodeLayout | None = None
+
+
+class SetNodeInputPlugsCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.SET_NODE_INPUT_PLUGS] = (
+        ProjectCommandKind.SET_NODE_INPUT_PLUGS
+    )
+    node_id: str
+    input_plugs: tuple[GraphInputPlug, ...]
+    expected_plug_ids: tuple[str, ...]
+
+
+class UpdateNodeConfigurationAndInputPlugsCommand(CollaborationValue):
+    """Atomic Schema Builder (and similar) config+plug compound gesture."""
+
+    kind: Literal[ProjectCommandKind.UPDATE_NODE_CONFIGURATION_AND_INPUT_PLUGS] = (
+        ProjectCommandKind.UPDATE_NODE_CONFIGURATION_AND_INPUT_PLUGS
+    )
+    node_id: str
+    config: dict[str, object]
+    input_plugs: tuple[GraphInputPlug, ...]
+    expected_config: dict[str, object]
+    expected_plug_ids: tuple[str, ...]
+
+
+class SetNodeArtifactTypeBindingCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.SET_NODE_ARTIFACT_TYPE_BINDING] = (
+        ProjectCommandKind.SET_NODE_ARTIFACT_TYPE_BINDING
+    )
+    node_id: str
+    binding: GraphArtifactTypeBinding
+    expected_binding: GraphArtifactTypeBinding | None = None
+
+
+class ClearNodeArtifactTypeBindingCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.CLEAR_NODE_ARTIFACT_TYPE_BINDING] = (
+        ProjectCommandKind.CLEAR_NODE_ARTIFACT_TYPE_BINDING
+    )
+    node_id: str
+    variable: str
+    expected_binding: GraphArtifactTypeBinding
 
 
 class RefreshNodeCommand(CollaborationValue):
@@ -389,50 +342,252 @@ class RefreshNodeCommand(CollaborationValue):
     """
 
     kind: Literal[ProjectCommandKind.REFRESH_NODE] = ProjectCommandKind.REFRESH_NODE
-    graph_id: GraphIdentifier
     node_id: GraphIdentifier
     expected_generation: int = Field(ge=0)
 
 
-class AddCallNodeCommand(CollaborationValue):
-    """Place a sibling Graph as a node in another Graph."""
-
-    kind: Literal[ProjectCommandKind.ADD_CALL_NODE] = ProjectCommandKind.ADD_CALL_NODE
-    graph_id: GraphIdentifier
-    node_id: GraphIdentifier
-    callee_graph_id: GraphIdentifier
-    position: GraphPoint
+# --- Edges and origins ------------------------------------------------------------
 
 
-class InGraphCommand(CollaborationValue):
-    """Apply one per-graph command to one Graph of the Project."""
+class AddEdgeCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.ADD_EDGE] = ProjectCommandKind.ADD_EDGE
+    edge: CanvasEdge
 
-    kind: Literal[ProjectCommandKind.IN_GRAPH] = ProjectCommandKind.IN_GRAPH
-    graph_id: GraphIdentifier
-    command: GraphCommand
+
+class UpdateEdgeCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.UPDATE_EDGE] = ProjectCommandKind.UPDATE_EDGE
+    edge: CanvasEdge
+    expected_edge: CanvasEdge
+
+
+class RemoveEdgesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_EDGES] = ProjectCommandKind.REMOVE_EDGES
+    edge_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class AddOriginCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.ADD_ORIGIN] = ProjectCommandKind.ADD_ORIGIN
+    origin: CanvasOrigin
+
+
+class UpdateOriginCommand(CollaborationValue):
+    """Change a held value, its transport, or whether it is only an example."""
+
+    kind: Literal[ProjectCommandKind.UPDATE_ORIGIN] = ProjectCommandKind.UPDATE_ORIGIN
+    origin: CanvasOrigin
+    expected_origin: CanvasOrigin
+
+
+class RemoveOriginsCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_ORIGINS] = ProjectCommandKind.REMOVE_ORIGINS
+    origin_ids: tuple[str, ...] = Field(min_length=1)
+
+
+# --- Cards, notes, selection links and views --------------------------------------
+
+
+class CanvasPatch(CollaborationValue):
+    """Named fields of one item. A field left out is neither read nor changed.
+
+    Leaving a field out and setting it to ``null`` are different things, so only the
+    fields that were given are ever sent on.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        allow_inf_nan=False,
+        json_schema_mode_override="validation",
+    )
+
+    @model_serializer(mode="wrap")
+    def only_given_fields(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        dumped = cast(dict[str, object], handler(self))
+        return {name: dumped[name] for name in dumped if name in self.model_fields_set}
+
+
+class CanvasCardPatch(CanvasPatch):
+    layout: GraphPresentationCardLayout | None = None
+    mode: str | None = Field(default=None, max_length=255)
+    title: str | None = Field(default=None, max_length=160)
+    source: CardSource | None = None
+
+
+class CanvasNotePatch(CanvasPatch):
+    layout: GraphAnnotationLayout | None = None
+    text: str | None = Field(default=None, max_length=8_000)
+    color: AnnotationColor | None = None
+
+    @model_validator(mode="after")
+    def require_values(self) -> Self:
+        for name in sorted(self.model_fields_set):
+            if getattr(self, name) is None:
+                raise ValueError(f"A note cannot go without its {name}")
+        return self
+
+
+def _require_same_fields(patch: CanvasPatch, expected: CanvasPatch) -> None:
+    if not patch.model_fields_set:
+        raise ValueError("A patch must change at least one field")
+    if patch.model_fields_set != expected.model_fields_set:
+        raise ValueError("A patch and its expected values must name the same fields")
+
+
+class AddCardCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.ADD_CARD] = ProjectCommandKind.ADD_CARD
+    card: CanvasCardDraft
+
+
+class UpdateCardCommand(CollaborationValue):
+    """Change some fields of a card, each compared with what the sender saw."""
+
+    kind: Literal[ProjectCommandKind.UPDATE_CARD] = ProjectCommandKind.UPDATE_CARD
+    card_id: str
+    patch: CanvasCardPatch
+    expected: CanvasCardPatch
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> Self:
+        _require_same_fields(self.patch, self.expected)
+        return self
+
+
+class MoveCardPosition(CollaborationValue):
+    card_id: str
+    x: float
+    y: float
+
+
+class MoveCardsCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.MOVE_CARDS] = ProjectCommandKind.MOVE_CARDS
+    positions: tuple[MoveCardPosition, ...] = Field(min_length=1)
+
+
+class RemoveCardsCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_CARDS] = ProjectCommandKind.REMOVE_CARDS
+    card_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class UpsertBindingCommand(CollaborationValue):
+    """Add a selection link between two cards, or change the one that was seen."""
+
+    kind: Literal[ProjectCommandKind.UPSERT_BINDING] = ProjectCommandKind.UPSERT_BINDING
+    binding: GraphPresentationBinding
+    expected_binding: GraphPresentationBinding | None = None
+
+
+class RemoveBindingsCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_BINDINGS] = (
+        ProjectCommandKind.REMOVE_BINDINGS
+    )
+    binding_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class AddNoteCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.ADD_NOTE] = ProjectCommandKind.ADD_NOTE
+    note: CanvasNote
+
+
+class UpdateNoteCommand(CollaborationValue):
+    """Change some fields of a note, each compared with what the sender saw."""
+
+    kind: Literal[ProjectCommandKind.UPDATE_NOTE] = ProjectCommandKind.UPDATE_NOTE
+    note_id: str
+    patch: CanvasNotePatch
+    expected: CanvasNotePatch
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> Self:
+        _require_same_fields(self.patch, self.expected)
+        return self
+
+
+class MoveNotePosition(CollaborationValue):
+    note_id: str
+    x: float
+    y: float
+
+
+class MoveNotesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.MOVE_NOTES] = ProjectCommandKind.MOVE_NOTES
+    positions: tuple[MoveNotePosition, ...] = Field(min_length=1)
+
+
+class RemoveNotesCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_NOTES] = ProjectCommandKind.REMOVE_NOTES
+    note_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class UpsertViewCommand(CollaborationValue):
+    """Add a view, or replace the one that was seen."""
+
+    kind: Literal[ProjectCommandKind.UPSERT_VIEW] = ProjectCommandKind.UPSERT_VIEW
+    view: ProjectView
+    expected_view: ProjectView | None = None
+
+
+class RemoveViewCommand(CollaborationValue):
+    kind: Literal[ProjectCommandKind.REMOVE_VIEW] = ProjectCommandKind.REMOVE_VIEW
+    view_id: str
+
+
+class ReplaceCanvasCommand(CollaborationValue):
+    """Overwrite the whole canvas. Only accepted at the sequence the sender read."""
+
+    kind: Literal[ProjectCommandKind.REPLACE_CANVAS] = ProjectCommandKind.REPLACE_CANVAS
+    document: CanvasDocument
 
 
 ProjectCommand = Annotated[
     RenameProjectCommand
-    | AddGraphCommand
+    | CreateGraphCommand
     | RenameGraphCommand
+    | UpdateGraphStyleCommand
+    | MoveEmptyGraphCommand
+    | AssignToGraphCommand
+    | DissolveGraphCommand
     | RemoveGraphCommand
+    | AddNodeCommand
+    | DuplicateNodesCommand
+    | RemoveNodesCommand
+    | MoveNodesCommand
+    | UpdateNodeConfigurationCommand
+    | UpdateNodeLayoutCommand
+    | SetNodeInputPlugsCommand
+    | UpdateNodeConfigurationAndInputPlugsCommand
+    | SetNodeArtifactTypeBindingCommand
+    | ClearNodeArtifactTypeBindingCommand
     | RefreshNodeCommand
-    | AddCallNodeCommand
-    | InGraphCommand,
+    | AddEdgeCommand
+    | UpdateEdgeCommand
+    | RemoveEdgesCommand
+    | AddOriginCommand
+    | UpdateOriginCommand
+    | RemoveOriginsCommand
+    | AddCardCommand
+    | UpdateCardCommand
+    | MoveCardsCommand
+    | RemoveCardsCommand
+    | UpsertBindingCommand
+    | RemoveBindingsCommand
+    | AddNoteCommand
+    | UpdateNoteCommand
+    | MoveNotesCommand
+    | RemoveNotesCommand
+    | UpsertViewCommand
+    | RemoveViewCommand
+    | ReplaceCanvasCommand,
     Field(discriminator="kind"),
 ]
 
 PROJECT_COMMAND_ADAPTER: TypeAdapter[ProjectCommand] = TypeAdapter(ProjectCommand)
 
 
-def empty_project_document(graph_id: str, graph_name: str = "Main") -> ProjectDocument:
-    """A new Project: one empty Graph with something to open on."""
-    return ProjectDocument(
-        graphs=(
-            GraphDefinition(id=graph_id, name=graph_name, document=GraphDocument()),
-        )
-    )
+def empty_canvas_document() -> CanvasDocument:
+    """A new Project: an empty canvas."""
+    return CanvasDocument()
 
 
 def canonical_batch_payload(commands: Sequence[ProjectCommand]) -> bytes:
@@ -472,19 +627,13 @@ def command_hmac_digest(
 
 
 def command_requires_exact_sequence(commands: Sequence[ProjectCommand]) -> bool:
-    """Whether a batch replaces a whole document and so must be accepted in order.
+    """Whether a batch replaces the whole canvas and so must be accepted in order.
 
-    A whole-document or whole-presentation replace carries no compare-and-set:
-    it silently overwrites whatever arrived while it was in flight, so the
-    application layer only accepts it at the exact sequence the client read.
+    A replacement carries no compare-and-set: it silently overwrites whatever arrived
+    while it was in flight, so the application layer only accepts it at the exact
+    sequence the client read.
     """
-    return any(
-        isinstance(command, InGraphCommand)
-        and isinstance(
-            command.command, (ReplaceDocumentCommand, ReplacePresentationCommand)
-        )
-        for command in commands
-    )
+    return any(isinstance(command, ReplaceCanvasCommand) for command in commands)
 
 
 def _json_equal(left: object, right: object) -> bool:
@@ -509,47 +658,751 @@ def _rejected(code: str, message: str) -> CollaborationCommandRejectedError:
     return CollaborationCommandRejectedError(code=code, message=message)
 
 
-def _node_or_raise(document: GraphDocument, node_id: str) -> GraphNode:
-    for node in document.nodes:
-        if node.id == node_id:
-            return node
-    raise _rejected(
-        code="missing_node",
-        message=f"Graph command targets missing node {node_id}",
+def _require(document_ids: Iterable[str], wanted: Iterable[str], what: str) -> None:
+    known = set(document_ids)
+    for item_id in wanted:
+        if item_id not in known:
+            raise _missing(what, item_id)
+
+
+def _missing(what: str, item_id: str) -> CollaborationCommandRejectedError:
+    return _rejected(
+        code=f"missing_{what}",
+        message=f"Command targets missing {what} {item_id}",
     )
 
 
-def _edge_or_raise(document: GraphDocument, edge_id: str) -> GraphEdge:
-    for edge in document.edges:
-        if edge.id == edge_id:
-            return edge
-    raise _rejected(
-        code="missing_edge",
-        message=f"Graph command targets missing edge {edge_id}",
-    )
+def _refuse_duplicate(document_ids: Iterable[str], item_id: str, what: str) -> None:
+    if item_id in document_ids:
+        raise _rejected(
+            code=f"duplicate_{what}",
+            message=f"Command adds duplicate {what} {item_id}",
+        )
 
 
-def _origin_or_raise(
-    document: GraphDocument,
-    origin_id: str,
-) -> GraphOrigin:
-    for origin in document.origins:
-        if origin.id == origin_id:
-            return origin
-    raise _rejected(
-        code="missing_origin",
-        message=f"Graph command targets missing origin {origin_id}",
-    )
+def _node_or_raise(document: CanvasDocument, node_id: str) -> CanvasNode:
+    try:
+        return document.get_node(node_id)
+    except UnknownNodeError as exc:
+        raise _missing("node", node_id) from exc
+
+
+def _graph_or_raise(document: CanvasDocument, graph_id: str) -> CanvasGraph:
+    """The Graph a command names, or the rejection the room reports."""
+    try:
+        return document.get_graph(graph_id)
+    except UnknownGraphError as exc:
+        raise _rejected(
+            code="unknown_graph",
+            message=f"Project has no graph {graph_id!r}",
+        ) from exc
 
 
 def _binding_for_variable(
-    node: GraphNode,
+    node: CanvasNode,
     variable: str,
 ) -> GraphArtifactTypeBinding | None:
     for binding in node.artifact_type_bindings:
         if binding.variable == variable:
             return binding
     return None
+
+
+#: The document rules a command can break, with the code each reports. Anything else
+#: the document rejects is an invalid document.
+_DOCUMENT_REJECTIONS: tuple[tuple[type[ProjectDocumentError], str], ...] = (
+    (GraphHasCallersError, "graph_has_callers"),
+    (GraphCallCycleError, "graph_call_cycle"),
+    (MissingCalleeError, "missing_callee"),
+    (DuplicateGraphError, "duplicate_graph"),
+    (UnknownGraphError, "unknown_graph"),
+)
+
+
+def _document_rejection(
+    kind: str,
+    exc: ProjectDocumentError | ValidationError,
+) -> CollaborationCommandRejectedError:
+    """Name the rule a broken document broke, in the code the room reports."""
+    if isinstance(exc, ValidationError):
+        violations = "; ".join(
+            error["msg"].removeprefix("Value error, ") for error in exc.errors()
+        )
+        return _rejected(
+            code="invalid_document",
+            message=f"{kind} command would leave the document invalid: {violations}",
+        )
+    for error_type, code in _DOCUMENT_REJECTIONS:
+        if isinstance(exc, error_type):
+            return _rejected(code=code, message=str(exc))
+    return _rejected(code="invalid_document", message=str(exc))
+
+
+def apply_project_commands(
+    *,
+    name: str,
+    document: CanvasDocument,
+    commands: Sequence[ProjectCommand],
+) -> tuple[str, CanvasDocument]:
+    """Apply an ordered batch of project commands, all of them or none.
+
+    The batch is a fold over pure document values, so a rejection part-way
+    through leaves the caller's values untouched. The rejection names the index
+    that broke, because the client resends the batch from there. Every way a
+    command can fail surfaces as a rejection: any other exception escaping here
+    tears down the caller's room session.
+    """
+    if not commands:
+        raise ValueError("Project command batch must not be empty")
+
+    current_name = name
+    current = document
+    for index, command in enumerate(commands):
+        try:
+            if isinstance(command, RenameProjectCommand):
+                current_name = _renamed_project(current_name, command)
+            else:
+                current = _apply_canvas_command(current, command)
+        except CollaborationCommandRejectedError as exc:
+            raise _at_index(index, exc) from exc
+        except (ProjectDocumentError, ValidationError) as exc:
+            raise _at_index(index, _document_rejection(command.kind, exc)) from exc
+    return current_name, current
+
+
+def commands_as_applied(
+    commands: Sequence[ProjectCommand], document: CanvasDocument
+) -> tuple[ProjectCommand, ...]:
+    """An accepted batch with the places the server chose filled in.
+
+    ``document`` is the canvas the batch left behind. Peers replay the batch on their
+    own copy, and only the server knows where it put what came without a position.
+    What the batch added and then removed again has no place left; any will do.
+    """
+    nowhere = GraphPoint(x=0, y=0)
+    nodes = {node.id: node.position for node in document.nodes}
+    cards = {card.id: card.position for card in document.cards}
+    corners = {graph.id: graph.empty_position for graph in document.graphs}
+
+    def placed(node: CanvasNodeDraft) -> CanvasNodeDraft:
+        if node.position is not None:
+            return node
+        return node.model_copy(update={"position": nodes.get(node.id, nowhere)})
+
+    applied: list[ProjectCommand] = []
+    for command in commands:
+        if isinstance(command, AddNodeCommand):
+            command = command.model_copy(update={"node": placed(command.node)})
+        elif isinstance(command, DuplicateNodesCommand):
+            duplicates = tuple(
+                item.model_copy(update={"node": placed(item.node)})
+                for item in command.duplicates
+            )
+            command = command.model_copy(update={"duplicates": duplicates})
+        elif isinstance(command, AddCardCommand) and command.card.position is None:
+            position = cards.get(command.card.id, nowhere)
+            card = command.card.model_copy(update={"position": position})
+            command = command.model_copy(update={"card": card})
+        elif (
+            isinstance(command, CreateGraphCommand)
+            and command.empty_position is None
+            and not command.member_assignments
+        ):
+            corner = corners.get(command.graph_id) or nowhere
+            command = command.model_copy(update={"empty_position": corner})
+        applied.append(command)
+    return tuple(applied)
+
+
+def _at_index(
+    index: int, rejection: CollaborationCommandRejectedError
+) -> CollaborationCommandRejectedError:
+    return _rejected(
+        code=rejection.error_code,
+        message=f"Project command batch rejected at index {index}: {rejection}",
+    )
+
+
+def _renamed_project(name: str, command: RenameProjectCommand) -> str:
+    if name != command.expected_name:
+        raise _field_conflict(
+            f"Project name conflict: expected {command.expected_name!r}, "
+            f"actual {name!r}"
+        )
+    return command.name
+
+
+type _GraphCommand = (
+    CreateGraphCommand
+    | RenameGraphCommand
+    | UpdateGraphStyleCommand
+    | MoveEmptyGraphCommand
+    | AssignToGraphCommand
+    | DissolveGraphCommand
+    | RemoveGraphCommand
+)
+type _NodeCommand = (
+    AddNodeCommand
+    | DuplicateNodesCommand
+    | RemoveNodesCommand
+    | MoveNodesCommand
+    | UpdateNodeConfigurationCommand
+    | UpdateNodeLayoutCommand
+    | SetNodeInputPlugsCommand
+    | UpdateNodeConfigurationAndInputPlugsCommand
+    | SetNodeArtifactTypeBindingCommand
+    | ClearNodeArtifactTypeBindingCommand
+    | RefreshNodeCommand
+)
+type _WiringCommand = (
+    AddEdgeCommand
+    | UpdateEdgeCommand
+    | RemoveEdgesCommand
+    | AddOriginCommand
+    | UpdateOriginCommand
+    | RemoveOriginsCommand
+)
+type _PresentationCommand = (
+    AddCardCommand
+    | UpdateCardCommand
+    | MoveCardsCommand
+    | RemoveCardsCommand
+    | UpsertBindingCommand
+    | RemoveBindingsCommand
+    | AddNoteCommand
+    | UpdateNoteCommand
+    | MoveNotesCommand
+    | RemoveNotesCommand
+    | UpsertViewCommand
+    | RemoveViewCommand
+)
+
+
+def _apply_canvas_command(
+    document: CanvasDocument,
+    command: (
+        _GraphCommand
+        | _NodeCommand
+        | _WiringCommand
+        | _PresentationCommand
+        | ReplaceCanvasCommand
+    ),
+) -> CanvasDocument:
+    match command:
+        case ReplaceCanvasCommand():
+            return command.document
+        case (
+            CreateGraphCommand()
+            | RenameGraphCommand()
+            | UpdateGraphStyleCommand()
+            | MoveEmptyGraphCommand()
+            | AssignToGraphCommand()
+            | DissolveGraphCommand()
+            | RemoveGraphCommand()
+        ):
+            return _apply_graph_command(document, command)
+        case (
+            AddNodeCommand()
+            | DuplicateNodesCommand()
+            | RemoveNodesCommand()
+            | MoveNodesCommand()
+            | UpdateNodeConfigurationCommand()
+            | UpdateNodeLayoutCommand()
+            | SetNodeInputPlugsCommand()
+            | UpdateNodeConfigurationAndInputPlugsCommand()
+            | SetNodeArtifactTypeBindingCommand()
+            | ClearNodeArtifactTypeBindingCommand()
+            | RefreshNodeCommand()
+        ):
+            return _apply_node_command(document, command)
+        case (
+            AddEdgeCommand()
+            | UpdateEdgeCommand()
+            | RemoveEdgesCommand()
+            | AddOriginCommand()
+            | UpdateOriginCommand()
+            | RemoveOriginsCommand()
+        ):
+            return _apply_wiring_command(document, command)
+        case _:
+            return _apply_presentation_command(document, command)
+
+
+# --- Graphs -----------------------------------------------------------------------
+
+
+def _apply_graph_command(
+    document: CanvasDocument, command: _GraphCommand
+) -> CanvasDocument:
+    if isinstance(command, CreateGraphCommand):
+        return _created_graph(document, command)
+    if isinstance(command, AssignToGraphCommand):
+        if command.graph_id is not None:
+            _graph_or_raise(document, command.graph_id)
+        return _assigned(document, command.graph_id, command.assignments)
+
+    graph = _graph_or_raise(document, command.graph_id)
+    match command:
+        case RenameGraphCommand():
+            if graph.name != command.expected_name:
+                raise _field_conflict(
+                    f"Graph {graph.id} name conflict: expected "
+                    f"{command.expected_name!r}, actual {graph.name!r}"
+                )
+            return document.rename_graph(graph.id, command.name)
+        case UpdateGraphStyleCommand():
+            if graph.color != command.expected_color:
+                raise _field_conflict(f"Color of graph {graph.id} changed")
+            return document.replace_graph(
+                graph.model_copy(update={"color": command.color})
+            )
+        case MoveEmptyGraphCommand():
+            if document.members_of(graph.id).ids:
+                raise _field_conflict(
+                    f"Graph {graph.id} is not empty: its frame follows its members"
+                )
+            return document.replace_graph(
+                graph.model_copy(update={"empty_position": command.position})
+            )
+        case DissolveGraphCommand():
+            _expect_members(document, graph, command.expected_member_ids)
+            return document.dissolve_graph(graph.id)
+        case RemoveGraphCommand():
+            _expect_members(document, graph, command.expected_member_ids)
+            return document.remove_graph(graph.id)
+        case _:
+            assert_never(command)
+
+
+def _created_graph(
+    document: CanvasDocument, command: CreateGraphCommand
+) -> CanvasDocument:
+    if any(graph.id == command.graph_id for graph in document.graphs):
+        raise _rejected(
+            code="duplicate_graph",
+            message=f"Project already has a graph {command.graph_id!r}",
+        )
+    corner = command.empty_position
+    if corner is None and not command.member_assignments:
+        corner = place_empty_graph(document, command.graph_id)
+    drawn = document.add_graph(
+        CanvasGraph(
+            id=command.graph_id,
+            name=command.name,
+            color=command.color,
+            empty_position=corner,
+        )
+    )
+    return _assigned(drawn, command.graph_id, command.member_assignments)
+
+
+def _assigned(
+    document: CanvasDocument,
+    graph_id: str | None,
+    assignments: Sequence[GraphMemberAssignment],
+) -> CanvasDocument:
+    """Move items to one Graph, each still where the sender last saw it."""
+    if not assignments:
+        return document
+    membership: dict[tuple[CanvasMemberKind, str], str | None] = {}
+    membership.update((("node", node.id), node.graph_id) for node in document.nodes)
+    membership.update((("card", card.id), card.graph_id) for card in document.cards)
+    membership.update((("note", note.id), note.graph_id) for note in document.notes)
+    chosen: dict[CanvasMemberKind, set[str]] = {
+        "node": set(),
+        "card": set(),
+        "note": set(),
+    }
+    for item in assignments:
+        if (item.kind, item.id) not in membership:
+            raise _missing(item.kind, item.id)
+        if membership[item.kind, item.id] != item.expected_graph_id:
+            raise _field_conflict(f"The graph of {item.kind} {item.id} changed")
+        chosen[item.kind].add(item.id)
+    return document.assign_to_graph(
+        graph_id,
+        node_ids=chosen["node"],
+        card_ids=chosen["card"],
+        note_ids=chosen["note"],
+    )
+
+
+def _expect_members(
+    document: CanvasDocument, graph: CanvasGraph, expected: Collection[str]
+) -> None:
+    """Refuse to take apart a Graph that gained or lost something meanwhile."""
+    if sorted(document.members_of(graph.id).ids) != sorted(expected):
+        raise _field_conflict(f"Members of graph {graph.id} changed")
+
+
+# --- Nodes ------------------------------------------------------------------------
+
+
+def _apply_node_command(
+    document: CanvasDocument, command: _NodeCommand
+) -> CanvasDocument:
+    match command:
+        case AddNodeCommand():
+            return _with_new_node(document, command.node)
+        case DuplicateNodesCommand():
+            _require(
+                (node.id for node in document.nodes),
+                (item.source_node_id for item in command.duplicates),
+                "node",
+            )
+            for item in command.duplicates:
+                document = _with_new_node(document, item.node)
+            return document
+        case RemoveNodesCommand():
+            return document.remove_items(node_ids=set(command.node_ids))
+        case MoveNodesCommand():
+            points = {
+                item.node_id: GraphPoint(x=item.x, y=item.y)
+                for item in command.positions
+            }
+            _require((node.id for node in document.nodes), points, "node")
+            return document.with_changes(
+                nodes=tuple(
+                    node.model_copy(update={"position": points[node.id]})
+                    if node.id in points
+                    else node
+                    for node in document.nodes
+                )
+            )
+        case UpdateNodeConfigurationCommand():
+            node = _node_or_raise(document, command.node_id)
+            config = node.config_dict()
+            if not _json_equal(config.get(command.field), command.expected_value):
+                raise _field_conflict(
+                    f"Configuration field {command.field!r} on node {node.id} changed"
+                )
+            config[command.field] = command.value
+            return document.replace_node(node.model_copy(update={"config": config}))
+        case UpdateNodeLayoutCommand():
+            node = _node_or_raise(document, command.node_id)
+            if node.layout != command.expected_layout:
+                raise _field_conflict(f"Layout on node {node.id} changed")
+            return document.replace_node(
+                node.model_copy(update={"layout": command.layout})
+            )
+        case SetNodeInputPlugsCommand():
+            node = _node_or_raise(document, command.node_id)
+            _expect_plugs(node, command.expected_plug_ids)
+            return _with_plugs(document, node, command.input_plugs)
+        case UpdateNodeConfigurationAndInputPlugsCommand():
+            node = _node_or_raise(document, command.node_id)
+            if not _json_equal(node.config_dict(), command.expected_config):
+                raise _field_conflict(f"Configuration on node {node.id} changed")
+            _expect_plugs(node, command.expected_plug_ids)
+            configured = node.model_copy(update={"config": command.config})
+            return _with_plugs(document, configured, command.input_plugs)
+        case SetNodeArtifactTypeBindingCommand():
+            node = _node_or_raise(document, command.node_id)
+            variable = command.binding.variable
+            _expect_type_binding(node, variable, command.expected_binding)
+            return document.replace_node(
+                _with_type_binding(node, variable, command.binding)
+            )
+        case ClearNodeArtifactTypeBindingCommand():
+            node = _node_or_raise(document, command.node_id)
+            _expect_type_binding(node, command.variable, command.expected_binding)
+            return document.replace_node(
+                _with_type_binding(node, command.variable, None)
+            )
+        case RefreshNodeCommand():
+            node = _node_or_raise(document, command.node_id)
+            if is_call_node(node):
+                raise _rejected(
+                    code="not_refreshable",
+                    message=(
+                        f"Call node {node.id!r} is fresh with its callee and has no "
+                        "refresh generation"
+                    ),
+                )
+            if node.refresh_generation != command.expected_generation:
+                raise _field_conflict(
+                    f"Refresh generation on node {node.id} changed: expected "
+                    f"{command.expected_generation}, actual {node.refresh_generation}"
+                )
+            return document.set_refresh_generation(node.id, node.refresh_generation + 1)
+        case _:
+            assert_never(command)
+
+
+def _with_new_node(document: CanvasDocument, draft: CanvasNodeDraft) -> CanvasDocument:
+    _refuse_duplicate({node.id for node in document.nodes}, draft.id, "node")
+    if draft.graph_id is not None:
+        _graph_or_raise(document, draft.graph_id)
+    placed = CanvasNode.model_validate(
+        {
+            **dict(draft),
+            "config": draft.config_dict(),
+            "position": draft.position or place_node(document, draft),
+            "refresh_generation": 0,
+        }
+    )
+    return document.with_changes(nodes=(*document.nodes, placed))
+
+
+def _expect_plugs(node: CanvasNode, expected_ids: tuple[str, ...]) -> None:
+    if tuple(plug.id for plug in node.input_plugs) != expected_ids:
+        raise _field_conflict(f"Input plugs on node {node.id} changed")
+
+
+def _with_plugs(
+    document: CanvasDocument, node: CanvasNode, plugs: tuple[GraphInputPlug, ...]
+) -> CanvasDocument:
+    """Replace a node's input plugs, and drop what was fed into a removed one.
+
+    Edges and origins that targeted a removed plug have to fall away in the same
+    mutation, or the resulting document cannot validate.
+    """
+    kept = {plug.id for plug in plugs}
+
+    def survives(feed: CanvasEdge | CanvasOrigin) -> bool:
+        return feed.to_node != node.id or feed.to_plug is None or feed.to_plug in kept
+
+    replacement = node.model_copy(update={"input_plugs": plugs})
+    return document.with_changes(
+        nodes=tuple(
+            replacement if candidate.id == node.id else candidate
+            for candidate in document.nodes
+        ),
+        edges=tuple(edge for edge in document.edges if survives(edge)),
+        origins=tuple(origin for origin in document.origins if survives(origin)),
+    )
+
+
+def _expect_type_binding(
+    node: CanvasNode, variable: str, expected: GraphArtifactTypeBinding | None
+) -> None:
+    if _binding_for_variable(node, variable) != expected:
+        raise _field_conflict(
+            f"Artifact type binding {variable!r} on node {node.id} changed"
+        )
+
+
+def _with_type_binding(
+    node: CanvasNode, variable: str, binding: GraphArtifactTypeBinding | None
+) -> CanvasNode:
+    bindings = [
+        item for item in node.artifact_type_bindings if item.variable != variable
+    ]
+    if binding is not None:
+        bindings.append(binding)
+    return node.model_copy(update={"artifact_type_bindings": tuple(bindings)})
+
+
+# --- Edges and origins ------------------------------------------------------------
+
+
+def _apply_wiring_command(
+    document: CanvasDocument, command: _WiringCommand
+) -> CanvasDocument:
+    match command:
+        case AddEdgeCommand():
+            _refuse_duplicate(
+                {edge.id for edge in document.edges}, command.edge.id, "edge"
+            )
+            return document.with_changes(edges=(*document.edges, command.edge))
+        case UpdateEdgeCommand():
+            return document.with_changes(
+                edges=_replaced(
+                    document.edges, command.edge, command.expected_edge, "edge"
+                )
+            )
+        case RemoveEdgesCommand():
+            return document.with_changes(
+                edges=tuple(
+                    edge for edge in document.edges if edge.id not in command.edge_ids
+                )
+            )
+        case AddOriginCommand():
+            _refuse_duplicate(
+                {origin.id for origin in document.origins}, command.origin.id, "origin"
+            )
+            return document.with_changes(origins=(*document.origins, command.origin))
+        case UpdateOriginCommand():
+            return document.with_changes(
+                origins=_replaced(
+                    document.origins, command.origin, command.expected_origin, "origin"
+                )
+            )
+        case RemoveOriginsCommand():
+            return document.with_changes(
+                origins=tuple(
+                    origin
+                    for origin in document.origins
+                    if origin.id not in command.origin_ids
+                )
+            )
+        case _:
+            assert_never(command)
+
+
+type _Replaceable = CanvasEdge | CanvasOrigin | GraphPresentationBinding | ProjectView
+
+
+def _replaced[T: _Replaceable](
+    items: tuple[T, ...], replacement: T, expected: T, what: str
+) -> tuple[T, ...]:
+    """``items`` with one of them replaced, when it still reads as expected."""
+    if replacement.id != expected.id:
+        raise _rejected(
+            code=f"invalid_{what}_update",
+            message=f"Update {what} command cannot change {what} id",
+        )
+    current = next((item for item in items if item.id == replacement.id), None)
+    if current is None:
+        raise _missing(what, replacement.id)
+    if not _json_equal(_model_json(current), _model_json(expected)):
+        raise _field_conflict(f"{what.capitalize()} {replacement.id} changed")
+    return tuple(replacement if item.id == replacement.id else item for item in items)
+
+
+def _upserted[T: _Replaceable](
+    items: tuple[T, ...], value: T, expected: T | None, what: str
+) -> tuple[T, ...]:
+    """``items`` with ``value`` added, or in place of the one that was expected."""
+    if expected is not None:
+        return _replaced(items, value, expected, what)
+    if any(item.id == value.id for item in items):
+        raise _field_conflict(f"{what.capitalize()} {value.id} already exists")
+    return (*items, value)
+
+
+# --- Cards, notes, selection links and views --------------------------------------
+
+
+def _apply_presentation_command(
+    document: CanvasDocument, command: _PresentationCommand
+) -> CanvasDocument:
+    match command:
+        case AddCardCommand():
+            return _with_new_card(document, command.card)
+        case UpdateCardCommand():
+            return document.with_changes(
+                cards=_patched(
+                    document.cards,
+                    command.card_id,
+                    command.patch,
+                    command.expected,
+                    "card",
+                )
+            )
+        case MoveCardsCommand():
+            points = {
+                item.card_id: GraphPoint(x=item.x, y=item.y)
+                for item in command.positions
+            }
+            _require((card.id for card in document.cards), points, "card")
+            return document.with_changes(
+                cards=tuple(
+                    card.model_copy(update={"position": points[card.id]})
+                    if card.id in points
+                    else card
+                    for card in document.cards
+                )
+            )
+        case RemoveCardsCommand():
+            return document.remove_items(card_ids=set(command.card_ids))
+        case UpsertBindingCommand():
+            return document.with_changes(
+                bindings=_upserted(
+                    document.bindings,
+                    command.binding,
+                    command.expected_binding,
+                    "binding",
+                )
+            )
+        case RemoveBindingsCommand():
+            return document.with_changes(
+                bindings=tuple(
+                    binding
+                    for binding in document.bindings
+                    if binding.id not in command.binding_ids
+                )
+            )
+        case AddNoteCommand():
+            _refuse_duplicate(
+                {note.id for note in document.notes}, command.note.id, "note"
+            )
+            if command.note.graph_id is not None:
+                _graph_or_raise(document, command.note.graph_id)
+            return document.with_changes(notes=(*document.notes, command.note))
+        case UpdateNoteCommand():
+            return document.with_changes(
+                notes=_patched(
+                    document.notes,
+                    command.note_id,
+                    command.patch,
+                    command.expected,
+                    "note",
+                )
+            )
+        case MoveNotesCommand():
+            points = {
+                item.note_id: GraphPoint(x=item.x, y=item.y)
+                for item in command.positions
+            }
+            _require((note.id for note in document.notes), points, "note")
+            return document.with_changes(
+                notes=tuple(
+                    note.model_copy(update={"position": points[note.id]})
+                    if note.id in points
+                    else note
+                    for note in document.notes
+                )
+            )
+        case RemoveNotesCommand():
+            return document.remove_items(note_ids=set(command.note_ids))
+        case UpsertViewCommand():
+            return document.with_changes(
+                views=_upserted(
+                    document.views, command.view, command.expected_view, "view"
+                )
+            )
+        case RemoveViewCommand():
+            return document.with_changes(
+                views=tuple(
+                    view for view in document.views if view.id != command.view_id
+                )
+            )
+        case _:
+            assert_never(command)
+
+
+def _with_new_card(document: CanvasDocument, draft: CanvasCardDraft) -> CanvasDocument:
+    _refuse_duplicate({card.id for card in document.cards}, draft.id, "card")
+    if draft.graph_id is not None:
+        _graph_or_raise(document, draft.graph_id)
+    placed = CanvasCard.model_validate(
+        {**dict(draft), "position": draft.position or place_card(document, draft)}
+    )
+    return document.with_changes(cards=(*document.cards, placed))
+
+
+def _patched[T: CanvasCard | CanvasNote](
+    items: tuple[T, ...],
+    item_id: str,
+    patch: CanvasPatch,
+    expected: CanvasPatch,
+    what: str,
+) -> tuple[T, ...]:
+    current = next((item for item in items if item.id == item_id), None)
+    if current is None:
+        raise _missing(what, item_id)
+    values: Mapping[str, object] = dict(current)
+    seen: Mapping[str, object] = dict(expected)
+    changed: Mapping[str, object] = dict(patch)
+    for name in sorted(patch.model_fields_set):
+        if values[name] != seen[name]:
+            raise _field_conflict(f"{name.capitalize()} of {what} {item_id} changed")
+    # Validated again, so that a patched title is trimmed like any other.
+    replacement = type(current).model_validate(
+        {**values, **{name: changed[name] for name in patch.model_fields_set}}
+    )
+    return tuple(replacement if item.id == item_id else item for item in items)
 
 
 def _sanitize_config_value_with_count(value: object) -> tuple[object, int]:
@@ -578,11 +1431,6 @@ def _sanitize_config_value_with_count(value: object) -> tuple[object, int]:
     return value, 0
 
 
-def _sanitize_config_value(value: object) -> object:
-    sanitized, _ = _sanitize_config_value_with_count(value)
-    return sanitized
-
-
 # The Corrections steps (ADR 0028) keep, in ``entries``, one entry per corrected
 # artifact they read through an origin. Every transfer that strips origins must clear
 # these entries too, or the step would hold corrections it can no longer read.
@@ -592,7 +1440,7 @@ _CORRECTION_OPERATOR_IDS = frozenset(
 _CORRECTION_ENTRIES_KEY = "entries"
 
 
-def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
+def _without_corrections(node: CanvasNode) -> tuple[CanvasNode, int]:
     """``node`` with its corrections cleared, and how many it held."""
 
     if node.operator_id not in _CORRECTION_OPERATOR_IDS:
@@ -606,18 +1454,18 @@ def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
 
 
 PROJECT_EXPORT_FORMAT: Literal["grafy.project"] = "grafy.project"
-# Version 1 files predate ADR 0038 and version 2 files hold ``presentation.viewers``.
-# No migration reaches an exported file, so import refuses both.
-PROJECT_EXPORT_FORMAT_VERSION: Literal[3] = 3
+# Versions 1 to 3 hold a list of Graphs, each with a canvas of its own. No migration
+# reaches an exported file, so import refuses them all.
+PROJECT_EXPORT_FORMAT_VERSION: Literal[4] = 4
 
 
 class ProjectExportDocument(CollaborationValue):
     """Versioned portable JSON envelope for transferring a whole Project."""
 
     format: Literal["grafy.project"] = PROJECT_EXPORT_FORMAT
-    format_version: Literal[3] = PROJECT_EXPORT_FORMAT_VERSION
+    format_version: Literal[4] = PROJECT_EXPORT_FORMAT_VERSION
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
 
     @field_validator("name")
     @classmethod
@@ -631,839 +1479,71 @@ class PortableSanitizationSummary:
 
     stripped_origins: int = 0
     stripped_artifact_cards: int = 0
-    stripped_library_context_links: int = 0
-    stripped_card_context_links: int = 0
     stripped_legacy_config_keys: int = 0
     reset_refresh_generations: int = 0
     stripped_corrections: int = 0
 
 
-def sanitize_document_for_portable_transfer(
-    document: GraphDocument,
-) -> tuple[GraphDocument, PortableSanitizationSummary]:
-    """Strip all workspace- and deployment-local references from one Graph."""
-
-    sanitized_nodes: list[GraphNode] = []
-    stripped_legacy_config_keys = 0
-    stripped_corrections = 0
-    for node in document.nodes:
-        clean_config, removed_keys = _sanitize_config_value_with_count(
-            node.config_dict()
-        )
-        stripped_legacy_config_keys += removed_keys
-        clean_node, removed_corrections = _without_corrections(
-            node.model_copy(update={"config": clean_config})
-        )
-        stripped_corrections += removed_corrections
-        sanitized_nodes.append(clean_node)
-
-    removed_card_ids = {
-        card.id for card in document.presentation.cards if card.artifact_ref is not None
-    }
-    # The artifact-ref cards stay home, so a saved view keeps only the panes that
-    # do not point at one: steps travel, workspace-local artifacts do not. No
-    # node is removed here, so the card-based prune covers the whole
-    # presentation, links to removed cards included.
-    presentation = document.presentation.prune_for_removed_cards(removed_card_ids)
-
-    stripped_library_context_links = 0
-    stripped_card_context_links = 0
-    sanitized_agents: list[GraphAgent] = []
-    for agent in document.agents:
-        kept_context: list[AgentContextLink] = []
-        for link in agent.context:
-            if link.kind == "library_item":
-                stripped_library_context_links += 1
-                continue
-            if link.kind == "card" and link.card_id in removed_card_ids:
-                stripped_card_context_links += 1
-                continue
-            kept_context.append(link)
-        sanitized_agents.append(
-            agent.model_copy(update={"context": tuple(kept_context)})
-        )
-
-    sanitized = GraphDocument(
-        agents=tuple(sanitized_agents),
-        nodes=tuple(sanitized_nodes),
-        edges=document.edges,
-        presentation=presentation,
+def _without_local_values(node: CanvasNode) -> tuple[CanvasNode, int, int]:
+    """A step without uploads and corrections, and how many of each it held."""
+    config, removed_keys = _sanitize_config_value_with_count(node.config_dict())
+    cleaned, removed_corrections = _without_corrections(
+        node.model_copy(update={"config": config})
     )
-    summary = PortableSanitizationSummary(
-        stripped_origins=len(document.origins),
-        stripped_artifact_cards=len(removed_card_ids),
-        stripped_library_context_links=stripped_library_context_links,
-        stripped_card_context_links=stripped_card_context_links,
-        stripped_legacy_config_keys=stripped_legacy_config_keys,
-        stripped_corrections=stripped_corrections,
-    )
-    return sanitized, summary
+    return cleaned, removed_keys, removed_corrections
 
 
 def sanitize_project_for_portable_transfer(
-    document: ProjectDocument,
-) -> tuple[ProjectDocument, PortableSanitizationSummary]:
-    """Strip workspace-local state and refresh generations from every Graph of a Project."""
-
-    sanitized_graphs: list[GraphDefinition] = []
-    stripped_origins = 0
-    stripped_artifact_cards = 0
-    stripped_library_context_links = 0
-    stripped_card_context_links = 0
+    document: CanvasDocument,
+) -> tuple[CanvasDocument, PortableSanitizationSummary]:
+    """Strip everything that means something only in this Workspace or deployment."""
+    nodes: list[CanvasNode] = []
     stripped_legacy_config_keys = 0
-    reset_refresh_generations = 0
     stripped_corrections = 0
+    for node in document.nodes:
+        cleaned, removed_keys, removed_corrections = _without_local_values(node)
+        stripped_legacy_config_keys += removed_keys
+        stripped_corrections += removed_corrections
+        nodes.append(cleaned.model_copy(update={"refresh_generation": 0}))
 
-    for graph in document.graphs:
-        clean_graph_doc, graph_summary = sanitize_document_for_portable_transfer(
-            graph.document
-        )
-        stripped_origins += graph_summary.stripped_origins
-        stripped_artifact_cards += graph_summary.stripped_artifact_cards
-        stripped_library_context_links += graph_summary.stripped_library_context_links
-        stripped_card_context_links += graph_summary.stripped_card_context_links
-        stripped_legacy_config_keys += graph_summary.stripped_legacy_config_keys
-        stripped_corrections += graph_summary.stripped_corrections
-        reset_refresh_generations += len(graph.refresh_generations)
-        sanitized_graphs.append(
-            GraphDefinition(
-                id=graph.id,
-                name=graph.name,
-                document=clean_graph_doc,
-                refresh_generations={},
-            )
-        )
-
-    return (
-        ProjectDocument(graphs=tuple(sanitized_graphs)),
-        PortableSanitizationSummary(
-            stripped_origins=stripped_origins,
-            stripped_artifact_cards=stripped_artifact_cards,
-            stripped_library_context_links=stripped_library_context_links,
-            stripped_card_context_links=stripped_card_context_links,
-            stripped_legacy_config_keys=stripped_legacy_config_keys,
-            reset_refresh_generations=reset_refresh_generations,
-            stripped_corrections=stripped_corrections,
+    # The cards that show stored artifacts stay home, so a saved view keeps only the
+    # panes that do not point at one.
+    artifact_cards = {
+        card.id
+        for card in document.cards
+        if card.source is not None and card.source.kind == "artifact"
+    }
+    sanitized = document.with_changes(nodes=tuple(nodes), origins=()).remove_items(
+        card_ids=artifact_cards
+    )
+    return sanitized, PortableSanitizationSummary(
+        stripped_origins=len(document.origins),
+        stripped_artifact_cards=len(artifact_cards),
+        stripped_legacy_config_keys=stripped_legacy_config_keys,
+        reset_refresh_generations=sum(
+            node.refresh_generation > 0 for node in document.nodes
         ),
+        stripped_corrections=stripped_corrections,
     )
 
 
-def sanitize_document_for_portable_export(document: GraphDocument) -> GraphDocument:
-    """Return a single Graph sanitized for portable cross-environment export/import."""
-
-    sanitized, _ = sanitize_document_for_portable_transfer(document)
-    return sanitized
-
-
-def sanitize_project_for_portable_export(document: ProjectDocument) -> ProjectDocument:
-    """Return a ProjectDocument sanitized for portable cross-environment export/import."""
-
+def sanitize_project_for_portable_export(document: CanvasDocument) -> CanvasDocument:
+    """A canvas ready for a file that another deployment may read."""
     sanitized, _ = sanitize_project_for_portable_transfer(document)
     return sanitized
 
 
-def sanitize_document_for_cross_workspace_copy(
-    document: GraphDocument,
-) -> GraphDocument:
-    """Strip the workspace-scoped references one Graph's copy cannot carry.
+def sanitize_project_for_cross_workspace_copy(
+    document: CanvasDocument,
+) -> CanvasDocument:
+    """Strip the workspace-scoped references a copy of a Project cannot carry.
 
     Corrections are cleared without a count: the copy has no channel to report one,
     and its dialog says up front that corrections stay in their Workspace.
     """
-    sanitized_nodes = tuple(
-        _without_corrections(
-            node.model_copy(
-                update={"config": _sanitize_config_value(node.config_dict())}
-            )
-        )[0]
-        for node in document.nodes
-    )
-    known_nodes = {node.id for node in sanitized_nodes}
-    presentation = GraphPresentationDocument(
-        cards=document.presentation.cards,
-        links=tuple(
-            link
-            for link in document.presentation.links
-            if link.source_node_id in known_nodes
-        ),
-        bindings=document.presentation.bindings,
-        annotations=document.presentation.annotations,
-        views=document.presentation.views,
-    )
-    return GraphDocument(
-        # A Library item belongs to the Workspace it was filed in, so an Agent's
-        # context link to one cannot follow a copy into another Workspace.
-        agents=tuple(
-            agent.model_copy(
-                update={
-                    "context": tuple(
-                        link for link in agent.context if link.kind != "library_item"
-                    )
-                }
-            )
-            for agent in document.agents
-        ),
-        nodes=sanitized_nodes,
-        edges=document.edges,
-        presentation=presentation,
-    )
-
-
-def sanitize_project_for_cross_workspace_copy(
-    document: ProjectDocument,
-) -> ProjectDocument:
-    """Strip workspace-scoped references from every Graph of a Project copy."""
-    return ProjectDocument(
-        graphs=tuple(
-            GraphDefinition(
-                id=graph.id,
-                name=graph.name,
-                document=sanitize_document_for_cross_workspace_copy(graph.document),
-                refresh_generations=graph.refresh_generations,
-            )
-            for graph in document.graphs
-        )
-    )
-
-
-def _card_or_raise(
-    document: GraphDocument,
-    card_id: str,
-) -> GraphPresentationCard:
-    for card in document.presentation.cards:
-        if card.id == card_id:
-            return card
-    raise _rejected(
-        code="missing_card",
-        message=f"Graph command targets missing card {card_id}",
-    )
-
-
-def _annotation_or_raise(
-    document: GraphDocument,
-    annotation_id: str,
-) -> GraphPresentationAnnotation:
-    for annotation in document.presentation.annotations:
-        if annotation.id == annotation_id:
-            return annotation
-    raise _rejected(
-        code="missing_annotation",
-        message=f"Graph command targets missing annotation {annotation_id}",
-    )
-
-
-def _surviving_edges_and_origins(
-    document: GraphDocument,
-    *,
-    node_id: str,
-    retained_plug_ids: set[str],
-) -> tuple[tuple[GraphEdge, ...], tuple[GraphOrigin, ...]]:
-    """Return the edges and origins left after a node's input plugs are replaced.
-
-    Replacing a node's input plugs is a topology change: edges and origins that
-    targeted a removed plug have to fall away in the same mutation, or the
-    resulting document cannot validate. Both plug-replacing commands share this
-    rule.
-    """
-
-    surviving_edges = tuple(
-        edge
-        for edge in document.edges
-        if edge.to_node != node_id
-        or edge.to_plug is None
-        or edge.to_plug in retained_plug_ids
-    )
-    surviving_origins = tuple(
-        origin
-        for origin in document.origins
-        if origin.to_node != node_id
-        or origin.to_plug is None
-        or origin.to_plug in retained_plug_ids
-    )
-    return surviving_edges, surviving_origins
-
-
-def apply_graph_command(
-    *,
-    document: GraphDocument,
-    command: GraphCommand,
-) -> GraphDocument:
-    """Apply one authoring command to one Graph's document, or reject it.
-
-    Every command leaves the document self-consistent. A command that would
-    strand an edge or an origin on a removed input must surface as a rejection:
-    an exception escaping here tears down the caller's room session. A Graph's
-    name is not this layer's business: it belongs to the Project, so renaming is
-    a project-level command.
-    """
-
-    try:
-        return _apply_graph_command(document=document, command=command)
-    except ValidationError as exc:
-        raise _rejected(
-            code="invalid_document",
-            message=_validation_summary(command.kind, exc),
-        ) from exc
-
-
-def _validation_summary(kind: str, exc: ValidationError) -> str:
-    violations = "; ".join(
-        error["msg"].removeprefix("Value error, ") for error in exc.errors()
-    )
-    return f"{kind} command would leave the document invalid: {violations}"
-
-
-def _apply_graph_command(
-    *,
-    document: GraphDocument,
-    command: GraphCommand,
-) -> GraphDocument:
-    if isinstance(
-        command, (AddAgentCommand, ConfigureAgentCommand, RemoveAgentCommand)
-    ):
-        agent_id = (
-            command.agent_id
-            if isinstance(command, RemoveAgentCommand)
-            else command.agent.id
-        )
-        exists = any(agent.id == agent_id for agent in document.agents)
-        if isinstance(command, AddAgentCommand) and exists:
-            raise _rejected(
-                code="duplicate_agent", message=f"Agent {agent_id} already exists"
-            )
-        if not isinstance(command, AddAgentCommand) and not exists:
-            raise _rejected(
-                code="unknown_agent", message=f"Agent {agent_id} does not exist"
-            )
-        agents = tuple(agent for agent in document.agents if agent.id != agent_id)
-        if not isinstance(command, RemoveAgentCommand):
-            agents = (*agents, command.agent)
-        return GraphDocument.model_validate({**document.model_dump(), "agents": agents})
-
-    if isinstance(command, AddNodeCommand):
-        if any(node.id == command.node.id for node in document.nodes):
-            raise _rejected(
-                code="duplicate_node",
-                message=f"Graph command adds duplicate node {command.node.id}",
-            )
-        return document.with_topology(
-            nodes=(*document.nodes, command.node),
-        )
-
-    if isinstance(command, DuplicateNodeCommand):
-        _node_or_raise(document, command.source_node_id)
-        if any(node.id == command.node.id for node in document.nodes):
-            raise _rejected(
-                code="duplicate_node",
-                message=f"Graph command adds duplicate node {command.node.id}",
-            )
-        return document.with_topology(
-            nodes=(*document.nodes, command.node),
-        )
-
-    if isinstance(command, RemoveNodesCommand):
-        removed = set(command.node_ids)
-        return document.with_topology(
-            nodes=tuple(node for node in document.nodes if node.id not in removed),
-            edges=tuple(
-                edge
-                for edge in document.edges
-                if edge.from_node not in removed and edge.to_node not in removed
-            ),
-            origins=tuple(
-                origin for origin in document.origins if origin.to_node not in removed
-            ),
-            presentation=document.presentation.prune_for_removed_nodes(removed),
-            agents=tuple(agent.without_nodes(removed) for agent in document.agents),
-        )
-
-    if isinstance(command, MoveNodesCommand):
-        for position in command.positions:
-            _node_or_raise(document, position.node_id)
-        positions = {
-            position.node_id: GraphPoint(x=position.x, y=position.y)
-            for position in command.positions
-        }
-        return document.with_topology(
-            nodes=tuple(
-                node.model_copy(update={"position": positions[node.id]})
-                if node.id in positions
-                else node
-                for node in document.nodes
-            ),
-        )
-
-    if isinstance(command, UpdateNodeConfigurationCommand):
-        node = _node_or_raise(document, command.node_id)
-        current_value = node.config_dict().get(command.field)
-        if not _json_equal(current_value, command.expected_value):
-            raise _field_conflict(
-                f"Configuration field {command.field!r} on node "
-                f"{command.node_id} changed"
-            )
-        updated_nodes: list[GraphNode] = []
-        for candidate in document.nodes:
-            if candidate.id != command.node_id:
-                updated_nodes.append(candidate)
-                continue
-            config = dict(candidate.config_dict())
-            config[command.field] = command.value
-            updated_nodes.append(candidate.model_copy(update={"config": config}))
-        return document.with_topology(nodes=tuple(updated_nodes))
-
-    if isinstance(command, UpdateNodeLayoutCommand):
-        node = _node_or_raise(document, command.node_id)
-        if not _json_equal(
-            _model_json(node.layout),
-            _model_json(command.expected_layout),
-        ):
-            raise _field_conflict(f"Layout on node {command.node_id} changed")
-        return document.with_topology(
-            nodes=tuple(
-                node.model_copy(update={"layout": command.layout})
-                if node.id == command.node_id
-                else node
-                for node in document.nodes
-            ),
-        )
-
-    if isinstance(command, SetNodeInputPlugsCommand):
-        node = _node_or_raise(document, command.node_id)
-        current_ids = tuple(plug.id for plug in node.input_plugs)
-        if current_ids != command.expected_plug_ids:
-            raise _field_conflict(f"Input plugs on node {command.node_id} changed")
-        retained_plug_ids = {plug.id for plug in command.input_plugs}
-        surviving_edges, surviving_origins = _surviving_edges_and_origins(
-            document,
-            node_id=command.node_id,
-            retained_plug_ids=retained_plug_ids,
-        )
-        return document.with_topology(
-            nodes=tuple(
-                candidate.model_copy(update={"input_plugs": command.input_plugs})
-                if candidate.id == command.node_id
-                else candidate
-                for candidate in document.nodes
-            ),
-            edges=surviving_edges,
-            origins=surviving_origins,
-        )
-
-    if isinstance(command, UpdateNodeConfigurationAndInputPlugsCommand):
-        node = _node_or_raise(document, command.node_id)
-        if not _json_equal(node.config_dict(), command.expected_config):
-            raise _field_conflict(f"Configuration on node {command.node_id} changed")
-        current_ids = tuple(plug.id for plug in node.input_plugs)
-        if current_ids != command.expected_plug_ids:
-            raise _field_conflict(f"Input plugs on node {command.node_id} changed")
-        retained_plug_ids = {plug.id for plug in command.input_plugs}
-        surviving_edges, surviving_origins = _surviving_edges_and_origins(
-            document,
-            node_id=command.node_id,
-            retained_plug_ids=retained_plug_ids,
-        )
-        return document.with_topology(
-            nodes=tuple(
-                candidate.model_copy(
-                    update={
-                        "config": command.config,
-                        "input_plugs": command.input_plugs,
-                    }
-                )
-                if candidate.id == command.node_id
-                else candidate
-                for candidate in document.nodes
-            ),
-            edges=surviving_edges,
-            origins=surviving_origins,
-        )
-
-    if isinstance(command, SetNodeArtifactTypeBindingCommand):
-        node = _node_or_raise(document, command.node_id)
-        current = _binding_for_variable(node, command.binding.variable)
-        if not _json_equal(_model_json(current), _model_json(command.expected_binding)):
-            raise _field_conflict(
-                f"Artifact type binding {command.binding.variable!r} on node "
-                f"{command.node_id} changed"
-            )
-        remaining = tuple(
-            binding
-            for binding in node.artifact_type_bindings
-            if binding.variable != command.binding.variable
-        )
-        return document.with_topology(
-            nodes=tuple(
-                candidate.model_copy(
-                    update={
-                        "artifact_type_bindings": (*remaining, command.binding),
-                    }
-                )
-                if candidate.id == command.node_id
-                else candidate
-                for candidate in document.nodes
-            ),
-        )
-
-    if isinstance(command, ClearNodeArtifactTypeBindingCommand):
-        node = _node_or_raise(document, command.node_id)
-        current = _binding_for_variable(node, command.variable)
-        if not _json_equal(_model_json(current), _model_json(command.expected_binding)):
-            raise _field_conflict(
-                f"Artifact type binding {command.variable!r} on node "
-                f"{command.node_id} changed"
-            )
-        return document.with_topology(
-            nodes=tuple(
-                candidate.model_copy(
-                    update={
-                        "artifact_type_bindings": tuple(
-                            binding
-                            for binding in candidate.artifact_type_bindings
-                            if binding.variable != command.variable
-                        )
-                    }
-                )
-                if candidate.id == command.node_id
-                else candidate
-                for candidate in document.nodes
-            ),
-        )
-
-    if isinstance(command, AddEdgeCommand):
-        if any(edge.id == command.edge.id for edge in document.edges):
-            raise _rejected(
-                code="duplicate_edge",
-                message=f"Graph command adds duplicate edge {command.edge.id}",
-            )
-        return document.with_topology(
-            edges=(*document.edges, command.edge),
-        )
-
-    if isinstance(command, UpdateEdgeCommand):
-        current = _edge_or_raise(document, command.edge.id)
-        if not _json_equal(
-            _model_json(current),
-            _model_json(command.expected_edge),
-        ):
-            raise _field_conflict(f"Edge {command.edge.id} changed")
-        if command.edge.id != command.expected_edge.id:
-            raise _rejected(
-                code="invalid_edge_update",
-                message="Update edge command cannot change edge id",
-            )
-        return document.with_topology(
-            edges=tuple(
-                command.edge if edge.id == command.edge.id else edge
-                for edge in document.edges
-            ),
-        )
-
-    if isinstance(command, RemoveEdgesCommand):
-        removed_edges = set(command.edge_ids)
-        return document.with_topology(
-            edges=tuple(
-                edge for edge in document.edges if edge.id not in removed_edges
-            ),
-        )
-
-    if isinstance(command, AddOriginCommand):
-        if any(origin.id == command.origin.id for origin in document.origins):
-            raise _rejected(
-                code="duplicate_origin",
-                message=f"Graph command adds duplicate origin {command.origin.id}",
-            )
-        return document.with_topology(
-            origins=(*document.origins, command.origin),
-        )
-
-    if isinstance(command, UpdateOriginCommand):
-        current = _origin_or_raise(document, command.origin.id)
-        if not _json_equal(
-            _model_json(current),
-            _model_json(command.expected_origin),
-        ):
-            raise _field_conflict(f"Origin {command.origin.id} changed")
-        if command.origin.id != command.expected_origin.id:
-            raise _rejected(
-                code="invalid_origin_update",
-                message="Update origin command cannot change origin id",
-            )
-        return document.with_topology(
-            origins=tuple(
-                command.origin if origin.id == command.origin.id else origin
-                for origin in document.origins
-            ),
-        )
-
-    if isinstance(command, RemoveOriginsCommand):
-        removed_origins = set(command.origin_ids)
-        return document.with_topology(
-            origins=tuple(
-                origin
-                for origin in document.origins
-                if origin.id not in removed_origins
-            ),
-        )
-
-    if isinstance(command, ReplaceDocumentCommand):
-        return command.document
-
-    if isinstance(command, ReplacePresentationCommand):
-        return document.with_topology(presentation=command.presentation.to_document())
-
-    if isinstance(command, MoveCardsCommand):
-        for position in command.positions:
-            _card_or_raise(document, position.card_id)
-        positions = {
-            position.card_id: GraphPoint(x=position.x, y=position.y)
-            for position in command.positions
-        }
-        return document.with_topology(
-            presentation=GraphPresentationDocument(
-                cards=tuple(
-                    card.model_copy(update={"position": positions[card.id]})
-                    if card.id in positions
-                    else card
-                    for card in document.presentation.cards
-                ),
-                links=document.presentation.links,
-                bindings=document.presentation.bindings,
-                annotations=document.presentation.annotations,
-                views=document.presentation.views,
-            ),
-        )
-
-    match command:
-        case MoveAnnotationsCommand():
-            for position in command.positions:
-                _annotation_or_raise(document, position.annotation_id)
-            positions = {
-                position.annotation_id: GraphPoint(x=position.x, y=position.y)
-                for position in command.positions
-            }
-            return document.with_topology(
-                presentation=GraphPresentationDocument(
-                    cards=document.presentation.cards,
-                    links=document.presentation.links,
-                    bindings=document.presentation.bindings,
-                    annotations=tuple(
-                        annotation.model_copy(
-                            update={"position": positions[annotation.id]}
-                        )
-                        if annotation.id in positions
-                        else annotation
-                        for annotation in document.presentation.annotations
-                    ),
-                    views=document.presentation.views,
-                ),
-            )
-
-    raise _rejected(
-        code="unsupported_command",
-        message=f"Unsupported graph command kind {command.kind!r}",
-    )
-
-
-def _graph_or_raise(
-    document: ProjectDocument,
-    graph_id: str,
-) -> GraphDefinition:
-    """The Graph a project command names, or the rejection the room reports."""
-    try:
-        return document.get_graph(graph_id)
-    except UnknownGraphError as exc:
-        raise _rejected(
-            code="unknown_graph",
-            message=f"Project has no graph {graph_id!r}",
-        ) from exc
-
-
-#: The document rules a project command can break, with the code each reports.
-#: Anything else the document rejects is an invalid document.
-_DOCUMENT_REJECTIONS: tuple[tuple[type[ProjectDocumentError], str], ...] = (
-    (GraphHasCallersError, "graph_has_callers"),
-    (GraphCallCycleError, "graph_call_cycle"),
-    (MissingCalleeError, "missing_callee"),
-    (DuplicateGraphError, "duplicate_graph"),
-    (UnknownGraphError, "unknown_graph"),
-)
-
-
-def _document_rejection(
-    exc: ProjectDocumentError | ValidationError,
-) -> CollaborationCommandRejectedError:
-    """Name the rule a broken document broke, in the code the room reports."""
-    if isinstance(exc, ValidationError):
-        return _rejected(
-            code="invalid_document",
-            message=_validation_summary("Project", exc),
-        )
-    for error_type, code in _DOCUMENT_REJECTIONS:
-        if isinstance(exc, error_type):
-            return _rejected(code=code, message=str(exc))
-    return _rejected(code="invalid_document", message=str(exc))
-
-
-def apply_project_commands(
-    *,
-    name: str,
-    document: ProjectDocument,
-    commands: Sequence[ProjectCommand],
-) -> tuple[str, ProjectDocument]:
-    """Apply an ordered batch of project commands, all of them or none.
-
-    The batch is a fold over pure document values, so a rejection part-way
-    through leaves the caller's values untouched. The rejection names the index
-    that broke, because the client resends the batch from there.
-    """
-    if not commands:
-        raise ValueError("Project command batch must not be empty")
-
-    current_name = name
-    current = document
-    for index, command in enumerate(commands):
-        try:
-            current_name, current = _apply_project_command(
-                name=current_name,
-                document=current,
-                command=command,
-            )
-        except CollaborationCommandRejectedError as exc:
-            raise _rejected(
-                code=exc.error_code,
-                message=f"Project command batch rejected at index {index}: {exc}",
-            ) from exc
-        except (ProjectDocumentError, ValidationError) as exc:
-            rejection = _document_rejection(exc)
-            raise _rejected(
-                code=rejection.error_code,
-                message=(
-                    f"Project command batch rejected at index {index}: {rejection}"
-                ),
-            ) from exc
-    return current_name, current
-
-
-def _apply_project_command(
-    *,
-    name: str,
-    document: ProjectDocument,
-    command: ProjectCommand,
-) -> tuple[str, ProjectDocument]:
-    if isinstance(command, RenameProjectCommand):
-        if name != command.expected_name:
-            raise _field_conflict(
-                f"Project name conflict: expected {command.expected_name!r}, "
-                f"actual {name!r}"
-            )
-        return command.name, document
-
-    if isinstance(command, AddGraphCommand):
-        if any(graph.id == command.graph_id for graph in document.graphs):
-            raise _rejected(
-                code="duplicate_graph",
-                message=f"Project already has a graph {command.graph_id!r}",
-            )
-        return name, document.add_graph(
-            GraphDefinition(
-                id=command.graph_id,
-                name=command.name,
-                document=command.document,
-            )
-        )
-
-    if isinstance(command, RenameGraphCommand):
-        graph = _graph_or_raise(document, command.graph_id)
-        if graph.name != command.expected_name:
-            raise _field_conflict(
-                f"Graph {command.graph_id} name conflict: expected "
-                f"{command.expected_name!r}, actual {graph.name!r}"
-            )
-        return name, document.rename_graph(command.graph_id, command.name)
-
-    if isinstance(command, RemoveGraphCommand):
-        return name, document.remove_graph(command.graph_id)
-
-    if isinstance(command, RefreshNodeCommand):
-        graph = _graph_or_raise(document, command.graph_id)
-        node = next(
-            (
-                candidate
-                for candidate in graph.document.nodes
-                if candidate.id == command.node_id
-            ),
-            None,
-        )
-        if node is None:
-            raise _rejected(
-                code="missing_node",
-                message=f"Graph {command.graph_id} has no node {command.node_id!r}",
-            )
-        if node.kind == CALL_NODE_KIND:
-            raise _rejected(
-                code="not_refreshable",
-                message=(
-                    f"Graph {command.graph_id} call node {command.node_id!r} is "
-                    "fresh with its callee and has no refresh generation"
-                ),
-            )
-        current = graph.refresh_generations.get(command.node_id, 0)
-        if current != command.expected_generation:
-            raise _field_conflict(
-                f"Refresh generation on node {command.node_id} changed: expected "
-                f"{command.expected_generation}, actual {current}"
-            )
-        return name, document.set_refresh_generation(
-            command.graph_id,
-            command.node_id,
-            current + 1,
-        )
-
-    if isinstance(command, AddCallNodeCommand):
-        caller = _graph_or_raise(document, command.graph_id)
-        if not any(graph.id == command.callee_graph_id for graph in document.graphs):
-            raise _rejected(
-                code="missing_callee",
-                message=(
-                    f"Cannot call graph {command.callee_graph_id!r}: the Project "
-                    "has no such graph"
-                ),
-            )
-        if any(node.id == command.node_id for node in caller.document.nodes):
-            raise _rejected(
-                code="duplicate_node",
-                message=(
-                    f"Graph {command.graph_id} already has a node {command.node_id!r}"
-                ),
-            )
-        call_node = GraphNode(
-            kind=CALL_NODE_KIND,
-            id=command.node_id,
-            operator_id=command.callee_graph_id,
-            operator_version=CALL_NODE_OPERATOR_VERSION,
-            position=command.position,
-        )
-        return name, document.replace_graph_document(
-            command.graph_id,
-            caller.document.with_topology(
-                nodes=(*caller.document.nodes, call_node),
-            ),
-        )
-
-    match command:
-        case InGraphCommand():
-            graph = _graph_or_raise(document, command.graph_id)
-            return name, document.replace_graph_document(
-                command.graph_id,
-                apply_graph_command(
-                    document=graph.document,
-                    command=command.command,
-                ),
-            )
-
-    raise _rejected(
-        code="unsupported_command",
-        message=f"Unsupported project command kind {command.kind!r}",
+    return document.with_changes(
+        nodes=tuple(_without_local_values(node)[0] for node in document.nodes),
+        origins=(),
     )
 
 
@@ -1478,7 +1558,7 @@ class ProjectHead:
     checkpoint_sequence: int
     checkpoint_revision: int
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
     updated_at: datetime = field(default_factory=_utc_now)
 
     def __post_init__(self) -> None:
@@ -1502,7 +1582,7 @@ class ProjectHead:
         self,
         *,
         name: str,
-        document: ProjectDocument,
+        document: CanvasDocument,
         updated_at: datetime | None = None,
     ) -> None:
         """Take one accepted batch: the sequence advances exactly once."""
@@ -1541,7 +1621,7 @@ class ProjectHead:
         workspace_id: UUID,
         project_id: UUID,
         name: str,
-        document: ProjectDocument,
+        document: CanvasDocument,
         checkpoint_revision: int,
         room_epoch: UUID | None = None,
         updated_at: datetime | None = None,
@@ -1601,25 +1681,31 @@ class ProjectCheckpointMapping(BaseModel):
 
 
 __all__ = [
+    "AddCardCommand",
     "AddEdgeCommand",
-    "AddGraphCommand",
     "AddNodeCommand",
+    "AddNoteCommand",
     "AddOriginCommand",
-    "AddCallNodeCommand",
+    "AssignToGraphCommand",
+    "CanvasCardPatch",
+    "CanvasNotePatch",
+    "CanvasPatch",
     "ClearNodeArtifactTypeBindingCommand",
     "CollaborationActorKind",
+    "CollaborationValue",
     "CommandReceiptOutcome",
-    "DuplicateNodeCommand",
-    "GRAPH_COMMAND_ADAPTER",
-    "GraphCommand",
-    "GraphCommandKind",
-    "InGraphCommand",
-    "MoveAnnotationPosition",
-    "MoveAnnotationsCommand",
+    "CreateGraphCommand",
+    "DissolveGraphCommand",
+    "DuplicateNodesCommand",
+    "GraphMemberAssignment",
     "MoveCardPosition",
     "MoveCardsCommand",
+    "MoveEmptyGraphCommand",
     "MoveNodePosition",
     "MoveNodesCommand",
+    "MoveNotePosition",
+    "MoveNotesCommand",
+    "NodeDuplicate",
     "PROJECT_COMMAND_ADAPTER",
     "PROJECT_EXPORT_FORMAT",
     "PROJECT_EXPORT_FORMAT_VERSION",
@@ -1631,31 +1717,35 @@ __all__ = [
     "ProjectExportDocument",
     "ProjectHead",
     "RefreshNodeCommand",
+    "RemoveBindingsCommand",
+    "RemoveCardsCommand",
     "RemoveEdgesCommand",
     "RemoveGraphCommand",
     "RemoveNodesCommand",
+    "RemoveNotesCommand",
     "RemoveOriginsCommand",
+    "RemoveViewCommand",
     "RenameGraphCommand",
     "RenameProjectCommand",
-    "ReplaceDocumentCommand",
-    "PresentationReplacement",
-    "ReplacePresentationCommand",
+    "ReplaceCanvasCommand",
     "SetNodeArtifactTypeBindingCommand",
     "SetNodeInputPlugsCommand",
+    "UpdateCardCommand",
     "UpdateEdgeCommand",
+    "UpdateGraphStyleCommand",
     "UpdateNodeConfigurationAndInputPlugsCommand",
     "UpdateNodeConfigurationCommand",
     "UpdateNodeLayoutCommand",
+    "UpdateNoteCommand",
     "UpdateOriginCommand",
-    "apply_graph_command",
+    "UpsertBindingCommand",
+    "UpsertViewCommand",
     "apply_project_commands",
     "canonical_batch_payload",
     "command_hmac_digest",
     "command_requires_exact_sequence",
-    "empty_project_document",
-    "sanitize_document_for_cross_workspace_copy",
-    "sanitize_document_for_portable_export",
-    "sanitize_document_for_portable_transfer",
+    "commands_as_applied",
+    "empty_canvas_document",
     "sanitize_project_for_cross_workspace_copy",
     "sanitize_project_for_portable_export",
     "sanitize_project_for_portable_transfer",

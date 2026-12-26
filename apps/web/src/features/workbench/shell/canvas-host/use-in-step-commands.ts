@@ -3,7 +3,7 @@ import type {
   ArtifactRef,
   ArtifactTypeKey,
   Port,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import {
@@ -45,7 +45,7 @@ export interface UseInStepPlanInput {
   /** The card on this Graph the files came from, if any. */
   readonly sourceCardId: string | null;
   readonly cards: readonly UseInStepCard[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly edges: readonly WorkflowEdge[];
   readonly conversions: readonly ArtifactConversionSpec[];
   /** The id a new list card takes. */

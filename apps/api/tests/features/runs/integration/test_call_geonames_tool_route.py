@@ -50,7 +50,9 @@ from grafy_api.shared.project_scope import project_in_workspace
 from grafy_client import ApiResponse, GrafyClient, wire
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.contracts.table import TABLE_DATA, TablePage
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+)
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
@@ -61,9 +63,10 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.runs import Run
+from grafy_core.kernel.expansion import LIVE_CALL_ID
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
     ResolvedNodeSecret,
@@ -82,7 +85,7 @@ from grafy_testkit.api.run_harness import (
     graph,
 )
 from grafy_testkit.api.sdk import asgi_client
-from grafy_testkit.kernel.builders import make_node, make_origin
+from grafy_testkit.kernel.builders import join_canvases, make_node, make_origin
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import SecretStr
 
@@ -314,7 +317,7 @@ _REGISTRY = build_application_registry()
 _DIGESTS = RegistryImplementationDigests.from_registry(_REGISTRY, uv_lock=UV_LOCK)
 
 
-def lookup_node(node_id: str = NODE_ID) -> GraphNode:
+def lookup_node(node_id: str = NODE_ID) -> CanvasNode:
     """The node the review pane offers for a place lookup, with its own settings."""
     return make_node(
         node_id,
@@ -324,7 +327,7 @@ def lookup_node(node_id: str = NODE_ID) -> GraphNode:
     )
 
 
-def lookup_project(fed_by: ArtifactRef | None) -> ProjectDocument:
+def lookup_project(fed_by: ArtifactRef | None) -> CanvasDocument:
     """``main`` with one GeoNames node, optionally fed a name for a Run.
 
     ``fed_by`` is what a Run reads. A tool call never uses it: its arguments
@@ -342,7 +345,7 @@ def lookup_project(fed_by: ArtifactRef | None) -> ProjectDocument:
             ),
         )
     )
-    return ProjectDocument(graphs=(graph(GRAPH_ID, [lookup_node()], origins=origins),))
+    return graph(GRAPH_ID, [lookup_node()], origins=origins)
 
 
 # --- The route, wired to the real workbench ----------------------------------
@@ -399,20 +402,18 @@ class ToolCallRoute:
     @property
     def url(self) -> str:
         return (
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-            f"/graphs/{GRAPH_ID}/nodes/{NODE_ID}/call"
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/nodes/{NODE_ID}/call"
         )
 
     async def run_once(self) -> Run:
         """Run the Graph to its end and return the Run row that recorded it."""
-        run = await self.service.start(
+        started = await self.service.start(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
             targets=(),
             started_by_user_id=USER_ID,
         )
-        event = await self.events.until("run_finished", run_id=run.id)
+        event = await self.events.until("run_finished", run_id=started.run.id)
         assert event.run is not None
         return event.run
 
@@ -687,7 +688,6 @@ async def test_a_lookup_by_name_and_pin_answers_with_places_to_pin(
     response = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id=NODE_ID,
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -747,9 +747,7 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     route.feed_the_graph(run_name)
     run = await route.run_once()
     pointer = await route.store.get_pointer(
-        InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
-        )
+        InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id=NODE_ID)
     )
     assert pointer is not None
 
@@ -758,7 +756,6 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     first = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id=NODE_ID,
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -775,7 +772,6 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     second = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id=NODE_ID,
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -800,7 +796,6 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     third = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id=NODE_ID,
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -821,9 +816,7 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     assert [row.id for row in route.run_rows] == [run.id]
 
     current_pointer = await route.store.get_pointer(
-        InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
-        )
+        InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id=NODE_ID)
     )
 
     assert current_pointer == pointer
@@ -840,7 +833,6 @@ async def test_a_name_without_a_pin_dials_the_search_once(
     response = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id=NODE_ID,
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -955,7 +947,7 @@ def _inline(
     }
 
 
-def _lookup_template(*, with_note: bool = False) -> ProjectDocument:
+def _lookup_template(*, with_note: bool = False) -> CanvasDocument:
     """The lookup step as a Graph of its own, and ``caller`` placing it.
 
     ``with_note`` adds a step that nothing connects to the lookup, so the Graph
@@ -964,11 +956,9 @@ def _lookup_template(*, with_note: bool = False) -> ProjectDocument:
     nodes = [lookup_node()]
     if with_note:
         nodes.append(make_node("note", operator_id="text.input", config={"text": NAME}))
-    return ProjectDocument(
-        graphs=(
-            graph(GRAPH_ID, nodes),
-            graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
-        )
+    return join_canvases(
+        graph(GRAPH_ID, nodes),
+        graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
     )
 
 
@@ -1007,7 +997,6 @@ async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
             await route.client.endpoints.runs.call_node_tool(
                 workspace_id=WORKSPACE_ID,
                 project_id=PROJECT_ID,
-                graph_id=GRAPH_ID,
                 node_id=NODE_ID,
                 body=wire.CallNodeToolRequest.model_validate(
                     {"arguments": [_inline("name", "scalar.text", {"value": name})]}
@@ -1024,9 +1013,7 @@ async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
     ]
 
     pointer = await route.store.get_pointer(
-        InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
-        )
+        InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id=NODE_ID)
     )
 
     assert pointer is None
@@ -1057,7 +1044,6 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
             response = await route.client.endpoints.runs.call_node_tool(
                 workspace_id=WORKSPACE_ID,
                 project_id=PROJECT_ID,
-                graph_id=graph_id,
                 node_id=node_id,
                 body=wire.CallNodeToolRequest.model_validate({"arguments": arguments}),
             )
@@ -1073,9 +1059,9 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
     assert again.response.json() == pinned.response.json()
     assert route.geonames.paths == [SEARCH_PATH, SEARCH_PATH, NEARBY_PATH]
     assert route.run_rows == []
-    path = () if node_id is None else (node_id,)
+    call_id = LIVE_CALL_ID if node_id is None else node_id
     pointer = await route.store.get_pointer(
-        InstanceKey(str(PROJECT_ID), GRAPH_ID, path, NODE_ID)
+        InstanceKey(project_id=str(PROJECT_ID), call_path=(call_id,), node_id=NODE_ID)
     )
 
     assert pointer is None
@@ -1103,13 +1089,10 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
         stored_result = await route.store.get_result(fingerprint)
 
         assert stored_result is not None
-    original = project.get_graph(GRAPH_ID).document
-    reordered = original.model_copy(update={"nodes": tuple(reversed(original.nodes))})
-    route.documents.edit(project.replace_graph_document(GRAPH_ID, reordered))
+    route.documents.edit(project.with_changes(nodes=tuple(reversed(project.nodes))))
     placed = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id="caller",
         node_id="placed",
         body=wire.CallNodeToolRequest.model_validate(body),
     )
@@ -1158,7 +1141,6 @@ async def test_only_the_steps_behind_requested_outputs_run(
         response = await route.client.endpoints.runs.call_node_tool(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id="caller",
             node_id=node_id,
             body=wire.CallNodeToolRequest.model_validate(body),
         )
@@ -1210,9 +1192,9 @@ async def test_graph_call_rejects_a_missing_or_unknown_name(
     ids=["no-output", "service-output-only"],
 )
 async def test_graph_call_with_no_artifact_output_has_nothing_to_compute(
-    route: ToolCallRoute, nodes: list[GraphNode]
+    route: ToolCallRoute, nodes: list[CanvasNode]
 ) -> None:
-    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, nodes),)))
+    route.documents.edit(graph(GRAPH_ID, nodes))
 
     response = await route.client.raw.post(_GRAPH_URL, json={})
 
@@ -1231,11 +1213,7 @@ async def test_graph_call_with_no_artifact_output_has_nothing_to_compute(
 async def test_graph_call_keeps_engine_sockets_for_engines(
     route: ToolCallRoute, arguments: list[dict[str, object]], code: str
 ) -> None:
-    route.documents.edit(
-        ProjectDocument(
-            graphs=(graph(GRAPH_ID, [make_node("score", operator_id="eval.text")]),)
-        )
-    )
+    route.documents.edit(graph(GRAPH_ID, [make_node("score", operator_id="eval.text")]))
 
     response = await route.client.raw.post(_GRAPH_URL, json={"arguments": arguments})
 
@@ -1244,12 +1222,12 @@ async def test_graph_call_keeps_engine_sockets_for_engines(
     assert _detail(response)["field"] == "scorer"
 
 
-def _merge_project() -> ProjectDocument:
+def _merge_project() -> CanvasDocument:
     """One step that produces two tables from one computation."""
     merge = make_node(
         "merge", operator_id="table.merge_by_key", config={"key_column": "key"}
     )
-    return ProjectDocument(graphs=(graph(GRAPH_ID, [merge]),))
+    return graph(GRAPH_ID, [merge])
 
 
 @pytest.mark.parametrize(
@@ -1271,7 +1249,6 @@ async def test_a_node_call_returns_the_outputs_asked_for(
     response = await route.client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         node_id="merge",
         body=wire.CallNodeToolRequest.model_validate(
             {
@@ -1337,7 +1314,7 @@ async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity
         operator_id="sequence.collect",
         bindings=(("T", "json.data", 1),),
     )
-    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, [collect]),)))
+    route.documents.edit(graph(GRAPH_ID, [collect]))
     payload = {"z": [1, False], "a": NAME}
 
     response = await route.client.endpoints.runs.call_graph_tool(
@@ -1376,7 +1353,7 @@ async def test_list_arguments_become_items_in_request_order(
         operator_id="sequence.collect",
         bindings=(("T", "scalar.text", 1),),
     )
-    route.documents.edit(ProjectDocument(graphs=(graph(GRAPH_ID, [collect]),)))
+    route.documents.edit(graph(GRAPH_ID, [collect]))
 
     response = await route.client.endpoints.runs.call_graph_tool(
         workspace_id=WORKSPACE_ID,

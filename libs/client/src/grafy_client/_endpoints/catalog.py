@@ -13,7 +13,6 @@ class CatalogEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         node_id: str,
         field_name: str,
         workspace_id: UUID | str,
@@ -23,7 +22,7 @@ class CatalogEndpoints(BaseEndpoints):
         return await self._request(
             "list_node_field_options",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/nodes/{segment(node_id)}/fields/{segment(field_name)}/options",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/fields/{segment(field_name)}/options",
             wire.NodeFieldOptionsResponse,
             params={"include_all": include_all},
             headers=headers,

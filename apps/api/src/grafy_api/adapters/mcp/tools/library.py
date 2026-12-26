@@ -69,7 +69,6 @@ async def upload_file(
 
 async def save_result_to_library(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     output_port: str,
     name: str,
@@ -85,7 +84,6 @@ async def save_result_to_library(
         result = await client.runs.instance_result(
             workspace_id,
             project_id,
-            graph_id=graph_id,
             node_id=node_id,
             call_path=call_path or [],
         )
@@ -94,7 +92,6 @@ async def save_result_to_library(
         item = await client.library.save_from_instance(
             workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             result_fingerprint=result.result_fingerprint,
             output_port=output_port,

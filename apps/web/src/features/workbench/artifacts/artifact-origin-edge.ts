@@ -1,8 +1,8 @@
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 
 export const ARTIFACT_ORIGIN_EDGE_TYPE = "grafyArtifactOriginEdge";
 
-type OriginCollectionMode = SavedGraphOrigin["collection_mode"];
+type OriginCollectionMode = CanvasOrigin["collection_mode"];
 
 interface ArtifactOriginEdgeData {
   originId: string;

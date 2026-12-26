@@ -70,7 +70,6 @@ class NodeFieldSecretResolver(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
     ) -> NodeFieldSecretBundle: ...
 

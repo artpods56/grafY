@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import type { ArtifactRef, SavedGraphOrigin } from "@/lib/api/contract";
+import type { ArtifactRef, CanvasOrigin } from "@/lib/api/contract";
 import {
   exceedsSingleCropLimit,
   singleCropError,
@@ -147,7 +147,7 @@ export function tiffWindowInputs(
   node: WorkflowNode,
   byId: ReadonlyMap<string, WorkflowNode>,
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ): readonly (WindowRead | Size)[] {
   const { spec, config } = node.data;
   if (
@@ -304,7 +304,7 @@ export function tiffWindowIssue(
   node: WorkflowNode,
   byId: ReadonlyMap<string, WorkflowNode>,
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
   sizes?: WindowSizes,
 ) {
   const inputs = tiffWindowInputs(node, byId, edges, origins);

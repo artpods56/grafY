@@ -1,98 +1,104 @@
 # Project Graphs on the canvas
 
-- **Status:** Accepted; implemented (issue #197, epic #193)
-- **Audience:** Engineers changing the Graph switcher, call nodes or derived
-  ports, or how the canvas opens a Graph of a Project
-- **Related:** [ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md),
+- **Status:** Accepted; implemented (ADR 0041)
+- **Audience:** Engineers changing Graph frames, call nodes, derived ports,
+  or how the Project canvas focuses a Graph
+- **Related:** [ADR 0041](../adr/0041-single-project-canvas.md),
+  [ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md),
   [Workbench realtime collaboration](workbench-realtime-collaboration.md),
   [Node discovery interaction](node-discovery-interaction.md),
   [CONTEXT.md](../../CONTEXT.md) (Project, Graph, Call node, Exposed port, Node instance)
 
 This note holds what the code does not say on its own. The rules a Project
-enforces (acyclic calls, refused delete, derived ports) live in
+enforces (acyclic calls, refused delete, derived ports, callability) live in
 `libs/core/src/grafy_core/kernel/project.py` and
 `libs/core/src/grafy_core/kernel/interface.py`; the canvas mirrors them in
 `apps/web/src/features/workbench/authoring/project-graphs.ts` and
 `graph-interface.ts` so it can offer only what the server will accept and say
 why when it cannot.
 
-## Opening a Project
+## One canvas
 
-A Project opened without a target shows the first definition in its head. The
-[domain decision](adr-domain-simplification.md) defines loose steps, anonymous
-graphs, and the explicit membership of named graphs on that canvas. Naming,
-moving or dissolving one leaves the other definitions and call sites intact.
+A Project holds one `CanvasDocument`. Opening it shows that canvas. There is
+no Graph outside the canvas and no first definition to fall back to. A step,
+card or note put down inside a frame, or beside one of its members, joins that
+Graph (`shell/canvas-host/graph-placement.ts`). Anywhere else it is loose until
+someone names it into a Graph.
 
-The breadcrumb follows focus. The Graphs panel can run the group's steps.
-Isolate keeps the rest of the canvas visible as muted, inert context. Hide
-removes the chosen group from this local view. Both leave dependencies
-available for a Run. The panel keys `steps` and `files` still read older
-preferences for Graphs and Data.
+A Graph is a `CanvasGraph` frame. Its card id is `frameCardId(graphId)`
+(`graph:` plus the Graph id). Members name the Graph in `graph_id`. The frame
+has no stored size: its outline follows its members, and `empty_position`
+places it while it has none. Graph names are unique in a Project, ignoring
+case.
 
-The expanded frame and collapsed capsule use the same annotation id. Fold,
-isolation and visibility are local to the current definition. A capsule is a
-rendering of crossing edges. One socket per inner card, direction and port
-preserves the operator's contract even when multiple connections fan out.
-The original edge ids remain available for inspection. Expand to connect or
-move members. A link with `graph` and `namedGraph` opens the owning definition
-and focuses the boundary once, without changing collaborators' cameras or
-writing any of these view choices to the document.
+The Graphs panel lists every Graph. Clicking one, or opening `?graph=`,
+focuses the camera on that frame. Isolate keeps the rest of the canvas
+visible as muted, inert context. Hide removes the chosen Graph from this
+local view. Fold draws a capsule. These view choices stay local: they do not
+write the document and they do not move a collaborator's camera.
 
-## Definitions are peers
+Dragging a member into or out of a frame is one batch of moves plus
+`assign_to_graph`. `canAssignToGraph` is the canvas check; the room applies
+`graphCommandsFromCellMovesForDocument`.
 
-The Graphs panel lists every definition under its own name, the first one
-included, and notes how many others call it. An explicit **New graph** asks for a
-name and submits one `add_graph`. A copy carries the source document, including
-its local ids.
-**Reuse as a step** (`graph-from-section.ts`) copies a named graph's members
-into a new definition of the same name; edges that cross the frame are not
-copied, so a port they fed is open in the copy. Two cannot be: a list that
-steps inside the frame still partly feed stays internal, and a cut `config.*`
-setting cannot be an input, so the copy keeps its typed value. Both are shown
-in a notice, and Agents, saved Views and provider keys stay behind. Provider key
-selections are keyed by definition id, so the copy asks for a key on first use.
-Definition names are unique in the Project ignoring case.
+**Tidy up** on a Graph runs `planCellGraphCleanup` with
+`scopeGraphIds: [graphId]`, so the rest of the canvas stays put.
 
-A caller can open its callee, and only then does the canvas offer a way back to
-the caller. Switching directly to a definition from the Graphs panel starts no
-such trail, and deleting a caller ends it. Either way this projects another part
-of the same head. Switching waits for edits to be confirmed.
-Active Runs continue in the background while you edit or switch definitions
-(ADR 0020). If a peer removes the open definition, the next sync falls back
-to the first one. The Web keeps a Project's last definition and refuses to delete
-one that is still called.
+## Graphs are callable where they stand
+
+A Graph is a step of the Project. **Reuse as a step** is gone: nothing is
+copied, and an edit inside the frame reaches every call.
+
+**New graph** asks for a name and submits `create_graph` with a free place
+near the middle of the view. Naming a selection does the same around the
+chosen members. Dissolve (`dissolve_graph`) leaves
+the members loose. A copy of a Graph is a new frame with new ids.
+
+The Graphs panel notes how many others call each Graph. A Graph that still
+has callers can be neither dissolved nor removed (`graphDeleteRefusal`,
+`graph_has_callers`).
 
 ## Call nodes are not registered operators
 
 Call nodes run no family code, so the API's node registry does not list them.
 The web extends the registry it hydrates against (`registryWithProjectGraphs`)
-with one call spec per other Graph, whose ports are that Graph's derived
-interface in document order (`graph-interface.ts`). An input fed in `map` mode
-runs its step once per item, so that step's exposed artifact outputs widen to
-`many` — per inner step for a call, where only the callee steps that own a
-mapped input repeat; a service output never widens. A port with neither a type
-nor a variable cannot be encoded as a handle and crashes the canvas, so an
-untyped exposed port becomes its own type variable, named after the port.
+with one call spec per Graph, whose ports are that Graph's derived interface
+in document order (`graph-interface.ts`). An input fed in `map` mode runs its
+step once per item, so that step's exposed artifact outputs widen to `many`.
+A port with neither a type nor a variable cannot be encoded as a handle and
+crashes the canvas, so an untyped exposed port becomes its own type variable,
+named after the port.
 
 A call node is saved as `kind: "call"`, `operator_id` = the callee Graph's id,
 `operator_version` 1. The picker places it with an ordinary `add_node`;
-`newNodeKind(spec)` is what sets the kind. The server rejects a cycle when the
-Graph is replaced. Specs for Graphs that would close a cycle are kept in the
-registry with `catalog_visible: false` so an existing call node still finds its
-ports. Callable siblings appear at the bottom of All in multi-Graph Projects
-and under the reuse Task when the Workspace subscribes to Sub-graphs & Constants.
-
-A named graph on the canvas is presentation: its folded capsule draws sockets
-for connections crossing the frame, and collapsing or expanding it never inserts
-anything into the saved document. Making it callable means **Reuse as a step**,
-which copies members into a new definition rather than wiring the frame itself.
+`newNodeKind(spec)` is what sets the kind. The server rejects a cycle. Specs
+for Graphs that would close a cycle stay in the registry with
+`catalog_visible: false` so an existing call node still finds its ports.
 
 The extended registry is held in state keyed by what the catalog depends on
-(`projectCatalogKey`: the call specs of the Graphs the open one may call), not
-recomputed per accepted command; otherwise every collaborator's keystroke would
-rehydrate the canvas. The open Graph and its callers are left out of the key on
-purpose: their ports move with every wire drawn, and a key that included them
-would rehydrate the canvas on ordinary edits.
+(`projectCatalogKey`: the call specs of the Graphs the canvas may call), not
+recomputed per accepted command; otherwise every collaborator's keystroke
+would rehydrate the canvas.
+
+## Origin roles and callability
+
+An origin on a Graph input is either a **constant** or an **example**
+(`origin.role`). A constant is a value the Graph fixes and it closes the
+port. An example feeds the canvas so the Graph can run where it stands, and
+a call never sees it. The pipe inspector toggles the role through
+`graphCommandsFromOriginRole`.
+
+A Graph that would mean something else once called still runs on the canvas.
+`callabilityIssues` names the reason: a `config.*` input fed from outside, a
+list partly fed from outside, a mapped input whose list came only from
+outside, an outside engine with a dynamic setting, a call that leads back to
+the Graph, or a call to a Graph that cannot be called either. Adding a call
+to such a Graph is refused. An existing call or a live tool reports the
+reason.
+
+A service port wired to a provider outside the frame counts as fed, and every
+call uses that same provider on the canvas (`call_path` empty). Connecting or
+removing that wire therefore changes the interface, and the Web says so.
 
 ## An interface change is an issue at the call site, not a refusal
 
@@ -100,46 +106,61 @@ Editing a Graph is always accepted; no edit is refused because a caller might
 break. A call node whose saved connections name a port its callee no longer
 exposes, or whose shape or list mode the callee changed, hydrates as an
 **invalid** node that keeps its edges and lists each missing or changed port.
-The kernel reports the same cases as `call_site_issues`. Wiring an
-exposed port inside the template makes it disappear, and the caller's edge is
-kept and reported; undoing the edit heals it. A required input left unconnected
-is the existing run-time requirement, not a hydration error. Opening stays safe,
-but running is not: a Run or call whose targets depend on a broken enabled
-connection is rejected (`ExpandedGraph.broken`, `invalid_document`) rather than
-running as if the connection did not exist. A disabled connection carries
-nothing and breaks nothing.
+The kernel reports the same cases as `call_site_issues`. Wiring an exposed
+port inside the Graph makes it disappear, and the caller's edge is kept and
+reported; undoing the edit heals it. A required input left unconnected is the
+existing run-time requirement, not a hydration error.
+
+A broken call breaks itself. Expansion records it and leaves the rest of the
+canvas readable and runnable. A Run is refused only when its targets depend
+on the broken call.
 
 ## Deleting a Graph
 
-A Graph that still has callers cannot be deleted. The Graph menu refuses before
-sending anything and names the calling Graphs; the server refuses again
-(`graph_has_callers`) for a caller added in the meantime. The way back from an
-accepted delete is Version history (name ▾ › Version history…): restore a version from before the delete.
+A Graph that still has callers cannot be deleted. The Graph menu refuses
+before sending anything and names the calling Graphs; the server refuses
+again (`graph_has_callers`) for a caller added in the meantime. The frame's
+own menu and the Graph menu run the same delete: the frame goes with every
+step, card and note in it, in one batch, and **Undo** in the notice puts all of
+it back. Once the notice is gone the way back is Version history: restore a
+version from before the delete.
 
 ## Opening a call
 
-Selecting exactly one call node enables **Open call**: the callee opens and the
-canvas keeps a trail of the Graphs it was reached through. **Back** pops it.
-While a trail exists, each node's state is read from its instance under that call
-path (`call_path` = the call-node ids entered from the root Graph), so the callee
-shows its own freshness for that particular call. Opening a Graph from the
-switcher clears the trail and shows the Graph's own instances (`call_path` empty).
+Selecting exactly one call node enables **Open call**. The canvas keeps
+`callPath`, the ids of the call nodes entered so far, focuses the callee
+frame, and offers **Back**. While a path exists, each node's state is read
+from its instance under that path, so the callee shows its own freshness for
+that particular call. Focusing a Graph from the panel clears the path and
+shows the Graph's own instances (`call_path` empty).
 
-A Run started from a callee view runs that Graph directly. Calling the same Graph
-twice with the same inputs computes once; that single-flight guarantee is proven in
-the kernel and run-service tests (`test_two_calls_of_one_graph_with_one_value_compute_once`)
-and does not depend on the canvas.
+A Run asks for steps, for one Graph (`scope_graph_id`) or for the whole
+canvas. A Run of the whole canvas leaves out the steps of a Graph that miss
+a required input, together with what reads them there, and names them in
+`skipped_node_ids`. A loose step that misses an input still fails.
+
+Calling the same Graph twice with the same inputs computes once; that
+single-flight guarantee is proven in the kernel and run-service tests
+(`test_two_calls_of_one_graph_with_one_value_compute_once`) and does not
+depend on the canvas.
+
+## Presence and Views
+
+Presence (room protocol v3) and saved Views belong to the Project. Neither
+carries a `graphId`. Following a person moves the camera on the one canvas.
+A Project keeps at most `MAX_SAVED_VIEWS` (100) Views.
 
 ## Traps
 
 - Never parse an exposed port name. Look it up in the derived interface
-  (`interface.py`, `graph-interface.ts`); splitting one on `@` anywhere else is
-  a defect.
-- Keep the open Graph and its callers out of the Web catalog key
-  (`projectCatalogKey`). Their ports move with every wire drawn on the canvas,
-  and a key that included them would rehydrate the canvas on ordinary edits.
-- Floating chrome on a phone sits under the Project frame's compact bar, whose
-  height `--grafy-mobile-overlay-top` holds (52px, 44px on a phone on its
-  side). Core contextual discovery reads it with `Number.parseFloat`, so it
-  stays a bare pixel length, never `calc()` or `env()` (R14); the bar is in
-  flow above the canvas.
+  (`interface.py`, `graph-interface.ts`); splitting one on `@` anywhere else
+  is a defect.
+- Frame card ids use the `graph:` prefix. `graphIdOfFrameCard` is the
+  reverse; do not invent another encoding.
+- `?namedGraph=` is gone. `?graph=` focuses a frame. Add no redirect for the
+  old address (ADR 0038).
+- Floating chrome on a phone sits under the Project frame's compact bar,
+  whose height `--grafy-mobile-overlay-top` holds (52px, 44px on a phone on
+  its side). Core contextual discovery reads it with `Number.parseFloat`, so
+  it stays a bare pixel length, never `calc()` or `env()` (R14); the bar is
+  in flow above the canvas.

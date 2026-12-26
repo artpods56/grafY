@@ -7,7 +7,13 @@
  * closing a cycle, and `cell-document-adapter` stays the only module that knows
  * all of them.
  */
-import type { ArtifactTypeKey, NodeRegistry, Port } from "@/lib/api";
+import type {
+  ArtifactTypeKey,
+  CanvasCard,
+  NodeRegistry,
+  Port,
+  ServiceContract,
+} from "@/lib/api";
 
 import {
   ARTIFACT_CARD_HEIGHT_MAX,
@@ -37,8 +43,6 @@ export const MIN_CARD_WIDTH_CELLS = Math.ceil(NODE_WIDTH_MIN / CELL_SIZE);
 export const MAX_CARD_WIDTH_CELLS = 48;
 /** An operator never shrinks below its header and one port row. */
 export const MIN_OPERATOR_HEIGHT_CELLS = Math.ceil(BODY_HEIGHT_MIN / CELL_SIZE);
-/** Agent cards always render at least 8 cells tall (200px). */
-export const MIN_AGENT_HEIGHT_CELLS = 8;
 /** Default drag ceiling (2000px) matching the free-resize canvas cap. */
 export const DEFAULT_FREE_MAX_CELLS = 80;
 /** Schema ceiling in whole cells (`Math.floor(16384 / 25) = 655`). */
@@ -124,4 +128,27 @@ export function collectionTypeLabel(
     ?.title.trim();
   if (!title) return `${id}@${version}`;
   return version > 1 ? `${title} · v${version}` : title;
+}
+
+/** What a service port offers or needs, in the names of the catalog. */
+export function servicePortContractLabel(
+  port: Port,
+  serviceContracts: readonly ServiceContract[] | undefined,
+): string {
+  const contracts = port.service_contracts ?? [];
+  if (contracts.length === 0) return "service";
+  return contracts
+    .map((key) => {
+      const match = serviceContracts?.find(
+        (contract) =>
+          contract.id === key.id && contract.version === key.version,
+      );
+      return match?.title ?? `${key.id}@${key.version}`;
+    })
+    .join(", ");
+}
+
+/** What a card holds itself, or null when it follows a step or shows nothing. */
+export function cardArtifactValue(card: CanvasCard) {
+  return card.source?.kind === "artifact" ? card.source.artifact_ref : null;
 }

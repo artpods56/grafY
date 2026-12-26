@@ -13,7 +13,8 @@ import type {
   Port,
   Run,
   RunStatus,
-  SavedGraphNode,
+  StartedRun,
+  CanvasNode,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -40,7 +41,7 @@ const api = vi.hoisted(() => ({
   listRuns: vi.fn(),
   getRun: vi.fn(),
   cancelRun: vi.fn(),
-  listGraphInstances: vi.fn(),
+  listProjectInstances: vi.fn(),
   getInstanceResults: vi.fn(),
   getInstanceResult: vi.fn(),
 }));
@@ -50,7 +51,7 @@ vi.mock("@/lib/api/runs", () => api);
 const WORKSPACE_ID = "workspace-1";
 const PROJECT_ID = "00000000-0000-4000-8000-0000000000p1";
 const GRAPH_ID = "00000000-0000-4000-8000-0000000000g1";
-const OTHER_GRAPH_ID = "00000000-0000-4000-8000-0000000000g2";
+const OTHER_PROJECT_ID = "00000000-0000-4000-8000-0000000000p2";
 const RUN_ID = "00000000-0000-4000-8000-0000000000r1";
 
 function port(name: string, direction: Port["direction"] = "input"): Port {
@@ -140,7 +141,7 @@ function workflowEdge(source: string, target: string): WorkflowEdge {
 function savedNode(
   id: string,
   options: { config?: Record<string, unknown>; operatorId?: string } = {},
-): SavedGraphNode {
+): CanvasNode {
   return {
     id,
     kind: "builtin",
@@ -151,6 +152,7 @@ function savedNode(
     operator_version: 1,
     config: options.config ?? {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
   };
@@ -161,18 +163,21 @@ function activeSavedGraph(
 ): ActiveSavedGraph {
   return {
     id: PROJECT_ID,
-    graphId: GRAPH_ID,
     revision: 3,
     nodes: [savedNode("a"), savedNode("b")],
     ...overrides,
   };
 }
 
-function run(status: RunStatus, overrides: Partial<Run> = {}): Run {
+function run(
+  status: RunStatus,
+  overrides: Partial<StartedRun> = {},
+): StartedRun {
   return {
     id: RUN_ID,
     status,
-    graph_id: GRAPH_ID,
+    scope_graph_id: null,
+    skipped_node_ids: [],
     targets: [{ node_id: "a", call_path: [] }],
     started_by_user_id: null,
     started_by: null,
@@ -200,7 +205,6 @@ function instanceState(
   nodeId: string,
   state: InstanceStateName,
   overrides: {
-    graphId?: string;
     callPath?: readonly string[];
     fingerprint?: string | null;
     error?: string | null;
@@ -209,7 +213,6 @@ function instanceState(
   return {
     key: {
       project_id: PROJECT_ID,
-      graph_id: overrides.graphId ?? GRAPH_ID,
       node_id: nodeId,
       call_path: overrides.callPath ?? [],
       map_index: null,
@@ -244,7 +247,7 @@ function activeRunSummary(
 ) {
   return {
     run_id: runId,
-    graph_id: GRAPH_ID,
+    scope_graph_id: null,
     targets: [{ node_id: "a", call_path: [] }],
     starter: null,
     started_at: "2026-07-20T08:00:00Z",
@@ -321,7 +324,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.listGraphInstances.mockResolvedValue({ instances: [] });
+  api.listProjectInstances.mockResolvedValue({ instances: [] });
   api.listRuns.mockResolvedValue({ runs: [] });
   api.getInstanceResults.mockImplementation(
     async (_workspaceId, _projectId, body: { node_ids: string[] }) =>
@@ -333,7 +336,7 @@ beforeEach(() => {
   );
   api.startRun.mockImplementation(async (_workspaceId, _projectId, body) =>
     run("running", {
-      graph_id: body.graph_id,
+      scope_graph_id: body.graph_id ?? null,
       targets: body.targets,
     }),
   );
@@ -343,10 +346,10 @@ beforeEach(() => {
   api.cancelRun.mockResolvedValue(run("cancelled"));
 });
 
-describe("reading what a Graph's node instances hold", () => {
-  it("reads a Graph and its results once when the room supplies the opening head", async () => {
+describe("reading what the canvas's node instances hold", () => {
+  it("reads the canvas and its results once when the room supplies the opening head", async () => {
     const canvas = canvasState([workflowNode("a"), workflowNode("b")]);
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh"), instanceState("b", "fresh")],
     });
     const hook = await renderHook(
@@ -361,7 +364,7 @@ describe("reading what a Graph's node instances hold", () => {
     await hook.rerender(ready);
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(1);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(1);
     expect(api.getInstanceResults).toHaveBeenCalledTimes(1);
     expect(hook.result.current.resultByNodeId.b?.result_fingerprint).toBe(
       "result-b",
@@ -370,14 +373,14 @@ describe("reading what a Graph's node instances hold", () => {
     await hook.rerender({ ...ready, roomInstancesRevision: 2 });
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(2);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(2);
     expect(api.getInstanceResults).toHaveBeenCalledTimes(1);
   });
 
   it("shows a stored result the moment the canvas opens, with nobody having run anything", async () => {
     // A person who came back to a Graph they ran yesterday should see yesterday's
     // outputs on the cards, not an empty canvas waiting for a Run.
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "stale")],
     });
 
@@ -385,10 +388,9 @@ describe("reading what a Graph's node instances hold", () => {
     const hook = await renderHook(useRunExecution, hookOptions(canvas));
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenCalledWith(
+    expect(api.listProjectInstances).toHaveBeenCalledWith(
       WORKSPACE_ID,
       PROJECT_ID,
-      GRAPH_ID,
       undefined,
     );
     expect(hook.result.current.resultByNodeId.a?.result_fingerprint).toBe(
@@ -402,7 +404,7 @@ describe("reading what a Graph's node instances hold", () => {
   });
 
   it("paints each instance state with the overlay the card chrome speaks", async () => {
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [
         instanceState("a", "fresh"),
         instanceState("b", "running"),
@@ -433,9 +435,8 @@ describe("reading what a Graph's node instances hold", () => {
   });
 
   it("reads an instance behind a call node without painting the outer card with it", async () => {
-    // The callee's instance belongs to the Graph too, but not to a card on this
-    // canvas; collapsing it onto the call node would show someone else's state.
-    api.listGraphInstances.mockResolvedValue({
+    // The callee's instance is a step inside a call, not the call node; collapsing it onto the call node would show someone else's state.
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("inner", "running", { callPath: ["call"] })],
     });
 
@@ -449,7 +450,7 @@ describe("reading what a Graph's node instances hold", () => {
   });
 
   it("reads a stored result once and skips it while its fingerprint has not moved", async () => {
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh")],
     });
     const canvas = canvasState([workflowNode("a")]);
@@ -463,7 +464,7 @@ describe("reading what a Graph's node instances hold", () => {
 
     // The list is cheap and always re-read; a result is fetched per instance, so
     // an unchanged fingerprint must not buy another round trip.
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(2);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(2);
     expect(api.getInstanceResult).toHaveBeenCalledTimes(1);
     expect(hook.result.current.resultByNodeId.a?.result_fingerprint).toBe(
       "result-a",
@@ -472,7 +473,7 @@ describe("reading what a Graph's node instances hold", () => {
   });
 
   it("keeps loaded Run results when only the live head revision changes", async () => {
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh")],
     });
     const canvas = canvasState([workflowNode("a")]);
@@ -486,7 +487,7 @@ describe("reading what a Graph's node instances hold", () => {
     });
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(1);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(1);
     expect(api.getInstanceResult).toHaveBeenCalledTimes(1);
     expect(hook.result.current.resultByNodeId.a?.result_fingerprint).toBe(
       "result-a",
@@ -495,14 +496,14 @@ describe("reading what a Graph's node instances hold", () => {
   });
 
   it("reads a result again the moment its instance points at a new fingerprint", async () => {
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh")],
     });
     const canvas = canvasState([workflowNode("a")]);
     const hook = await renderHook(useRunExecution, hookOptions(canvas));
     await settle();
 
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh", { fingerprint: "result-a-2" })],
     });
     api.getInstanceResult.mockResolvedValue(storedResult("a", "result-a-2"));
@@ -517,33 +518,29 @@ describe("reading what a Graph's node instances hold", () => {
     await hook.unmount();
   });
 
-  it("reads the new Graph's instances when the canvas moves to another Graph of the Project", async () => {
-    // Both halves of the address matter: a Project holds several Graphs and their
-    // instances are separate, so reusing the previous Graph's cards would show
-    // results that belong to a document nobody is looking at.
+  it("reads the new Project's instances when the canvas moves to it", async () => {
     const canvas = canvasState([workflowNode("a")]);
-    const first = hookOptions(canvas);
-    const hook = await renderHook(useRunExecution, first);
+    const hook = await renderHook(useRunExecution, hookOptions(canvas));
     await settle();
 
     await hook.rerender(
       hookOptions(canvas, {
-        activeGraph: activeSavedGraph({ graphId: OTHER_GRAPH_ID }),
+        projectId: OTHER_PROJECT_ID,
+        activeGraph: activeSavedGraph({ id: OTHER_PROJECT_ID }),
       }),
     );
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenLastCalledWith(
+    expect(api.listProjectInstances).toHaveBeenLastCalledWith(
       WORKSPACE_ID,
-      PROJECT_ID,
-      OTHER_GRAPH_ID,
+      OTHER_PROJECT_ID,
       undefined,
     );
     await hook.unmount();
   });
 
   it("says so when instance state cannot be read, rather than showing an idle canvas", async () => {
-    api.listGraphInstances.mockRejectedValue(
+    api.listProjectInstances.mockRejectedValue(
       new Error("instances are rebuilding"),
     );
     const setRunError = vi.fn();
@@ -646,13 +643,12 @@ describe("asking for a Run", () => {
       hook.result.current.runWorkflow("selected-with-dependencies"),
     );
     expect(api.startRun).toHaveBeenCalledWith(WORKSPACE_ID, PROJECT_ID, {
-      graph_id: GRAPH_ID,
       targets: [{ node_id: "ocr", call_path: [] }],
     });
     await hook.unmount();
   });
 
-  it("names nothing when the whole Graph is asked for: the server runs every out-of-date root", async () => {
+  it("names nothing when the whole canvas is asked for: the server runs every out-of-date root", async () => {
     const canvas = canvasState([
       workflowNode("a"),
       workflowNode("b", { spec: nodeSpec("test.other") }),
@@ -666,7 +662,6 @@ describe("asking for a Run", () => {
     });
 
     expect(api.startRun).toHaveBeenCalledWith(WORKSPACE_ID, PROJECT_ID, {
-      graph_id: GRAPH_ID,
       targets: [],
     });
     expect(hook.result.current.running).toBe(true);
@@ -674,11 +669,94 @@ describe("asking for a Run", () => {
     await hook.unmount();
   });
 
+  it("asks for one Graph by its id", async () => {
+    const canvas = canvasState([
+      { ...workflowNode("a"), graphId: GRAPH_ID },
+      workflowNode("b"),
+    ]);
+    api.getRun.mockResolvedValue(run("running"));
+    const hook = await renderHook(useRunExecution, hookOptions(canvas));
+    await settle();
+
+    await React.act(async () => {
+      await hook.result.current.runWorkflow(
+        "all",
+        undefined,
+        [],
+        false,
+        GRAPH_ID,
+      );
+    });
+
+    expect(api.startRun).toHaveBeenCalledWith(WORKSPACE_ID, PROJECT_ID, {
+      graph_id: GRAPH_ID,
+      targets: [],
+    });
+    expect(hook.result.current.ownRun?.scopeGraphId).toBe(GRAPH_ID);
+    await hook.unmount();
+  });
+
+  it("runs the canvas around a Graph that waits for a call, and keeps what was left out", async () => {
+    const waiting = {
+      ...workflowNode("waiting", {
+        spec: nodeSpec("test.reader", { inputs: [port("input")] }),
+      }),
+      graphId: GRAPH_ID,
+    };
+    const canvas = canvasState([workflowNode("a"), waiting]);
+    api.startRun.mockResolvedValue(
+      run("running", { targets: [], skipped_node_ids: ["waiting"] }),
+    );
+    const setRunError = vi.fn();
+    const hook = await renderHook(
+      useRunExecution,
+      hookOptions(canvas, { setRunError }),
+    );
+    await settle();
+
+    await React.act(async () => {
+      await hook.result.current.runWorkflow("all");
+    });
+    await settle();
+
+    expect(setRunError).not.toHaveBeenCalledWith(expect.any(String));
+    expect(hook.result.current.outcome).toMatchObject({
+      status: "succeeded",
+      skippedNodeIds: ["waiting"],
+    });
+    await hook.unmount();
+  });
+
+  it("does not start a Run when every step waits for a call", async () => {
+    const waiting = {
+      ...workflowNode("waiting", {
+        spec: nodeSpec("test.reader", { inputs: [port("input")] }),
+      }),
+      graphId: GRAPH_ID,
+    };
+    const setRunError = vi.fn();
+    const hook = await renderHook(
+      useRunExecution,
+      hookOptions(canvasState([waiting]), { setRunError }),
+    );
+    await settle();
+
+    await React.act(async () => {
+      await hook.result.current.runWorkflow("all");
+    });
+
+    expect(api.startRun).not.toHaveBeenCalled();
+    expect(setRunError).toHaveBeenLastCalledWith(
+      "Every step here waits for a value from a call. Call the Graph, or run one step.",
+    );
+    await hook.unmount();
+  });
+
   it("names only the selection, and leaves its upstream to the stored results", async () => {
     // The upstream node is deliberately unselected and holds a stored result. A
     // Run reads that result by fingerprint, so the browser ships no values at
     // all — the reason the old per-run document snapshot could be deleted.
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh")],
     });
     const canvas = canvasState([
@@ -696,7 +774,6 @@ describe("asking for a Run", () => {
     });
 
     expect(api.startRun.mock.calls[0]?.[2]).toMatchObject({
-      graph_id: GRAPH_ID,
       targets: [{ node_id: "b", call_path: [] }],
     });
     await hook.unmount();
@@ -821,7 +898,6 @@ describe("asking for a Run", () => {
 
     expect(api.startRun).toHaveBeenCalledTimes(2);
     expect(api.startRun).toHaveBeenLastCalledWith(WORKSPACE_ID, PROJECT_ID, {
-      graph_id: GRAPH_ID,
       targets: [{ node_id: "b", call_path: [] }],
     });
 
@@ -838,92 +914,8 @@ describe("asking for a Run", () => {
     });
 
     expect(api.startRun).toHaveBeenCalledTimes(3);
-    expect(hook.result.current.ownRunsOnOpenGraph).toHaveLength(3);
+    expect(hook.result.current.ownRuns).toHaveLength(3);
     expect(hook.result.current.activeRuns).toHaveLength(3);
-  });
-
-  it("keeps a late Run on its original Graph while the same targets start on another Graph", async () => {
-    const first = deferred<Run>();
-    api.startRun
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce(
-        run("running", { id: "second", graph_id: OTHER_GRAPH_ID }),
-      );
-    api.getRun.mockResolvedValue(run("running"));
-    const canvas = canvasState([workflowNode("a")]);
-    const hook = await renderHook(useRunExecution, hookOptions(canvas));
-    const other = hookOptions(canvas, {
-      activeGraph: activeSavedGraph({ graphId: OTHER_GRAPH_ID }),
-      currentExecutionFingerprint: "other-graph",
-    });
-
-    await React.act(async () => {
-      void hook.result.current.runWorkflow("all");
-    });
-    await hook.rerender(other);
-    await React.act(async () => {
-      await hook.result.current.runWorkflow("all");
-      first.resolve(run("running"));
-    });
-
-    expect(api.startRun).toHaveBeenCalledTimes(2);
-    expect(hook.result.current.ownRuns).toMatchObject([
-      { graphId: GRAPH_ID, startedFingerprint: "fingerprint-1" },
-      { graphId: OTHER_GRAPH_ID, startedFingerprint: "other-graph" },
-    ]);
-    expect(hook.result.current.ownRunsOnOpenGraph).toMatchObject([
-      { runId: "second" },
-    ]);
-
-    api.getRun.mockImplementation(async (_workspace, _project, id) =>
-      run(id === RUN_ID ? "succeeded" : "running", { id }),
-    );
-    await hook.rerender({ ...other, roomConnected: true });
-
-    expect(hook.result.current.outcome).toBeNull();
-    expect(hook.result.current.ownRun?.runId).toBe("second");
-    expect(hook.result.current.running).toBe(true);
-
-    await hook.rerender(
-      hookOptions(canvas, {
-        activeGraph: activeSavedGraph({ graphId: GRAPH_ID }),
-        currentExecutionFingerprint: "fingerprint-1",
-        roomConnected: true,
-      }),
-    );
-
-    expect(hook.result.current.outcome).toMatchObject({
-      runId: RUN_ID,
-      graphId: GRAPH_ID,
-      documentMoved: false,
-    });
-  });
-
-  it("keeps a background Run active without offering to stop it on an idle Graph", async () => {
-    api.getRun.mockResolvedValue(run("running"));
-    const canvas = canvasState([workflowNode("a")]);
-    const hook = await renderHook(useRunExecution, hookOptions(canvas));
-    await React.act(async () => {
-      await hook.result.current.runWorkflow("all");
-    });
-
-    await hook.rerender(
-      hookOptions(canvas, {
-        activeGraph: activeSavedGraph({ graphId: OTHER_GRAPH_ID }),
-      }),
-    );
-    await React.act(async () => hook.result.current.cancelCurrentRun());
-
-    expect(hook.result.current.running).toBe(true);
-    expect(hook.result.current.ownRun).toBeNull();
-    expect(hook.result.current.ownRunStatus).toBeNull();
-    expect(hook.result.current.ownRunsOnOpenGraph).toEqual([]);
-    expect(hook.result.current.activeRuns).toMatchObject([{ run_id: RUN_ID }]);
-    expect(api.cancelRun).not.toHaveBeenCalled();
-
-    await hook.rerender(hookOptions(canvas));
-
-    expect(hook.result.current.ownRun?.runId).toBe(RUN_ID);
   });
 
   it("settles each Run against its launch snapshot across edits and failed reads", async () => {
@@ -947,8 +939,7 @@ describe("asking for a Run", () => {
       roomInstancesRevision: 0,
       roomActiveRuns: [],
       roomInstances,
-      openGraphId: GRAPH_ID,
-      callTrail: [],
+      callPath: [],
       authoringError: null,
       onClearAuthoringError: vi.fn(),
       onDismissAuthoringError: vi.fn(),
@@ -1182,7 +1173,7 @@ describe("the words for a Run that was refused", () => {
   it("names the code's own problem, because the code is the stable half", () => {
     expect(
       runRejectionMessage(rejection("the graph is gone", "unknown_graph")),
-    ).toBe("This canvas is no longer in the project. Reload before running.");
+    ).toBe("This Graph is no longer on the canvas. Reload before running.");
     expect(
       runRejectionMessage(
         rejection("node c is not on the canvas", "unknown_target"),
@@ -1245,12 +1236,12 @@ describe("the words for a Run that was refused", () => {
 
     expect(runRejection(error, [workflowNode("a")])).toEqual({
       message:
-        "A step in another graph has an invalid setting: model: cannot be empty.",
+        "A step that is no longer on this canvas has an invalid setting: model: cannot be empty.",
       nodeId: null,
     });
   });
 
-  it("never shows a raw node id for a step in another graph", () => {
+  it("never shows a raw node id for a step that is not on the canvas", () => {
     const rawId = "7c0e9a52-0000-4000-8000-0000000000aa";
     const canvas = [workflowNode("a")];
     const config = new ApiError(
@@ -1261,7 +1252,7 @@ describe("the words for a Run that was refused", () => {
     );
     const secret = new ApiError(
       422,
-      `Node '${rawId}' of graph 'other' cannot resolve the dependencies of secret 'key': model`,
+      `Node '${rawId}' cannot resolve the dependencies of secret 'key': model`,
       "invalid_document",
       { nodeId: rawId, field: "model" },
     );
@@ -1276,9 +1267,9 @@ describe("the words for a Run that was refused", () => {
       (error) => runRejection(error, canvas).message,
     );
     expect(messages).toEqual([
-      "A step in another graph has an invalid setting: model: cannot be empty.",
-      "A step in another graph cannot resolve the dependencies of secret 'key': model.",
-      "A step in another graph cannot be run as it is configured.",
+      "A step that is no longer on this canvas has an invalid setting: model: cannot be empty.",
+      "A step that is no longer on this canvas cannot be run as it is configured.",
+      "A step that is no longer on this canvas cannot be run as it is configured.",
     ]);
     for (const error of [config, secret, bare]) {
       expect(runRejection(error, canvas).nodeId).toBeNull();
@@ -1342,8 +1333,8 @@ describe("settling this tab's own Run", () => {
     api.getRun.mockResolvedValue(
       run("succeeded", { finished_at: "2026-07-20T08:06:00Z" }),
     );
-    api.listGraphInstances.mockResolvedValueOnce({ instances: [] });
-    api.listGraphInstances.mockResolvedValue({
+    api.listProjectInstances.mockResolvedValueOnce({ instances: [] });
+    api.listProjectInstances.mockResolvedValue({
       instances: [instanceState("a", "fresh")],
     });
     const canvas = canvasState([workflowNode("a")]);
@@ -1731,14 +1722,14 @@ describe("keeping the surface current", () => {
     const first = hookOptions(canvas);
     const hook = await renderHook(useRunExecution, first);
     await settle();
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(1);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(1);
 
     await hook.rerender(
       hookOptions(canvas, { roomConnected: true, roomInstancesRevision: 1 }),
     );
     await settle();
 
-    expect(api.listGraphInstances).toHaveBeenCalledTimes(2);
+    expect(api.listProjectInstances).toHaveBeenCalledTimes(2);
     await hook.unmount();
   });
 
@@ -1861,9 +1852,9 @@ describe("leaving the canvas", () => {
     expect(setRunError).not.toHaveBeenCalledWith(expect.any(String));
   });
 
-  it("ignores a late answer about a Graph the canvas has already left", async () => {
+  it("ignores a late answer about a Project the canvas has already left", async () => {
     const slow = deferred<{ instances: InstanceState[] }>();
-    api.listGraphInstances
+    api.listProjectInstances
       .mockReturnValueOnce(slow.promise)
       .mockResolvedValue({ instances: [] });
     const canvas = canvasState([workflowNode("a")]);
@@ -1872,7 +1863,8 @@ describe("leaving the canvas", () => {
 
     await hook.rerender(
       hookOptions(canvas, {
-        activeGraph: activeSavedGraph({ graphId: OTHER_GRAPH_ID }),
+        projectId: OTHER_PROJECT_ID,
+        activeGraph: activeSavedGraph({ id: OTHER_PROJECT_ID }),
       }),
     );
     await settle();
@@ -1883,14 +1875,12 @@ describe("leaving the canvas", () => {
       await flush();
     });
 
-    // The first Graph's answer arrived after the canvas moved on; painting it
-    // would put a fresh badge on a node whose instance nobody asked about.
     expect(canvas.setNodes.mock.calls.length).toBe(painted);
     await hook.unmount();
   });
 });
 
-describe("settlement retry and per-Graph outcomes", () => {
+describe("settlement retry and outcomes", () => {
   it("retries failed settlement reads even while the room is connected", async () => {
     vi.useFakeTimers();
     try {
@@ -1924,67 +1914,70 @@ describe("settlement retry and per-Graph outcomes", () => {
     }
   });
 
-  it("preserves a foreground failure notice when a background Graph finishes later", async () => {
-    const canvas = canvasState([workflowNode("a")]);
+  async function launchTwoRuns() {
+    const canvas = canvasState([workflowNode("a"), workflowNode("b")]);
     api.getRun.mockImplementation(async (_workspace, _project, id) =>
       run("running", { id }),
     );
-    const firstOptions = hookOptions(canvas, {
-      activeGraph: activeSavedGraph({ graphId: GRAPH_ID }),
-      currentExecutionFingerprint: "fp-a",
-      roomConnected: true,
-    });
-    const hook = await renderHook(useRunExecution, firstOptions);
+    api.startRun
+      .mockResolvedValueOnce(run("running", { id: "first" }))
+      .mockResolvedValueOnce(run("running", { id: "second" }));
+    const options = hookOptions(canvas, { roomConnected: true });
+    const hook = await renderHook(useRunExecution, options);
     await settle();
-    api.startRun.mockResolvedValueOnce(
-      run("running", { id: RUN_ID, graph_id: GRAPH_ID }),
-    );
     await React.act(async () => {
-      await hook.result.current.runWorkflow("all");
+      await hook.result.current.runWorkflow("selected", ["a"]);
+      await hook.result.current.runWorkflow("selected", ["b"]);
     });
+    let revision = 0;
+    /** One Run ends while the other goes on, and the room says so. */
+    const end = async (runId: string, status: RunStatus) => {
+      api.getRun.mockImplementation(async (_workspace, _project, id) =>
+        run(id === runId ? status : "running", { id }),
+      );
+      revision += 1;
+      await hook.rerender({ ...options, roomRunsRevision: revision });
+      await settle();
+    };
+    return { hook, end };
+  }
 
-    const secondOptions = hookOptions(canvas, {
-      activeGraph: activeSavedGraph({ graphId: OTHER_GRAPH_ID }),
-      currentExecutionFingerprint: "fp-b",
-      roomConnected: true,
-    });
-    await hook.rerender(secondOptions);
-    api.startRun.mockResolvedValueOnce(
-      run("running", { id: "second", graph_id: OTHER_GRAPH_ID }),
-    );
-    await React.act(async () => {
-      await hook.result.current.runWorkflow("all");
-    });
+  it("keeps the failure of a newer Run when an older one succeeds after it", async () => {
+    const { hook, end } = await launchTwoRuns();
 
-    api.getRun.mockImplementation(async (_workspace, _project, id) =>
-      id === "second"
-        ? run("failed", {
-            id: "second",
-            graph_id: OTHER_GRAPH_ID,
-            error: "boom",
-          })
-        : run("running", { id: RUN_ID, graph_id: GRAPH_ID }),
-    );
-    await hook.rerender({ ...secondOptions, roomRunsRevision: 1 });
-    await settle();
+    await end("second", "failed");
+    await end("first", "succeeded");
 
     expect(hook.result.current.outcome).toMatchObject({
       runId: "second",
-      graphId: OTHER_GRAPH_ID,
       status: "failed",
     });
+    await hook.unmount();
+  });
 
-    api.getRun.mockResolvedValue(
-      run("succeeded", { id: RUN_ID, graph_id: GRAPH_ID }),
-    );
-    await hook.rerender({ ...secondOptions, roomRunsRevision: 2 });
-    await settle();
+  it("replaces the failure of an older Run when a newer one succeeds after it", async () => {
+    const { hook, end } = await launchTwoRuns();
+
+    await end("first", "failed");
+    await end("second", "succeeded");
 
     expect(hook.result.current.outcome).toMatchObject({
       runId: "second",
-      graphId: OTHER_GRAPH_ID,
-      status: "failed",
+      status: "succeeded",
     });
+    await hook.unmount();
+  });
+
+  it("dismisses only the Run it names", async () => {
+    const { hook, end } = await launchTwoRuns();
+    await end("first", "succeeded");
+
+    await React.act(async () => hook.result.current.clearOutcome("second"));
+    const kept = hook.result.current.outcome;
+    await React.act(async () => hook.result.current.clearOutcome("first"));
+
+    expect(kept?.runId).toBe("first");
+    expect(hook.result.current.outcome).toBeNull();
     await hook.unmount();
   });
 

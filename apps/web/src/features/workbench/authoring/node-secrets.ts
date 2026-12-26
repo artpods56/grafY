@@ -3,7 +3,7 @@ import type {
   CredentialVerification,
   NodeSecretStatus,
   NodeSpec,
-  SavedGraphNode,
+  CanvasNode,
 } from "@/lib/api";
 
 export interface WorkflowNodeSecretInput {
@@ -127,7 +127,7 @@ export function nodeSecretDependencyRevision(
 }
 
 type NodeSecretBindingSnapshot = Pick<
-  SavedGraphNode,
+  CanvasNode,
   "id" | "operator_id" | "operator_version" | "config"
 >;
 

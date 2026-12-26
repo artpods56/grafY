@@ -2,19 +2,15 @@ from collections.abc import Mapping, Sequence
 from typing import Literal
 from uuid import UUID, uuid4
 
-from grafy_core.domain.collaboration import (
-    AddGraphCommand,
-    InGraphCommand,
-    ProjectCommand,
-    RenameGraphCommand,
-    ReplaceDocumentCommand,
-)
+from grafy_core.domain.collaboration import ProjectCommand
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import SecretStr
 
+from grafy_client.graph_contents import replace_graph_contents
+from grafy_client.graph_diff import canvas_commands
 from grafy_client.models import (
     CredentialVerification,
     ImportedProject,
@@ -48,18 +44,17 @@ class ProjectClient:
         workspace_id: UUID,
         *,
         name: str,
-        graph_id: str = "main",
-        graph_name: str = "Main",
+        document: CanvasDocument | None = None,
     ) -> Project:
+        """Create a Project with an empty canvas, or with ``document`` on it."""
+        body: dict[str, object] = {"name": name}
+        if document is not None:
+            body["document"] = document.model_dump(mode="json")
         payload = await self._transport.request_json(
             operation="create project",
             method="POST",
             path=self._path(workspace_id),
-            json_payload={
-                "name": name,
-                "graph_id": graph_id,
-                "graph_name": graph_name,
-            },
+            json_payload=body,
         )
         return Project.model_validate(payload)
 
@@ -197,42 +192,35 @@ class ProjectClient:
         project_id: UUID,
         *,
         graph_id: str,
-        document: GraphDocument,
+        contents: CanvasDocument,
         name: str | None = None,
         checkpoint: bool = True,
     ) -> ProjectHead:
-        """Make ``graph_id`` hold exactly ``document``, adding the Graph if absent.
+        """Make ``graph_id`` hold exactly the steps and cards of ``contents``.
 
-        One validated batch: ``add_graph`` for a new Graph, otherwise
-        ``replace_document`` (and ``rename_graph`` when ``name`` differs). An
-        unchanged Graph sends no batch. The previous document stays reachable
-        through the checkpoint history.
+        ``contents`` is what a :class:`GraphBuilder` built for this one Graph, with
+        the positions it should have on the canvas. The Graph is added if absent,
+        and nothing outside it changes, see :func:`replace_graph_contents`. The
+        difference goes out as one validated batch, and an unchanged Graph sends
+        none. The canvas before it stays reachable through the checkpoint history.
         """
         head = await self.head(workspace_id, project_id)
-        existing = next(
-            (graph for graph in head.document.graphs if graph.id == graph_id), None
+        after = replace_graph_contents(head.document, graph_id, contents, name=name)
+        return await self.save_canvas(
+            workspace_id, project_id, head=head, canvas=after, checkpoint=checkpoint
         )
-        commands: list[ProjectCommand] = []
-        if existing is None:
-            commands.append(
-                AddGraphCommand(
-                    graph_id=graph_id, name=name or graph_id, document=document
-                )
-            )
-        else:
-            if existing.document != document:
-                commands.append(
-                    InGraphCommand(
-                        graph_id=graph_id,
-                        command=ReplaceDocumentCommand(document=document),
-                    )
-                )
-            if name is not None and name != existing.name:
-                commands.append(
-                    RenameGraphCommand(
-                        graph_id=graph_id, name=name, expected_name=existing.name
-                    )
-                )
+
+    async def save_canvas(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        *,
+        head: ProjectHead,
+        canvas: CanvasDocument,
+        checkpoint: bool = True,
+    ) -> ProjectHead:
+        """Send what differs between ``head`` and an edited copy of its canvas."""
+        commands = canvas_commands(head.document, canvas)
         if commands:
             head = (
                 await self.submit_commands(
@@ -455,14 +443,11 @@ class ProjectClient:
         self,
         workspace_id: UUID,
         project_id: UUID,
-        *,
-        graph_id: str = "main",
     ) -> ProjectNodeSecrets:
         payload = await self._transport.request_json(
             operation="get node secret status",
             method="GET",
             path=self._path(workspace_id, f"/{project_id}/node-secrets"),
-            params={"graph_id": graph_id},
         )
         return ProjectNodeSecrets.model_validate(payload)
 
@@ -471,7 +456,6 @@ class ProjectClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         node_id: str,
         secret_name: str,
         mode: SharedCredentialBindingMode | Literal["none"],
@@ -483,8 +467,7 @@ class ProjectClient:
             method="PUT",
             path=self._path(
                 workspace_id,
-                f"/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/"
-                f"{secret_name}/shared-binding",
+                f"/{project_id}/nodes/{node_id}/secrets/{secret_name}/shared-binding",
             ),
             json_payload={
                 "mode": str(mode),
@@ -501,7 +484,6 @@ class ProjectClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         node_id: str,
         secret_name: str,
         value: SecretStr | None = None,
@@ -519,8 +501,7 @@ class ProjectClient:
             method="POST",
             path=self._path(
                 workspace_id,
-                f"/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/"
-                f"{secret_name}/verify",
+                f"/{project_id}/nodes/{node_id}/secrets/{secret_name}/verify",
             ),
             json_payload=json_payload,
             sensitive_values=sensitive_values,

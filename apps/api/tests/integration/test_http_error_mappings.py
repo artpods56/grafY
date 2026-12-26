@@ -5,15 +5,6 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.features.agents.conversations import AgentConversationForkRangeError
-from grafy_api.features.agents.errors import (
-    AgentKeyConfigurationError,
-    AgentKeyDeclarationError,
-    AgentKeyValueError,
-    AgentTurnConflictError,
-    AgentTurnRequestError,
-    AgentTurnStoppingError,
-)
 from grafy_api.features.credentials.errors import (
     CredentialChangedError,
     CredentialRateLimitError,
@@ -23,7 +14,6 @@ from grafy_api.features.credentials.errors import (
 from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
 from grafy_api.features.runs.contracts import RunNotFoundError, RunRejectedError
 from grafy_api.features.uploads.errors import UploadTooLargeError
-from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
 from grafy_api.shared.failures import (
     PROBLEM_JSON_MEDIA_TYPE,
@@ -33,11 +23,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
 )
-from grafy_core.ports.agent_turns import AgentTurnBusyError
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
-
-_CONVERSATION_ID = UUID("00000000-0000-4000-8000-0000000000c1")
-_TURN_ID = UUID("00000000-0000-4000-8000-0000000000a1")
 
 
 class ErrorClient(TestClient):
@@ -68,11 +54,11 @@ def client() -> Iterator[ErrorClient]:
         yield errors
 
 
-class _CustomRequestError(AgentTurnRequestError):
+class _CustomValueError(CredentialValueError):
     pass
 
 
-class _CustomConflictError(AgentTurnConflictError):
+class _CustomRejectedError(RunRejectedError):
     pass
 
 
@@ -146,75 +132,18 @@ class _CustomConflictError(AgentTurnConflictError):
         ),
         (RunNotFoundError("run"), 404, "run.not_found", "run", {}),
         (
-            AgentTurnBusyError(_CONVERSATION_ID, _TURN_ID),
-            409,
-            "agent.conversation_busy",
-            f"Agent conversation {_CONVERSATION_ID} is running turn {_TURN_ID}",
-            {"turn_id": str(_TURN_ID)},
-        ),
-        (
-            AgentTurnConflictError(_TURN_ID),
-            409,
-            "agent.turn_id_reused",
-            f"Client turn {_TURN_ID} was already admitted with a different message",
-            {"turn_id": str(_TURN_ID)},
-        ),
-        (
-            AgentTurnRequestError("request"),
+            _CustomValueError("custom value"),
             422,
-            "agent.turn_rejected",
-            "request",
+            "credential.invalid_value",
+            "custom value",
             {},
         ),
         (
-            AgentConversationForkRangeError("fork"),
+            _CustomRejectedError("rejected", "custom run"),
             422,
-            "agent.fork_sequence_unknown",
-            "fork",
-            {},
-        ),
-        (
-            AgentModelConfigurationError("model"),
-            503,
-            "agent.model_configuration",
-            "model",
-            {},
-        ),
-        (
-            AgentKeyConfigurationError("agent key"),
-            503,
-            "agent.key_configuration",
-            "agent key",
-            {},
-        ),
-        (
-            AgentTurnStoppingError("stopping"),
-            503,
-            "agent.turn_stopping",
-            "stopping",
-            {},
-        ),
-        (AgentKeyValueError("agent value"), 422, "agent.key_invalid", "agent value", {}),
-        (
-            AgentKeyDeclarationError("agent declaration"),
-            404,
-            "agent.key_declaration_not_found",
-            "agent declaration",
-            {},
-        ),
-        (
-            _CustomRequestError("custom request"),
-            422,
-            "agent.turn_rejected",
-            "custom request",
-            {},
-        ),
-        (
-            _CustomConflictError(_TURN_ID),
-            409,
-            "agent.turn_id_reused",
-            f"Client turn {_TURN_ID} was already admitted with a different message",
-            {"turn_id": str(_TURN_ID)},
+            "run.rejected",
+            "custom run",
+            {"rejection_code": "rejected"},
         ),
     ],
 )

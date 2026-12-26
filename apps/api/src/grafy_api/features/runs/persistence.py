@@ -23,7 +23,7 @@ from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import (
     INSTANCE_HISTORY_LIMIT,
     FailureRecord,
@@ -190,7 +190,7 @@ class RepositoryProjectDocuments(ProjectDocumentSource):
         self,
         workspace_id: UUID,
         project_id: UUID,
-    ) -> ProjectDocument:
+    ) -> CanvasDocument:
         async with self._uow_factory() as uow:
             head = await uow.collaboration.get_head(workspace_id, project_id)
         if head is None:

@@ -55,7 +55,7 @@ from grafy_core.domain.projects import (
     UserProjectState,
 )
 from grafy_core.domain.security_audit import SecurityAuditEvent
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.identity import (
     IdentityRepositoryPort,
     SecurityAuditRepositoryPort,
@@ -82,7 +82,7 @@ def _clone[T](value: T) -> T:
 
     The documents inside are frozen pydantic values, so a per-row copy is enough:
     a transaction that mutates a head or an organization mutates its own row, never
-    the committed one. ``copy.deepcopy`` cannot do this - a Graph document holds
+    the committed one. ``copy.deepcopy`` cannot do this - a canvas holds
     mappingproxies for frozen node config, which do not pickle.
     """
 
@@ -237,7 +237,7 @@ class ProjectStore:
         *,
         workspace_id: UUID,
         name: str,
-        document: ProjectDocument,
+        document: CanvasDocument,
         room_epoch: UUID | None = None,
         created_by_user_id: UUID | None = None,
         revision: int = 1,
@@ -516,12 +516,8 @@ class FakeProjectRepository:
                         checkpoint_revision=head.checkpoint_revision,
                         updated_at=head.updated_at,
                         graph_count=len(head.document.graphs),
-                        node_count=sum(
-                            len(graph.document.nodes) for graph in head.document.graphs
-                        ),
-                        edge_count=sum(
-                            len(graph.document.edges) for graph in head.document.graphs
-                        ),
+                        node_count=len(head.document.nodes),
+                        edge_count=len(head.document.edges),
                     ),
                     location=self._store.locations[project.workspace_id],
                     folder=(
@@ -690,9 +686,9 @@ class FakeProjectRepository:
         self,
         workspace_id: UUID,
         project_id: UUID,
-    ) -> list[ProjectDocument]:
+    ) -> list[CanvasDocument]:
         transaction = self._transaction
-        documents: list[ProjectDocument] = []
+        documents: list[CanvasDocument] = []
         head = transaction.heads.get((workspace_id, project_id))
         if head is not None:
             documents.append(head.document)

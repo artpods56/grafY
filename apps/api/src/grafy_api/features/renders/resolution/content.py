@@ -13,11 +13,11 @@ from grafy_core.contracts.ocr import (
     TiffTextRegions,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSource,
 )
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.raster.transforms import VirtualRaster, is_virtual_raster_artifact
 from pydantic import ValidationError
@@ -48,7 +48,11 @@ from grafy_api.features.renders.contracts import (
 )
 from grafy_api.features.renders.draw import panes as draw
 from grafy_api.features.renders.models import MAX_TABLE_ROWS_DRAWN
-from grafy_api.features.renders.resolution.common import InstanceResultReader, first_ref
+from grafy_api.features.renders.resolution.common import (
+    InstanceResultReader,
+    first_ref,
+    stored_ref,
+)
 
 _GEO_ARTIFACT_TYPES = frozenset(
     {"geo.feature_collection", "geo.map_layer", "geo.map_document"}
@@ -151,7 +155,7 @@ class ContentResolution:
     async def card_artifacts_for_panes(
         self,
         access: WorkspaceAccess,
-        document: GraphDocument,
+        document: CanvasDocument,
         panes: Sequence[GraphPresentationViewPane],
     ) -> dict[UUID, ArtifactObject]:
         """Fetch every referenced card artifact once, preserving missing ids."""
@@ -161,14 +165,10 @@ class ContentResolution:
             if source.kind != "card":
                 continue
             card = next(
-                (
-                    item
-                    for item in document.presentation.cards
-                    if item.id == source.card_id
-                ),
+                (item for item in document.cards if item.id == source.card_id),
                 None,
             )
-            ref = first_ref(card.artifact_ref) if card is not None else None
+            ref = stored_ref(card) if card is not None else None
             if ref is not None:
                 artifact_ids.append(ref.artifact_id)
         return await self.get_many(access.workspace_id, artifact_ids)
@@ -199,8 +199,7 @@ class ContentResolution:
         access: WorkspaceAccess,
         *,
         project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
+        document: CanvasDocument,
         pane: GraphPresentationViewPane,
         instance_results: InstanceResultReader | None,
         card_artifacts: Mapping[UUID, ArtifactObject],
@@ -208,14 +207,10 @@ class ContentResolution:
         source = pane.source
         if source.kind == "card":
             card = next(
-                (
-                    item
-                    for item in document.presentation.cards
-                    if item.id == source.card_id
-                ),
+                (item for item in document.cards if item.id == source.card_id),
                 None,
             )
-            ref = first_ref(card.artifact_ref) if card is not None else None
+            ref = stored_ref(card) if card is not None else None
             artifact = card_artifacts.get(ref.artifact_id) if ref is not None else None
             title = (
                 card.title
@@ -231,7 +226,6 @@ class ContentResolution:
                 return None, title
             key = InstanceKey(
                 project_id=str(project_id),
-                graph_id=graph_id,
                 call_path=(),
                 node_id=source.node_id,
             )
@@ -592,7 +586,7 @@ class ContentResolution:
     def fallback_body(
         self,
         source: GraphPresentationViewPaneSource,
-        document: GraphDocument,
+        document: CanvasDocument,
         artifact: ArtifactObject | None,
         content_kind: str,
     ) -> tuple[draw.PaneBody, bool, str]:
@@ -610,7 +604,7 @@ class ContentResolution:
                     )
             notice = "Node detail; run it to produce output"
         elif source.kind == "flow":
-            lines.append("The data flow of this graph")
+            lines.append("The data flow of this canvas")
             notice = "Flow overview"
         elif source.kind == "decision-queue":
             lines.append(f"decision queue of {source.node_id}")

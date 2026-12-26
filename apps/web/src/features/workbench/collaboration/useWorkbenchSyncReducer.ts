@@ -3,30 +3,21 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
-import {
-  type CollaborativeHead,
-  type GraphDefinition,
-  type NodeRegistry,
-} from "@/lib/api";
+import type { CanvasPoint, CollaborativeHead, NodeRegistry } from "@/lib/api";
 import { getCollaborativeHead } from "@/lib/api/projects";
 import { useEffectReducer } from "@/lib/state";
 
 import { NEW_PROJECT_ROUTE_ID } from "../routes";
 
 import {
-  presentationFromCardLayer,
-  type ArtifactCardCanvasState,
-  type GraphPresentation,
-} from "../artifacts/card-presentation";
-import {
   applyGraphCommandNormalized,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "../authoring/graph-document";
-import {
-  nextDuplicateGraphName,
-  projectCatalogKey,
-} from "../authoring/project-graphs";
+import { DEFAULT_CANVAS_COLOR } from "../authoring/annotations";
+import { duplicateGraphCommands } from "../authoring/duplicate-graph";
+import type { CanvasMemberRef } from "../authoring/graph-frames";
+import { liveCallPath, projectCatalogKey } from "../authoring/project-graphs";
 import { createUuid } from "../authoring/uuid";
 import {
   AuthoringCommitError,
@@ -43,13 +34,14 @@ import { graphReadiness } from "./graph-readiness";
 import { ROOM_COMMAND_QUEUE_CAP, type TransientNodePosition } from "./protocol";
 import {
   toRoomGraphCommand,
-  toRoomRenameGraphCommand,
-  type RoomGraphBodyCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
 import type { AutosaveHold } from "./graph-autosave-reducer";
 import { useGraphAutosave } from "./useGraphAutosave";
-import { useProjectRoomSession } from "./useProjectRoomSession";
+import {
+  useProjectRoomSession,
+  type ProjectRoomSubmitResult,
+} from "./useProjectRoomSession";
 import {
   createRouteApproval,
   useSavedGraphLifecycle,
@@ -58,7 +50,6 @@ import {
 import {
   initialWorkbenchSyncState,
   nextNewGraphName,
-  nextOpenGraphId,
   planRemoteCommandBatch,
   projectsPathAfterRoomClosed,
   workbenchSyncReducer,
@@ -66,18 +57,12 @@ import {
   type WorkbenchSyncEffect,
 } from "./workbench-sync-reducer";
 
-const NO_GRAPHS: readonly GraphDefinition[] = [];
 const HEAD_REFRESH_ERROR = "The Project head could not be refreshed.";
 
-export interface PresentationRoomSync {
-  submitReplace: (state: ArtifactCardCanvasState) => void;
-  submitMove: (
-    positions: readonly { card_id: string; x: number; y: number }[],
-  ) => void;
-  submitMoveAnnotations: (
-    positions: readonly { annotation_id: string; x: number; y: number }[],
-  ) => void;
-}
+/** Where a new Graph is drawn: around what it takes in, or empty at a point. */
+export type NewGraphFrame =
+  | { readonly members: readonly CanvasMemberRef[] }
+  | { readonly position: CanvasPoint };
 
 export interface CanvasCardDrag {
   readonly cardId: string;
@@ -91,13 +76,11 @@ export interface UseWorkbenchSyncReducerOptions {
   readonly projectId: string | null;
   readonly registry: NodeRegistry | undefined;
   readonly document: AuthoredGraphDocument;
-  readonly presentation?: GraphPresentation;
   readonly isExecutionRunning?: () => boolean;
   readonly replaceDocument: (
     document: AuthoredGraphDocument,
     overlayNodes?: readonly WorkflowNode[],
   ) => void;
-  readonly replacePresentation: (presentation: GraphPresentation) => void;
   readonly updateDocumentName: (name: string) => void;
   readonly refreshNodeSecretStatuses: (
     graph: ActiveSavedGraph,
@@ -114,9 +97,6 @@ export interface UseWorkbenchSyncReducerOptions {
     commands: readonly GraphCommand[],
     options?: { readonly syncRoom?: boolean },
   ) => void;
-  readonly setCardLayer: React.Dispatch<
-    React.SetStateAction<ArtifactCardCanvasState>
-  >;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly setRunError: (message: string | null) => void;
   readonly executionRunning?: boolean;
@@ -133,7 +113,6 @@ export interface UseWorkbenchSyncReducerOptions {
     row: number,
   ) => { readonly x: number; readonly y: number };
   readonly roomCommandSyncRef: React.RefObject<WorkbenchRoomCommandSync>;
-  readonly presentationRoomSyncRef: React.RefObject<PresentationRoomSync>;
 }
 
 interface RoomView {
@@ -175,10 +154,6 @@ interface SyncEffectHost {
   readonly workspaceId: string;
   readonly router: { replace: (href: string) => void };
   readonly setRunError: (message: string | null) => void;
-  readonly replacePresentation: (presentation: GraphPresentation) => void;
-  readonly setCardLayer: React.Dispatch<
-    React.SetStateAction<ArtifactCardCanvasState>
-  >;
   readonly applyAuthoringCommands: (
     commands: readonly GraphCommand[],
     options?: { readonly syncRoom?: boolean },
@@ -194,10 +169,6 @@ interface SyncEffectHost {
     (head: CollaborativeHead) => void
   >;
   readonly purgeLocalGraphStateRef: React.RefObject<() => void>;
-  readonly openGraphInProjectRef: React.RefObject<
-    (head: CollaborativeHead, graphId: string) => void
-  >;
-  readonly openGraphIdRef: React.RefObject<string | null>;
 }
 
 function runWorkbenchSyncEffect(
@@ -207,10 +178,6 @@ function runWorkbenchSyncEffect(
 ): void {
   switch (effect.kind) {
     case "syncCanvasFromHead":
-      host.openGraphIdRef.current = nextOpenGraphId(
-        effect.head,
-        host.openGraphIdRef.current,
-      );
       host.syncFromCollaborativeHeadRef.current(effect.head);
       return;
     case "replaceRoomHeadAndSyncCanvas": {
@@ -220,10 +187,6 @@ function runWorkbenchSyncEffect(
       } catch {
         nextHead = effect.head;
       }
-      host.openGraphIdRef.current = nextOpenGraphId(
-        nextHead,
-        host.openGraphIdRef.current,
-      );
       host.syncFromCollaborativeHeadRef.current(nextHead);
       if (
         nextHead.room_epoch !== effect.head.room_epoch ||
@@ -268,10 +231,6 @@ function runWorkbenchSyncEffect(
         projectsPathAfterRoomClosed(effect.workspaceSlug, effect.reason),
       );
       return;
-    case "openGraphInProject":
-      host.openGraphIdRef.current = effect.graphId;
-      host.openGraphInProjectRef.current(effect.head, effect.graphId);
-      return;
     default: {
       const unexpected: never = effect;
       return unexpected;
@@ -313,52 +272,13 @@ function applyRemoteBatch(
 ): void {
   const plan = planRemoteCommandBatch(
     effect.commands,
-    effect.openGraphId,
     host.authoredDocumentRef.current,
   );
   if (plan.kind === "needsHeadRefresh") {
     effectDispatch({ kind: "requestHeadRefresh" });
     return;
   }
-  for (const planned of plan.steps) {
-    if (planned.kind === "replacePresentation") {
-      host.replacePresentation(planned.presentation);
-      continue;
-    }
-    if (planned.kind === "moveCards") {
-      const positions = new Map(
-        planned.positions.map((position) => [
-          position.card_id,
-          { x: position.x, y: position.y },
-        ]),
-      );
-      host.setCardLayer((current) => ({
-        ...current,
-        nodes: current.nodes.map((node) => {
-          const position = positions.get(node.id);
-          return position ? { ...node, position } : node;
-        }),
-      }));
-      continue;
-    }
-    if (planned.kind === "moveAnnotations") {
-      const positions = new Map(
-        planned.positions.map((position) => [
-          position.annotation_id,
-          { x: position.x, y: position.y },
-        ]),
-      );
-      host.setCardLayer((current) => ({
-        ...current,
-        annotations: current.annotations.map((annotation) => {
-          const position = positions.get(annotation.id);
-          return position ? { ...annotation, position } : annotation;
-        }),
-      }));
-      continue;
-    }
-    host.applyAuthoringCommands(planned.commands, { syncRoom: false });
-  }
+  host.applyAuthoringCommands(plan.commands, { syncRoom: false });
 }
 
 interface RouteHold {
@@ -390,8 +310,7 @@ function heldRouteFor(
 /**
  * Project room, saved-Graph lifecycle, and the sync decisions around them.
  *
- * The reducer owns the phase of a head refresh, which Graph is open, and the
- * call stack. This hook runs the effects and keeps the room session, autosave,
+ * The reducer owns the phase of a head refresh and the path of opened calls. This hook runs the effects and keeps the room session, autosave,
  * and canvas presence beside that state.
  */
 export function useWorkbenchSyncReducer({
@@ -400,9 +319,7 @@ export function useWorkbenchSyncReducer({
   projectId: routeProjectId,
   registry,
   document,
-  presentation,
   replaceDocument,
-  replacePresentation,
   updateDocumentName,
   refreshNodeSecretStatuses,
   clearGraphSecretStatuses,
@@ -412,7 +329,6 @@ export function useWorkbenchSyncReducer({
   requestCanvasRefit,
   refreshNodeRegistry,
   applyAuthoringCommands,
-  setCardLayer,
   authoredDocumentRef,
   setRunError,
   executionRunning = false,
@@ -423,7 +339,6 @@ export function useWorkbenchSyncReducer({
   screenToCanvasPoint,
   cellToWorldOrigin,
   roomCommandSyncRef,
-  presentationRoomSyncRef,
 }: UseWorkbenchSyncReducerOptions) {
   const router = useRouter();
   const [routeApproval] = React.useState(createRouteApproval);
@@ -458,13 +373,8 @@ export function useWorkbenchSyncReducer({
     (head: CollaborativeHead) => void
   >(() => undefined);
   const purgeLocalGraphStateRef = React.useRef<() => void>(() => undefined);
-  const openGraphInProjectRef = React.useRef<
-    (head: CollaborativeHead, graphId: string) => void
-  >(() => undefined);
-  const openGraphIdRef = React.useRef<string | null>(null);
   const projectIdRef = React.useRef<string | null>(projectId);
   const selectedNodeIdsRef = React.useRef(selectedNodeIds);
-  const applyAuthoringCommandsRef = React.useRef(applyAuthoringCommands);
   const presenceCursorRef = React.useRef<{ x: number; y: number } | null>(null);
   const presenceClientPointRef = React.useRef<{ x: number; y: number } | null>(
     null,
@@ -493,8 +403,6 @@ export function useWorkbenchSyncReducer({
         workspaceId,
         router,
         setRunError,
-        replacePresentation,
-        setCardLayer,
         applyAuthoringCommands,
         authoredDocumentRef,
         headRefreshControllerRef,
@@ -503,17 +411,13 @@ export function useWorkbenchSyncReducer({
         replaceHeadRef,
         syncFromCollaborativeHeadRef,
         purgeLocalGraphStateRef,
-        openGraphInProjectRef,
-        openGraphIdRef,
       });
     },
     [
       applyAuthoringCommands,
       authoredDocumentRef,
       clearHeadRefreshRetry,
-      replacePresentation,
       router,
-      setCardLayer,
       setRunError,
       workspaceId,
     ],
@@ -526,6 +430,9 @@ export function useWorkbenchSyncReducer({
   if (state.projectId !== projectId) {
     dispatch({ kind: "setProject", projectId });
   }
+  // A call on the path can go away under the person who opened it.
+  const callPath = liveCallPath(document.nodes, state.callPath);
+  if (callPath !== state.callPath) dispatch({ kind: "setCallPath", callPath });
 
   const projectRoom = useProjectRoomSession({
     workspaceId,
@@ -550,12 +457,11 @@ export function useWorkbenchSyncReducer({
     onHeadRefreshRequired: () => {
       dispatch({ kind: "requestHeadRefresh", errorMessage: null });
     },
-    onCommandAccepted: (message, meta, nextHead) => {
+    onCommandAccepted: (message, meta) => {
       dispatch({
         kind: "roomCommandAccepted",
         commands: message.commands,
         local: meta.local,
-        head: nextHead,
       });
     },
     onCommandRejected: (message) => {
@@ -594,14 +500,6 @@ export function useWorkbenchSyncReducer({
     });
   }
 
-  const syncGraphName = React.useCallback(
-    (name: string) => {
-      applyAuthoringCommands([{ kind: "rename_graph", name }], {
-        syncRoom: false,
-      });
-    },
-    [applyAuthoringCommands],
-  );
   const lifecycle = useSavedGraphLifecycle({
     workspaceId,
     workspaceSlug,
@@ -610,11 +508,8 @@ export function useWorkbenchSyncReducer({
     routeApproval,
     registry,
     document,
-    presentation,
     replaceDocument,
-    replacePresentation,
     updateDocumentName,
-    syncGraphName,
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses,
     clearPendingConnectionRoute,
@@ -638,35 +533,18 @@ export function useWorkbenchSyncReducer({
     }));
   }
 
-  const openGraphId = React.useMemo(() => {
-    const currentHead = projectRoom.head;
-    if (!currentHead) return null;
-    const remembered = lifecycle.openGraphId;
-    if (
-      remembered !== null &&
-      currentHead.document.graphs.some((graph) => graph.id === remembered)
-    ) {
-      return remembered;
-    }
-    return nextOpenGraphId(currentHead, null);
-  }, [lifecycle.openGraphId, projectRoom.head]);
-
-  const projectGraphs = projectRoom.head?.document.graphs ?? NO_GRAPHS;
+  // The catalog follows the canvas, but only when what it offers changes: a
+  // moved step must not hand every reader a new catalog.
   const catalogKey = React.useMemo(
-    () => projectCatalogKey(projectGraphs, openGraphId, registry),
-    [openGraphId, projectGraphs, registry],
+    () => projectCatalogKey(document, registry),
+    [document, registry],
   );
   const [projectCatalog, setProjectCatalog] = React.useState<{
-    key: string;
-    graphs: readonly GraphDefinition[];
-    openGraphId: string | null;
-  }>({ key: "", graphs: [], openGraphId: null });
+    readonly key: string;
+    readonly canvas: AuthoredGraphDocument;
+  }>({ key: catalogKey, canvas: document });
   if (projectCatalog.key !== catalogKey) {
-    setProjectCatalog({
-      key: catalogKey,
-      graphs: projectGraphs,
-      openGraphId,
-    });
+    setProjectCatalog({ key: catalogKey, canvas: document });
   }
 
   const projectReadiness = graphReadiness(
@@ -693,9 +571,6 @@ export function useWorkbenchSyncReducer({
     : graphOperationBusy
       ? "Editing is paused while another Project operation is in progress."
       : "Editing is paused until the Project room is ready.";
-  const projectHasNoGraph =
-    projectRoom.head !== null && projectRoom.status === "ready" && !openGraphId;
-
   const runActive = executionRunning || projectRoom.activeRuns.length > 0;
   const autosaveUnavailable =
     !registry ||
@@ -731,17 +606,11 @@ export function useWorkbenchSyncReducer({
     replaceHeadRef.current = projectRoom.replaceHead;
     syncFromCollaborativeHeadRef.current = lifecycle.syncFromCollaborativeHead;
     purgeLocalGraphStateRef.current = lifecycle.purgeLocalGraphState;
-    openGraphInProjectRef.current = lifecycle.openGraphInProject;
-    openGraphIdRef.current = openGraphId;
     projectIdRef.current = projectId;
     selectedNodeIdsRef.current = selectedNodeIds;
-    applyAuthoringCommandsRef.current = applyAuthoringCommands;
   }, [
-    applyAuthoringCommands,
-    lifecycle.openGraphInProject,
     lifecycle.purgeLocalGraphState,
     lifecycle.syncFromCollaborativeHead,
-    openGraphId,
     projectId,
     projectRoom.replaceHead,
     selectedNodeIds,
@@ -756,8 +625,6 @@ export function useWorkbenchSyncReducer({
   );
 
   const submitRoomBatch = projectRoom.submitCommands;
-  const refreshSavedGraphs = lifecycle.refreshSavedGraphs;
-  const isDirty = lifecycle.isDirty;
   const submitRoomCommands = React.useCallback(
     (commands: readonly RoomProjectCommand[], fallback: string) => {
       if (projectId === null) return;
@@ -767,148 +634,94 @@ export function useWorkbenchSyncReducer({
     },
     [dispatch, projectId, submitRoomBatch],
   );
-  const inOpenGraph = React.useCallback(
-    (command: RoomGraphBodyCommand): RoomProjectCommand | null => {
-      const graphId = openGraphIdRef.current;
-      if (graphId === null) return null;
-      return { kind: "in_graph", graph_id: graphId, command };
-    },
-    [],
-  );
+  /**
+   * Submit commands the canvas does not show yet, such as steps the server
+   * places, and draw them once the room says where they went. The caller
+   * reports a failure.
+   */
   const commitProjectBatch = React.useCallback(
-    (
+    async (
       commands: readonly RoomProjectCommand[],
-      fallback: string,
-      openAfter: string | null = null,
-    ) => {
-      void submitRoomBatch(commands)
-        .then(({ head }) => {
-          refreshSavedGraphs();
-          if (openAfter !== null) {
-            openGraphInProjectRef.current(head, openAfter);
-            dispatch({ kind: "syncOpenGraphId", graphId: openAfter });
-            return;
-          }
-          const rename = commands.find(
-            (command) => command.kind === "rename_graph",
-          );
-          if (!rename || rename.graph_id !== openGraphIdRef.current) return;
-          const graph = head.document.graphs.find(
-            (candidate) => candidate.id === rename.graph_id,
-          );
-          if (!graph) return;
-          applyAuthoringCommandsRef.current(
-            [{ kind: "rename_graph", name: graph.name }],
-            { syncRoom: false },
-          );
-        })
-        .catch((error: unknown) => {
-          setRunError(error instanceof Error ? error.message : fallback);
+    ): Promise<ProjectRoomSubmitResult> => {
+      const result = await submitRoomBatch(commands);
+      if (result.accepted) {
+        dispatch({
+          kind: "roomCommandAccepted",
+          commands: result.accepted.commands,
+          local: false,
         });
+      } else {
+        dispatch({ kind: "requestHeadRefresh" });
+      }
+      return result;
     },
-    [dispatch, refreshSavedGraphs, setRunError, submitRoomBatch],
+    [dispatch, submitRoomBatch],
   );
-  const addProjectGraph = React.useCallback(() => {
-    const graphs = projectRoom.head?.document.graphs ?? [];
-    const name = nextNewGraphName(graphs);
-    const graphId = createUuid();
-    commitProjectBatch(
-      [{ kind: "add_graph", graph_id: graphId, name }],
-      "The Graph could not be added to this Project.",
-      graphId,
-    );
-  }, [commitProjectBatch, projectRoom.head]);
+
+  const addProjectGraph = React.useCallback(
+    (frame: NewGraphFrame, name?: string): string => {
+      const graphId = createUuid();
+      applyAuthoringCommands([
+        {
+          kind: "create_graph",
+          graph: {
+            id: graphId,
+            name: name ?? nextNewGraphName(authoredDocumentRef.current.graphs),
+            color: DEFAULT_CANVAS_COLOR,
+            empty_position: "position" in frame ? frame.position : null,
+          },
+          members: "members" in frame ? frame.members : [],
+        },
+      ]);
+      return graphId;
+    },
+    [applyAuthoringCommands, authoredDocumentRef],
+  );
   const renameProjectGraph = React.useCallback(
     (graphId: string, name: string) => {
-      const current = projectRoom.head?.document.graphs.find(
-        (graph) => graph.id === graphId,
-      );
-      if (!current) return;
-      commitProjectBatch(
-        [toRoomRenameGraphCommand(graphId, name, current.name)],
-        "The Graph could not be renamed.",
-      );
+      applyAuthoringCommands([
+        { kind: "rename_graph", graph_id: graphId, name },
+      ]);
     },
-    [commitProjectBatch, projectRoom.head],
+    [applyAuthoringCommands],
   );
-  /**
-   * A copy of a Graph of this Project: its whole document rides the one
-   * `add_graph` command, the same way an imported Project's Graphs do. What
-   * the copy does not carry is everything the document never held — provider
-   * key selections live outside it, keyed by the new Graph id, so the copy's
-   * nodes ask for a key the first time they run.
-   */
+  /** Returns the copy's id, or null when the Graph is gone. */
   const duplicateProjectGraph = React.useCallback(
-    (graphId: string) => {
-      const graphs = projectRoom.head?.document.graphs ?? [];
-      const source = graphs.find((graph) => graph.id === graphId);
-      if (!source) return;
+    (graphId: string, position: CanvasPoint): string | null => {
       const copyId = createUuid();
-      commitProjectBatch(
-        [
-          {
-            kind: "add_graph",
-            graph_id: copyId,
-            name: nextDuplicateGraphName(graphs, source.name),
-            document: structuredClone(source.document),
-          },
-        ],
-        "The Graph could not be duplicated.",
+      const commands = duplicateGraphCommands(
+        authoredDocumentRef.current,
+        graphId,
         copyId,
+        position,
       );
+      if (commands.length === 0) return null;
+      applyAuthoringCommands(commands);
+      return copyId;
     },
-    [commitProjectBatch, projectRoom.head],
-  );
-  const removeProjectGraph = React.useCallback(
-    (graphId: string) => {
-      commitProjectBatch(
-        [{ kind: "remove_graph", graph_id: graphId }],
-        "The Graph could not be deleted.",
-      );
-    },
-    [commitProjectBatch],
-  );
-  const openProjectGraph = React.useCallback(
-    (graphId: string) => {
-      dispatch({
-        kind: "switchGraph",
-        targetGraphId: graphId,
-        nextTrail: [],
-        head: projectRoom.head,
-        isDirty,
-      });
-    },
-    [dispatch, isDirty, projectRoom.head],
+    [applyAuthoringCommands, authoredDocumentRef],
   );
   const openCall = React.useCallback(
-    (nodeId: string, calleeGraphId: string) => {
-      dispatch({
-        kind: "openCall",
-        nodeId,
-        calleeGraphId,
-        head: projectRoom.head,
-        isDirty,
-      });
-    },
-    [dispatch, isDirty, projectRoom.head],
+    (nodeId: string) => dispatch({ kind: "openCall", nodeId }),
+    [dispatch],
   );
-  const backFromCall = React.useCallback(() => {
-    dispatch({
-      kind: "backFromCall",
-      head: projectRoom.head,
-      isDirty,
-    });
-  }, [dispatch, isDirty, projectRoom.head]);
+  const backFromCall = React.useCallback(
+    () => dispatch({ kind: "backFromCall" }),
+    [dispatch],
+  );
+  const setCallPath = React.useCallback(
+    (path: readonly string[]) =>
+      dispatch({ kind: "setCallPath", callPath: path }),
+    [dispatch],
+  );
 
   React.useLayoutEffect(() => {
     roomCommandSyncRef.current = {
       submitLocal: (commands, before) => {
-        const graphId = openGraphIdRef.current;
-        if (graphId === null) return;
         const batch: RoomProjectCommand[] = [];
         let current = before;
         for (const command of commands) {
-          const mapped = toRoomGraphCommand(command, current, graphId);
+          const mapped = toRoomGraphCommand(command, current);
           if (mapped) batch.push(mapped);
           current = applyGraphCommandNormalized(current, command);
         }
@@ -919,20 +732,11 @@ export function useWorkbenchSyncReducer({
         commands,
         before,
       ): Promise<AuthoringCommitResult> => {
-        if (projectId === null) {
-          return { kind: "local", graphId: openGraphIdRef.current };
-        }
-        const graphId = openGraphIdRef.current;
-        if (graphId === null) {
-          throw new AuthoringCommitError(
-            "not_connected",
-            "No open graph is ready to persist this change.",
-          );
-        }
+        if (projectId === null) return { kind: "local" };
         const batch: RoomProjectCommand[] = [];
         let current = before;
         for (const command of commands) {
-          const mapped = toRoomGraphCommand(command, current, graphId);
+          const mapped = toRoomGraphCommand(command, current);
           if (mapped === null) {
             const message = `The ${command.kind} change could not be encoded for collaborative sync.`;
             // The full batch already applied optimistically, even if the first
@@ -973,7 +777,6 @@ export function useWorkbenchSyncReducer({
         }
         return {
           kind: "confirmed",
-          graphId,
           commandId: receipt.command_id,
           roomEpoch: receipt.accepted_room_epoch,
           sequence: receipt.accepted_sequence,
@@ -988,37 +791,6 @@ export function useWorkbenchSyncReducer({
     submitRoomBatch,
     submitRoomCommands,
   ]);
-  React.useEffect(() => {
-    presentationRoomSyncRef.current = {
-      submitReplace: (cards) => {
-        const command = inOpenGraph({
-          kind: "replace_presentation",
-          presentation: presentationFromCardLayer(cards),
-        });
-        if (!command) return;
-        submitRoomCommands([command], "Presentation sync failed.");
-      },
-      submitMove: (positions) => {
-        if (positions.length === 0) return;
-        const command = inOpenGraph({
-          kind: "move_cards",
-          positions: [...positions],
-        });
-        if (!command) return;
-        submitRoomCommands([command], "Presentation sync failed.");
-      },
-      submitMoveAnnotations: (positions) => {
-        if (positions.length === 0) return;
-        const command = inOpenGraph({
-          kind: "move_annotations",
-          positions: [...positions],
-        });
-        if (!command) return;
-        submitRoomCommands([command], "Presentation sync failed.");
-      },
-    };
-  }, [inOpenGraph, presentationRoomSyncRef, submitRoomCommands]);
-
   const canPublishRoomPresence = projectRoom.canPublishPresence;
   const publishRoomPresence = projectRoom.publishPresence;
   const schedulePresenceSnapshot = React.useCallback(() => {
@@ -1036,7 +808,6 @@ export function useWorkbenchSyncReducer({
       }
       const drag = presenceDragRef.current;
       const published = publishRoomPresence({
-        graph_id: openGraphIdRef.current,
         cursor: presenceCursorRef.current,
         selected_node_ids: selectedNodeIdsRef.current,
         activity: drag ? "moving_nodes" : null,
@@ -1067,11 +838,6 @@ export function useWorkbenchSyncReducer({
   React.useEffect(() => {
     schedulePresenceSnapshot();
   }, [presenceSelectionKey, schedulePresenceSnapshot]);
-  React.useEffect(() => {
-    presenceCursorRef.current = null;
-    presenceClientPointDirtyRef.current = true;
-    schedulePresenceSnapshot();
-  }, [openGraphId, schedulePresenceSnapshot]);
   React.useEffect(() => {
     if (!canPublishRoomPresence) return;
     const timer = window.setInterval(() => {
@@ -1135,26 +901,22 @@ export function useWorkbenchSyncReducer({
     triggerManualSave: autosave.triggerManualSave,
     setAutosaveHold: autosave.setHold,
     projectRoom,
-    openGraphId,
     projectCatalog,
     projectReadiness,
     projectEditsTrusted,
-    projectHasNoGraph,
     unsyncedRoomEdits: state.unsyncedRoomEdits,
-    callTrail: state.callTrail,
+    callPath,
     localAuthoringEnabled,
     localAuthoringBlockedMessage,
     graphOperationBusy,
     submitRoomCommands,
-    inOpenGraph,
     commitProjectBatch,
     addProjectGraph,
     renameProjectGraph,
     duplicateProjectGraph,
-    removeProjectGraph,
-    openProjectGraph,
     openCall,
     backFromCall,
+    setCallPath,
     schedulePresenceSnapshot,
     onCanvasPointerMove,
     onCanvasPointerLeave,

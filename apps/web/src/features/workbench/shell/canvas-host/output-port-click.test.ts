@@ -55,7 +55,7 @@ function makeCardLayer(
   return {
     nodes,
     edges,
-    annotations: [],
+    notes: [],
   } as unknown as ArtifactCardCanvasState;
 }
 
@@ -222,6 +222,7 @@ describe("usePlaceOutputPort", () => {
     const deps: OutputPlacementDeps = {
       cardLayer: makeCardLayer([], []),
       cards: [STEP],
+      graphOf: () => null,
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: handle(),
       placeOutputCard: vi.fn(),
@@ -249,6 +250,7 @@ describe("usePlaceOutputPort", () => {
     const { click } = mount({
       cardLayer: makeCardLayer([cardNode("card")], [link("card", "text")]),
       cards: [STEP, { ...STEP, id: "card" }],
+      graphOf: () => null,
       canvasSelection: { selectOnly },
       cellCanvasHandle: canvas,
       placeOutputCard,
@@ -258,7 +260,7 @@ describe("usePlaceOutputPort", () => {
     click();
     expect(reveal).toHaveBeenCalledTimes(2);
     expect(reveal).toHaveBeenCalledWith("card");
-    expect(selectOnly).toHaveBeenCalledWith({ artifactCardIds: ["card"] });
+    expect(selectOnly).toHaveBeenCalledWith({ cardIds: ["card"] });
     expect(canvas.fitCards).toHaveBeenCalledWith(["card"], 0.3, 0.8, "glide");
     expect(placeOutputCard).not.toHaveBeenCalled();
   });
@@ -269,6 +271,7 @@ describe("usePlaceOutputPort", () => {
     const deps: OutputPlacementDeps = {
       cardLayer: makeCardLayer([], []),
       cards: [STEP],
+      graphOf: () => null,
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: canvas,
       placeOutputCard,
@@ -308,6 +311,7 @@ describe("usePlaceOutputPort", () => {
       cardLayer: makeCardLayer([cardNode("card")], [link("card", "text")]),
       cards: [STEP, card],
       visibleCards: [STEP],
+      graphOf: () => null,
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: canvas,
       placeOutputCard: vi.fn(),

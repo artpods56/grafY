@@ -30,7 +30,7 @@ const CARD_KIND_NAMES: Record<string, string> = {
   artifact: "Artifact card",
   collection: "Sequence card",
   annotation: "Note",
-  agent: "Agent",
+  graph: "Graph",
 };
 
 const ROLE_NAMES: Record<string, string> = {

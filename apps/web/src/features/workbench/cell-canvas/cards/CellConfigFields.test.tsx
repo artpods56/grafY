@@ -401,7 +401,6 @@ describe("a field declaring x-grafy-column-from-port", () => {
         tableColumnScope={{
           workspaceId: "ws-1",
           projectId: "proj-1",
-          graphId: "graph-1",
           refreshToken: 0,
         }}
         style={{}}
@@ -542,7 +541,6 @@ describe("a field declaring x-grafy-schema-field-from-port", () => {
         tableColumnScope={{
           workspaceId: "ws-1",
           projectId: "proj-1",
-          graphId: "graph-1",
           refreshToken: 0,
         }}
         style={{}}

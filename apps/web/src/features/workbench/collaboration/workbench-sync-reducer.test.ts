@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import type { CollaborativeHead, GraphDefinition } from "@/lib/api";
+import type { CollaborativeHead } from "@/lib/api";
 import { runEffectReducer, runEffectSequence } from "@/lib/state";
 
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
-import { toInGraphCommand } from "./room-command-bridge";
 import {
-  GRAPH_SWITCH_BLOCKED_MESSAGE,
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../authoring/graph-document";
+import type { RoomProjectCommand } from "./room-command-bridge";
+import {
   HEAD_REFRESH_RETRY_DELAY_MS,
   initialWorkbenchSyncState,
   nextNewGraphName,
   projectsPathAfterRoomClosed,
-  nextOpenGraphId,
   planRemoteCommandBatch,
   workbenchSyncReducer,
   type WorkbenchSyncAction,
@@ -20,39 +21,8 @@ import {
 
 const PROJECT_ID = "99999999-9999-4999-8999-999999999991";
 const OTHER_PROJECT_ID = "88888888-8888-4888-8888-888888888888";
-const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
 
-const EMPTY_PRESENTATION = {
-  views: [],
-  cards: [],
-  links: [],
-  bindings: [],
-  annotations: [],
-};
-
-function graph(graphId: string, name: string): GraphDefinition {
-  return {
-    id: graphId,
-    name,
-    document: {
-      schema_version: 7,
-      nodes: [],
-      edges: [],
-      origins: [],
-      agents: [],
-      presentation: EMPTY_PRESENTATION,
-    },
-  };
-}
-
-function head(
-  graphs: readonly GraphDefinition[] = [
-    graph(GRAPH_ID, "Demo"),
-    graph(OTHER_GRAPH_ID, "Other"),
-  ],
-  projectId = PROJECT_ID,
-): CollaborativeHead {
+function head(projectId = PROJECT_ID): CollaborativeHead {
   return {
     project_id: projectId,
     room_epoch: "22222222-2222-4222-8222-222222222222",
@@ -61,17 +31,9 @@ function head(
     checkpoint_revision: 1,
     name: "Room project",
     updated_at: "2026-08-07T12:00:00Z",
-    document: { graphs },
+    document: emptyCanvasDocument(),
   };
 }
-
-const document: AuthoredGraphDocument = {
-  name: "Demo",
-  nodes: [],
-  edges: [],
-  origins: [],
-  agents: [],
-};
 
 function state(
   overrides: Partial<WorkbenchSyncState> = {},
@@ -92,31 +54,17 @@ const fetching = (
   errorMessage,
 });
 
-describe("nextOpenGraphId", () => {
-  it("keeps the open Graph when the head still holds it", () => {
-    expect(nextOpenGraphId(head(), GRAPH_ID)).toBe(GRAPH_ID);
-  });
-
-  it("falls back to the Project's first Graph when the open one is gone", () => {
-    expect(nextOpenGraphId(head(), "missing")).toBe(GRAPH_ID);
-    expect(nextOpenGraphId(head(), null)).toBe(GRAPH_ID);
-    expect(nextOpenGraphId(head([]), GRAPH_ID)).toBeNull();
-  });
-});
-
 describe("room snapshots", () => {
   const roomHead = head();
 
   it("syncs the canvas from room.ready and remembers a replay while commands are pending", () => {
     const pending = state({
       roomCommandsPending: true,
-      openGraphId: OTHER_GRAPH_ID,
       unsyncedRoomEdits: true,
     });
     const result = step(pending, { kind: "roomReady", head: roomHead });
 
     expect(result.state).toMatchObject({
-      openGraphId: OTHER_GRAPH_ID,
       unsyncedRoomEdits: false,
       replayingCanvasProjectId: PROJECT_ID,
       roomCommandsPending: true,
@@ -129,12 +77,10 @@ describe("room snapshots", () => {
   it("does not arm a replay when the outbox is already empty", () => {
     const current = state({
       roomCommandsPending: false,
-      openGraphId: null,
       unsyncedRoomEdits: true,
     });
     const ready = step(current, { kind: "roomRehydrate", head: roomHead });
     expect(ready.state.replayingCanvasProjectId).toBeNull();
-    expect(ready.state.openGraphId).toBe(GRAPH_ID);
     expect(ready.state.unsyncedRoomEdits).toBe(false);
   });
 
@@ -142,7 +88,6 @@ describe("room snapshots", () => {
     const replaying = state({
       roomCommandsPending: true,
       replayingCanvasProjectId: PROJECT_ID,
-      openGraphId: "missing",
       unsyncedRoomEdits: true,
     });
     const result = runEffectSequence(workbenchSyncReducer, replaying, [
@@ -158,7 +103,6 @@ describe("room snapshots", () => {
       roomCommandsPending: false,
       replayingCanvasProjectId: null,
       unsyncedRoomEdits: false,
-      openGraphId: GRAPH_ID,
     });
     expect(result.effects).toEqual([
       { kind: "syncCanvasFromHead", head: roomHead },
@@ -174,7 +118,7 @@ describe("room snapshots", () => {
       kind: "roomPendingCommandsChanged",
       pending: false,
       roomStatus: "ready",
-      head: head(undefined, OTHER_PROJECT_ID),
+      head: head(OTHER_PROJECT_ID),
     });
     expect(otherProject.effects).toEqual([]);
     expect(otherProject.state.replayingCanvasProjectId).toBe(PROJECT_ID);
@@ -201,102 +145,35 @@ describe("room snapshots", () => {
 });
 
 describe("accepted and rejected commands", () => {
-  const roomHead = head();
+  const commands: RoomProjectCommand[] = [
+    { kind: "move_nodes", positions: [{ node_id: "a", x: 1, y: 2 }] },
+  ];
 
-  it("resyncs and clears the call trail when a structural command removes the open Graph", () => {
-    const current = state({
-      openGraphId: GRAPH_ID,
-      unsyncedRoomEdits: true,
-      callTrail: [{ graphId: OTHER_GRAPH_ID, nodeId: "call", name: "Other" }],
-    });
-    const result = step(current, {
-      kind: "roomCommandAccepted",
-      local: true,
-      head: head([graph(OTHER_GRAPH_ID, "Other")]),
-      commands: [{ kind: "remove_graph", graph_id: GRAPH_ID }],
-    });
-
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(result.state.unsyncedRoomEdits).toBe(false);
-    expect(result.state.callTrail).toEqual([]);
-    expect(result.effects).toEqual([
-      {
-        kind: "syncCanvasFromHead",
-        head: head([graph(OTHER_GRAPH_ID, "Other")]),
-      },
-    ]);
-  });
-
-  it("opens the next Graph when the open first Graph is deleted", () => {
-    const remaining = head([graph(OTHER_GRAPH_ID, "Other")]);
-
-    const result = step(state({ openGraphId: GRAPH_ID }), {
-      kind: "roomCommandAccepted",
-      local: true,
-      head: remaining,
-      commands: [{ kind: "remove_graph", graph_id: GRAPH_ID }],
-    });
-
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-  });
-
-  it("forgets the way back when the caller is deleted", () => {
-    const current = state({
-      openGraphId: OTHER_GRAPH_ID,
-      callTrail: [{ graphId: GRAPH_ID, nodeId: "call", name: "Demo" }],
-    });
+  it("leaves a local acceptance on the canvas that already applied it", () => {
+    const current = state();
 
     const result = step(current, {
       kind: "roomCommandAccepted",
       local: true,
-      head: head([graph(OTHER_GRAPH_ID, "Other")]),
-      commands: [{ kind: "remove_graph", graph_id: GRAPH_ID }],
+      commands,
     });
 
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(result.state.callTrail).toEqual([]);
-    expect(result.effects).toEqual([]);
-  });
-
-  it("leaves a local non-structural acceptance on the canvas that already applied it", () => {
-    const current = state({ openGraphId: GRAPH_ID });
-    const result = step(current, {
-      kind: "roomCommandAccepted",
-      local: true,
-      head: roomHead,
-      commands: [
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 1, y: 2 }],
-        }),
-      ],
-    });
     expect(result.state).toBe(current);
     expect(result.effects).toEqual([]);
   });
 
-  it("hands a remote batch to the open canvas", () => {
-    const current = state({ openGraphId: GRAPH_ID });
-    const commands = [
-      toInGraphCommand(GRAPH_ID, {
-        kind: "move_nodes",
-        positions: [{ node_id: "a", x: 1, y: 2 }],
-      }),
-    ];
+  it("hands a remote batch to the canvas", () => {
+    const current = state();
+
     const result = step(current, {
       kind: "roomCommandAccepted",
       local: false,
-      head: roomHead,
       commands,
     });
+
     expect(result.state).toBe(current);
     expect(result.effects).toEqual([
-      {
-        kind: "applyRemoteCommandBatch",
-        commands,
-        openGraphId: GRAPH_ID,
-        head: roomHead,
-      },
+      { kind: "applyRemoteCommandBatch", commands },
     ]);
   });
 
@@ -494,7 +371,6 @@ describe("head refresh", () => {
       nextRefreshToken: 3,
       unsyncedRoomEdits: true,
       roomCommandsPending: true,
-      openGraphId: "missing",
     });
     const result = step(fetchingState, {
       kind: "headRefreshSucceeded",
@@ -505,7 +381,6 @@ describe("head refresh", () => {
       headRefreshPhase: { kind: "idle" },
       unsyncedRoomEdits: false,
       replayingCanvasProjectId: PROJECT_ID,
-      openGraphId: GRAPH_ID,
       nextRefreshToken: 3,
     });
     expect(result.effects).toEqual([
@@ -608,7 +483,6 @@ describe("head refresh", () => {
       { kind: "headRefreshSucceeded", requestId: 3, head: head() },
     ]);
     expect(result.state.headRefreshPhase).toEqual({ kind: "idle" });
-    expect(result.state.openGraphId).toBe(GRAPH_ID);
     expect(result.state.unsyncedRoomEdits).toBe(false);
     expect(result.effects.map((effect) => effect.kind)).toEqual([
       "abortHeadRefresh",
@@ -622,14 +496,13 @@ describe("head refresh", () => {
   });
 });
 
-describe("project and open Graph", () => {
+describe("project", () => {
   it("resets Project-scoped sync state when the Project changes", () => {
     const current = state({
-      openGraphId: GRAPH_ID,
       unsyncedRoomEdits: true,
       roomCommandsPending: true,
       replayingCanvasProjectId: PROJECT_ID,
-      callTrail: [{ graphId: GRAPH_ID, nodeId: "n", name: "Demo" }],
+      callPath: ["call"],
       headRefreshPhase: fetching(2, "detail"),
       nextRefreshToken: 2,
     });
@@ -639,11 +512,10 @@ describe("project and open Graph", () => {
     });
     expect(result.state).toMatchObject({
       projectId: OTHER_PROJECT_ID,
-      openGraphId: null,
       unsyncedRoomEdits: false,
       roomCommandsPending: false,
       replayingCanvasProjectId: null,
-      callTrail: [],
+      callPath: [],
       headRefreshPhase: { kind: "idle" },
       nextRefreshToken: 2,
     });
@@ -658,345 +530,174 @@ describe("project and open Graph", () => {
     });
     expect(same.state).toBe(result.state);
   });
-
-  it("records the Graph a direct open chose", () => {
-    const current = state({ openGraphId: GRAPH_ID });
-    const result = step(current, {
-      kind: "syncOpenGraphId",
-      graphId: OTHER_GRAPH_ID,
-    });
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(
-      step(result.state, { kind: "syncOpenGraphId", graphId: OTHER_GRAPH_ID })
-        .state,
-    ).toBe(result.state);
-  });
 });
 
-describe("graph switching and the call stack", () => {
-  const roomHead = head();
-  const whileRunning = {
-    head: roomHead,
-    isExecutionRunning: true,
-    isDirty: false,
-  };
-
-  it("opens another Graph and replaces the call trail during a Run", () => {
-    const current = state({
-      openGraphId: GRAPH_ID,
-      callTrail: [{ graphId: "old", nodeId: "old", name: "Old" }],
-    });
-    const trail = [{ graphId: GRAPH_ID, nodeId: "n", name: "Demo" }];
-
-    const result = step(current, {
-      kind: "switchGraph",
-      targetGraphId: OTHER_GRAPH_ID,
-      nextTrail: trail,
-      ...whileRunning,
-    });
-
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(result.state.callTrail).toEqual(trail);
-    expect(result.effects).toEqual([
-      {
-        kind: "openGraphInProject",
-        head: roomHead,
-        graphId: OTHER_GRAPH_ID,
-      },
+describe("call path", () => {
+  it("goes into a call and back out without touching the canvas", () => {
+    const opened = runEffectSequence(workbenchSyncReducer, state(), [
+      { kind: "openCall", nodeId: "call-outer" },
+      { kind: "openCall", nodeId: "call-inner" },
     ]);
+    const back = step(opened.state, { kind: "backFromCall" });
+
+    expect(opened.state.callPath).toEqual(["call-outer", "call-inner"]);
+    expect(back.state.callPath).toEqual(["call-outer"]);
+    expect([...opened.effects, ...back.effects]).toEqual([]);
   });
 
-  it("waits for unconfirmed edits before switching Graphs", () => {
-    const current = state({ openGraphId: GRAPH_ID });
+  it("stays on the canvas when there is no call to leave", () => {
+    const current = state();
 
-    const result = step(current, {
-      kind: "switchGraph",
-      targetGraphId: OTHER_GRAPH_ID,
-      nextTrail: [],
-      ...whileRunning,
-      isDirty: true,
-    });
+    const result = step(current, { kind: "backFromCall" });
 
     expect(result.state).toBe(current);
-    expect(result.effects).toEqual([
-      { kind: "reportError", message: GRAPH_SWITCH_BLOCKED_MESSAGE },
-    ]);
   });
 
-  it("no-ops when the target is already open or there is no head", () => {
-    const current = state({ openGraphId: GRAPH_ID });
-    const same = step(current, {
-      kind: "switchGraph",
-      targetGraphId: GRAPH_ID,
-      nextTrail: [],
-      ...whileRunning,
-      isDirty: true,
-    });
-    expect(same.state).toBe(current);
-    expect(same.effects).toEqual([]);
+  it("jumps to any call on the path", () => {
+    const current = state({ callPath: ["a", "b", "c"] });
 
-    const missing = step(current, {
-      kind: "switchGraph",
-      targetGraphId: OTHER_GRAPH_ID,
-      nextTrail: [],
-      head: null,
-      isDirty: false,
-    });
-    expect(missing.state).toBe(current);
-    expect(missing.effects).toEqual([]);
+    const result = step(current, { kind: "setCallPath", callPath: ["a"] });
+
+    expect(result.state.callPath).toEqual(["a"]);
   });
 
-  it("pushes the caller onto the trail when a call opens", () => {
-    const current = state({ openGraphId: GRAPH_ID, callTrail: [] });
-    const result = step(current, {
-      kind: "openCall",
-      nodeId: "call-1",
-      calleeGraphId: OTHER_GRAPH_ID,
-      ...whileRunning,
-    });
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(result.state.callTrail).toEqual([
-      { graphId: GRAPH_ID, nodeId: "call-1", name: "Demo" },
-    ]);
-    expect(result.effects).toEqual([
-      {
-        kind: "openGraphInProject",
-        head: roomHead,
-        graphId: OTHER_GRAPH_ID,
-      },
-    ]);
-  });
+  it("keeps the opened call when a head arrives", () => {
+    const current = state({ callPath: ["call"] });
 
-  it("does not push a call when the caller is missing or the switch is blocked", () => {
-    const noCaller = step(state({ openGraphId: null }), {
-      kind: "openCall",
-      nodeId: "call-1",
-      calleeGraphId: OTHER_GRAPH_ID,
-      ...whileRunning,
-    });
-    expect(noCaller.effects).toEqual([]);
+    const result = step(current, { kind: "roomRehydrate", head: head() });
 
-    const unknown = step(state({ openGraphId: "missing" }), {
-      kind: "openCall",
-      nodeId: "call-1",
-      calleeGraphId: OTHER_GRAPH_ID,
-      ...whileRunning,
-    });
-    expect(unknown.effects).toEqual([]);
-
-    const dirty = state({ openGraphId: GRAPH_ID });
-    const blocked = step(dirty, {
-      kind: "openCall",
-      nodeId: "call-1",
-      calleeGraphId: OTHER_GRAPH_ID,
-      head: roomHead,
-      isDirty: true,
-    });
-    expect(blocked.state).toBe(dirty);
-    expect(blocked.state.callTrail).toEqual([]);
-  });
-
-  it("pops the call trail when stepping back", () => {
-    const trail = [
-      { graphId: GRAPH_ID, nodeId: "call-1", name: "Demo" },
-      { graphId: OTHER_GRAPH_ID, nodeId: "call-2", name: "Other" },
-    ];
-    const current = state({ openGraphId: "inner", callTrail: trail });
-    const result = step(current, { kind: "backFromCall", ...whileRunning });
-    expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
-    expect(result.state.callTrail).toEqual([trail[0]]);
-
-    const top = step(state({ openGraphId: GRAPH_ID, callTrail: [] }), {
-      kind: "backFromCall",
-      ...whileRunning,
-    });
-    expect(top.effects).toEqual([]);
+    expect(result.state.callPath).toEqual(["call"]);
   });
 });
 
 describe("planRemoteCommandBatch", () => {
-  const presentation = {
-    views: [],
-    cards: [
-      {
-        id: "card-1",
-        position: { x: 1, y: 2 },
-        layout: null,
-        mode: null,
-      },
-    ],
-    links: [],
-    bindings: [],
-    annotations: [],
-  };
+  const canvas = authoredGraphDocument({
+    name: "Room project",
+    document: {
+      ...emptyCanvasDocument(),
+      notes: [
+        {
+          id: "annotation-1",
+          graph_id: null,
+          position: { x: 0, y: 0 },
+          layout: { width: 200, height: 100 },
+          text: "Check",
+          color: "#475569",
+        },
+      ],
+    },
+  });
 
-  it("maps the open Graph's commands and skips the rest of the Project", () => {
+  it("maps the batch in order, so a command can edit what one before it added", () => {
     const plan = planRemoteCommandBatch(
       [
-        toInGraphCommand(OTHER_GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 9, y: 9 }],
-        }),
-        { kind: "rename_project", name: "Next", expected_name: "Room project" },
-        { kind: "add_graph", graph_id: "new", name: "Added" },
         {
-          kind: "refresh_node",
-          graph_id: GRAPH_ID,
-          node_id: "a",
-          expected_generation: 1,
+          kind: "create_graph",
+          graph_id: "maps",
+          name: "Maps",
+          color: "#475569",
+          empty_position: { x: 0, y: 0 },
+          member_assignments: [],
         },
         {
-          kind: "rename_graph",
-          graph_id: OTHER_GRAPH_ID,
-          name: "Else",
-          expected_name: "Other",
+          kind: "assign_to_graph",
+          graph_id: "maps",
+          assignments: [
+            { kind: "note", id: "annotation-1", expected_graph_id: null },
+          ],
         },
         {
-          kind: "rename_graph",
-          graph_id: GRAPH_ID,
-          name: "Renamed",
-          expected_name: "Demo",
+          kind: "rename_project",
+          name: "Atlas",
+          expected_name: "Room project",
         },
-        toInGraphCommand(GRAPH_ID, {
-          kind: "replace_presentation",
-          presentation,
-        }),
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_cards",
-          positions: [{ card_id: "card-1", x: 4, y: 5 }],
-        }),
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_annotations",
-          positions: [{ annotation_id: "note-1", x: 6, y: 7 }],
-        }),
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 8, y: 9 }],
-        }),
       ],
-      GRAPH_ID,
-      document,
+      canvas,
     );
 
     expect(plan).toEqual({
       kind: "apply",
-      steps: [
-        { kind: "replacePresentation", presentation },
+      commands: [
         {
-          kind: "moveCards",
-          positions: [{ card_id: "card-1", x: 4, y: 5 }],
-        },
-        {
-          kind: "moveAnnotations",
-          positions: [{ annotation_id: "note-1", x: 6, y: 7 }],
-        },
-        {
-          kind: "localGraphCommands",
-          commands: [
-            { kind: "rename_graph", name: "Renamed" },
-            {
-              kind: "move_nodes",
-              positions: [{ node_id: "a", x: 8, y: 9 }],
-            },
-          ],
-        },
-      ],
-    });
-  });
-
-  it("carries a document rewrite's presentation and its local command", () => {
-    const plan = planRemoteCommandBatch(
-      [
-        toInGraphCommand(GRAPH_ID, {
-          kind: "replace_document",
-          document: {
-            schema_version: 7,
-            nodes: [],
-            edges: [],
-            origins: [],
-            agents: [],
-            presentation,
+          kind: "create_graph",
+          graph: {
+            id: "maps",
+            name: "Maps",
+            color: "#475569",
+            empty_position: { x: 0, y: 0 },
           },
-        }),
-      ],
-      GRAPH_ID,
-      document,
-    );
-    expect(plan.kind).toBe("apply");
-    if (plan.kind !== "apply") return;
-    expect(plan.steps[0]).toEqual({
-      kind: "replacePresentation",
-      presentation,
-    });
-    expect(plan.steps[1]).toMatchObject({
-      kind: "localGraphCommands",
-      commands: [{ kind: "replace_document" }],
-    });
-  });
-
-  it("asks for a head refresh when a command needs Project hydration", () => {
-    const call = planRemoteCommandBatch(
-      [
-        toInGraphCommand(GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 1, y: 2 }],
-        }),
-        {
-          kind: "add_call_node",
-          graph_id: GRAPH_ID,
-          node_id: "call-1",
-          callee_graph_id: OTHER_GRAPH_ID,
-          position: { x: 1, y: 2 },
+          members: [],
         },
+        {
+          kind: "assign_to_graph",
+          graph_id: "maps",
+          members: [{ kind: "note", id: "annotation-1" }],
+        },
+        { kind: "rename_project", name: "Atlas" },
       ],
-      GRAPH_ID,
-      document,
-    );
-    expect(call).toEqual({ kind: "needsHeadRefresh" });
-
-    const unmapped = planRemoteCommandBatch(
-      [
-        toInGraphCommand(GRAPH_ID, {
-          kind: "set_node_input_plugs",
-          node_id: "missing",
-          input_plugs: [],
-          expected_plug_ids: [],
-        }),
-      ],
-      GRAPH_ID,
-      document,
-    );
-    expect(unmapped).toEqual({ kind: "needsHeadRefresh" });
+    });
   });
 
-  it("returns an empty apply when every command belongs to another Graph", () => {
+  it("keeps a new Project name when the same batch replaces the canvas", () => {
     const plan = planRemoteCommandBatch(
       [
-        toInGraphCommand(OTHER_GRAPH_ID, {
-          kind: "move_nodes",
-          positions: [{ node_id: "a", x: 1, y: 2 }],
-        }),
+        {
+          kind: "rename_project",
+          name: "Atlas",
+          expected_name: "Room project",
+        },
+        { kind: "replace_canvas", document: emptyCanvasDocument() },
       ],
-      null,
-      document,
+      canvas,
     );
-    expect(plan).toEqual({ kind: "apply", steps: [] });
+
+    expect(plan).toMatchObject({
+      kind: "apply",
+      commands: [
+        { kind: "rename_project" },
+        { kind: "replace_document", document: { name: "Atlas", notes: [] } },
+      ],
+    });
+  });
+
+  it.each<{ what: string; command: RoomProjectCommand }>([
+    {
+      what: "edits something the canvas does not have",
+      command: {
+        kind: "rename_graph",
+        graph_id: "gone",
+        name: "Next",
+        expected_name: "Gone",
+      },
+    },
+    {
+      what: "is of a kind this client does not know",
+      command: { kind: "fold_graph" } as unknown as RoomProjectCommand,
+    },
+  ])("asks for the head when a command $what", ({ command }) => {
+    const plan = planRemoteCommandBatch(
+      [
+        {
+          kind: "move_notes",
+          positions: [{ note_id: "annotation-1", x: 1, y: 2 }],
+        },
+        command,
+      ],
+      canvas,
+    );
+
+    expect(plan).toEqual({ kind: "needsHeadRefresh" });
   });
 });
 
 describe("nextNewGraphName", () => {
-  it("names the first Graph Main", () => {
-    expect(nextNewGraphName([])).toBe("Main");
-  });
+  it.each([
+    { names: [], next: "Graph 1" },
+    { names: ["Demo"], next: "Graph 2" },
+    { names: ["Demo", "Graph 2", "GRAPH 3"], next: "Graph 4" },
+  ])("names a Graph beside $names $next", ({ names, next }) => {
+    const name = nextNewGraphName(names.map((taken) => ({ name: taken })));
 
-  it("picks the next free Graph N", () => {
-    expect(nextNewGraphName([{ name: "Demo" }])).toBe("Graph 2");
-    expect(
-      nextNewGraphName([
-        { name: "Demo" },
-        { name: "Graph 2" },
-        { name: "GRAPH 3" },
-      ]),
-    ).toBe("Graph 4");
+    expect(name).toBe(next);
   });
 });

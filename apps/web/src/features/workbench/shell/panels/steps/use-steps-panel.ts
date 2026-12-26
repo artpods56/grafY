@@ -4,7 +4,7 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
-import { saveArtifactToLibrary, type SavedGraphOrigin } from "@/lib/api";
+import { saveArtifactToLibrary, type CanvasOrigin } from "@/lib/api";
 import { formatDate, t } from "@/lib/i18n";
 
 import type { ArtifactCardValue } from "../../../artifacts/artifact-card";
@@ -43,7 +43,7 @@ export interface StepsPanelInput {
   readonly workspaceId: string;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly artifactCards: readonly ArtifactCardNode[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;

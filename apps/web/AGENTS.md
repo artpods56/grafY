@@ -12,7 +12,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Inline editors must stop all key propagation because the canvas Delete/`F` guard does not cover kit controls (`Checkbox`, `Button`, `SegmentedControl`, `IconButton`).
 
 - Library drops and materialized output-port drops create artifact cards.
-  `artifacts/card-presentation.ts` maps them to `presentation.cards`. Use
+  `artifacts/card-presentation.ts` maps them to `document.cards`. Use
   `card-` for card IDs, `card-link-` for producer links and `card-binding-`
   for interaction bindings. A change to these IDs must migrate saved references
   too, including picked items in feedback reports (ADR 0038).
@@ -124,10 +124,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Routing
 
-- **Project** is the primary user object (ADR 0020). A Project holds Graphs and
-  lives in exactly one Workspace. The workbench route is
+- **Project** is the primary user object (ADR 0020, ADR 0041). A Project is one
+  canvas; a Graph is a named frame on it. The workbench route is
   `/workspaces/{slug}/projects/{projectId}`, and `/projects/new` inside a
-  Workspace opens an unsaved Project. No page redirects an address from before
+  Workspace opens an unsaved Project. `?graph=` focuses that Graph's frame.
+  `?review=` and `?view=` name a step or a saved View of the Project, with no
+  Graph id. `?namedGraph=` is gone. No page redirects an address from before
   Projects: add no redirect for a renamed route (ADR 0038).
 - `src/app/page.tsx` (`/`) shows "Opening your projects…" and `replace`s to the
   chosen Workspace's Projects page (`/workspaces/{slug}/projects`). There is no

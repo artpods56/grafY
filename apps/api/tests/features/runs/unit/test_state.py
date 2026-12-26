@@ -14,26 +14,16 @@ from grafy_api.features.runs._engine.state import InstanceStateTracker
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.state import InstanceState
-from grafy_testkit.kernel.builders import DEFAULT_GRAPH_ID, DEFAULT_PROJECT_ID
+from grafy_testkit.kernel.builders import DEFAULT_PROJECT_ID
 
 FRESH_A = InstanceStateSnapshot(
-    key=InstanceKey(
-        project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
-        call_path=(),
-        node_id="a",
-    ),
+    key=InstanceKey(project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="a"),
     state=InstanceState.FRESH,
     fingerprint="fp-1",
     last_result_fingerprint="fp-1",
 )
 FRESH_B = InstanceStateSnapshot(
-    key=InstanceKey(
-        project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
-        call_path=(),
-        node_id="b",
-    ),
+    key=InstanceKey(project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="b"),
     state=InstanceState.FRESH,
     fingerprint="fp-1",
     last_result_fingerprint="fp-1",
@@ -101,10 +91,7 @@ def test_changes_come_back_in_the_order_they_were_given() -> None:
         [
             InstanceStateSnapshot(
                 key=InstanceKey(
-                    project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
-                    call_path=(),
-                    node_id="first",
+                    project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="first"
                 ),
                 state=InstanceState.FRESH,
                 fingerprint="fp-1",
@@ -112,10 +99,7 @@ def test_changes_come_back_in_the_order_they_were_given() -> None:
             ),
             InstanceStateSnapshot(
                 key=InstanceKey(
-                    project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
-                    call_path=(),
-                    node_id="second",
+                    project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="second"
                 ),
                 state=InstanceState.FRESH,
                 fingerprint="fp-1",
@@ -128,10 +112,7 @@ def test_changes_come_back_in_the_order_they_were_given() -> None:
         [
             InstanceStateSnapshot(
                 key=InstanceKey(
-                    project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
-                    call_path=(),
-                    node_id="second",
+                    project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="second"
                 ),
                 state=InstanceState.QUEUED,
                 fingerprint="fp-1",
@@ -139,10 +120,7 @@ def test_changes_come_back_in_the_order_they_were_given() -> None:
             ),
             InstanceStateSnapshot(
                 key=InstanceKey(
-                    project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
-                    call_path=(),
-                    node_id="first",
+                    project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="first"
                 ),
                 state=InstanceState.RUNNING,
                 fingerprint="fp-1",
@@ -176,10 +154,7 @@ def test_an_instance_the_document_added_is_changed_not_removed() -> None:
             FRESH_A,
             InstanceStateSnapshot(
                 key=InstanceKey(
-                    project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
-                    call_path=(),
-                    node_id="new",
+                    project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="new"
                 ),
                 state=InstanceState.FRESH,
                 fingerprint="fp-1",

@@ -4,16 +4,12 @@ from uuid import UUID
 
 from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.node_secrets.service import NodeSecretService
-from grafy_core.application.project_creation import MAIN_GRAPH_ID, stage_project
+from grafy_core.application.project_creation import stage_project
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphPoint,
-)
+from grafy_core.domain.graph_documents import CanvasNode, GraphPoint
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.projects import Project
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeSecretInput, Plugin, PluginRegistry
 from grafy_core.ports.node_secrets import JsonValue
@@ -107,10 +103,10 @@ def secret_document(
     model: str = "default-model",
     temperature: float = 0.0,
     position: GraphPoint | None = None,
-) -> GraphDocument:
-    return GraphDocument(
+) -> CanvasDocument:
+    return CanvasDocument(
         nodes=(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="llm",
                 operator_id="test.secret-node",
@@ -184,9 +180,9 @@ async def secret_project(
     database: Database,
     *,
     name: str = "Shared extraction",
-    document: GraphDocument | None = None,
+    document: CanvasDocument | None = None,
 ) -> UUID:
-    """A staged Project whose main Graph holds the document under test."""
+    """A staged Project whose canvas is the document under test."""
 
     project = Project(
         workspace_id=WORKSPACE_ID,
@@ -196,17 +192,7 @@ async def secret_project(
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         await stage_project(
             project,
-            ProjectDocument(
-                graphs=(
-                    GraphDefinition(
-                        id=MAIN_GRAPH_ID,
-                        name="Main",
-                        document=document
-                        if document is not None
-                        else secret_document(),
-                    ),
-                )
-            ),
+            document if document is not None else secret_document(),
             projects=uow.projects,
             collaboration=uow.collaboration,
         )

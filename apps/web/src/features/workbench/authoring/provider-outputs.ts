@@ -58,7 +58,7 @@ export interface ProviderOutputEdge {
 }
 
 /**
- * The slice of an origin this check reads. `SavedGraphOrigin` satisfies it via
+ * The slice of an origin this check reads. `CanvasOrigin` satisfies it via
  * `value.artifact_type`; callers may also pass a slim `artifact` stand-in.
  */
 export interface ProviderOutputOrigin {

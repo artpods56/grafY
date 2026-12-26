@@ -5,21 +5,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 
-import type { NodeRegistry, NodeSpec, Port, SavedGraphAgent } from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 import {
   runEffectReducer,
   runEffectSequence,
 } from "@/lib/state/effect-reducer";
 import {
-  ARTIFACT_CARD_EDGE_TYPE,
-  ARTIFACT_CARD_NODE_TYPE,
-  type ArtifactCardCanvasState,
-  type ArtifactCardEdge,
-  type ArtifactCardNode,
-} from "../artifacts/card-presentation";
-import {
-  authoredGraphDocument,
-  createGraphDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "./graph-document";
@@ -59,21 +51,10 @@ function savedNode(id: string) {
     operator_version: 1,
     config: {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
     layout: null,
-  };
-}
-
-function agent(id: string): SavedGraphAgent {
-  return {
-    id,
-    name: id,
-    instructions: "",
-    context: [],
-    tools: [],
-    width: 360,
-    height: 480,
   };
 }
 
@@ -100,17 +81,14 @@ function savedConnection(
 }
 
 function documentWith(
-  input: Partial<AuthoredGraphDocument> & { name?: string } = {},
+  input: Partial<AuthoredGraphDocument> = {},
 ): AuthoredGraphDocument {
-  return authoredGraphDocument(
-    createGraphDraft({
-      name: input.name ?? "Workflow",
-      nodes: input.nodes ?? [savedNode("alpha"), savedNode("beta")],
-      edges: input.edges ?? [],
-      origins: input.origins ?? [],
-      agents: input.agents ?? [],
-    }),
-  );
+  return {
+    ...emptyCanvasDocument(),
+    name: "Workflow",
+    nodes: [savedNode("alpha"), savedNode("beta")],
+    ...input,
+  };
 }
 
 function portSpec(
@@ -230,7 +208,6 @@ describe("workbenchAuthoringReducer", () => {
       nodes: [],
       edges: [],
       origins: [],
-      agents: [],
     });
     expect(state.fitRevision).toBe(0);
     expect(state.error).toBeNull();
@@ -254,7 +231,7 @@ describe("workbenchAuthoringReducer", () => {
       });
       const result = transition(
         state,
-        applyAction([{ kind: "rename_graph", name: "Next" }], {
+        applyAction([{ kind: "rename_project", name: "Next" }], {
           localAuthoringEnabled: false,
         }),
       );
@@ -268,7 +245,7 @@ describe("workbenchAuthoringReducer", () => {
       const state = freshState({ document: documentWith({ name: "Before" }) });
       const result = transition(
         state,
-        applyAction([{ kind: "rename_graph", name: "Remote" }], {
+        applyAction([{ kind: "rename_project", name: "Remote" }], {
           localAuthoringEnabled: false,
           options: { syncRoom: false },
         }),
@@ -289,11 +266,10 @@ describe("workbenchAuthoringReducer", () => {
         positionOverrides: { alpha: { x: 9, y: 8 } },
         selectedNodeIds: new Set(["alpha", "gone"]),
         selectedEdgeIds: new Set(["missing-edge"]),
-        selectedAgentIds: new Set(["missing-agent"]),
         fitRevision: 4,
       });
       const commands: GraphCommand[] = [
-        { kind: "rename_graph", name: "After" },
+        { kind: "rename_project", name: "After" },
       ];
       const result = transition(state, applyAction(commands));
       expect(result.state.document.name).toBe("After");
@@ -301,7 +277,6 @@ describe("workbenchAuthoringReducer", () => {
       expect(result.state.positionOverrides).toEqual({});
       expect([...result.state.selectedNodeIds]).toEqual(["alpha"]);
       expect(result.state.selectedEdgeIds.size).toBe(0);
-      expect(result.state.selectedAgentIds.size).toBe(0);
       expect(result.state.fitRevision).toBe(4);
       expect(result.effects).toEqual([
         { kind: "clearRunError" },
@@ -317,7 +292,7 @@ describe("workbenchAuthoringReducer", () => {
       });
       const result = transition(
         state,
-        applyAction([{ kind: "rename_graph", name: "Same nodes" }]),
+        applyAction([{ kind: "rename_project", name: "Same nodes" }]),
       );
       expect(result.state.selectedNodeIds).toBe(state.selectedNodeIds);
     });
@@ -351,19 +326,16 @@ describe("workbenchAuthoringReducer", () => {
       const document = documentWith({
         nodes: [savedNode("alpha"), savedNode("beta"), savedNode("gamma")],
         edges: [savedConnection("link", "alpha", "out", "beta", "in")],
-        agents: [agent("keeper"), agent("leaving")],
       });
       const state = freshState({
         document,
         nodeOverlays: { alpha: idleOverlay, beta: idleOverlay },
         selectedNodeIds: new Set(["alpha", "beta", "gamma"]),
         selectedEdgeIds: new Set(["link", "other"]),
-        selectedAgentIds: new Set(["keeper", "leaving"]),
       });
       const commands: GraphCommand[] = [
         { kind: "remove_nodes", node_ids: ["beta"] },
         { kind: "remove_edges", edge_ids: ["link"] },
-        { kind: "remove_agent", agent_id: "leaving" },
       ];
       const result = transition(state, applyAction(commands));
       expect(result.state.document.nodes.map((node) => node.id)).toEqual([
@@ -371,15 +343,10 @@ describe("workbenchAuthoringReducer", () => {
         "gamma",
       ]);
       expect(result.state.document.edges).toEqual([]);
-      expect(result.state.document.agents.map((item) => item.id)).toEqual([
-        "keeper",
-      ]);
       expect([...result.state.selectedNodeIds]).toEqual(["alpha", "gamma"]);
       expect(result.state.selectedEdgeIds.size).toBe(0);
-      expect([...result.state.selectedAgentIds]).toEqual(["keeper"]);
       expect(result.state.nodeOverlays).toEqual({ alpha: idleOverlay });
       expect(result.effects).toEqual([
-        { kind: "pruneArtifactCardEdges", nodeIds: ["beta"] },
         { kind: "clearRunError" },
         {
           kind: "syncRoomCommands",
@@ -404,10 +371,6 @@ describe("workbenchAuthoringReducer", () => {
       );
       expect(result.state.document.nodes).toEqual([]);
       expect(result.effects).toEqual([
-        {
-          kind: "pruneArtifactCardEdges",
-          nodeIds: ["alpha", "beta", "beta"],
-        },
         { kind: "clearRunError" },
         { kind: "batchApplied" },
       ]);
@@ -479,6 +442,7 @@ describe("workbenchAuthoringReducer", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 200, y: 0 },
           },
@@ -489,6 +453,7 @@ describe("workbenchAuthoringReducer", () => {
             operator_version: 1,
             config: {},
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: { x: 400, y: 0 },
           },
@@ -511,6 +476,7 @@ describe("workbenchAuthoringReducer", () => {
             to_node: "ocr",
             to_port: "document",
             to_plug: null,
+            role: "constant",
             value: singleScan,
             source_card_ids: ["card-a"],
             collection_mode: "direct",
@@ -521,6 +487,7 @@ describe("workbenchAuthoringReducer", () => {
             to_node: "boxes",
             to_port: "image",
             to_plug: null,
+            role: "constant",
             value: singleScan,
             source_card_ids: ["card-a"],
             collection_mode: "direct",
@@ -617,22 +584,22 @@ describe("workbenchAuthoringReducer", () => {
 
     it("threads each batch through the document the previous batch produced", () => {
       const result = runEffectSequence(reducer, freshState(), [
-        applyAction([{ kind: "rename_graph", name: "First" }]),
-        applyAction([{ kind: "rename_graph", name: "Second" }]),
+        applyAction([{ kind: "rename_project", name: "First" }]),
+        applyAction([{ kind: "rename_project", name: "Second" }]),
       ]);
       expect(result.state.document.name).toBe("Second");
       expect(result.effects).toEqual([
         { kind: "clearRunError" },
         {
           kind: "syncRoomCommands",
-          commands: [{ kind: "rename_graph", name: "First" }],
+          commands: [{ kind: "rename_project", name: "First" }],
           before: initialWorkbenchAuthoringState().document,
         },
         { kind: "batchApplied" },
         { kind: "clearRunError" },
         {
           kind: "syncRoomCommands",
-          commands: [{ kind: "rename_graph", name: "Second" }],
+          commands: [{ kind: "rename_project", name: "Second" }],
           before: expect.objectContaining({ name: "First" }),
         },
         { kind: "batchApplied" },
@@ -648,7 +615,6 @@ describe("workbenchAuthoringReducer", () => {
         error: "previous",
         selectedNodeIds: new Set(["alpha"]),
         selectedEdgeIds: new Set(["edge"]),
-        selectedAgentIds: new Set(["agent"]),
         positionOverrides: { alpha: { x: 3, y: 4 } },
       });
       const result = transition(state, {
@@ -666,7 +632,6 @@ describe("workbenchAuthoringReducer", () => {
       expect(result.state.error).toBeNull();
       expect(result.state.selectedNodeIds.size).toBe(0);
       expect(result.state.selectedEdgeIds.size).toBe(0);
-      expect(result.state.selectedAgentIds.size).toBe(0);
       expect(result.state.positionOverrides).toEqual({});
       expect(result.effects).toEqual([]);
     });
@@ -722,18 +687,15 @@ describe("workbenchAuthoringReducer", () => {
     it("sets selection and position overrides, including identical writes", () => {
       const nodes = new Set(["alpha"]);
       const edges = new Set(["link"]);
-      const agents = new Set(["keeper"]);
       const overrides = { alpha: { x: 1, y: 2 } };
       const result = runEffectSequence(reducer, freshState(), [
         { kind: "setSelectedNodeIds", ids: nodes },
         { kind: "setSelectedEdgeIds", ids: edges },
-        { kind: "setSelectedAgentIds", ids: agents },
         { kind: "setPositionOverrides", overrides },
         { kind: "setSelectedNodeIds", ids: nodes },
       ]);
       expect(result.state.selectedNodeIds).toBe(nodes);
       expect(result.state.selectedEdgeIds).toBe(edges);
-      expect(result.state.selectedAgentIds).toBe(agents);
       expect(result.state.positionOverrides).toBe(overrides);
       expect(result.effects).toEqual([]);
     });
@@ -784,30 +746,6 @@ describe("workbenchAuthoringReducer", () => {
   });
 });
 
-function card(id: string): ArtifactCardNode {
-  return {
-    id,
-    type: ARTIFACT_CARD_NODE_TYPE,
-    position: { x: 0, y: 0 },
-    data: { layout: null, mode: "table" },
-  };
-}
-
-function cardLink(
-  id: string,
-  sourceNodeId: string,
-  targetCardId: string,
-): ArtifactCardEdge {
-  return {
-    id,
-    type: ARTIFACT_CARD_EDGE_TYPE,
-    source: sourceNodeId,
-    target: targetCardId,
-    targetHandle: "card-input",
-    data: { sourcePortName: "result" },
-  };
-}
-
 describe("useWorkbenchAuthoringReducer", () => {
   const roots: Array<{ root: Root; container: HTMLElement }> = [];
 
@@ -854,16 +792,6 @@ describe("useWorkbenchAuthoringReducer", () => {
       },
     };
     let latest: ReturnType<typeof useWorkbenchAuthoringReducer> | null = null;
-    let cards: ArtifactCardCanvasState = {
-      views: [],
-      nodes: [card("card-1"), card("card-2")],
-      edges: [
-        cardLink("card-link-1", "alpha", "card-1"),
-        cardLink("card-link-2", "beta", "card-2"),
-      ],
-      bindings: [],
-      annotations: [],
-    };
     let runError: string | null = "transient";
 
     function Harness() {
@@ -872,10 +800,6 @@ describe("useWorkbenchAuthoringReducer", () => {
         localAuthoringBlockedMessageRef: blockedRef,
         nodeRegistryRef: registryRef,
         roomCommandSyncRef: roomSyncRef,
-        setCardLayer: (update) => {
-          events.push("pruneCards");
-          cards = typeof update === "function" ? update(cards) : update;
-        },
         setRunError: (update) => {
           events.push("setRunError");
           runError = typeof update === "function" ? update(runError) : update;
@@ -915,7 +839,6 @@ describe("useWorkbenchAuthoringReducer", () => {
       trackedSubmitted: () => trackedSubmitted,
       events: () => events,
       closes: () => closes,
-      cards: () => cards,
       runError: () => runError,
       rerender: () => {
         act(() => {
@@ -929,9 +852,9 @@ describe("useWorkbenchAuthoringReducer", () => {
     const view = mount();
     const api = view.api();
     act(() => {
-      api.applyAuthoringCommands([{ kind: "rename_graph", name: "First" }]);
+      api.applyAuthoringCommands([{ kind: "rename_project", name: "First" }]);
       expect(api.authoredDocumentRef.current.name).toBe("First");
-      api.applyAuthoringCommands([{ kind: "rename_graph", name: "Second" }]);
+      api.applyAuthoringCommands([{ kind: "rename_project", name: "Second" }]);
       expect(api.authoredDocumentRef.current.name).toBe("Second");
       expect(api.nodeOverlaysRef.current).toEqual({});
     });
@@ -969,13 +892,13 @@ describe("useWorkbenchAuthoringReducer", () => {
     view.enabledRef.current = false;
     view.blockedRef.current = "Wait for the run.";
     act(() => {
-      api.applyAuthoringCommands([{ kind: "rename_graph", name: "Nope" }]);
+      api.applyAuthoringCommands([{ kind: "rename_project", name: "Nope" }]);
     });
     expect(view.api().authoredDocument.name).toBe("Readings");
     expect(view.runError()).toBe("Wait for the run.");
   });
 
-  it("updates selection like a state setter and prunes card links", () => {
+  it("updates selection like a state setter", () => {
     const view = mount();
     const api = view.api();
     act(() => {
@@ -983,7 +906,6 @@ describe("useWorkbenchAuthoringReducer", () => {
         documentWith({
           nodes: [savedNode("alpha"), savedNode("beta")],
           edges: [savedConnection("kept", "beta", "out", "beta", "in")],
-          agents: [agent("keeper"), agent("leaving")],
         }),
         { alpha: idleOverlay },
       );
@@ -992,8 +914,6 @@ describe("useWorkbenchAuthoringReducer", () => {
       api.setSelectedNodeIdSet((current) => new Set([...current, "alpha"]));
       api.setSelectedEdgeIdSet(new Set(["kept"]));
       api.setSelectedEdgeIdSet((current) => new Set([...current, "gone"]));
-      api.setSelectedAgentIds(new Set(["keeper"]));
-      api.setSelectedAgentIds((current) => new Set([...current, "leaving"]));
       api.setPositionOverrides({ alpha: { x: 1, y: 2 } });
       api.setPositionOverrides((current) => ({
         ...current,
@@ -1002,25 +922,20 @@ describe("useWorkbenchAuthoringReducer", () => {
     });
     expect([...view.api().selectedNodeIdSet].sort()).toEqual(["alpha", "beta"]);
     expect([...view.api().selectedEdgeIdSet].sort()).toEqual(["gone", "kept"]);
-    expect([...view.api().selectedAgentIds].sort()).toEqual([
-      "keeper",
-      "leaving",
-    ]);
     expect(view.api().positionOverrides).toEqual({
       alpha: { x: 1, y: 2 },
       beta: { x: 3, y: 4 },
     });
     act(() => {
-      view.api().applyAuthoringCommands([
-        { kind: "remove_nodes", node_ids: ["alpha"] },
-        { kind: "remove_agent", agent_id: "leaving" },
-      ]);
+      view
+        .api()
+        .applyAuthoringCommands([
+          { kind: "remove_nodes", node_ids: ["alpha"] },
+        ]);
     });
     expect([...view.api().selectedNodeIdSet]).toEqual(["beta"]);
     expect([...view.api().selectedEdgeIdSet]).toEqual(["kept"]);
-    expect([...view.api().selectedAgentIds]).toEqual(["keeper"]);
     expect(view.api().positionOverrides).toEqual({});
-    expect(view.cards().edges.map((edge) => edge.id)).toEqual(["card-link-2"]);
     expect(view.api().authoringError).toBeNull();
   });
 
@@ -1103,7 +1018,6 @@ describe("useWorkbenchAuthoringReducer", () => {
       { kind: "remove_nodes", node_ids: ["alpha"] },
     ]);
     expect(view.events()).toEqual([
-      "pruneCards",
       "setRunError",
       "clearRunError",
       "submitLocalTracked",
@@ -1113,7 +1027,6 @@ describe("useWorkbenchAuthoringReducer", () => {
 
     const confirmed: AuthoringCommitResult = {
       kind: "confirmed",
-      graphId: "graph-1",
       commandId: "cmd-1",
       roomEpoch: "epoch-1",
       sequence: 7,
@@ -1138,14 +1051,11 @@ describe("useWorkbenchAuthoringReducer", () => {
     act(() => {
       localResult = view
         .api()
-        .commitAuthoringCommands([{ kind: "rename_graph", name: "Local" }], {
+        .commitAuthoringCommands([{ kind: "rename_project", name: "Local" }], {
           syncRoom: false,
         });
     });
-    await expect(localResult).resolves.toEqual({
-      kind: "local",
-      graphId: null,
-    });
+    await expect(localResult).resolves.toEqual({ kind: "local" });
     expect(view.api().authoredDocument.name).toBe("Local");
     expect(view.submitted()).toEqual([]);
     expect(view.trackedSubmitted()).toEqual([]);
@@ -1159,7 +1069,9 @@ describe("useWorkbenchAuthoringReducer", () => {
     act(() => {
       noTrackedPromise = view
         .api()
-        .commitAuthoringCommands([{ kind: "rename_graph", name: "Untracked" }]);
+        .commitAuthoringCommands([
+          { kind: "rename_project", name: "Untracked" },
+        ]);
     });
     await expect(noTrackedPromise).rejects.toMatchObject({
       name: "AuthoringCommitError",
@@ -1174,7 +1086,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     act(() => {
       blockedPromise = view
         .api()
-        .commitAuthoringCommands([{ kind: "rename_graph", name: "Blocked" }]);
+        .commitAuthoringCommands([{ kind: "rename_project", name: "Blocked" }]);
     });
     await expect(blockedPromise).rejects.toMatchObject({
       name: "AuthoringCommitError",
@@ -1232,7 +1144,7 @@ describe("useWorkbenchAuthoringReducer", () => {
         ]);
       second = view
         .api()
-        .commitAuthoringCommands([{ kind: "rename_graph", name: "After" }]);
+        .commitAuthoringCommands([{ kind: "rename_project", name: "After" }]);
     });
 
     expect(pending).toHaveLength(2);
@@ -1250,7 +1162,6 @@ describe("useWorkbenchAuthoringReducer", () => {
     pending[0]!.reject(firstError);
     pending[1]!.resolve({
       kind: "confirmed",
-      graphId: "graph-1",
       commandId: "cmd-2",
       roomEpoch: "epoch-1",
       sequence: 9,
@@ -1280,7 +1191,6 @@ describe("useWorkbenchAuthoringReducer", () => {
         });
         return {
           kind: "confirmed",
-          graphId: "graph-1",
           commandId: `cmd-${submittedOrder.length}`,
           roomEpoch: "epoch-1",
           sequence: submittedOrder.length,
@@ -1291,7 +1201,7 @@ describe("useWorkbenchAuthoringReducer", () => {
         if (reentered) return;
         reentered = true;
         innerPromise = api.commitAuthoringCommands([
-          { kind: "rename_graph", name: "Inner B" },
+          { kind: "rename_project", name: "Inner B" },
         ]);
       },
     });
@@ -1300,17 +1210,17 @@ describe("useWorkbenchAuthoringReducer", () => {
     act(() => {
       outerPromise = view
         .api()
-        .commitAuthoringCommands([{ kind: "rename_graph", name: "Outer A" }]);
+        .commitAuthoringCommands([{ kind: "rename_project", name: "Outer A" }]);
     });
 
     expect(innerPromise).not.toBeNull();
     expect(submittedOrder).toEqual([
       {
-        commands: [{ kind: "rename_graph", name: "Outer A" }],
+        commands: [{ kind: "rename_project", name: "Outer A" }],
         beforeName: "Untitled project",
       },
       {
-        commands: [{ kind: "rename_graph", name: "Inner B" }],
+        commands: [{ kind: "rename_project", name: "Inner B" }],
         beforeName: "Outer A",
       },
     ]);

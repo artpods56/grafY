@@ -27,7 +27,13 @@ import type {
 } from "./cell-contracts";
 import { detectCellDockedJoins, seamPipePoints } from "./cell-docking";
 import type { StagePipe, StageWell } from "./cell-glass-stage";
-import { isAnnotationCard, withSectionMembers } from "./section-containment";
+import {
+  isBackdropCard,
+  membershipAfterDrop,
+  withGraphMembers,
+  type CanAssignToGraph,
+  type CellMembershipChange,
+} from "./graph-membership";
 import {
   computeCellResize,
   createGroupDragSession,
@@ -232,8 +238,8 @@ interface DraggingCardsPhase {
   readonly pointerReleased: boolean;
   readonly shiftPressed: boolean;
   readonly wasSelectedBefore: boolean;
-  /** Only annotations move: nothing to collide with, nothing to wire. */
-  readonly annotationsOnly: boolean;
+  /** Only notes and frames move: nothing to collide with, nothing to wire. */
+  readonly backdropOnly: boolean;
   readonly originWorld: WorldPoint;
   readonly session: GroupDragSession;
   readonly cellSettle: CardSettleState;
@@ -258,6 +264,9 @@ interface DraggingCardsPhase {
   readonly canMergeArtifactCards: CanMergeArtifactCards | null;
   readonly hasMergeCallback: boolean;
   readonly hasInsertCallback: boolean;
+  readonly canAssignToGraph: CanAssignToGraph | null;
+  /** What releasing now would change about who belongs to a Graph. */
+  readonly membership: CellMembershipChange | null;
 }
 
 /** The canvas viewport, as `useCellViewport` holds it. */
@@ -475,6 +484,11 @@ export type CellCanvasInteractionAction =
       readonly canMergeArtifactCards: CanMergeArtifactCards | null;
       readonly hasMergeCallback: boolean;
       readonly hasInsertCallback: boolean;
+      /**
+       * Whether a drop may change which Graph cards belong to. Without it a drop
+       * only moves them, and a frame stretches after a member however far it goes.
+       */
+      readonly canAssignToGraph?: CanAssignToGraph | null;
     }
   | {
       readonly kind: "dragMove";
@@ -595,6 +609,8 @@ export type CellCanvasInteractionEffect =
   | {
       readonly kind: "commitMoveCards";
       readonly moves: readonly CellCardMove[];
+      /** Set when the drop crossed the frame of a Graph. */
+      readonly membership?: CellMembershipChange;
     }
   | {
       readonly kind: "setMergeTarget";
@@ -1218,7 +1234,7 @@ function selectionAfterPress(
 
 /**
  * Everything a press on `cardId` moves: the selection it joins, and what each
- * section among them carries.
+ * Graph frame among them carries.
  */
 function effectiveMovingIds(
   selected: ReadonlySet<string>,
@@ -1226,7 +1242,7 @@ function effectiveMovingIds(
   cards: readonly CellCardModel[],
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
 ): ReadonlySet<string> {
-  return withSectionMembers(new Set([...selected, cardId]), cards, surfaces);
+  return withGraphMembers(new Set([...selected, cardId]), cards, surfaces);
 }
 
 function obstacleForeground(
@@ -1263,14 +1279,32 @@ function resolveLanding(
   phase: DraggingCardsPhase,
   delta: CellCoord,
 ): CellCoord {
-  if (phase.annotationsOnly) return delta;
-  // Crossing a named graph's outline has no effect on the drop position or on
-  // membership, so only foreground cards are obstacles.
+  if (phase.backdropOnly) return delta;
+  // A frame gives way to a drop, so only foreground cards are obstacles.
   return resolveNonOverlappingDelta(
     obstacleForeground(phase.foregroundAtPickup, phase.openSpread),
     phase.session.movingCardIds,
     delta,
   );
+}
+
+/** Hold the cards over `landingDelta`, and note what dropping them there means. */
+function landAt(
+  phase: DraggingCardsPhase,
+  landingDelta: CellCoord,
+): DraggingCardsPhase {
+  const canAssign = phase.canAssignToGraph;
+  const membership = canAssign
+    ? membershipAfterDrop({
+        cards: phase.graphAtPickup.cards,
+        surfaces: phase.surfacesAtPickup,
+        movingIds: phase.session.movingCardIds,
+        anchorId: phase.anchorCardId,
+        delta: landingDelta,
+        canAssign,
+      })
+    : null;
+  return { ...phase, landingDelta, membership };
 }
 
 function sameSpreadInsert(
@@ -1532,11 +1566,11 @@ function onCardPointerDown(
     action.graph.cards,
     action.surfaces,
   );
-  const annotationsOnly = [...movingIds].every((id) =>
-    isAnnotationCard(id, action.surfaces),
+  const backdropOnly = [...movingIds].every((id) =>
+    isBackdropCard(id, action.surfaces),
   );
   const foregroundAtPickup = action.graph.cards.filter(
-    (item) => !isAnnotationCard(item.id, action.surfaces),
+    (item) => !isBackdropCard(item.id, action.surfaces),
   );
   const session = createGroupDragSession(
     action.graph.cards,
@@ -1568,7 +1602,7 @@ function onCardPointerDown(
     pointerReleased: false,
     shiftPressed: action.shiftKey,
     wasSelectedBefore: action.wasSelectedBefore,
-    annotationsOnly,
+    backdropOnly,
     originWorld: cellToWorldOrigin(card.col, card.row),
     session,
     cellSettle: createCardSettle(cellToWorldOrigin(card.col, card.row)),
@@ -1593,6 +1627,8 @@ function onCardPointerDown(
     canMergeArtifactCards: canMerge,
     hasMergeCallback: action.hasMergeCallback,
     hasInsertCallback: action.hasInsertCallback,
+    canAssignToGraph: action.canAssignToGraph ?? null,
+    membership: null,
   };
   return { ...base, phase, dragFrame: null };
 }
@@ -1609,10 +1645,9 @@ function activateDrag(phase: DraggingCardsPhase): DraggingCardsPhase {
     phase.punched,
   );
   return {
-    ...phase,
+    ...landAt(phase, landingDelta),
     movedBeyondClick: true,
     cellSettle,
-    landingDelta,
     attachedPipeIds: split.attachedPipeIds,
     restingWellKeys: split.wellKeys,
     pipes: seedPipeMotions(
@@ -1717,7 +1752,7 @@ function morphPipesToCell(
         row: initial.row + snappedDelta.row,
       };
     })
-    .filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
+    .filter((card) => !isBackdropCard(card.id, phase.surfacesAtPickup));
   const movedDocking = detectCellDockedJoins(
     { cards: movedForeground, pipes: phase.graphAtPickup.pipes },
     resolvePortColor,
@@ -1793,7 +1828,7 @@ function onDragMove(
   next = { ...next, session: step.session };
   let rerouteCount = state.rerouteCount;
   if (step.changedCell || layoutChanged) {
-    next = { ...next, landingDelta: resolveLanding(next, step.snappedDelta) };
+    next = landAt(next, resolveLanding(next, step.snappedDelta));
     exec({ kind: "notifyDragProgress", moves: movesFrom(next) });
   }
   if (step.changedCell) {
@@ -1887,7 +1922,11 @@ function onDragUp(
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "notifyDragProgress", moves: null });
   if (phase.landingDelta.col !== 0 || phase.landingDelta.row !== 0) {
-    exec({ kind: "commitMoveCards", moves: movesFrom(phase) });
+    exec({
+      kind: "commitMoveCards",
+      moves: movesFrom(phase),
+      ...(phase.membership ? { membership: phase.membership } : {}),
+    });
   }
   const anchorTarget = {
     col: phase.session.anchorInitialCell.col + phase.landingDelta.col,
@@ -2103,7 +2142,7 @@ function nextWireGhost(
   const landingFor = (slot: CellRect) =>
     nearestFreeRect(
       slot,
-      wire.cards.filter((card) => !isAnnotationCard(card.id, wire.surfaces)),
+      wire.cards.filter((card) => !isBackdropCard(card.id, wire.surfaces)),
     );
   if (ghost === null) {
     const slot = skeletonRectForDrop(wire.cursor, direction, wire.punched);
@@ -2211,7 +2250,7 @@ function onConnectEnd(
     const direction = wireDirection(phase.fromPort);
     // Graph frames and notes sit below the landing and never obstruct it.
     const obstacles = action.cards.filter(
-      (card) => !isAnnotationCard(card.id, action.surfaces),
+      (card) => !isBackdropCard(card.id, action.surfaces),
     );
     // The landing outline's cell, not the cursor's nearest: the two differ
     // near a grid line or over a card, and the card lands where it was shown.

@@ -1,4 +1,7 @@
-import type { InstanceStateList } from "../src/lib/api/contract";
+import type {
+  InstanceStateList,
+  ProjectCommand,
+} from "../src/lib/api/contract";
 import { test, expect, type Locator } from "@playwright/test";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -132,10 +135,10 @@ test("Select area saves, runs only the step and returns to a static cropped card
     ["register-rgb.tif"],
     (name) => readFile(resolve(process.env.TIFF_FIXTURE_DIR!, name)),
   );
-  const card = head.document.graphs[0]!.document.presentation!.cards![0]!;
+  const card = head.document.cards[0]!;
   const outputId = "card-" + randomUUID();
-  const commands = [
-    ...["area", "downstream"].map((id, index) => ({
+  const commands: ProjectCommand[] = [
+    ...["area", "downstream"].map((id, index): ProjectCommand => ({
       kind: "add_node",
       node: {
         id,
@@ -144,12 +147,18 @@ test("Select area saves, runs only the step and returns to a static cropped card
         operator_version: 1,
         config: { scope: "Whole TIFF page" },
         position: { x: 650, y: index * 550 },
+        input_plugs: [],
+        artifact_type_bindings: [],
+        refresh_generation: 0,
       },
     })),
     {
       kind: "add_origin",
       origin: {
         id: "scan",
+        role: "constant",
+        collection_mode: "direct",
+        conversion_path: [],
         to_node: "area",
         to_port: "tiff",
         source_card_ids: [card.id],
@@ -164,6 +173,9 @@ test("Select area saves, runs only the step and returns to a static cropped card
       kind: "add_edge",
       edge: {
         id: "next",
+        enabled: true,
+        collection_mode: "direct",
+        conversion_path: [],
         from_node: "area",
         from_port: "window",
         to_node: "downstream",
@@ -171,25 +183,12 @@ test("Select area saves, runs only the step and returns to a static cropped card
       },
     },
     {
-      kind: "replace_presentation",
-      presentation: {
-        views: [],
-        cards: [
-          card,
-          {
-            id: outputId,
-            position: { x: 1075, y: 0 },
-            layout: { width: 400, body_height: 325 },
-          },
-        ],
-        links: [
-          {
-            id: "card-link-" + randomUUID(),
-            source_node_id: "area",
-            source_port_name: "window",
-            target_card_id: outputId,
-          },
-        ],
+      kind: "add_card",
+      card: {
+        id: outputId,
+        position: { x: 1075, y: 0 },
+        layout: { width: 400, body_height: 325 },
+        source: { kind: "output", node_id: "area", port: "window" },
       },
     },
   ];
@@ -197,18 +196,11 @@ test("Select area saves, runs only the step and returns to a static cropped card
     command_id: randomUUID(),
     room_epoch: head.room_epoch,
     observed_sequence: head.collaboration_sequence,
-    commands: commands.map((command) => ({
-      kind: "in_graph",
-      graph_id: "main",
-      command,
-    })),
+    commands,
   });
   const instances = async (): Promise<InstanceStateList> =>
-    (
-      await page.request.get("/api/v1" + projectPath + "/graphs/main/instances")
-    ).json();
+    (await page.request.get("/api/v1" + projectPath + "/instances")).json();
   await post(page, projectPath + "/runs", {
-    graph_id: "main",
     targets: [{ node_id: "area", call_path: [] }],
   });
   await expect
@@ -380,19 +372,18 @@ test("a scan wires through Select area and dragging its picture moves the step",
     ["register-gray16.tif"],
     (name) => readFile(resolve(process.env.TIFF_FIXTURE_DIR!, name)),
   );
-  const commands = ["area", "next"].map((id, index) => ({
-    kind: "in_graph",
-    graph_id: "main",
-    command: {
-      kind: "add_node",
-      node: {
-        id,
-        kind: "builtin",
-        operator_id: "image.select_tiff_window",
-        operator_version: 1,
-        config: {},
-        position: { x: 650 + index * 475, y: 0 },
-      },
+  const commands = ["area", "next"].map((id, index): ProjectCommand => ({
+    kind: "add_node",
+    node: {
+      id,
+      kind: "builtin",
+      operator_id: "image.select_tiff_window",
+      operator_version: 1,
+      config: {},
+      position: { x: 650 + index * 475, y: 0 },
+      input_plugs: [],
+      artifact_type_bindings: [],
+      refresh_generation: 0,
     },
   }));
   await post(page, projectPath + "/commands", {

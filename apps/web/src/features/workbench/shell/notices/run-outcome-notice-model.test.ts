@@ -31,7 +31,7 @@ function outcome(
 ): RunOutcomeSnapshot {
   return {
     runId: "run-1",
-    graphId: "graph",
+    scopeGraphId: null,
     status,
     documentMoved,
     progressSnapshot,
@@ -64,7 +64,6 @@ function input(
 ): BuildRunOutcomeNoticeInput {
   const base: BuildRunOutcomeNoticeInput = {
     runOutcome: outcome("succeeded"),
-    graphId: "graph",
     runsInView: false,
     runStates: { read: { state: "fresh" } },
     nodes: [step("read", "Read document")],
@@ -77,7 +76,7 @@ function input(
     clearRunOutcome: vi.fn(),
     openDecisionQueue: vi.fn(),
     openReviewAt: vi.fn(),
-    onRunOutOfDate: vi.fn(),
+    onRunAgain: vi.fn(),
     openAddKey: vi.fn(),
     openSettings: vi.fn(),
     pickEngineFor: vi.fn(),
@@ -233,8 +232,7 @@ describe("resolveRunCanCompare", () => {
 });
 
 describe("buildRunOutcomeNotice", () => {
-  it("ignores outcomes for a different Graph, in view, moved, or absent", () => {
-    expect(buildRunOutcomeNotice(input({ graphId: "other" }))).toBeNull();
+  it("ignores outcomes in view, moved, or absent", () => {
     expect(buildRunOutcomeNotice(input({ runsInView: true }))).toBeNull();
     expect(
       buildRunOutcomeNotice(
@@ -369,14 +367,14 @@ describe("buildRunOutcomeNotice", () => {
     const clearRunOutcome = vi.fn(() => {
       order.push("clear");
     });
-    const onRunOutOfDate = vi.fn(() => {
+    const onRunAgain = vi.fn(() => {
       order.push("run");
     });
     const notice = buildRunOutcomeNotice(
       input({
         runOutcome: outcome("interrupted"),
         clearRunOutcome,
-        onRunOutOfDate,
+        onRunAgain,
       }),
     );
     expect(notice).toMatchObject({
@@ -387,6 +385,20 @@ describe("buildRunOutcomeNotice", () => {
     expect(labels(notice)).toEqual(["Run again"]);
     click(notice, "Run again");
     expect(order).toEqual(["clear", "run"]);
+  });
+
+  it("runs an interrupted Graph again, not the whole canvas", () => {
+    const onRunAgain = vi.fn();
+    const notice = buildRunOutcomeNotice(
+      input({
+        runOutcome: { ...outcome("interrupted"), scopeGraphId: "invoices" },
+        onRunAgain,
+      }),
+    );
+
+    click(notice, "Run again");
+
+    expect(onRunAgain).toHaveBeenCalledExactlyOnceWith("invoices");
   });
 
   it("adds a key for the failed step's engine, then Show step", () => {

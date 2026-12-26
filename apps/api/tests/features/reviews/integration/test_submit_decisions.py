@@ -6,10 +6,11 @@ from grafy_client.errors import error_body
 from grafy_core.contracts.table import TABLE_DATA, TableValue
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,
-    InGraphCommand,
     UpdateNodeConfigurationCommand,
 )
-from grafy_core.domain.graph_documents import GraphEdge
+from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+)
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 
@@ -21,7 +22,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
     REVIEW_NODE,
     ReviewTarget,
     add_review_node,
-    graph,
+    canvas,
     human_decisions_artifact,
     load_table,
     project_with_review_node,
@@ -39,10 +40,7 @@ def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_r
 ) -> None:
     project_id, items_id = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     assert items_id is not None
     proposal = builtin_sdk.reviews.propose_review_decisions(
@@ -290,10 +288,7 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     previous = [
         {
@@ -385,10 +380,7 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     columns = [
         *ITEMS_COLUMNS,
@@ -600,7 +592,7 @@ def test_submit_decisions_cannot_replace_a_wired_input(builtin_sdk: TestSDK) -> 
     add_review_node(
         builtin_sdk, project_id, node_id="upstream", items_artifact_id=items
     )
-    edge = GraphEdge(
+    edge = CanvasEdge(
         id="manual-source",
         from_node="upstream",
         from_port="decisions",
@@ -610,7 +602,7 @@ def test_submit_decisions_cannot_replace_a_wired_input(builtin_sdk: TestSDK) -> 
     submit(
         builtin_sdk,
         project_id,
-        [InGraphCommand(graph_id="main", command=AddEdgeCommand(edge=edge))],
+        [AddEdgeCommand(edge=edge)],
     )
     response = builtin_sdk.raw.post(
         f"{review_base(project_id)}/decisions",
@@ -631,7 +623,7 @@ def test_submit_decisions_cannot_replace_a_wired_input(builtin_sdk: TestSDK) -> 
         workspace_id=WORKSPACE_ID, project_id=project_id
     )
     assert document_response.status_code == 200, document_response.text
-    document = graph(document_response.data)
+    document = canvas(document_response.data)
     assert document.edges == (edge,)
     assert all(o.to_port != "decisions" for o in document.origins)
 
@@ -641,20 +633,14 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     submit(
         builtin_sdk,
         project_id,
         [
-            InGraphCommand(
-                graph_id="main",
-                command=UpdateNodeConfigurationCommand(
-                    node_id=REVIEW_NODE, field=field, value=value
-                ),
+            UpdateNodeConfigurationCommand(
+                node_id=REVIEW_NODE, field=field, value=value
             )
             for field, value in (
                 ("mode", "candidate_groups"),
@@ -753,10 +739,7 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     saved = builtin_sdk.reviews.submit_review_decisions(
         **target,
@@ -778,13 +761,10 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
         builtin_sdk,
         project_id,
         [
-            InGraphCommand(
-                graph_id="main",
-                command=UpdateNodeConfigurationCommand(
-                    node_id=REVIEW_NODE,
-                    field="ignored_item_columns",
-                    value=["Name"],
-                ),
+            UpdateNodeConfigurationCommand(
+                node_id=REVIEW_NODE,
+                field="ignored_item_columns",
+                value=["Name"],
             )
         ],
     )
@@ -853,10 +833,7 @@ def test_submit_decisions_refuses_a_point_with_a_coordinate_correction(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     response = builtin_sdk.raw.post(
@@ -891,10 +868,7 @@ def test_submit_decisions_refuses_a_fractional_point_for_an_integer_column(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     table_response = builtin_sdk.artifacts.create_artifact(
         workspace_id=WORKSPACE_ID,
@@ -951,10 +925,7 @@ def test_submit_decisions_saves_a_note_on_an_old_record_with_both_coordinate_for
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     old = {
         "record_key": "a",
@@ -993,10 +964,7 @@ def test_submit_decisions_refuses_a_huge_integer_coordinate_cell(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     response = builtin_sdk.raw.post(
@@ -1072,10 +1040,7 @@ def test_submitting_an_unfit_related_coordinate_is_a_422_and_stores_nothing(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     _wire_table(
         builtin_sdk,
@@ -1151,10 +1116,7 @@ def test_submit_decisions_saves_a_pick_that_never_writes_its_unfit_coordinate(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     _wire_table(
         builtin_sdk,

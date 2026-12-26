@@ -3,8 +3,8 @@ import type {
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraphEdge,
-  SavedGraphNode,
+  CanvasEdge,
+  CanvasNode,
 } from "@/lib/api";
 
 import { artifactTypeKey } from "../artifacts/artifact-type-key";
@@ -127,9 +127,9 @@ export function resolveSpecForNode(
 }
 
 function compatibilityEndpoints(
-  savedNode: Pick<SavedGraphNode, "id" | "input_plugs">,
+  savedNode: Pick<CanvasNode, "id" | "input_plugs">,
   savedEdges: readonly Pick<
-    SavedGraphEdge,
+    CanvasEdge,
     "from_node" | "from_port" | "to_node" | "to_port" | "to_plug"
   >[],
 ): {

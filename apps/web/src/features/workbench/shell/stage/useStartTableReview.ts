@@ -19,7 +19,7 @@ import {
   type ArtifactRef,
   type NodeRegistry,
   type NodeSpec,
-  type SavedGraphNode,
+  type CanvasNode,
 } from "@/lib/api";
 import { getInstanceResult } from "@/lib/api/runs";
 import { getArtifactTableSchema } from "@/lib/api/artifacts";
@@ -63,7 +63,7 @@ export interface UseStartTableReviewInput {
     spec: NodeSpec,
     besideNodeId: string,
     bindings: Readonly<Record<string, { id: string; schema_version: number }>>,
-  ) => SavedGraphNode | null;
+  ) => CanvasNode | null;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   readonly toastManager: WorkbenchToastManager;
   readonly openStageDecisionQueue: (
@@ -92,7 +92,6 @@ async function loadCandidateSchema(
   port: string,
 ) {
   const result = await getInstanceResult(workspaceId, projectId, {
-    graph_id: graphId,
     node_id: nodeId,
     call_path: [],
   });

@@ -15,7 +15,7 @@ from grafy_core.artifacts.conversion_types import (
     Conversion,
 )
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.graph_documents import GraphEdge, GraphOrigin
+from grafy_core.domain.graph_documents import CanvasEdge, CanvasOrigin
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.nodes import InputPortSpec
 
@@ -221,17 +221,17 @@ def _source_outputs(
 
 def _describe(key: InstanceKey) -> str:
     call_path = "/".join(key.call_path) if key.call_path else "(root)"
-    return f"instance node={key.node_id!r} graph={key.graph_id!r} call_path={call_path}"
+    return f"instance node={key.node_id!r} call_path={call_path}"
 
 
-def _edge_label(edge: GraphEdge) -> str:
+def _edge_label(edge: CanvasEdge) -> str:
     return (
         f"Edge {edge.from_node!r}.{edge.from_port!r} -> "
         f"{edge.to_node!r}.{edge.to_port!r}"
     )
 
 
-def _origin_label(origin: GraphOrigin) -> str:
+def _origin_label(origin: CanvasOrigin) -> str:
     return f"Origin {origin.to_node!r}.{origin.to_port!r}"
 
 

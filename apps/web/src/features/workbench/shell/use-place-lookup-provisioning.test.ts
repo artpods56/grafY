@@ -4,13 +4,12 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GraphDefinition } from "@/lib/api";
+import type { CanvasGraph } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 
 import {
-  buildGeoNamesToolGraphDocument,
-  buildSgkpToolGraphDocument,
-  SGKP_NODE_IDS,
+  geoNamesLookupCommands,
+  sgkpLookupCommands,
 } from "../authoring/place-lookup-graph";
 import { nodeSpecFixture } from "../test-fixtures";
 import type { PlaceLookupProvisionOptions } from "./stage/DecisionQueueBridge";
@@ -36,10 +35,12 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   setSharedBinding: api.setSharedBinding,
 }));
 
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const address = {
   workspaceId: "ws",
   projectId: "project",
-  graphId: "tool",
   nodeId: "geonames-lookup",
 };
 
@@ -52,7 +53,6 @@ function listing(
 ) {
   return {
     project_id: "project",
-    graph_id: "tool",
     head_sequence: headSequence,
     secrets: [
       {
@@ -63,8 +63,17 @@ function listing(
         ...slot,
       },
     ],
+    unresolved_nodes: [],
   };
 }
+
+const accepted = {
+  accepted: true,
+  receipt: {},
+  head: {},
+} as unknown as Awaited<
+  ReturnType<UsePlaceLookupProvisioningInput["commitProjectBatch"]>
+>;
 
 const roots: Root[] = [];
 
@@ -120,10 +129,10 @@ describe("bindPlaceLookupAccount", () => {
     );
   });
 
-  it("refuses a listing for another Graph", async () => {
+  it("refuses a listing for another Project", async () => {
     api.getProjectNodeSecrets.mockResolvedValue({
       ...listing(),
-      graph_id: "other",
+      project_id: "other",
     });
     await expect(bindPlaceLookupAccount(address, "cred-1")).rejects.toThrow(
       "The GeoNames API key slot is unavailable.",
@@ -147,7 +156,7 @@ describe("usePlaceLookupProvisioning", () => {
       graphs: [],
       geonamesSpec: null,
       sgkpSpec,
-      submitRoomBatch: vi.fn(async () => undefined),
+      commitProjectBatch: vi.fn(async () => accepted),
       refreshSavedGraphs: vi.fn(),
       onBindingFailed: vi.fn(),
       ...overrides,
@@ -173,9 +182,10 @@ describe("usePlaceLookupProvisioning", () => {
     };
   }
 
-  const graphNamed = (name: string) => ({ name }) as GraphDefinition;
+  const graphNamed = (name: string) =>
+    ({ id: name, name, color: "#475569" }) as CanvasGraph;
 
-  it("adds an SGKP Graph in one command and binds no key", async () => {
+  it("adds an SGKP Graph in one batch and binds no key", async () => {
     const { input, provision } = provisioner();
     const created = await provision({
       provider: "sgkp",
@@ -183,21 +193,20 @@ describe("usePlaceLookupProvisioning", () => {
       matchMode: "starts_with",
       radiusKm: null,
     });
-    expect(created.nodeId).toBe(SGKP_NODE_IDS.lookup);
-    expect(input.submitRoomBatch).toHaveBeenCalledExactlyOnceWith([
-      {
-        kind: "add_graph",
-        graph_id: created.graphId,
+    expect(created.graphId).toMatch(UUID);
+    expect(created.nodeId).toMatch(UUID);
+    expect(input.commitProjectBatch).toHaveBeenCalledExactlyOnceWith(
+      sgkpLookupCommands({
+        graphId: created.graphId,
+        nodeId: created.nodeId,
         name: "SGKP lookup",
-        document: buildSgkpToolGraphDocument({
-          spec: sgkpSpec,
-          scope: "powiat_name",
-          matchMode: "starts_with",
-          radiusKm: null,
-          includeUnlocalized: true,
-        }),
-      },
-    ]);
+        spec: sgkpSpec,
+        scope: "powiat_name",
+        matchMode: "starts_with",
+        radiusKm: null,
+        includeUnlocalized: true,
+      }),
+    );
     expect(input.refreshSavedGraphs).toHaveBeenCalledOnce();
     expect(api.getProjectNodeSecrets).not.toHaveBeenCalled();
     expect(api.setSharedBinding).not.toHaveBeenCalled();
@@ -208,15 +217,12 @@ describe("usePlaceLookupProvisioning", () => {
     const { input, provision } = provisioner({
       graphs: [graphNamed("Seats"), graphNamed("SGKP lookup")],
     });
-    await provision({ provider: "sgkp", radiusKm: 25 });
-    expect(input.submitRoomBatch).toHaveBeenCalledExactlyOnceWith([
-      expect.objectContaining({ kind: "add_graph", name: "SGKP lookup 2" }),
-    ]);
-    const commands = vi.mocked(input.submitRoomBatch).mock.calls[0]?.[0] ?? [];
-    const added = commands[0];
-    if (added?.kind !== "add_graph") throw new Error("no Graph was added");
-    expect(added.document).toEqual(
-      buildSgkpToolGraphDocument({
+    const created = await provision({ provider: "sgkp", radiusKm: 25 });
+    expect(input.commitProjectBatch).toHaveBeenCalledExactlyOnceWith(
+      sgkpLookupCommands({
+        graphId: created.graphId,
+        nodeId: created.nodeId,
+        name: "SGKP lookup 2",
         spec: sgkpSpec,
         radiusKm: 25,
         includeUnlocalized: true,
@@ -225,27 +231,35 @@ describe("usePlaceLookupProvisioning", () => {
   });
 
   it("still adds a GeoNames Graph and binds its API key", async () => {
-    api.getProjectNodeSecrets.mockImplementation(
-      async (_ws: string, _project: string, graphId: string) => ({
+    const { input, provision } = provisioner();
+    api.getProjectNodeSecrets.mockImplementation(async () => {
+      const commands = vi.mocked(input.commitProjectBatch).mock
+        .calls[0]?.[0] as
+        readonly { kind: string; node?: { id: string } }[] | undefined;
+      const nodeId =
+        commands?.find((command) => command.kind === "add_node")?.node?.id ??
+        "geonames-lookup";
+      return {
         ...listing(),
-        graph_id: graphId,
+        secrets: [{ ...listing().secrets[0]!, node_id: nodeId }],
+      };
+    });
+    const created = await provision({ radiusKm: 25, credentialId: "cred-1" });
+    expect(input.commitProjectBatch).toHaveBeenCalledExactlyOnceWith(
+      geoNamesLookupCommands({
+        graphId: created.graphId,
+        nodeId: created.nodeId,
+        name: "GeoNames lookup",
+        spec: null,
+        radiusKm: 25,
       }),
     );
-    const { input, provision } = provisioner();
-    const created = await provision({ radiusKm: 25, credentialId: "cred-1" });
-    expect(input.submitRoomBatch).toHaveBeenCalledExactlyOnceWith([
-      {
-        kind: "add_graph",
-        graph_id: created.graphId,
-        name: "GeoNames lookup",
-        document: buildGeoNamesToolGraphDocument({
-          spec: null,
-          radiusKm: 25,
-        }),
-      },
-    ]);
     expect(api.setSharedBinding).toHaveBeenCalledWith(
-      expect.objectContaining({ graphId: created.graphId, name: "username" }),
+      expect.objectContaining({
+        projectId: "project",
+        nodeId: created.nodeId,
+        name: "username",
+      }),
       expect.objectContaining({ mode: "credential", credential_id: "cred-1" }),
     );
   });
@@ -255,6 +269,6 @@ describe("usePlaceLookupProvisioning", () => {
     await expect(
       provision({ provider: "sgkp", radiusKm: null }),
     ).rejects.toThrow("Save the Project before adding a lookup.");
-    expect(input.submitRoomBatch).not.toHaveBeenCalled();
+    expect(input.commitProjectBatch).not.toHaveBeenCalled();
   });
 });

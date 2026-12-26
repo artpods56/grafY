@@ -1,8 +1,4 @@
-import type {
-  ArtifactRef,
-  ArtifactTypeSpec,
-  SavedGraphOrigin,
-} from "@/lib/api";
+import type { ArtifactRef, ArtifactTypeSpec, CanvasOrigin } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import {
   formatArtifactTypeContract,
@@ -17,7 +13,7 @@ import type { LayoutClampBounds } from "../authoring/node-layout";
  * of artifacts of the same type. It is the same value shape an origin carries,
  * so what a card shows and what a card passes on are one thing.
  */
-export type ArtifactCardValue = SavedGraphOrigin["value"];
+export type ArtifactCardValue = CanvasOrigin["value"];
 
 /** Card width when placed: five lattice cells at the default cell size. */
 export const DEFAULT_ARTIFACT_CARD_WIDTH = 250;
@@ -385,7 +381,7 @@ export function artifactCardContractTooltip(
 
 /** Explicit instance ownership, with value matching for documents saved before it existed. */
 export function originBelongsToCard(
-  origin: Pick<SavedGraphOrigin, "value" | "source_card_ids">,
+  origin: Pick<CanvasOrigin, "value" | "source_card_ids">,
   cardId: string,
   cardValue: ArtifactCardValue | null | undefined,
 ): boolean {

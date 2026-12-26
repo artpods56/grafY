@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.kernel.project import ProjectDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -14,15 +13,13 @@ from grafy_testkit.api.run_harness import (
     main_graph,
 )
 
-from apps.api.tests.features.runs.unit.run_support import GRAPH, fingerprint_of
+from apps.api.tests.features.runs.unit.run_support import fingerprint_of
 
 
 async def test_an_edit_during_a_run_leaves_the_instance_stale_and_the_result_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(value=1),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph(value=1))
 
     sink_target = RunTarget("sink")
     run = await service.start(targets=[sink_target])
@@ -34,7 +31,7 @@ async def test_an_edit_during_a_run_leaves_the_instance_stale_and_the_result_fou
     # A collaborator moves the node the computation is busy with. The Run asked for
     # ``sink``, so its plan stands, and what ``value`` produces still belongs to
     # the fingerprint it was computed under.
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=2),)))
+    service.documents.edit(main_graph(value=2))
     service.release("value")
     await service.running("sink")
     finished = await service.complete("sink")
@@ -44,7 +41,7 @@ async def test_an_edit_during_a_run_leaves_the_instance_stale_and_the_result_fou
     stored = await service.store.get_result(computed_for)
     assert stored is not None
 
-    states = await service.states(GRAPH)
+    states = await service.states()
     value = next(snapshot for snapshot in states if snapshot.key.node_id == "value")
     assert value.state is InstanceState.STALE
     assert value.fingerprint != computed_for
@@ -66,25 +63,23 @@ async def test_an_edit_during_a_run_leaves_the_instance_stale_and_the_result_fou
 async def test_the_run_after_an_edit_demands_the_new_fingerprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(value=1),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph(value=1))
     value_target = RunTarget("value")
     first = await service.start(targets=[value_target])
     await service.started()
     await service.running("value")
     computed_for = fingerprint_of(service, "value")
     await service.complete("value")
-    assert service.state_of(await service.states(GRAPH), "value") is InstanceState.FRESH
+    assert service.state_of(await service.states(), "value") is InstanceState.FRESH
 
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=2),)))
+    service.documents.edit(main_graph(value=2))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
 
     # The edit alone did not run anything; it only made the instance stale.
     assert service.runner.calls == ["value"]
-    assert service.state_of(await service.states(GRAPH), "value") is InstanceState.STALE
+    assert service.state_of(await service.states(), "value") is InstanceState.STALE
 
     service.reset_runner()
     second = await service.start(targets=[value_target])
@@ -97,7 +92,7 @@ async def test_the_run_after_an_edit_demands_the_new_fingerprint(
     assert fingerprint_of(service, "value") != computed_for
     finished = await service.complete("value", run_id=second.id)
     assert finished.status is RunStatus.SUCCEEDED
-    assert service.state_of(await service.states(GRAPH), "value") is InstanceState.FRESH
+    assert service.state_of(await service.states(), "value") is InstanceState.FRESH
     await service.close()
 
 
@@ -107,7 +102,7 @@ async def test_a_computation_in_flight_is_published_before_anything_finishes(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
+        project=main_graph(),
         concurrency=1,
     )
 
@@ -129,14 +124,12 @@ async def test_a_computation_in_flight_is_published_before_anything_finishes(
 async def test_an_instance_the_edit_removed_is_published_as_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     await service.start()
     await service.complete("value", "sink")
     before = service.mark()
 
-    service.documents.edit(ProjectDocument(graphs=(main_graph(with_sink=False),)))
+    service.documents.edit(main_graph(with_sink=False))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
@@ -152,9 +145,7 @@ async def test_an_instance_the_edit_removed_is_published_as_removed(
 async def test_a_document_that_did_not_move_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     await service.start()
     await service.complete("value", "sink")
     before = len(service.events.published())
@@ -173,7 +164,7 @@ async def test_room_cancellation_does_not_cancel_queued_derivation(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
+        project=main_graph(),
         concurrency=1,
     )
     entered = asyncio.Event()
@@ -216,9 +207,7 @@ async def test_room_cancellation_does_not_cancel_queued_derivation(
 async def test_toggling_config_back_to_a_cached_value_restores_its_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(value=1),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph(value=1))
 
     # Run config A (value=1).
     value_target = RunTarget("value")
@@ -228,7 +217,7 @@ async def test_toggling_config_back_to_a_cached_value_restores_its_result(
     await service.complete("value", run_id=run_a.id)
 
     # Toggle to config B (value=2) and run.
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=2),)))
+    service.documents.edit(main_graph(value=2))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
@@ -241,11 +230,11 @@ async def test_toggling_config_back_to_a_cached_value_restores_its_result(
 
     # Toggle back to config A (value=1): it is already fresh in the result store,
     # so both snapshot and instance_result must return fp_a instead of stale fp_b.
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=1),)))
+    service.documents.edit(main_graph(value=1))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
-    states = await service.states(GRAPH)
+    states = await service.states()
     value_state = next(s for s in states if s.key.node_id == "value")
     assert value_state.state is InstanceState.FRESH
     assert value_state.fingerprint == fp_a
@@ -269,7 +258,7 @@ async def test_toggling_config_back_to_a_cached_value_restores_its_result(
     assert pointer.last_result_fingerprint == fp_a
 
     # Moving to an uncached config C (value=3) now keeps showing A while stale.
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=3),)))
+    service.documents.edit(main_graph(value=3))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )

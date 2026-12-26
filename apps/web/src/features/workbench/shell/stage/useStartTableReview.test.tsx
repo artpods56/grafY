@@ -3,7 +3,7 @@
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef, NodeRegistry, SavedGraphNode } from "@/lib/api";
+import type { ArtifactRef, NodeRegistry, CanvasNode } from "@/lib/api";
 
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
@@ -72,7 +72,7 @@ const PAGE = {
   ],
 };
 
-function reviewNode(id: string): SavedGraphNode {
+function reviewNode(id: string): CanvasNode {
   return {
     id,
     kind: "builtin",
@@ -82,6 +82,7 @@ function reviewNode(id: string): SavedGraphNode {
     artifact_type_bindings: [],
     input_plugs: [],
     config: {},
+    refresh_generation: 0,
   };
 }
 

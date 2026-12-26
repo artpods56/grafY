@@ -14,7 +14,10 @@ import {
   collectionModesForShapes,
   originCollectionModes,
 } from "../authoring/types";
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "../authoring/graph-document";
 import {
   bindableRegistry,
   configEdge,
@@ -36,7 +39,7 @@ function documentOf(
   edges: AuthoredGraphDocument["edges"] = [],
   origins: AuthoredGraphDocument["origins"] = [],
 ): AuthoredGraphDocument {
-  return { name: "Fixture", nodes, edges, origins, agents: [] };
+  return { ...emptyCanvasDocument(), name: "Fixture", nodes, edges, origins };
 }
 
 type ConfigSections = Readonly<

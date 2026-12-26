@@ -65,12 +65,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
   expect(workspaceId).toBe(team.body.id);
-  await expect(browser).toHaveURL(/[?&]graph=[^&]+/);
-  const graphId = await browser.evaluate(() =>
-    new URL(window.location.href).searchParams.get("graph"),
-  );
-  if (!graphId) throw new Error("Missing graph");
-  const graph = { project_id: projectId, graph_id: graphId };
+  const project = { project_id: projectId };
   const agent = await researchClient(app.baseUrl, owner, workspaceId, [
     "view_project",
     "view_artifacts",
@@ -111,7 +106,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
       },
     });
     await agent.call("add_nodes", {
-      ...graph,
+      ...project,
       nodes: [
         {
           id: "review",
@@ -124,27 +119,23 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
       project_id: projectId,
       commands: Object.entries({ items: table, candidates }).map(
         ([port, artifact]) => ({
-          kind: "in_graph",
-          graph_id: graphId,
-          command: {
-            kind: "add_origin",
-            origin: {
-              id: "review-" + port,
-              to_node: "review",
-              to_port: port,
-              value: {
-                artifact_id: artifact.artifact_id,
-                content_hash: artifact.content_hash,
-                artifact_type: "table.data",
-                schema_version: 1,
-              },
+          kind: "add_origin",
+          origin: {
+            id: "review-" + port,
+            to_node: "review",
+            to_port: port,
+            value: {
+              artifact_id: artifact.artifact_id,
+              content_hash: artifact.content_hash,
+              artifact_type: "table.data",
+              schema_version: 1,
             },
           },
         }),
       ),
     });
     const { view } = await agent.call<{ view: { id: string } }>("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Historical gazetteer",
         coordinator: { kind: "decision-queue", node_id: "review" },
@@ -161,7 +152,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
       "/" +
       projectId +
       "?" +
-      new URLSearchParams({ graph: graphId, view: view.id, mode: "use" });
+      new URLSearchParams({ view: view.id, mode: "use" });
     const queue = browser.locator("[data-decision-queue-pane]");
     const row = browser.locator(
       '[data-decision-queue-pane] tr[data-review-key="m"]',
@@ -185,7 +176,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     await screen.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(browser.locator("[data-view-canvas]")).toBeVisible();
     await expect(queue).toBeVisible();
-    const decisionsPath = `${base}/projects/${projectId}/graphs/${graphId}/reviews/review/decisions`;
+    const decisionsPath = `${base}/projects/${projectId}/reviews/review/decisions`;
     await submitRecord(browser, owner, decisionsPath, "k", candidateId);
 
     await signIn(name);
@@ -215,7 +206,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
           (
             await agent.call<{ counts: { verified: number } }>(
               "list_review_decisions",
-              { ...graph, node_id: "review" },
+              { ...project, node_id: "review" },
             )
           ).counts.verified,
       )

@@ -118,10 +118,24 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   } = input;
   const { openSavedView, dismissStage } = session;
   const { nodes, edges } = cardLayer;
-  const cardForOutput = useMemo(
-    () => namedResultCards({ nodes, edges }),
-    [nodes, edges],
-  );
+  const cardForOutput = useMemo(() => {
+    const feeds = new Map(edges.map((edge) => [edge.target, edge]));
+    return namedResultCards(
+      nodes.map(({ id, data }) => {
+        const feed = feeds.get(id);
+        return {
+          id,
+          title: data.title,
+          source: feed?.data && {
+            kind: "output",
+            node_id: feed.source,
+            port: feed.data.sourcePortName,
+            projection: feed.data.projection,
+          },
+        };
+      }),
+    );
+  }, [edges, nodes]);
 
   const activeSavedView =
     stageView && isSavedViewId(stageView.id)

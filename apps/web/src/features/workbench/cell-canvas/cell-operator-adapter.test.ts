@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 
-import type { NodeRegistry, NodeSpec, SavedGraphNode } from "@/lib/api";
+import type { NodeRegistry, NodeSpec, CanvasNode } from "@/lib/api";
 
 import {
   answerFormatEdge,
@@ -114,7 +114,7 @@ describe("operator config fields: secrets", () => {
   });
 
   it("reports a saved key as configured while its binding holds, stale once it changes", () => {
-    const saved: SavedGraphNode = ask;
+    const saved: CanvasNode = ask;
     const secrets: CellNodeSecretState = {
       statuses: { ask: { api_key: { state: "configured" } } },
       savedNodes: [saved],

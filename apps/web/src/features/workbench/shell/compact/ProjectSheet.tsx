@@ -46,7 +46,6 @@ import type { OpenProjectActions } from "../project-bar/ProjectActionItems";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import {
   filterProjectViews,
-  projectViewLabel,
   type ProjectViewNavigation,
 } from "../project-views";
 import {
@@ -184,13 +183,12 @@ export function ProjectSheet({
               onSelect={act(onSaveDraft)}
             />
           ) : null}
-          {activeSavedViewId && openGraphId ? (
+          {activeSavedViewId ? (
             <SheetRow
               icon={<Link size={20} />}
               label={t("mode.views.copyUseLink")}
               onSelect={act(() =>
                 onCopyUseLink({
-                  graphId: openGraphId,
                   viewId: activeSavedViewId,
                 }),
               )}
@@ -261,7 +259,7 @@ export function ProjectSheet({
             <>
               <SheetSeparator />
               <SheetGroupLabel>{t("mode.views.label")}</SheetGroupLabel>
-              {activeSavedViewId && openGraphId && !openInUse ? (
+              {activeSavedViewId && !openInUse ? (
                 <SheetRow
                   icon={<Eye size={20} />}
                   label={t("mode.views.openUse")}
@@ -272,10 +270,7 @@ export function ProjectSheet({
                       : undefined
                   }
                   onSelect={act(() =>
-                    onOpenProjectView(
-                      { graphId: openGraphId, viewId: activeSavedViewId },
-                      "use",
-                    ),
+                    onOpenProjectView({ viewId: activeSavedViewId }, "use"),
                   )}
                 />
               ) : null}
@@ -308,27 +303,21 @@ export function ProjectSheet({
                 </div>
               ) : null}
               {filteredViews.map((entry) => {
-                const { graphId, viewId } = entry;
-                const current =
-                  graphId === openGraphId && viewId === activeSavedViewId;
+                const { viewId } = entry;
+                const current = viewId === activeSavedViewId;
                 const reason = activeViewDirty
                   ? t("mode.views.saveBeforeSwitch")
-                  : graphId !== openGraphId
-                    ? graphMenu?.blockedReason
-                    : null;
+                  : null;
                 return (
                   <SheetRow
-                    key={JSON.stringify([graphId, viewId])}
+                    key={viewId}
                     icon={<PanelsTopLeft size={20} />}
-                    label={projectViewLabel(entry, projectViews)}
+                    label={entry.title}
                     checked={current}
                     disabled={Boolean(reason)}
                     reason={reason ?? undefined}
                     onSelect={act(() =>
-                      onOpenProjectView(
-                        { graphId, viewId },
-                        openInUse ? "use" : "edit",
-                      ),
+                      onOpenProjectView({ viewId }, openInUse ? "use" : "edit"),
                     )}
                   />
                 );
@@ -378,7 +367,7 @@ export function ProjectSheet({
                   onSelect={act(graphMenu.back)}
                 />
               ) : null}
-              {graphMenu.canEdit && graphMenu.graphs.length ? (
+              {graphMenu.canEdit ? (
                 <SheetRow
                   icon={<Plus size={20} />}
                   label={t("graph.add")}
@@ -436,7 +425,7 @@ export function ProjectSheet({
             <>
               <SheetSeparator />
               <SheetGroupLabel>{t("project.sheet.people")}</SheetGroupLabel>
-              <People store={presenceStore} openGraphId={openGraphId} />
+              <People store={presenceStore} />
             </>
           ) : null}
 
@@ -499,14 +488,8 @@ export function ProjectSheet({
   );
 }
 
-function People({
-  store,
-  openGraphId,
-}: {
-  store: ProjectRoomPresenceStore;
-  openGraphId: string | null;
-}) {
-  const people = usePresencePeople(store, openGraphId);
+function People({ store }: { store: ProjectRoomPresenceStore }) {
+  const people = usePresencePeople(store);
   if (people.length === 0) {
     return <p {...stylex.props(s.note)}>{t("project.sheet.alone")}</p>;
   }

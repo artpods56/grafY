@@ -21,6 +21,8 @@ test("rename, file, star, duplicate, archive, trash and restore a Project", asyn
   await openNewProject(handles);
   const card = await addStep(handles, "Text input");
   await card.getByRole("textbox").fill("lifecycle");
+  // An open edit holds the draft back, so leave the field to let it save.
+  await card.getByRole("textbox").press("Tab");
   await expectDraftSaved(handles);
   await screen.getByRole("link", { name: "All projects" }).click();
   await expect(browser).toHaveURL(new RegExp(`${projects}$`));

@@ -240,7 +240,7 @@ function annotationHue(color: AnnotationColorValue): string {
 
 /**
  * Border, translucent fill and text colours of an annotation, as CSS values.
- * The fill stays see-through so a section tints the glass under the cards
+ * The fill stays see-through so a frame tints the glass under the cards
  * instead of covering it; dark mode takes a stronger tint to read on the
  * darker sheet.
  */

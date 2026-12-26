@@ -15,10 +15,7 @@ from apps.api.tests.features.reviews.integration.review_support import (
 def test_handback_then_repropose_unlocks_the_record(builtin_sdk: TestSDK) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     human = human_decisions_artifact(
         builtin_sdk,
@@ -79,10 +76,7 @@ def test_handback_then_repropose_unlocks_the_record(builtin_sdk: TestSDK) -> Non
 def test_handback_without_a_proposal_requires_a_live_item(builtin_sdk: TestSDK) -> None:
     project_id, _ = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
 
     unknown_handback = builtin_sdk.raw.post(

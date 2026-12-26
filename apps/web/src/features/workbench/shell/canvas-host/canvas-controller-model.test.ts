@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import {
@@ -9,7 +8,6 @@ import {
   type CellPort,
 } from "../../cell-canvas/cell-model";
 import {
-  cardLayerChanged,
   cleanupLead,
   cleanupUndoLead,
   discoveryAnchor,
@@ -123,37 +121,6 @@ describe("plugIdOnPort", () => {
     expect(plugIdOnPort("items", "items::plug-2")).toBe("plug-2");
     expect(plugIdOnPort("items", "plug-2")).toBe("plug-2");
     expect(plugIdOnPort("items", "other::plug-2")).toBe("other::plug-2");
-  });
-});
-
-describe("cardLayerChanged", () => {
-  const node = { id: "card" } as ArtifactCardCanvasState["nodes"][number];
-  const edge = { id: "feed" } as ArtifactCardCanvasState["edges"][number];
-  const note = {
-    id: "note",
-  } as ArtifactCardCanvasState["annotations"][number];
-  const current: ArtifactCardCanvasState = {
-    views: [],
-    nodes: [node],
-    edges: [edge],
-    bindings: [],
-    annotations: [note],
-  };
-
-  it("sees a replaced card, feed or note, and nothing else", () => {
-    expect(cardLayerChanged(current, { ...current })).toBe(false);
-    expect(
-      cardLayerChanged(current, { ...current, nodes: [{ ...node }] }),
-    ).toBe(true);
-    expect(
-      cardLayerChanged(current, { ...current, edges: [{ ...edge }] }),
-    ).toBe(true);
-    expect(
-      cardLayerChanged(current, {
-        ...current,
-        annotations: [{ ...note }],
-      }),
-    ).toBe(true);
   });
 });
 

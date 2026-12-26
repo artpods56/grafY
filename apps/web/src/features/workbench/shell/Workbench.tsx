@@ -49,6 +49,7 @@ import {
 import type { PanelView } from "./panels/panel-views";
 import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
 import { graphLoadState } from "./canvas-host/graph-load-model";
+import { planStepPlacement } from "./canvas-host/placement";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasGraphs } from "./canvas-host/useCanvasGraphs";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
@@ -57,8 +58,6 @@ import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { useGisLayerDialog } from "./dialogs/gis-layer/use-gis-layer-dialog";
 import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
 import { RenameDialog } from "./dialogs/RenameDialog";
-import { createUuid } from "../authoring/uuid";
-import { graphFromSection } from "../authoring/graph-from-section";
 import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
 import { useWorkbenchSession } from "./session/useWorkbenchSession";
@@ -76,10 +75,10 @@ import {
 } from "@/features/workspaces/WorkspaceLayout";
 import { FlaskConical, SlidersHorizontal } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { useGraphMenu } from "./project-bar/use-graph-menu";
+import { callTrailFromPath, useGraphMenu } from "./project-bar/use-graph-menu";
 import { useWorkbenchProjectMeta } from "./project-bar/useWorkbenchProjectMeta";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
-import { libraryFoldersApi, type GraphDefinition } from "@/lib/api";
+import { libraryFoldersApi, type CanvasGraph } from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -113,7 +112,15 @@ import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import { useFilesPanel } from "./panels/files/use-files-panel";
 import type { CommandId } from "./commands/registry";
-import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
+import {
+  cardWorldRect,
+  type CellCardModel,
+  type CellRect,
+} from "../cell-canvas/cell-model";
+import {
+  EMPTY_FRAME_SIZE,
+  frameCardId,
+} from "../cell-canvas/graph-frame-cards";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
   activeRunForNode,
@@ -123,7 +130,7 @@ import { useArtifactCardCommands } from "./workbench-artifact-cards";
 
 const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
-const NO_GRAPHS: readonly GraphDefinition[] = [];
+const NO_GRAPHS: readonly CanvasGraph[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -230,7 +237,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     permissions,
     localAuthoringEnabledRef,
     canvasTargetRef,
-    presentationRoomSyncRef,
     setRunError,
     clearRunError,
     cleanupPanelOpen,
@@ -247,9 +253,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     nodesRef,
     edgesRef,
     cardLayer,
-    setCardLayer,
     cardLayerRef,
-    sharedPresentation,
     canvasSelection,
     selectedNodeIds,
     selectedNodeIdsRef,
@@ -285,7 +289,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     authoredDocument,
     authoredDocumentRef,
     selectedEdgeIdSet,
-    selectedAgentIds,
     applyAuthoringCommands,
     commitAuthoringCommands,
     fitRevision,
@@ -324,19 +327,16 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     dismissPersistenceError,
     refreshSavedGraphs,
     projectRoom,
-    openGraphId,
     projectReadiness,
-    projectHasNoGraph,
     localAuthoringEnabled,
     localAuthoringBlockedMessage,
-    callTrail,
+    callPath,
     addProjectGraph,
     renameProjectGraph,
     duplicateProjectGraph,
-    removeProjectGraph,
-    openProjectGraph,
     openCall,
     backFromCall,
+    commitProjectBatch,
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
@@ -367,7 +367,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     runWorkflow,
     resultByNodeId,
     nodeInstanceStates,
-    openGraphRuns,
+    activeRuns,
     cancellingRunIds: cancellingOtherRunIds,
     cancelGraphRun,
     cancelCurrentRun,
@@ -375,8 +375,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     outcome: runOutcome,
     clearOutcome: clearRunOutcome,
     ownRuns,
-    ownRunsOnOpenGraph,
-    activeRuns,
   } = run;
   // Manual save of a draft: blur any active field first so a pending
   // CommitOnBlur edit commits, then trigger the save.
@@ -464,6 +462,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   const savedViews = cardLayer.views;
   const canSwitchGraph = !isDirty;
+  const focusGraphRef = React.useRef<(graphId: string) => void>(() => {});
   // Declared after the refit above so a shared camera lands after it, not under it.
   const {
     copyViewLink,
@@ -479,13 +478,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     requestedGraphId,
     useMode,
     savedViews,
-    canSwitchGraph,
     canvas: cellCanvasHandle,
     projectId,
     projectHead: projectRoom.head,
-    openGraphId,
+    canvasReady,
     loading: openingGraphId !== null,
-    openGraph: openProjectGraph,
+    focusGraph: (graphId) => focusGraphRef.current(graphId),
     workspaceName: workspaceCrumbLabel(workspace),
     onManualCopy: setManualCopyHref,
     notify: showToast,
@@ -501,7 +499,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     registry,
     nodes,
     cardLayer,
-    selectedAgentIds,
     selectedNodeIds,
     authoredDocument,
     authoredDocumentRef,
@@ -525,7 +522,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     applyAuthoringCommands,
     cardLayer,
     cardLayerRef,
-    canvasKey: `${workspaceId}\0${projectId ?? ""}\0${openGraphId ?? ""}`,
+    canvasKey: `${workspaceId}\0${projectId ?? ""}`,
     authoredDocumentRef,
     commitCardLayer,
     collection: {
@@ -549,7 +546,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const engine = useServiceEnginePrompt({
     workspaceId,
     projectId,
-    graphId: openGraphId,
     canEdit: canEditProject && localAuthoringEnabled,
     running,
     documentRef: authoredDocumentRef,
@@ -583,12 +579,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
 
   const { track, updatingNodeId } = useAreaCommit({
     projectId,
-    graphId: openGraphId,
     head: projectRoom.head,
     hasPendingCommands: projectRoom.hasPendingCommands,
     canStartRun,
     canRunSavedGraph,
-    ownRunsOnOpenGraph,
+    ownRuns,
     nodeInstanceStates,
     runWorkflow,
     showToast,
@@ -600,12 +595,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     updatingNodeId,
     workspaceId,
     projectId,
-    openGraphId,
     refreshToken: projectRoom.instancesRevision,
     registry,
     authoredDocument,
     graphSemantics,
-    sharedPresentation,
     cardLayer: sceneCardLayer,
     nodes: sceneNodes,
     edges: sceneEdges,
@@ -624,12 +617,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     credentialsSettingsHref,
     packsSettingsHref,
     activeGraph,
-    callTrail,
+    callPath,
     canRunSavedGraph,
     running,
     runBlockedReason,
     nodeInstanceStates,
-    openGraphRuns,
+    activeRuns,
     cancellingRunIds,
     cancelGraphRun: stopRun,
     localAuthoringEnabled,
@@ -680,10 +673,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   // Pruning a deep-linked Stage URL before that hydration drops valid targets.
   const documentLoaded =
     scene.cellScene !== null &&
-    (projectId === null ||
-      (openingGraphId === null &&
-        (projectHasNoGraph ||
-          (openGraphId !== null && activeGraph?.id === projectId))));
+    (projectId === null || (openingGraphId === null && activeGraph !== null));
   React.useEffect(() => {
     // Fit the loaded graph once, before following a named graph link. A fit
     // against the registry's empty scene would leave distant cards off-screen.
@@ -704,7 +694,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   // Copies can reuse every node, frame and definition id. Local folds and
   // pending approvals belong to just one Project and one of its definitions.
-  const definitionKey = JSON.stringify([projectId, openGraphId]);
+  const definitionKey = JSON.stringify([projectId]);
   // The graph controls supply the active scope to Run, and their buttons
   // launch through that same controller without selecting or fitting a graph.
   const graphLauncher = React.useRef<
@@ -714,41 +704,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     (target: CanvasRunTarget) => graphLauncher.current?.(target),
     [],
   );
-  // The copy is made from the Project room's document, so it has to hold what
-  // the canvas shows: a draft has no room and a dirty one is behind.
-  // A second press before the room answers would add the Graph twice.
-  const reusingAsStep = React.useRef(false);
-  const reuseAsStep = (sectionId: string) => {
-    if (!openGraphId || reusingAsStep.current) return;
-    const copy = graphFromSection(
-      projectRoom.head?.document.graphs ?? [],
-      openGraphId,
-      sectionId,
-    );
-    if (!copy) return;
-    const { name, document, warnings } = copy;
-    reusingAsStep.current = true;
-    void projectRoom
-      .submitCommands([
-        { kind: "add_graph", graph_id: createUuid(), name, document },
-      ])
-      .then(() => {
-        refreshSavedGraphs();
-        showToast({
-          title: t("steps.graph.reused", { name }),
-          ...(warnings.length > 0 ? { description: warnings.join(" ") } : {}),
-          type: "success",
-        });
-      })
-      .catch((error: unknown) => {
-        setRunError(
-          error instanceof Error ? error.message : t("steps.graph.reuseFailed"),
-        );
-      })
-      .finally(() => {
-        reusingAsStep.current = false;
-      });
-  };
+  const canvasCleanupRef = React.useRef<
+    ((scope: { graphId: string }) => void) | null
+  >(null);
+  const canvasDeleteGraphRef = React.useRef<((graphId: string) => void) | null>(
+    null,
+  );
+  const showStepRef = React.useRef<(nodeId: string) => void>(() => {});
   const {
     controls: graphs,
     activeGraph: activeCanvasGroup,
@@ -766,7 +728,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     definitionKey,
     document: authoredDocument,
     edges: sceneEdges,
-    presentation: sceneCardLayer,
     selection: canvasSelection,
     selectedIds: selectedNodeIds,
     selectedPipeIds: selectedEdgeIdSet,
@@ -777,56 +738,43 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     linkTarget: documentLoaded && canvasReady ? namedGraphTarget : null,
     onMissingGraph: () =>
       showToast({ title: t("steps.graph.missing"), type: "error" }),
-    commit: commitCardLayer,
     fit: fitCanvasView,
     canEdit: canEditProject && localAuthoringEnabled,
     canRun: canStartRun && canRunSavedGraph && Boolean(registry),
-    ownRunsOnOpenGraph,
+    ownRuns,
     runGraph: runCanvasGraph,
-    reuseAsStep: canSubmitRoomCommands && canSwitchGraph ? reuseAsStep : null,
+    applyAuthoringCommands,
+    tidyGraph: (graphId) => {
+      void canvasCleanupRef.current?.({ graphId });
+    },
+    deleteGraph: (graphId) => canvasDeleteGraphRef.current?.(graphId),
+    showStep: (nodeId) => showStepRef.current(nodeId),
   });
+  const activeGraphId =
+    activeCanvasGroup?.kind === "named" ? activeCanvasGroup.id : null;
+  const namedGroup = (graphId: string) =>
+    graphs.groups.find(
+      (group) => group.kind === "named" && group.id === graphId,
+    );
+  const runNamedGraph = (graphId: string) => {
+    const group = namedGroup(graphId);
+    if (group) graphs.onRun(group);
+  };
 
   // The project bar (§4 F1–F3).
   const openGraphDirect = React.useCallback(
     (graphId: string): boolean => {
       if (
-        !canSwitchGraph ||
         !projectRoom.head?.document.graphs.some((graph) => graph.id === graphId)
       ) {
         return false;
       }
-      openProjectGraph(graphId);
+      focusGraphRef.current(graphId);
       return true;
     },
-    [canSwitchGraph, openProjectGraph, projectRoom.head],
+    [projectRoom.head],
   );
   const [creatingGraph, setCreatingGraph] = React.useState(false);
-  const pendingDefinition = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (
-      pendingDefinition.current &&
-      openGraphDirect(pendingDefinition.current)
-    ) {
-      pendingDefinition.current = null;
-    }
-  }, [openGraphDirect]);
-  // A new Graph is named first, unlike a named group on the open canvas.
-  const createGraph = (name: string) => {
-    if (!canSubmitRoomCommands || !canSwitchGraph || !openGraphId) return;
-    const id = createUuid();
-    pendingDefinition.current = id;
-    void projectRoom
-      .submitCommands([{ kind: "add_graph", graph_id: id, name }])
-      .then(() => {
-        refreshSavedGraphs();
-      })
-      .catch((error: unknown) => {
-        if (pendingDefinition.current === id) pendingDefinition.current = null;
-        setRunError(
-          error instanceof Error ? error.message : t("graph.createFailed"),
-        );
-      });
-  };
   const showEntireCanvas = () => {
     showAll?.();
     canvasSelection.selectOnly({});
@@ -837,28 +785,30 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     showGraphs: stageOpen ? undefined : () => panel.openView("steps"),
     showAll:
       !stageOpen && (activeName || showAll) ? showEntireCanvas : undefined,
-    graphs: projectRoom.head?.document.graphs ?? [],
-    openGraphId,
+    graphs: projectRoom.head?.document.graphs ?? authoredDocument.graphs,
+    nodes: authoredDocument.nodes,
+    openGraphId: graphs.activeId,
     canEdit: canSubmitRoomCommands,
     canSwitch: canSwitchGraph,
     selectedCall,
-    callTrail,
+    callTrail: callTrailFromPath(
+      authoredDocument.nodes,
+      authoredDocument.graphs,
+      callPath,
+    ),
     addGraph: () => stageActions.requestLeave({ kind: "addGraph" }),
     renameGraph: renameProjectGraph,
     duplicateGraph: (graphId) =>
       stageActions.requestLeave({ kind: "duplicateGraph", graphId }),
     removeGraph: (graphId) => {
-      if (graphId === openGraphId) {
-        stageActions.requestLeave({ kind: "deleteGraph", graphId });
-        return;
-      }
-      removeProjectGraph(graphId);
+      stageActions.requestLeave({ kind: "deleteGraph", graphId });
     },
-    // Another Graph takes the review off the Stage.
-    openGraph: (graphId) =>
-      stageActions.requestLeave({ kind: "openGraph", graphId }),
-    openCall: (nodeId, calleeGraphId) =>
-      stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
+    openGraph: (graphId) => focusGraphRef.current(graphId),
+    openCall: (nodeId) => {
+      openCall(nodeId);
+      const call = authoredDocument.nodes.find((node) => node.id === nodeId);
+      if (call?.kind === "call") focusGraphRef.current(call.operator_id);
+    },
     backFromCall: () => stageActions.requestLeave({ kind: "backFromCall" }),
   });
   const isDecisionStep = React.useCallback(
@@ -870,14 +820,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       ),
     [nodes],
   );
-  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
+  const graphTitleName = graphMenu.openGraph?.name ?? t("mode.canvas");
 
   const canvas = useCanvasController({
     workspaceId,
     projectId,
     projectName,
     requestAddFiles: fileDialogs.openAddFiles,
-    openGraphId,
     registry,
     mutateCache,
     toastManager,
@@ -897,12 +846,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     edgesRef,
     cardLayer: cardLayer,
     cardLayerRef,
-    setCardLayer,
     cardLayerCommands,
     cardCommands,
     nodeCommands,
     canvasSelection,
-    presentationRoomSyncRef,
     canvasSectionRef,
     cellCanvasHandle,
     setCellCanvasHandle,
@@ -1003,7 +950,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             partitionCellSelection(
               { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
               authoredDocumentRef.current,
-              cardLayer,
             ),
           );
         }
@@ -1022,7 +968,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             partitionCellSelection(
               { cardIds: new Set([nodeId]), pipeIds: new Set() },
               authoredDocumentRef.current,
-              cardLayer,
             ),
           );
         }
@@ -1038,7 +983,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       });
     },
     [
-      cardLayer,
       authoredDocumentRef,
       canvasSelection,
       closeContextualDiscovery,
@@ -1107,7 +1051,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   };
   const [runsAllRequest, setRunsAllRequest] = React.useState(0);
   const showRuns = () => {
-    if (activeRuns.some((run) => run.graph_id !== openGraphId)) {
+    if (activeRuns.some((run) => run.scope_graph_id !== activeGraphId)) {
       setRunsAllRequest((count) => count + 1);
     }
     closeFloating();
@@ -1115,10 +1059,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   };
   // --- Run (§7.1–7.4) ---------------------------------------------------------
 
-  const runCallPath = React.useMemo(
-    () => callTrail.map((entry) => entry.nodeId),
-    [callTrail],
-  );
+  const runCallPath = React.useMemo(() => callPath, [callPath]);
   const progressSource = React.useMemo(
     () => nodeProgressSource(projectRoom.nodeProgressStore, nodeInstanceStates),
     [projectRoom.nodeProgressStore, nodeInstanceStates],
@@ -1134,7 +1075,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         if (nodeInstanceStates[node.id]?.state !== "running") continue;
         const items = itemsOf(node.id);
         if (!items) continue;
-        const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
+        const active = activeRunForNode(activeRuns, node.id, runCallPath);
         if (!active) continue;
         const rows = out.get(active.run_id) ?? [];
         rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
@@ -1142,7 +1083,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       }
       return out;
     },
-    [nodeInstanceStates, nodes, openGraphRuns, runCallPath],
+    [activeRuns, nodeInstanceStates, nodes, runCallPath],
   );
 
   const runFlow = useRunFlow({
@@ -1158,7 +1099,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
     activeRuns,
     ownRuns,
-    ownRunsOnOpenGraph,
+    ownRunsOnOpenGraph: ownRuns,
     stoppingRunIds,
     canStart: canStartRun,
     draft: projectId === null,
@@ -1166,7 +1107,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   });
   const runStates = runFlow.states;
   const savedFreshness = useSavedFreshness({
-    graphId: openGraphId,
+    graphId: projectId,
     states: runStates,
   });
   const savedStale = savedFreshness.saved;
@@ -1206,8 +1147,48 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     },
     [canvasSelection, revealAndFit],
   );
+  /** Where a frame of this size fits, nearest the middle of the view. */
+  const freeFramePosition = (
+    size: Pick<CellRect, "widthCells" | "heightCells">,
+  ) =>
+    planStepPlacement({
+      centre: canvas.visibleCanvasPoint(),
+      cards: cellScene?.graph.cards ?? [],
+      selectedCardId: null,
+      footprint: size,
+    });
+  const showNewGraph = (graphId: string) => {
+    canvasSelection.selectOnly({ graphIds: [graphId] });
+    revealAndFit(frameCardId(graphId));
+  };
+  // A new Graph is named first, unlike a named group on the open canvas.
+  const createGraph = (name: string) => {
+    if (!canSubmitRoomCommands) return;
+    const position = freeFramePosition(EMPTY_FRAME_SIZE);
+    showNewGraph(addProjectGraph({ position }, name));
+  };
+  const duplicateGraph = (graphId: string) => {
+    const frame = cellScene?.graph.cards.find(
+      (card) => card.id === frameCardId(graphId),
+    );
+    const position = freeFramePosition(frame ?? EMPTY_FRAME_SIZE);
+    const copyId = duplicateProjectGraph(graphId, position);
+    if (copyId !== null) showNewGraph(copyId);
+  };
+  // Callbacks handed to hooks that run before the ones that provide them.
+  React.useLayoutEffect(() => {
+    focusGraphRef.current = (graphId) => {
+      const group = namedGroup(graphId);
+      if (group) graphs.onFocus(group);
+    };
+    canvasCleanupRef.current = (scope) => {
+      void canvas.cleanup.run(scope);
+    };
+    canvasDeleteGraphRef.current = canvas.deleteGraph;
+    showStepRef.current = showStep;
+  });
   const showCard = (cardId: string) => {
-    canvasSelection.selectOnly({ artifactCardIds: [cardId] });
+    canvasSelection.selectOnly({ cardIds: [cardId] });
     revealAndFit(cardId);
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
@@ -1230,6 +1211,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   const runLaunch = useRunLaunch({
     definitionKey,
+    graphId: runFlow.graphId,
     targetNodeIds: runFlow.targetNodeIds,
     allRun: runFlow.allRun,
     planForGraph: runFlow.planForGraph,
@@ -1241,6 +1223,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     compact,
     closeDiscovery: closeContextualDiscovery,
     runAll: () => runWorkflow("all"),
+    runGraph: (graphId) => runWorkflow("all", undefined, { graphId }),
     runSelected: runSteps,
     focusStep: showStep,
     pickEngine: pickEngineFor,
@@ -1326,7 +1309,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     workspaceId,
     projectId,
     projectName,
-    openGraphId,
+    openGraphId: projectId,
     graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
     openNodes: nodes,
     openOrigins: authoredDocument.origins,
@@ -1369,7 +1352,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   });
   const { session: authSession, logout } = useAuthSession();
   const tiffActions = useTiffWindowActions({
-    graph: openGraphId,
+    graph: projectId,
     enabled: !useMode && localAuthoringEnabled && canEditProject,
     registry,
     cards: sceneCardLayer,
@@ -1400,7 +1383,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       canvas,
       selection,
       runFlow,
-      callTrail,
+      callTrail: callTrailFromPath(
+        authoredDocument.nodes,
+        authoredDocument.graphs,
+        callPath,
+      ),
       stageOpen,
       reviewEditing,
       stageActions,
@@ -1528,7 +1515,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       context={{
         workspaceId,
         projectId,
-        graphId: openGraphId,
+        graphId: activeGraphId,
         nodeTitles,
         registry: registry ?? null,
         canSave: canEditProject,
@@ -1569,23 +1556,23 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           canStart: canStartRun,
           canRepeatAll:
             runFlow.allRun.model.kind === "run" && runFlow.allRun.model.enabled,
+          canRepeatGraph: (graphId) => {
+            const group = namedGroup(graphId);
+            return group !== undefined && graphs.canRun(group);
+          },
           canCancel: canCancelRun,
           ownRunIds,
-          hasBackgroundRuns: activeRuns.some(
-            (run) => run.graph_id !== openGraphId,
-          ),
           allGraphsRequest: runsAllRequest,
           cancellingRunIds,
           getItemsByRun: itemsByRun,
           onStop: stopRun,
           onRun: () => commands.run("run.outOfDate"),
           onRunAgain: (graphId, nodeIds) => {
-            if (graphId !== openGraphId) return;
-            if (nodeIds.length === 0) runLaunch.startRunAll();
-            else runWorkflow("selected", nodeIds);
+            if (nodeIds.length > 0) runWorkflow("selected", nodeIds);
+            else if (graphId === null) runLaunch.startRunAll();
+            else runNamedGraph(graphId);
           },
-          onFailureAction: ({ action, graphId, nodeId, engineNodeId }) => {
-            if (graphId !== openGraphId) return;
+          onFailureAction: ({ action, nodeId, engineNodeId }) => {
             const engineId =
               engineNodeId ??
               (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);
@@ -1615,10 +1602,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     roomStatus: projectId ? projectRoom.status : null,
   });
   const emptyGraph =
-    documentLoaded &&
-    !projectHasNoGraph &&
-    cellScene !== null &&
-    cellScene.graph.cards.length === 0;
+    documentLoaded && cellScene !== null && cellScene.graph.cards.length === 0;
   const showStarter = emptyGraph && canEditProject && localAuthoringEnabled;
 
   const canvasRegion = (
@@ -1628,9 +1612,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       compact={compact}
       holding={holding}
       devTools={devTools}
-      projectHasNoGraph={projectHasNoGraph}
+      projectHasNoGraph={false}
       canSubmitRoomCommands={canSubmitRoomCommands}
-      onAddProjectGraph={addProjectGraph}
+      onAddProjectGraph={() => setCreatingGraph(true)}
       canvasProps={visibleCanvasProps}
       handTool={handTool}
       selectionLinks={selectionLinks.context}
@@ -1642,7 +1626,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       showReadOnlyEmpty={emptyGraph && !canEditProject}
       shellUiStore={shellUiStore}
       stageChrome={stageChrome}
-      openGraphId={openGraphId}
+      openGraphId={projectId}
       graphMenu={graphMenu}
       isolatedTitle={
         graphs.isolatedId
@@ -1725,13 +1709,22 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const bannerShown = showRoomStatus && roomBannerShown(projectReadiness.state);
   const { notices } = useWorkbenchNotices({
     panel,
-    runOutcome,
+    runOutcome: runOutcome
+      ? {
+          quiet: runOutcome.quiet,
+          runId: runOutcome.runId,
+          scopeGraphId: runOutcome.scopeGraphId,
+          progressSnapshot: runOutcome.progressSnapshot,
+          status: runOutcome.status,
+          documentMoved: runOutcome.documentMoved,
+          skippedNodeIds: runOutcome.skippedNodeIds,
+        }
+      : null,
     clearRunOutcome,
     isDecisionStep,
     reviewOutputs,
     workspaceId,
     projectId,
-    graphId: openGraphId,
     nodeInstanceStates,
     runStates: runFlow.states,
     nodes,
@@ -1739,7 +1732,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     canStartRun,
     openDecisionQueue: stageActions.openDecisionQueue,
     openReviewAt: stageActions.openReviewAt,
-    onRunOutOfDate: () => commands.run("run.outOfDate"),
+    onRunAgain: (graphId) => {
+      if (graphId === null) commands.run("run.outOfDate");
+      else runNamedGraph(graphId);
+    },
     openAddKey,
     openSettings: settingsRoute.open,
     pickEngineFor,
@@ -1768,17 +1764,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const commandsRef = React.useRef(commands);
   const pickEngineForRef = React.useRef(pickEngineFor);
   const revealCrossGraphUseRef = React.useRef(filesPanel.revealCrossGraphUse);
-  const switchGraphFromPresenceRef = React.useRef(graphMenu.switchTo);
   React.useLayoutEffect(() => {
     commandsRef.current = commands;
     pickEngineForRef.current = pickEngineFor;
     revealCrossGraphUseRef.current = filesPanel.revealCrossGraphUse;
-    switchGraphFromPresenceRef.current = graphMenu.switchTo;
   });
-
-  const switchGraphFromPresence = React.useCallback((graphId: string) => {
-    switchGraphFromPresenceRef.current(graphId);
-  }, []);
 
   const selectCanvasNodes = React.useCallback(
     (nodeIds: readonly string[]) => canvasSelection.selectOnly({ nodeIds }),
@@ -1821,15 +1811,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     projectRoom.capabilities.includes("view_artifacts");
   const historyScope = React.useMemo(
     () =>
-      projectId && openGraphId && canViewHistory
+      projectId && canViewHistory
         ? {
             workspaceId,
             projectId,
-            graphId: openGraphId,
             callPath: runCallPath,
           }
         : null,
-    [canViewHistory, openGraphId, projectId, runCallPath, workspaceId],
+    [canViewHistory, projectId, runCallPath, workspaceId],
   );
   const cropChecks = React.useMemo(
     () => ({
@@ -1842,7 +1831,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     <StageModeContext.Provider value={useMode ? "use" : "edit"}>
       <StageSessionOwner
         store={stageChrome}
-        requestedViewGraphId={viewTarget?.graphId ?? null}
         canSubmitDecisions={
           canSubmitDecisions &&
           projectRoom.capabilities.includes("submit_decisions")
@@ -1852,12 +1840,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         projectId={projectId}
         projectName={projectName}
         graphTitleName={graphTitleName}
-        openGraphId={openGraphId}
+        openGraphId={projectId}
         documentLoaded={documentLoaded}
         compact={compact}
         projectRoom={projectRoom}
-        submitRoomBatch={submitRoomBatch}
+        commitProjectBatch={commitProjectBatch}
         refreshSavedGraphs={refreshSavedGraphs}
+        refreshCredentials={refreshCredentials}
         knownNodeIds={knownNodeIds}
         knownCardIds={knownCardIds}
         savedViews={savedViews}
@@ -1881,7 +1870,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         camera={cellCanvasHandle}
         canvasSectionRef={canvasSectionRef}
         presenceCards={presenceCards}
-        switchGraphFromPresence={switchGraphFromPresence}
         selectCanvasNodes={selectCanvasNodes}
         clearCanvasSelection={clearCanvasSelection}
         newStepBeside={canvas.newStepBeside}
@@ -1894,7 +1882,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         localAuthoringEnabled={localAuthoringEnabled}
         canStartRun={canStartRun}
         canRunSavedGraph={canRunSavedGraph}
-        ownRunsOnOpenGraph={ownRunsOnOpenGraph}
+        ownRunsOnOpenGraph={ownRuns}
         currentUserId={authSession.user_id ?? null}
         credentials={credentials}
         nodeSecretStatuses={nodeSecretStatuses}
@@ -1908,11 +1896,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         showStep={showStep}
         showToast={showToast}
         toastManager={toastManager}
-        openGraphDirect={openGraphDirect}
-        openProjectGraph={openProjectGraph}
+        openProjectGraph={openGraphDirect}
         addProjectGraph={() => setCreatingGraph(true)}
-        duplicateProjectGraph={duplicateProjectGraph}
-        removeProjectGraph={removeProjectGraph}
+        duplicateProjectGraph={duplicateGraph}
+        deleteGraph={canvas.deleteGraph}
         openCall={openCall}
         backFromCall={backFromCall}
         navigateGuarded={navigateGuarded}
@@ -1967,7 +1954,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       onOpenProjectView={openProjectView}
       onCopyUseLink={copyUseLink}
       projectId={projectId}
-      openGraphId={openGraphId}
+      openGraphId={projectId}
       homeHref={workspaceProjectsPath(workspaceSlug)}
       crumb={projectCrumb}
       graphLoad={graphLoad}
@@ -2068,7 +2055,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         shellUiStore={shellUiStore}
         commands={commands}
         registry={registry ?? null}
-        activeGraphId={openGraphId}
+        activeGraphId={projectId}
         screenToCanvasPoint={screenToCanvasPoint}
         onAddNode={addCatalogNode}
       />
@@ -2082,7 +2069,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         workspaceName={workspaceCrumbLabel(workspace)}
         workspaceCapabilities={workspace.capabilities}
         projectId={projectId}
-        openGraphId={openGraphId}
+        openGraphId={projectId}
         projectName={projectName}
         canRenameProject={canRenameProject}
         onRenameProject={renameProject}

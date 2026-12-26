@@ -5,11 +5,9 @@ from uuid import UUID
 
 from grafy_client import wire
 from grafy_core.domain.collaboration import (
-    InGraphCommand,
     UpdateNodeConfigurationCommand,
 )
 from grafy_testkit.api.runs import (
-    FLOW_GRAPH_ID,
     Room,
     RoomHarness,
     command_batch,
@@ -42,16 +40,14 @@ def test_both_participants_see_both_runs_start_and_finish(
                 workspace_id=project_room.workspace_id,
                 project_id=project_id,
                 body=wire.StartRunRequest(
-                    graph_id=FLOW_GRAPH_ID,
-                    targets=[wire.RunTargetRequest(node_id=FIRST)],
+                    targets=[wire.RunTargetRequest(node_id=FIRST)]
                 ),
             ).data
             second = project_room.api.runs.start_run(
                 workspace_id=project_room.workspace_id,
                 project_id=project_id,
                 body=wire.StartRunRequest(
-                    graph_id=FLOW_GRAPH_ID,
-                    targets=[wire.RunTargetRequest(node_id=SECOND)],
+                    targets=[wire.RunTargetRequest(node_id=SECOND)]
                 ),
             ).data
 
@@ -114,9 +110,7 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
     started = project_room.api.runs.start_run(
         workspace_id=project_room.workspace_id,
         project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
-        ),
+        body=wire.StartRunRequest(targets=[wire.RunTargetRequest(node_id=FIRST)]),
     ).data
 
     run_started = project_room.runner.started(FIRST).wait(10)
@@ -135,14 +129,11 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
             command_batch(
                 ready,
                 [
-                    InGraphCommand(
-                        graph_id=FLOW_GRAPH_ID,
-                        command=UpdateNodeConfigurationCommand(
-                            node_id=FIRST,
-                            field="value",
-                            value=2,
-                            expected_value=1,
-                        ),
+                    UpdateNodeConfigurationCommand(
+                        node_id=FIRST,
+                        field="value",
+                        value=2,
+                        expected_value=1,
                     )
                 ],
             )
@@ -176,8 +167,8 @@ def active_ids(harness: RoomHarness, project_id: UUID) -> list[str]:
 def _instances(
     harness: RoomHarness, project_id: UUID
 ) -> dict[str, wire.InstanceStateResponse]:
-    response = harness.api.runs.list_graph_instances(
-        project_id=project_id, workspace_id=harness.workspace_id, graph_id=FLOW_GRAPH_ID
+    response = harness.api.runs.list_instances(
+        project_id=project_id, workspace_id=harness.workspace_id
     )
     assert response.status_code == 200, response.text
     return {item.key.node_id: item for item in response.data.instances}

@@ -38,7 +38,6 @@ def instance_digest(instance: InstanceKey) -> str:
     canonical = json.dumps(
         {
             "project_id": instance.project_id,
-            "graph_id": instance.graph_id,
             "call_path": list(instance.call_path),
             "node_id": instance.node_id,
             "map_index": instance.map_index,
@@ -56,7 +55,6 @@ def _pointer_key_from_row(row: RowMapping) -> InstanceKey:
     call_path = row["call_path"]
     return InstanceKey(
         project_id=str(cast(UUID, row["project_id"])),
-        graph_id=cast(str, row["graph_id"]),
         call_path=tuple(_CALL_PATH.validate_python(call_path, strict=True)),
         node_id=cast(str, row["node_id"]),
         map_index=None if row["map_index"] is None else int(row["map_index"]),
@@ -103,7 +101,6 @@ def _pointer_insert(
         workspace_id=workspace_id,
         instance_digest=instance_digest(instance),
         project_id=UUID(instance.project_id),
-        graph_id=instance.graph_id,
         call_path=list(instance.call_path),
         node_id=instance.node_id,
         map_index=instance.map_index,

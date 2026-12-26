@@ -1,4 +1,3 @@
-import { publishAgentRoom } from "../agents/stream";
 import type {
   ActiveRunSummary,
   CollaborativeHead,
@@ -310,7 +309,6 @@ export class ProjectRoomSession {
     const payload = {
       protocol_version: ROOM_PROTOCOL_VERSION,
       type: "presence.update" as const,
-      graph_id: update.graph_id ?? null,
       presence_sequence: this.presenceSequence,
       cursor: update.cursor ?? null,
       selected_node_ids: update.selected_node_ids ?? [],
@@ -433,8 +431,7 @@ export class ProjectRoomSession {
   }
 
   /**
-   * Submit one command batch. A batch is a Project-level command or a
-   * sequence of commands addressed to one Graph of this Project.
+   * Submit one command batch: one edit of the Project, taken or refused whole.
    */
   submitCommands(
     commands: readonly RoomProjectCommand[],
@@ -587,14 +584,6 @@ export class ProjectRoomSession {
         detail: `Expected Project-room protocol ${ROOM_PROTOCOL_VERSION}, received ${protocolVersion ?? "no version"}.`,
       });
       return;
-    }
-    if (messageType?.startsWith("agent.") || messageType === "room.ready") {
-      publishAgentRoom({
-        workspaceId: this.workspaceId,
-        projectId: this.projectId,
-        raw,
-      });
-      if (messageType.startsWith("agent.")) return;
     }
     if (messageType !== null && !KNOWN_SERVER_MESSAGE_TYPES.has(messageType)) {
       return;

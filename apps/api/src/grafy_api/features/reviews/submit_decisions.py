@@ -55,7 +55,6 @@ class SubmitDecisions:
         runs: RunResults,
         access: WorkspaceAccess,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         request: SubmitReviewDecisionsRequest,
         decided_by: str | None,
@@ -74,28 +73,27 @@ class SubmitDecisions:
             raise ReviewInvalidError(
                 "Submit at least one decision and specify each key only once"
             )
-        head, graph, node = await review_node(
+        head, canvas, node = await review_node(
             collaboration,
             workspace_id=workspace_id,
             project_id=project_id,
             actor=actor,
-            graph_id=graph_id,
             node_id=node_id,
         )
-        prior_id = writable_decisions_id(graph, node)
+        prior_id = writable_decisions_id(canvas, node)
         if request.expected_decisions_artifact_id != prior_id:
             raise ReviewConflictError(
                 "The decisions changed. Read the current table and retry."
             )
 
         _, records = await self.reader.decisions(
-            workspace_id, decisions_origin(graph, node_id)
+            workspace_id, decisions_origin(canvas, node_id)
         )
         inputs = await self.reader.inputs(
             runs=runs,
             workspace_id=workspace_id,
             project_id=project_id,
-            graph=graph,
+            canvas=canvas,
             node=node,
         )
         evidence = inputs.require_evidence()
@@ -144,7 +142,6 @@ class SubmitDecisions:
                 actor=actor,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph_id=graph_id,
                 node_id=node_id,
                 observed_sequence=head.collaboration_sequence,
                 observed_room_epoch=head.room_epoch,

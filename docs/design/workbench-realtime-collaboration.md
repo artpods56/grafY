@@ -23,12 +23,12 @@ active **Execution**. Three moves, restated in the vocabulary of
 [CONTEXT.md](../../CONTEXT.md):
 
 1. **The room is held around a Project.** One room per Project, addressed by
-   `(workspace_id, project_id)`, whose document holds all of the Project's Graphs.
-   A Graph is a definition inside the Project, not a room of its own.
-2. **Clients submit ordered command batches, addressed per Graph.** A batch is one unit
-   of acceptance and advances the Project sequence exactly once; a command that acts
-   inside a Graph is wrapped in `in_graph(graph_id, command)`, and the Project-level
-   commands sit beside it rather than inside it.
+   `(workspace_id, project_id)`, whose document is the Project's one canvas.
+   A Graph is a named part of it, not a room of its own.
+2. **Clients submit ordered command batches.** A batch is one unit of acceptance and
+   advances the Project sequence exactly once. Commands are flat: ids are unique on the
+   canvas, so a command names the node, card or view it changes and no Graph around it
+   ([ADR 0041](../adr/0041-single-project-canvas.md)).
 3. **Results belong to node instances, not to an Execution.** The room publishes the
    list of active Runs and derived per-instance state; there is no "the active
    execution", no execution-scoped event stream, and no revision that a run owns.
@@ -78,7 +78,7 @@ those words and adds:
   keyed by `(workspace_id, project_id)`
   ([`realtime/hub.py`](../../apps/api/src/grafy_api/realtime/hub.py)). It publishes; it
   is never the source of truth.
-- **Project head** — the latest durable draft: the whole Project document plus
+- **Project head** — the latest durable draft: the whole canvas document plus
   `room_epoch`, `collaboration_sequence`, `checkpoint_sequence` and
   `checkpoint_revision`
   ([`features/projects/contracts.py`](../../apps/api/src/grafy_api/features/projects/contracts.py)).
@@ -101,8 +101,8 @@ The socket is
 ([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py),
 built by
 [`project-room-url.ts`](../../apps/web/src/features/workbench/collaboration/project-room-url.ts)).
-There is no graph id in the address: a participant is in the Project's room, and names a
-Graph in each command or presence frame that needs one.
+There is no graph id in the address, and none in a presence frame: everyone in the room
+looks at the same canvas.
 
 **Admission is authorization, in this order.** `Origin` must equal the configured
 public origin; then the handshake authorizes `join_project_room` and requires
@@ -116,25 +116,29 @@ Capability names are the ones in
 `create_project`, `edit_project`, `checkpoint_project`, `start_run`, `cancel_run`,
 `manage_secrets`, `delete_project`, `manage_members`, `rename_workspace`.
 
-**Commands carry a Graph id when they act inside one.** The command union is
-[`domain/collaboration.py:306-366`](../../libs/core/src/grafy_core/domain/collaboration.py):
+**One flat command union** lives in
+[`domain/collaboration.py`](../../libs/core/src/grafy_core/domain/collaboration.py):
 
-| Level            | Kinds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Project          | `rename_project`, `add_graph`, `rename_graph`, `remove_graph`, `refresh_node`, `add_call_node`                                                                                                                                                                                                                                                                                                                                                                                       |
-| Inside one Graph | `in_graph(graph_id, command)` wrapping `add_node`, `duplicate_node`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins`, `replace_document`, `replace_presentation`, `move_cards`, `move_annotations` |
+| About            | Kinds |
+| ---------------- | ----- |
+| Project          | `rename_project`, `replace_canvas` |
+| Graphs           | `create_graph`, `rename_graph`, `update_graph_style`, `move_empty_graph`, `assign_to_graph`, `dissolve_graph`, `remove_graph` |
+| Nodes            | `add_node`, `duplicate_nodes`, `remove_nodes`, `move_nodes`, `update_node_configuration`, `update_node_layout`, `set_node_input_plugs`, `update_node_configuration_and_input_plugs`, `set_node_artifact_type_binding`, `clear_node_artifact_type_binding`, `refresh_node` |
+| Wires and values | `add_edge`, `update_edge`, `remove_edges`, `add_origin`, `update_origin`, `remove_origins` |
+| Cards and notes  | `add_card`, `update_card`, `move_cards`, `remove_cards`, `upsert_binding`, `remove_bindings`, `add_note`, `update_note`, `move_notes`, `remove_notes` |
+| Views            | `upsert_view`, `remove_view` |
 
-`rename_graph` and `rename_project` are Project-level commands, not bodies of a Graph
-document: a Graph's name is not inside its document, so a save that carries a new name
-submits `[rename_graph, in_graph(replace_document)]` as one batch
-([`Workbench.tsx:1346-1362`](../../apps/web/src/features/workbench/shell/Workbench.tsx)).
-`rename_project` and `rename_graph` both carry the name they expect to replace, which is
-where their conflict policy lives.
+`rename_project` and `rename_graph` carry the name they expect to replace. Card, note and
+view updates carry what they expect to find, so two people changing different fields of
+one card both succeed. `dissolve_graph` and `remove_graph` name the members the sender
+saw, and are refused when somebody added one meanwhile.
 
-**Presence names the Graph it is about.** A participant frame carries
-`graph_id: str | None` so a collaborator's cursor and selection are attributed to the
-Graph they are looking at, while every participant of the Project shares one list
-([`realtime/protocol.py:84-101`](../../apps/api/src/grafy_api/realtime/protocol.py)).
+**A position may be left out.** A new node, card or empty Graph without one is placed on
+free canvas by the server. Peers get the batch with those places filled in
+(`commands_as_applied`), so every copy of the canvas stays the same.
+
+**A Graph that loses its last member keeps its place.** The server stores the frame's
+corner as `empty_position`; a client that applies commands locally must do the same.
 
 Moving a Project to Trash retains its head, epoch, sequence, command receipts
 and checkpoints. The head lock serializes the move with edits. Ordinary head
@@ -177,7 +181,7 @@ revision:
 | Operation                                                                                  | Asserts                                                                                                 | On mismatch                                                                      | Ref                                                                                                                        |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Submit a batch                                                                             | `room_epoch`, `observed_sequence`                                                                       | head conflict, if the epoch differs or the head has already passed what you read | [`application/collaboration/commands.py`](../../libs/core/src/grafy_core/application/collaboration/commands.py)                      |
-| Submit a batch containing `in_graph(replace_document)` or `in_graph(replace_presentation)` | the **exact** current sequence                                                                          | head conflict                                                                    | [`command_requires_exact_sequence`, `domain/collaboration.py:426`](../../libs/core/src/grafy_core/domain/collaboration.py) |
+| Submit a batch containing `replace_canvas` | the **exact** current sequence                                                                          | head conflict                                                                    | [`command_requires_exact_sequence`, `domain/collaboration.py`](../../libs/core/src/grafy_core/domain/collaboration.py) |
 | Checkpoint                                                                                 | exact `collaboration_sequence` and epoch                                                                | head conflict; already-checkpointed heads replay their revision                  | [`application/collaboration/checkpoints.py`](../../libs/core/src/grafy_core/application/collaboration/checkpoints.py)                      |
 | Set or clear a Workspace credential binding                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`features/node_secrets/service.py`](../../apps/api/src/grafy_api/features/node_secrets/service.py)                                                  |
 | Delete or copy a Project                                                                   | exact `collaboration_sequence` and epoch when supplied; without them, an uncheckpointed head is refused | head conflict / uncheckpointed                                                   | [`application/collaboration/rooms.py`](../../libs/core/src/grafy_core/application/collaboration/rooms.py)              |
@@ -187,7 +191,7 @@ revision:
 accepted against the _latest_ head, not against the sequence you stamped: ordinary
 commands carry their own compare-and-set (`expected_name`, `expected_generation`,
 plug membership), so a stale-but-lower `observed_sequence` rebases rather than fails.
-That is exactly why a whole-document or whole-presentation replace, which carries no
+That is exactly why `replace_canvas`, which carries no
 prior value to compare, is refused unless it arrives at the exact sequence its author
 read. Two consequences a writer must get right:
 
@@ -217,8 +221,8 @@ head and command journal available.
 
 High-frequency gestures do not touch either counter until the gesture commits: cursor
 updates are presence, positions under a held pointer are drag previews, and pointer
-release submits a batch with `move_nodes`, `move_cards` for artifact cards in
-`presentation.cards`, or `move_annotations` as applicable. Configuration edits commit on blur or a bounded
+release submits a batch with `move_nodes`, `move_cards` or `move_notes`
+as applicable. Configuration edits commit on blur or a bounded
 debounce, not per keystroke. Compound gestures (a generic binding plus the edge that
 needs it) are one batch.
 
@@ -239,26 +243,25 @@ bounded: a full queue closes the session with `4009 / slow_consumer` rather than
 buffering. Presence frames are dropped at a queue depth of 48 before that point.
 `room.ready` is the one frame written directly, before activation.
 
-**The message set** is versioned by `protocol_version: 2`, and both sides validate
+**The message set** is versioned by `protocol_version: 3`, and both sides validate
 strictly — server models are `extra="forbid"`, and the TypeScript parser in
 [`collaboration/protocol.ts`](../../apps/web/src/features/workbench/collaboration/protocol.ts) rejects a
-flat head or a Graph document without its Graphs rather than papering over them.
+head of another shape rather than papering over it.
 
 | Direction       | Types                                                                                                                                                                                                                                                                                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | client → server | `project.command.submit`, `presence.update` — and nothing else ([`realtime/protocol.py:294-303`](../../apps/api/src/grafy_api/realtime/protocol.py))                                                                                                                                                                                                      |
-| server → client | `room.ready`, `room.rehydrate`, `room.heartbeat`, `project.command.accepted`, `project.command.receipt`, `project.command.rejected`, `project.checkpointed`, `presence.join`, `presence.leave`, `presence.update`, `run.started`, `run.finished`, `instances.changed`, `node.progress`, `agent.turn.started`, `agent.event.appended`, `agent.delta`, `agent.turn.finished` |
+| server → client | `room.ready`, `room.rehydrate`, `room.heartbeat`, `project.command.accepted`, `project.command.receipt`, `project.command.rejected`, `project.checkpointed`, `presence.join`, `presence.leave`, `presence.update`, `run.started`, `run.finished`, `instances.changed`, `node.progress` |
 
 `room.ready` carries workspace id, project id, room session id, actor presentation, the
 capability snapshot with its authorization version, the complete head, the current
 participants, `active_runs`, `instances`, optional `node_progress`, and a `registry_marker` the client parses but
 does not yet act on. A message type the
 client does not know is ignored. A wrong protocol version stops the session terminally
-(`protocol_incompatible`) and the user must reload. Version 2 renamed
-`presentation.viewers` to `presentation.cards` and `move_artifact_viewers` to
-`move_cards`, so a tab still on version 1 shows that banner instead of failing on the
-new head (ADR 0038). By contrast, a known type that fails to parse — a
-flat head, a Graph document without its Graphs — is a retryable `protocol_error` that
+(`protocol_incompatible`) and the user must reload. Version 3 carries the flat
+canvas document and its flat commands (ADR 0041), so a tab still on version 2 shows that
+banner instead of failing on the new head. By contrast, a known type that fails to parse
+is a retryable `protocol_error` that
 reconnects and rehydrates.
 
 **Heartbeats are server-driven.** A per-connection timer fires every
@@ -336,8 +339,9 @@ absent node is a no-op; a move is revalidated against the latest document; a ren
 refresh carries the value it expects and conflicts without it; a call node is refused
 when the Project has no such Graph; adding a Graph with an id the Project already has is
 `duplicate_graph`
-([`_apply_project_command`, `domain/collaboration.py:1055-1176`](../../libs/core/src/grafy_core/domain/collaboration.py)).
-**Command application is a pure document fold.** Nothing in it consults the plugin
+([`domain/collaboration.py`](../../libs/core/src/grafy_core/domain/collaboration.py)).
+
+**Command application is a pure document fold.** Nothing in the fold consults the plugin
 registry: a batch that names an operator this build does not register is accepted, is
 fanned out, and stays accepted. That document fails later, at Run planning and at
 instance derivation, with the stable codes `unknown_operator` and `invalid_document`
@@ -347,6 +351,11 @@ that cannot derive its own instances says so by opening with an empty list
 Connection-shaped validation therefore belongs to the client that draws the edge and to
 the derivation that computes it, not to the command layer — which is also why a stored
 unsupported node survives until its registration returns or a user removes it.
+
+The one exception stands beside the fold. A batch that adds a call of a Graph which
+cannot be called is refused as `uninvocable_graph`, because the ports of its steps decide
+that. The Graph is read as the whole batch leaves it, and a call that is already there
+stays when its Graph stops being callable: it reports the reason instead of running.
 
 **The optimistic client keeps one batch in flight.** The outbox holds a FIFO with a cap
 of 32 batches, stamps each frame from the confirmed head, pauses sending while a head
@@ -365,7 +374,7 @@ instances they touch. The frames
 ([`realtime/protocol.py:155-232`](../../apps/api/src/grafy_api/realtime/protocol.py),
 published by [`realtime/run_events.py`](../../apps/api/src/grafy_api/realtime/run_events.py)):
 
-- `run.started` — one `ActiveRunSummary`: run id, root Graph, targets, who started it,
+- `run.started` — one `ActiveRunSummary`: run id, the Graph it was started for (`scope_graph_id`, if any), targets, who started it,
   start time, cancellable.
 - `run.finished` — run id, terminal status (`succeeded`, `failed`, `cancelled`,
   `interrupted`), and a bounded error.
@@ -374,7 +383,7 @@ published by [`realtime/run_events.py`](../../apps/api/src/grafy_api/realtime/ru
 
 `room.ready` carries the same two collections as lists: `active_runs` (the Runs that
 started before you joined, which you cannot see any other way) and `instances` for every
-Graph of the head. If instance derivation fails — the document names an operator this
+step on the canvas and inside its calls. If instance derivation fails — the document names an operator this
 deployment does not register — the room opens with **no** instances rather than locking
 a participant out of the only room that could repair the document
 ([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
@@ -383,7 +392,7 @@ a participant out of the only room that could repair the document
 
 **Frames are events, not answers.** A delta says _read the results again_; REST is the
 source of truth: `GET …/projects/{id}/runs`, `GET …/runs/{run_id}`, `POST …/runs`,
-`POST …/runs/{run_id}/cancel`, `GET …/graphs/{graph_id}/instances`, and
+`POST …/runs/{run_id}/cancel`, `GET …/projects/{id}/instances`, and
 `GET …/instance-result`
 ([`features/runs/router.py`](../../apps/api/src/grafy_api/features/runs/router.py)). The surface
 turns each room push into exactly one read
@@ -417,19 +426,19 @@ read, and caps raw retained payload bytes per node and globally); nothing in the
 collaboration path streams events over SSE.
 
 **Instance identity.** A node instance is
-`(project, graph, call path, node id[, map index])`
+`(project, call path, node id[, map index])`
 ([`kernel/instances.py:13`](../../libs/core/src/grafy_core/kernel/instances.py)):
-`call_path` lists the call-node ids entered to reach the Graph, outermost first, and is
-empty for a Graph run directly; `map_index` is reserved for MAP items and stays `null`
+`call_path` lists the call-node ids entered to reach the step, outermost first, and is
+empty for a step on the canvas; `map_index` is reserved for MAP items and stays `null`
 until that decision is taken. Over the wire the client keys its instance map with
-`instanceKeyText`, which joins `graph_id`, `call_path` joined by `/`, `node_id` and
+`instanceKeyText`, which joins `call_path` joined by `/`, `node_id` and
 `map_index` (empty when `null`) with U+0000
 ([`collaboration/protocol.ts:798`](../../apps/web/src/features/workbench/collaboration/protocol.ts)).
 The composed text deliberately omits `project_id`, which every frame still carries: the
 map belongs to one room for one Project, so the Project is already implied.
 
 State is looked up **by instance and never by Run**. The canvas asks for the instance of
-the node it is drawing — `(project, open graph, [], node id, null)` — and paints what
+the node it is drawing — `(project, [], node id, null)` — and paints what
 that instance's fingerprint holds
 ([`Workbench.tsx:1425-1441`](../../apps/web/src/features/workbench/shell/Workbench.tsx)).
 A Run is a demand that has come and gone; several Runs may have touched one Graph, one
@@ -444,47 +453,6 @@ computation that lands later still stores under the fingerprint it started with,
 participant sees a wrong value as fresh. Cancelling a Run withdraws that Run's demand
 and cancels a computation only when no other active Run needs it
 ([`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py)).
-
-## Agents on the room
-
-A turn answers in the room so a second tab sees the answer arrive, and so a browser that
-sent the request is not the only one holding the text. The frames
-([`realtime/protocol.py`](../../apps/api/src/grafy_api/realtime/protocol.py), published
-by [`realtime/agent_events.py`](../../apps/api/src/grafy_api/realtime/agent_events.py))
-are scoped by the Project room. They identify the Graph, Agent, conversation
-and turn, and carry the relevant receipt, event or text.
-
-- `agent.turn.started` — the turn is running, who started it, and when.
-- `agent.event.appended` — one stored event with its `sequence`: the
-  question, the finished answer, the turn outcome.
-- `agent.delta` — coalesced text with the `offset` it begins at in the stored message,
-  so a reader can detect a gap and recover. Deltas do not declare completion.
-- `agent.turn.finished` — the outcome and optional detail. Read stored events to recover missed messages.
-
-**Authoritative frames queue, deltas drop.** The three factual frames travel the hub's
-queued path, the same one a command receipt does: losing one would leave a participant
-missing a message the room said happened. `agent.delta` goes through
-`hub.publish_transient`, which uses the hub's drop-if-busy offer. The hub closes a
-session whose queue fills ([`realtime/sender.py`](../../apps/api/src/grafy_api/realtime/sender.py)),
-and a model streaming quickly can fill it, so queueing deltas would take every
-participant off the Project each time someone sent an Agent a long question. A dropped
-delta costs one reader one stutter: the stored message is on the conversation route and
-the `agent.event.appended` that carries it replaces the streamed text.
-
-**The order is the contract** ([`features/agents/publishing.py`](../../apps/api/src/grafy_api/features/agents/publishing.py)):
-`turn.started`, then the question's `event.appended`, then deltas, then the answer's
-`event.appended`, then any outcome event, then `turn.finished`. Telling a stored event
-_after_ its flushed text is deliberate — a reader that saw the whole message and then a
-partial would put a fragment back over an answer it already had. A delta longer than
-`agent_delta_max_text_chars` is discarded rather than truncated: half a message spliced
-to the next is worse than none, and the whole message follows as a stored event anyway.
-
-**Telling is never part of the turn.** The receipt and events are committed before a frame
-is built, and a publisher that raises loses its telling and a log line only
-([`realtime/agent_events.py`](../../apps/api/src/grafy_api/realtime/agent_events.py)).
-A participant that missed frames reads the conversation back
-(`GET …/conversations/{id}/events`) and the active turn
-(`GET …/conversations/{id}/active-turn`); `room.ready` does not carry conversations.
 
 ## Presence
 
@@ -611,7 +579,7 @@ the build on a module cycle or a feature reaching into a route module.
 
 | State                                                                                                                                                                                                          | Owner                                                | Durable                                              | Shared                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| Project name; each Graph's name, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; artifact cards, links, bindings and annotations | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
+| Project name; Graphs, nodes, positions, configuration, plugs, artifact-type bindings, edges, projections, conversions, collection modes, origins, layout; artifact cards, bindings, notes and views | Project head, via accepted batches                   | On acceptance                                        | Yes                                       |
 | Cursor, remote selection, editing activity, soft claim, drag preview                                                                                                                                           | room session                                         | No; expires                                          | Yes, to room participants                 |
 | Active Runs, who started each                                                                                                                                                                                  | `RunService` rows; room frames announce              | Run records are durable; in-flight scheduling is not | Yes                                       |
 | Node instance state (fresh, queued, running, failed, stale)                                                                                                                                                    | derived from document + result store + in-flight set | Never stored                                         | Yes                                       |
@@ -636,13 +604,13 @@ frames. Binding changes require `edit_project` and assert the current Project
 head. Secret revisions affect node fingerprints, so a binding change triggers
 instance derivation after the binding is saved.
 
-1. **The listing and the binding endpoint address a Graph differently.**
-   `GET …/projects/{id}/node-secrets` takes `graph_id` as a query parameter and
-   defaults to the main Graph. The binding endpoint includes the Graph in its
-   path, `/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding`.
+1. **A binding is addressed by node alone.**
+   `GET …/projects/{id}/node-secrets` lists the whole canvas, and the binding endpoint is
+   `…/projects/{id}/nodes/{node_id}/secrets/{name}/shared-binding`. Moving a step to
+   another Graph keeps its binding.
 2. **The binding response carries status without a head sequence.**
    The service locks the head, compares its sequence, and saves the binding
-   outside the Graph document. The sequence from the listing remains current
+   outside the canvas document. The sequence from the listing remains current
    until another operation moves the head.
 3. **A fresh head's sequence really is `0`, and `ge=0` does not mean `0` is a safe
    guess.** A new Project's head opens at `collaboration_sequence = 0`
@@ -672,7 +640,7 @@ provider node and the service edge in one authoring batch. A remote edit,
 undo, or load cannot arm the choice.
 
 Undo removes that provider and its edge and leaves the consumer. A Shared
-binding lives outside the Graph document. The client queues the binding until
+binding lives outside the canvas document. The client queues the binding until
 the provider is on the confirmed room head, then writes it. Removing the
 provider first drops the queued binding. The node-secret service resolves
 bindings only for nodes in the current Graph.
@@ -783,12 +751,12 @@ keeps the route/execution/realtime seams honest):
   — two editors, a viewer and a role change.
 - [`apps/api/tests/features/runs/unit`](../../apps/api/tests/features/runs/unit) — Run service, instance state, results.
 - [`apps/api/tests/features/node_secrets/integration/test_node_secrets.py`](../../apps/api/tests/features/node_secrets/integration/test_node_secrets.py)
-  — a secret is addressed by Project and Graph, only writes are head-gated, and an
+  — a secret is addressed by Project and node, only writes are head-gated, and an
   unavailable operator leaves a secret dormant rather than dropping it.
 - [`collaboration/graph-room-session.test.ts`](../../apps/web/src/features/workbench/collaboration/graph-room-session.test.ts),
   [`command-outbox.ts`](../../apps/web/src/features/workbench/collaboration/command-outbox.ts)
   tests — reconnect, replay, queue caps, head replacement.
-- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v2.json)
+- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v3.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v3.json)
   keeps the Python and TypeScript protocol shapes compatible.
 
 ## Open questions

@@ -41,15 +41,17 @@ from grafy_core.application.collaboration.outcomes import (
     RegisterArtifact,
 )
 from grafy_core.application.collaboration.receipts import CommandSigner
-from grafy_core.application.collaboration.review import ReviewDecisionSubmitter
+from grafy_core.application.collaboration.review import (
+    ReviewDecisionSubmitter,
+    ReviewOriginCommand,
+)
 from grafy_core.application.collaboration.rooms import ProjectRooms
-from grafy_core.application.project_creation import MAIN_GRAPH_ID, MAIN_GRAPH_NAME
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.projects import ProjectBrowserItem
-from grafy_core.domain.collaboration import InGraphCommand, ProjectCommand, ProjectHead
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.domain.collaboration import ProjectCommand, ProjectHead
 from grafy_core.domain.identity import ActorContext
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.interface import PortResolver
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
 
@@ -62,13 +64,15 @@ class CollaborationService:
         *,
         command_hmac_key: bytes,
         command_hmac_key_version: int,
+        ports: PortResolver | None = None,
     ) -> None:
+        """``ports`` says which Graphs can be called; without it no call is refused."""
         signer = CommandSigner(
             key=command_hmac_key, key_version=command_hmac_key_version
         )
         guard = CollaborationGuard(uow_factory)
         self._rooms = ProjectRooms(guard, signer)
-        self._commands = CommandSubmitter(guard, signer)
+        self._commands = CommandSubmitter(guard, signer, ports)
         self._reviews = ReviewDecisionSubmitter(guard, signer)
         self._checkpoints = Checkpoints(guard)
 
@@ -78,13 +82,11 @@ class CollaborationService:
         actor: ActorContext,
         workspace_id: UUID,
         name: str,
-        graph_id: str = MAIN_GRAPH_ID,
-        graph_name: str = MAIN_GRAPH_NAME,
-        graph_document: GraphDocument | None = None,
+        document: CanvasDocument | None = None,
         project_id: UUID | None = None,
         command_id: UUID | None = None,
     ) -> ProjectCreation:
-        """Open a Project with one Graph, its checkpoint 1 and its head.
+        """Open a Project with an empty canvas or ``document``, checkpointed once.
 
         Pass ``project_id`` and ``command_id`` together to make creation replayable:
         a second call with the same pair and the same payload returns the Project that
@@ -95,9 +97,7 @@ class CollaborationService:
             actor=actor,
             workspace_id=workspace_id,
             name=name,
-            graph_id=graph_id,
-            graph_name=graph_name,
-            graph_document=graph_document,
+            document=document,
             project_id=project_id,
             command_id=command_id,
         )
@@ -137,7 +137,7 @@ class CollaborationService:
         The batch is signed over its commands, the sequence the client read and the
         room epoch it read. A repeat of that promise replays the receipt; a different
         promise under the same id is refused. Callers deriving a command from
-        other graph state can require the exact head they observed.
+        other document state can require the exact head they observed.
 
         The registration callback stages only the prepared artifact's database
         changes in the borrowed transaction. It performs no external I/O or
@@ -162,13 +162,12 @@ class CollaborationService:
         actor: ActorContext,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         observed_sequence: int,
         observed_room_epoch: UUID,
         artifact: ArtifactObject,
         register_artifact: RegisterArtifact,
-    ) -> tuple[CommandSubmission, InGraphCommand]:
+    ) -> tuple[CommandSubmission, ReviewOriginCommand]:
         """Bind one server-authored review table at the exact head it was built for.
 
         The reviewer cannot supply an origin or any other command. Construct
@@ -180,7 +179,6 @@ class CollaborationService:
             actor=actor,
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             observed_sequence=observed_sequence,
             observed_room_epoch=observed_room_epoch,
@@ -264,13 +262,13 @@ class CollaborationService:
         """Copy a Project's current head, into its own Workspace or another one.
 
         The caller needs ``view_project`` where the copy comes from and
-        ``create_project`` where it goes. A copy into another Workspace has every
-        Graph sanitized: workspace-scoped references cannot travel, so the files
-        wired into it, the uploads in node settings and Agent links to Library
-        items are left behind. A duplicate inside one Workspace crosses no tenancy
-        line, so it keeps all of them, and its first Run reuses the results the
-        Workspace already stored. The source head must still be where the caller
-        read it, so a copy never takes a draft the source has moved on from.
+        ``create_project`` where it goes. A copy into another Workspace is
+        sanitized: workspace-scoped references cannot travel, so the files
+        wired into it and the uploads in node settings are left behind. A duplicate
+        inside one Workspace crosses no tenancy line, so it keeps all of them, and its
+        first Run reuses the results the Workspace already stored. The source head
+        must still be where the caller read it, so a copy never takes a draft the
+        source has moved on from.
         """
 
         return await self._rooms.copy(
@@ -291,15 +289,15 @@ class CollaborationService:
         actor: ActorContext,
         workspace_id: UUID,
         name: str,
-        document: ProjectDocument,
+        document: CanvasDocument,
         project_id: UUID | None = None,
         command_id: UUID | None = None,
     ) -> ProjectImport:
-        """Create a new Project from a portable multi-graph ProjectDocument.
+        """Create a new Project from a portable canvas.
 
         Sanitizes workspace- and deployment-local references on entry (defense in
-        depth), requires at least one Graph, and stages checkpoint 1, the head, and
-        the checkpoint mapping atomically. Pass ``project_id`` and ``command_id``
+        depth), and stages checkpoint 1, the head, and the checkpoint mapping
+        atomically. Pass ``project_id`` and ``command_id``
         together to make retries idempotent.
         """
 

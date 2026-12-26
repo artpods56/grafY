@@ -1,8 +1,7 @@
-import type { AnnotationLayout } from "../../authoring/annotations";
-import type {
-  SavedNodeLayout,
-  WorkflowNodeLayout,
-} from "../../authoring/node-layout";
+import type { CanvasPoint } from "@/lib/api";
+
+import type { NoteLayout } from "../../authoring/annotations";
+import type { SavedNodeLayout } from "../../authoring/node-layout";
 
 /** A rank is a column in Flow and a row in Vertical. All lengths are cells. */
 export type CellCleanupAlgorithm = "flow" | "compact" | "vertical" | "lanes";
@@ -15,6 +14,7 @@ export interface LayoutSettings {
   readonly laneGapCells: number;
   /** Separation between a step and the provider tucked against it. */
   readonly stackGapCells: number;
+  /** Separation between unrelated flows. Frames never come closer than 150px. */
   readonly experimentGapCells: number;
   readonly tuckProviders: boolean;
   readonly alignPorts: boolean;
@@ -33,45 +33,22 @@ export interface CellCleanupParams extends LayoutSettings {
   readonly clearRouteOffsets: boolean;
 }
 
-/** Every pre-cleanup value the plan overwrites, keyed by the card that held it. */
+interface PlaceAndSize<Layout> {
+  readonly position: CanvasPoint;
+  readonly layout: Layout;
+}
+
+/** Every pre-cleanup value the plan overwrites, by the id of what held it. */
 export interface CellCleanupUndoSnapshot {
-  readonly nodeSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: SavedNodeLayout | null;
-    }
-  >;
-  readonly edgeRouteOffsets: ReadonlyMap<
-    string,
-    { readonly x: number; readonly y: number } | null
-  >;
-  readonly agentSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly width: number;
-      readonly height: number;
-    }
-  >;
-  readonly cardSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: WorkflowNodeLayout | null;
-    }
-  >;
-  readonly cardEdgeRouteOffsets: ReadonlyMap<
-    string,
-    { readonly x: number; readonly y: number } | undefined
-  >;
-  readonly annotationSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: AnnotationLayout;
-    }
-  >;
+  readonly nodes: ReadonlyMap<string, PlaceAndSize<SavedNodeLayout | null>>;
+  readonly cards: ReadonlyMap<string, PlaceAndSize<SavedNodeLayout | null>>;
+  readonly notes: ReadonlyMap<string, PlaceAndSize<NoteLayout>>;
+  /** Hand-made bends of the wires between steps, by edge id. */
+  readonly edgeRouteOffsets: ReadonlyMap<string, CanvasPoint | null>;
+  /** Hand-made bends of the lines into a card, by card id. */
+  readonly cardRouteOffsets: ReadonlyMap<string, CanvasPoint | null>;
+  /** Corners of empty frames, by Graph id. */
+  readonly emptyGraphs: ReadonlyMap<string, CanvasPoint>;
 }
 
 /**

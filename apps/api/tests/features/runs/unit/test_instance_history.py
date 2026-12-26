@@ -6,7 +6,6 @@ import pytest
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_core.domain.runs import RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     USER_ID,
@@ -17,6 +16,7 @@ from grafy_testkit.api.run_harness import (
     main_graph,
     side_graph,
 )
+from grafy_testkit.kernel.builders import join_canvases
 
 from apps.api.tests.features.runs.unit.run_support import GRAPH, fingerprint_of
 
@@ -25,25 +25,21 @@ async def _history(service: RunServiceHarness, node_id: str, graph_id: str = GRA
     return await service.service.instance_history(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
-        key=InstanceKey(
-            project_id=str(PROJECT_ID), graph_id=graph_id, call_path=(), node_id=node_id
-        ),
+        key=InstanceKey(project_id=str(PROJECT_ID), call_path=(), node_id=node_id),
     )
 
 
 async def test_each_run_that_computes_a_new_output_adds_a_history_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(value=1),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph(value=1))
     value_target = RunTarget("value")
     first = await service.start(targets=[value_target])
     await service.running("value")
     fp_a = fingerprint_of(service, "value")
     await service.complete("value", run_id=first.id)
 
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=2),)))
+    service.documents.edit(main_graph(value=2))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
@@ -71,7 +67,7 @@ async def test_each_run_that_computes_a_new_output_adds_a_history_entry(
 
     # Setting the value back makes the older output the one shown, with no Run
     # and no new entry; a Run asking for it again records nothing either.
-    service.documents.edit(ProjectDocument(graphs=(main_graph(value=1),)))
+    service.documents.edit(main_graph(value=1))
     await service.service.project_changed(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
@@ -91,18 +87,13 @@ async def test_a_target_pointed_at_a_stored_result_credits_the_run(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                main_graph(value=7),
-                side_graph("solo", value=7),
-            )
-        ),
+        project=join_canvases(main_graph(value=7), side_graph("solo", value=7)),
     )
     await service.start(targets=[RunTarget("value")])
     await service.running("value")
     await service.complete("value")
 
-    run = await service.start(graph_id="side", targets=[RunTarget("solo")])
+    run = await service.start(targets=[RunTarget("solo")])
 
     assert service.runner.calls == ["value"]
     _, [(entry, result)] = await _history(service, "solo", "side")
@@ -115,9 +106,7 @@ async def test_a_target_pointed_at_a_stored_result_credits_the_run(
 async def test_the_history_of_an_unknown_instance_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as rejected:
         await _history(service, "nowhere")

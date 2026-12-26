@@ -1,4 +1,4 @@
-import type { SavedGraphOrigin } from "@/lib/api";
+import type { CanvasOrigin } from "@/lib/api";
 import {
   artifactCardValue,
   cardArtifactRefs,
@@ -8,7 +8,7 @@ import type { GraphCommand } from "../authoring/graph-document";
 
 /** Replace just these cards' contributions, preserving other copies and their order. */
 export function changeOriginCardReferences(
-  origin: SavedGraphOrigin,
+  origin: CanvasOrigin,
   cardIds: ReadonlySet<string>,
   replacement: ArtifactCardValue | null = null,
 ): GraphCommand[] {

@@ -3,9 +3,10 @@ import { assert, describe, expect, it } from "vitest";
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
 
 import { configPortName } from "../authoring/config-input-ports";
-import type {
-  AuthoredGraphDocument,
-  AuthoredGraphOrigin,
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type AuthoredGraphOrigin,
 } from "../authoring/graph-document";
 import { nodeSpecFixture } from "../test-fixtures";
 import { buildArtifactCardsAndSurfaces } from "./cell-artifact-adapter";
@@ -52,15 +53,21 @@ describe("numeric ranges for artifact cards", () => {
       to_node: "target",
       to_port: port,
       value: artifact,
+      role: "constant",
       collection_mode: "direct",
       conversion_path: [],
       source_card_ids: owners,
     });
     const document: AuthoredGraphDocument = {
+      ...emptyCanvasDocument(),
       name: "Ranges",
-      nodes: [],
-      edges: [],
-      agents: [],
+      cards: [
+        {
+          id: "card",
+          position: { x: 0, y: 0 },
+          source: { kind: "artifact", artifact_ref: artifact },
+        },
+      ],
       origins: [
         origin(configPortName("unrelated"), ["other"]),
         origin("first", ["card"]),
@@ -73,12 +80,7 @@ describe("numeric ranges for artifact cards", () => {
       document,
       registry,
       new Map([["target", spec]]),
-      {
-        cards: [
-          { id: "card", position: { x: 0, y: 0 }, artifact_ref: artifact },
-        ],
-        links: [],
-      },
+      {},
     );
     const surface = surfaces.get("card");
     assert(surface?.kind === "artifact");

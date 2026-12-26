@@ -14,25 +14,22 @@ import type {
   ArtifactOutputValue,
   ArtifactRef,
   ArtifactTypeKey,
-  GraphDefinition,
+  CanvasEdge,
+  CanvasNode,
+  CanvasOrigin,
   NodeRegistry,
   NodeSpec,
   Port,
-  SavedGraphNode,
 } from "@/lib/api";
 
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
-  graphInterface,
+  CanvasInterfaces,
   type GraphInterface,
   type PortSource,
 } from "../../authoring/graph-interface";
+import { callNodeSpec } from "../../authoring/project-graphs";
 import {
-  callNodeSpec,
-  isProjectGraphCallSpec,
-} from "../../authoring/project-graphs";
-import {
-  createWorkflowNodeData,
   isServiceProviderNode,
   portIsService,
   resolvedPortArtifactType,
@@ -102,7 +99,7 @@ export interface ToolInvocationPlan {
 export type MatchedGraphTool = (
   | {
       readonly targetKind?: "node";
-      readonly graphId?: string;
+      readonly graphId?: null;
       readonly nodeId: string;
     }
   | {
@@ -598,80 +595,48 @@ export function matchingGraphNodesForSelection(
   return matched;
 }
 
-type OpenToolGraph = Pick<
+type ToolCanvas = Pick<
   PaneLiveToolGraph,
-  "graphId" | "nodes" | "edges" | "secretStatusesByGraph"
+  "canvas" | "nodes" | "edges" | "secretStatuses"
 >;
-type ToolRegistry = Pick<NodeRegistry, "artifact_conversions"> &
-  Partial<Pick<NodeRegistry, "nodes">>;
+type ToolRegistry = Pick<NodeRegistry, "artifact_conversions" | "nodes">;
 
-export function toolKey(graphId: string, nodeId?: string | null): string {
-  return nodeId == null
-    ? `graph:${graphId}`
-    : `node:${encodeURIComponent(graphId)}:${nodeId}`;
+/** What a tool runs: one step where it stands, or a Graph as one call. */
+export interface ToolTarget {
+  readonly graphId?: string | null;
+  readonly nodeId?: string | null;
+}
+
+export function toolKey({ graphId, nodeId }: ToolTarget): string | null {
+  if (nodeId != null) return `node:${nodeId}`;
+  return graphId != null ? `graph:${graphId}` : null;
 }
 
 export function liveToolTitle(
-  graph: Pick<PaneLiveToolGraph, "nodes" | "projectGraphs" | "registry">,
-  target: { graphId?: string | null; nodeId?: string | null },
+  { canvas, nodes }: Pick<PaneLiveToolGraph, "canvas" | "nodes">,
+  { graphId, nodeId }: ToolTarget,
 ): string {
-  if (target.graphId == null)
-    return (
-      graph.nodes.find((n) => n.id === target.nodeId)?.data.spec.title ||
-      "Live tool"
-    );
-  const sibling = graph.projectGraphs?.find((g) => g.id === target.graphId);
-  if (!sibling) return "Live tool";
-  if (target.nodeId == null) return sibling.name;
-  const node = sibling.document.nodes.find((n) => n.id === target.nodeId);
-  const spec = graph.registry?.nodes.find(
-    (s) =>
-      s.operator_id === node?.operator_id &&
-      s.operator_version === node.operator_version,
-  );
-  return spec ? `${toolTitle(spec)} (${sibling.name})` : "Live tool";
+  const node = nodes.find((candidate) => candidate.id === nodeId);
+  if (nodeId != null) return node ? titleInGraph(canvas, node) : "Live tool";
+  const graph = canvas.graphs.find((candidate) => candidate.id === graphId);
+  return graph?.name ?? "Live tool";
 }
 
-/** Project only executable data. Layout, selection and materialized results never invalidate a lookup. */
-function siblingWorkflow(graph: GraphDefinition, registry: ToolRegistry) {
-  const nodes: WorkflowNode[] = [];
-  for (const node of graph.document.nodes) {
-    const spec = registry.nodes?.find(
-      (s) =>
-        s.operator_id === node.operator_id &&
-        s.operator_version === node.operator_version,
-    );
-    if (!spec) continue;
-    const data = createWorkflowNodeData(spec, node.input_plugs);
-    data.config = node.config ?? {};
-    data.artifactTypeBindings = Object.fromEntries(
-      node.artifact_type_bindings.map((b) => [b.variable, b.artifact_type]),
-    );
-    nodes.push({ id: node.id, position: node.position, data });
-  }
-  const edges: WorkflowEdge[] = graph.document.edges.map((edge) => ({
-    id: edge.id,
-    source: edge.from_node,
-    sourcePort: edge.from_port,
-    target: edge.to_node,
-    targetPort: edge.to_port,
-    targetPlug: edge.to_plug ?? undefined,
-    data: {
-      enabled: edge.enabled,
-      collectionMode: edge.collection_mode,
-      projection: edge.projection ?? undefined,
-      conversionPath: edge.conversion_path,
-    },
-  }));
-  return { nodes, edges };
+/** A step's title, naming the Graph it belongs to: two may hold the same step. */
+export function titleInGraph(
+  canvas: PaneLiveToolGraph["canvas"],
+  node: WorkflowNode,
+): string {
+  const title = toolTitle(node.data.spec);
+  const graph = canvas.graphs.find(({ id }) => id === node.graphId);
+  return graph ? `${title} (${graph.name})` : title;
 }
 
 /** One step a tool call may compute, below any call nodes that hold it. */
 interface ToolStep {
-  readonly graphId: string;
-  /** The call nodes above the step, outermost first, then its own node id. */
+  /** The calls above the step, outermost first, then its own node id. */
   readonly path: readonly string[];
-  readonly saved: SavedGraphNode | undefined;
+  readonly saved: CanvasNode;
   readonly data: WorkflowNode["data"] | undefined;
   /** The callee and bound types of each call node above the step. */
   readonly calls: readonly unknown[];
@@ -684,16 +649,29 @@ interface ToolFeed {
   readonly revision: unknown;
 }
 
-/** The steps of one Graph with every call opened into its callee's steps. */
+/**
+ * Every step a tool on this canvas can compute, with each call opened into its
+ * callee's steps, and what feeds them. A Graph called as a tool has its steps
+ * once more under `graphCallPath`, without what feeds the frame from outside.
+ */
 interface ToolSteps {
-  readonly steps: Map<string, ToolStep>;
-  readonly feeds: ToolFeed[];
+  readonly steps: ReadonlyMap<string, ToolStep>;
+  readonly feeds: readonly ToolFeed[];
 }
 
-interface Expansion extends ToolSteps {
-  readonly projectGraphs: readonly GraphDefinition[];
-  readonly registry: ToolRegistry;
-  readonly secretStatusesByGraph: OpenToolGraph["secretStatusesByGraph"];
+/** The steps and wires at one call path, before the ends are resolved. */
+interface ToolScope {
+  readonly path: readonly string[];
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
+  readonly origins: readonly CanvasOrigin[];
+  /** Wires from an engine outside, which stands on the canvas itself. */
+  readonly serviceEdges: readonly CanvasEdge[];
+}
+
+/** Where the steps of a Graph called as a tool are filed. */
+function graphCallPath(graphId: string): readonly string[] {
+  return [`graph:${graphId}`];
 }
 
 function toolStepKey(path: readonly string[]): string {
@@ -701,113 +679,116 @@ function toolStepKey(path: readonly string[]): string {
 }
 
 /** The step behind an exposed port of a Graph, addressed from `prefix`. */
-function sourceStepKey(
-  source: PortSource,
-  prefix: readonly string[] = [],
-): string {
+function sourceStepKey(source: PortSource, prefix: readonly string[]): string {
   return toolStepKey([...prefix, ...source.callPath, source.nodeId]);
 }
 
-function expandGraph(
-  expansion: Expansion,
-  graph: Pick<OpenToolGraph, "graphId" | "nodes" | "edges">,
-  definition: GraphDefinition | undefined,
+function calledScope(
+  interfaces: CanvasInterfaces,
+  graphId: string,
   path: readonly string[],
-  calls: readonly unknown[],
-  ancestors: ReadonlySet<string>,
-): void {
-  const savedNodes = new Map(definition?.document.nodes.map((n) => [n.id, n]));
-  const byId = new Map(graph.nodes.map((n) => [n.id, n.data]));
-  const faces = new Map<string, GraphInterface>();
-  for (const id of new Set([...savedNodes.keys(), ...byId.keys()])) {
-    const saved = savedNodes.get(id);
-    const data = byId.get(id);
-    const calleeId =
-      saved?.kind === "call"
-        ? saved.operator_id
-        : data && isProjectGraphCallSpec(data.spec)
-          ? data.spec.operator_id
-          : null;
-    const callee = expansion.projectGraphs.find((g) => g.id === calleeId);
-    if (!callee || ancestors.has(callee.id)) {
-      expansion.steps.set(toolStepKey([...path, id]), {
-        graphId: graph.graphId ?? "",
-        path: [...path, id],
-        saved,
-        data,
-        calls,
-      });
-      continue;
-    }
-    faces.set(
-      id,
-      graphInterface(expansion.projectGraphs, callee.id, {
-        nodes: expansion.registry.nodes ?? [],
-      }),
-    );
-    expandGraph(
-      expansion,
-      { graphId: callee.id, ...siblingWorkflow(callee, expansion.registry) },
-      callee,
-      [...path, id],
-      [...calls, [callee.id, data?.artifactTypeBindings]],
-      new Set([...ancestors, callee.id]),
-    );
-  }
-
-  /** The step behind one end of a connection, through a call node's port. */
-  const endOf = (
-    nodeId: string,
-    portName: string,
-    side: "inputs" | "outputs",
-  ): string | null => {
-    const face = faces.get(nodeId);
-    if (!face) return toolStepKey([...path, nodeId]);
-    const exposed = face[side].find(({ port }) => port.name === portName);
-    return exposed ? sourceStepKey(exposed.source, [...path, nodeId]) : null;
-  };
-  for (const e of graph.edges) {
-    if (e.data?.enabled === false) continue;
-    const from = endOf(e.source, e.sourcePort, "outputs");
-    const to = endOf(e.target, e.targetPort, "inputs");
-    if (!from || !to) continue;
-    expansion.feeds.push({
-      from,
-      to,
-      revision: [
-        e.source,
-        e.sourcePort,
-        e.target,
-        e.targetPort,
-        e.targetPlug,
-        e.data?.collectionMode,
-        e.data?.conversionPath,
-        e.data?.projection,
-      ],
-    });
-  }
-  for (const origin of definition?.document.origins ?? []) {
-    const to = endOf(origin.to_node, origin.to_port, "inputs");
-    if (to) expansion.feeds.push({ from: null, to, revision: origin });
-  }
+): ToolScope {
+  const { nodes, edges, constants, serviceEdges } =
+    interfaces.interior(graphId);
+  return { path, nodes, edges, origins: constants, serviceEdges };
 }
 
 function toolSteps(
-  graph: OpenToolGraph,
-  definition: GraphDefinition | undefined,
-  projectGraphs: readonly GraphDefinition[] | undefined,
-  registry: ToolRegistry,
+  { canvas, nodes }: ToolCanvas,
+  interfaces: CanvasInterfaces,
 ): ToolSteps {
-  const expansion: Expansion = {
-    steps: new Map(),
-    feeds: [],
-    projectGraphs: projectGraphs ?? [],
-    registry,
-    secretStatusesByGraph: graph.secretStatusesByGraph,
-  };
-  const ancestors = new Set(definition ? [definition.id] : []);
-  expandGraph(expansion, graph, definition, [], [], ancestors);
-  return expansion;
+  const dataById = new Map(nodes.map((node) => [node.id, node.data]));
+  const callees = new Set(canvas.graphs.map((graph) => graph.id));
+  const steps = new Map<string, ToolStep>();
+  const scopes: ToolScope[] = [];
+
+  function open(
+    scope: ToolScope,
+    calls: readonly unknown[],
+    ancestors: ReadonlySet<string>,
+  ) {
+    scopes.push(scope);
+    for (const saved of scope.nodes) {
+      const path = [...scope.path, saved.id];
+      const data = dataById.get(saved.id);
+      const calleeId = saved.operator_id;
+      if (
+        saved.kind !== "call" ||
+        !callees.has(calleeId) ||
+        ancestors.has(calleeId)
+      ) {
+        steps.set(toolStepKey(path), { path, saved, data, calls });
+        continue;
+      }
+      open(
+        calledScope(interfaces, calleeId, path),
+        [...calls, [calleeId, data?.artifactTypeBindings]],
+        new Set([...ancestors, calleeId]),
+      );
+    }
+  }
+  open(
+    {
+      path: [],
+      nodes: canvas.nodes,
+      edges: canvas.edges.filter((edge) => edge.enabled !== false),
+      origins: canvas.origins,
+      serviceEdges: [],
+    },
+    [],
+    new Set(),
+  );
+  for (const { id } of canvas.graphs)
+    open(calledScope(interfaces, id, graphCallPath(id)), [], new Set([id]));
+
+  const savedById = new Map(canvas.nodes.map((node) => [node.id, node]));
+  /** The step behind one end of a connection, through a call node's port. */
+  function endOf(
+    path: readonly string[],
+    nodeId: string,
+    portName: string,
+    side: "inputs" | "outputs",
+  ): string | null {
+    const own = toolStepKey([...path, nodeId]);
+    if (steps.has(own)) return own;
+    const callee = savedById.get(nodeId);
+    if (!callee) return null;
+    const exposed = interfaces
+      .interface(callee.operator_id)
+      [side].find(({ port }) => port.name === portName);
+    return exposed ? sourceStepKey(exposed.source, [...path, nodeId]) : null;
+  }
+  const feeds: ToolFeed[] = [];
+  function connect(
+    edge: CanvasEdge,
+    fromPath: readonly string[],
+    toPath: readonly string[],
+  ) {
+    const from = endOf(fromPath, edge.from_node, edge.from_port, "outputs");
+    const to = endOf(toPath, edge.to_node, edge.to_port, "inputs");
+    if (!from || !to) return;
+    // Layout never invalidates a lookup, so its route is left out.
+    const revision = [
+      edge.from_node,
+      edge.from_port,
+      edge.to_node,
+      edge.to_port,
+      edge.to_plug,
+      edge.collection_mode,
+      edge.conversion_path,
+      edge.projection,
+    ];
+    feeds.push({ from, to, revision });
+  }
+  for (const { path, edges, serviceEdges, origins } of scopes) {
+    for (const edge of edges) connect(edge, path, path);
+    for (const edge of serviceEdges) connect(edge, [], path);
+    for (const origin of origins) {
+      const to = endOf(path, origin.to_node, origin.to_port, "inputs");
+      if (to) feeds.push({ from: null, to, revision: origin });
+    }
+  }
+  return { steps, feeds };
 }
 
 /** `targets` and every step that feeds one of them: what a call computes. */
@@ -846,7 +827,7 @@ function nodeSteps(tools: ToolSteps, nodeId: string): ReadonlySet<string> {
 function executionContext(
   tools: ToolSteps,
   needed: ReadonlySet<string>,
-  secretStatusesByGraph: OpenToolGraph["secretStatusesByGraph"],
+  secretStatuses: ToolCanvas["secretStatuses"],
 ): Required<
   Pick<MatchedGraphTool, "automatic" | "credentialStatus" | "configRevision">
 > {
@@ -856,17 +837,16 @@ function executionContext(
   for (const [key, step] of tools.steps) {
     if (!needed.has(key)) continue;
     const { saved, data, calls } = step;
-    const nodeId = step.path.at(-1) ?? "";
     // A placed call depends on the callee's configuration and credentials.
-    if (calls.length > 0 || saved?.kind === "call") automatic = false;
+    if (calls.length > 0 || saved.kind === "call") automatic = false;
     if (!data) {
       config.push([
         key,
         calls,
-        saved?.operator_id,
-        saved?.operator_version,
-        saved?.config,
-        saved?.artifact_type_bindings,
+        saved.operator_id,
+        saved.operator_version,
+        saved.config,
+        saved.artifact_type_bindings,
       ]);
       automatic = false;
       continue;
@@ -879,7 +859,7 @@ function executionContext(
     ) {
       automatic = false;
     }
-    const statuses = secretStatusesByGraph?.[step.graphId]?.[nodeId];
+    const statuses = secretStatuses?.[saved.id];
     for (const slot of nodeSecretInputs(spec)) {
       const state = statuses?.[slot.name]?.state;
       if (state === "unconfigured") credentialStatus = "missing";
@@ -908,24 +888,26 @@ function executionContext(
 }
 
 /**
- * The lookup a whole sibling Graph can answer. Only the steps the chosen output
- * depends on run, so only their open ports count: it is a lookup when the query
- * fills all they require.
+ * The lookup a whole Graph can answer. Only the steps the chosen output depends
+ * on run, so only their open ports count: it is a lookup when the query fills
+ * all they require.
  */
-function planForSiblingLookup(
+function planForGraphLookup(
   selection: Extract<PaneSelection, { kind: "geo-query" }>,
-  spec: NodeSpec,
+  graph: { readonly id: string; readonly name: string },
   face: GraphInterface,
   tools: ToolSteps,
   conversions: readonly ArtifactConversionSpec[],
 ): { plan: ToolInvocationPlan; needed: ReadonlySet<string> } | null {
+  const spec = callNodeSpec(graph, face);
   const output = lookupOutput(spec, {});
   const exposed = face.outputs.find(({ port }) => port.name === output?.name);
   if (!exposed) return null;
-  const needed = upstreamSteps(tools, [sourceStepKey(exposed.source)]);
+  const path = graphCallPath(graph.id);
+  const needed = upstreamSteps(tools, [sourceStepKey(exposed.source, path)]);
   const read = new Set(
     face.inputs
-      .filter(({ source }) => needed.has(sourceStepKey(source)))
+      .filter(({ source }) => needed.has(sourceStepKey(source, path)))
       .map(({ port }) => port.name),
   );
   const inputs = spec.inputs.filter((port) => read.has(port.name));
@@ -942,107 +924,79 @@ function planForSiblingLookup(
   return unfilled ? null : { plan, needed };
 }
 
-/** Discover a sibling's public lookup once, hiding its implementation from menus.
- * An explicitly saved node binding can still address that node directly. */
+/**
+ * The tools of the whole canvas for a selection: its steps where they stand and,
+ * for a place lookup, the Graphs that answer one as a single call.
+ *
+ * A Graph that is a lookup is offered once, and its steps stay out of the menu.
+ * A saved `target` can still address one of them directly.
+ */
 export function matchingProjectToolsForSelection(
   selection: PaneSelection,
-  openGraph: OpenToolGraph,
-  projectGraphs: readonly GraphDefinition[] | undefined,
+  host: ToolCanvas,
   registry: ToolRegistry,
-  target?: { graphId?: string | null; nodeId?: string | null },
+  target?: ToolTarget,
 ): MatchedGraphTool[] {
-  const tools: MatchedGraphTool[] = [];
-  function addNodes(
-    graph: OpenToolGraph,
-    definition?: GraphDefinition,
-    sibling = false,
-  ) {
-    if (!graph.graphId) return;
-    const expanded = toolSteps(graph, definition, projectGraphs, registry);
-    for (const match of matchingGraphNodesForSelection(
-      selection,
-      graph.nodes,
-      graph.edges,
-      registry,
-    )) {
-      if (target && match.nodeId !== target.nodeId) continue;
-      tools.push({
-        ...match,
-        graphId: graph.graphId,
-        targetKind: "node",
-        toolKey: toolKey(graph.graphId, match.nodeId),
-        title: sibling ? `${match.title} (${definition?.name})` : match.title,
-        ...executionContext(
-          expanded,
-          nodeSteps(expanded, match.nodeId),
-          graph.secretStatusesByGraph,
-        ),
-      });
-    }
-  }
-  if (target?.graphId == null || target.graphId === openGraph.graphId) {
-    addNodes(
-      openGraph,
-      projectGraphs?.find((g) => g.id === openGraph.graphId),
-    );
-  }
-  if (selection.kind !== "geo-query") return tools;
-  const conversions = registry.artifact_conversions;
-  const siblings = (projectGraphs ?? []).filter(
-    (sibling) =>
-      sibling.id !== openGraph.graphId &&
-      (!target || sibling.id === target.graphId),
-  );
-  for (const sibling of siblings) {
-    const face = graphInterface(projectGraphs ?? [], sibling.id, {
-      nodes: registry.nodes ?? [],
-    });
-    const spec = callNodeSpec(sibling, face, false);
-    const graph = {
-      graphId: sibling.id,
-      ...siblingWorkflow(sibling, registry),
-      secretStatusesByGraph: openGraph.secretStatusesByGraph,
-    };
-    const expanded = toolSteps(graph, sibling, projectGraphs, registry);
-    const lookup = planForSiblingLookup(
-      selection,
-      spec,
-      face,
-      expanded,
-      conversions,
-    );
-    if (lookup && target?.nodeId == null) {
-      tools.push({
+  const { canvas, nodes, edges, secretStatuses } = host;
+  const interfaces = new CanvasInterfaces(canvas, registry);
+  const steps = toolSteps(host, interfaces);
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const lookupGraphs = new Set<string>();
+  const graphTools: MatchedGraphTool[] = [];
+  if (selection.kind === "geo-query" && target?.nodeId == null) {
+    const conversions = registry.artifact_conversions;
+    for (const graph of canvas.graphs) {
+      if (target && target.graphId !== graph.id) continue;
+      if (interfaces.issues(graph.id).length > 0) continue;
+      const face = interfaces.interface(graph.id);
+      const lookup = planForGraphLookup(
+        selection,
+        graph,
+        face,
+        steps,
+        conversions,
+      );
+      if (!lookup) {
+        // A missing point must not bypass a public lookup's required input.
+        const pinned = { ...selection, near: { lon: 0, lat: 0 } };
+        if (planForGraphLookup(pinned, graph, face, steps, conversions))
+          lookupGraphs.add(graph.id);
+        continue;
+      }
+      lookupGraphs.add(graph.id);
+      graphTools.push({
         targetKind: "graph",
         nodeId: null,
-        graphId: sibling.id,
-        toolKey: toolKey(sibling.id),
-        title: sibling.name,
-        operatorId: sibling.id,
+        graphId: graph.id,
+        toolKey: `graph:${graph.id}`,
+        title: graph.name,
+        operatorId: graph.id,
         engineLabel: null,
         binding: lookup.plan,
-        ...executionContext(
-          expanded,
-          lookup.needed,
-          graph.secretStatusesByGraph,
-        ),
+        ...executionContext(steps, lookup.needed, secretStatuses),
       });
-    } else if (!target || target.nodeId != null) {
-      // A missing point must not bypass a public lookup's required input.
-      if (
-        !target &&
-        !selection.near &&
-        planForSiblingLookup(
-          { ...selection, near: { lon: 0, lat: 0 } },
-          spec,
-          face,
-          expanded,
-          conversions,
-        )
-      )
-        continue;
-      addNodes(graph, sibling, true);
     }
   }
-  return tools;
+  if (target && target.nodeId == null) return graphTools;
+
+  const nodeTools: MatchedGraphTool[] = [];
+  for (const match of matchingGraphNodesForSelection(
+    selection,
+    nodes,
+    edges,
+    registry,
+  )) {
+    const node = nodeById.get(match.nodeId);
+    if (!node) continue;
+    if (target && node.id !== target.nodeId) continue;
+    if (!target && node.graphId && lookupGraphs.has(node.graphId)) continue;
+    nodeTools.push({
+      ...match,
+      targetKind: "node",
+      toolKey: `node:${node.id}`,
+      title: titleInGraph(canvas, node),
+      ...executionContext(steps, nodeSteps(steps, node.id), secretStatuses),
+    });
+  }
+  return [...nodeTools, ...graphTools];
 }

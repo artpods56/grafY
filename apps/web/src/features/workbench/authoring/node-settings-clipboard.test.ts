@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SavedGraphNode } from "@/lib/api";
+import type { CanvasNode } from "@/lib/api";
 
 import {
   copyNodeSettings,
@@ -12,8 +12,8 @@ import {
 function node(
   operatorId: string,
   config: Record<string, unknown> | undefined,
-  kind: SavedGraphNode["kind"] = "builtin",
-): Pick<SavedGraphNode, "kind" | "operator_id" | "config"> {
+  kind: CanvasNode["kind"] = "builtin",
+): Pick<CanvasNode, "kind" | "operator_id" | "config"> {
   return { kind, operator_id: operatorId, config };
 }
 

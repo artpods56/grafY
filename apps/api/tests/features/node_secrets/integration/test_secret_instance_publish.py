@@ -35,13 +35,12 @@ from grafy_api.features.node_secrets.dependencies import (
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
-from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
+    CanvasEdge,
+    CanvasNode,
     GraphPoint,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_persistence.database import create_database
 from grafy_persistence.orm import metadata
@@ -91,7 +90,7 @@ class _RecordingRuns:
         self.error: Exception | None = None
 
     async def project_changed(self, *, workspace_id: UUID, project_id: UUID) -> None:
-        state = await self._service.status(workspace_id, project_id, MAIN_GRAPH_ID)
+        state = await self._service.status(workspace_id, project_id)
         self.calls.append(
             (workspace_id, project_id, tuple(item.configured for item in state.secrets))
         )
@@ -178,7 +177,6 @@ def test_configuring_a_secret_recomputes_the_project(tmp_path: Path) -> None:
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -202,7 +200,6 @@ def test_removing_a_secret_recomputes_the_project(tmp_path: Path) -> None:
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -219,7 +216,6 @@ def test_removing_a_secret_recomputes_the_project(tmp_path: Path) -> None:
         removed = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -248,7 +244,6 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -281,7 +276,6 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -299,7 +293,6 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
         removed = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -343,7 +336,6 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -362,7 +354,6 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
         removed = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -398,7 +389,7 @@ def _publish_failures(caplog: pytest.LogCaptureFixture) -> int:
     )
 
 
-def _llm_document() -> GraphDocument:
+def _llm_document() -> CanvasDocument:
     """One node of a Plugin release this build can really describe.
 
     The room tests need the Project's facts to derive, which means a registered operator
@@ -407,9 +398,9 @@ def _llm_document() -> GraphDocument:
     the `api_key` secret this suite rotates.
     """
 
-    return GraphDocument(
+    return CanvasDocument(
         nodes=(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="llm",
                 operator_id="llm.structured_extractor.provider",
@@ -417,7 +408,7 @@ def _llm_document() -> GraphDocument:
                 config={"model": "gpt-mini"},
                 position=GraphPoint(x=0, y=0),
             ),
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="extract",
                 operator_id="extract.structured",
@@ -427,7 +418,7 @@ def _llm_document() -> GraphDocument:
             ),
         ),
         edges=(
-            GraphEdge(
+            CanvasEdge(
                 id="llm-to-extract",
                 from_node="llm",
                 from_port="extractor",
@@ -543,7 +534,6 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(
@@ -561,7 +551,6 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
         removed = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
-            graph_id=MAIN_GRAPH_ID,
             node_id="llm",
             name="api_key",
             body=wire.SharedCredentialBindingRequest(

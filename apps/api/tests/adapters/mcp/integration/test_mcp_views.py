@@ -10,13 +10,14 @@ from typing import Any, cast
 
 import pytest
 from grafy_client import (
-    GrafyClientError,
     PanePatch,
     PaneSelection,
     SelectionItem,
 )
 from grafy_client.projects import ProjectClient
 from grafy_client.view_sessions import ViewSessionClient
+from grafy_core.domain.collaboration import UpsertViewCommand
+from grafy_core.domain.graph_documents import ProjectView
 from grafy_testkit.api.mcp import Stage, stage_for
 
 PLACES = {
@@ -39,7 +40,7 @@ def _error(result: dict[str, Any]) -> str:
 
 
 def _build_project(stage: Stage, token: str) -> str:
-    """A `main` Graph with a card and a note, and a one-step `lookup` Graph.
+    """A loose step with a card and a note, and a one-step `lookup` Graph.
 
     The step is left unwired, so its `table` input and its `table` and `issues`
     outputs are the Graph's ports.
@@ -52,7 +53,6 @@ def _build_project(stage: Stage, token: str) -> str:
         "add_nodes",
         {
             "project_id": project_id,
-            "graph_id": "main",
             "nodes": [
                 {"id": "two", "operator_id": "value.integer", "config": {"value": 2}}
             ],
@@ -63,18 +63,17 @@ def _build_project(stage: Stage, token: str) -> str:
         "add_card",
         {
             "project_id": project_id,
-            "graph_id": "main",
             "follows": {"node": "two", "port": "value"},
         },
         token=token,
     )
     _ = stage.ok(
-        "add_annotation",
-        {"project_id": project_id, "graph_id": "main", "text": "keep me"},
+        "add_note",
+        {"project_id": project_id, "text": "keep me"},
         token=token,
     )
     _ = stage.ok(
-        "add_graph",
+        "create_graph",
         {"project_id": project_id, "graph_id": "lookup", "name": "Lookup"},
         token=token,
     )
@@ -101,7 +100,7 @@ def _card_id(stage: Stage, project_id: str, token: str) -> str:
         dict[str, Any],
         stage.ok(
             "get_canvas",
-            {"project_id": project_id, "graph_id": "main"},
+            {"project_id": project_id},
             token=token,
         ),
     )
@@ -129,22 +128,19 @@ def _spec(card_id: str, **overrides: object) -> dict[str, Any]:
     return spec
 
 
-def _presentation(stage: Stage, project_id: str, token: str) -> dict[str, Any]:
-    head = stage.ok(
-        "get_project", {"project_id": project_id, "graph_id": "main"}, token=token
-    )
-    graph = next(g for g in head["document"]["graphs"] if g["id"] == "main")
-    return cast(dict[str, Any], graph["document"]["presentation"])
+def _canvas(stage: Stage, project_id: str, token: str) -> dict[str, Any]:
+    head = stage.ok("get_project", {"project_id": project_id}, token=token)
+    return cast(dict[str, Any], head["document"])
 
 
 def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-view-card.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
-        address = {"project_id": project_id, "graph_id": "main"}
+        address = {"project_id": project_id}
         card_id = _card_id(stage, project_id, token)
         stage.ok("save_view", {**address, "view": _spec(card_id)}, token=token)
-        before = _presentation(stage, project_id, token)["views"]
+        before = _canvas(stage, project_id, token)["views"]
         assert len(before) == 1
         stage.ok(
             "add_card",
@@ -152,59 +148,53 @@ def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
             token=token,
         )
 
-        unchanged = _presentation(stage, project_id, token)
+        unchanged = _canvas(stage, project_id, token)
 
         assert unchanged["views"] == before
 
 
-def test_reconnecting_a_named_card_keeps_the_views_it_sends(
-    tmp_path: Path,
-) -> None:
+def test_reconnecting_a_named_card_keeps_the_view_it_is_in(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-view-reconnect.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
-        address = {"project_id": project_id, "graph_id": "main"}
-
-        def apply(command: dict[str, object]) -> None:
-            stage.ok(
-                "apply_project_commands",
-                {
-                    "project_id": project_id,
-                    "commands": [
-                        {"kind": "in_graph", "graph_id": "main", "command": command}
-                    ],
-                },
-                token=token,
-            )
-
-        body = _presentation(stage, project_id, token)
-        assert body["views"] == []
-        card = body["cards"][0]
-        card["title"] = "Count"
-        apply({"kind": "replace_presentation", "presentation": body})
-        stage.ok("save_view", {**address, "view": _spec(card["id"])}, token=token)
-        views = _presentation(stage, project_id, token)["views"]
+        project = {"project_id": project_id}
+        card_id = _card_id(stage, project_id, token)
+        stage.ok("save_view", {**project, "view": _spec(card_id)}, token=token)
+        views = _canvas(stage, project_id, token)["views"]
         assert len(views) == 1
 
-        apply({"kind": "remove_nodes", "node_ids": ["two"]})
+        # The card outlives the step it showed, and stands empty until it is wired.
+        stage.ok("remove_items", {**project, "ids": ["two"]}, token=token)
+        (emptied,) = _canvas(stage, project_id, token)["cards"]
+        assert emptied["id"] == card_id
+        assert emptied["source"] is None
+
         replacement = {
             "id": "three",
             "operator_id": "value.integer",
             "config": {"value": 3},
         }
-        stage.ok("add_nodes", {**address, "nodes": [replacement]}, token=token)
-        body["links"][0]["source_node_id"] = "three"
-        body["views"] = views
-        apply({"kind": "replace_presentation", "presentation": body})
-        reconnected = _presentation(stage, project_id, token)
-        assert reconnected["links"] == body["links"]
+        stage.ok("add_nodes", {**project, "nodes": [replacement]}, token=token)
+        source = {"kind": "output", "node_id": "three", "port": "value"}
+        stage.ok(
+            "apply_project_commands",
+            {
+                **project,
+                "commands": [
+                    {
+                        "kind": "update_card",
+                        "card_id": card_id,
+                        "patch": {"source": source},
+                        "expected": {"source": None},
+                    }
+                ],
+            },
+            token=token,
+        )
+
+        reconnected = _canvas(stage, project_id, token)
+        assert reconnected["cards"][0]["source"]["node_id"] == "three"
         assert reconnected["views"] == views
-
-        apply({"kind": "replace_presentation", "presentation": {**body, "views": []}})
-
-        remaining = _presentation(stage, project_id, token)
-
-        assert remaining["views"] == []
 
 
 def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
@@ -214,12 +204,12 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         token = stage.editor_token
         project_id = _build_project(stage, token)
         card_id = _card_id(stage, project_id, token)
-        before = _presentation(stage, project_id, token)
+        before = _canvas(stage, project_id, token)
         assert before["views"] == []
 
         saved = stage.ok(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": _spec(card_id)},
+            {"project_id": project_id, "view": _spec(card_id)},
             token=token,
         )
         view = saved["view"]
@@ -235,14 +225,13 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
 
         described = stage.ok(
             "describe_view",
-            {"project_id": project_id, "graph_id": "main", "view_id": view["id"]},
+            {"project_id": project_id, "view_id": view["id"]},
             token=token,
         )
         unchanged = stage.ok(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": described["view"],
                 "expected_version": described["version"],
             },
@@ -251,14 +240,14 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         assert unchanged["changed"] is False
         tool = described["tools"]["lookup"]
         assert tool["has_http_egress"] is None
-        assert tool["scope"] == "sibling"
+        assert tool["scope"] == "graph"
         assert tool["inputs"] == ["table: table.data@1"]
         assert tool["outputs"] == ["table", "issues"]
         assert tool["problems"] == []
 
         # Everything the view does not own is exactly as it was.
-        after = _presentation(stage, project_id, token)
-        for part in ("cards", "links", "bindings", "annotations"):
+        after = _canvas(stage, project_id, token)
+        for part in ("graphs", "nodes", "cards", "bindings", "notes"):
             assert after[part] == before[part], part
         assert [item["id"] for item in after["views"]] == [view["id"]]
 
@@ -279,7 +268,6 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "call_view_tool",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "pane_id": "lookup",
                 "arguments": [argument],
@@ -287,7 +275,7 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             token=token,
         )
         assert called["target"] == {
-            "scope": "sibling",
+            "scope": "graph",
             "graph_id": "lookup",
             "node_id": None,
         }
@@ -302,7 +290,6 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "call_view_tool",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "pane_id": "lookup",
                 "arguments": [argument],
@@ -318,7 +305,7 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         assert runs_after_call == []
         pointers = stage.ok(
             "list_instances",
-            {"project_id": project_id, "graph_id": "lookup"},
+            {"project_id": project_id},
             token=token,
         )
         assert all(item.get("result_fingerprint") is None for item in pointers)
@@ -327,7 +314,6 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "revise_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "expected_version": view["version"],
                 "operations": [
@@ -366,7 +352,6 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "delete_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "expected_version": view["version"],
             },
@@ -378,14 +363,13 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
             "delete_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "expected_version": revised["version"],
             },
             token=token,
         )
         assert removed["deleted"] == view["id"]
-        final = _presentation(stage, project_id, token)
+        final = _canvas(stage, project_id, token)
         assert final == before
 
 
@@ -399,7 +383,6 @@ def test_a_live_tool_patch_sets_and_clears_ignoring_coordinates(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": _spec(_card_id(stage, project_id, token)),
             },
             token=token,
@@ -415,7 +398,6 @@ def test_a_live_tool_patch_sets_and_clears_ignoring_coordinates(
                 "revise_view",
                 {
                     "project_id": project_id,
-                    "graph_id": "main",
                     "view_id": view["id"],
                     "expected_version": view["version"],
                     "operations": [
@@ -431,7 +413,7 @@ def test_a_live_tool_patch_sets_and_clears_ignoring_coordinates(
     assert shown == [True, True, False]
 
 
-def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None:
+def test_a_view_can_bind_a_loose_node_and_a_node_in_a_graph(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-views-nodes.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
@@ -445,7 +427,6 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
                     "id": "other",
                     "source": {
                         "kind": "live-tool",
-                        "graph_id": "lookup",
                         "node_id": "merge",
                     },
                 },
@@ -454,7 +435,7 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
         )
         view = stage.ok(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": spec},
+            {"project_id": project_id, "view": spec},
             token=token,
         )["view"]
         # Omitted layout places every pane.
@@ -464,20 +445,18 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
             "call_view_tool",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "pane_id": "local",
             },
             token=token,
         )
-        assert local["target"]["scope"] == "local"
+        assert local["target"]["scope"] == "node"
         assert "value" in local["outputs"]
         assert local["selected_output"] == "value"
 
         # A published setting changes the temporary computation, not the node.
         node_args = {
             "project_id": project_id,
-            "graph_id": "main",
             "view_id": view["id"],
             "pane_id": "local",
         }
@@ -487,9 +466,7 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
             token=token,
         )
         assert overridden["fingerprint"] != local["fingerprint"]
-        canvas = stage.ok(
-            "get_canvas", {"project_id": project_id, "graph_id": "main"}, token=token
-        )
+        canvas = stage.ok("get_canvas", {"project_id": project_id}, token=token)
         assert next(n for n in canvas["nodes"] if n["id"] == "two")["config"] == {
             "value": 2
         }
@@ -506,7 +483,6 @@ def test_a_view_can_bind_a_local_node_and_a_sibling_node(tmp_path: Path) -> None
             "call_view_tool",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "pane_id": "map",
             },
@@ -537,7 +513,6 @@ def test_a_graph_call_returns_the_output_the_pane_binds(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": {
                     "title": "Outputs",
                     "panes": [{"id": "lookup", "source": source}],
@@ -563,7 +538,6 @@ def test_a_graph_call_returns_the_output_the_pane_binds(
             "call_view_tool",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "pane_id": "lookup",
                 "arguments": [argument],
@@ -582,7 +556,7 @@ def test_a_graph_that_calls_another_exposes_the_ports_left_open(
         token = stage.editor_token
         project_id = _build_project(stage, token)
         _ = stage.ok(
-            "add_graph",
+            "create_graph",
             {"project_id": project_id, "graph_id": "outer", "name": "Outer"},
             token=token,
         )
@@ -601,7 +575,6 @@ def test_a_graph_that_calls_another_exposes_the_ports_left_open(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": {
                     "title": "Nested",
                     "panes": [{"id": "outer", "source": source}],
@@ -622,7 +595,7 @@ def test_a_graph_that_calls_another_exposes_the_ports_left_open(
                 "content_hash": table["content_hash"],
             },
         }
-        address = {"project_id": project_id, "graph_id": "main", "view_id": view["id"]}
+        address = {"project_id": project_id, "view_id": view["id"]}
 
         described = stage.ok("describe_view", address, token=token)
         called = stage.ok(
@@ -644,17 +617,13 @@ def test_a_graph_that_calls_another_exposes_the_ports_left_open(
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ({"graph_id": "nope"}, ("no Graph", "nope")),
-        ({"graph_id": "main"}, ("own Graph",)),
-        ({"graph_id": "lookup", "node_id": "ghost"}, ("no node 'ghost'",)),
+        ({"graph_id": "nope"}, ("not on this canvas", "nope")),
         ({"node_id": "ghost"}, ("no node",)),
         ({"graph_id": "lookup", "output_port": "nothing"}, ("no output 'nothing'",)),
         ({"graph_id": "lookup", "target_map_pane_ids": ["lookup"]}, ("invalid",)),
     ],
     ids=[
         "unknown-graph",
-        "own-graph",
-        "unknown-node",
         "missing-node",
         "unknown-output",
         "invalid-map-pane",
@@ -667,7 +636,7 @@ def test_invalid_tool_target_leaves_the_view_unchanged(
         token = stage.editor_token
         project_id = _build_project(stage, token)
         card_id = _card_id(stage, project_id, token)
-        before = _presentation(stage, project_id, token)
+        before = _canvas(stage, project_id, token)
         panes = [
             {"id": "map", "source": {"kind": "card", "card_id": card_id}},
             {"id": "lookup", "source": {"kind": "live-tool", **source}},
@@ -677,12 +646,11 @@ def test_invalid_tool_target_leaves_the_view_unchanged(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": _spec(card_id, panes=panes),
             },
             token=token,
         )
-        after = _presentation(stage, project_id, token)
+        after = _canvas(stage, project_id, token)
 
         message = _error(refused)
         assert any(fragment in message for fragment in expected), message
@@ -717,33 +685,20 @@ def test_invalid_layout_leaves_the_view_unchanged(
         token = stage.editor_token
         project_id = _build_project(stage, token)
         card_id = _card_id(stage, project_id, token)
-        before = _presentation(stage, project_id, token)
+        before = _canvas(stage, project_id, token)
 
         refused = stage.tool(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": _spec(card_id, **changes),
             },
             token=token,
         )
-        after = _presentation(stage, project_id, token)
+        after = _canvas(stage, project_id, token)
 
         assert expected in _error(refused)
         assert after == before
-
-
-def test_listing_views_of_a_missing_graph_reports_the_graph_id(tmp_path: Path) -> None:
-    with stage_for(tmp_path, "mcp-views-missing.sqlite3") as stage:
-        token = stage.editor_token
-        project_id = _build_project(stage, token)
-
-        missing_graph = stage.tool(
-            "list_views", {"project_id": project_id, "graph_id": "nope"}, token=token
-        )
-
-        assert "nope" in _error(missing_graph)
 
 
 def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
@@ -753,14 +708,14 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
         card_id = _card_id(stage, project_id, token)
         view = stage.ok(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": _spec(card_id)},
+            {"project_id": project_id, "view": _spec(card_id)},
             token=token,
         )["view"]
         replacement = _spec(card_id, id=view["id"], title="Replaced")
 
         silent = stage.tool(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": replacement},
+            {"project_id": project_id, "view": replacement},
             token=token,
         )
         assert f"expected_version={view['version']}" in _error(silent)
@@ -768,7 +723,6 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": replacement,
                 "expected_version": "0" * 16,
             },
@@ -779,7 +733,6 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": _spec(card_id, id="view-missing"),
                 "expected_version": view["version"],
             },
@@ -795,7 +748,6 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": replacement,
                 "expected_version": view["version"],
             },
@@ -807,7 +759,6 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": replacement,
                 "expected_version": view["version"],
             },
@@ -825,21 +776,20 @@ def test_an_unrelated_edit_does_not_conflict_and_a_view_edit_is_never_lost(
         card_id = _card_id(stage, project_id, token)
         view = stage.ok(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": _spec(card_id)},
+            {"project_id": project_id, "view": _spec(card_id)},
             token=token,
         )["view"]
 
         # Another collaborator edits the canvas after this client read the view.
         _ = stage.ok(
-            "add_annotation",
-            {"project_id": project_id, "graph_id": "main", "text": "later note"},
+            "add_note",
+            {"project_id": project_id, "text": "later note"},
             token=token,
         )
         _ = stage.ok(
             "move_items",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "moves": [{"id": "two", "x": 900, "y": 40}],
             },
             token=token,
@@ -848,58 +798,49 @@ def test_an_unrelated_edit_does_not_conflict_and_a_view_edit_is_never_lost(
             "revise_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "expected_version": view["version"],
                 "operations": [{"op": "set_title", "title": "After the move"}],
             },
             token=token,
         )["view"]
-        presentation = _presentation(stage, project_id, token)
-        assert {note["text"] for note in presentation["annotations"]} == {
-            "keep me",
-            "later note",
-        }
-        assert presentation["views"][0]["title"] == "After the move"
+        canvas = _canvas(stage, project_id, token)
+        assert {note["text"] for note in canvas["notes"]} == {"keep me", "later note"}
+        assert canvas["views"][0]["title"] == "After the move"
 
-        # The head moves between the read and the write: the write is retried
-        # against the new head instead of overwriting it, and a view someone
-        # changed in between is still a conflict.
+        # Someone changes the view between the read and the write: the write is
+        # refused instead of putting back what they changed.
         original = ProjectClient.submit_commands
-        submissions: list[int] = []
+        rival = ProjectView.model_validate(canvas["views"][0]).model_copy(
+            update={"title": "Theirs"}
+        )
 
-        async def moved_once(self: ProjectClient, *args: Any, **kwargs: Any) -> Any:
-            submissions.append(1)
-            if len(submissions) == 1:
-                raise GrafyClientError(
-                    operation="submit project commands",
-                    detail="head_moved",
-                    status_code=409,
-                )
+        async def overtaken(self: ProjectClient, *args: Any, **kwargs: Any) -> Any:
+            monkeypatch.setattr(ProjectClient, "submit_commands", original)
+            (mine,) = kwargs["commands"]
+            theirs = UpsertViewCommand(view=rival, expected_view=mine.expected_view)
+            _ = await original(self, *args, head=kwargs["head"], commands=[theirs])
             return await original(self, *args, **kwargs)
 
-        monkeypatch.setattr(ProjectClient, "submit_commands", moved_once)
-        retried = stage.ok(
+        monkeypatch.setattr(ProjectClient, "submit_commands", overtaken)
+        lost = stage.tool(
             "revise_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view_id": view["id"],
                 "expected_version": revised["version"],
-                "operations": [{"op": "set_title", "title": "Retried"}],
+                "operations": [{"op": "set_title", "title": "Mine"}],
             },
             token=token,
-        )["view"]
-        assert len(submissions) == 2
-        assert retried["title"] == "Retried"
-        monkeypatch.setattr(ProjectClient, "submit_commands", original)
+        )
+        assert f"View {view['id']} changed" in _error(lost)
+        assert _canvas(stage, project_id, token)["views"][0]["title"] == "Theirs"
 
         # Removing a node a view names prunes its panes, not the view.
         _ = stage.ok(
             "save_view",
             {
                 "project_id": project_id,
-                "graph_id": "main",
                 "view": _spec(
                     card_id,
                     id="view-node",
@@ -914,7 +855,7 @@ def test_an_unrelated_edit_does_not_conflict_and_a_view_edit_is_never_lost(
         )
         _ = stage.ok(
             "remove_items",
-            {"project_id": project_id, "graph_id": "main", "ids": ["two"]},
+            {"project_id": project_id, "ids": ["two"]},
             token=token,
         )
         remaining = stage.ok("list_views", {"project_id": project_id}, token=token)
@@ -929,12 +870,11 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
         card_id = _card_id(stage, project_id, editor)
         view = stage.ok(
             "save_view",
-            {"project_id": project_id, "graph_id": "main", "view": _spec(card_id)},
+            {"project_id": project_id, "view": _spec(card_id)},
             token=editor,
         )["view"]
         args: dict[str, object] = {
             "project_id": project_id,
-            "graph_id": "main",
             "view_id": view["id"],
         }
 
@@ -952,7 +892,6 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
                 "save_view",
                 {
                     "project_id": project_id,
-                    "graph_id": "main",
                     "view": _spec(card_id, id=view["id"]),
                     "expected_version": view["version"],
                 },
@@ -1008,14 +947,14 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
     with stage_for(tmp_path, "inspect.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
-        graph = {"project_id": project_id, "graph_id": "main"}
+        project = {"project_id": project_id}
         view = stage.ok(
             "save_view",
-            {**graph, "view": _spec(_card_id(stage, project_id, token))},
+            {**project, "view": _spec(_card_id(stage, project_id, token))},
             token=token,
         )["view"]
-        before = _presentation(stage, project_id, token)
-        target = {**graph, "view_id": view["id"]}
+        before = _canvas(stage, project_id, token)
+        target = {**project, "view_id": view["id"]}
         opened = stage.ok(
             "open_view_session", {**target, "active_pane_id": "map"}, token=token
         )
@@ -1122,7 +1061,7 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
         stale_update = stage.tool("update_view_session", clear, token=token)
         closed = stage.ok("close_view_session", address, token=token)
         missing = stage.tool("get_view_session", address, token=token)
-        after_close = _presentation(stage, project_id, token)
+        after_close = _canvas(stage, project_id, token)
 
         assert "409" in _error(stale_update)
         assert closed["closed"] is True
@@ -1141,13 +1080,13 @@ def test_a_result_landing_after_the_session_moved_on_is_a_409_and_never_attaches
     with stage_for(tmp_path, "mcp-views-late.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
-        graph = {"project_id": project_id, "graph_id": "main"}
+        project = {"project_id": project_id}
         view = stage.ok(
             "save_view",
-            {**graph, "view": _spec(_card_id(stage, project_id, token))},
+            {**project, "view": _spec(_card_id(stage, project_id, token))},
             token=token,
         )["view"]
-        target = {**graph, "view_id": view["id"]}
+        target = {**project, "view_id": view["id"]}
         opened = stage.ok("open_view_session", target, token=token)
         address = {"project_id": project_id, "session_id": opened["session_id"]}
         table = stage.ok(

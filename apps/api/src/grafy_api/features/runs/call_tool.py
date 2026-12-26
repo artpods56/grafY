@@ -4,16 +4,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphNode, GraphOrigin
+from grafy_core.domain.graph_documents import CanvasNode, CanvasOrigin
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.planning import plan_run
-from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
-    UnknownGraphError,
-)
+from grafy_core.kernel.project import CanvasDocument, is_call_node
 from grafy_core.kernel.tool_calls import (
     UnknownToolInstanceError,
     with_arguments,
@@ -24,7 +19,7 @@ from pydantic import ValidationError
 
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
-    expand_document,
+    expand_targets,
     reject_broken_connections,
 )
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
@@ -46,17 +41,16 @@ class CallTool:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         call_path: Sequence[str],
         node_id: str,
-        arguments: Sequence[GraphOrigin],
+        arguments: Sequence[CanvasOrigin],
         config_overrides: Mapping[str, object] | None = None,
         outputs: Sequence[str] = (),
     ) -> ToolCallResult:
         """Compute one node with ``arguments`` on its inputs, and record no instance.
 
         A tool call is a temporary copy of the node's instance reading the
-        arguments (ADR 0021). It is fingerprinted, planned and scheduled like any
+        arguments (ADR 0032). It is fingerprinted, planned and scheduled like any
         computation, so an identical call finds its result in the store and a call
         that is already in flight is joined rather than repeated. It shares the
         Project's concurrency budget with Runs. No Run is recorded and no instance
@@ -75,21 +69,13 @@ class CallTool:
         """
         overrides = {} if config_overrides is None else dict(config_overrides)
         document = await self.planning.documents.head_document(workspace_id, project_id)
-        expanded = expand_document(
-            document,
-            graph_id=graph_id,
-            project_id=project_id,
-            ports=self.planning.ports,
-        )
         path = tuple(call_path)
-        key = InstanceKey(
-            project_id=str(project_id),
-            graph_id=graph_id,
-            call_path=path,
-            node_id=node_id,
+        key = InstanceKey(project_id=str(project_id), call_path=path, node_id=node_id)
+        expanded = expand_targets(
+            document, [key], project_id=project_id, ports=self.planning.ports
         )
-        placed = _document_node(document, graph_id, path, node_id)
-        if placed is not None and placed.kind == CALL_NODE_KIND:
+        placed = _placed_node(document, path, node_id)
+        if placed is not None and is_call_node(placed):
             if overrides:
                 field_name = next(iter(overrides))
                 raise RunRejectedError(
@@ -104,7 +90,7 @@ class CallTool:
                 expanded=expanded,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                callee=document.get_graph(placed.operator_id),
+                callee_id=placed.operator_id,
                 prefix=(*path, placed.id),
                 arguments=arguments,
                 outputs=outputs,
@@ -168,7 +154,7 @@ class CallTool:
             }
         return ToolCallResult(fingerprint=fingerprint, outputs=returned)
 
-    def _reject_unknown_outputs(self, node: GraphNode, outputs: Sequence[str]) -> None:
+    def _reject_unknown_outputs(self, node: CanvasNode, outputs: Sequence[str]) -> None:
         """Refuse a requested output the node does not have, before computing."""
         if not outputs or self.planning.ports is None:
             return
@@ -186,7 +172,7 @@ class CallTool:
 
     def _reject_config_overrides(
         self,
-        node: GraphNode,
+        node: CanvasNode,
         overrides: Mapping[str, object],
     ) -> None:
         """Refuse an override the operator does not publish as a config input.
@@ -235,32 +221,23 @@ class CallTool:
             ) from exc
 
 
-def _document_node(
-    document: ProjectDocument,
-    graph_id: str,
+def _placed_node(
+    document: CanvasDocument,
     call_path: tuple[str, ...],
     node_id: str,
-) -> GraphNode | None:
-    """The node ``call_path`` reaches, or ``None`` when the walk leaves the document."""
-    try:
-        graph = document.get_graph(graph_id)
-    except UnknownGraphError:
-        return None
-    for segment in call_path:
-        placed = _node_by_id(graph, segment)
-        if placed is None or placed.kind != CALL_NODE_KIND:
+) -> CanvasNode | None:
+    """The node ``call_path`` reaches, or ``None`` when no call leads there."""
+    nodes = {node.id: node for node in document.nodes}
+    callee_id: str | None = None
+    for depth, segment in enumerate((*call_path, node_id)):
+        node = nodes.get(segment)
+        if node is None or (depth > 0 and node.graph_id != callee_id):
             return None
-        try:
-            graph = document.get_graph(placed.operator_id)
-        except UnknownGraphError:
-            return None
-    return _node_by_id(graph, node_id)
-
-
-def _node_by_id(graph: GraphDefinition, node_id: str) -> GraphNode | None:
-    for node in graph.document.nodes:
-        if node.id == node_id:
+        if depth == len(call_path):
             return node
+        if not is_call_node(node):
+            return None
+        callee_id = node.operator_id
     return None
 
 

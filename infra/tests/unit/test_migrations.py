@@ -1,10 +1,9 @@
 import asyncio
 import json
 import logging
-import os
 import re
-from collections.abc import Iterator
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -24,10 +23,7 @@ from grafy_core.domain.feedback import (
     FeedbackRect,
     FeedbackStatus,
 )
-from grafy_core.domain.graph_documents import GraphDocument
-from grafy_core.kernel.expansion import expand_graph
-from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.nodes import InputPortSpec, OutputPortSpec
 from grafy_persistence import schema
 from grafy_testkit.kernel.builders import FakeOperator, FakePorts
@@ -44,6 +40,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from infra.tests.unit.canvas_documents import MigratedCanvas, canvas_of
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
@@ -91,8 +89,14 @@ VAULT_TABLES = {
     "node_shared_credential_bindings",
     "node_user_credential_overrides",
 }
+RETIRED_AGENT_TABLES = {
+    "agent_conversation_events",
+    "agent_conversations",
+    "agent_keys",
+    "agent_turns",
+}
 HEAD_TABLES = (
-    (BASELINE_TABLES - {"node_secrets"})
+    (BASELINE_TABLES - {"node_secrets"} - RETIRED_AGENT_TABLES)
     | (VAULT_TABLES - {"node_user_credential_overrides"})
     | {
         "workspace_packs",
@@ -154,12 +158,14 @@ def test_revisions_form_one_chain() -> None:
         "0013_explicit_document_fields.py",
         "0014_presentation_cards.py",
         "0015_derived_graph_ports.py",
+        "0016_single_project_canvas.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0015_derived_graph_ports"]
+    assert script.get_heads() == ["0016_single_project_canvas"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0016_single_project_canvas",
         "0015_derived_graph_ports",
         "0014_presentation_cards",
         "0013_explicit_document_fields",
@@ -236,35 +242,6 @@ def test_existing_viewers_receive_no_review_grant_on_upgrade(
     finally:
         engine.dispose()
         get_settings.cache_clear()
-
-
-@pytest.fixture
-def empty_postgres_url() -> Iterator[str]:
-    """An empty PostgreSQL database, emptied again so the next test can use it."""
-    database_url = os.environ.get("GRAFY_TEST_POSTGRES_URL")
-    if database_url is None:
-        pytest.skip("GRAFY_TEST_POSTGRES_URL is not configured")
-    if not database_url.startswith("postgresql+asyncpg://"):
-        raise ValueError(
-            "GRAFY_TEST_POSTGRES_URL must use the postgresql+asyncpg driver"
-        )
-    existing_tables, _, _ = asyncio.run(_postgresql_migration_state(database_url))
-    if existing_tables:
-        raise RuntimeError(
-            "GRAFY_TEST_POSTGRES_URL must reference an empty disposable database"
-        )
-    yield database_url
-    asyncio.run(_drop_postgresql_tables(database_url))
-
-
-async def _drop_postgresql_tables(database_url: str) -> None:
-    engine = create_async_engine(database_url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text("DROP SCHEMA public CASCADE"))
-            await connection.execute(text("CREATE SCHEMA public"))
-    finally:
-        await engine.dispose()
 
 
 def test_fresh_postgresql_database_upgrades_to_head(
@@ -478,7 +455,7 @@ def test_workspace_credential_migration_preserves_shared_rows_and_reverses_schem
                         "stamp": "2026-01-01 00:00:00",
                     },
                 )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015_derived_graph_ports")
         with engine.connect() as connection:
             assert connection.execute(
                 text("SELECT id, ciphertext, preferences FROM credentials")
@@ -678,7 +655,7 @@ def _migrate_graph(document: dict[str, Any]) -> dict[str, Any]:
 
     changed = migration._update_document(project)
     result = project["graphs"][0]["document"]
-    GraphDocument.model_validate(result)
+    canvas_of(project)
 
     assert changed
     changed_again = migration._update_document(project)
@@ -912,10 +889,10 @@ def test_document_backfill_updates_only_changed_heads_and_checkpoint_revisions(
             )
             assert len(documents) == 2
             for raw in documents:
-                graphs = json.loads(raw)["graphs"]
-                assert graphs[0]["document"] == {}
-                graph = GraphDocument.model_validate(graphs[1]["document"])
-                assert graph.nodes[0].config == {"model": "ocr"}
+                stored = json.loads(raw)
+                assert stored["graphs"][0]["document"] == {}
+                [node] = canvas_of(stored).document.nodes
+                assert node.config == {"model": "ocr"}
             writes = (
                 connection.execute(text("SELECT source FROM writes ORDER BY source"))
                 .scalars()
@@ -980,13 +957,6 @@ def test_document_migration_leaves_malformed_shapes_alone(project: object) -> No
     assert not upgrade_changed
     assert not downgrade_changed
     assert upgraded == downgraded == project
-
-
-@pytest.fixture(params=["sqlite", "postgresql"])
-def round_trip_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
-    if request.param == "postgresql":
-        return request.getfixturevalue("empty_postgres_url")
-    return f"sqlite+aiosqlite:///{tmp_path / 'round-trip.sqlite3'}"
 
 
 async def _seed_project_document(database_url: str, document: dict[str, Any]) -> None:
@@ -1107,7 +1077,7 @@ def test_document_migration_round_trips_heads_and_checkpoints(
         after_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
 
         assert after_upgrade == [upgraded] * 102
-        ProjectDocument.model_validate(after_upgrade[0])
+        canvas_of(after_upgrade[0])
 
         command.downgrade(config, "0012_project_trash")
         after_downgrade = asyncio.run(_stored_project_documents(round_trip_url))
@@ -1344,19 +1314,22 @@ def test_card_migration_renames_every_card_reference_and_nothing_else() -> None:
 
 def test_live_models_read_a_migrated_canvas_without_dropping_members() -> None:
     project = _project_with_viewers()
+    del project["graphs"][0]
 
     _cards_migration()._upgrade_document(project)
-    stored = ProjectDocument.model_validate(project)
+    canvas = canvas_of(project).document
 
-    presentation = stored.get_graph("main").document.presentation
-    expected = project["graphs"][1]["document"]["presentation"]
-    assert [card.id for card in presentation.cards] == [
-        card["id"] for card in expected["cards"]
+    presentation = project["graphs"][0]["document"]["presentation"]
+    assert [card.id for card in canvas.cards] == [
+        card["id"] for card in presentation["cards"]
     ]
-    assert (
-        list(presentation.annotations[0].member_ids)
-        == (expected["annotations"][0]["member_ids"])
-    )
+    members = {
+        item.id
+        for item in (*canvas.nodes, *canvas.cards, *canvas.notes)
+        if item.graph_id == "annotation-graph"
+    }
+    # Revision 0016 keeps every member but the Agent.
+    assert members == {*presentation["annotations"][0]["member_ids"]} - {"card-agent"}
 
 
 def test_card_downgrade_restores_every_card_reference_and_nothing_else() -> None:
@@ -1613,7 +1586,7 @@ def test_card_migration_round_trips_stored_documents_and_reports(
         first_items = asyncio.run(_reported_canvas_items(round_trip_url))
 
         assert first_upgrade == [after] * 102
-        ProjectDocument.model_validate(first_upgrade[0])
+        canvas_of(first_upgrade[0])
         assert first_items == [None, "card-output", "node-1"]
 
         command.downgrade(config, "0013_explicit_document_fields")
@@ -1797,14 +1770,14 @@ def _ports_graph(
 
 
 def _migrate_ports_project(project: dict[str, Any]) -> dict[str, Any]:
-    """Run 0015 over one Project document; the kernel must read every Graph of it."""
+    """Run 0015 over one Project document; the kernel must read what 0016 makes of it."""
     migration = _ports_migration()
     migrated = deepcopy(project)
     assert migration._upgrade_document(PORTS_PROJECT_ID, migrated)
     # A second run changes nothing: no boundary nodes are left to remove.
     assert not migration._upgrade_document(PORTS_PROJECT_ID, migrated)
-    for graph in ProjectDocument.model_validate(migrated).graphs:
-        _expand_ports(migrated, graph.id)
+    for graph in migrated["graphs"]:
+        _expand_ports(migrated, graph["id"])
     return migrated
 
 
@@ -2635,27 +2608,39 @@ PORTS_CATALOG = FakePorts(
 )
 
 
-def _expand_ports(migrated: dict[str, Any], graph_id: str) -> ExpandedGraph:
-    return expand_graph(
-        ProjectDocument.model_validate(migrated),
-        graph_id,
-        project_id=PORTS_PROJECT_ID,
-        ports=PORTS_CATALOG,
-    )
+@dataclass(frozen=True)
+class _PortsReading:
+    """A migrated Project as a Run of one of its Graphs reads it."""
+
+    canvas: MigratedCanvas
+    expanded: ExpandedGraph
+    root: str
+
+
+def _expand_ports(migrated: dict[str, Any], graph_id: str) -> _PortsReading:
+    canvas = canvas_of(migrated)
+    expanded = canvas.expand(PORTS_PROJECT_ID, PORTS_CATALOG)
+    return _PortsReading(canvas, expanded, graph_id)
 
 
 def _values_at(
-    expanded: ExpandedGraph, graph_id: str, node_id: str, *call_path: str
+    reading: _PortsReading, graph_id: str, node_id: str, *call_path: str
 ) -> list[tuple[str, str]]:
     """What reaches one step as ``(port, source)``, lists in the order they are read.
 
     A source is the id of the step an edge reads, or of the origin held there.
     """
-    key = InstanceKey(PORTS_PROJECT_ID, graph_id, call_path, node_id)
-    instance = expanded.instances[key]
+    canvas = reading.canvas
+    key = canvas.instance(PORTS_PROJECT_ID, reading.root, call_path, node_id)
+    assert key.node_id == canvas.new_id(graph_id, node_id)
+    instance = reading.expanded.instances[key]
     plugs = [plug.id for plug in instance.node.input_plugs]
     values = [
-        (connection.edge.to_port, connection.edge.to_plug, connection.source.node_id)
+        (
+            connection.edge.to_port,
+            connection.edge.to_plug,
+            canvas.old_id(connection.source.node_id),
+        )
         for connection in instance.connections
     ]
     values += [
@@ -3188,7 +3173,7 @@ def test_ports_migration_resolves_boundaries_wired_to_a_call(
         ("items", "y"),
     ]
     assert _values_at(expanded, "a", "sink") == [("rows", "collect")]
-    assert expanded.broken == ()
+    assert expanded.expanded.broken == ()
     assert caplog.text == ""
     a = migrated["graphs"][order.index("a")]["document"]
     paths = {edge["id"]: edge["conversion_path"] for edge in a["edges"]}
@@ -3857,11 +3842,11 @@ def test_ports_migration_round_trips_heads_and_checkpoints(
         command.upgrade(config, "0014_presentation_cards")
         asyncio.run(_seed_project_document(round_trip_url, before))
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015_derived_graph_ports")
         after_upgrade = asyncio.run(_stored_project_documents(round_trip_url))
         assert after_upgrade == [expected] * 102
         for document in after_upgrade:
-            ProjectDocument.model_validate(document)
+            canvas_of(document)
 
         # The downgrade changes nothing in the documents.
         command.downgrade(config, "0014_presentation_cards")
@@ -3870,7 +3855,7 @@ def test_ports_migration_round_trips_heads_and_checkpoints(
         )
 
         # Re-upgrading an already migrated document changes nothing either.
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015_derived_graph_ports")
         assert (
             asyncio.run(_stored_project_documents(round_trip_url)) == [expected] * 102
         )
@@ -3905,7 +3890,7 @@ def test_ports_migration_writes_only_the_rows_it_changes(
                     BEGIN INSERT INTO writes VALUES ('{table}'); END
                 """)
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015_derived_graph_ports")
 
         with engine.connect() as connection:
             writes = connection.scalars(text("SELECT source FROM writes")).all()

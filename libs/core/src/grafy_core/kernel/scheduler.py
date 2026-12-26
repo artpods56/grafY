@@ -446,7 +446,7 @@ class _Scheduler:
             logger.error(
                 "computation_failed node_id=%s graph_id=%s",
                 record.plan.representative.key.node_id,
-                record.plan.representative.key.graph_id,
+                record.plan.representative.node.graph_id,
                 exc_info=exc,
             )
             try:

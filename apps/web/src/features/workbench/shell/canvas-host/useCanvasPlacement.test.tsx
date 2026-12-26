@@ -7,12 +7,14 @@ import type {
   ArtifactCardEdge,
 } from "../../artifacts/card-presentation";
 import type { GraphCommand } from "../../authoring/graph-document";
+import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import { createWorkflowNodeData } from "../../authoring/types";
+import { FRAME_PADDING_CELLS } from "../../cell-canvas/cleanup/model";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import type { TaskAssembly } from "../../authoring/task-assembly";
 import { renderHook } from "../../test/renderHook";
 import { richRegistry } from "../../cell-canvas/cell-config-fixtures.test-support";
-import { planStepPlacement } from "./placement";
+import { NEXT_STEP_GAP_CELLS, planStepPlacement } from "./placement";
 import {
   useCanvasPlacement,
   type UseCanvasPlacementInput,
@@ -23,7 +25,7 @@ const emptyCards = (): ArtifactCardCanvasState => ({
   nodes: [],
   bindings: [],
   edges: [],
-  annotations: [],
+  notes: [],
 });
 
 const consumeSpec = nodeSpecFixture({
@@ -73,13 +75,24 @@ function harness(overrides: Partial<UseCanvasPlacementInput> = {}): {
     localAuthoringEnabledRef: { current: true },
     selectedNodeIds: [],
     cellScene: null,
+    graphAtPoint: () => null,
     canvasSectionRef: { current: null },
     screenToCanvasPoint: (point) => point,
     nodesRef: { current: [] },
     edgesRef: { current: [] },
     cardLayerRef: { current: state.cards },
     authoredDocumentRef: {
-      current: { name: "Graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: {
+        name: "Graph",
+        graphs: [],
+        nodes: [],
+        edges: [],
+        origins: [],
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
+      },
     },
     newCatalogNodeData: (spec) => createWorkflowNodeData(spec),
     commitCardLayer: (update) => {
@@ -363,28 +376,27 @@ describe("useCanvasPlacement.placeOutputCard", () => {
 });
 
 describe("useCanvasPlacement.addAnnotation", () => {
-  it("creates a named graph around the selection without creating a document", async () => {
+  it("places a note even while steps are selected", async () => {
     const { input, state, applyAuthoringCommands } = harness({
       selectedNodeIds: ["ocr", "match"],
     });
     const rendered = await renderHook(useCanvasPlacement, input);
     rendered.result.current.addAnnotation("section");
-    const [frame] = state.cards.annotations;
-    expect(frame?.data.memberIds).toEqual(["ocr", "match"]);
-    expect(frame?.selected).toBe(true);
+    expect(state.cards.notes).toHaveLength(1);
+    expect(state.cards.notes[0]?.selected).toBe(true);
     expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
     expect(applyAuthoringCommands).not.toHaveBeenCalled();
   });
 
-  it("opens a text note and a section for typing where they land", async () => {
+  it("opens a text note for typing where it lands", async () => {
     const { input, state } = harness();
     const rendered = await renderHook(useCanvasPlacement, input);
 
     rendered.result.current.addAnnotation("text", { x: 1, y: 2 });
     rendered.result.current.addAnnotation("section", { x: 3, y: 4 });
 
-    const added = state.cards.annotations;
-    expect(added.map((annotation) => annotation.position)).toEqual([
+    const added = state.cards.notes;
+    expect(added.map((note) => note.position)).toEqual([
       { x: 1, y: 2 },
       { x: 3, y: 4 },
     ]);
@@ -411,10 +423,161 @@ describe("useCanvasPlacement.addAnnotation", () => {
 
     rendered.result.current.addAnnotation("text", { x: 1, y: 2 });
 
-    expect(state.cards.annotations).toHaveLength(0);
+    expect(state.cards.notes).toHaveLength(0);
     expect(input.canvasSelection.clearWorkflowSelection).not.toHaveBeenCalled();
     expect(input.setInlineEditingCardId).not.toHaveBeenCalled();
     expect(input.setShapesMenuOpen).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("useCanvasPlacement inside a Graph", () => {
+  const FRAME = "graph:read";
+
+  /** The Graph `read` around one step, `ocr`, with a loose step beside it. */
+  function readGraph(overrides: Partial<UseCanvasPlacementInput> = {}) {
+    const ocr = addNodeCommand(
+      "ocr",
+      createWorkflowNodeData(consumeSpec),
+      { x: 50, y: 100 },
+      "read",
+    ).node;
+    const loose = { ...ocr, id: "loose", graph_id: null };
+    const box = (id: string, col: number, row: number, widthCells: number) => ({
+      id,
+      title: id,
+      subtitle: "",
+      col,
+      row,
+      widthCells,
+      heightCells: 9,
+      ports: [],
+    });
+    return harness({
+      authoredDocumentRef: {
+        current: {
+          name: "Project",
+          graphs: [{ id: "read", name: "Read", color: "#475569" }],
+          nodes: [ocr, loose],
+          edges: [],
+          origins: [],
+          cards: [],
+          bindings: [],
+          notes: [],
+          views: [],
+        },
+      },
+      cellScene: {
+        graph: {
+          cards: [
+            { ...box(FRAME, 0, 0, 14), heightCells: 15 },
+            box("ocr", 2, 4, 10),
+            box("loose", 60, 4, 10),
+          ],
+          pipes: [],
+        },
+        surfaceById: {},
+      },
+      ...overrides,
+    });
+  }
+
+  it("gives a dropped step the Graph under the pointer", async () => {
+    const graphAtPoint = vi.fn(() => "read");
+    const { input, applyAuthoringCommands } = readGraph({ graphAtPoint });
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.addCatalogNode(consumeSpec, { x: 75, y: 125 });
+
+    expect(graphAtPoint).toHaveBeenCalledWith({ x: 75, y: 125 });
+    expect(commandsApplied(applyAuthoringCommands)[0]?.node).toMatchObject({
+      graph_id: "read",
+      position: { x: 75, y: 125 },
+    });
+  });
+
+  it("places a step beside a held member, on what its frame covers", async () => {
+    const { input, applyAuthoringCommands } = readGraph({
+      selectedNodeIds: ["ocr"],
+    });
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.addCatalogNode(consumeSpec);
+
+    expect(commandsApplied(applyAuthoringCommands)[0]?.node).toMatchObject({
+      graph_id: "read",
+      position: { x: 13 * 25, y: 4 * 25 },
+    });
+  });
+
+  it("adds to the Graph whose frame is held, right of its members", async () => {
+    const { input, applyAuthoringCommands } = readGraph({
+      selectedNodeIds: [FRAME],
+    });
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.addCatalogNode(consumeSpec);
+
+    const added = commandsApplied(applyAuthoringCommands)[0]?.node;
+    expect(added?.graph_id).toBe("read");
+    expect(added?.position.x).toBe(
+      (14 - FRAME_PADDING_CELLS + NEXT_STEP_GAP_CELLS) * 25,
+    );
+  });
+
+  it("leaves a step beside a loose one outside every Graph", async () => {
+    const { input } = readGraph({ graphAtPoint: () => "read" });
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    const beside = rendered.result.current.newStepBeside(
+      consumeSpec,
+      "loose",
+      {},
+    );
+    const member = rendered.result.current.newStepBeside(
+      consumeSpec,
+      "ocr",
+      {},
+    );
+
+    expect(beside.graph_id).toBeNull();
+    expect(member.graph_id).toBe("read");
+  });
+
+  it("puts a card for an output in the Graph of its step", async () => {
+    const { input, state } = readGraph();
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.placeOutputCard("ocr", "out", { x: 0, y: 0 });
+
+    expect(state.cards.nodes[0]?.graphId).toBe("read");
+  });
+
+  it("writes a comment in the Graph all the held cards are in", async () => {
+    const member = readGraph({ selectedNodeIds: ["ocr"] });
+    const mixed = readGraph({ selectedNodeIds: ["ocr", "loose"] });
+    const memberHook = await renderHook(useCanvasPlacement, member.input);
+    const mixedHook = await renderHook(useCanvasPlacement, mixed.input);
+
+    memberHook.result.current.addComment();
+    mixedHook.result.current.addComment();
+
+    expect(member.state.cards.notes[0]?.graphId).toBe("read");
+    expect(mixed.state.cards.notes[0]?.graphId).toBeNull();
+  });
+
+  it("cuts an area out of a scan in the Graph of the step it reads", async () => {
+    const { input } = readGraph();
+    const commit = vi.mocked(input.commitAuthoringCommands);
+    const rendered = await renderHook(useCanvasPlacement, input);
+
+    rendered.result.current.placeTiffWindow(
+      nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+      { kind: "output", nodeId: "ocr", port: "out" },
+      { page: 0, col: 0, row: 0, width: 10, height: 10 },
+      false,
+    );
+
+    expect(commandsApplied(commit)[0]?.node.graph_id).toBe("read");
   });
 });
 
@@ -486,6 +649,7 @@ it("rechecks the latest document for area bindings at Apply", async () => {
     ...input.authoredDocumentRef.current,
     origins: [
       {
+        role: "constant",
         id: "binding",
         to_node: "area",
         to_port: "config.width",

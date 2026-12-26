@@ -15,7 +15,7 @@ import {
 } from "../../authoring/collection";
 import {
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
   type AuthoredGraphDocument,
 } from "../../authoring/graph-document";
 import { copyNodeSettings } from "../../authoring/node-settings-clipboard";
@@ -99,7 +99,7 @@ function layer(
     nodes: [],
     edges: [],
     bindings: [],
-    annotations: [],
+    notes: [],
     ...patch,
   };
 }
@@ -108,12 +108,16 @@ function documentOf(
   nodes: AuthoredGraphDocument["nodes"] = [],
 ): AuthoredGraphDocument {
   return authoredGraphDocument(
-    createGraphDraft({
+    createCanvasDraft({
       name: "Workflow",
+      graphs: [],
       nodes,
       edges: [],
       origins: [],
-      agents: [],
+      cards: [],
+      bindings: [],
+      notes: [],
+      views: [],
     }),
   );
 }
@@ -129,25 +133,32 @@ function savedNode(id: string, operatorId: string, kind = "builtin" as const) {
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
     layout: null,
+    refresh_generation: 0,
   };
 }
 
 describe("selectedCardIds", () => {
-  it("lists nodes, then agents, then cards, then notes", () => {
+  it("lists nodes, then cards, then notes", () => {
     const ids = selectedCardIds(
       [node("a", undefined, true), node("b")],
-      new Set(["agent-1"]),
       {
         nodes: [card("card-1"), card("card-2", {}, false)],
-        annotations: [
+        notes: [
           {
-            ...card("note-1"),
+            id: "note-1",
+            position: { x: 0, y: 0 },
             selected: true,
-          } as unknown as ArtifactCardCanvasState["annotations"][number],
+            data: {
+              layout: { width: 240, height: 120 },
+              text: "",
+              color: "#475569",
+            },
+          },
         ],
       },
+      new Set(),
     );
-    expect(ids).toEqual(["a", "agent-1", "card-1", "note-1"]);
+    expect(ids).toEqual(["a", "card-1", "note-1"]);
   });
 
   it("counts only what is held", () => {
@@ -246,7 +257,10 @@ describe("selectedNodesAreRunnable", () => {
         issues: ["gone"],
         inputs: [],
         outputs: [],
-        persistedNode: savedNode("broken", "test.step"),
+        persistedNode: {
+          ...savedNode("broken", "test.step"),
+          refresh_generation: 0,
+        },
       },
     };
     expect(selectedNodesAreRunnable([node("a", undefined, true)])).toBe(true);
@@ -440,6 +454,7 @@ describe("cleanupEligibility", () => {
     running: false,
     foregroundCardCount: 2,
     selectedForegroundCount: 2,
+    holdsFrame: false,
   };
 
   it.each([false, true])(

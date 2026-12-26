@@ -1,6 +1,11 @@
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from grafy_api.features.collaboration.router import (
+    _active_runs,  # pyright: ignore[reportPrivateUsage]
+)
+from grafy_api.features.runs.contracts import RunAccess
+from grafy_api.realtime.protocol import ActorPresentation, actor_display_color
 from grafy_core.domain.identity import User, WorkspaceRole
 from grafy_core.domain.runs import Run
 from grafy_testkit.fakes.projects import (
@@ -9,10 +14,6 @@ from grafy_testkit.fakes.projects import (
     ProjectTestUnitOfWork,
     new_member,
 )
-
-from grafy_api.features.collaboration.router import _active_runs  # pyright: ignore[reportPrivateUsage]
-from grafy_api.features.runs.contracts import RunAccess
-from grafy_api.realtime.protocol import ActorPresentation, actor_display_color
 
 
 async def test_active_runs_resolve_distinct_starters_once_in_run_order() -> None:
@@ -29,7 +30,7 @@ async def test_active_runs_resolve_distinct_starters_once_in_run_order() -> None
         Run(
             workspace_id=workspace.id,
             project_id=project_id,
-            graph_id="main",
+            scope_graph_id="main",
             targets=(),
             started_by_user_id=user_id,
         )
@@ -78,7 +79,7 @@ async def test_active_runs_without_starters_skip_identity_lookup() -> None:
         Run(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
+            scope_graph_id=graph_id,
             targets=(),
             started_by_user_id=None,
         )

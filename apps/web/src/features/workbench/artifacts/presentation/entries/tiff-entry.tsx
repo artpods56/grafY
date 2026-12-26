@@ -98,15 +98,8 @@ function PlainTiffPane({
   );
   const liveTool = useLiveNodeTool({
     workspaceId,
-    projectId: liveTools?.projectId ?? null,
-    graphId: liveTools?.graphId ?? null,
-    projectGraphs: liveTools?.projectGraphs,
-    secretStatusesByGraph: liveTools?.secretStatusesByGraph,
+    host: liveTools ?? null,
     selection,
-    nodes: liveTools?.nodes ?? [],
-    edges: liveTools?.edges ?? [],
-    registry: liveTools?.registry ?? null,
-    canStartRun: liveTools?.canStartRun ?? false,
     scopeKey: `${artifact.artifact_id}:${page}`,
   });
   const canTry =

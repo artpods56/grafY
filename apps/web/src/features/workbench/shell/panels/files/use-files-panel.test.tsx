@@ -3,11 +3,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
-import { libraryFoldersApi, type GraphDefinition } from "@/lib/api";
+import { libraryFoldersApi, type CanvasGraph } from "@/lib/api";
 import { createWorkflowNodeData } from "../../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../../test-fixtures";
 import type { ProjectFilesModel } from "./project-files-model";
-import { listGraphInstances } from "@/lib/api/runs";
 import { renderHook } from "../../../test/renderHook";
 import { useFilesPanel, type FilesPanelInput } from "./use-files-panel";
 
@@ -20,62 +19,12 @@ const spec = nodeSpecFixture({
   ],
 });
 
-function definition(id: string, title: string): GraphDefinition {
-  return {
-    id,
-    name: id,
-    document: {
-      schema_version: 7,
-      agents: [],
-      edges: [],
-      origins: [],
-      nodes: [
-        {
-          id: "matcher",
-          operator_id: spec.operator_id,
-          operator_version: 1,
-          kind: "builtin",
-          input_plugs: [],
-          artifact_type_bindings: [],
-          position,
-        },
-      ],
-      presentation: {
-        annotations: [],
-        bindings: [],
-        views: [],
-        cards: [
-          { id: "output", position, title },
-          { id: "disconnected", position, title: "Unlinked card" },
-          {
-            id: "scan",
-            position,
-            title: "Map sheet",
-            artifact_ref: {
-              artifact_id: "5687b796-2f4d-40c3-b43c-8e4d60f8e6e5",
-              artifact_type: "file.jpeg",
-              schema_version: 1,
-            },
-          },
-        ],
-        links: [
-          {
-            id: "places-link",
-            source_node_id: "matcher",
-            source_port_name: "rows",
-            target_card_id: "output",
-          },
-        ],
-      },
-    },
-  };
+function graph(id: string, name: string): CanvasGraph {
+  return { id, name, color: "#475569" };
 }
 
-it("reads the live canvas and preserves named outputs and fixed sources from older saved definitions", () => {
-  const graphs = [
-    definition("main", "Old title"),
-    definition("lookup", "Mogilev 1850"),
-  ];
+it("reads the live canvas and keeps named outputs of every Graph", () => {
+  const graphs = [graph("main", "Main"), graph("lookup", "Lookup")];
   const snapshot = JSON.stringify(graphs);
   const read = vi.fn<(model: ProjectFilesModel) => void>();
   const noop = () => undefined;
@@ -86,28 +35,81 @@ it("reads the live canvas and preserves named outputs and fixed sources from old
       openGraphId: "main",
       graphs,
       openNodes: [
-        { id: "matcher", position, data: createWorkflowNodeData(spec) },
+        {
+          id: "matcher",
+          graphId: "main",
+          position,
+          data: createWorkflowNodeData(spec),
+        },
+        {
+          id: "lookup-matcher",
+          graphId: "lookup",
+          position,
+          data: createWorkflowNodeData(spec),
+        },
       ],
       openOrigins: [],
       openCards: [
         {
           id: "output",
+          graphId: "main",
           position,
           data: { mode: null, layout: null, title: "Approved places" },
         },
-        { id: "unnamed", position, data: { mode: null, layout: null } },
+        {
+          id: "unnamed",
+          graphId: "main",
+          position,
+          data: { mode: null, layout: null },
+        },
         {
           id: "unlinked",
+          graphId: "main",
           position,
           data: { mode: null, layout: null, title: "Scratch" },
         },
+        {
+          id: "lookup-output",
+          graphId: "lookup",
+          position,
+          data: { mode: null, layout: null, title: "Mogilev 1850" },
+        },
+        {
+          id: "scan",
+          graphId: "lookup",
+          position,
+          data: {
+            mode: null,
+            layout: null,
+            title: "Map sheet",
+            artifactRef: {
+              artifact_id: "5687b796-2f4d-40c3-b43c-8e4d60f8e6e5",
+              artifact_type: "file.jpeg",
+              schema_version: 1,
+            },
+          },
+        },
       ],
-      openLinks: ["output", "unnamed"].map((target) => ({
-        id: target,
-        source: "matcher",
-        target,
-        data: { sourcePortName: "rows" },
-      })),
+      openLinks: [
+        {
+          id: "output",
+          source: "matcher",
+          target: "output",
+          data: { sourcePortName: "rows" },
+        },
+        {
+          id: "unnamed",
+          source: "matcher",
+          target: "unnamed",
+          data: { sourcePortName: "rows" },
+        },
+        {
+          id: "lookup-output",
+          source: "lookup-matcher",
+          target: "lookup-output",
+          data: { sourcePortName: "rows" },
+        },
+      ],
       instanceStates: {},
       statesLoaded: true,
       registry: {
@@ -154,16 +156,11 @@ it("reads the live canvas and preserves named outputs and fixed sources from old
   expect(JSON.stringify(graphs)).toBe(snapshot);
 });
 
-vi.mock("@/lib/api/runs", () => ({ listGraphInstances: vi.fn() }));
-
-it("reads each other Graph once on room ready and again on a later push", async () => {
+it("reads every Graph of the live canvas without a per-Graph instance list", async () => {
   vi.spyOn(libraryFoldersApi, "listTree").mockResolvedValue({
     items: [],
     folders: [],
   });
-  const list = vi
-    .mocked(listGraphInstances)
-    .mockResolvedValue({ instances: [] });
   const noop = () => undefined;
   const initial: FilesPanelInput = {
     workspaceId: "workspace",
@@ -195,19 +192,35 @@ it("reads each other Graph once on room ready and again on a later push", async 
     openGraphId: "main",
     refreshToken: 2,
     statesLoaded: true,
-    graphs: ["main", "lookup", "places"].map((id) => definition(id, id)),
+    graphs: ["main", "lookup", "places"].map((id) => graph(id, id)),
+    openNodes: ["main", "lookup", "places"].map((id) => ({
+      id: `${id}-matcher`,
+      graphId: id,
+      position,
+      data: createWorkflowNodeData(spec),
+    })),
+    openCards: ["lookup", "places"].map((id) => ({
+      id: `${id}-output`,
+      graphId: id,
+      position,
+      data: { mode: null, layout: null, title: id },
+    })),
+    openLinks: ["lookup", "places"].map((id) => ({
+      id: `${id}-output`,
+      source: `${id}-matcher`,
+      target: `${id}-output`,
+      data: { sourcePortName: "rows" },
+    })),
   };
 
   await hook.rerender(ready);
 
-  expect(list.mock.calls.map((call) => call[2])).toEqual(["lookup", "places"]);
-
-  await hook.rerender({ ...ready, refreshToken: 3 });
-
-  expect(list.mock.calls.map((call) => call[2])).toEqual([
-    "lookup",
-    "places",
-    "lookup",
-    "places",
-  ]);
+  expect(
+    hook.result.current.model.sections.map((section) => section.graphId),
+  ).toEqual(["main", "lookup", "places"]);
+  expect(
+    hook.result.current.model.sections.flatMap((section) =>
+      section.results.map((result) => result.name),
+    ),
+  ).toEqual(["lookup", "places"]);
 });

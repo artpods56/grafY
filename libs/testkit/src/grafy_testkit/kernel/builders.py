@@ -1,7 +1,7 @@
-"""Hand-built expanded graphs for the kernel fingerprint tests.
+"""Hand-built canvases and expanded graphs for kernel and Run tests.
 
-Builders here construct the pinned kernel types directly (``GraphNode``,
-``GraphEdge``, ``GraphOrigin`` folded into ``ExpandedInstance`` and
+Builders here construct the pinned kernel types directly (``CanvasNode``,
+``CanvasEdge``, ``CanvasOrigin`` folded into ``ExpandedInstance`` and
 ``ExpandedGraph``) so a test can move one input at a time and nothing else
 moves. No I/O, no clocks, no sleeps.
 """
@@ -14,14 +14,15 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasOrigin,
     GraphArtifactTypeBinding,
     GraphConversion,
-    GraphEdge,
     GraphInputPlug,
-    GraphNode,
     GraphNodeKind,
     GraphNodeLayout,
-    GraphOrigin,
     GraphPoint,
     GraphProjection,
 )
@@ -33,12 +34,12 @@ from grafy_core.kernel.instances import (
     InstanceKey,
 )
 from grafy_core.kernel.interface import PortResolver, ResolvedPorts
+from grafy_core.kernel.project import CALL_NODE_KIND, CanvasDocument
 from grafy_core.kernel.registry_ports import resolve_ports
 from grafy_core.nodes import InputPortSpec, OutputPortSpec
 from grafy_core.plugins import NodeCachePolicy
 
 DEFAULT_PROJECT_ID = "project-1"
-DEFAULT_GRAPH_ID = "graph-1"
 
 ARTIFACT_ID_ONE = UUID("00000000-0000-0000-0000-000000000401")
 ARTIFACT_ID_TWO = UUID("00000000-0000-0000-0000-000000000402")
@@ -84,8 +85,8 @@ def make_node(
     bindings: Sequence[tuple[str, str, int]] = (),
     position: tuple[float, float] = (0.0, 0.0),
     width: float | None = None,
-) -> GraphNode:
-    return GraphNode(
+) -> CanvasNode:
+    return CanvasNode(
         kind=kind,
         id=node_id,
         operator_id=operator_id,
@@ -111,8 +112,8 @@ def make_edge(
     conversion: Sequence[tuple[str, int]] = (),
     enabled: bool = True,
     route_offset: tuple[float, float] | None = None,
-) -> GraphEdge:
-    return GraphEdge(
+) -> CanvasEdge:
+    return CanvasEdge(
         id=edge_id,
         from_node=from_node,
         from_port=from_port,
@@ -140,8 +141,8 @@ def make_origin(
     value: ArtifactRef | None = None,
     collection_mode: CollectionMode = "direct",
     conversion: Sequence[tuple[str, int]] = (),
-) -> GraphOrigin:
-    return GraphOrigin(
+) -> CanvasOrigin:
+    return CanvasOrigin(
         id=origin_id,
         to_node=to_node,
         to_port=to_port,
@@ -158,8 +159,80 @@ def make_origin(
     )
 
 
+def make_graph(
+    graph_id: str,
+    *,
+    name: str | None = None,
+    empty_position: tuple[float, float] | None = None,
+) -> CanvasGraph:
+    return CanvasGraph(
+        id=graph_id,
+        name=graph_id if name is None else name,
+        color="#4A7DFF",
+        empty_position=(
+            None
+            if empty_position is None
+            else GraphPoint(x=empty_position[0], y=empty_position[1])
+        ),
+    )
+
+
+def in_graph(graph_id: str, *nodes: CanvasNode) -> tuple[CanvasNode, ...]:
+    return tuple(node.model_copy(update={"graph_id": graph_id}) for node in nodes)
+
+
+def make_call(
+    node_id: str,
+    callee: str,
+    *,
+    plugs: Sequence[tuple[str, str]] = (),
+    position: tuple[float, float] = (0.0, 0.0),
+) -> CanvasNode:
+    return make_node(
+        node_id,
+        kind=CALL_NODE_KIND,
+        operator_id=callee,
+        plugs=plugs,
+        position=position,
+    )
+
+
+def framed(
+    graph_id: str, contents: CanvasDocument, *, name: str | None = None
+) -> CanvasDocument:
+    """``contents``, drawn loose, as the one Graph of its canvas."""
+    return CanvasDocument(
+        graphs=(make_graph(graph_id, name=name),),
+        nodes=in_graph(graph_id, *contents.nodes),
+        edges=contents.edges,
+        cards=tuple(
+            card.model_copy(update={"graph_id": graph_id}) for card in contents.cards
+        ),
+        origins=contents.origins,
+        bindings=contents.bindings,
+        notes=tuple(
+            note.model_copy(update={"graph_id": graph_id}) for note in contents.notes
+        ),
+        views=contents.views,
+    )
+
+
+def join_canvases(*parts: CanvasDocument) -> CanvasDocument:
+    """One canvas with everything the parts hold. Ids must differ between them."""
+    return CanvasDocument(
+        graphs=tuple(graph for part in parts for graph in part.graphs),
+        nodes=tuple(node for part in parts for node in part.nodes),
+        edges=tuple(edge for part in parts for edge in part.edges),
+        cards=tuple(card for part in parts for card in part.cards),
+        origins=tuple(origin for part in parts for origin in part.origins),
+        bindings=tuple(binding for part in parts for binding in part.bindings),
+        notes=tuple(note for part in parts for note in part.notes),
+        views=tuple(view for part in parts for view in part.views),
+    )
+
+
 def incoming_order(
-    edge: GraphEdge,
+    edge: CanvasEdge,
 ) -> tuple[str, str]:
     """The stable per-target order the kernel expands connections in."""
     return (edge.to_port, edge.to_plug or "")
@@ -194,19 +267,18 @@ def _topological_order(
 class ExpandedGraphBuilder:
     """Places instances under explicit keys, then wires them key to key.
 
-    Unlike a saved document, a builder can hold two instances of one node
+    Unlike a saved canvas, a builder can hold two instances of one node
     content at two call paths, which is what the shared-computation rule of
     ADR 0020 is about.
     """
 
     project_id: str = DEFAULT_PROJECT_ID
-    graph_id: str = DEFAULT_GRAPH_ID
     instances: dict[InstanceKey, ExpandedInstance] = field(default_factory=dict)
     feeders: dict[InstanceKey, list[Connection]] = field(default_factory=dict)
 
     def add_instance(
         self,
-        node: GraphNode,
+        node: CanvasNode,
         *,
         node_id: str | None = None,
         call_path: tuple[str, ...] = (),
@@ -215,7 +287,6 @@ class ExpandedGraphBuilder:
     ) -> InstanceKey:
         key = InstanceKey(
             project_id=self.project_id,
-            graph_id=self.graph_id,
             call_path=call_path,
             node_id=node.id if node_id is None else node_id,
             map_index=map_index,
@@ -269,7 +340,7 @@ class ExpandedGraphBuilder:
         self.add_connection(target, connection)
         return connection
 
-    def attach_origin(self, target: InstanceKey, origin: GraphOrigin) -> None:
+    def attach_origin(self, target: InstanceKey, origin: CanvasOrigin) -> None:
         instance = self.instances[target]
         self.instances[target] = replace(instance, origins=(*instance.origins, origin))
 
@@ -288,7 +359,6 @@ class ExpandedGraphBuilder:
             )
         return ExpandedGraph(
             project_id=self.project_id,
-            graph_id=self.graph_id,
             instances=dict(self.instances),
             order=(
                 tuple(order)
@@ -299,12 +369,11 @@ class ExpandedGraphBuilder:
 
 
 def expand_document(
-    nodes: Sequence[GraphNode],
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    nodes: Sequence[CanvasNode],
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
     *,
     project_id: str = DEFAULT_PROJECT_ID,
-    graph_id: str = DEFAULT_GRAPH_ID,
     call_path: tuple[str, ...] = (),
     refresh_generations: Mapping[str, int] = MappingProxyType({}),
     order: Sequence[InstanceKey] | None = None,
@@ -315,7 +384,7 @@ def expand_document(
     ``(to_port, to_plug or "")`` order with document order breaking ties, and
     origins in the order they were written.
     """
-    builder = ExpandedGraphBuilder(project_id=project_id, graph_id=graph_id)
+    builder = ExpandedGraphBuilder(project_id=project_id)
     keys = {node.id: builder.add_instance(node, call_path=call_path) for node in nodes}
     for edge in sorted(
         (edge for edge in edges if edge.enabled),
@@ -337,7 +406,7 @@ class FakeFacts:
     """``FingerprintFacts`` stand-in with settable deployment facts.
 
     Implementation digests are keyed by operator id, cache policies and secret
-    revisions by node id: the fake ignores project, graph and call path on
+    revisions by node id: the fake ignores project and call path on
     purpose, so a fact follows what a node runs rather than where it sits.
     """
 
@@ -346,10 +415,10 @@ class FakeFacts:
     cache_policies: Mapping[str, NodeCachePolicy] = MappingProxyType({})
     secrets: Mapping[str, Mapping[str, str]] = MappingProxyType({})
 
-    def implementation_digest(self, node: GraphNode) -> str:
+    def implementation_digest(self, node: CanvasNode) -> str:
         return self.implementations.get(node.operator_id, self.default_implementation)
 
-    def cache_policy(self, node: GraphNode) -> NodeCachePolicy:
+    def cache_policy(self, node: CanvasNode) -> NodeCachePolicy:
         return self.cache_policies.get(node.id, NodeCachePolicy.EXACT)
 
     def secret_revisions(self, key: InstanceKey) -> Mapping[str, str]:
@@ -395,7 +464,7 @@ class FakePorts:
 
     operators: Mapping[str, FakeOperator]
 
-    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+    def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
         operator = self.operators.get(node.operator_id)
         if operator is None or operator.version != node.operator_version:
             return None
@@ -415,7 +484,6 @@ _PORTS_CONTRACT: PortResolver = FakePorts({})
 __all__ = [
     "ARTIFACT_ID_ONE",
     "ARTIFACT_ID_TWO",
-    "DEFAULT_GRAPH_ID",
     "DEFAULT_PROJECT_ID",
     "ExpandedGraphBuilder",
     "FakeFacts",
@@ -423,10 +491,15 @@ __all__ = [
     "FakePorts",
     "CollectionMode",
     "expand_document",
+    "framed",
+    "in_graph",
     "incoming_order",
+    "join_canvases",
     "make_bindings",
+    "make_call",
     "make_conversions",
     "make_edge",
+    "make_graph",
     "make_node",
     "make_origin",
     "make_plugs",

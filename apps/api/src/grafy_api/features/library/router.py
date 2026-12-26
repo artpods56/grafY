@@ -63,7 +63,6 @@ async def save_library_artifact_from_instance(
     return await service.save_from_instance(
         workspace_id=access.workspace_id,
         project_id=body.project_id,
-        graph_id=body.graph_id,
         call_path=body.call_path,
         map_index=body.map_index,
         result_fingerprint=body.result_fingerprint,

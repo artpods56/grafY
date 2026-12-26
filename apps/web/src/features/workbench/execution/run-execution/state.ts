@@ -1,7 +1,7 @@
 import {
   getInstanceResult,
   getInstanceResults,
-  listGraphInstances,
+  listProjectInstances,
 } from "@/lib/api/runs";
 import type {
   ArtifactOutputValue,
@@ -61,7 +61,7 @@ export function overlayStatusForInstance(
   }
 }
 
-/** An instance of the Graph a person is looking at, not one behind a call node. */
+/** A step as it stands on the canvas, not a run of it behind a call node. */
 export function isRootInstance(instance: InstanceState): boolean {
   return (
     instance.key.call_path.length === 0 &&
@@ -70,11 +70,10 @@ export function isRootInstance(instance: InstanceState): boolean {
 }
 
 /**
- * State per node id for the open Graph.
+ * State per node id for the steps on the canvas.
  *
- * Instances addressed through a call node, or one mapped item of a collection,
- * belong to the same Graph but not to a card on this canvas, so they are left
- * out rather than collapsed onto their outer node.
+ * What a step holds inside a call, or for one mapped item of a collection, is
+ * another instance of it, so those are left out rather than shown as its own.
  */
 export function instanceStateByNodeId(
   instances: readonly InstanceState[],
@@ -168,7 +167,7 @@ export function runNodeResultFromInstance(
 /**
  * Publish derived instance state onto the canvas overlays.
  *
- * Only nodes this snapshot names move, so an instance that left the Graph (a
+ * Only nodes this snapshot names move, so an instance that left the canvas (a
  * deleted node, or one a collaborator has not yet added here) keeps whatever
  * the canvas already showed instead of being silently reset.
  */
@@ -228,7 +227,7 @@ export const IDLE_OVERLAY = { status: "idle" } as const;
 const RESULT_BATCH_SIZE = 100;
 
 export interface InstanceSnapshot {
-  /** Derived state for every root instance of the Graph, in document order. */
+  /** Derived state for every instance of the Project, in document order. */
   readonly instances: readonly InstanceState[];
   /** The stored results those instances point at, one per node id. */
   readonly results: readonly RunNodeResult[];
@@ -238,19 +237,17 @@ export interface InstanceSnapshot {
 export async function loadInstanceSnapshot(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   options: {
     signal?: AbortSignal;
-    /** Read results only for these nodes; state always covers the whole Graph. */
+    /** Read results only for these nodes; state always covers the whole canvas. */
     onlyNodeIds?: ReadonlySet<string>;
     /** Skip results already held under this fingerprint for the node. */
     loadedFingerprints?: ReadonlyMap<string, string>;
   } = {},
 ): Promise<InstanceSnapshot> {
-  const instances = await listGraphInstances(
+  const instances = await listProjectInstances(
     workspaceId,
     projectId,
-    graphId,
     options.signal,
   );
   const wanted = instances.instances.filter(
@@ -270,14 +267,14 @@ export async function loadInstanceSnapshot(
           await getInstanceResult(
             workspaceId,
             projectId,
-            single.key,
+            { node_id: single.key.node_id },
             options.signal,
           ),
         ]
       : await getInstanceResults(
           workspaceId,
           projectId,
-          { graph_id: graphId, node_ids: batch.map(({ key }) => key.node_id) },
+          { node_ids: batch.map(({ key }) => key.node_id) },
           options.signal,
         );
     for (const item of stored) {

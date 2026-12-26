@@ -476,15 +476,8 @@ export function TiffTextArtifact({
 
   const liveTool = useLiveNodeTool({
     workspaceId,
-    projectId: liveTools?.projectId ?? null,
-    graphId: liveTools?.graphId ?? null,
-    projectGraphs: liveTools?.projectGraphs,
-    secretStatusesByGraph: liveTools?.secretStatusesByGraph,
+    host: liveTools ?? null,
     selection: host ? selection : null,
-    nodes: liveTools?.nodes ?? [],
-    edges: liveTools?.edges ?? [],
-    registry: liveTools?.registry ?? null,
-    canStartRun: liveTools?.canStartRun ?? false,
     scopeKey: `${scanRef?.artifact_id ?? artifactRef?.artifact_id ?? "tiff"}:${window?.page ?? 0}`,
   });
   const output = useTiffLiveToolOutput(

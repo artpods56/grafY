@@ -33,9 +33,25 @@ import {
   type CellTouchDownAction,
   type OpenSpreadSnapshot,
 } from "./cell-canvas-interaction-reducer";
-import { isAnnotationCard } from "./section-containment";
+import { isBackdropCard } from "./graph-membership";
 
 const initial = createInitialCellCanvasInteractionState();
+
+function graphFrame(
+  graphId: string,
+  memberIds: readonly string[] = [],
+): CellCardSurfaceData {
+  return {
+    kind: "graph",
+    graphId,
+    name: "Ingest",
+    color: "slate",
+    memberIds,
+    callerCount: 0,
+    callability: [],
+    ports: [],
+  };
+}
 
 function card(
   id: string,
@@ -97,9 +113,7 @@ function sceneOf(
 ): Scene {
   const graph: CellGraph = { cards: [...cards], pipes };
   const index = indexGraph(graph, surfaces);
-  const foreground = cards.filter(
-    (item) => !isAnnotationCard(item.id, surfaces),
-  );
+  const foreground = cards.filter((item) => !isBackdropCard(item.id, surfaces));
   const docking = detectCellDockedJoins(
     { cards: [...foreground], pipes },
     () => "#000",
@@ -416,15 +430,7 @@ describe("card press and drag", () => {
     {
       loose: artifact(1),
       stack: artifact(3),
-      frame: {
-        kind: "annotation",
-        variant: "section",
-        memberIds: [],
-        color: "slate",
-        title: "",
-        bodyText: "",
-        layer: "under-cards",
-      },
+      frame: graphFrame("frame"),
     },
   );
 
@@ -520,28 +526,30 @@ describe("card press and drag", () => {
     ).not.toContain("commitSelection");
   });
 
-  it("drags an empty section by itself, with nothing to collide with", () => {
+  it("drags an empty frame by itself, with nothing to collide with", () => {
     const pressed = act(initial, press(board, "frame"));
     expect([...dragPhase(pressed.state).session.movingCardIds]).toEqual([
       "frame",
     ]);
-    expect(dragPhase(pressed.state).annotationsOnly).toBe(true);
+    expect(dragPhase(pressed.state).backdropOnly).toBe(true);
   });
 
-  describe("sections", () => {
-    const section: CellCardSurfaceData = {
+  describe("Graph frames", () => {
+    const section = graphFrame("section");
+    const note: CellCardSurfaceData = {
       kind: "annotation",
-      variant: "section",
-      memberIds: [],
       color: "slate",
-      title: "Ingest",
       bodyText: "",
-      layer: "under-cards",
     };
-    const land = (scene: Scene, cardId: string, cells: number) => {
+    const land = (
+      scene: Scene,
+      cardId: string,
+      cells: number,
+      options: Parameters<typeof press>[2] = {},
+    ) => {
       const pressed = act(
         initial,
-        press(scene, cardId, { worldPoint: { x: 0, y: 0 } }),
+        press(scene, cardId, { worldPoint: { x: 0, y: 0 }, ...options }),
       );
       const moved = act(pressed.state, {
         kind: "dragMove",
@@ -564,7 +572,7 @@ describe("card press and drag", () => {
         card("away", 40, 22),
       ],
       {
-        section: { ...section, memberIds: ["held"] },
+        section: graphFrame("section", ["held"]),
         held: artifact(1),
         away: artifact(1),
       },
@@ -576,10 +584,10 @@ describe("card press and drag", () => {
         "held",
         "section",
       ]);
-      expect(phase.annotationsOnly).toBe(false);
+      expect(phase.backdropOnly).toBe(false);
     });
 
-    it("carries a card by itself when the card is pressed, not the section", () => {
+    it("carries a card by itself when the card is pressed, not the frame", () => {
       const phase = dragPhase(act(initial, press(scene, "held")).state);
       expect([...phase.session.movingCardIds]).toEqual(["held"]);
     });
@@ -589,7 +597,7 @@ describe("card press and drag", () => {
         [card("held", 3, 23), card("note", 0, 0, { kind: "annotation" })],
         {
           held: artifact(1),
-          note: { ...section, variant: "note" },
+          note,
         },
       );
       const phase = dragPhase(
@@ -604,7 +612,7 @@ describe("card press and drag", () => {
       expect([...phase.session.movingCardIds].sort()).toEqual(["held", "note"]);
     });
 
-    it("lets a note keep straddling a section edge when it travels with a node", () => {
+    it("lets a note keep straddling a frame edge when it travels with a node", () => {
       const mixed = sceneOf(
         [
           card("stat", 0, 0, {
@@ -625,10 +633,10 @@ describe("card press and drag", () => {
           }),
         ],
         {
-          stat: section,
-          mov: { ...section, memberIds: ["n", "note"] },
+          stat: graphFrame("stat"),
+          mov: graphFrame("mov", ["n", "note"]),
           n: artifact(1),
-          note: { ...section, variant: "note" },
+          note,
         },
       );
       const phase = land(mixed, "mov", -20);
@@ -655,7 +663,7 @@ describe("card press and drag", () => {
 
     it("carries a member that sits outside the frame", () => {
       const apart = sceneOf(scene.graph.cards, {
-        section: { ...section, memberIds: ["away"] },
+        section: graphFrame("section", ["away"]),
         held: artifact(1),
         away: artifact(1),
       });
@@ -668,10 +676,46 @@ describe("card press and drag", () => {
       ]);
     });
 
+    const allow = { canAssignToGraph: () => true };
+
+    it("takes a card dropped inside a frame into its Graph, in the same commit", () => {
+      const phase = land(scene, "away", -30, allow);
+
+      expect(phase.membership).toEqual({
+        cardIds: ["away"],
+        graphId: "section",
+      });
+      const released = act(
+        { ...initial, phase },
+        { kind: "dragUp", pointerId: 1, now: 200 },
+      );
+      const commit = released.effects.find(
+        (effect) => effect.kind === "commitMoveCards",
+      );
+      expect(commit).toEqual({
+        kind: "commitMoveCards",
+        moves: [
+          {
+            cardId: "away",
+            col: 40 + phase.landingDelta.col,
+            row: 22 + phase.landingDelta.row,
+          },
+        ],
+        membership: { cardIds: ["away"], graphId: "section" },
+      });
+    });
+
+    it("changes no membership unless the canvas asks for it", () => {
+      expect(land(scene, "away", -30).membership).toBeNull();
+      expect(
+        land(scene, "away", -30, { canAssignToGraph: () => false }).membership,
+      ).toBeNull();
+    });
+
     it.each([-12, -16, -20])(
       "lands a card where it was dropped, %i cells over, whatever edge it crosses",
       (cells) => {
-        // `away` spans cols 40..50 and the section ends at col 30.
+        // `away` spans cols 40..50 and the frame ends at col 30.
         const phase = land(scene, "away", cells);
 
         expect(phase.landingDelta).toEqual({ col: cells, row: 0 });
@@ -1374,25 +1418,17 @@ describe("connect", () => {
     ]);
   });
 
-  it("drops a wire over a section, which takes the card the ghost showed", () => {
-    // A section spanning cols 20..50, rows 20..44, and the release aimed at
-    // its middle. The ghost lands there because annotations are not
-    // obstacles; the release must not then collide with the section card.
+  it("drops a wire over a frame, which takes the card the ghost showed", () => {
+    // A frame spanning cols 20..50, rows 20..44, and the release aimed at its
+    // middle. The ghost lands there because frames are not obstacles; the
+    // release must not then collide with the frame's card.
     const section = card("section", 20, 20, {
       kind: "annotation",
       widthCells: 30,
       heightCells: 24,
     });
     const surfaces: Record<string, CellCardSurfaceData> = {
-      section: {
-        kind: "annotation",
-        variant: "section",
-        memberIds: [],
-        color: "slate",
-        title: "Ingest",
-        bodyText: "",
-        layer: "under-cards",
-      },
+      section: graphFrame("section"),
     };
     const overSection = { x: 35 * CELL_SIZE, y: 30 * CELL_SIZE };
     const started = act(initial, {
@@ -1416,7 +1452,7 @@ describe("connect", () => {
     });
     const slot = dropped.state.lastConnectDropEmpty?.slot;
     expect(slot).toMatchObject({ widthCells: 12, heightCells: 6 });
-    // Inside the section, where the landing outline was shown.
+    // Inside the frame, where the landing outline was shown.
     expect(slot!.col).toBeGreaterThanOrEqual(20);
     expect(slot!.col + 12).toBeLessThanOrEqual(50);
     expect(slot!.row).toBeGreaterThanOrEqual(20);

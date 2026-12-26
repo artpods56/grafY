@@ -261,6 +261,24 @@ configuration. Do not replace the environment with an example file.
 
 Run the pinned release and capture the complete output:
 
+> **Single Project canvas cutover (migration `0016`, ADR 0041).** Before
+> deploying `0016` onto an existing `0015` database:
+>
+> 1. Pause any host auto-deploy job (`touch /opt/grafy/state/auto-deploy.disabled`
+>    if present) before merging to `main`.
+> 2. Run `uv run python scripts/preflight_single_canvas.py --database-url <copy-url>`
+>    against a read-only copy of the production PostgreSQL database (the script is
+>    read-only and requires the `0015` schema). Confirm zero `unreadable_document`
+>    rows and review any `orphaned`/`ambiguous` result pointers or Projects above
+>    the 100-view cap.
+> 3. Migration `0016` removes legacy `agent_*` tables and refuses `alembic downgrade`
+>    when any Project exists. Always rely on the pre-migration `pg_dump` created by
+>    `deploy-production.sh` (see *Roll back a failed release* below). After `migrate`
+>    succeeds, inspect its logs for any `removed` warnings.
+> 4. Open browser tabs running WS protocol v2 stop cleanly with
+>    `protocol_incompatible` until refreshed, and exports in format ≤ 3 are rejected
+>    after cutover.
+
 ```bash
 ssh ai-ihpan bash -s <<'REMOTE'
 set -euo pipefail
@@ -288,18 +306,6 @@ Node requests now leave from the API network. Set
 `GRAFY_EGRESS_TRUSTED_DESTINATIONS` only for deployment-owned private
 services that nodes must reach. Keep deployment egress filtering as a backstop;
 the application guard validates and pins graph-configured destinations.
-
-An Agent uses the deployment default model unless whoever configured it gave it an
-endpoint and key of its own, so set all three of `GRAFY_AGENT_DEFAULT_BASE_URL`,
-`GRAFY_AGENT_DEFAULT_MODEL` and `GRAFY_AGENT_DEFAULT_API_KEY` or no Agent can answer.
-Compose imports each of those variables into the API when it is set and leaves
-it unset when it is absent. Do not set `GRAFY_AGENT_DEFAULT_BASE_URL` to an
-empty string. The API rejects that at startup. Leave all three commented out,
-or set all three. The default endpoint may be a private model server listed in
-`GRAFY_EGRESS_TRUSTED_DESTINATIONS`; an Agent's own endpoint is not, and goes through the
-same pinned public-address guard as an LLM node's `base_url`. Agents do not fall back to
-the deployment key: an Agent that names its own endpoint needs its own key set, and
-configuring it costs the person setting it `edit_project`, not `manage_secrets`.
 
 ## Add the tiler
 

@@ -137,7 +137,7 @@ it.each(["fresh", "stale"] as const)(
 it("keeps local changes without launching", () => {
   const result = runEffectReducer(areaCommitReducer, saving, {
     ...settled,
-    result: { kind: "local", graphId: "main" },
+    result: { kind: "local" },
   });
 
   expect(result).toEqual({ state: { kind: "idle" }, effects: [] });

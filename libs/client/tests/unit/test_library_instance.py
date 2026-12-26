@@ -50,7 +50,6 @@ async def test_client_saves_exact_instance_result_with_server_selected_artifact(
     item = await client.library.save_from_instance(
         workspace,
         project_id=project,
-        graph_id="child",
         node_id="node",
         call_path=("call",),
         result_fingerprint="a" * 64,
@@ -67,7 +66,6 @@ async def test_client_saves_exact_instance_result_with_server_selected_artifact(
     )
     assert json.loads(request.content) == {
         "project_id": str(project),
-        "graph_id": "child",
         "node_id": "node",
         "call_path": ["call"],
         "map_index": None,

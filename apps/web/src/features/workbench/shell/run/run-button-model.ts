@@ -128,21 +128,28 @@ export function outOfDateSteps(
     .map((step) => step.id);
 }
 
-/** Match explicit launch targets, never upstream steps in a progress snapshot. */
+/**
+ * This tab's Run of one group of steps: the one asked of its Graph, or one that
+ * named exactly these steps. Upstream steps in a progress snapshot never match.
+ */
 export function ownRunForTargets(
   runs: readonly OwnRunState[],
   targets: ReadonlySet<string>,
+  graphId: string | null,
 ): OwnRunState | undefined {
   if (!targets.size) return;
-  return runs.findLast(
-    (run) =>
-      run.scope !== "all" &&
+  return runs.findLast((run) => {
+    if (run.scope === "all") {
+      return graphId !== null && run.scopeGraphId === graphId;
+    }
+    return (
       run.targets.length === targets.size &&
       run.targets.every(
         (target) =>
           target.call_path.length === 0 && targets.has(target.node_id),
-      ),
-  );
+      )
+    );
+  });
 }
 
 export function runButtonModel(input: RunButtonInput): RunButtonModel {

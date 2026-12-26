@@ -4,7 +4,10 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "../../authoring/graph-document";
 import {
   bindableRegistry,
   configEdge,
@@ -38,7 +41,7 @@ function documentOf(
   edges: AuthoredGraphDocument["edges"] = [],
   origins: AuthoredGraphDocument["origins"] = [],
 ): AuthoredGraphDocument {
-  return { name: "Fixture", nodes, edges, origins, agents: [] };
+  return { ...emptyCanvasDocument(), name: "Fixture", nodes, edges, origins };
 }
 
 type ConfigSections = Record<string, Record<string, boolean>>;

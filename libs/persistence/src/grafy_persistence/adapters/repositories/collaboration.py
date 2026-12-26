@@ -9,7 +9,7 @@ from grafy_core.domain.collaboration import (
     ProjectHead,
 )
 from grafy_core.domain.errors import ConcurrentWriteError
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -88,7 +88,7 @@ class SqlCollaborationRepository(CollaborationRepositoryPort):
             checkpoint_sequence=cast(int, row["checkpoint_sequence"]),
             checkpoint_revision=cast(int, row["checkpoint_revision"]),
             name=cast(str, row["name"]),
-            document=cast(ProjectDocument, row["document"]),
+            document=cast(CanvasDocument, row["document"]),
             updated_at=row["updated_at"],
         )
 

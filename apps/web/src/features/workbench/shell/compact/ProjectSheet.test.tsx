@@ -26,9 +26,10 @@ function graphMenu(overrides: Partial<GraphMenuModel> = {}): GraphMenuModel {
     open: false,
     setOpen: vi.fn(),
     graphs: [
-      { id: "g1", name: "Main" },
-      { id: "g2", name: "Report" },
-    ] as unknown as GraphMenuModel["graphs"],
+      { id: "g1", name: "Main", color: "#475569" },
+      { id: "g2", name: "Report", color: "#475569" },
+    ],
+    nodes: [],
     openGraph: { id: "g1", name: "Main" } as GraphMenuModel["openGraph"],
     breadcrumb: "Main",
     triggerLabel: "Graph: Main",
@@ -96,40 +97,25 @@ function mount(overrides: Partial<ProjectSheetProps> = {}): ProjectSheetProps {
 }
 
 describe("ProjectSheet", () => {
-  it("disambiguates colliding view titles, offers Open in Use mode, and copies the active View link", () => {
+  it("opens a View, offers Open in Use mode, and copies the active View link", () => {
     const props = mount({
       activeSavedViewId: "view-a",
       projectViews: [
-        { graphId: "g1", graphName: "Main", viewId: "view-a", title: "Map" },
-        { graphId: "g2", graphName: "Report", viewId: "view-a", title: "Map" },
-        {
-          graphId: "g2",
-          graphName: "Report",
-          viewId: "view-b",
-          title: "Summary",
-        },
+        { viewId: "view-a", title: "Map" },
+        { viewId: "view-b", title: "Summary" },
       ],
     });
     click(button("Copy Use link"));
-    expect(props.onCopyUseLink).toHaveBeenCalledWith({
-      graphId: "g1",
-      viewId: "view-a",
-    });
+    expect(props.onCopyUseLink).toHaveBeenCalledWith({ viewId: "view-a" });
     click(button("Open in Use mode"));
     expect(props.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "g1", viewId: "view-a" },
+      { viewId: "view-a" },
       "use",
     );
-    // Unique title has no redundant graph suffix; colliding title includes graphName.
     click(button("Summary"));
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(props.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "g2", viewId: "view-b" },
-      "edit",
-    );
-    click(button("Map · Report"));
-    expect(props.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "g2", viewId: "view-a" },
+      { viewId: "view-b" },
       "edit",
     );
   });
@@ -137,18 +123,11 @@ describe("ProjectSheet", () => {
   it("routes viewers to Use mode in the sheet", () => {
     const props = mount({
       openInUse: true,
-      projectViews: [
-        {
-          graphId: "g2",
-          graphName: "Report",
-          viewId: "view-b",
-          title: "Summary",
-        },
-      ],
+      projectViews: [{ viewId: "view-b", title: "Summary" }],
     });
     click(button("Summary"));
     expect(props.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "g2", viewId: "view-b" },
+      { viewId: "view-b" },
       "use",
     );
   });
@@ -156,9 +135,7 @@ describe("ProjectSheet", () => {
   it("retains a dirty layout when a different view is requested", () => {
     const props = mount({
       activeViewDirty: true,
-      projectViews: [
-        { graphId: "g2", graphName: "Report", viewId: "view-b", title: "Map" },
-      ],
+      projectViews: [{ viewId: "view-b", title: "Map" }],
     });
     const row = Array.from(document.querySelectorAll("button")).find((item) =>
       item.textContent?.startsWith("Map"),

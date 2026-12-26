@@ -23,11 +23,7 @@ test("a historian can open an agent's research View without losing the canvas", 
   await expectDraftSaved(handles);
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
-  await expect(browser).toHaveURL(/[?&]graph=[^&]+/);
-  const graphId = await browser.evaluate(() =>
-    new URL(window.location.href).searchParams.get("graph"),
-  );
-  const graph = { project_id: projectId, graph_id: graphId };
+  const project = { project_id: projectId };
   const agent = await researchClient(
     app.baseUrl,
     await apiAs(person),
@@ -52,7 +48,7 @@ test("a historian can open an agent's research View without losing the canvas", 
       },
     });
     const card = await agent.call<{ card_id: string }>("add_card", {
-      ...graph,
+      ...project,
       artifacts: [
         {
           artifact_id: table.artifact_id,
@@ -64,7 +60,7 @@ test("a historian can open an agent's research View without losing the canvas", 
     const { view } = await agent.call<{
       view: { id: string; version: string };
     }>("save_view", {
-      ...graph,
+      ...project,
       view: {
         title: "Historical sources",
         panes: [
@@ -83,7 +79,7 @@ test("a historian can open an agent's research View without losing the canvas", 
     const session = await agent.call<{ session_id: string; revision: number }>(
       "open_view_session",
       {
-        ...graph,
+        ...project,
         view_id: view.id,
         active_pane_id: "places",
       },
@@ -140,7 +136,7 @@ test("a historian can open an agent's research View without losing the canvas", 
     await expect(clear).toHaveCount(0);
     await browser.locator("[data-view-canvas]").click();
     await agent.call("delete_view", {
-      ...graph,
+      ...project,
       view_id: view.id,
       expected_version: view.version,
     });

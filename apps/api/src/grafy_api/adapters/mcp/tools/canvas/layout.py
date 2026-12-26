@@ -1,38 +1,31 @@
 """Move, resize, and arrange items on the canvas."""
 
-from collections import defaultdict
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
+from grafy_client import arrange_document
 from grafy_core.domain.graph_documents import (
-    GraphAgent,
+    CanvasCard,
+    CanvasNode,
+    CanvasNote,
     GraphAnnotationLayout,
-    GraphDocument,
-    GraphNode,
     GraphNodeLayout,
     GraphPoint,
-    GraphPresentationDocument,
-    GraphPresentationCard,
     GraphPresentationCardLayout,
 )
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import ToolModel
+from grafy_api.adapters.mcp.context import ToolModel, grafy, graph_of
 
-from grafy_api.adapters.mcp.tools.canvas.editing import (
-    CARD_OFFSET,
-    COLUMN_WIDTH,
-    ROW_HEIGHT,
-    edit,
-    replace_node,
-)
+from grafy_api.adapters.mcp.tools.canvas.editing import commit, edit
 
 
 class Move(ToolModel):
     """Where one canvas item goes: an absolute point, or a nudge from where it is."""
 
-    id: str = Field(description="A node, card, annotation or Agent id")
+    id: str = Field(description="A node, card, note or Graph id")
     x: float | None = Field(default=None, description="New left edge")
     y: float | None = Field(default=None, description="New top edge")
     dx: float = Field(default=0, description="Shift right (negative: left)")
@@ -48,243 +41,159 @@ def _moved(position: GraphPoint, move: Move) -> GraphPoint:
 
 async def move_items(
     project_id: UUID,
-    graph_id: str,
     moves: Annotated[
         list[Move],
         Field(
             min_length=1,
             description=(
-                "Each entry moves one node, card, annotation or Agent: give x/y "
+                "Each entry moves one node, card, note or whole Graph: give x/y "
                 "for a point, dx/dy to nudge, or both"
             ),
         ),
     ],
 ) -> dict[str, Any]:
-    """Drag nodes, cards, annotations and Agents to new canvas positions.
+    """Drag nodes, cards, notes and whole Graphs to new canvas positions.
 
     Coordinates are canvas units with y growing downward; a node is about 300
-    wide and 200 tall. Several entries move together, like a multi-selection.
+    wide and 200 tall. A Graph moves with everything in it, and its x/y is the
+    corner of its frame. Several entries move together, like a multi-selection.
     """
     by_id = {move.id: move for move in moves}
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        found: set[str] = set()
-
-        def update(item_id: str, position: GraphPoint) -> dict[str, Any]:
-            move = by_id.get(item_id)
-            if move is None:
-                return {}
-            found.add(item_id)
-            return {"position": _moved(position, move)}
-
-        presentation = document.presentation
-        moved = document.with_topology(
-            nodes=tuple(
-                node.model_copy(update=update(node.id, node.position))
-                for node in document.nodes
-            ),
-            agents=tuple(
-                agent.model_copy(update=update(agent.id, agent.position))
-                for agent in document.agents
-            ),
-            presentation=GraphPresentationDocument(
-                cards=tuple(
-                    card.model_copy(update=update(card.id, card.position))
-                    for card in presentation.cards
-                ),
-                links=presentation.links,
-                bindings=presentation.bindings,
-                annotations=tuple(
-                    annotation.model_copy(
-                        update=update(annotation.id, annotation.position)
-                    )
-                    for annotation in presentation.annotations
-                ),
-                views=presentation.views,
-            ),
-        )
-        missing = sorted(set(by_id) - found)
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        items = (*canvas.nodes, *canvas.cards, *canvas.notes)
+        known = {item.id for item in (*items, *canvas.graphs)}
+        missing = sorted(set(by_id) - known)
         if missing:
             raise ToolError(f"Nothing to move with id {', '.join(missing)}")
-        return moved
 
-    return await edit(project_id, graph_id, transform)
+        # How far each moved Graph goes; its members follow.
+        shifts: dict[str, GraphPoint] = {}
+        for graph in canvas.graphs:
+            corner = canvas.members_of(graph.id).frame_corner() or graph.empty_position
+            if graph.id in by_id and corner is not None:
+                target = _moved(corner, by_id[graph.id])
+                shifts[graph.id] = GraphPoint(
+                    x=target.x - corner.x, y=target.y - corner.y
+                )
+
+        def position(item: CanvasNode | CanvasCard | CanvasNote) -> GraphPoint:
+            move = by_id.get(item.id)
+            if move is not None:
+                return _moved(item.position, move)
+            shift = shifts.get(item.graph_id or "")
+            if shift is None:
+                return item.position
+            return GraphPoint(x=item.position.x + shift.x, y=item.position.y + shift.y)
+
+        return canvas.with_changes(
+            graphs=tuple(
+                graph.model_copy(
+                    update={
+                        "empty_position": _moved(graph.empty_position, by_id[graph.id])
+                    }
+                )
+                if graph.id in by_id and graph.empty_position is not None
+                else graph
+                for graph in canvas.graphs
+            ),
+            nodes=tuple(
+                node.model_copy(update={"position": position(node)})
+                for node in canvas.nodes
+            ),
+            cards=tuple(
+                card.model_copy(update={"position": position(card)})
+                for card in canvas.cards
+            ),
+            notes=tuple(
+                note.model_copy(update={"position": position(note)})
+                for note in canvas.notes
+            ),
+        )
+
+    return await edit(project_id, transform)
 
 
 async def resize_item(
     project_id: UUID,
-    graph_id: str,
-    id: Annotated[str, Field(description="A node, card, annotation or Agent id")],
+    id: Annotated[str, Field(description="A node, card or note id")],
     width: Annotated[float | None, Field(gt=0)] = None,
     height: Annotated[
         float | None,
         Field(gt=0, description="Body height for a node or card"),
     ] = None,
 ) -> dict[str, Any]:
-    """Resize one canvas item. A node is at least 260 wide, a card 150, an Agent
-    260 by 96, an annotation 24 by 24. Leave both unset on a node or card to
-    return it to its natural size."""
+    """Resize one canvas item. A node is at least 260 wide, a card 150, a note 24 by
+    24. Leave both unset on a node or card to return it to its natural size. A
+    Graph's frame has no size of its own: it wraps its members."""
+    given: dict[str, float] = {}
+    if width is not None:
+        given["width"] = width
+    if height is not None:
+        given["body_height"] = height
 
-    def transform(document: GraphDocument) -> GraphDocument:
-        presentation = document.presentation
-        for node in document.nodes:
-            if node.id == id:
-                layout = (
-                    None
-                    if width is None and height is None
-                    else GraphNodeLayout(
-                        width=width
-                        if width is not None
-                        else (None if node.layout is None else node.layout.width),
-                        body_height=height
-                        if height is not None
-                        else (None if node.layout is None else node.layout.body_height),
-                        appendix_height=(
-                            None if node.layout is None else node.layout.appendix_height
-                        ),
-                    )
-                )
-                return replace_node(
-                    document, node.model_copy(update={"layout": layout})
-                )
-        for card in presentation.cards:
-            if card.id == id:
-                layout = (
-                    None
-                    if width is None and height is None
-                    else GraphPresentationCardLayout(
-                        width=width
-                        if width is not None
-                        else (None if card.layout is None else card.layout.width),
-                        body_height=height
-                        if height is not None
-                        else (None if card.layout is None else card.layout.body_height),
-                    )
-                )
-                resized = card.model_copy(update={"layout": layout})
-                return document.with_topology(
-                    presentation=presentation.model_copy(
-                        update={
-                            "cards": tuple(
-                                resized if item.id == id else item
-                                for item in presentation.cards
-                            )
-                        }
-                    )
-                )
-        for annotation in presentation.annotations:
-            if annotation.id == id:
-                resized_annotation = annotation.model_copy(
-                    update={
-                        "layout": GraphAnnotationLayout(
-                            width=width or annotation.layout.width,
-                            height=height or annotation.layout.height,
-                        )
-                    }
-                )
-                return document.with_topology(
-                    presentation=presentation.model_copy(
-                        update={
-                            "annotations": tuple(
-                                resized_annotation if item.id == id else item
-                                for item in presentation.annotations
-                            )
-                        }
-                    )
-                )
-        for agent in document.agents:
-            if agent.id == id:
-                resized_agent = GraphAgent.model_validate(
-                    {
-                        **agent.model_dump(),
-                        "width": width or agent.width,
-                        "height": height or agent.height,
-                    }
-                )
-                return document.with_topology(
-                    agents=tuple(
-                        resized_agent if item.id == id else item
-                        for item in document.agents
-                    )
-                )
-        raise ToolError(f"Nothing to resize with id {id!r}")
+    def node_layout(node: CanvasNode) -> GraphNodeLayout | None:
+        if not given:
+            return None
+        kept = {} if node.layout is None else node.layout.model_dump()
+        return GraphNodeLayout.model_validate({**kept, **given})
 
-    return await edit(project_id, graph_id, transform)
+    def card_layout(card: CanvasCard) -> GraphPresentationCardLayout | None:
+        if not given:
+            return None
+        kept = {} if card.layout is None else card.layout.model_dump()
+        return GraphPresentationCardLayout.model_validate({**kept, **given})
 
+    def note_layout(note: CanvasNote) -> GraphAnnotationLayout:
+        return GraphAnnotationLayout(
+            width=width or note.layout.width, height=height or note.layout.height
+        )
 
-def _layered_positions(document: GraphDocument) -> dict[str, GraphPoint]:
-    """Columns by longest path from the sources, rows by current height."""
-    incoming: dict[str, list[str]] = defaultdict(list)
-    for edge in document.edges:
-        incoming[edge.to_node].append(edge.from_node)
-    depth: dict[str, int] = {}
-
-    def depth_of(node_id: str, seen: frozenset[str]) -> int:
-        if node_id in depth:
-            return depth[node_id]
-        parents = [parent for parent in incoming[node_id] if parent not in seen]
-        value = 0
-        if parents:
-            value = 1 + max(depth_of(parent, seen | {node_id}) for parent in parents)
-        depth[node_id] = value
-        return value
-
-    for node in document.nodes:
-        _ = depth_of(node.id, frozenset())
-    columns: dict[int, list[GraphNode]] = defaultdict(list)
-    for node in document.nodes:
-        columns[depth[node.id]].append(node)
-    left = min((node.position.x for node in document.nodes), default=0.0)
-    top = min((node.position.y for node in document.nodes), default=0.0)
-    positions: dict[str, GraphPoint] = {}
-    for column, members in columns.items():
-        members.sort(key=lambda node: (node.position.y, node.position.x))
-        for row, node in enumerate(members):
-            positions[node.id] = GraphPoint(
-                x=left + column * (COLUMN_WIDTH + CARD_OFFSET * 0.5),
-                y=top + row * ROW_HEIGHT,
-            )
-    return positions
-
-
-async def arrange_graph(project_id: UUID, graph_id: str) -> dict[str, Any]:
-    """Tidy the canvas: nodes in left-to-right columns by data flow, each output
-    card beside the node it follows. Annotations stay where they are."""
-
-    def transform(document: GraphDocument) -> GraphDocument:
-        positions = _layered_positions(document)
-        followed = {
-            link.target_card_id: link.source_node_id
-            for link in document.presentation.links
-        }
-        stacked: dict[str, int] = defaultdict(int)
-        cards: list[GraphPresentationCard] = []
-        for card in document.presentation.cards:
-            node_id = followed.get(card.id)
-            if node_id is None or node_id not in positions:
-                cards.append(card)
-                continue
-            anchor = positions[node_id]
-            offset = stacked[node_id]
-            stacked[node_id] += 1
-            cards.append(
-                card.model_copy(
-                    update={
-                        "position": GraphPoint(
-                            x=anchor.x + CARD_OFFSET * 0.9,
-                            y=anchor.y + offset * (ROW_HEIGHT * 0.5),
-                        )
-                    }
-                )
-            )
-        return document.with_topology(
+    def transform(canvas: CanvasDocument) -> CanvasDocument:
+        if all(item.id != id for item in (*canvas.nodes, *canvas.cards, *canvas.notes)):
+            raise ToolError(f"Nothing to resize with id {id!r}")
+        return canvas.with_changes(
             nodes=tuple(
-                node.model_copy(update={"position": positions[node.id]})
-                for node in document.nodes
+                node.model_copy(update={"layout": node_layout(node)})
+                if node.id == id
+                else node
+                for node in canvas.nodes
             ),
-            presentation=document.presentation.model_copy(
-                update={"cards": tuple(cards)}
+            cards=tuple(
+                card.model_copy(update={"layout": card_layout(card)})
+                if card.id == id
+                else card
+                for card in canvas.cards
+            ),
+            notes=tuple(
+                note.model_copy(update={"layout": note_layout(note)})
+                if note.id == id
+                else note
+                for note in canvas.notes
             ),
         )
 
-    return await edit(project_id, graph_id, transform)
+    return await edit(project_id, transform)
+
+
+async def arrange_canvas(
+    project_id: UUID,
+    graph_id: Annotated[
+        str | None,
+        Field(description="Tidy only this Graph; default the whole canvas"),
+    ] = None,
+) -> dict[str, Any]:
+    """Tidy the canvas: nodes in left-to-right columns by data flow, with source
+    cards before the node they feed and output cards after the node they follow.
+
+    Each Graph is laid out inside its frame and moves as one block. With `graph_id`
+    that Graph stays where it is, and a neighbour moves only when the frame grew
+    into it. Nothing overlaps, and a loose note goes along with the box it stands
+    next to. Every card that has no size yet gets one."""
+    async with grafy() as (client, workspace_id):
+        head = await client.projects.head(workspace_id, project_id)
+        catalog = await client.catalog.get(workspace_id)
+        if graph_id is not None:
+            _ = graph_of(head.document, graph_id)
+        after = arrange_document(head.document, catalog, graph_id=graph_id)
+        return await commit(client, workspace_id, project_id, head, after)

@@ -20,32 +20,20 @@ function run(state: PresenceFollowState, action: PresenceFollowAction) {
 const following: PresenceFollowState = { kind: "following", key: "ada" };
 
 describe("reducePresenceFollow", () => {
-  it("jumps once on the open Graph and ends another follow", () => {
+  it("jumps once and ends another follow", () => {
     const { next, effects } = run(following, {
       kind: "jump",
       key: "grace",
-      graphId: "main",
-      openGraphId: "main",
     });
     expect(next).toBe(IDLE_FOLLOW);
     expect(effects).toEqual([{ kind: "show", key: "grace" }]);
   });
 
-  it("opens the other Graph first and shows the person once it settles", () => {
-    const jump = run(IDLE_FOLLOW, {
-      kind: "jump",
+  it("starts a follow on the named person", () => {
+    expect(run(IDLE_FOLLOW, { kind: "follow", key: "grace" }).next).toEqual({
+      kind: "following",
       key: "grace",
-      graphId: "report",
-      openGraphId: "main",
     });
-    expect(jump.effects).toEqual([{ kind: "openGraph", graphId: "report" }]);
-    const settled = run(jump.next, {
-      kind: "graphSettled",
-      graphId: "report",
-      followedGraphId: null,
-    });
-    expect(settled.next).toBe(IDLE_FOLLOW);
-    expect(settled.effects).toEqual([{ kind: "show", key: "grace" }]);
   });
 
   it("ends a follow when the camera is taken, stopped, or the person leaves", () => {
@@ -57,17 +45,6 @@ describe("reducePresenceFollow", () => {
     expect(
       run(following, { kind: "peopleChanged", keys: new Set(["ada"]) }).next,
     ).toBe(following);
-  });
-
-  it("keeps following into their Graph, and ends in any other", () => {
-    const settle = (graphId: string) =>
-      run(following, {
-        kind: "graphSettled",
-        graphId,
-        followedGraphId: "report",
-      }).next;
-    expect(settle("report")).toBe(following);
-    expect(settle("notes")).toBe(IDLE_FOLLOW);
   });
 });
 

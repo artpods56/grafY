@@ -4,9 +4,10 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from grafy_client import NodeCatalog, ProjectHead
+from grafy_client import NodeCatalog
+from grafy_core.domain.collaboration import ProjectCommand
 from grafy_core.domain.graph_documents import (
-    GraphPresentationView,
+    ProjectView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSource,
     GraphPresentationViewPaneSourceLiveTool,
@@ -14,7 +15,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewSplitLeaf,
     GraphPresentationViewSplitNode,
 )
-from grafy_core.kernel.project import GraphDefinition
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.tools.views.inspection import (
@@ -40,9 +41,9 @@ from grafy_api.adapters.mcp.tools.views.models import (
     UpdatePane,
 )
 from grafy_api.adapters.mcp.tools.views.mutations import (
-    replacing,
     stale,
-    write_views,
+    upsert,
+    write_view,
 )
 
 
@@ -125,7 +126,7 @@ def _patched_tool(
         raise ToolError(f"That binding is invalid: {validation_message(exc)}") from exc
 
 
-def _revised(view: GraphPresentationView, operation: Revision) -> GraphPresentationView:
+def _revised(view: ProjectView, operation: Revision) -> ProjectView:
     match operation:
         case AddPane():
             _ = pane_or_raise(view, operation.beside)
@@ -241,7 +242,6 @@ def _without_target(
 
 async def revise_view(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     expected_version: Annotated[
         str, Field(description="The `version` of the view you read")
@@ -254,20 +254,19 @@ async def revise_view(
     `version`; if someone changed it, you get a conflict and nothing is written."""
 
     def change(
-        head: ProjectHead, graph: GraphDefinition, catalog: NodeCatalog
-    ) -> tuple[tuple[GraphPresentationView, ...], GraphPresentationView | None]:
-        views = graph.document.presentation.views
-        current = view_or_raise(graph, view_id)
+        canvas: CanvasDocument, catalog: NodeCatalog
+    ) -> tuple[ProjectCommand | None, ProjectView | None]:
+        current = view_or_raise(canvas, view_id)
         if expected_version != view_version(current):
             raise stale(current, expected_version)
         revised = current
         for operation in operations:
             revised = _revised(revised, operation)
-        problems = view_problems(head, graph.id, revised, catalog)
+        problems = view_problems(canvas, revised, catalog)
         if problems:
             raise ToolError(
                 "That revision does not fit the Project: " + "; ".join(problems)
             )
-        return replacing(views, revised), revised
+        return upsert(revised, current), revised
 
-    return await write_views(project_id, graph_id, change)
+    return await write_view(project_id, change)

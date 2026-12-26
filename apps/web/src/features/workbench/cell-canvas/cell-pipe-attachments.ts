@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+
 import type { CellDockedJoin, CellPipeAttachment } from "./cell-contracts";
 import {
   CELL_SIZE,
@@ -9,6 +11,11 @@ import {
   type WorldPoint,
   findPipeEndPort,
 } from "./cell-model";
+
+const ORIGIN_ROLE_LABEL = {
+  constant: "canvas.origin.constant",
+  example: "canvas.origin.example",
+} as const;
 
 /** A 150 × 25 box: the 24px capsule with a pixel to spare. */
 export const ATTACHMENT_WIDTH_CELLS = 6;
@@ -165,6 +172,7 @@ function pipeAttachmentLabel(pipe: CellPipeModel): string {
   if (pipe.collectionMode === "map") return "each item";
   if (pipe.conversionLabel) return pipe.conversionLabel;
   if (pipe.enabled === false) return "Disabled";
+  if (pipe.originRole) return t(ORIGIN_ROLE_LABEL[pipe.originRole]);
   return pipe.sourcePortLabel ?? "";
 }
 

@@ -3,7 +3,6 @@ from starlette.routing import Route
 
 from grafy_api.adapters.mcp import MCP_PATH, McpEndpoint, build_mcp_server
 from grafy_api.features.admin.router import router as admin_router
-from grafy_api.features.agents.router import router as agents_router
 from grafy_api.features.artifacts.images.router import router as images_router
 from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
 from grafy_api.features.artifacts.regions.router import router as regions_router
@@ -67,7 +66,6 @@ def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:
     application.include_router(reviews_router, prefix="/v1")
     application.include_router(collaboration_router, prefix="/v1")
     application.include_router(runs_router, prefix="/v1")
-    application.include_router(agents_router, prefix="/v1")
     application.include_router(node_secrets_router, prefix="/v1")
     application.include_router(node_fields_router, prefix="/v1")
     application.include_router(credentials_router, prefix="/v1")

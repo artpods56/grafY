@@ -16,7 +16,6 @@ from apps.api.tests.features.renders.integration.render_support import (
     view_of,
 )
 from apps.api.tests.features.renders.render_documents import (
-    GRAPH_ID,
     OWNER_ACCESS,
     PROJECT_ID,
 )
@@ -32,7 +31,6 @@ async def test_view_composite_layout_active_pane_and_metadata(tmp_path: Path) ->
     render = await harness.service.render_view(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         width=width,

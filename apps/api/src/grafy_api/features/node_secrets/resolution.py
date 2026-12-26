@@ -16,6 +16,7 @@ from grafy_api.features.credentials.errors import CredentialValueError
 from grafy_core.domain.credentials import EncryptedCredential
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.node_secrets import JsonValue
+from grafy_core.kernel.project import UnknownNodeError
 from grafy_core.plugins import NodeRegistration
 from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
@@ -154,7 +155,6 @@ class NodeSecretRuntimeResolution:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
     ) -> NodeSecretBundle:
         """Read one node as its operator sees it, secrets included.
@@ -165,17 +165,10 @@ class NodeSecretRuntimeResolution:
 
         async with self._uow_factory() as uow:
             head = await self._bindings.head(uow, workspace_id, project_id)
-            graph = self._bindings.graph(head, graph_id)
-            node = next(
-                (
-                    candidate
-                    for candidate in graph.document.nodes
-                    if candidate.id == node_id
-                ),
-                None,
-            )
-            if node is None:
-                raise NotFoundError("Node", node_id)
+            try:
+                node = head.document.get_node(node_id)
+            except UnknownNodeError as exc:
+                raise NotFoundError("Node", node_id) from exc
             registration = self._bindings.registration(
                 node.operator_id, node.operator_version
             )
@@ -197,7 +190,6 @@ class NodeSecretRuntimeResolution:
                 binding = NodeSecretBinding(
                     head.workspace_id,
                     head.project_id,
-                    graph.id,
                     node.id,
                     node.operator_id,
                     declaration,
@@ -223,7 +215,6 @@ class NodeSecretRuntimeResolution:
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
@@ -232,7 +223,6 @@ class NodeSecretRuntimeResolution:
         resolved = await self.resolve_secret_with_config(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             name=name,
             dependencies=dependencies,
@@ -245,7 +235,6 @@ class NodeSecretRuntimeResolution:
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
@@ -254,7 +243,7 @@ class NodeSecretRuntimeResolution:
         del actor_user_id
         async with self._uow_factory() as uow:
             binding = await self._bindings.validated_binding(
-                uow, workspace_id, project_id, graph_id, node_id, name, dependencies
+                uow, workspace_id, project_id, node_id, name, dependencies
             )
             return await self.resolve_binding(uow, binding)
 
@@ -263,14 +252,13 @@ class NodeSecretRuntimeResolution:
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
     ) -> str:
         async with self._uow_factory() as uow:
             binding = await self._bindings.validated_binding(
-                uow, workspace_id, project_id, graph_id, node_id, name, dependencies
+                uow, workspace_id, project_id, node_id, name, dependencies
             )
             shared, records = await self._selection.load(uow, binding)
             selected = self._selection.selected_record(binding, shared, records)

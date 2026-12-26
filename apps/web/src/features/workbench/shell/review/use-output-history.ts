@@ -14,18 +14,15 @@ export type OutputHistoryKey = readonly [
   string,
   string,
   string,
-  string,
 ];
 
 export function loadOutputHistory([
   ,
   workspaceId,
   projectId,
-  graphId,
   nodeId,
 ]: OutputHistoryKey): Promise<InstanceHistory> {
   return getInstanceHistory(workspaceId, projectId, {
-    graphId,
     nodeId,
     limit: HISTORY_LIMIT,
   });
@@ -38,23 +35,21 @@ export function loadOutputHistory([
 export function useOutputHistory({
   workspaceId,
   projectId,
-  graphId,
   nodeId,
   fingerprint,
 }: {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
+  readonly graphId?: string | null;
   readonly nodeId: string | null;
   readonly fingerprint: string | null;
 }) {
   const key: OutputHistoryKey | null =
-    projectId && graphId && nodeId
+    projectId && nodeId
       ? [
           "instance-history",
           workspaceId,
           projectId,
-          graphId,
           nodeId,
           fingerprint ?? "none",
         ]

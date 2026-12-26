@@ -171,7 +171,6 @@ export interface NodeLivePreviewModalProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly target: NodeLivePreviewTarget | null;
 }
 
@@ -203,12 +202,11 @@ export function NodeLivePreviewModal({
   onOpenChange,
   workspaceId,
   projectId,
-  graphId,
   target,
 }: NodeLivePreviewModalProps) {
   const streamUrl =
-    open && projectId && graphId && target
-      ? `${API_BASE}/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(target.nodeId)}/preview-stream`
+    open && projectId && target
+      ? `${API_BASE}/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(target.nodeId)}/preview-stream`
       : null;
 
   const streamKey = streamUrl ?? "closed";
@@ -270,7 +268,7 @@ export function NodeLivePreviewModal({
       description={target?.subtitle}
     >
       <div {...stylex.props(styles.shell)}>
-        {!projectId || !graphId ? (
+        {!projectId ? (
           <Notice tone="neutral">
             Save or open a Project first — live node preview streams frames from
             a saved Project run.

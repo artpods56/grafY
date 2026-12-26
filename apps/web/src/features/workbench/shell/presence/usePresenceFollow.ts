@@ -46,12 +46,9 @@ interface CameraMark extends CameraView {
 
 export interface UsePresenceFollowOptions {
   readonly store: ProjectRoomPresenceStore;
-  readonly openGraphId: string | null;
   readonly camera: PresenceCamera | null;
   readonly canvasRef: React.RefObject<HTMLElement | null>;
   readonly cards: readonly CellCardModel[];
-  /** Opens another Graph through the shell's own guards. */
-  readonly openGraph: (graphId: string) => void;
   /** The canvas can be seen; a follow ends when it cannot. */
   readonly visible: boolean;
 }
@@ -66,26 +63,21 @@ export interface PresenceFollow {
 
 export function usePresenceFollow({
   store,
-  openGraphId,
   camera,
   canvasRef,
   cards,
-  openGraph,
   visible,
 }: UsePresenceFollowOptions): PresenceFollow {
-  const people = usePresencePeople(store, openGraphId);
+  const people = usePresencePeople(store);
   const [state, setState] = React.useState(IDLE_FOLLOW);
   const stateRef = React.useRef(state);
   const markRef = React.useRef<CameraMark | null>(null);
   const frameRef = React.useRef<number | null>(null);
   /** Counts finished glides, so the follow looks again after each. */
   const [glides, setGlides] = React.useState(0);
-  const [settledGraphId, setSettledGraphId] = React.useState<string | null>(
-    null,
-  );
-  const latest = React.useRef({ people, camera, cards, openGraph });
+  const latest = React.useRef({ people, camera, cards });
   React.useLayoutEffect(() => {
-    latest.current = { people, camera, cards, openGraph };
+    latest.current = { people, camera, cards };
   });
 
   const readMark = React.useCallback((): CameraMark | null => {
@@ -156,11 +148,7 @@ export function usePresenceFollow({
         setState(next);
       }
       for (const effect of effects) {
-        if (effect.kind === "openGraph") {
-          latest.current.openGraph(effect.graphId);
-        } else {
-          show(effect.key);
-        }
+        show(effect.key);
       }
     },
     [cancelGlide, show],
@@ -223,32 +211,6 @@ export function usePresenceFollow({
     },
     [dispatch, readMark, stillOurs, targetOf],
   );
-  // The Workbench fits a Graph one frame after it opens, so a move waits two.
-  const canvasReady = camera !== null;
-  React.useEffect(() => {
-    if (!canvasReady) return;
-    let frame = window.requestAnimationFrame(() => {
-      frame = window.requestAnimationFrame(() =>
-        setSettledGraphId(openGraphId),
-      );
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [canvasReady, openGraphId]);
-
-  React.useEffect(() => {
-    const current = stateRef.current;
-    const followed =
-      current.kind === "following"
-        ? latest.current.people.find((person) => person.key === current.key)
-        : undefined;
-    // The fit that opened this Graph is not the person taking the camera.
-    markRef.current = null;
-    dispatch({
-      kind: "graphSettled",
-      graphId: settledGraphId,
-      followedGraphId: followed?.graphId ?? null,
-    });
-  }, [dispatch, settledGraphId]);
 
   React.useEffect(() => {
     dispatch({
@@ -263,10 +225,7 @@ export function usePresenceFollow({
 
   const followedKey = state.kind === "following" ? state.key : null;
   const following = people.find((person) => person.key === followedKey) ?? null;
-  const followable =
-    followedKey !== null &&
-    following?.graphId === openGraphId &&
-    settledGraphId === openGraphId;
+  const followable = followedKey !== null && camera !== null;
   React.useEffect(() => {
     if (!followable || followedKey === null) return;
     const tick = () => keepInView(followedKey);
@@ -307,25 +266,13 @@ export function usePresenceFollow({
 
   const jumpTo = React.useCallback(
     (person: PresencePerson) => {
-      if (person.graphId === null) return;
-      dispatch({
-        kind: "jump",
-        key: person.key,
-        graphId: person.graphId,
-        openGraphId,
-      });
+      dispatch({ kind: "jump", key: person.key });
     },
-    [dispatch, openGraphId],
+    [dispatch],
   );
   const follow = React.useCallback(
-    (person: PresencePerson) =>
-      dispatch({
-        kind: "follow",
-        key: person.key,
-        graphId: person.graphId,
-        openGraphId,
-      }),
-    [dispatch, openGraphId],
+    (person: PresencePerson) => dispatch({ kind: "follow", key: person.key }),
+    [dispatch],
   );
   const stop = React.useCallback(() => dispatch({ kind: "stop" }), [dispatch]);
 

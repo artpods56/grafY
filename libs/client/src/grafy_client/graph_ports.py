@@ -10,10 +10,15 @@ from typing import cast
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.services import ServiceContractKey
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel import interface
-from grafy_core.kernel.interface import GraphInterface, PortResolver, ResolvedPorts
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.interface import (
+    CallabilityIssue,
+    GraphInterface,
+    PortResolver,
+    ResolvedPorts,
+)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.registry_ports import resolve_ports
 from grafy_core.nodes import ArtifactTypeVariable, InputPortSpec, OutputPortSpec
 
@@ -28,7 +33,7 @@ class CatalogPortResolver:
             (node.operator_id, node.operator_version): node for node in catalog.nodes
         }
 
-    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+    def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
         listed = self._nodes.get((node.operator_id, node.operator_version))
         if listed is None:
             return None
@@ -44,18 +49,29 @@ class CatalogPortResolver:
 
 
 def graph_interface(
-    project: ProjectDocument,
+    canvas: CanvasDocument,
     graph_id: str,
     ports: NodeCatalog | PortResolver,
 ) -> GraphInterface:
     """The open ports of one Graph, which are the ports of a node that calls it.
 
-    ``project`` is the whole Project document, because a Graph that calls others
-    exposes what they leave open too.
+    ``canvas`` is the whole canvas, because a Graph that calls others exposes what
+    they leave open too.
     """
-    if isinstance(ports, NodeCatalog):
-        ports = CatalogPortResolver(ports)
-    return interface.graph_interface(project, graph_id, ports)
+    return interface.graph_interface(canvas, graph_id, _resolver(ports))
+
+
+def callability_issues(
+    canvas: CanvasDocument,
+    graph_id: str,
+    ports: NodeCatalog | PortResolver,
+) -> tuple[CallabilityIssue, ...]:
+    """Why a Graph cannot run as one step; empty when a call node may name it."""
+    return interface.callability_issues(canvas, graph_id, _resolver(ports))
+
+
+def _resolver(ports: NodeCatalog | PortResolver) -> PortResolver:
+    return CatalogPortResolver(ports) if isinstance(ports, NodeCatalog) else ports
 
 
 def _config_defaults(node: CatalogNode) -> dict[str, object]:
@@ -118,4 +134,4 @@ def _output_spec(port: CatalogPort) -> OutputPortSpec:
     )
 
 
-__all__ = ["CatalogPortResolver", "graph_interface"]
+__all__ = ["CatalogPortResolver", "callability_issues", "graph_interface"]

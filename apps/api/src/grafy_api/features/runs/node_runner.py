@@ -105,12 +105,13 @@ class NodeComputationRunner:
             attributes={
                 "grafy.workspace_id": str(self._workspace_id),
                 "grafy.project_id": str(self._project_id),
-                "grafy.graph_id": key.graph_id,
                 "grafy.node_id": key.node_id,
                 "grafy.operator_id": node.operator_id,
                 "grafy.operator_version": node.operator_version,
             },
-        ):
+        ) as span:
+            if node.graph_id is not None:
+                span.set_attribute("grafy.graph_id", node.graph_id)
             return await self._run(request)
 
     async def _run(
@@ -123,7 +124,7 @@ class NodeComputationRunner:
             actor_user_id=request.actor_user_id,
             workspace_id=self._workspace_id,
             project_id=self._project_id,
-            graph_id=instance.key.graph_id,
+            graph_id=instance.node.graph_id,
             node_id=instance.key.node_id,
             call_path=instance.key.call_path,
             fingerprint=request.fingerprint,

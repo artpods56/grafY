@@ -67,10 +67,19 @@ class CanvasLinkSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class CanvasAnnotationSpec:
+class CanvasFrameSpec:
     id: str
-    kind: str
-    title: str
+    name: str
+    color: str
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True, slots=True)
+class CanvasNoteSpec:
+    id: str
     text: str
     color: str
     x: float
@@ -86,7 +95,8 @@ class CanvasSpec:
     cards: tuple[CanvasCardSpec, ...]
     edges: tuple[CanvasEdgeSpec, ...]
     links: tuple[CanvasLinkSpec, ...]
-    annotations: tuple[CanvasAnnotationSpec, ...]
+    frames: tuple[CanvasFrameSpec, ...]
+    notes: tuple[CanvasNoteSpec, ...]
 
 
 def _world_transform(
@@ -145,46 +155,42 @@ def draw_canvas(
         for card in spec.cards
     }
 
-    # Sections and notes first, so nodes and cards sit on top.
-    for annotation in spec.annotations:
+    # Frames and notes first, so nodes and cards sit on top.
+    for frame in spec.frames:
         box = (
-            int(annotation.x * scale + offset_x),
-            int(annotation.y * scale + offset_y),
-            int((annotation.x + annotation.width) * scale + offset_x),
-            int((annotation.y + annotation.height) * scale + offset_y),
+            int(frame.x * scale + offset_x),
+            int(frame.y * scale + offset_y),
+            int((frame.x + frame.width) * scale + offset_x),
+            int((frame.y + frame.height) * scale + offset_y),
         )
-        if annotation.kind == "section":
-            draw.rectangle(
-                box,
-                fill=blend(annotation.color, 18, BG),
-                outline=blend(annotation.color, 200, BG),
-                width=1,
+        draw.rectangle(
+            box,
+            fill=blend(frame.color, 18, BG),
+            outline=blend(frame.color, 200, BG),
+            width=1,
+        )
+        draw.text(
+            (box[0] + 6, box[1] + 4),
+            clip_text(draw, frame.name, fonts.header, max(0.0, box[2] - box[0] - 12)),
+            font=fonts.header,
+            fill=frame.color,
+        )
+    for note in spec.notes:
+        box = (
+            int(note.x * scale + offset_x),
+            int(note.y * scale + offset_y),
+            int((note.x + note.width) * scale + offset_x),
+            int((note.y + note.height) * scale + offset_y),
+        )
+        rounded(draw, box, "#FFFEF5", outline=note.color, width=1, radius=4)
+        lines = wrap_text(draw, note.text, fonts.small, max(1.0, box[2] - box[0] - 10))
+        for line_index, line in enumerate(lines[: max(1, (box[3] - box[1] - 8) // 13)]):
+            draw.text(
+                (box[0] + 5, box[1] + 4 + line_index * 13),
+                line,
+                font=fonts.small,
+                fill=TEXT,
             )
-            if annotation.title:
-                label = clip_text(
-                    draw, annotation.title, fonts.header, max(0.0, box[2] - box[0] - 12)
-                )
-                draw.text(
-                    (box[0] + 6, box[1] + 4),
-                    label,
-                    font=fonts.header,
-                    fill=annotation.color,
-                )
-        else:
-            rounded(draw, box, "#FFFEF5", outline=annotation.color, width=1, radius=4)
-            if annotation.text:
-                lines = wrap_text(
-                    draw, annotation.text, fonts.small, max(1.0, box[2] - box[0] - 10)
-                )
-                for line_index, line in enumerate(
-                    lines[: max(1, (box[3] - box[1] - 8) // 13)]
-                ):
-                    draw.text(
-                        (box[0] + 5, box[1] + 4 + line_index * 13),
-                        line,
-                        font=fonts.small,
-                        fill=TEXT,
-                    )
 
     # Edges between nodes: a horizontal bezier from source right edge to target
     # left edge, in world space projected to the screen.
@@ -225,7 +231,7 @@ def draw_canvas(
                 fill=SUBTLE,
             )
 
-    # Presentation links: node to card, thinner.
+    # From a node to the card that shows its output, thinner.
     for link in spec.links:
         source = node_rects.get(link.source_node_id)
         target = card_rects.get(link.target_card_id)
@@ -378,11 +384,12 @@ def draw_canvas(
 
 
 __all__ = [
-    "CanvasAnnotationSpec",
     "CanvasCardSpec",
     "CanvasEdgeSpec",
+    "CanvasFrameSpec",
     "CanvasLinkSpec",
     "CanvasNodeSpec",
+    "CanvasNoteSpec",
     "CanvasSpec",
     "draw_canvas",
 ]

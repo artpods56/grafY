@@ -1,7 +1,10 @@
 import logging
 
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.domain.collaboration import CommandReceiptOutcome
+from grafy_core.domain.collaboration import (
+    CommandReceiptOutcome,
+    commands_as_applied,
+)
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
     CollaborationCommandRejectedError,
@@ -111,7 +114,7 @@ async def handle_command_submit(
         hub,
         workspace_id=session.workspace_id,
         project_id=session.project_id,
-        commands=message.commands,
+        commands=commands_as_applied(message.commands, head.document),
         receipt=receipt,
         presentation=session.actor_presentation,
         project_room_session_id=session.project_room_session_id,

@@ -1,10 +1,18 @@
-"""The ports a Graph offers its callers, derived from what it leaves open (ADR 0040).
+"""The ports a Graph offers its callers, derived from its inside (ADR 0040, 0041).
 
-Nothing in a document declares an interface. An input port that nothing feeds is
-an input of the Graph, and an output port that nothing reads is an output of it.
-A call node has the ports of its callee, so a port two levels down that every
-level leaves open reaches the outermost caller, with :class:`PortSource` naming
+Nothing in a document declares an interface. An input port that nothing in the Graph
+feeds is an input of it, and an output port that nothing in the Graph reads is an
+output of it. A call node has the ports of its callee, so a port two levels down that
+every level leaves open reaches the outermost caller, with :class:`PortSource` naming
 the node that really owns it.
+
+The canvas around a Graph never changes its interface. A wire from outside and an
+example value feed a step where it stands, and a call does without both. The one
+exception is an engine: a step whose service port is wired to an engine outside the
+Graph takes that same engine along into every call.
+
+A Graph that cannot do without its surroundings still runs on the canvas, but not as
+a step. :func:`callability_issues` says why.
 
 What ports an operator has is a host's knowledge, so it comes in through
 :class:`PortResolver`. The Web derives the same interface from its own catalog;
@@ -15,19 +23,24 @@ taken apart: splitting one on ``@`` outside this module is a defect.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.services import ServiceContractKey
-from grafy_core.domain.graph_documents import GraphEdge, GraphNode
-from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GraphCallCycleError,
-    GraphDefinition,
-    ProjectDocument,
+from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+    CanvasGraph,
+    CanvasNode,
+    CanvasOrigin,
 )
+from grafy_core.kernel.project import (
+    CanvasDocument,
+    GraphCallCycleError,
+    is_call_node,
+)
+from grafy_core.nodes.config_ports import is_config_port_name
 from grafy_core.nodes.ports import PortShape
 
 #: The longest port name an edge can store, in Unicode code points.
@@ -70,7 +83,7 @@ class ResolvedPorts:
 class PortResolver(Protocol):
     """Reads what ports a node has from whatever catalog the host holds."""
 
-    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+    def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
         """Ports of one non-call node, or ``None`` when the operator is unknown."""
         ...
 
@@ -83,7 +96,6 @@ class PortSource:
     """
 
     call_path: tuple[str, ...]
-    graph_id: str
     node_id: str
     port: str
 
@@ -130,12 +142,75 @@ type CallSiteIssueKind = Literal[
 class CallSiteIssue:
     """One broken connection at a call node after an interface changed."""
 
-    graph_id: str
     node_id: str
     edge_id: str | None
     origin_id: str | None
     kind: CallSiteIssueKind
     port: str
+
+
+type CallabilityIssueKind = Literal[
+    "external_config_input",
+    "partly_external_list",
+    "external_service_dynamic_config",
+    "external_service_cycle",
+    "lost_list_input",
+    "uninvocable_callee",
+]
+
+_CALLABILITY_REASONS: Mapping[CallabilityIssueKind, str] = {
+    "external_config_input": (
+        "a setting is fed from outside the Graph or by an example value"
+    ),
+    "partly_external_list": (
+        "a list input is fed partly from inside the Graph and partly from outside"
+    ),
+    "external_service_dynamic_config": (
+        "the engine it borrows from the canvas has a connected setting"
+    ),
+    "external_service_cycle": (
+        "the engine it borrows from the canvas comes from a Graph that depends on it "
+        "or cannot be called itself"
+    ),
+    "lost_list_input": (
+        "a step expects a list that exists only because of a value from outside"
+    ),
+    "uninvocable_callee": "a Graph it calls cannot be called",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class CallabilityIssue:
+    """Why a Graph runs on the canvas but not as one step.
+
+    ``node_id`` and ``port`` name the input inside the Graph that is to blame;
+    ``port`` is None when the whole step is.
+    """
+
+    kind: CallabilityIssueKind
+    node_id: str
+    port: str | None = None
+    edge_id: str | None = None
+    origin_id: str | None = None
+
+    @property
+    def reason(self) -> str:
+        return _CALLABILITY_REASONS[self.kind]
+
+
+@dataclass(frozen=True, slots=True)
+class GraphInterior:
+    """What a call of a Graph runs, taken out of the canvas around it.
+
+    ``edges`` have both ends inside. ``constants`` are the values held for good.
+    ``service_edges`` come from an engine outside, which every call shares.
+    """
+
+    graph: CanvasGraph
+    nodes: tuple[CanvasNode, ...]
+    edges: tuple[CanvasEdge, ...]
+    constants: tuple[CanvasOrigin, ...]
+    service_edges: tuple[CanvasEdge, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,16 +240,16 @@ class _OpenPort:
 
 
 def graph_interface(
-    project: ProjectDocument,
+    canvas: CanvasDocument,
     graph_id: str,
     ports: PortResolver,
 ) -> GraphInterface:
     """The interface of one Graph of a Project."""
-    return graph_interfaces(project, (graph_id,), ports)[graph_id]
+    return CanvasInterfaces(canvas, ports).interface(graph_id)
 
 
 def graph_interfaces(
-    project: ProjectDocument,
+    canvas: CanvasDocument,
     graph_ids: Iterable[str],
     ports: PortResolver,
 ) -> Mapping[str, GraphInterface]:
@@ -183,35 +258,43 @@ def graph_interfaces(
     Each Graph is derived once. A document already refuses a call cycle; one that
     was built without validation raises :class:`GraphCallCycleError` here.
     """
-    derived: dict[str, GraphInterface] = {}
+    interfaces = CanvasInterfaces(canvas, ports)
     for graph_id in graph_ids:
-        _derive(project, graph_id, ports, (), derived)
-    return derived
+        interfaces.interface(graph_id)
+    return interfaces.derived
+
+
+def callability_issues(
+    canvas: CanvasDocument,
+    graph_id: str,
+    ports: PortResolver,
+) -> tuple[CallabilityIssue, ...]:
+    """Everything that keeps a Graph from running as one step; empty when it can."""
+    return CanvasInterfaces(canvas, ports).issues(graph_id)
 
 
 def call_site_issues(
-    project: ProjectDocument,
+    canvas: CanvasDocument,
     ports: PortResolver,
 ) -> tuple[CallSiteIssue, ...]:
     """Every connection at a call node its callee's interface cannot satisfy.
 
     An interface change is not a document error, so it is never rejected; it
     reads here as a connection issue, exactly like an edge whose artifact types
-    do not line up. Disabled edges neither satisfy a port nor report one.
+    do not line up. Each call is read where it stands, with everything the canvas
+    feeds it. Disabled edges neither satisfy a port nor report one.
     """
-    interfaces = graph_interfaces(
-        project, (graph.id for graph in project.graphs), ports
-    )
+    interfaces = CanvasInterfaces(canvas, ports)
     issues: list[CallSiteIssue] = []
-    for graph in project.graphs:
-        for node in graph.document.nodes:
-            if node.kind == CALL_NODE_KIND:
-                issues.extend(_issues_at(graph, node, interfaces[node.operator_id]))
+    for node in canvas.nodes:
+        if is_call_node(node):
+            issues.extend(
+                _issues_at(canvas, node, interfaces.interface(node.operator_id))
+            )
     return tuple(
         sorted(
             issues,
             key=lambda issue: (
-                issue.graph_id,
                 issue.node_id,
                 issue.kind,
                 issue.port,
@@ -229,52 +312,277 @@ def _named(ports: tuple[InterfacePort, ...], name: str) -> InterfacePort | None:
     return None
 
 
-def _derive(
-    project: ProjectDocument,
-    graph_id: str,
-    ports: PortResolver,
-    path: tuple[str, ...],
-    derived: dict[str, GraphInterface],
-) -> None:
-    """Add this Graph's interface to ``derived``, after those of its callees."""
-    if graph_id in path:
-        cycle = (*path[path.index(graph_id) :], graph_id)
-        raise GraphCallCycleError("Graph call cycle: " + " -> ".join(cycle))
-    if graph_id in derived:
-        return
-    graph = project.get_graph(graph_id)
-    mapped = _mapped_inputs(graph)
-    node_ports: dict[str, _NodePorts] = {}
-    for node in graph.document.nodes:
-        if node.kind == CALL_NODE_KIND:
-            _derive(project, node.operator_id, ports, (*path, graph_id), derived)
-            callee = project.get_graph(node.operator_id)
-            placed = _call_ports(node, callee, derived[callee.id])
-            node_ports[node.id] = _run_per_item(placed, mapped.get(node.id, set()))
-            continue
-        resolved = ports.ports_of(node)
+class CanvasInterfaces:
+    """The interface of every Graph of one canvas, each derived once on demand."""
+
+    def __init__(self, canvas: CanvasDocument, ports: PortResolver) -> None:
+        self._canvas = canvas
+        self._ports = ports
+        self._nodes = {node.id: node for node in canvas.nodes}
+        self._interiors: dict[str, GraphInterior] = {}
+        self._derived: dict[str, GraphInterface] = {}
+        self._deriving: list[str] = []
+        self._issues: dict[str, tuple[CallabilityIssue, ...]] = {}
+        self._checking: set[str] = set()
+
+    @property
+    def derived(self) -> Mapping[str, GraphInterface]:
+        """The interfaces asked for so far, callees first."""
+        return self._derived
+
+    def interface(self, graph_id: str) -> GraphInterface:
+        known = self._derived.get(graph_id)
+        if known is not None:
+            return known
+        if graph_id in self._deriving:
+            cycle = (*self._deriving[self._deriving.index(graph_id) :], graph_id)
+            raise GraphCallCycleError("Graph call cycle: " + " -> ".join(cycle))
+        self._deriving.append(graph_id)
+        try:
+            derived = self._derive(graph_id)
+        finally:
+            self._deriving.pop()
+        self._derived[graph_id] = derived
+        return derived
+
+    def interior(self, graph_id: str) -> GraphInterior:
+        known = self._interiors.get(graph_id)
+        if known is not None:
+            return known
+        canvas = self._canvas
+        graph = canvas.get_graph(graph_id)
+        nodes = tuple(node for node in canvas.nodes if node.graph_id == graph_id)
+        inside = {node.id for node in nodes}
+        entering = [
+            edge
+            for edge in canvas.edges
+            if edge.enabled and edge.to_node in inside and edge.from_node not in inside
+        ]
+        interior = GraphInterior(
+            graph=graph,
+            nodes=nodes,
+            edges=tuple(
+                edge
+                for edge in canvas.edges
+                if edge.enabled and edge.to_node in inside and edge.from_node in inside
+            ),
+            constants=tuple(
+                origin
+                for origin in canvas.origins
+                if origin.to_node in inside and origin.role == "constant"
+            ),
+            service_edges=tuple(
+                edge for edge in entering if self._lands_on_service(edge)
+            ),
+        )
+        self._interiors[graph_id] = interior
+        return interior
+
+    def _lands_on_service(self, edge: CanvasEdge) -> bool:
+        placed = self._ports_at(self._nodes[edge.to_node], frozenset())
+        if placed is None:
+            return False
+        port = _port_named(placed.inputs, edge.to_port)
+        return port is not None and port.contract.kind == "service"
+
+    def _derive(self, graph_id: str) -> GraphInterface:
+        interior = self.interior(graph_id)
+        node_ports = self._ports_inside(
+            interior, (*interior.edges, *interior.constants)
+        )
+        return _expose(interior, node_ports)
+
+    def _ports_inside(
+        self,
+        interior: GraphInterior,
+        feeds: Sequence[CanvasEdge | CanvasOrigin],
+    ) -> dict[str, _NodePorts]:
+        """The ports of every step of a Graph when exactly ``feeds`` reach them."""
+        mapped = _mapped_inputs(feeds)
+        placed: dict[str, _NodePorts] = {}
+        for node in interior.nodes:
+            ports = self._ports_at(node, mapped.get(node.id, frozenset()))
+            if ports is not None:
+                placed[node.id] = ports
+        return placed
+
+    def _ports_at(self, node: CanvasNode, mapped: Set[str]) -> _NodePorts | None:
+        if is_call_node(node):
+            interface = self.interface(node.operator_id)
+            callee = self._canvas.get_graph(node.operator_id)
+            return _run_per_item(_call_ports(node, callee, interface), mapped)
+        resolved = self._ports.ports_of(node)
         if resolved is None:
-            continue
-        placed = _operator_ports(graph, node, resolved)
-        if node.id in mapped:
-            placed = replace(placed, outputs=tuple(map(_listed, placed.outputs)))
-        node_ports[node.id] = placed
-    derived[graph_id] = _expose(graph, node_ports)
+            return None
+        placed = _operator_ports(node, resolved)
+        if not mapped:
+            return placed
+        return replace(placed, outputs=tuple(map(_listed, placed.outputs)))
+
+    # --- Callability --------------------------------------------------------------
+
+    def issues(self, graph_id: str) -> tuple[CallabilityIssue, ...]:
+        known = self._issues.get(graph_id)
+        if known is not None:
+            return known
+        self._checking.add(graph_id)
+        try:
+            found = tuple(self._find_issues(graph_id))
+        finally:
+            self._checking.discard(graph_id)
+        self._issues[graph_id] = found
+        return found
+
+    def _find_issues(self, graph_id: str) -> Iterable[CallabilityIssue]:
+        interior = self.interior(graph_id)
+        inside = {node.id for node in interior.nodes}
+        kept = {edge.id for edge in (*interior.edges, *interior.service_edges)}
+        cut_edges = [
+            edge
+            for edge in self._canvas.edges
+            if edge.enabled and edge.to_node in inside and edge.id not in kept
+        ]
+        examples = [
+            origin
+            for origin in self._canvas.origins
+            if origin.to_node in inside and origin.role == "example"
+        ]
+        yield from self._cut_config_inputs(cut_edges, examples)
+        yield from self._half_cut_lists(interior, cut_edges, examples)
+        yield from self._lost_lists(interior, cut_edges, examples)
+        for edge in interior.service_edges:
+            kind = self._engine_issue(edge)
+            if kind is not None:
+                yield CallabilityIssue(
+                    kind, edge.to_node, edge.to_port, edge_id=edge.id
+                )
+        for node in interior.nodes:
+            if is_call_node(node) and self._cannot_be_called(node.operator_id):
+                yield CallabilityIssue("uninvocable_callee", node.id)
+
+    def _cannot_be_called(self, graph_id: str) -> bool:
+        """Also true for a Graph still being checked: it was reached from itself.
+
+        Calls alone never form a cycle, but an engine borrowed from the canvas can
+        lead back to the Graph that borrows it.
+        """
+        return graph_id in self._checking or bool(self.issues(graph_id))
+
+    def _cut_config_inputs(
+        self, cut_edges: Sequence[CanvasEdge], examples: Sequence[CanvasOrigin]
+    ) -> Iterable[CallabilityIssue]:
+        """A call can neither keep a setting fed from outside nor offer it."""
+        for edge in cut_edges:
+            if is_config_port_name(edge.to_port):
+                yield CallabilityIssue(
+                    "external_config_input",
+                    edge.to_node,
+                    edge.to_port,
+                    edge_id=edge.id,
+                )
+        for origin in examples:
+            if is_config_port_name(origin.to_port):
+                yield CallabilityIssue(
+                    "external_config_input",
+                    origin.to_node,
+                    origin.to_port,
+                    origin_id=origin.id,
+                )
+
+    def _half_cut_lists(
+        self,
+        interior: GraphInterior,
+        cut_edges: Sequence[CanvasEdge],
+        examples: Sequence[CanvasOrigin],
+    ) -> Iterable[CallabilityIssue]:
+        """A list that keeps some items and loses others is not what anyone built."""
+        kept_feeds = (*interior.edges, *interior.constants)
+        kept = {(feed.to_node, feed.to_port) for feed in kept_feeds}
+        cut = {(feed.to_node, feed.to_port) for feed in (*cut_edges, *examples)}
+        for node in interior.nodes:
+            ports = self._ports_at(node, frozenset())
+            if ports is None:
+                continue
+            for port in ports.inputs:
+                if not (port.contract.variadic or port.contract.instance_plugs):
+                    continue
+                address = (node.id, port.name)
+                if address in kept and address in cut:
+                    yield CallabilityIssue("partly_external_list", *address)
+
+    def _lost_lists(
+        self,
+        interior: GraphInterior,
+        cut_edges: Sequence[CanvasEdge],
+        examples: Sequence[CanvasOrigin],
+    ) -> Iterable[CallabilityIssue]:
+        """A step that hands on a list here may hand on one value in a call."""
+        kept_feeds = (*interior.edges, *interior.constants)
+        on_canvas = self._ports_inside(interior, (*kept_feeds, *cut_edges, *examples))
+        in_call = self._ports_inside(interior, kept_feeds)
+        for edge in interior.edges:
+            if edge.from_node not in on_canvas:
+                continue
+            before = _port_named(on_canvas[edge.from_node].outputs, edge.from_port)
+            after = _port_named(in_call[edge.from_node].outputs, edge.from_port)
+            if before is None or after is None:
+                continue
+            if before.contract.shape == after.contract.shape:
+                continue
+            if edge.collection_mode == "direct" and self._takes_one(edge):
+                continue
+            yield CallabilityIssue(
+                "lost_list_input", edge.to_node, edge.to_port, edge_id=edge.id
+            )
+
+    def _takes_one(self, edge: CanvasEdge) -> bool:
+        ports = self._ports_at(self._nodes[edge.to_node], frozenset())
+        port = None if ports is None else _port_named(ports.inputs, edge.to_port)
+        if port is None or port.contract.variadic:
+            return True
+        return PortShape.ONE in port.contract.accepted_shapes
+
+    def _engine_issue(self, edge: CanvasEdge) -> CallabilityIssueKind | None:
+        """Why the engine an edge brings in from outside cannot be shared by calls."""
+        provider = self._nodes[edge.from_node]
+        engine_id = provider.id
+        if is_call_node(provider):
+            callee_id = provider.operator_id
+            if self._cannot_be_called(callee_id):
+                return "external_service_cycle"
+            exposed = self.interface(callee_id).output(edge.from_port)
+            if exposed is None:
+                return None
+            engine_id = exposed.source.node_id
+        feeds = (
+            *(item for item in self._canvas.edges if item.enabled),
+            *self._canvas.origins,
+        )
+        for feed in feeds:
+            if feed.to_node == engine_id and is_config_port_name(feed.to_port):
+                return "external_service_dynamic_config"
+        return None
 
 
-def _mapped_inputs(graph: GraphDefinition) -> dict[str, set[str]]:
-    """The ports of each node that an enabled edge or a held value maps over."""
+def _mapped_inputs(
+    feeds: Iterable[CanvasEdge | CanvasOrigin],
+) -> dict[str, set[str]]:
+    """The ports of each node that one of these feeds maps over."""
     mapped: dict[str, set[str]] = {}
-    for feed in (*graph.document.edges, *graph.document.origins):
-        if feed.collection_mode != "map":
-            continue
-        if isinstance(feed, GraphEdge) and not feed.enabled:
-            continue
-        mapped.setdefault(feed.to_node, set()).add(feed.to_port)
+    for feed in feeds:
+        if feed.collection_mode == "map":
+            mapped.setdefault(feed.to_node, set()).add(feed.to_port)
     return mapped
 
 
-def _run_per_item(call: _NodePorts, mapped: set[str]) -> _NodePorts:
+def _port_named(ports: tuple[_NodePort, ...], name: str) -> _NodePort | None:
+    for port in ports:
+        if port.name == name:
+            return port
+    return None
+
+
+def _run_per_item(call: _NodePorts, mapped: Set[str]) -> _NodePorts:
     """A call node's ports when a list is mapped over some of its inputs.
 
     Expansion hands the list to the step that owns the input, so that step runs
@@ -282,6 +590,8 @@ def _run_per_item(call: _NodePorts, mapped: set[str]) -> _NodePorts:
     once, and their outputs keep their shape.
     """
     steps = {_step(port) for port in call.inputs if port.name in mapped}
+    if not steps:
+        return call
     return replace(
         call,
         outputs=tuple(
@@ -308,15 +618,14 @@ def _listed(port: _NodePort) -> _NodePort:
 
 
 def _operator_ports(
-    graph: GraphDefinition,
-    node: GraphNode,
+    node: CanvasNode,
     resolved: ResolvedPorts,
 ) -> _NodePorts:
     def on_node(contract: PortContract) -> _NodePort:
         return _NodePort(
             name=contract.name,
             title=contract.title or _humanised(contract.name),
-            source=PortSource((), graph.id, node.id, contract.name),
+            source=PortSource((), node.id, contract.name),
             contract=contract,
         )
 
@@ -328,8 +637,8 @@ def _operator_ports(
 
 
 def _call_ports(
-    node: GraphNode,
-    callee: GraphDefinition,
+    node: CanvasNode,
+    callee: CanvasGraph,
     interface: GraphInterface,
 ) -> _NodePorts:
     """A call node's ports: its callee's interface under the types bound here."""
@@ -361,22 +670,22 @@ def _call_ports(
 
 
 def _expose(
-    graph: GraphDefinition,
+    interior: GraphInterior,
     node_ports: Mapping[str, _NodePorts],
 ) -> GraphInterface:
     """Keep the ports nothing in the Graph uses, and name them.
 
     An enabled edge uses both of its ends whether or not the other end is healthy:
-    a broken connection is reported where it is, not by a port that reappears.
+    a broken connection is reported where it is, not by a port that reappears. An
+    output read inside stays hidden even when a wire leaves the Graph from it too.
     """
-    document = graph.document
-    fed = {(edge.to_node, edge.to_port) for edge in document.edges if edge.enabled}
-    fed.update((origin.to_node, origin.to_port) for origin in document.origins)
-    read = {(edge.from_node, edge.from_port) for edge in document.edges if edge.enabled}
+    feeds = (*interior.edges, *interior.service_edges, *interior.constants)
+    fed = {(feed.to_node, feed.to_port) for feed in feeds}
+    read = {(edge.from_node, edge.from_port) for edge in interior.edges}
 
     inputs: list[_OpenPort] = []
     outputs: list[_OpenPort] = []
-    for node in document.nodes:
+    for node in interior.nodes:
         ports = node_ports.get(node.id)
         if ports is None:
             continue
@@ -462,14 +771,14 @@ def _humanised(name: str) -> str:
 
 
 def _issues_at(
-    graph: GraphDefinition,
-    node: GraphNode,
+    canvas: CanvasDocument,
+    node: CanvasNode,
     interface: GraphInterface,
 ) -> list[CallSiteIssue]:
-    edges = [edge for edge in graph.document.edges if edge.enabled]
+    edges = [edge for edge in canvas.edges if edge.enabled]
     incoming = [edge for edge in edges if edge.to_node == node.id]
     outgoing = [edge for edge in edges if edge.from_node == node.id]
-    origins = [origin for origin in graph.document.origins if origin.to_node == node.id]
+    origins = [origin for origin in canvas.origins if origin.to_node == node.id]
 
     def issue(
         kind: CallSiteIssueKind,
@@ -479,7 +788,6 @@ def _issues_at(
         origin_id: str | None = None,
     ) -> CallSiteIssue:
         return CallSiteIssue(
-            graph_id=graph.id,
             node_id=node.id,
             edge_id=edge_id,
             origin_id=origin_id,
@@ -517,13 +825,18 @@ __all__ = [
     "PORT_NAME_MAX_LENGTH",
     "CallSiteIssue",
     "CallSiteIssueKind",
+    "CallabilityIssue",
+    "CallabilityIssueKind",
+    "CanvasInterfaces",
     "GraphInterface",
+    "GraphInterior",
     "InterfacePort",
     "PortContract",
     "PortResolver",
     "PortSource",
     "ResolvedPorts",
     "call_site_issues",
+    "callability_issues",
     "graph_interface",
     "graph_interfaces",
 ]

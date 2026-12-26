@@ -48,7 +48,6 @@ from apps.api.tests.features.renders.integration.render_support import (
 )
 from apps.api.tests.features.renders.render_documents import (
     GEO_ID,
-    GRAPH_ID,
     OWNER_ACCESS,
     PROJECT_ID,
     USER_ID,
@@ -161,7 +160,6 @@ async def test_label_features_none_is_byte_identical_to_default(
     default_render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -171,7 +169,6 @@ async def test_label_features_none_is_byte_identical_to_default(
     none_render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -200,7 +197,6 @@ async def test_label_features_index_draws_label_pixels(tmp_path: Path) -> None:
     baseline = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -210,7 +206,6 @@ async def test_label_features_index_draws_label_pixels(tmp_path: Path) -> None:
     labeled = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -245,7 +240,6 @@ async def test_label_features_id_renders_ids_with_index_fallback(
     baseline = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -255,7 +249,6 @@ async def test_label_features_id_renders_ids_with_index_fallback(
     labeled = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -277,7 +270,6 @@ async def test_non_map_pane_ignores_label_features(tmp_path: Path) -> None:
     baseline = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=table_pane,
@@ -287,7 +279,6 @@ async def test_non_map_pane_ignores_label_features(tmp_path: Path) -> None:
     labeled = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=table_pane,
@@ -376,7 +367,7 @@ def _route_client(tmp_path: Path, harness: Harness) -> TestClient:
 
 def _pane_url(view_id: str, pane_id: str) -> str:
     return (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/{GRAPH_ID}"
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
         f"/views/{view_id}/panes/{pane_id}/render"
     )
 

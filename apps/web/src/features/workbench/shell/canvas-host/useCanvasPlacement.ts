@@ -30,10 +30,7 @@ import {
   type ArtifactCardNode,
 } from "../../artifacts/card-presentation";
 import { artifactDropGroups } from "../../artifacts/side-panel/library-drag";
-import {
-  createAnnotationNode,
-  type AnnotationKind,
-} from "../../authoring/annotations";
+import { createNoteNode } from "../../authoring/annotations";
 import {
   addEdgeCommand,
   addNodeCommand,
@@ -63,14 +60,17 @@ import {
 } from "../../authoring/workbench-canvas-selection";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import { CELL_SIZE, type WorldPoint } from "../../cell-canvas/cell-model";
+import { graphIdOfFrameCard } from "../../cell-canvas/graph-frame-cards";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
 import type { useCardLayerCommands } from "../workbench-card-layer";
-import { placeAnnotation } from "./canvas-graph-members";
+import { placeNote } from "./canvas-graph-members";
 import { fitObstacles } from "./fit-obstacles";
+import { graphIdForSteps, graphIdOfCard } from "./graph-placement";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
   NEXT_STEP_GAP_CELLS,
+  planCommentPlacement,
   planStepPlacement,
   visibleCentre,
 } from "./placement";
@@ -101,6 +101,8 @@ export type UseCanvasPlacementInput = {
   selectedNodeIds: readonly string[];
   /** The canvas's cards, for free-cell placement; null before there is a scene. */
   cellScene: CanvasScene["cellScene"];
+  /** The Graph whose frame is under a point, or null outside every frame. */
+  graphAtPoint: (point: XYPosition) => string | null;
   canvasSectionRef: React.RefObject<HTMLElement | null>;
   screenToCanvasPoint: (point: XYPosition) => WorldPoint | undefined;
   nodesRef: React.RefObject<WorkflowNode[]>;
@@ -144,6 +146,7 @@ export function useCanvasPlacement({
   localAuthoringEnabledRef,
   selectedNodeIds,
   cellScene,
+  graphAtPoint,
   canvasSectionRef,
   screenToCanvasPoint,
   nodesRef,
@@ -182,45 +185,66 @@ export function useCanvasPlacement({
     [canvasSectionRef, screenToCanvasPoint],
   );
 
-  /**
-   * Where a step added without a point lands: one cell right of the one
-   * selected card, else the visible centre of the canvas, on free cells.
-   */
-  const newStepPosition = React.useCallback((): XYPosition => {
-    const box = canvasSectionRef.current?.getBoundingClientRect();
-    const screen =
-      box && box.width > 0
-        ? visibleCentre(
-            {
-              left: box.left,
-              top: box.top,
-              right: box.right,
-              bottom: box.bottom,
-            },
-            fitObstacles(),
-          )
-        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-    const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
-    const [only] = selectedNodeIds;
-    return planStepPlacement({
-      centre,
-      cards:
-        cellScene?.graph.cards.map((card) => ({
-          id: card.id,
-          col: card.col,
-          row: card.row,
-          widthCells: card.widthCells,
-          heightCells: card.heightCells,
-        })) ?? [],
-      selectedCardId:
-        selectedNodeIds.length === 1 && only !== undefined ? only : null,
-    });
-  }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
+  /** The Graph steps of `specs` join beside `cardId`, else at `point`. */
+  const graphForSteps = React.useCallback(
+    (
+      specs: readonly NodeSpec[],
+      point: XYPosition,
+      cardId: string | null = null,
+    ) => {
+      const document = authoredDocumentRef.current;
+      const graphId =
+        cardId === null ? graphAtPoint(point) : graphIdOfCard(document, cardId);
+      return graphIdForSteps(document, graphId, specs);
+    },
+    [authoredDocumentRef, graphAtPoint],
+  );
 
   /**
-   * A new step placed one cell right of `besideNodeId` on free cells, bound
-   * to `bindings` (Review's Corrections step, §8.3). The node only: the
-   * caller puts it in its batch.
+   * Where steps added without a point land: one cell right of the one selected
+   * card and in its Graph, else at the visible centre of the canvas, on free
+   * cells.
+   */
+  const newStepPlace = React.useCallback(
+    (specs: readonly NodeSpec[]) => {
+      const box = canvasSectionRef.current?.getBoundingClientRect();
+      const screen =
+        box && box.width > 0
+          ? visibleCentre(
+              {
+                left: box.left,
+                top: box.top,
+                right: box.right,
+                bottom: box.bottom,
+              },
+              fitObstacles(),
+            )
+          : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+      const [only = null] = selectedNodeIds;
+      const selectedCardId = selectedNodeIds.length === 1 ? only : null;
+      const graphId = graphForSteps(specs, centre, selectedCardId);
+      const position = planStepPlacement({
+        centre,
+        cards: cellScene?.graph.cards ?? [],
+        selectedCardId,
+        graphId,
+      });
+      return { position, graphId };
+    },
+    [
+      canvasSectionRef,
+      cellScene,
+      graphForSteps,
+      screenToCanvasPoint,
+      selectedNodeIds,
+    ],
+  );
+
+  /**
+   * A new step placed one cell right of `besideNodeId` on free cells, in the
+   * same Graph, bound to `bindings` (Review's Corrections step, §8.3). The node
+   * only: the caller puts it in its batch.
    */
   const newStepBeside = React.useCallback(
     (
@@ -234,21 +258,17 @@ export function useCanvasPlacement({
       const data = newCatalogNodeData(spec);
       data.artifactTypeBindings = { ...data.artifactTypeBindings, ...bindings };
       const beside = nodesRef.current.find((node) => node.id === besideNodeId);
+      const centre = beside?.position ?? { x: 600, y: 280 };
+      const graphId = graphForSteps([spec], centre, besideNodeId);
       const position = planStepPlacement({
-        centre: beside?.position ?? { x: 600, y: 280 },
-        cards:
-          cellScene?.graph.cards.map((card) => ({
-            id: card.id,
-            col: card.col,
-            row: card.row,
-            widthCells: card.widthCells,
-            heightCells: card.heightCells,
-          })) ?? [],
+        centre,
+        cards: cellScene?.graph.cards ?? [],
         selectedCardId: besideNodeId,
+        graphId,
       });
-      return addNodeCommand(id, data, position).node;
+      return addNodeCommand(id, data, position, graphId).node;
     },
-    [cellScene, newCatalogNodeData, nodesRef],
+    [cellScene, graphForSteps, newCatalogNodeData, nodesRef],
   );
 
   /**
@@ -283,7 +303,7 @@ export function useCanvasPlacement({
       let port: Port | undefined;
       let bindings: Readonly<Record<string, ArtifactTypeKey>>;
       let stepPosition: XYPosition | null = null;
-      let addNode: GraphCommand | null = null;
+      let addNode: ReturnType<typeof addNodeCommand> | null = null;
       let newStepData: WorkflowNodeData | null = null;
       if (target.kind === "step" && target.nodeId) {
         const node = nodesRef.current.find(
@@ -353,8 +373,16 @@ export function useCanvasPlacement({
           x: cardPosition.x + cardWidth + gap,
           y: cardPosition.y,
         };
-        addNode = addNodeCommand(nodeId, newStepData, stepPosition);
+        const graphId = graphForSteps(
+          [newStepData.spec],
+          stepPosition,
+          listCard?.id,
+        );
+        addNode = addNodeCommand(nodeId, newStepData, stepPosition, graphId);
       }
+      const cardGraphId = addNode
+        ? (addNode.node.graph_id ?? null)
+        : graphIdOfCard(authoredDocumentRef.current, nodeId);
       const committed = commitCardLayer((current) => {
         const cleared = withoutPresentationSelection(current);
         if (plan.card.kind === "update") {
@@ -374,6 +402,7 @@ export function useCanvasPlacement({
         const added: ArtifactCardNode = {
           id: plan.card.id,
           type: ARTIFACT_CARD_NODE_TYPE,
+          graphId: cardGraphId,
           position: cardPosition,
           selected: true,
           data: { layout: null, mode: null, artifactRef: plan.card.value },
@@ -384,7 +413,7 @@ export function useCanvasPlacement({
       applyAuthoringCommands([...(addNode ? [addNode] : []), ...plan.commands]);
       canvasSelection.selectOnly({
         nodeIds: [nodeId],
-        artifactCardIds: [plan.card.id],
+        cardIds: [plan.card.id],
       });
       if (cellCanvasHandle && stepPosition) {
         const footprintWidth = NEW_STEP_FOOTPRINT_CELLS.widthCells * CELL_SIZE;
@@ -416,6 +445,7 @@ export function useCanvasPlacement({
       cellCanvasHandle,
       commitCardLayer,
       edgesRef,
+      graphForSteps,
       localAuthoringEnabledRef,
       newCatalogNodeData,
       nodesRef,
@@ -425,15 +455,23 @@ export function useCanvasPlacement({
     ],
   );
 
-  /** Adds a node with its corner at `at`, else by `newStepPosition`. */
+  /** Where steps go: with their corner at `at`, else by `newStepPlace`. */
+  const stepPlace = React.useCallback(
+    (specs: readonly NodeSpec[], at: XYPosition | null | undefined) => {
+      const position = at ?? libraryInsertAt;
+      if (!position) return newStepPlace(specs);
+      return { position, graphId: graphForSteps(specs, position) };
+    },
+    [graphForSteps, libraryInsertAt, newStepPlace],
+  );
+
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
       if (!isCatalogNode(spec)) return;
       const id = `node-${createUuid()}`;
-      const place = at ?? libraryInsertAt;
-      const position = place ?? newStepPosition();
+      const { position, graphId } = stepPlace([spec], at);
       const data = newCatalogNodeData(spec);
-      applyAuthoringCommands([addNodeCommand(id, data, position)]);
+      applyAuthoringCommands([addNodeCommand(id, data, position, graphId)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
       setLibraryOpen(false);
       closeContextualDiscovery();
@@ -442,10 +480,9 @@ export function useCanvasPlacement({
       applyAuthoringCommands,
       canvasSelection,
       closeContextualDiscovery,
-      libraryInsertAt,
       newCatalogNodeData,
-      newStepPosition,
       setLibraryOpen,
+      stepPlace,
     ],
   );
 
@@ -458,7 +495,8 @@ export function useCanvasPlacement({
     (assembly: TaskAssembly, at?: XYPosition) => {
       if (assembly.parts.some(({ spec }) => spec && !isCatalogNode(spec)))
         return;
-      const origin = at ?? libraryInsertAt ?? newStepPosition();
+      const specs = assembly.parts.flatMap(({ spec }) => spec ?? []);
+      const { position: origin, graphId } = stepPlace(specs, at);
       const ids = new Map<string, string>();
       const commands: GraphCommand[] = [];
       let column = 0;
@@ -467,10 +505,12 @@ export function useCanvasPlacement({
         const id = `node-${createUuid()}`;
         ids.set(part.key, id);
         commands.push(
-          addNodeCommand(id, newCatalogNodeData(part.spec), {
-            x: origin.x + column * ASSEMBLY_COLUMN_STEP,
-            y: origin.y,
-          }),
+          addNodeCommand(
+            id,
+            newCatalogNodeData(part.spec),
+            { x: origin.x + column * ASSEMBLY_COLUMN_STEP, y: origin.y },
+            graphId,
+          ),
         );
         column += 1;
       }
@@ -502,10 +542,9 @@ export function useCanvasPlacement({
       applyAuthoringCommands,
       canvasSelection,
       closeContextualDiscovery,
-      libraryInsertAt,
       newCatalogNodeData,
-      newStepPosition,
       setLibraryOpen,
+      stepPlace,
     ],
   );
 
@@ -563,7 +602,10 @@ export function useCanvasPlacement({
     screenToCanvasPoint,
   ]);
 
-  /** Places an output card fed by one port; its id once committed, else null. */
+  /**
+   * Places an output card fed by one port, in the Graph of the step it shows.
+   * Its id once committed, else null.
+   */
   const placeOutputCard = React.useCallback(
     (
       sourceNodeId: string,
@@ -584,6 +626,7 @@ export function useCanvasPlacement({
       const placedCard: ArtifactCardNode = {
         id: cardId,
         type: ARTIFACT_CARD_NODE_TYPE,
+        graphId: graphIdOfCard(authoredDocumentRef.current, sourceNodeId),
         position: flowPosition,
         selected: true,
         data: {
@@ -618,6 +661,7 @@ export function useCanvasPlacement({
       return committed ? cardId : null;
     },
     [
+      authoredDocumentRef,
       canvasSelection,
       closeContextualDiscovery,
       commitCardLayer,
@@ -626,35 +670,57 @@ export function useCanvasPlacement({
     ],
   );
 
-  /** Adds an annotation with its corner at `at`, else mid-canvas. */
-  const addAnnotation = React.useCallback(
-    (kind: AnnotationKind, at?: { x: number; y: number }) => {
-      const center = canvasCenter({ x: 480, y: 240 });
-      const annotation = createAnnotationNode(
-        kind,
-        at ?? { x: center.x - 80, y: center.y - 60 },
-      );
-      const committed = commitCardLayer((current) =>
-        placeAnnotation(current, annotation, selectedNodeIds),
-      );
-      if (committed) {
-        canvasSelection.clearWorkflowSelection();
-        setInlineEditingCardId(annotation.id);
-      }
+  const addNote = React.useCallback(
+    (position: XYPosition, graphId: string | null) => {
+      const note = createNoteNode(position, graphId);
+      const committed = commitCardLayer((current) => placeNote(current, note));
       setShapesMenuOpen(false);
       setLibraryOpen(false);
-      return committed ? annotation.id : null;
+      if (!committed) return null;
+      canvasSelection.clearWorkflowSelection();
+      setInlineEditingCardId(note.id);
+      return note.id;
     },
     [
-      canvasCenter,
       canvasSelection,
       commitCardLayer,
-      selectedNodeIds,
       setInlineEditingCardId,
       setLibraryOpen,
       setShapesMenuOpen,
     ],
   );
+
+  /** Adds a note with its corner at `at`, else mid-canvas. */
+  const addAnnotation = React.useCallback(
+    (_kind?: string, at?: { x: number; y: number }) => {
+      const center = canvasCenter({ x: 480, y: 240 });
+      const position = at ?? { x: center.x - 80, y: center.y - 60 };
+      return addNote(position, graphAtPoint(at ?? center));
+    },
+    [addNote, canvasCenter, graphAtPoint],
+  );
+
+  /**
+   * Adds a note beside the held cards. It joins the Graph they are all in, and
+   * stays outside a Graph that is held itself.
+   */
+  const addComment = React.useCallback(() => {
+    const graphIds = new Set(
+      selectedNodeIds.map((id) =>
+        graphIdOfFrameCard(id) === null
+          ? graphIdOfCard(authoredDocumentRef.current, id)
+          : null,
+      ),
+    );
+    const [only = null] = graphIds;
+    const graphId = graphIds.size === 1 ? only : null;
+    const at = planCommentPlacement(
+      cellScene?.graph.cards ?? [],
+      selectedNodeIds,
+      graphId,
+    );
+    return at ? addNote(at, graphId) : null;
+  }, [addNote, authoredDocumentRef, cellScene, selectedNodeIds]);
 
   const placeTiffWindow = React.useCallback(
     (
@@ -687,7 +753,10 @@ export function useCanvasPlacement({
         return { nodeId: stepId, config, commit };
       }
       const nodeId = `node-${createUuid()}`;
-      const beside = source.kind === "output" ? source.nodeId : source.cardId;
+      const beside =
+        (source.kind === "output" ? source.nodeId : source.cardId) ?? null;
+      const centre = newStepPlace([spec]).position;
+      const graphId = graphForSteps([spec], centre, beside);
       const size = freshOperatorCardSize(spec, registry);
       const widthCells = Math.ceil(size.width / CELL_SIZE);
       const footprint = {
@@ -701,9 +770,10 @@ export function useCanvasPlacement({
         ),
       };
       const position = planStepPlacement({
-        centre: newStepPosition(),
+        centre,
         cards: cellScene?.graph.cards ?? [],
-        selectedCardId: beside ?? null,
+        selectedCardId: beside,
+        graphId,
         footprint,
       });
       const commands = tiffWindowCommands({
@@ -714,6 +784,7 @@ export function useCanvasPlacement({
         whole,
         source,
         position,
+        graphId,
         linkId: `${source.kind === "output" ? "edge" : "origin"}-${createUuid()}`,
         canEdit,
       });
@@ -730,9 +801,10 @@ export function useCanvasPlacement({
       registry,
       authoredDocumentRef,
       cellScene,
+      graphForSteps,
       localAuthoringEnabledRef,
       newCatalogNodeData,
-      newStepPosition,
+      newStepPlace,
       nodesRef,
       placeOutputCard,
     ],
@@ -740,7 +812,6 @@ export function useCanvasPlacement({
 
   return {
     placeTiffWindow,
-    newStepPosition,
     newStepBeside,
     placeLibraryItems,
     putFilesInStep,
@@ -748,6 +819,7 @@ export function useCanvasPlacement({
     addTaskAssembly,
     placeOutputCard,
     addAnnotation,
+    addComment,
   };
 }
 

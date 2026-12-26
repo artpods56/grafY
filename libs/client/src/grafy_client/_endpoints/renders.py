@@ -13,19 +13,24 @@ class RendersEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         workspace_id: UUID | str,
         width: int | None = None,
         height: int | None = None,
+        graph_id: str | None = None,
         node_ids: list[str] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[bytes]:
         return await self._request(
             "render_canvas",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/render",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/render",
             bytes,
-            params={"width": width, "height": height, "node_ids": node_ids},
+            params={
+                "width": width,
+                "height": height,
+                "graph_id": graph_id,
+                "node_ids": node_ids,
+            },
             headers=headers,
         )
 
@@ -33,7 +38,6 @@ class RendersEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         view_id: str,
         pane_id: str,
         workspace_id: UUID | str,
@@ -46,7 +50,7 @@ class RendersEndpoints(BaseEndpoints):
         return await self._request(
             "render_pane",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/views/{segment(view_id)}/panes/{segment(pane_id)}/render",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/views/{segment(view_id)}/panes/{segment(pane_id)}/render",
             bytes,
             params={
                 "width": width,
@@ -61,7 +65,6 @@ class RendersEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         view_id: str,
         workspace_id: UUID | str,
         width: int | None = None,
@@ -72,7 +75,7 @@ class RendersEndpoints(BaseEndpoints):
         return await self._request(
             "render_view",
             "GET",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/views/{segment(view_id)}/render",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/views/{segment(view_id)}/render",
             bytes,
             params={"width": width, "height": height, "session_id": session_id},
             headers=headers,

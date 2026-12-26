@@ -91,7 +91,6 @@ class SessionPane(PanePatch):
 
 class ViewSession(ClientModel):
     session_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     revision: int
@@ -113,7 +112,6 @@ class ViewSessionClient:
         workspace_id: UUID,
         project_id: UUID,
         *,
-        graph_id: str,
         view_id: str,
         active_pane_id: str | None = None,
     ) -> ViewSession:
@@ -122,7 +120,6 @@ class ViewSessionClient:
             method="POST",
             path=_path(workspace_id, project_id),
             json_payload={
-                "graph_id": graph_id,
                 "view_id": view_id,
                 "active_pane_id": active_pane_id,
             },

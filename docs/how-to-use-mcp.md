@@ -82,9 +82,10 @@ Workbench never authorizes MCP.
 | Area | Examples |
 | --- | --- |
 | discovery | `get_workspace`, `list_nodes`, `describe_node`, `list_packs`, `list_tasks` |
-| projects | `list_projects`, `create_project`, `add_graph`, `archive_project`, `restore_checkpoint` |
+| projects | `list_projects`, `create_project`, `archive_project`, `restore_checkpoint` |
 | authoring | `author_graph`, `apply_project_commands`, `checkpoint_project` |
-| canvas | `get_canvas`, `add_nodes`, `connect`, `configure_node`, `move_items`, `arrange_graph` |
+| canvas | `get_canvas`, `add_nodes`, `connect`, `configure_node`, `move_items`, `arrange_canvas` |
+| graphs | `create_graph`, `rename_graph`, `assign_to_graph`, `dissolve_graph`, `remove_graph` |
 | views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
@@ -95,19 +96,28 @@ Workbench never authorizes MCP.
 | TIFF text regions | `inspect_tiff_regions`, `patch_tiff_regions`, `diff_tiff_regions` |
 | review | `inspect_review_items`, `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
-| agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
+
+A Project is one canvas (ADR 0041). A Graph is a named frame on it, and a step outside
+every frame is loose. Ids are unique on the whole canvas, so node, card and note tools
+take only an id. `author_graph` writes one Graph and leaves the rest of the canvas as it
+is. `dissolve_graph` removes a frame and keeps its members; `remove_graph` removes them
+too. Both refuse while a call node still calls the Graph.
+
+`author_graph`, `add_nodes`, `add_call_node`, `add_card` and `add_note` place whatever
+has no `x` and `y` on free canvas and move nothing that is already there.
+`arrange_canvas` lays out the whole canvas again, each Graph as one block, or only the
+Graph you name.
 
 The server also offers a `build-graph` prompt that plans a Graph for a goal, and two
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and
-`grafy://projects/{project_id}/graphs/{graph_id}/canvas`. Artifacts are referenced as
+`grafy://projects/{project_id}/canvas`. Artifacts are referenced as
 `id@version`, for example `file.csv@1`.
 
 ## Build a Named view and call its tool
 
 A Named view is a saved split layout shared by everyone in the Project (ADR 0030).
-Its `live-tool` pane binds a Node or a sibling Graph, and `call_view_tool` computes
-that binding on temporary arguments: no Run, no edit, and no call node in the Graph
-under review (ADR 0032). Reading views needs `view_project`; saving, revising and
+Its `live-tool` pane binds a Node or a Graph, and `call_view_tool` computes
+that binding on temporary arguments: no Run, no edit, and no call node on the canvas (ADR 0032). Reading views needs `view_project`; saving, revising and
 deleting need `edit_project`; calling needs `view_project` and `start_run`, and
 reading a table result also needs `view_artifacts`.
 
@@ -115,17 +125,15 @@ reading a table result also needs `view_artifacts`.
    Pass the `view` field from `describe_view` directly to `save_view` with its
    sibling `version` as `expected_version`. The separate `tools` map describes
    each live pane by id, including inputs, outputs and binding problems.
-2. `save_view(project_id, graph_id, view)` creates a view (omit `view.id`) or
+2. `save_view(project_id, view)` creates a view (omit `view.id`) or
    replaces one. `layout` nests splits around pane ids:
    `{"axis": "row", "ratio": 0.6, "first": "map", "second": "lookup"}`; omit it
    for equal columns. `row` puts `first` left of `second`, `col` puts it above.
    A pane's `source` is one of `output`, `card`, `node`, `decision-queue`,
    `review-slot`, `live-tool` or `flow`:
-   - `{"kind": "live-tool", "node_id": "n"}`: a Node of this Graph.
-   - `{"kind": "live-tool", "graph_id": "g", "node_id": "n"}`: a Node of a sibling
-     Graph.
-   - `{"kind": "live-tool", "graph_id": "g"}`: a sibling Graph itself, on the
-     ports its steps leave open. Set `output_port`, and
+   - `{"kind": "live-tool", "node_id": "n"}`: a Node of the canvas.
+   - `{"kind": "live-tool", "graph_id": "g"}`: a Graph itself, on the ports its
+     steps leave open. Set `output_port`, and
      `output_id_column`, `output_label_column`, `output_lon_column` and
      `output_lat_column` when its table does not use `id`, `label`, `lon`, `lat`.
      `target_map_pane_ids` names the map panes that get overlays; `[]` means
@@ -133,7 +141,7 @@ reading a table result also needs `view_artifacts`.
 3. `revise_view(..., expected_version, operations)` changes part of a view and keeps
    the rest: `add_pane`, `update_pane` (including a `tool` patch of the binding),
    `remove_pane`, `set_layout`, `set_split`, `set_coordinator`, `set_title`.
-4. `call_view_tool(project_id, graph_id, view_id, pane_id, arguments)` computes the
+4. `call_view_tool(project_id, view_id, pane_id, arguments)` computes the
    pane's tool. An argument is `{"port": "...", "artifact": {...}}`, a `sequence`
    of artifacts, or an `inline` JSON value. A table output comes back as
    `candidates` rows (`preview_rows`, at most 100); `read_table_page` on the output's
@@ -146,12 +154,11 @@ reading a table result also needs `view_artifacts`.
 
 Replacing, revising and deleting need the view's current `version`. If someone else
 changed the view, the tool answers with a conflict and writes nothing; `describe_view`
-again and re-apply your change. An edit elsewhere in the Graph does not conflict: the
-write is retried against the new head, and cards, links, bindings and annotations are
-never touched. A view with a bound Graph or Node that is later removed loses that pane
+again and re-apply your change. An edit elsewhere on the canvas does not conflict, and a
+view write touches nothing but the view. A view with a bound Graph or Node that is later removed loses that pane
 and keeps the rest, as in the Workbench.
 
-A sibling Graph declares no interface of its own: its ports are the ports its
+A Graph declares no interface of its own: its ports are the ports its
 steps leave open. Author one with `author_graph(..., open_inputs=True)`, so
 required inputs left unconnected become the Graph's inputs, and place it with
 `add_call_node`, which returns the derived `ports` (names, titles, types and
@@ -166,9 +173,9 @@ that host. Grafy itself does not require a new conversation. Use a client that
 passes MCP image blocks to a vision-capable model.
 
 1. With `view_project` and `view_artifacts`, use `list_views` and `describe_view`
-   to find the Graph, View and pane ids. To build or change a layout, also grant
+   to find the View and pane ids. To build or change a layout, also grant
    `edit_project`. Open the saved layout with `open_view_session(project_id,
-   graph_id, view_id)`. Keep the returned session id and revision.
+   view_id)`. Keep the returned session id and revision.
 2. Call `update_view_session` with that revision. This example frames the top
    left fifth of the first page horizontally and its top tenth vertically.
    Substitute your ids and the latest revision.
@@ -192,7 +199,7 @@ passes MCP image blocks to a vision-capable model.
    read `get_view_session` before deciding whether to repeat the edit.
 4. Use `render_view` or `render_pane` with the session id and compare the
    returned `session_revision` with the update. Omit the id for the saved
-   layout. `render_canvas` returns the Graph overview with world bounds.
+   layout. `render_canvas` returns the canvas, or one Graph of it, with world bounds.
    These PNGs are drawn on the server and can include placeholders. Use
    `view_source_region` for the actual source pixels.
 5. In the Workbench, open the avatars and choose **Follow** on the agent.

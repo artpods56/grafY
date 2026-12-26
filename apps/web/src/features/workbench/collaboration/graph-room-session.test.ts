@@ -6,10 +6,10 @@ import { ApiError } from "@/lib/api/client";
 import type {
   ActiveRunSummary,
   CollaborativeHead,
-  GraphDefinition,
-  SavedGraphDocument,
+  CanvasDocument,
 } from "@/lib/api";
 
+import { emptyCanvasDocument } from "../authoring/graph-document";
 import {
   CLOSE_ACCESS_REVOKED,
   CLOSE_PERMISSIONS_CHANGED,
@@ -31,11 +31,9 @@ import {
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000007";
 const PROJECT_ID = "99999999-9999-4999-8999-999999999991";
-/** The Graph this client has open in the canvas. */
 const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
-/** Another Graph of the same Project, which this client is not looking at. */
 const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
-/** A Graph this client's head does not hold at all. */
+/** A Graph this client's canvas does not hold at all. */
 const UNKNOWN_GRAPH_ID = "77777777-7777-4777-8777-777777777777";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const ACTOR_ID = "00000000-0000-4000-8000-000000000001";
@@ -48,38 +46,10 @@ const ACTOR = {
   color: "emerald",
 };
 
-function graphDocument(
-  overrides: Partial<SavedGraphDocument> = {},
-): SavedGraphDocument {
-  return {
-    schema_version: 7,
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      views: [],
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-    },
-    ...overrides,
-  };
+function graph(id: string, name: string): CanvasDocument["graphs"][number] {
+  return { id, name, color: "#475569", empty_position: { x: 0, y: 0 } };
 }
 
-function graph(
-  graphId: string,
-  name: string,
-  document: SavedGraphDocument = graphDocument(),
-): GraphDefinition {
-  return { id: graphId, name, document };
-}
-
-/**
- * The head of a Project: every Graph it holds, each with its own document.
- * `name` is the Project's name, which is why a Project-level rename moves it.
- */
 function projectHead(
   overrides: Partial<CollaborativeHead> = {},
 ): CollaborativeHead {
@@ -92,26 +62,30 @@ function projectHead(
     name: "Room project",
     updated_at: "2026-08-07T10:00:00Z",
     document: {
-      graphs: [graph(GRAPH_ID, "Main"), graph(OTHER_GRAPH_ID, "Second")],
+      ...emptyCanvasDocument(),
+      graphs: [graph(GRAPH_ID, "Reports"), graph(OTHER_GRAPH_ID, "Maps")],
     },
     ...overrides,
   };
 }
 
-function headGraph(
-  head: CollaborativeHead | null,
-  graphId: string,
-): GraphDefinition | undefined {
+function headGraph(head: CollaborativeHead | null, graphId: string) {
   return head?.document.graphs.find((candidate) => candidate.id === graphId);
 }
 
-function cards(head: CollaborativeHead | null, graphId: string) {
-  return headGraph(head, graphId)?.document.presentation?.cards ?? [];
+function card(id: string): CanvasDocument["cards"][number] {
+  return {
+    id,
+    graph_id: null,
+    position: { x: 1, y: 2 },
+    source: null,
+    layout: null,
+    mode: null,
+  };
 }
 
-/** The Graph this head is showing, used to prove a peer left it alone. */
-function openGraphDocument(head: CollaborativeHead | null) {
-  return headGraph(head, GRAPH_ID)?.document;
+function cardIds(head: CollaborativeHead | null) {
+  return head?.document.cards.map(({ id }) => id);
 }
 
 function renameProject(
@@ -134,39 +108,14 @@ function renameGraph(
   };
 }
 
-function replacePresentation(
-  graphId: string,
-  artifactCardIds: readonly string[],
-): RoomProjectCommand {
-  return {
-    kind: "in_graph",
-    graph_id: graphId,
-    command: {
-      kind: "replace_presentation",
-      presentation: {
-        views: [],
-        cards: artifactCardIds.map((id, index) => ({
-          id,
-          position: { x: index + 1, y: index + 2 },
-          layout: null,
-          mode: null,
-        })),
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
-    },
-  };
+function addCard(id: string): RoomProjectCommand {
+  return { kind: "add_card", card: card(id) };
 }
 
-function replaceGraphDocument(
-  graphId: string,
-  document: SavedGraphDocument,
-): RoomProjectCommand {
+function replaceCanvas(...cards: readonly string[]): RoomProjectCommand {
   return {
-    kind: "in_graph",
-    graph_id: graphId,
-    command: { kind: "replace_document", document },
+    kind: "replace_canvas",
+    document: { ...emptyCanvasDocument(), cards: cards.map(card) },
   };
 }
 
@@ -185,7 +134,6 @@ function participant(
       display_name: displayName,
       color: sessionId === SESSION_ID ? "emerald" : "indigo",
     },
-    graph_id: GRAPH_ID,
     presence_sequence: 0,
     cursor: null,
     selected_node_ids: [],
@@ -200,12 +148,12 @@ function participant(
 /** One of the Project's open Runs, as the room carries it. */
 function activeRun(
   runId: string,
-  graphId: string,
+  scopeGraphId: string | null,
   overrides: Partial<ActiveRunSummary> = {},
 ): ActiveRunSummary {
   return {
     run_id: runId,
-    graph_id: graphId,
+    scope_graph_id: scopeGraphId,
     targets: [{ node_id: "n1", call_path: [] }],
     starter: ACTOR,
     started_at: "2026-08-07T10:00:00Z",
@@ -216,19 +164,17 @@ function activeRun(
 
 /** Derived state of one node instance, as the room publishes it. */
 function instanceState(
-  graphId: string,
   nodeId: string,
   state: RoomInstanceState["state"],
   overrides: Partial<RoomInstanceState> = {},
 ): RoomInstanceState {
   return {
     project_id: PROJECT_ID,
-    graph_id: graphId,
     call_path: [],
     node_id: nodeId,
     map_index: null,
     state,
-    fingerprint: `fp-${graphId}-${nodeId}-${state}`,
+    fingerprint: `fp-${nodeId}-${state}`,
     last_result_fingerprint: null,
     error: null,
     error_code: null,
@@ -238,13 +184,11 @@ function instanceState(
 }
 
 function instanceKey(
-  graphId: string,
   nodeId: string,
   mapIndex: number | null = null,
 ): RoomInstanceKey {
   return {
     project_id: PROJECT_ID,
-    graph_id: graphId,
     call_path: [],
     node_id: nodeId,
     map_index: mapIndex,
@@ -316,7 +260,7 @@ class FakeWebSocket {
 
 function roomReady(overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "room.ready",
     workspace_id: WORKSPACE_ID,
     project_id: PROJECT_ID,
@@ -347,7 +291,7 @@ function accepted(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.accepted",
     command_id: commandId,
     room_epoch: ROOM_EPOCH,
@@ -361,7 +305,7 @@ function accepted(
 
 function receipt(commandId: string, overrides: Record<string, unknown> = {}) {
   return {
-    protocol_version: 2,
+    protocol_version: 3,
     type: "project.command.receipt",
     command_id: commandId,
     outcome: "accepted",
@@ -435,9 +379,7 @@ describe("shouldReplaceCollaborativeHead", () => {
       shouldReplaceCollaborativeHead(base, {
         ...base,
         collaboration_sequence: 4,
-        document: {
-          graphs: [graph(GRAPH_ID, "Main", graphDocument({ nodes: [] }))],
-        },
+        document: emptyCanvasDocument(),
       }),
     ).toBe(false);
   });
@@ -465,9 +407,8 @@ describe("ProjectRoomSession", () => {
     expect(session.getActor()).toEqual(ACTOR);
     expect(session.getHead()?.project_id).toBe(PROJECT_ID);
     expect(session.getHead()?.collaboration_sequence).toBe(4);
-    // The ready snapshot is the whole Project: both of its Graphs are there.
     expect(session.getHead()?.document.graphs.map((item) => item.name)).toEqual(
-      ["Main", "Second"],
+      ["Reports", "Maps"],
     );
     // A fresh room reports no open Run and no instance state, not a guess.
     expect(session.getActiveRuns()).toEqual([]);
@@ -485,7 +426,7 @@ describe("ProjectRoomSession", () => {
       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
       OTHER_GRAPH_ID,
     );
-    const instance = instanceState(OTHER_GRAPH_ID, "n2", "stale");
+    const instance = instanceState("n2", "stale");
 
     const session = new ProjectRoomSession({
       workspaceId: WORKSPACE_ID,
@@ -520,14 +461,13 @@ describe("ProjectRoomSession", () => {
     expect(session.getActiveRuns()).toEqual([]);
     expect(session.getInstances()).toEqual([]);
 
-    // A Run is one demand for freshness, and a Project may hold many at once,
-    // in different Graphs.
+    // A Run is one demand for freshness, and a Project may hold many at once.
     const firstRun = activeRun(
       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
       GRAPH_ID,
     );
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.started",
       run: firstRun,
     });
@@ -539,7 +479,7 @@ describe("ProjectRoomSession", () => {
       OTHER_GRAPH_ID,
     );
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.started",
       run: secondRun,
     });
@@ -548,68 +488,67 @@ describe("ProjectRoomSession", () => {
     // A repeated run.started for the same Run replaces it, it does not double up.
     const cancellableOff = { ...firstRun, cancellable: false };
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.started",
       run: cancellableOff,
     });
     expect(session.getActiveRuns()).toEqual([cancellableOff, secondRun]);
 
-    // Instance state is keyed by the whole instance: Graph, call path, node and
-    // map index, so two Graphs never overwrite each other's nodes.
-    const mainRunning = instanceState(GRAPH_ID, "n1", "running");
-    const otherRunning = instanceState(OTHER_GRAPH_ID, "n1", "running");
+    // Instance state is keyed by the whole instance: call path, node and map
+    // index, so a step inside a call never overwrites the step on the canvas.
+    const ownRunning = instanceState("n1", "running");
+    const calledRunning = instanceState("n1", "running", {
+      call_path: ["call-1"],
+    });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "instances.changed",
-      changed: [mainRunning, otherRunning],
+      changed: [ownRunning, calledRunning],
       removed: [],
       head_sequence: 5,
     });
-    expect(session.getInstances()).toEqual([mainRunning, otherRunning]);
+    expect(session.getInstances()).toEqual([ownRunning, calledRunning]);
     expect(onInstancesChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ head_sequence: 5 }),
     );
 
     // The same instance moving to `fresh` replaces it in place.
-    const mainFresh = instanceState(GRAPH_ID, "n1", "fresh", {
+    const ownFresh = instanceState("n1", "fresh", {
       last_result_fingerprint: "fp-result-1",
     });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "instances.changed",
-      changed: [mainFresh],
+      changed: [ownFresh],
       removed: [],
       head_sequence: 6,
     });
-    expect(session.getInstances()).toEqual([mainFresh, otherRunning]);
+    expect(session.getInstances()).toEqual([ownFresh, calledRunning]);
 
     // One mapped item of the same node is a different instance.
-    const mapped = instanceState(GRAPH_ID, "n1", "running", { map_index: 0 });
+    const mapped = instanceState("n1", "running", { map_index: 0 });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "instances.changed",
       changed: [mapped],
       removed: [],
       head_sequence: 7,
     });
-    expect(session.getInstances()).toEqual([mainFresh, otherRunning, mapped]);
+    expect(session.getInstances()).toEqual([ownFresh, calledRunning, mapped]);
 
     // `removed` names the instances that no longer exist.
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "instances.changed",
       changed: [],
-      removed: [
-        instanceKey(GRAPH_ID, "n1", null),
-        instanceKey(GRAPH_ID, "n1", 0),
-      ],
+      removed: [instanceKey("n1", null), instanceKey("n1", 0)],
       head_sequence: 8,
     });
-    expect(session.getInstances()).toEqual([otherRunning]);
+    expect(session.getInstances()).toEqual([calledRunning]);
 
     // A finished Run leaves the active list; its results live on the instances.
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.finished",
       run_id: firstRun.run_id,
       status: "succeeded",
@@ -622,7 +561,7 @@ describe("ProjectRoomSession", () => {
 
     // A result that never reached this client is a no-op, not a negative length.
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.finished",
       run_id: "cccccccc-cccc-4ccc-8ccc-cccccccccc99",
       status: "failed",
@@ -631,7 +570,7 @@ describe("ProjectRoomSession", () => {
     expect(session.getActiveRuns()).toEqual([secondRun]);
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.finished",
       run_id: secondRun.run_id,
       status: "cancelled",
@@ -646,14 +585,14 @@ describe("ProjectRoomSession", () => {
 
     // The client's own idea of what is running, from live traffic.
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "run.started",
       run: activeRun("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01", GRAPH_ID),
     });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "instances.changed",
-      changed: [instanceState(GRAPH_ID, "n1", "running")],
+      changed: [instanceState("n1", "running")],
       removed: [],
       head_sequence: 5,
     });
@@ -671,7 +610,7 @@ describe("ProjectRoomSession", () => {
       "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02",
       GRAPH_ID,
     );
-    const serverInstance = instanceState(OTHER_GRAPH_ID, "n2", "stale");
+    const serverInstance = instanceState("n2", "stale");
     session.connect();
     const reconnect = reconnectedSocket(socket);
     reconnect.emitMessage(
@@ -724,15 +663,15 @@ describe("ProjectRoomSession", () => {
     });
 
     const commands = [
-      renameGraph(GRAPH_ID, "Renamed graph", "Main"),
-      replacePresentation(GRAPH_ID, ["card-1"]),
+      renameGraph(GRAPH_ID, "Renamed graph", "Reports"),
+      addCard("card-1"),
     ];
     const pending = session.submitCommands(commands);
 
     expect(socket.sent).toHaveLength(1);
     // One batch is one frame: the whole sequence travels together.
     expect(JSON.parse(socket.sent[0]!)).toEqual({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.command.submit",
       command_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       room_epoch: ROOM_EPOCH,
@@ -751,8 +690,8 @@ describe("ProjectRoomSession", () => {
     expect(session.getHead()?.collaboration_sequence).toBe(5);
     // The batch advanced the Project once and renamed only the Graph it named.
     expect(headGraph(session.getHead(), GRAPH_ID)?.name).toBe("Renamed graph");
-    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
-    expect(headGraph(session.getHead(), OTHER_GRAPH_ID)?.name).toBe("Second");
+    expect(cardIds(session.getHead())).toEqual(["card-1"]);
+    expect(headGraph(session.getHead(), OTHER_GRAPH_ID)?.name).toBe("Maps");
     expect(session.getHead()?.name).toBe("Room project");
   });
 
@@ -1086,7 +1025,7 @@ describe("ProjectRoomSession", () => {
 
     const pending = session.submitCommands([renameProject("Nope", "Wrong")]);
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.command.rejected",
       command_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       error_code: "field_conflict",
@@ -1103,18 +1042,12 @@ describe("ProjectRoomSession", () => {
 
   it("ignores stale replaceHead snapshots after a newer WebSocket accept", () => {
     const { session, socket } = connectReadySession();
-    const otherGraphBefore = headGraph(session.getHead(), OTHER_GRAPH_ID);
 
     socket.emitMessage(
-      accepted("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, [
-        replacePresentation(GRAPH_ID, ["card-1"]),
-      ]),
+      accepted("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, [addCard("card-1")]),
     );
     expect(session.getHead()?.collaboration_sequence).toBe(5);
-    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
-    // An accepted command only ever touches the Graph it was addressed to.
-    expect(headGraph(session.getHead(), OTHER_GRAPH_ID)).toBe(otherGraphBefore);
-    expect(cards(session.getHead(), OTHER_GRAPH_ID)).toEqual([]);
+    expect(cardIds(session.getHead())).toEqual(["card-1"]);
 
     session.replaceHead(
       projectHead({
@@ -1124,65 +1057,45 @@ describe("ProjectRoomSession", () => {
     );
 
     expect(session.getHead()?.collaboration_sequence).toBe(5);
-    expect(cards(session.getHead(), GRAPH_ID)).toHaveLength(1);
+    expect(cardIds(session.getHead())).toEqual(["card-1"]);
   });
 
-  it("applies a peer's accepted command to the Graph it addresses, not the open one", () => {
+  it("applies a peer's accepted command to the shared canvas", () => {
     const onCommandAccepted = vi.fn();
-    const { session, socket } = connectReadySession({
-      onCommandAccepted,
-    });
-    const openDocumentBefore = openGraphDocument(session.getHead());
+    const { session, socket } = connectReadySession({ onCommandAccepted });
 
-    // The peer rearranged a Graph this client is not looking at.
     socket.emitMessage(
-      accepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [
-        replacePresentation(OTHER_GRAPH_ID, ["card-9"]),
-      ]),
+      accepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [addCard("card-9")]),
     );
 
-    // The sequence still advances, because the head is the shared Project fact.
     expect(session.getHead()?.collaboration_sequence).toBe(5);
+    expect(cardIds(session.getHead())).toEqual(["card-9"]);
     expect(onCommandAccepted).toHaveBeenLastCalledWith(
       expect.objectContaining({ sequence: 5 }),
       { local: false },
     );
-    expect(cards(session.getHead(), OTHER_GRAPH_ID)).toHaveLength(1);
-    // The Graph the client has open is byte-for-byte the document it had.
-    expect(openGraphDocument(session.getHead())).toBe(openDocumentBefore);
   });
 
-  it("leaves every Graph untouched by a command for a Graph this head lacks", () => {
-    const { session, socket } = connectReadySession();
-    const graphsBefore = session.getHead()?.document.graphs;
-    const openDocumentBefore = openGraphDocument(session.getHead());
+  it("asks for the head when a command does not fit the one it holds", () => {
+    const onCommandAccepted = vi.fn();
+    const onHeadRefreshRequired = vi.fn();
+    const { session, socket } = connectReadySession({
+      onCommandAccepted,
+      onHeadRefreshRequired,
+    });
+    const before = session.getHead();
 
-    // A peer edited inside a Graph this head has never seen: inventing it would
-    // be worse than waiting for the snapshot, so nothing is created and every
-    // Graph stays exactly as it was — but the sequence still moves, which is
-    // what lets the next accepted command apply instead of stalling forever.
     socket.emitMessage(
       accepted("dddddddd-dddd-4ddd-8ddd-dddddddddddd", 5, [
-        replacePresentation(UNKNOWN_GRAPH_ID, ["card-9"]),
-      ]),
-    );
-
-    expect(session.getHead()?.collaboration_sequence).toBe(5);
-    expect(session.getHead()?.document.graphs).toBe(graphsBefore);
-    expect(openGraphDocument(session.getHead())).toBe(openDocumentBefore);
-
-    // The same holds for the Project-level command addressed by Graph id.
-    socket.emitMessage(
-      accepted("dddddddd-dddd-4ddd-8ddd-ddddddddddde", 6, [
+        addCard("card-9"),
         renameGraph(UNKNOWN_GRAPH_ID, "Ghost graph", "Whatever"),
       ]),
     );
 
-    expect(session.getHead()?.collaboration_sequence).toBe(6);
-    expect(session.getHead()?.document.graphs.map((item) => item.name)).toEqual(
-      ["Main", "Second"],
-    );
-    expect(session.getHead()?.document.graphs[0]).toBe(graphsBefore?.[0]);
+    // Half a batch would be a canvas nobody has: the head stays whole and old.
+    expect(session.getHead()).toBe(before);
+    expect(onHeadRefreshRequired).toHaveBeenCalledOnce();
+    expect(onCommandAccepted).not.toHaveBeenCalled();
   });
 
   it("keeps a rehydrated epoch when an old-epoch checkpoint frame arrives late", async () => {
@@ -1190,9 +1103,7 @@ describe("ProjectRoomSession", () => {
     const { session, socket } = connectReadySession({
       createCommandId: () => commandId,
     });
-    const commands = [
-      replaceGraphDocument(GRAPH_ID, graphDocument({ nodes: [] })),
-    ];
+    const commands = [replaceCanvas()];
     const submitted = session.submitCommands(commands);
     socket.emitMessage(accepted(commandId, 5, commands));
     socket.emitMessage(receipt(commandId));
@@ -1205,40 +1116,17 @@ describe("ProjectRoomSession", () => {
       checkpoint_revision: 3,
       name: "Authoritative E2",
       updated_at: "2026-08-07T11:00:00Z",
-      document: {
-        graphs: [
-          graph(
-            GRAPH_ID,
-            "Main",
-            graphDocument({
-              presentation: {
-                views: [],
-                cards: [
-                  {
-                    id: "card-e2",
-                    position: { x: 30, y: 40 },
-                    layout: null,
-                    mode: null,
-                  },
-                ],
-                links: [],
-                bindings: [],
-                annotations: [],
-              },
-            }),
-          ),
-        ],
-      },
+      document: { ...emptyCanvasDocument(), cards: [card("card-e2")] },
     });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head: resetHead,
     });
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 5,
@@ -1257,7 +1145,7 @@ describe("ProjectRoomSession", () => {
     });
     const original = session.getHead();
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 4,
@@ -1282,7 +1170,7 @@ describe("ProjectRoomSession", () => {
     const onCheckpointed = vi.fn();
     const { session, socket } = connectReadySession({ onCheckpointed });
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.checkpointed",
       room_epoch: ROOM_EPOCH,
       checkpoint_sequence: 5,
@@ -1292,7 +1180,7 @@ describe("ProjectRoomSession", () => {
 
     socket.emitMessage(
       accepted("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, [
-        renameGraph(GRAPH_ID, "Live", "Main"),
+        renameGraph(GRAPH_ID, "Live", "Reports"),
       ]),
     );
     expect(session.getHead()).toMatchObject({
@@ -1311,7 +1199,7 @@ describe("ProjectRoomSession", () => {
       createCommandId: () => commandId,
       onPendingCommandsChange,
     });
-    const commands = [renameGraph(GRAPH_ID, "Live", "Main")];
+    const commands = [renameGraph(GRAPH_ID, "Live", "Reports")];
     const promise = session.submitCommands(commands);
     expect(onPendingCommandsChange.mock.calls).toEqual([[true]]);
     socket.emitMessage(accepted(commandId, 5, commands));
@@ -1332,18 +1220,16 @@ describe("ProjectRoomSession", () => {
       onHeadRefreshRequired,
     });
 
-    const conflicting = session.submitCommands([
-      replacePresentation(GRAPH_ID, []),
-    ]);
+    const conflicting = session.submitCommands([replaceCanvas()]);
     expect(socket.sent).toHaveLength(1);
 
     const queued = session.submitCommands([
-      renameGraph(GRAPH_ID, "After conflict", "Main"),
+      renameGraph(GRAPH_ID, "After conflict", "Reports"),
     ]);
     expect(socket.sent).toHaveLength(1);
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.command.rejected",
       command_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       error_code: "head_conflict",
@@ -1362,7 +1248,7 @@ describe("ProjectRoomSession", () => {
       accepted(
         "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         5,
-        [renameGraph(GRAPH_ID, "Peer rename", "Main")],
+        [renameGraph(GRAPH_ID, "Peer rename", "Reports")],
         {
           project_room_session_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         },
@@ -1390,7 +1276,7 @@ describe("ProjectRoomSession", () => {
     expect(onHeadRefreshRequired).not.toHaveBeenCalled();
   });
 
-  it("coalesces unsent replace_presentation batches for the same Graph", async () => {
+  it("sends only the newest of several unsent canvases", async () => {
     const commandIds = [
       "ffffffff-ffff-4fff-8fff-ffffffffffff",
       "11111111-1111-4111-8111-111111111111",
@@ -1400,23 +1286,17 @@ describe("ProjectRoomSession", () => {
       createCommandId: () => commandIds.shift() ?? crypto.randomUUID(),
     });
 
-    const first = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["card-1"]),
-    ]);
+    const first = session.submitCommands([replaceCanvas("card-1")]);
     expect(socket.sent).toHaveLength(1);
 
-    const second = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["card-2"]),
-    ]);
-    const third = session.submitCommands([
-      replacePresentation(GRAPH_ID, ["card-3"]),
-    ]);
+    const second = session.submitCommands([replaceCanvas("card-2")]);
+    const third = session.submitCommands([replaceCanvas("card-3")]);
     await expect(second).rejects.toMatchObject({ errorCode: "superseded" });
     expect(socket.sent).toHaveLength(1);
 
     socket.emitMessage(
       accepted("ffffffff-ffff-4fff-8fff-ffffffffffff", 5, [
-        replacePresentation(GRAPH_ID, ["card-1"]),
+        replaceCanvas("card-1"),
       ]),
     );
     socket.emitMessage(receipt("ffffffff-ffff-4fff-8fff-ffffffffffff"));
@@ -1424,9 +1304,7 @@ describe("ProjectRoomSession", () => {
     expect(socket.sent).toHaveLength(2);
     const drainedFrame = JSON.parse(socket.sent[1]!) as Record<string, unknown>;
     expect(drainedFrame.observed_sequence).toBe(5);
-    expect(drainedFrame.commands).toEqual([
-      replacePresentation(GRAPH_ID, ["card-3"]),
-    ]);
+    expect(drainedFrame.commands).toEqual([replaceCanvas("card-3")]);
     third.catch(() => undefined);
   });
 
@@ -1438,13 +1316,13 @@ describe("ProjectRoomSession", () => {
 
     socket.emitMessage(
       accepted("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, [
-        renameGraph(GRAPH_ID, "Accepted after snapshot", "Main"),
+        renameGraph(GRAPH_ID, "Accepted after snapshot", "Reports"),
       ]),
     );
     const acceptedHead = session.getHead();
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head: roomReady().head,
@@ -1470,11 +1348,14 @@ describe("ProjectRoomSession", () => {
       checkpoint_revision: 2,
       name: "Reset",
       updated_at: "2026-08-07T11:00:00Z",
-      document: { graphs: [graph(GRAPH_ID, "Only")] },
+      document: {
+        ...emptyCanvasDocument(),
+        graphs: [graph(GRAPH_ID, "Only")],
+      },
     });
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head,
@@ -1565,7 +1446,7 @@ describe("ProjectRoomSession", () => {
     const { session, socket } = connectReadySession();
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.future_addition",
       value: "ignored",
     });
@@ -1577,7 +1458,7 @@ describe("ProjectRoomSession", () => {
   it("reconnects after malformed known messages but stops for incompatible versions", () => {
     const { session, socket } = connectReadySession();
 
-    socket.emitMessage({ protocol_version: 2, type: "room.ready" });
+    socket.emitMessage({ protocol_version: 3, type: "room.ready" });
     expect(session.getStatus()).toBe("unsynchronized");
     expect(session.getLastFailure()).toMatchObject({
       reason: "protocol_error",
@@ -1587,7 +1468,7 @@ describe("ProjectRoomSession", () => {
     // A Run event without its Run is a protocol fault too: the client cannot
     // guess which Run the Project started.
     const runless = connectReadySession();
-    runless.socket.emitMessage({ protocol_version: 2, type: "run.started" });
+    runless.socket.emitMessage({ protocol_version: 3, type: "run.started" });
     expect(runless.session.getStatus()).toBe("unsynchronized");
     expect(runless.session.getLastFailure()).toMatchObject({
       reason: "protocol_error",
@@ -1612,7 +1493,7 @@ describe("ProjectRoomSession", () => {
   it("reconnects after malformed JSON without logging the payload", () => {
     const { session, socket } = connectReadySession();
 
-    socket.emitRawMessage('{"protocol_version":2,"type":"room.ready"');
+    socket.emitRawMessage('{"protocol_version":3,"type":"room.ready"');
 
     expect(session.getStatus()).toBe("unsynchronized");
     expect(session.getLastFailure()).toMatchObject({
@@ -1667,7 +1548,7 @@ describe("ProjectRoomSession", () => {
     ).rejects.toMatchObject({ errorCode: "queue_full" });
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "project.command.rejected",
       command_id: JSON.parse(socket.sent[0]!).command_id,
       error_code: "command_rejected",
@@ -1694,7 +1575,7 @@ describe("ProjectRoomSession", () => {
 
     const remoteId = "99999999-9999-4999-8999-999999999999";
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "presence.join",
       participant: participant(remoteId, "Editor", {
         cursor: null,
@@ -1702,14 +1583,11 @@ describe("ProjectRoomSession", () => {
       }),
     });
     expect(session.getRemoteParticipants()).toHaveLength(1);
-    // A participant says which Graph of the Project they are on.
-    expect(session.getRemoteParticipants()[0]?.graph_id).toBe(GRAPH_ID);
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "presence.update",
       participant: participant(remoteId, "Editor", {
-        graph_id: OTHER_GRAPH_ID,
         presence_sequence: 3,
         cursor: { x: 10, y: 20 },
         selected_node_ids: ["n1"],
@@ -1724,25 +1602,17 @@ describe("ProjectRoomSession", () => {
     expect(session.getRemoteParticipants()[0]?.selected_node_ids).toEqual([
       "n1",
     ]);
-    expect(session.getRemoteParticipants()[0]?.graph_id).toBe(OTHER_GRAPH_ID);
 
-    // Publishing names the Graph this client is showing, so two people in two
-    // Graphs of one Project do not appear to share a cursor.
-    expect(
-      session.publishPresence({ graph_id: GRAPH_ID, cursor: { x: 1, y: 2 } }),
-    ).toBe(true);
+    expect(session.publishPresence({ cursor: { x: 1, y: 2 } })).toBe(true);
     expect(socket.lastSent()).toMatchObject({
       type: "presence.update",
-      graph_id: GRAPH_ID,
       presence_sequence: 1,
       cursor: { x: 1, y: 2 },
     });
-    expect(
-      session.publishPresence({ graph_id: GRAPH_ID, cursor: { x: 3, y: 4 } }),
-    ).toBe(false);
+    expect(session.publishPresence({ cursor: { x: 3, y: 4 } })).toBe(false);
 
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "presence.leave",
       project_room_session_id: remoteId,
     });
@@ -1757,7 +1627,7 @@ describe("ProjectRoomSession", () => {
     });
     expect(session.getParticipants()).toHaveLength(1);
     socket.emitMessage({
-      protocol_version: 2,
+      protocol_version: 3,
       type: "room.heartbeat",
       authorization_version: 2,
     });
@@ -1933,7 +1803,7 @@ describe("project room session expiration probe", () => {
     const probe = vi.fn().mockResolvedValue(undefined);
     const { socket } = openProbedSession(probe);
 
-    socket.emitMessage({ protocol_version: 2, type: "room.ready" });
+    socket.emitMessage({ protocol_version: 3, type: "room.ready" });
     await flushSessionProbe();
 
     expect(probe).not.toHaveBeenCalled();

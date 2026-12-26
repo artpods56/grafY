@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { GraphDefinition } from "@/lib/api";
+import type { CanvasGraph } from "@/lib/api";
 import { hrefWithParams } from "@/lib/url/history-param";
 import { createUuid } from "../../authoring/uuid";
 import {
@@ -38,7 +38,7 @@ import { useStageRoute } from "./use-stage-route";
 export interface UseStageSessionOptions {
   /** Older projects can use the same saved view id in two definitions. */
   readonly graphId?: string | null;
-  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly projectGraphs?: readonly CanvasGraph[];
   readonly knownNodeIds: ReadonlySet<string>;
   readonly knownCardIds: ReadonlySet<string>;
   /** True once the active Graph document has loaded (prevents pruning before nodes/cards exist). */

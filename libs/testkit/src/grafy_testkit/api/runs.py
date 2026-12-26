@@ -53,18 +53,15 @@ from grafy_api.shared.settings import Settings
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.collaboration import AddGraphCommand, ProjectCommand
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphPoint,
-)
+from grafy_core.domain.collaboration import ProjectCommand
+from grafy_core.domain.graph_documents import CanvasNode, GraphPoint
 from grafy_core.domain.identity import (
     ActorContext,
     User,
     Workspace,
     WorkspaceRole,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
@@ -81,6 +78,7 @@ from grafy_testkit.api.app import (
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import ActorSwitcher
+from grafy_testkit.kernel.builders import make_graph
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 UV_LOCK = REPO_ROOT / "uv.lock"
@@ -90,7 +88,6 @@ FRAME_TIMEOUT_SECONDS = 20.0
 
 type _Frame = dict[str, Any]
 
-MAIN_GRAPH_ID = "main"
 FLOW_GRAPH_ID = "flow"
 OPERATOR_ID = "value.integer"
 OPERATOR_VERSION = 1
@@ -181,8 +178,8 @@ class GatedRunnerFactory:
         return self.runner.run
 
 
-def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocument:
-    """One Graph with an independent node per name: each is its own computation.
+def flow_document(node_ids: Sequence[str] = ("first", "second")) -> CanvasDocument:
+    """The Graph ``flow`` with an independent node per name: each is its own computation.
 
     The values differ per node on purpose. Two nodes of one operator with one config
     and no inputs share a fingerprint, and two instances that share a fingerprint are
@@ -190,11 +187,13 @@ def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocumen
     else entirely.
     """
 
-    return GraphDocument(
+    return CanvasDocument(
+        graphs=(make_graph(FLOW_GRAPH_ID),),
         nodes=tuple(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id=node_id,
+                graph_id=FLOW_GRAPH_ID,
                 operator_id=OPERATOR_ID,
                 operator_version=OPERATOR_VERSION,
                 config={"value": index + 1},
@@ -255,9 +254,9 @@ async def _open_project(
     actor_id: UUID,
     workspace_id: UUID,
     name: str,
-    graphs: Mapping[str, GraphDocument],
+    canvas: CanvasDocument,
 ) -> UUID:
-    """Open a Project and its Graphs through the service layer, over its own handle."""
+    """Open a Project holding ``canvas`` through the service layer, over its own handle."""
 
     async with db(database_url) as database:
         service = CollaborationService(
@@ -270,24 +269,8 @@ async def _open_project(
             actor=actor,
             workspace_id=workspace_id,
             name=name,
+            document=canvas,
         )
-        if graphs:
-            await service.submit_commands(
-                actor=actor,
-                workspace_id=workspace_id,
-                project_id=creation.project.id,
-                command_id=uuid4(),
-                observed_sequence=creation.head.collaboration_sequence,
-                observed_room_epoch=creation.head.room_epoch,
-                commands=tuple(
-                    AddGraphCommand(
-                        graph_id=graph_id,
-                        name=f"Graph {graph_id}",
-                        document=document,
-                    )
-                    for graph_id, document in graphs.items()
-                ),
-            )
         return creation.project.id
 
 
@@ -514,7 +497,7 @@ def command_batch(
 
     observed = head["head"] if "head" in head else head
     return {
-        "protocol_version": 2,
+        "protocol_version": 3,
         "type": "project.command.submit",
         "command_id": str(command_id or uuid4()),
         "room_epoch": observed["room_epoch"],
@@ -624,7 +607,7 @@ def room_harness(
     *,
     heartbeat_seconds: float = 0.0,
     concurrency: int = 4,
-    graphs: Mapping[str, GraphDocument] | None = None,
+    canvas: CanvasDocument | None = None,
     span_exporter: SpanExporter | None = None,
     gated: bool = True,
 ) -> Iterator[RoomHarness]:
@@ -639,7 +622,7 @@ def room_harness(
 
     database_url = create_db_url(tmp_path, "room.sqlite3")
     cast = asyncio.run(_seed_cast(database_url))
-    documents = {FLOW_GRAPH_ID: flow_document()} if graphs is None else graphs
+    seeded = flow_document() if canvas is None else canvas
     project_id = asyncio.run(
         _open_project(
             database_url,
@@ -647,7 +630,7 @@ def room_harness(
             actor_id=cast.owner.id,
             workspace_id=cast.workspace.id,
             name="Room project",
-            graphs=documents,
+            canvas=seeded,
         )
     )
     foreign_project_id = asyncio.run(
@@ -657,7 +640,7 @@ def room_harness(
             actor_id=cast.owner.id,
             workspace_id=cast.other_workspace.id,
             name="Elsewhere",
-            graphs=documents,
+            canvas=seeded,
         )
     )
     switcher = ActorSwitcher(cast.owner.id)
@@ -700,7 +683,6 @@ def room_harness(
 
 __all__ = [
     "FLOW_GRAPH_ID",
-    "MAIN_GRAPH_ID",
     "OPERATOR_ID",
     "Room",
     "RoomCast",

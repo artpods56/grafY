@@ -2,15 +2,14 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 from grafy_api.shared.settings import Settings
-from pydantic import SecretStr
-
 from grafy_testkit.api.app import (
     app_with_overrides,
     client_with_overrides,
     create_db_url,
     db,
+    with_setting_values,
 )
-from grafy_testkit.api.app import with_setting_values
+from pydantic import SecretStr
 
 
 def test_public_routes_are_registered_once(settings: Settings) -> None:
@@ -122,27 +121,18 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
         "/v1/workspaces/{workspace_id}/projects/{project_id}/export",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/folder",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/call",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/instances",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/active-turn",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/cancel",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/events",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/fork",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/conversations/{conversation_id}/turns",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/key",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/agents/{agent_id}/model",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/verify",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/render",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/render",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/panes/{pane_id}/render",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/proposals",
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions/handback",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/call",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/instances",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/fields/{field_name}/options",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/preview-stream",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/secrets/{name}/shared-binding",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/secrets/{name}/verify",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/render",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/views/{view_id}/render",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/views/{view_id}/panes/{pane_id}/render",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/decisions",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/proposals",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/reviews/{node_id}/decisions/handback",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions/{session_id}",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/head",
@@ -167,27 +157,11 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
     assert set(
         schema["paths"]["/v1/workspaces/{workspace_id}/projects/{project_id}/runs"]
     ) == {"get", "post"}
-    # An Agent's key has one way in and no way out: the request takes a write-only string and
-    # nothing in the schema answers with one, so no generated client can print it by accident.
-    agent_key_request = schema["components"]["schemas"]["SetAgentKeyRequest"]
-    assert set(agent_key_request["required"]) == {"value"}
-    assert agent_key_request["properties"]["value"]["format"] == "password"
-    agent_key_path = schema["paths"][
-        "/v1/workspaces/{workspace_id}/projects/{project_id}"
-        "/graphs/{graph_id}/agents/{agent_id}/key"
-    ]
-    assert set(agent_key_path) == {"delete", "put"}
-    assert "204" in agent_key_path["delete"]["responses"]
-    secret_shapes = [
-        name
-        for name, definition in schema["components"]["schemas"].items()
-        if name.startswith("Agent") and "value" in definition.get("properties", {})
-    ]
-    assert secret_shapes == []
     commands = schema["components"]["schemas"]["SubmitProjectCommandRequest"]
     assert "commands" in commands["required"]
     start_run = schema["components"]["schemas"]["StartRunRequest"]
-    assert set(start_run["required"]) == {"graph_id"}
+    # A Run without a Graph and without targets runs the whole canvas.
+    assert "required" not in start_run
     pat_request_schema = schema["components"]["schemas"][
         "PersonalAccessTokenCreateRequest"
     ]
@@ -273,9 +247,9 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
     command_items = schema["components"]["schemas"]["SubmitProjectCommandRequest"][
         "properties"
     ]["commands"]["items"]
-    assert command_items["discriminator"]["mapping"]["in_graph"] == (
-        "#/components/schemas/InGraphCommand"
-    )
+    command_kinds = command_items["discriminator"]["mapping"]
+    assert command_kinds["create_graph"] == "#/components/schemas/CreateGraphCommand"
+    assert "in_graph" not in command_kinds
     # TODO: Revisit this exact schema assertion; it duplicates the response model by hand.
     assert schema["components"]["schemas"]["ImageUploadItemResponse"] == {
         "properties": {
@@ -329,14 +303,14 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
         {"type": "null"},
     ]
 
-    saved_node_schema = schema["components"]["schemas"]["GraphNode"]
+    saved_node_schema = schema["components"]["schemas"]["CanvasNode"]
     assert saved_node_schema["properties"]["input_plugs"]["items"] == {
         "$ref": "#/components/schemas/GraphInputPlug"
     }
     assert saved_node_schema["properties"]["artifact_type_bindings"]["items"] == {
         "$ref": "#/components/schemas/GraphArtifactTypeBinding"
     }
-    saved_edge_schema = schema["components"]["schemas"]["GraphEdge"]
+    saved_edge_schema = schema["components"]["schemas"]["CanvasEdge"]
     assert "to_plug" in saved_edge_schema["properties"]
     assert saved_edge_schema["properties"]["enabled"]["default"] is True
 

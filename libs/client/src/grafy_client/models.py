@@ -9,13 +9,11 @@ from grafy_client.wire import (
 )
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.table import TableIdentityHint
-from grafy_core.domain.agent_conversations import AgentConversationEventPayload
-from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import PortShape, TableReviewHints
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -250,7 +248,7 @@ class Project(ClientModel):
 
 
 class ProjectHead(ClientModel):
-    """Collaboration metadata paired with the Project document."""
+    """Collaboration metadata paired with the Project's canvas."""
 
     project_id: UUID
     room_epoch: UUID
@@ -259,28 +257,25 @@ class ProjectHead(ClientModel):
     checkpoint_revision: int
     name: str
     updated_at: datetime
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 class ProjectExport(ClientModel):
     """Versioned portable JSON envelope for a whole Project."""
 
     format: Literal["grafy.project"] = "grafy.project"
-    format_version: Literal[3] = 3
+    format_version: Literal[4] = 4
     name: str
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 ProjectImportWarningCode = Literal[
     "unknown_operator",
     "stripped_origins",
     "stripped_artifact_cards",
-    "stripped_library_context_links",
-    "stripped_card_context_links",
     "stripped_legacy_config_keys",
     "stripped_corrections",
     "credentials_required",
-    "custom_agent_model",
 ]
 
 
@@ -291,7 +286,6 @@ class ProjectImportWarning(ClientModel):
     node_id: str | None = None
     operator_id: str | None = None
     operator_version: int | None = None
-    agent_id: str | None = None
 
 
 class ImportedProject(ClientModel):
@@ -406,7 +400,7 @@ class Run(ClientModel):
     id: UUID
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
+    scope_graph_id: str | None
     targets: tuple[RunTarget, ...]
     started_by_user_id: UUID | None
     started_by: RunStarter | None
@@ -423,9 +417,14 @@ class Run(ClientModel):
         return self.status != "running"
 
 
+class StartedRun(Run):
+    """``skipped_node_ids`` are the steps a whole-canvas Run left out."""
+
+    skipped_node_ids: tuple[str, ...]
+
+
 class InstanceKey(ClientModel):
     project_id: UUID
-    graph_id: str
     call_path: tuple[str, ...]
     node_id: str
     map_index: int | None = None
@@ -530,7 +529,7 @@ class ProjectCheckpointSummary(ClientModel):
 class ProjectCheckpoint(ProjectCheckpointSummary):
     """One retained checkpoint with the exact document it froze."""
 
-    document: ProjectDocument
+    document: CanvasDocument
 
 
 class NodeSecretDetail(ClientModel):
@@ -561,10 +560,9 @@ class NodeSecretResolution(ClientModel):
 
 
 class ProjectNodeSecrets(ClientModel):
-    """Secret status for one Graph of a Project's live head."""
+    """Secret status for every step on a Project's canvas."""
 
     project_id: UUID
-    graph_id: str
     head_sequence: int
     secrets: tuple[NodeSecretDetail, ...]
     unresolved_nodes: tuple[NodeSecretResolution, ...]
@@ -673,73 +671,7 @@ class TiffRegionPatchResult(ClientModel):
     preview_error: str | None = None
 
 
-class AgentConversation(ClientModel):
-    id: UUID
-    workspace_id: UUID
-    project_id: UUID
-    graph_id: str
-    agent_id: str
-    author_user_id: UUID
-    title: str
-    source_conversation_id: UUID | None
-    source_sequence: int | None
-    last_sequence: int
-    created_at: datetime
-    updated_at: datetime
-
-
-class AgentConversationEvent(ClientModel):
-    sequence: int
-    turn_id: UUID
-    payload: AgentConversationEventPayload
-    created_at: datetime
-
-
-class AgentConversationEvents(ClientModel):
-    events: tuple[AgentConversationEvent, ...]
-    next_sequence: int
-    last_sequence: int
-
-
-class AgentTurn(ClientModel):
-    id: UUID
-    conversation_id: UUID
-    client_turn_id: str
-    status: AgentTurnStatus
-    model_source: str
-    model_name: str
-    requested_by_user_id: UUID
-    user_message_sequence: int
-    outcome_detail: str | None
-    created_at: datetime
-    finished_at: datetime | None
-
-    @property
-    def terminal(self) -> bool:
-        return self.status != AgentTurnStatus.RUNNING
-
-
-class ActiveAgentTurn(ClientModel):
-    turn: AgentTurn
-    message_id: UUID | None
-    partial_offset: int
-    partial_text: str
-
-
-class AgentModel(ClientModel):
-    source: str
-    model_name: str
-    base_url: str
-    key_configured: bool
-
-
 __all__ = [
-    "ActiveAgentTurn",
-    "AgentConversation",
-    "AgentConversationEvent",
-    "AgentConversationEvents",
-    "AgentModel",
-    "AgentTurn",
     "CreatedArtifact",
     "CatalogConversion",
     "CatalogConversionKey",

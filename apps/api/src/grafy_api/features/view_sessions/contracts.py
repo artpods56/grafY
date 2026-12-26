@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
-from grafy_core.domain.graph_documents import GraphPresentationView
+from grafy_core.domain.graph_documents import ProjectView
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 
@@ -115,7 +115,6 @@ class ViewSessionPane(SessionModel):
 
 
 class ViewSessionCreateRequest(SessionModel):
-    graph_id: Identifier
     view_id: Identifier
     active_pane_id: Identifier | None = None
 
@@ -136,7 +135,6 @@ class ViewSessionPatchRequest(SessionModel):
 
 class ViewSessionResponse(SessionModel):
     session_id: UUID
-    graph_id: str
     view_id: str
     view_title: str
     revision: int
@@ -185,5 +183,5 @@ class InvalidInspection(GrafyCoreError):
 
 @dataclass(frozen=True, slots=True)
 class ViewInspection:
-    view: GraphPresentationView
+    view: ProjectView
     state: ViewSessionResponse

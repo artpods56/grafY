@@ -82,8 +82,6 @@ export interface CanvasPresenceCornerProps {
  */
 export function CanvasPresenceCorner({
   stageChrome,
-  openGraphId,
-  graphMenu,
   presenceCards,
   savedViews,
   compact,
@@ -92,17 +90,12 @@ export function CanvasPresenceCorner({
   return (
     <PresenceCorner
       presence={presence}
-      openGraphId={openGraphId}
-      graphName={(graphId) =>
-        graphMenu.graphs.find((graph) => graph.id === graphId)?.name ?? null
-      }
       nodeName={(nodeId) =>
         presenceCards.find((card) => card.id === nodeId)?.title ?? null
       }
       viewTitle={(viewId) =>
         savedViews.find((view) => view.id === viewId)?.title ?? null
       }
-      switchBlocked={graphMenu.blockedReason}
       compact={compact}
     />
   );
@@ -154,7 +147,6 @@ export function WorkbenchProjectBar({
   onCopyUseLink,
   stageChrome,
   projectId,
-  openGraphId,
   homeHref,
   crumb,
   graphLoad = "ready",
@@ -235,15 +227,10 @@ export function WorkbenchProjectBar({
         projectId !== null && chrome.stageOpen
           ? {
               presence: chrome.presence,
-              openGraphId,
-              graphName: (graphId) =>
-                graphMenu.graphs.find((graph) => graph.id === graphId)?.name ??
-                null,
               nodeName: (nodeId) =>
                 presenceCards.find((card) => card.id === nodeId)?.title ?? null,
               viewTitle: (viewId) =>
                 savedViews.find((view) => view.id === viewId)?.title ?? null,
-              switchBlocked: graphMenu.blockedReason,
               onClearInspection: chrome.observationLocal
                 ? actions.clearInspection
                 : null,
@@ -262,8 +249,6 @@ export function WorkbenchProjectBar({
           <ViewBar
             graphMenu={graphMenu}
             projectViews={projectViews}
-            openGraphId={openGraphId}
-            switchBlocked={graphMenu.blockedReason}
             openInUse={!canEditProject}
             onOpenProjectView={onOpenProjectView}
             onCopyUseLink={onCopyUseLink}

@@ -16,23 +16,23 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionPanePatch,
 )
 from grafy_core.artifacts import ArtifactRef
+from grafy_core.domain.graph_documents import (
+    CanvasCard,
+    CardSourceArtifact,
+    GraphPoint,
+    GraphPresentationViewPane,
+    GraphPresentationViewPaneSourceCard,
+    GraphPresentationViewSplitBranch,
+    GraphPresentationViewSplitLeaf,
+    ProjectView,
+)
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphPoint,
-    GraphPresentationDocument,
-    GraphPresentationView,
-    GraphPresentationViewPane,
-    GraphPresentationViewPaneSourceCard,
-    GraphPresentationViewSplitBranch,
-    GraphPresentationViewSplitLeaf,
-    GraphPresentationCard,
-)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.raster.windows import TiffPixelWindow
 from PIL import Image
 
@@ -62,7 +62,6 @@ from apps.api.tests.features.renders.integration.render_support import (
 )
 from apps.api.tests.features.renders.render_documents import (
     CARD_LAYOUT,
-    GRAPH_ID,
     OWNER_ACCESS,
     PROJECT_ID,
 )
@@ -78,39 +77,38 @@ _WORLD_BOUNDS = (-180.0, -85.0, 180.0, 85.0)
 
 def make_wms_document(
     map_id: UUID, artifact_type: str = "geo.map_document"
-) -> GraphDocument:
+) -> CanvasDocument:
     """One map pane whose card shows the seeded map artifact."""
     pane = GraphPresentationViewPane(
         id="wms-pane",
         source=GraphPresentationViewPaneSourceCard(kind="card", card_id="card-wms"),
     )
-    view = GraphPresentationView(
+    view = ProjectView(
         id="view-wms",
         title="WMS",
         root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="wms-pane"),
         panes=(pane,),
     )
-    return GraphDocument(
+    return CanvasDocument(
         nodes=(),
         edges=(),
-        presentation=GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-wms",
-                    position=GraphPoint(x=0.0, y=0.0),
-                    layout=CARD_LAYOUT,
-                    title="WMS map",
+        cards=(
+            CanvasCard(
+                id="card-wms",
+                position=GraphPoint(x=0.0, y=0.0),
+                layout=CARD_LAYOUT,
+                title="WMS map",
+                source=CardSourceArtifact(
                     artifact_ref=ArtifactRef(
                         artifact_id=map_id,
                         artifact_type=artifact_type,
                         schema_version=1,
-                    ),
+                    )
                 ),
             ),
-            links=(),
-            annotations=(),
-            views=(view,),
         ),
+        notes=(),
+        views=(view,),
     )
 
 
@@ -142,7 +140,6 @@ async def test_wms_layer_paints_a_raster_underlay_under_the_feature_layers(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -187,7 +184,6 @@ async def test_hidden_wms_layer_fetches_no_tiles_and_draws_no_underlay(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -225,7 +221,6 @@ async def test_failing_wms_upstream_degrades_without_crashing_the_feature_layers
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -264,7 +259,6 @@ async def test_empty_wms_tiles_degrade_without_crashing_the_feature_layers(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -303,7 +297,6 @@ async def test_wms_underlay_respects_the_layer_opacity(tmp_path: Path) -> None:
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -366,7 +359,6 @@ async def test_wms_fetch_uses_the_viewport_zoom_clamped_to_the_layer_range(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -407,7 +399,6 @@ async def test_hanging_wms_keeps_finished_tiles_and_still_draws_the_features(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -447,7 +438,6 @@ async def test_a_hanging_wms_layer_does_not_starve_a_healthy_one(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -479,7 +469,7 @@ async def test_map_panes_of_one_view_share_an_underlay_deadline(
     document = make_wms_document(map_document.id)
     single = view_of(document, "view-wms")
     second_pane = single.panes[0].model_copy(update={"id": "second-pane"})
-    view = GraphPresentationView(
+    view = ProjectView(
         id="view-two-maps",
         title="Two maps",
         root=GraphPresentationViewSplitBranch(
@@ -497,7 +487,6 @@ async def test_map_panes_of_one_view_share_an_underlay_deadline(
     render = await harness.service.render_view(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         width=640,
@@ -540,7 +529,6 @@ async def test_zoomed_viewport_over_a_world_wms_fetches_only_its_own_tiles(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -583,7 +571,6 @@ async def test_world_wms_does_not_shrink_the_features_to_a_dot(tmp_path: Path) -
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -628,7 +615,6 @@ async def test_the_map_document_initial_bounds_frame_the_map(tmp_path: Path) -> 
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -666,7 +652,6 @@ async def test_a_wms_layer_over_the_tile_budget_marks_the_picture_truncated(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -703,7 +688,6 @@ async def test_a_raster_mosaic_layer_is_drawn_from_its_tiles(tmp_path: Path) -> 
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -749,7 +733,6 @@ async def test_a_masked_later_page_is_drawn_from_its_own_tiles() -> None:
     render = await service.render_pane(
         access=access,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),
@@ -785,7 +768,6 @@ async def test_a_sheet_whose_overview_fails_marks_the_picture_truncated(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "wms-pane"),

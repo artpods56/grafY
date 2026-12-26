@@ -17,28 +17,25 @@ from grafy_core.contracts.table import TABLE_DATA, Table
 from grafy_core.domain.collaboration import (
     AddNodeCommand,
     AddOriginCommand,
-    InGraphCommand,
     ProjectCommand,
-    PresentationReplacement,
-    ReplacePresentationCommand,
     UpdateOriginCommand,
+    UpsertViewCommand,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphOrigin,
+    CanvasNode,
+    CanvasOrigin,
     GraphPoint,
-    GraphPresentationDocument,
-    GraphPresentationView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceFlow,
     GraphPresentationViewSplitLeaf,
+    ProjectView,
 )
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceCapability,
     WorkspacePatPrincipal,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, browser_actor_override
@@ -93,17 +90,11 @@ def portal(client: TestSDK):
 
 
 def base(project_id: UUID, node_id: str = REVIEW_NODE) -> str:
-    return (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}"
-        f"/graphs/main/reviews/{node_id}"
-    )
+    return f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/reviews/{node_id}"
 
 
-def graph(head: wire.ProjectHeadResponse, graph_id: str = "main") -> GraphDocument:
-    document = next(
-        graph.document for graph in head.document.graphs if graph.id == graph_id
-    )
-    return GraphDocument.model_validate(document.model_dump(mode="json"))
+def canvas(head: wire.ProjectHeadResponse) -> CanvasDocument:
+    return CanvasDocument.model_validate(head.document.model_dump(mode="json"))
 
 
 def submit(
@@ -138,39 +129,33 @@ def add_review_node(
     node_id: str = REVIEW_NODE,
 ) -> None:
     commands: list[ProjectCommand] = [
-        InGraphCommand(
-            graph_id="main",
-            command=AddNodeCommand(
-                node=GraphNode(
-                    kind="builtin",
-                    id=node_id,
-                    operator_id="table.apply_decisions",
-                    operator_version=1,
-                    config={
-                        "key_column": "seat_id",
-                        "lon_column": "longitude",
-                        "lat_column": "latitude",
-                    },
-                    position=GraphPoint(x=0, y=0),
-                )
-            ),
+        AddNodeCommand(
+            node=CanvasNode(
+                kind="builtin",
+                id=node_id,
+                operator_id="table.apply_decisions",
+                operator_version=1,
+                config={
+                    "key_column": "seat_id",
+                    "lon_column": "longitude",
+                    "lat_column": "latitude",
+                },
+                position=GraphPoint(x=0, y=0),
+            )
         )
     ]
     if items_artifact_id is not None:
         commands.append(
-            InGraphCommand(
-                graph_id="main",
-                command=AddOriginCommand(
-                    origin=GraphOrigin(
-                        id=f"items-{node_id}",
-                        to_node=node_id,
-                        to_port="items",
-                        value=ArtifactRef.from_key(
-                            artifact_id=items_artifact_id, key=TABLE_DATA.key
-                        ),
-                        source_card_ids=None,
-                    )
-                ),
+            AddOriginCommand(
+                origin=CanvasOrigin(
+                    id=f"items-{node_id}",
+                    to_node=node_id,
+                    to_port="items",
+                    value=ArtifactRef.from_key(
+                        artifact_id=items_artifact_id, key=TABLE_DATA.key
+                    ),
+                    source_card_ids=None,
+                )
             )
         )
     submit(client, project_id, commands)
@@ -189,7 +174,7 @@ def set_table_origin(
     )
     assert head_response.status_code == 200, head_response.text
     head = head_response.data
-    document = graph(head)
+    document = canvas(head)
     existing = next(
         (
             origin
@@ -206,7 +191,7 @@ def set_table_origin(
         )
     else:
         command = AddOriginCommand(
-            origin=GraphOrigin(
+            origin=CanvasOrigin(
                 id=f"{port}-{node_id}",
                 to_node=node_id,
                 to_port=port,
@@ -214,7 +199,7 @@ def set_table_origin(
                 source_card_ids=None,
             )
         )
-    submit(client, project_id, [InGraphCommand(graph_id="main", command=command)])
+    submit(client, project_id, [command])
 
 
 def human_decisions_artifact(client: TestSDK, rows: list[dict[str, Any]]) -> UUID:
@@ -239,14 +224,8 @@ def human_decisions_artifact(client: TestSDK, rows: list[dict[str, Any]]) -> UUI
     return create_table_response.data.artifact_id
 
 
-def add_view(client: TestSDK, project_id: UUID) -> GraphPresentationView:
-    head_response = client.projects.get_project_head(
-        workspace_id=WORKSPACE_ID, project_id=project_id
-    )
-    assert head_response.status_code == 200, head_response.text
-    head = head_response.data
-    document = graph(head)
-    view = GraphPresentationView(
+def add_view(client: TestSDK, project_id: UUID) -> ProjectView:
+    view = ProjectView(
         id="view-1",
         title="Places",
         root=GraphPresentationViewSplitLeaf(pane_id="p"),
@@ -256,28 +235,13 @@ def add_view(client: TestSDK, project_id: UUID) -> GraphPresentationView:
             ),
         ),
     )
-    presentation = GraphPresentationDocument.model_validate(
-        {**document.presentation.model_dump(), "views": [view.model_dump()]}
-    )
-    submit(
-        client,
-        project_id,
-        [
-            InGraphCommand(
-                graph_id="main",
-                command=ReplacePresentationCommand(
-                    presentation=PresentationReplacement.from_document(presentation)
-                ),
-            )
-        ],
-    )
+    submit(client, project_id, [UpsertViewCommand(view=view)])
     return view
 
 
 class ReviewTarget(TypedDict):
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
 
 

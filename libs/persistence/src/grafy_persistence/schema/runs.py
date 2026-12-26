@@ -16,7 +16,7 @@ are never shared across Workspaces: the same fingerprint in two Workspaces is tw
 rows.
 
 An instance pointer is keyed by ``instance_digest``, the SHA-256 of the canonical
-JSON of the *full* ``InstanceKey`` (project, graph, call path, node id, map index).
+JSON of the *full* ``InstanceKey`` (project, call path, node id, map index).
 The JSON itself cannot be a portable primary key, so the digest is the key and the
 key's coordinates are stored beside it and round-trip exactly.
 """
@@ -91,7 +91,6 @@ instance_pointers = Table(
     # The full InstanceKey, so a pointer reads back as the exact key it was
     # written with. The digest cannot be reversed, these columns can.
     Column("project_id", SaUuid(as_uuid=True), nullable=False),
-    Column("graph_id", String(255), nullable=False),
     Column("call_path", JSON, nullable=False),
     Column("node_id", String(255), nullable=False),
     Column("map_index", Integer, nullable=True),
@@ -180,8 +179,9 @@ project_runs = Table(
     Column("id", SaUuid(as_uuid=True), primary_key=True),
     Column("workspace_id", SaUuid(as_uuid=True), nullable=False),
     Column("project_id", SaUuid(as_uuid=True), nullable=False),
-    Column("graph_id", String(255), nullable=False),
-    # The JSON array of RunTarget objects; empty means the whole root Graph.
+    # The Graph the Run was started for; NULL when it was not started for one.
+    Column("scope_graph_id", String(255), nullable=True),
+    # The JSON array of RunTarget objects; empty means the whole Graph or canvas.
     Column("targets", JSON, nullable=False),
     Column(
         "started_by_user_id",

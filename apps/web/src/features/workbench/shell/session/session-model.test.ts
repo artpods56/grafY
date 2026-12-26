@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { GraphDefinition, NodeRegistry } from "@/lib/api";
+import type { NodeRegistry } from "@/lib/api";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+} from "../../authoring/graph-document";
 import { registryWithProjectGraphs } from "../../authoring/project-graphs";
 import {
   canRunSavedGraph,
@@ -87,12 +91,14 @@ describe("workbenchPermissions", () => {
 describe("the Project catalog", () => {
   const offered: ProjectCatalog = {
     key: "graph-1",
-    graphs: [] as GraphDefinition[],
-    openGraphId: "graph-1",
+    canvas: authoredGraphDocument({
+      name: "Project",
+      document: emptyCanvasDocument(),
+    }),
   };
 
   it("keeps the held catalog while its key is the same", () => {
-    const sameKey: ProjectCatalog = { ...offered, graphs: [] };
+    const sameKey: ProjectCatalog = { ...offered };
     expect(nextProjectCatalog(offered, sameKey)).toBe(offered);
     expect(nextProjectCatalog(EMPTY_PROJECT_CATALOG, offered)).toBe(offered);
   });
@@ -100,7 +106,7 @@ describe("the Project catalog", () => {
   it("adds the Project's entries to the API registry once it has loaded", () => {
     expect(projectRegistry(undefined, offered)).toBeUndefined();
     expect(projectRegistry(API_REGISTRY, offered)).toEqual(
-      registryWithProjectGraphs(API_REGISTRY, [], "graph-1"),
+      registryWithProjectGraphs(API_REGISTRY, offered.canvas),
     );
   });
 });

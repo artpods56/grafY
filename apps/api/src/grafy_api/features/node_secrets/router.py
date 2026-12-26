@@ -1,9 +1,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
-from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.realtime.publish import rederive_instances
@@ -41,27 +40,19 @@ async def get_node_secret_status(
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
     ],
-    graph_id: Annotated[str, Query()] = MAIN_GRAPH_ID,
 ) -> ProjectNodeSecretsResponse:
-    """Secret status for one Graph of the Project's live head.
-
-    A Project holds several Graphs and a secret belongs to a node of exactly one of
-    them, so the listing stays per-Graph and defaults to the Graph a new Project
-    opens on.
-    """
+    """Secret status of every node on the Project's live canvas."""
 
     state = await service.status(
         access.workspace_id,
         project_id,
-        graph_id,
     )
     return ProjectNodeSecretsResponse.from_state(state)
 
 
-@router.put("/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding")
+@router.put("/nodes/{node_id}/secrets/{name}/shared-binding")
 async def set_shared_binding(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     name: str,
     request: SharedCredentialBindingRequest,
@@ -75,7 +66,6 @@ async def set_shared_binding(
     state = await service.set_shared_binding(
         workspace_id=access.workspace_id,
         project_id=project_id,
-        graph_id=graph_id,
         node_id=node_id,
         name=name,
         mode=request.mode,
@@ -89,10 +79,9 @@ async def set_shared_binding(
     return NodeSecretStatusResponse.from_state(state)
 
 
-@router.post("/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/verify")
+@router.post("/nodes/{node_id}/secrets/{name}/verify")
 async def verify_node_secret(
     project_id: UUID,
-    graph_id: str,
     node_id: str,
     name: str,
     service: NodeSecretDependency,
@@ -105,7 +94,6 @@ async def verify_node_secret(
     result = await service.verify(
         workspace_id=access.workspace_id,
         project_id=project_id,
-        graph_id=graph_id,
         node_id=node_id,
         name=name,
         actor_user_id=access.actor.user_id,

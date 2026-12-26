@@ -38,7 +38,7 @@ from grafy_api.features.node_secrets.resolution import (
 )
 from grafy_api.features.node_secrets.selection import NodeSecretSelection
 from grafy_api.features.node_secrets.state import (
-    GraphNodeSecretState,
+    ProjectNodeSecretState,
     NodeSecretResolutionReason,
     NodeSecretResolutionState,
     NodeSecretResolutionStatus,
@@ -50,6 +50,12 @@ logger = logging.getLogger("grafy_api.node_secrets")
 
 
 class NodeSecretService(NodeSecretResolverPort):
+    """Secrets of the nodes of a Project, by ``(workspace, project, node, name)``.
+
+    The resolver port still passes a ``graph_id`` (ADR 0041). It is not read: a step
+    keeps its credential when it moves to another Graph.
+    """
+
     def __init__(
         self,
         *,
@@ -74,19 +80,17 @@ class NodeSecretService(NodeSecretResolverPort):
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
-    ) -> GraphNodeSecretState:
+    ) -> ProjectNodeSecretState:
         async with self._uow_factory() as uow:
             head = await self._bindings.head(uow, workspace_id, project_id)
-            graph = self._bindings.graph(head, graph_id)
             shared = {}
             records: dict[UUID, EncryptedCredential] = {}
             if self._credentials is not None:
                 repo = uow.node_credential_selections
                 shared = {
                     (row.node_id, row.name): row
-                    for row in await repo.list_shared_bindings_for_graph(
-                        workspace_id, project_id, graph_id
+                    for row in await repo.list_shared_bindings_for_project(
+                        workspace_id, project_id
                     )
                 }
                 records.update(
@@ -96,7 +100,7 @@ class NodeSecretService(NodeSecretResolverPort):
 
         states: list[NodeSecretState] = []
         unresolved_nodes: list[NodeSecretResolutionState] = []
-        for node in graph.document.nodes:
+        for node in head.document.nodes:
             try:
                 contract = await self._bindings.contract(node)
             except ValidationError:
@@ -131,7 +135,6 @@ class NodeSecretService(NodeSecretResolverPort):
                 binding = NodeSecretBinding(
                     workspace_id,
                     project_id,
-                    graph_id,
                     node.id,
                     node.operator_id,
                     declaration,
@@ -146,9 +149,8 @@ class NodeSecretService(NodeSecretResolverPort):
                         default_available=self._resolution.default_available(binding),
                     )
                 )
-        return GraphNodeSecretState(
+        return ProjectNodeSecretState(
             project_id=project_id,
-            graph_id=graph_id,
             head_sequence=head.collaboration_sequence,
             secrets=tuple(states),
             unresolved_nodes=tuple(unresolved_nodes),
@@ -159,7 +161,6 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
         mode: SharedCredentialBindingMode | Literal["none"],
@@ -177,7 +178,7 @@ class NodeSecretService(NodeSecretResolverPort):
                     actual_sequence=head.collaboration_sequence,
                     room_epoch=head.room_epoch,
                 )
-            binding = await self._bindings.binding(head, graph_id, node_id, name)
+            binding = await self._bindings.binding(head, node_id, name)
             await self._selection.validate(uow, binding, mode, credential_id)
             if mode == "none":
                 await uow.node_credential_selections.delete_shared_binding(*binding.key)
@@ -206,7 +207,6 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
         actor_user_id: UUID,
@@ -216,7 +216,7 @@ class NodeSecretService(NodeSecretResolverPort):
         credentials.check_verify_rate(actor_user_id)
         async with self._uow_factory() as uow:
             head = await self._bindings.head(uow, workspace_id, project_id)
-            binding = await self._bindings.binding(head, graph_id, node_id, name)
+            binding = await self._bindings.binding(head, node_id, name)
             verify_config: dict[str, JsonValue] = dict(binding.dependencies)
             if value is None:
                 resolved = await self._resolution.resolve_binding(uow, binding)
@@ -233,13 +233,11 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
     ) -> NodeSecretBundle:
         return await self._resolution.resolve_node_secrets(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
         )
 
@@ -248,16 +246,16 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
+        graph_id: str | None = None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        del graph_id
         return await self._resolution.resolve_secret(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             name=name,
             dependencies=dependencies,
@@ -269,16 +267,16 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
+        graph_id: str | None = None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> ResolvedNodeSecret:
+        del graph_id
         return await self._resolution.resolve_secret_with_config(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             name=name,
             dependencies=dependencies,
@@ -290,15 +288,15 @@ class NodeSecretService(NodeSecretResolverPort):
         *,
         workspace_id: UUID,
         project_id: UUID | None,
-        graph_id: str | None,
+        graph_id: str | None = None,
         node_id: str | None,
         name: str,
         dependencies: Mapping[str, JsonValue],
     ) -> str:
+        del graph_id
         return await self._resolution.cache_revision(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
             node_id=node_id,
             name=name,
             dependencies=dependencies,

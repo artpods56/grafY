@@ -14,14 +14,14 @@ export interface PresenceAwareCellCanvasProps extends Omit<
 > {
   presenceStore: ProjectRoomPresenceStore;
   localSessionId: string | null;
-  graphId: string | null;
+  projectId: string | null;
 }
 
 /** Subscribes to room presence without re-rendering the workbench. */
 export function PresenceAwareCellCanvas({
   presenceStore,
   localSessionId,
-  graphId,
+  projectId,
   ...canvasProps
 }: PresenceAwareCellCanvasProps) {
   const participants = React.useSyncExternalStore(
@@ -30,15 +30,14 @@ export function PresenceAwareCellCanvas({
     () => presenceStore.getParticipants(),
   );
   const remotePeers = React.useMemo(
-    () =>
-      cellRemotePeersFromParticipants(participants, localSessionId, graphId),
-    [graphId, localSessionId, participants],
+    () => cellRemotePeersFromParticipants(participants, localSessionId),
+    [localSessionId, participants],
   );
   return (
     <CellCanvas
       {...canvasProps}
       remotePeers={remotePeers}
-      remoteDragScope={graphId}
+      remoteDragScope={projectId}
     />
   );
 }

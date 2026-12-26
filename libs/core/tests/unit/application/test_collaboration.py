@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from grafy_testkit.kernel.builders import FakePorts, make_call, make_origin
 from grafy_testkit.fakes.projects import (
     IdentityDirectory,
     ProjectStore,
@@ -24,16 +25,15 @@ from grafy_core.application.collaboration.outcomes import (
 )
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.collaboration import (
-    AddGraphCommand,
     AddNodeCommand,
     AddOriginCommand,
     CollaborationActorKind,
     CommandReceiptOutcome,
-    InGraphCommand,
+    CreateGraphCommand,
     ProjectCommand,
     RenameGraphCommand,
     RenameProjectCommand,
-    ReplaceDocumentCommand,
+    ReplaceCanvasCommand,
 )
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
@@ -47,9 +47,11 @@ from grafy_core.domain.errors import (
     ProjectCheckpointConflictError,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphOrigin,
+    CanvasCard,
+    CanvasGraph,
+    CanvasNode,
+    CanvasOrigin,
+    CardSourceArtifact,
     GraphPoint,
 )
 from grafy_core.domain.identity import (
@@ -60,7 +62,11 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.domain.projects import ProjectCheckpoint
 from grafy_core.domain.security_audit import SecurityAuditActorKind
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import (
+    CALL_NODE_KIND,
+    CALL_NODE_OPERATOR_VERSION,
+    CanvasDocument,
+)
 
 HMAC_KEY = b"test-project-command-hmac-key"
 HMAC_KEY_VERSION = 3
@@ -70,10 +76,11 @@ def actor_for(user: User) -> ActorContext:
     return ActorContext(user_id=user.id, credential_reference="session:test")
 
 
-def node(node_id: str, **config: object) -> GraphNode:
-    return GraphNode(
+def node(node_id: str, *, graph_id: str | None = None, **config: object) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
+        graph_id=graph_id,
         operator_id="demo.echo",
         operator_version=1,
         position=GraphPoint(x=8, y=12),
@@ -82,12 +89,9 @@ def node(node_id: str, **config: object) -> GraphNode:
 
 
 def add_node(
-    node_id: str, *, graph_id: str = "main", **config: object
+    node_id: str, *, graph_id: str | None = None, **config: object
 ) -> ProjectCommand:
-    return InGraphCommand(
-        graph_id=graph_id,
-        command=AddNodeCommand(node=node(node_id, **config)),
-    )
+    return AddNodeCommand(node=node(node_id, graph_id=graph_id, **config))
 
 
 @dataclass
@@ -141,8 +145,7 @@ class Harness:
         workspace: Workspace,
         *,
         name: str = "Field survey",
-        graph_id: str = "main",
-        graph_name: str = "Main",
+        document: CanvasDocument | None = None,
         project_id: UUID | None = None,
         command_id: UUID | None = None,
     ):
@@ -150,8 +153,7 @@ class Harness:
             actor=actor,
             workspace_id=workspace.id,
             name=name,
-            graph_id=graph_id,
-            graph_name=graph_name,
+            document=document,
             project_id=project_id,
             command_id=command_id,
         )
@@ -241,7 +243,7 @@ class Harness:
             if owned_project == project_id
         )
 
-    def checkpoint_document(self, project_id: UUID, revision: int) -> ProjectDocument:
+    def checkpoint_document(self, project_id: UUID, revision: int) -> CanvasDocument:
         return self.store.checkpoints[(project_id, revision)].document
 
     @property
@@ -293,8 +295,7 @@ async def test_create_project_stages_identity_checkpoint_and_head(
     assert head.checkpoint_sequence == 0
     assert head.checkpoint_revision == 1
     assert head.is_fully_checkpointed is True
-    assert [graph.id for graph in head.document.graphs] == ["main"]
-    assert [graph.name for graph in head.document.graphs] == ["Main"]
+    assert head.document == CanvasDocument()
 
     checkpoint = harness.store.checkpoints[(project.id, 1)]
     assert checkpoint.name == "Field survey"
@@ -305,24 +306,6 @@ async def test_create_project_stages_identity_checkpoint_and_head(
     assert [event.operation for event in harness.audits] == [
         "collaboration.project.create"
     ]
-
-
-async def test_create_project_names_the_opening_graph_when_asked(
-    harness: Harness,
-) -> None:
-    workspace, owner = harness.workspace(name="Owner", slug="owner")
-
-    project, head, _ = await harness.create(
-        owner,
-        workspace,
-        name="Field survey",
-        graph_id="first",
-        graph_name="First transect",
-    )
-
-    assert [graph.id for graph in head.document.graphs] == ["first"]
-    assert [graph.name for graph in head.document.graphs] == ["First transect"]
-    assert harness.checkpoint_document(project.id, 1) == head.document
 
 
 async def test_create_project_replays_the_same_command_id(harness: Harness) -> None:
@@ -363,30 +346,28 @@ async def test_create_project_checkpoints_its_initial_document_and_replays(
 ) -> None:
     workspace, owner = harness.workspace(name="Owner", slug="owner")
     project_id, command_id = uuid4(), uuid4()
-    graph_document = GraphDocument(nodes=(node("draft-node"),))
+    opening = CanvasDocument(nodes=(node("draft-node"),))
 
-    def create(document: GraphDocument):
+    def create(document: CanvasDocument):
         return harness.service.create_project(
             actor=owner,
             workspace_id=workspace.id,
             name="Field survey",
             project_id=project_id,
             command_id=command_id,
-            graph_document=document,
+            document=document,
         )
 
-    created = await create(graph_document)
-    replay = await create(graph_document)
+    created = await create(opening)
+    replay = await create(opening)
     assert replay.head == created.head
     assert replay.receipt is not None
     assert replay.receipt.outcome is CommandReceiptOutcome.IDEMPOTENT_REPLAY
     assert harness.revisions(project_id) == [1]
-    assert (
-        harness.checkpoint_document(project_id, 1).graphs[0].document == graph_document
-    )
+    assert harness.checkpoint_document(project_id, 1) == opening
 
     with pytest.raises(CollaborationIdempotencyMismatchError):
-        await create(GraphDocument())
+        await create(CanvasDocument())
 
 
 async def test_reused_command_id_with_another_name_is_refused(harness: Harness) -> None:
@@ -457,7 +438,7 @@ async def test_get_head_reads_the_draft_in_the_owning_workspace(
     )
     assert draft.collaboration_sequence == 1
     assert draft.room_epoch == head.room_epoch
-    assert [node.id for node in draft.document.graphs[0].document.nodes] == ["node-1"]
+    assert [node.id for node in draft.document.nodes] == ["node-1"]
 
 
 async def test_a_project_of_another_workspace_is_no_room_at_all(
@@ -518,7 +499,7 @@ async def test_accepted_batch_advances_the_sequence_once(harness: Harness) -> No
         workspace,
         project.id,
         [
-            AddGraphCommand(graph_id="branch", name="Branch"),
+            CreateGraphCommand(graph_id="branch", name="Branch"),
             add_node("node-1"),
             RenameGraphCommand(
                 graph_id="branch", name="Branch 2", expected_name="Branch"
@@ -532,14 +513,9 @@ async def test_accepted_batch_advances_the_sequence_once(harness: Harness) -> No
     assert submission.head.checkpoint_sequence == 0
     assert submission.head.checkpoint_revision == 1
     assert submission.head.room_epoch == head.room_epoch
-    assert [graph.id for graph in submission.head.document.graphs] == ["main", "branch"]
-    assert [graph.name for graph in submission.head.document.graphs] == [
-        "Main",
-        "Branch 2",
-    ]
-    assert [node.id for node in submission.head.document.graphs[0].document.nodes] == [
-        "node-1"
-    ]
+    [branch] = submission.head.document.graphs
+    assert (branch.id, branch.name) == ("branch", "Branch 2")
+    assert [node.id for node in submission.head.document.nodes] == ["node-1"]
     committed = harness.store.head_for(workspace.id, project.id)
     assert committed.collaboration_sequence == 1
     receipt = harness.store.receipts[(workspace.id, project.id, command_id)]
@@ -564,8 +540,8 @@ async def test_rejected_batch_leaves_the_head_and_receipt_untouched(
             workspace,
             project.id,
             [
-                add_node("node-1"),
-                AddGraphCommand(graph_id="main", name="Clash"),
+                CreateGraphCommand(graph_id="branch", name="Branch"),
+                CreateGraphCommand(graph_id="branch", name="Clash"),
             ],
         )
 
@@ -597,6 +573,78 @@ async def test_compare_and_set_conflict_names_the_field_that_moved(
     assert harness.store.head_for(workspace.id, project.id).name == "Field survey"
 
 
+def uncallable_canvas() -> CanvasDocument:
+    """The Graph ``read``, whose setting comes from an example value."""
+    return CanvasDocument(
+        graphs=(CanvasGraph(id="read", name="Read"),),
+        nodes=(node("step", graph_id="read"),),
+        origins=(
+            make_origin("example", "step", to_port="config.limit").model_copy(
+                update={"role": "example"}
+            ),
+        ),
+    )
+
+
+async def test_a_new_call_of_a_graph_that_cannot_be_called_is_refused(
+    harness: Harness,
+) -> None:
+    workspace, owner = harness.workspace(name="Owner", slug="owner")
+    service = CollaborationService(
+        harness.factory,
+        command_hmac_key=HMAC_KEY,
+        command_hmac_key_version=HMAC_KEY_VERSION,
+        ports=FakePorts({}),
+    )
+    project, head, _ = await harness.create(
+        owner, workspace, document=uncallable_canvas()
+    )
+
+    with pytest.raises(CollaborationCommandRejectedError) as raised:
+        await service.submit_commands(
+            actor=owner,
+            workspace_id=workspace.id,
+            project_id=project.id,
+            command_id=uuid4(),
+            observed_sequence=head.collaboration_sequence,
+            observed_room_epoch=head.room_epoch,
+            commands=[AddNodeCommand(node=make_call("call", "read"))],
+        )
+
+    assert raised.value.error_code == "uninvocable_graph"
+    committed = harness.store.head_for(workspace.id, project.id)
+    assert committed.document == uncallable_canvas()
+
+
+async def test_a_call_that_is_already_there_survives_its_graph_becoming_uncallable(
+    harness: Harness,
+) -> None:
+    workspace, owner = harness.workspace(name="Owner", slug="owner")
+    service = CollaborationService(
+        harness.factory,
+        command_hmac_key=HMAC_KEY,
+        command_hmac_key_version=HMAC_KEY_VERSION,
+        ports=FakePorts({}),
+    )
+    callable_canvas = uncallable_canvas().with_changes(
+        nodes=(node("step", graph_id="read"), make_call("call", "read")), origins=()
+    )
+    project, head, _ = await harness.create(owner, workspace, document=callable_canvas)
+
+    submission = await service.submit_commands(
+        actor=owner,
+        workspace_id=workspace.id,
+        project_id=project.id,
+        command_id=uuid4(),
+        observed_sequence=head.collaboration_sequence,
+        observed_room_epoch=head.room_epoch,
+        commands=[AddOriginCommand(origin=uncallable_canvas().origins[0])],
+    )
+
+    assert submission.receipt.outcome is CommandReceiptOutcome.ACCEPTED
+    assert submission.head.document.get_node("call") is not None
+
+
 async def test_empty_batch_is_refused_without_opening_a_transaction(
     harness: Harness,
 ) -> None:
@@ -615,7 +663,10 @@ async def test_retry_of_an_accepted_batch_replays_the_receipt(harness: Harness) 
     workspace, owner = harness.workspace(name="Owner", slug="owner")
     project, head, _ = await harness.create(owner, workspace)
     command_id = uuid4()
-    commands = [add_node("node-1"), AddGraphCommand(graph_id="branch", name="Branch")]
+    commands = [
+        add_node("node-1"),
+        CreateGraphCommand(graph_id="branch", name="Branch"),
+    ]
 
     accepted = await harness.submit(
         owner,
@@ -710,9 +761,7 @@ async def test_reused_command_id_with_another_batch_is_refused(
 
     committed = harness.store.head_for(workspace.id, project.id)
     assert committed.collaboration_sequence == 1
-    assert [node.id for node in committed.document.graphs[0].document.nodes] == [
-        "node-1"
-    ]
+    assert [node.id for node in committed.document.nodes] == ["node-1"]
     failures = [event for event in harness.audits if event.error_code is not None]
     assert [(event.operation, event.error_code) for event in failures] == [
         ("collaboration.command.submit", "idempotency_mismatch")
@@ -765,43 +814,31 @@ async def test_whole_document_replace_is_refused_behind_the_head(
     workspace, owner = harness.workspace(name="Owner", slug="owner")
     project, _, _ = await harness.create(owner, workspace)
     await harness.submit(owner, workspace, project.id, [add_node("node-1")])
-    stale_graph = GraphDocument()
+    stale = CanvasDocument()
 
     with pytest.raises(CollaborationHeadConflictError):
         await harness.submit(
             owner,
             workspace,
             project.id,
-            [
-                InGraphCommand(
-                    graph_id="main",
-                    command=ReplaceDocumentCommand(document=stale_graph),
-                )
-            ],
+            [ReplaceCanvasCommand(document=stale)],
             observed_sequence=0,
         )
 
     committed = harness.store.head_for(workspace.id, project.id)
     assert committed.collaboration_sequence == 1
-    assert [node.id for node in committed.document.graphs[0].document.nodes] == [
-        "node-1"
-    ]
+    assert [node.id for node in committed.document.nodes] == ["node-1"]
 
     # Read at the current sequence, the same wholesale replace is accepted.
     accepted = await harness.submit(
         owner,
         workspace,
         project.id,
-        [
-            InGraphCommand(
-                graph_id="main",
-                command=ReplaceDocumentCommand(document=stale_graph),
-            )
-        ],
+        [ReplaceCanvasCommand(document=stale)],
         observed_sequence=1,
     )
     assert accepted.head.collaboration_sequence == 2
-    assert accepted.head.document.graphs[0].document == stale_graph
+    assert accepted.head.document == stale
 
 
 async def test_viewer_cannot_submit_commands(harness: Harness) -> None:
@@ -886,9 +923,7 @@ async def test_checkpoint_appends_the_next_immutable_revision(harness: Harness) 
     checkpoint = harness.store.checkpoints[(project.id, 2)]
     assert checkpoint.name == "Field survey"
     assert checkpoint.document == committed.document
-    assert checkpoint.document.graphs[0].document.nodes[0].config_dict() == {
-        "value": "first"
-    }
+    assert checkpoint.document.nodes[0].config_dict() == {"value": "first"}
     mapping = harness.store.mappings[(workspace.id, project.id, head.room_epoch, 1)]
     assert mapping.checkpoint_revision == 2
     assert harness.revisions(project.id) == [1, 2]
@@ -1116,26 +1151,23 @@ async def test_restore_requires_the_checkpoint_capability(harness: Harness) -> N
     assert harness.revisions(project.id) == [1]
 
 
-def add_file_origin(node_id: str, *, graph_id: str = "main") -> ProjectCommand:
+def add_file_origin(node_id: str) -> ProjectCommand:
     """Wire a stored file into ``node_id``: a reference only its Workspace holds."""
 
-    return InGraphCommand(
-        graph_id=graph_id,
-        command=AddOriginCommand(
-            origin=GraphOrigin(
-                id=f"origin-{node_id}",
-                to_node=node_id,
-                to_port="text",
-                value=ArtifactRef.from_key(
-                    artifact_id=UUID(int=0x0F11E),
-                    key=ArtifactTypeKey("scalar.text", 1),
-                ),
-            )
-        ),
+    return AddOriginCommand(
+        origin=CanvasOrigin(
+            id=f"origin-{node_id}",
+            to_node=node_id,
+            to_port="text",
+            value=ArtifactRef.from_key(
+                artifact_id=UUID(int=0x0F11E),
+                key=ArtifactTypeKey("scalar.text", 1),
+            ),
+        )
     )
 
 
-async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
+async def test_copy_project_sanitizes_the_whole_canvas(harness: Harness) -> None:
     source, source_owner = harness.workspace(name="Source", slug="source")
     target, _ = harness.workspace(name="Target", slug="target")
     harness.join(target, source_owner, role=WorkspaceRole.OWNER)
@@ -1147,15 +1179,12 @@ async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
         [
             add_node("upload-1", upload_key="source-key", artifact_id="a", keep="yes"),
             add_file_origin("upload-1"),
-            AddGraphCommand(graph_id="branch", name="Branch"),
+            CreateGraphCommand(graph_id="branch", name="Branch"),
             add_node("upload-2", graph_id="branch", uploads=["one"], keep="also"),
         ],
         observed_room_epoch=head.room_epoch,
     )
-    source_main = harness.store.head_for(source.id, project.id).document.get_graph(
-        "main"
-    )
-    assert source_main.document.origins
+    assert harness.store.head_for(source.id, project.id).document.origins
 
     copied_project, copied_head, receipt = await harness.service.copy_project(
         actor=source_owner,
@@ -1173,16 +1202,16 @@ async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
     assert copied_head.collaboration_sequence == 0
     assert copied_head.checkpoint_sequence == 0
     assert copied_head.checkpoint_revision == 1
-    assert [graph.id for graph in copied_head.document.graphs] == ["main", "branch"]
-    assert [graph.name for graph in copied_head.document.graphs] == ["Main", "Branch"]
-    copied_configs = [
-        graph.document.nodes[0].config_dict()
-        for graph in copied_head.document.graphs
-        if graph.document.nodes
+    assert [graph.name for graph in copied_head.document.graphs] == ["Branch"]
+    assert [
+        (copied.id, copied.graph_id, copied.config_dict())
+        for copied in copied_head.document.nodes
+    ] == [
+        ("upload-1", None, {"keep": "yes"}),
+        ("upload-2", "branch", {"keep": "also"}),
     ]
-    assert copied_configs == [{"keep": "yes"}, {"keep": "also"}]
     # A file of the source Workspace cannot be wired into another Workspace.
-    assert all(graph.document.origins == () for graph in copied_head.document.graphs)
+    assert copied_head.document.origins == ()
     assert harness.checkpoint_document(copied_project.id, 1) == copied_head.document
     assert harness.store.head_for(source.id, project.id).collaboration_sequence == 1
     audits = [
@@ -1208,7 +1237,7 @@ async def test_a_duplicate_in_the_same_workspace_keeps_its_files(
         [
             add_node("upload-1", upload_key="source-key", artifact_id="a", keep="yes"),
             add_file_origin("upload-1"),
-            AddGraphCommand(graph_id="branch", name="Branch"),
+            CreateGraphCommand(graph_id="branch", name="Branch"),
             add_node("upload-2", graph_id="branch", uploads=["one"], keep="also"),
         ],
         observed_room_epoch=head.room_epoch,
@@ -1230,9 +1259,8 @@ async def test_a_duplicate_in_the_same_workspace_keeps_its_files(
     # Nothing crossed a tenancy line, so the duplicate is the same document: its
     # wired files, its uploads and the Run results they lead to all still hold.
     assert copied_head.document == source_document
-    main = copied_head.document.get_graph("main")
-    assert [origin.id for origin in main.document.origins] == ["origin-upload-1"]
-    assert main.document.nodes[0].config_dict() == {
+    assert [origin.id for origin in copied_head.document.origins] == ["origin-upload-1"]
+    assert copied_head.document.nodes[0].config_dict() == {
         "upload_key": "source-key",
         "artifact_id": "a",
         "keep": "yes",
@@ -1418,70 +1446,40 @@ async def test_delete_requires_the_delete_capability_and_the_right_workspace(
     assert harness.store.heads != {}
 
 
-async def test_import_project_stages_multi_graph_document_and_sanitizes(
+async def test_import_project_stages_the_whole_canvas_and_sanitizes(
     harness: Harness,
 ) -> None:
-    from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
-    from grafy_core.domain.graph_documents import (
-        GraphOrigin,
-        GraphPresentationDocument,
-        GraphPresentationCard,
-    )
-    from grafy_core.kernel.project import (
-        CALL_NODE_KIND,
-        CALL_NODE_OPERATOR_VERSION,
-        GraphDefinition,
-    )
-
     workspace, owner = harness.workspace(name="Target", slug="target")
     ref = ArtifactRef.from_key(
         artifact_id=uuid4(),
         key=ArtifactTypeKey("scalar.text", 1),
     )
-    # Caller graph appears BEFORE callee graph to verify atomic multi-graph staging.
-    document = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="main",
-                name="Main",
-                document=GraphDocument(
-                    nodes=(
-                        node("n1", upload_key="secret-key", keep="yes"),
-                        GraphNode(
-                            kind=CALL_NODE_KIND,
-                            id="call-sub",
-                            operator_id="sub",
-                            operator_version=CALL_NODE_OPERATOR_VERSION,
-                            position=GraphPoint(x=40, y=40),
-                        ),
-                    ),
-                    origins=(
-                        GraphOrigin(
-                            id="origin-1",
-                            to_node="n1",
-                            to_port="text",
-                            value=ref,
-                        ),
-                    ),
-                    presentation=GraphPresentationDocument(
-                        cards=(
-                            GraphPresentationCard(
-                                id="card-result",
-                                position=GraphPoint(x=0, y=0),
-                                artifact_ref=ref,
-                            ),
-                        )
-                    ),
-                ),
-                refresh_generations={"n1": 3},
+    # The caller precedes the nodes of the Graph it calls.
+    document = CanvasDocument(
+        graphs=(CanvasGraph(id="sub", name="Subgraph"),),
+        nodes=(
+            node("n1", upload_key="secret-key", keep="yes").model_copy(
+                update={"refresh_generation": 3}
             ),
-            GraphDefinition(
-                id="sub",
-                name="Subgraph",
-                document=GraphDocument(nodes=(node("s1", keep="sub"),)),
-                refresh_generations={"s1": 1},
+            CanvasNode(
+                kind=CALL_NODE_KIND,
+                id="call-sub",
+                operator_id="sub",
+                operator_version=CALL_NODE_OPERATOR_VERSION,
+                position=GraphPoint(x=40, y=40),
             ),
-        )
+            node("s1", graph_id="sub", keep="sub").model_copy(
+                update={"refresh_generation": 1}
+            ),
+        ),
+        origins=(CanvasOrigin(id="origin-1", to_node="n1", to_port="text", value=ref),),
+        cards=(
+            CanvasCard(
+                id="card-result",
+                position=GraphPoint(x=0, y=0),
+                source=CardSourceArtifact(artifact_ref=ref),
+            ),
+        ),
     )
 
     imported = await harness.service.import_project(
@@ -1494,47 +1492,38 @@ async def test_import_project_stages_multi_graph_document_and_sanitizes(
     assert imported.project.name == "Imported Project"
     assert imported.head.checkpoint_revision == 1
     assert imported.head.collaboration_sequence == 0
-    assert [g.id for g in imported.head.document.graphs] == ["main", "sub"]
-    imported_main = imported.head.document.get_graph("main")
-    assert imported_main.document.origins == ()
-    assert imported_main.document.presentation.cards == ()
-    assert imported_main.document.nodes[0].config_dict() == {"keep": "yes"}
-    assert imported_main.refresh_generations == {}
-    assert imported.head.document.get_graph("sub").refresh_generations == {}
+    canvas = imported.head.document
+    assert [graph.id for graph in canvas.graphs] == ["sub"]
+    assert canvas.origins == ()
+    assert canvas.cards == ()
+    assert canvas.get_node("n1").config_dict() == {"keep": "yes"}
+    assert [imported_node.refresh_generation for imported_node in canvas.nodes] == [
+        0,
+        0,
+        0,
+    ]
     assert harness.store.audit[-1].operation == "collaboration.project.import"
 
 
 async def test_import_project_idempotent_replay_and_mismatch(
     harness: Harness,
 ) -> None:
-    from grafy_core.kernel.project import GraphDefinition
-
     workspace, owner = harness.workspace(name="Target", slug="target")
-    doc = ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="main", name="Main", document=GraphDocument(nodes=(node("n1"),))
-            ),
-        )
-    )
+    document = CanvasDocument(nodes=(node("n1"),))
     project_id, command_id = uuid4(), uuid4()
 
-    first = await harness.service.import_project(
-        actor=owner,
-        workspace_id=workspace.id,
-        name="Replayable",
-        document=doc,
-        project_id=project_id,
-        command_id=command_id,
-    )
-    replay = await harness.service.import_project(
-        actor=owner,
-        workspace_id=workspace.id,
-        name="Replayable",
-        document=doc,
-        project_id=project_id,
-        command_id=command_id,
-    )
+    def import_as(name: str):
+        return harness.service.import_project(
+            actor=owner,
+            workspace_id=workspace.id,
+            name=name,
+            document=document,
+            project_id=project_id,
+            command_id=command_id,
+        )
+
+    first = await import_as("Replayable")
+    replay = await import_as("Replayable")
 
     assert first.project.id == project_id
     assert replay.project.id == project_id
@@ -1542,40 +1531,32 @@ async def test_import_project_idempotent_replay_and_mismatch(
     assert replay.receipt.outcome is CommandReceiptOutcome.IDEMPOTENT_REPLAY
 
     with pytest.raises(CollaborationIdempotencyMismatchError):
-        await harness.service.import_project(
-            actor=owner,
-            workspace_id=workspace.id,
-            name="Different Name",
-            document=doc,
-            project_id=project_id,
-            command_id=command_id,
-        )
+        await import_as("Different Name")
 
 
-async def test_import_project_rejects_empty_graphs_and_unauthorized_actor(
-    harness: Harness,
-) -> None:
-    from grafy_core.kernel.project import GraphDefinition
-
+async def test_import_project_accepts_an_empty_canvas(harness: Harness) -> None:
     workspace, owner = harness.workspace(name="Target", slug="target")
+
+    imported = await harness.service.import_project(
+        actor=owner,
+        workspace_id=workspace.id,
+        name="Empty",
+        document=CanvasDocument(),
+    )
+
+    assert imported.head.document == CanvasDocument()
+
+
+async def test_a_viewer_cannot_import_a_project(harness: Harness) -> None:
+    workspace, _ = harness.workspace(name="Target", slug="target")
     viewer = harness.add_member(workspace, name="Viewer", role=WorkspaceRole.VIEWER)
 
-    with pytest.raises(CollaborationCommandRejectedError) as exc_info:
-        await harness.service.import_project(
-            actor=owner,
-            workspace_id=workspace.id,
-            name="Empty",
-            document=ProjectDocument(graphs=()),
-        )
-    assert "at least one graph" in str(exc_info.value)
-
-    doc = ProjectDocument(
-        graphs=(GraphDefinition(id="main", name="Main", document=GraphDocument()),)
-    )
     with pytest.raises(CapabilityDeniedError):
         await harness.service.import_project(
             actor=viewer,
             workspace_id=workspace.id,
             name="Denied",
-            document=doc,
+            document=CanvasDocument(),
         )
+
+    assert harness.store.projects == {}

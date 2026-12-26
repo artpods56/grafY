@@ -59,6 +59,7 @@ _GRAFY_ATTRIBUTES = frozenset(
         "grafy.workspace_id",
         "grafy.project_id",
         "grafy.graph_id",
+        "grafy.scope_graph_id",
         "grafy.node_id",
         "grafy.run_id",
         "grafy.upload_id",

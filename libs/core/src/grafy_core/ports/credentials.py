@@ -25,12 +25,11 @@ class NodeCredentialSelectionRepositoryPort(Protocol):
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> NodeSharedCredentialBinding | None: ...
-    async def list_shared_bindings_for_graph(
-        self, workspace_id: UUID, project_id: UUID, graph_id: str
+    async def list_shared_bindings_for_project(
+        self, workspace_id: UUID, project_id: UUID
     ) -> list[NodeSharedCredentialBinding]: ...
     async def upsert_shared_binding(
         self, binding: NodeSharedCredentialBinding
@@ -39,7 +38,6 @@ class NodeCredentialSelectionRepositoryPort(Protocol):
         self,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         name: str,
     ) -> None: ...

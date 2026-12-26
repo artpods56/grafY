@@ -31,6 +31,8 @@ export function tiffWindowCommands(
         source: ScanSource;
         data: WorkflowNodeData;
         position: XYPosition;
+        /** The Graph the step joins, or null for the open canvas. */
+        graphId: string | null;
         linkId: string;
       }
     | { kind: "edit"; data: WorkflowNodeData }
@@ -60,11 +62,12 @@ export function tiffWindowCommands(
             },
           ],
     );
-  const { source, position, linkId } = input;
+  const { source, position, graphId, linkId } = input;
   const add = addNodeCommand(
     nodeId,
     { ...data, config: { ...data.config, ...config } },
     position,
+    graphId,
   );
   if (source.kind === "output")
     return [
@@ -89,6 +92,7 @@ export function tiffWindowCommands(
         id: linkId,
         to_node: nodeId,
         to_port: "tiff",
+        role: "constant",
         value: source.ref,
         collection_mode: "direct",
         conversion_path: [],

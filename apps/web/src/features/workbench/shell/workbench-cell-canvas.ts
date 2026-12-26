@@ -21,6 +21,7 @@ import {
   isGeoMapArtifact,
   isImageArtifact,
   isTableArtifact,
+  originBelongsToCard,
   type ArtifactCardValue,
 } from "../artifacts/artifact-card";
 import type { PdfPageInfoState } from "../artifacts/use-pdf-page-infos";
@@ -38,7 +39,6 @@ import {
   type ArtifactCardEdge,
   type ArtifactCardNode,
   type CanvasWorkflowNode,
-  type GraphPresentation,
 } from "../artifacts/card-presentation";
 import { singleInputRef } from "./single-input-ref";
 import {
@@ -58,10 +58,7 @@ import {
   formatLibraryByteSize,
   libraryFileDisplayName,
 } from "../artifacts/side-panel/library-tree";
-import type {
-  CellCardMove,
-  CellConnectionEnds,
-} from "../cell-canvas/CellCanvas";
+import type { CellConnectionEnds } from "../cell-canvas/CellCanvas";
 import type { CellCardPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
 import type { TableColumnFetchScope } from "../config-ui/table-columns";
 import type {
@@ -77,8 +74,9 @@ import { correctionCounts } from "./review/corrections-commands";
 import {
   cellGraphFromAuthoredDocument,
   cellOriginFromWorld,
+  frameCardId,
   graphCommandsFromCellDeleteForDocument,
-  graphCommandsFromCellMovesForDocument,
+  graphIdOfFrameCard,
   type CellNodeRunState,
   type CellNodeSecretState,
   type CellOriginLink,
@@ -86,8 +84,12 @@ import {
   type CellCardImages,
   type CellCardMetadata,
 } from "../cell-canvas/cell-document-adapter";
-import { CELL_SIZE, cellToWorldOrigin } from "../cell-canvas/cell-model";
-import type { AuthoredGraphDocument } from "../authoring/graph-document";
+import { CELL_SIZE } from "../cell-canvas/cell-model";
+import type {
+  AuthoredGraphDocument,
+  GraphCommand,
+} from "../authoring/graph-document";
+import { callPathsByGraph } from "../authoring/project-graphs";
 import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
 import { changeOriginCardReferences } from "../artifacts/origin-card-commands";
 import {
@@ -166,10 +168,9 @@ export function cellNodeStatus(
   }
 }
 
-/** Progress and cancel for the nodes on the open graph and call trail. */
+/** Progress and cancel for the steps on the canvas, inside the call held open. */
 export interface CellLiveRunInput {
   readonly projectId: string;
-  readonly graphId: string;
   readonly callPath: readonly string[];
   readonly progress?: {
     get(key: string): CellLiveProgressHistory | undefined;
@@ -201,7 +202,7 @@ function newestRun(runs: readonly ActiveRunSummary[]): ActiveRunSummary | null {
 /**
  * The run a node may cancel. A node named as a target uses the newest such
  * run. A running node that is only upstream uses the run when it is the only
- * one on this call trail, which is the demand that put it to work.
+ * one on this call path, which is the demand that put it to work.
  */
 export function activeRunForNode(
   runs: readonly ActiveRunSummary[],
@@ -231,10 +232,15 @@ export function activeRunForNode(
 }
 
 function applyLiveRun(
+  document: AuthoredGraphDocument,
   scene: ReturnType<typeof cellGraphFromAuthoredDocument>,
   nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>,
   liveRun: CellLiveRunInput,
 ): ReturnType<typeof cellGraphFromAuthoredDocument> {
+  const callPaths = callPathsByGraph(document.nodes, liveRun.callPath);
+  const graphIds = new Map(
+    document.nodes.map((node) => [node.id, node.graph_id]),
+  );
   let surfaceById = scene.surfaceById;
   let changed = false;
   for (const card of scene.graph.cards) {
@@ -246,14 +252,18 @@ function applyLiveRun(
       changed = true;
     }
     const instance = nodeInstanceStates[card.id];
+    const memberGraphId = graphIds.get(card.id);
+    const callPath =
+      typeof memberGraphId === "string" && memberGraphId.length > 0
+        ? (callPaths.get(memberGraphId) ?? [])
+        : liveRun.callPath;
     const progress =
       instance && liveRun.progress
         ? liveProgressFor(
             liveRun.progress.get(
               instanceKeyText({
                 project_id: liveRun.projectId,
-                graph_id: liveRun.graphId,
-                call_path: liveRun.callPath,
+                call_path: [...callPath],
                 node_id: card.id,
                 map_index: null,
               }),
@@ -261,7 +271,7 @@ function applyLiveRun(
             instance.fingerprint,
           )
         : null;
-    const run = activeRunForNode(liveRun.runs, card.id, liveRun.callPath);
+    const run = activeRunForNode(liveRun.runs, card.id, callPath);
     // Instance state has no cancelling value. The in-flight cancel is the
     // run id the reducer is already sending. Another node's run stays
     // cancellable while this one waits on its own request.
@@ -754,7 +764,6 @@ export function buildWorkbenchCellScene({
   document,
   registry,
   semantics,
-  presentation,
   nodes,
   nodeInstanceStates,
   resultByNodeId,
@@ -782,7 +791,6 @@ export function buildWorkbenchCellScene({
   document: AuthoredGraphDocument;
   registry: NodeRegistry;
   semantics?: ResolvedGraphSemantics | null;
-  presentation: GraphPresentation | null;
   nodes: readonly WorkflowNode[];
   nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>;
   resultByNodeId?: Readonly<
@@ -1205,7 +1213,6 @@ export function buildWorkbenchCellScene({
 
   const scene = cellGraphFromAuthoredDocument(document, registry, {
     semantics: semantics ?? undefined,
-    presentation,
     nodeRunState,
     collapsedAppendices,
     configSections,
@@ -1224,24 +1231,20 @@ export function buildWorkbenchCellScene({
     tableColumnScope,
     onOperatorConfigChange,
   });
-  return liveRun ? applyLiveRun(scene, nodeInstanceStates, liveRun) : scene;
+  return liveRun
+    ? applyLiveRun(document, scene, nodeInstanceStates, liveRun)
+    : scene;
 }
 
 export function cellRemotePeersFromParticipants(
   participants: readonly PresenceParticipant[],
   localSessionId: string | null,
-  openGraphId: string | null,
 ): CellRemotePeerState[] {
-  if (openGraphId === null) return [];
   const localActorId = participants.find(
     (peer) => peer.project_room_session_id === localSessionId,
   )?.actor.actor_id;
   return participants
-    .filter(
-      (peer) =>
-        peer.project_room_session_id !== localSessionId &&
-        peer.graph_id === openGraphId,
-    )
+    .filter((peer) => peer.project_room_session_id !== localSessionId)
     .map((peer) => ({
       actorId: peer.actor.actor_id,
       sessionId: peer.project_room_session_id,
@@ -1359,51 +1362,19 @@ export function cellConnectionToWorkbenchConnection(
   return null;
 }
 
+/** What the held scene ids stand for: steps, cards, notes and Graph frames. */
 export function partitionCellSelection(
   { cardIds, pipeIds }: CellSelectionSnapshot,
   document: AuthoredGraphDocument,
-  cardLayer: ArtifactCardCanvasState,
 ): CanvasSelection {
+  const held = (items: readonly { readonly id: string }[]) =>
+    items.filter(({ id }) => cardIds.has(id)).map(({ id }) => id);
   return {
-    nodeIds: document.nodes
-      .filter(({ id }) => cardIds.has(id))
-      .map(({ id }) => id),
-    agentIds: document.agents
-      .filter(({ id }) => cardIds.has(id))
-      .map(({ id }) => id),
-    artifactCardIds: cardLayer.nodes
-      .filter(({ id }) => cardIds.has(id))
-      .map(({ id }) => id),
-    annotationIds: cardLayer.annotations
-      .filter(({ id }) => cardIds.has(id))
-      .map(({ id }) => id),
+    nodeIds: held(document.nodes),
+    cardIds: held(document.cards),
+    noteIds: held(document.notes),
+    graphIds: [...cardIds].flatMap((id) => graphIdOfFrameCard(id) ?? []),
     edgeIds: [...pipeIds],
-  };
-}
-
-export function partitionCellMoves(
-  moves: readonly CellCardMove[],
-  document: AuthoredGraphDocument,
-  cardLayer: ArtifactCardCanvasState,
-) {
-  const artifactCardIds = new Set(cardLayer.nodes.map(({ id }) => id));
-  const annotationIds = new Set(cardLayer.annotations.map(({ id }) => id));
-  const cardPositions = moves
-    .filter(({ cardId }) => artifactCardIds.has(cardId))
-    .map(({ cardId, col, row }) => ({
-      card_id: cardId,
-      ...cellToWorldOrigin(col, row),
-    }));
-  const annotationPositions = moves
-    .filter(({ cardId }) => annotationIds.has(cardId))
-    .map(({ cardId, col, row }) => ({
-      annotation_id: cardId,
-      ...cellToWorldOrigin(col, row),
-    }));
-  return {
-    graphCommands: graphCommandsFromCellMovesForDocument(document, moves),
-    cardPositions,
-    annotationPositions,
   };
 }
 
@@ -1515,6 +1486,15 @@ export interface FrozenCard {
   readonly artifactRef: ArtifactCardValue;
 }
 
+/**
+ * The one batch a delete of these scene ids and pipes writes, in the order it
+ * has to apply: what a card showed is kept first, then the values it passed on
+ * are dropped, and only then the things themselves go. The room forgets which
+ * card a value came from once that card is gone.
+ *
+ * A held frame leaves on its own and its members stay (`dissolve_graph`), last,
+ * so that a call removed in the same batch does not hold it back.
+ */
 export function partitionCellRemovals(
   cardIds: readonly string[],
   pipeIds: readonly string[],
@@ -1526,81 +1506,79 @@ export function partitionCellRemovals(
   >[] = [],
   nodes: readonly CanvasWorkflowNode[] = [],
 ) {
-  const cards = new Set(cardIds);
+  const removed = new Set(cardIds);
   const pipes = new Set(pipeIds);
-  const removedWorkflowNodeIds = document.nodes
-    .filter(({ id }) => cards.has(id))
-    .map(({ id }) => id);
-  const removedCardIds = cardLayer.nodes
-    .filter(({ id }) => cards.has(id))
-    .map(({ id }) => id);
-  const removedAnnotationIds = cardLayer.annotations
-    .filter(({ id }) => cards.has(id))
-    .map(({ id }) => id);
-  const removedCardEdgeIds = cardLayer.edges
-    .filter(
-      ({ id, source, target }) =>
-        pipes.has(id) || cards.has(source) || cards.has(target),
-    )
-    .map(({ id }) => id);
-  const originEdgesById = new Map(
-    artifactOriginEdges.map((edge) => [edge.id, edge]),
-  );
-  const removedOriginSources = new Map<string, Set<string>>();
-  for (const pipeId of pipes) {
-    const edge = originEdgesById.get(pipeId);
-    if (!edge || cards.has(edge.source) || cards.has(edge.target)) continue;
-    const sources =
-      removedOriginSources.get(edge.data.originId) ?? new Set<string>();
-    sources.add(edge.source);
-    removedOriginSources.set(edge.data.originId, sources);
-  }
-  const originCommands = document.origins.flatMap((origin) => {
-    const sources = removedOriginSources.get(origin.id);
-    return sources ? changeOriginCardReferences(origin, sources) : [];
-  });
 
   // An unlink of a preview feed is not a deletion of the card, but it does end
   // what the card was showing, so each cut feed decides the card's fate.
-  const frozen = new Map<string, ArtifactCardValue>();
+  const frozenCards: FrozenCard[] = [];
+  const unlinkedCardIds: string[] = [];
   const removedEmptyPreviewCardIds: string[] = [];
   for (const edge of cardLayer.edges) {
-    if (!pipes.has(edge.id) || cards.has(edge.target)) continue;
+    if (!pipes.has(edge.id) || removed.has(edge.target)) continue;
     const effect = classifyCardEdgeRemoval(
       edge,
       document,
       cardLayer,
       artifactOriginEdges,
       nodes,
-      { removedCardIds: cards, removedPipeIds: pipes },
+      { removedCardIds: removed, removedPipeIds: pipes },
     );
-    if (effect.kind === "freeze-snapshot") {
-      if (!frozen.has(effect.cardId)) {
-        frozen.set(effect.cardId, effect.artifactRef);
-      }
-    } else if (effect.kind === "remove-empty-preview") {
-      if (!removedCardIds.includes(effect.cardId)) {
-        removedCardIds.push(effect.cardId);
-      }
-      if (!removedEmptyPreviewCardIds.includes(effect.cardId)) {
-        removedEmptyPreviewCardIds.push(effect.cardId);
-      }
-    }
+    if (effect.kind === "freeze-snapshot")
+      frozenCards.push({ id: effect.cardId, artifactRef: effect.artifactRef });
+    else if (effect.kind === "remove-empty-preview")
+      removedEmptyPreviewCardIds.push(effect.cardId);
+    else unlinkedCardIds.push(effect.cardId);
   }
-
-  const frozenCards: FrozenCard[] = [...frozen.entries()].map(
-    ([id, artifactRef]) => ({ id, artifactRef }),
+  const removedSceneIds = [...cardIds, ...removedEmptyPreviewCardIds];
+  const removedCards = cardLayer.nodes.filter(({ id }) =>
+    removedSceneIds.includes(id),
   );
+  const removedCardIds = removedCards.map(({ id }) => id);
 
+  const cutSources = new Map<string, Set<string>>();
+  for (const edge of artifactOriginEdges) {
+    if (!pipes.has(edge.id)) continue;
+    const sources = cutSources.get(edge.data.originId) ?? new Set<string>();
+    cutSources.set(edge.data.originId, sources.add(edge.source));
+  }
+  const originCommands = document.origins.flatMap((origin) => {
+    // A value goes with the step it was held for.
+    if (removed.has(origin.to_node)) return [];
+    const sources = new Set(cutSources.get(origin.id));
+    // A card is the only visible handle on the values it passed in.
+    for (const card of removedCards) {
+      if (originBelongsToCard(origin, card.id, card.data.artifactRef))
+        sources.add(card.id);
+    }
+    return sources.size ? changeOriginCardReferences(origin, sources) : [];
+  });
+
+  const graphCommands: GraphCommand[] = [
+    ...frozenCards.map(({ id, artifactRef }): GraphCommand => ({
+      kind: "update_card",
+      card_id: id,
+      update: { source: { kind: "artifact", artifact_ref: artifactRef } },
+    })),
+    ...unlinkedCardIds.map((id): GraphCommand => ({
+      kind: "update_card",
+      card_id: id,
+      update: { source: null },
+    })),
+    ...originCommands,
+    ...graphCommandsFromCellDeleteForDocument(
+      document,
+      removedSceneIds,
+      pipeIds,
+    ),
+  ];
+  for (const { id } of document.graphs) {
+    if (removed.has(frameCardId(id)))
+      graphCommands.push({ kind: "dissolve_graph", graph_id: id });
+  }
   return {
-    graphCommands: [
-      ...graphCommandsFromCellDeleteForDocument(document, cardIds, pipeIds),
-      ...originCommands,
-    ],
-    removedWorkflowNodeIds,
+    graphCommands,
     removedCardIds,
-    removedAnnotationIds,
-    removedCardEdgeIds,
     frozenCards,
     removedEmptyPreviewCardIds,
   };

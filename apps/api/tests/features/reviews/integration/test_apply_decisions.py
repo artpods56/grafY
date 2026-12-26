@@ -30,10 +30,7 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
 ) -> None:
     project_id, items_artifact_id = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     assert items_artifact_id is not None
     proposal = builtin_sdk.reviews.propose_review_decisions(
@@ -109,10 +106,7 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
 def test_promoted_rows_apply_once_a_human_verifies_them(builtin_sdk: TestSDK) -> None:
     project_id, items_artifact_id = project_with_review_node(builtin_sdk)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     assert items_artifact_id is not None
     proposal = builtin_sdk.reviews.propose_review_decisions(
@@ -213,10 +207,7 @@ def test_cell_edit_after_a_related_pick_applies_the_typed_cells(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     columns = {
         "seat_id": "text",
@@ -283,10 +274,7 @@ def test_map_drag_applies_integer_and_decimal_coordinates(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     items_id = _wire_table(
         builtin_sdk,
@@ -336,10 +324,7 @@ def test_partial_related_candidate_leaves_the_missing_coordinate_empty(
     project_id, items_id = project_with_review_node(builtin_sdk)
     assert items_id is not None
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     candidates_id = _wire_table(
         builtin_sdk,
@@ -390,10 +375,7 @@ def test_approved_related_pick_applies_text_coordinates_as_numbers(
 ) -> None:
     project_id, _ = project_with_review_node(builtin_sdk, with_items=False)
     target = ReviewTarget(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
+        workspace_id=WORKSPACE_ID, project_id=project_id, node_id=REVIEW_NODE
     )
     items_id = _wire_table(
         builtin_sdk,

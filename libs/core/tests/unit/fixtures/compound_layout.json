@@ -1,0 +1,343 @@
+{
+  "description": [
+    "Smart Layout on whole canvases and for new boxes. Core runs this file, and the Web engine has to give the same answers.",
+    "arrange lists calls of arrange_compound_canvas, place lists calls of place_in_free_space, all with the default LayoutParams. Every length is in cells of 25 pixels.",
+    "An omitted field has the default of LayoutItem, LayoutEdge or LayoutGroup. expected.positions holds [col, row] and expected.frames holds the outer [col, row, width, height]."
+  ],
+  "arrange": [
+    {
+      "name": "chain with source cards and two output cards",
+      "says": "Source cards stand left of the node they feed. Both output cards get a column of their own at full size, above or below the next step.",
+      "items": [
+        {"id": "ocr", "kind": "node", "width_cells": 12, "height_cells": 6, "orig_col": 0, "orig_row": 0},
+        {"id": "extract", "kind": "node", "width_cells": 12, "height_cells": 8, "orig_col": 5, "orig_row": 3},
+        {"id": "count", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 2},
+        {"id": "scan", "kind": "card", "width_cells": 10, "height_cells": 14, "orig_col": 0, "orig_row": 0},
+        {"id": "prompt", "kind": "card", "width_cells": 16, "height_cells": 12, "orig_col": 0, "orig_row": 0},
+        {"id": "text", "kind": "card", "width_cells": 16, "height_cells": 12, "orig_col": 16, "orig_row": 0},
+        {"id": "table", "kind": "card", "width_cells": 20, "height_cells": 12, "orig_col": 16, "orig_row": 0},
+        {"id": "total", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 3, "orig_row": 3}
+      ],
+      "edges": [
+        {"source_id": "scan", "target_id": "ocr", "source_port_row": 12, "target_port_row": 1, "kind": "origin"},
+        {"source_id": "prompt", "target_id": "ocr", "source_port_row": 10, "target_port_row": 2, "kind": "origin"},
+        {"source_id": "ocr", "target_id": "extract", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "ocr", "target_id": "text", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"},
+        {"source_id": "ocr", "target_id": "table", "source_port_row": 2, "target_port_row": 1, "kind": "output_card"},
+        {"source_id": "extract", "target_id": "count", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "count", "target_id": "total", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"}
+      ],
+      "groups": [],
+      "expected": {
+        "positions": {
+          "ocr": [20, 11],
+          "extract": [36, 0],
+          "count": [60, 0],
+          "scan": [0, 3],
+          "prompt": [0, 19],
+          "text": [36, 10],
+          "table": [36, 24],
+          "total": [76, 0]
+        },
+        "frames": {}
+      }
+    },
+    {
+      "name": "fan-in follows the order of the target ports",
+      "says": "Crossing reduction sorts the inputs by the row of the port they enter.",
+      "items": [
+        {"id": "merge", "kind": "node", "width_cells": 12, "height_cells": 9, "orig_col": 30, "orig_row": 0},
+        {"id": "third", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 0},
+        {"id": "first", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 10},
+        {"id": "second", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 20}
+      ],
+      "edges": [
+        {"source_id": "first", "target_id": "merge", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "second", "target_id": "merge", "source_port_row": 1, "target_port_row": 2, "kind": "data"},
+        {"source_id": "third", "target_id": "merge", "source_port_row": 1, "target_port_row": 3, "kind": "data"}
+      ],
+      "groups": [],
+      "expected": {
+        "positions": {"merge": [16, 5], "third": [0, 12], "first": [0, 0], "second": [0, 6]},
+        "frames": {}
+      }
+    },
+    {
+      "name": "single-use provider is tucked under the last input",
+      "says": "The model serves one node, so it stands under that node's inputs. The shared one keeps its own place in the flow.",
+      "items": [
+        {"id": "load", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "model", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 0, "service_provider": true},
+        {"id": "ask", "kind": "node", "width_cells": 12, "height_cells": 8, "orig_col": 20, "orig_row": 0},
+        {"id": "save", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 40, "orig_row": 0}
+      ],
+      "edges": [
+        {"source_id": "load", "target_id": "ask", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "model", "target_id": "ask", "source_port_row": 1, "target_port_row": 3, "kind": "binding"},
+        {"source_id": "ask", "target_id": "save", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [],
+      "expected": {
+        "positions": {"load": [0, 0], "model": [0, 7], "ask": [16, 0], "save": [32, 0]},
+        "frames": {}
+      }
+    },
+    {
+      "name": "three connected sections",
+      "says": "Each frame wraps its members with two cells of padding and a header row. Wires between members order the frames.",
+      "items": [
+        {"id": "load", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "read"},
+        {"id": "file", "kind": "card", "width_cells": 8, "height_cells": 4, "orig_col": 2, "orig_row": 2, "group_id": "read"},
+        {"id": "filter", "kind": "node", "width_cells": 12, "height_cells": 8, "orig_col": 1, "orig_row": 1, "group_id": "clean"},
+        {"id": "join", "kind": "node", "width_cells": 12, "height_cells": 8, "orig_col": 1, "orig_row": 1, "group_id": "clean"},
+        {"id": "rows", "kind": "card", "width_cells": 20, "height_cells": 12, "orig_col": 3, "orig_row": 3, "group_id": "clean"},
+        {"id": "chart", "kind": "node", "width_cells": 12, "height_cells": 6, "orig_col": 0, "orig_row": 0, "group_id": "report"},
+        {"id": "page", "kind": "card", "width_cells": 16, "height_cells": 12, "orig_col": 0, "orig_row": 0, "group_id": "report"},
+        {"id": "loose-in-report", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "report"}
+      ],
+      "edges": [
+        {"source_id": "file", "target_id": "load", "source_port_row": 2, "target_port_row": 1, "kind": "origin"},
+        {"source_id": "load", "target_id": "filter", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "filter", "target_id": "join", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "filter", "target_id": "rows", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"},
+        {"source_id": "join", "target_id": "chart", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "chart", "target_id": "page", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"}
+      ],
+      "groups": [
+        {"id": "read", "min_width_cells": 16, "min_height_cells": 8},
+        {"id": "clean", "min_width_cells": 16, "min_height_cells": 8},
+        {"id": "report", "min_width_cells": 16, "min_height_cells": 8}
+      ],
+      "expected": {
+        "positions": {
+          "load": [12, 5],
+          "file": [0, 5],
+          "filter": [34, 5],
+          "join": [50, 0],
+          "rows": [50, 10],
+          "chart": [80, 0],
+          "page": [96, 0],
+          "loose-in-report": [80, 17]
+        },
+        "frames": {"read": [-2, 2, 28, 10], "clean": [32, -3, 40, 27], "report": [78, -3, 36, 27]}
+      }
+    },
+    {
+      "name": "cycle between frames",
+      "says": "a feeds b and b feeds a. The two become one block, and the loose nodes before and after it keep the order.",
+      "items": [
+        {"id": "in", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 0},
+        {"id": "a1", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "a"},
+        {"id": "a2", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "a"},
+        {"id": "b1", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "b"},
+        {"id": "out", "kind": "node", "width_cells": 12, "height_cells": 4, "orig_col": 0, "orig_row": 0}
+      ],
+      "edges": [
+        {"source_id": "in", "target_id": "a1", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "a1", "target_id": "b1", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "b1", "target_id": "a2", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "a2", "target_id": "out", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [{"id": "a"}, {"id": "b"}],
+      "expected": {
+        "positions": {"in": [-2, 0], "a1": [18, 0], "a2": [33, 0], "b1": [55, 0], "out": [75, 0]},
+        "frames": {"a": [16, -3, 31, 10], "b": [53, -3, 16, 10]}
+      }
+    },
+    {
+      "name": "frame that feeds itself through a loose node",
+      "says": "G1 -> X -> G1: the frame and the loose node have no order, and must still not touch.",
+      "items": [
+        {"id": "first", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "g1"},
+        {"id": "last", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "g1"},
+        {"id": "x", "kind": "node", "width_cells": 12, "height_cells": 6, "orig_col": 0, "orig_row": 0}
+      ],
+      "edges": [
+        {"source_id": "first", "target_id": "x", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "x", "target_id": "last", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [{"id": "g1"}],
+      "expected": {
+        "positions": {"first": [0, 0], "last": [15, 0], "x": [35, 0]},
+        "frames": {"g1": [-2, -3, 31, 10]}
+      }
+    },
+    {
+      "name": "empty frames keep their minimum size",
+      "says": "A frame without members takes its minimum size and joins the strip under the flows.",
+      "items": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "spare", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 1, "orig_row": 1}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [
+        {"id": "empty", "empty_col": 3, "empty_row": 3, "min_width_cells": 16, "min_height_cells": 8},
+        {"id": "wide", "empty_col": 5, "empty_row": 5, "min_width_cells": 24, "min_height_cells": 10}
+      ],
+      "expected": {
+        "positions": {"a": [0, 0], "b": [16, 0], "spare": [0, 11]},
+        "frames": {"empty": [16, 11, 16, 8], "wide": [38, 11, 24, 10]}
+      }
+    },
+    {
+      "name": "unconnected cards of a frame stay in it",
+      "says": "Loose cards go to a strip inside their frame, and never to the one of the canvas.",
+      "items": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "g"},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "g"},
+        {"id": "c1", "kind": "card", "width_cells": 20, "height_cells": 12, "orig_col": 0, "orig_row": 30, "group_id": "g"},
+        {"id": "c2", "kind": "card", "width_cells": 16, "height_cells": 12, "orig_col": 30, "orig_row": 30, "group_id": "g"},
+        {"id": "outside", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 60, "orig_row": 0}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [{"id": "g"}],
+      "expected": {
+        "positions": {"a": [0, 0], "b": [16, 0], "c1": [0, 10], "c2": [23, 10], "outside": [-2, 30]},
+        "frames": {"g": [-2, -3, 43, 27]}
+      }
+    },
+    {
+      "name": "note over an unmoved node",
+      "says": "The node is where it belongs already. The note on top of it still has to move.",
+      "items": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 16, "orig_row": 0},
+        {"id": "todo", "kind": "note", "width_cells": 10, "height_cells": 4, "orig_col": 2, "orig_row": 2}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [],
+      "expected": {"positions": {"a": [0, 0], "b": [16, 0], "todo": [2, 6]}, "frames": {}}
+    },
+    {
+      "name": "notes follow the box they stand by",
+      "says": "A note keeps its offset to the nearest box. One with nothing near it stays where it is.",
+      "items": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 40, "orig_row": 30},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "on-a", "kind": "note", "width_cells": 10, "height_cells": 3, "orig_col": 40, "orig_row": 26},
+        {"id": "far", "kind": "note", "width_cells": 10, "height_cells": 3, "orig_col": 140, "orig_row": 90}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [],
+      "expected": {"positions": {"a": [0, 0], "b": [16, 0], "on-a": [0, -4], "far": [140, 90]}, "frames": {}}
+    },
+    {
+      "name": "pinned nodes stay and the rest makes way",
+      "says": "The pinned pair does not move. The other flow slides below it.",
+      "items": [
+        {"id": "p1", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 4, "orig_row": 5, "pinned": true},
+        {"id": "p2", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 40, "orig_row": 5, "pinned": true},
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 5, "orig_row": 6},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 5, "orig_row": 6}
+      ],
+      "edges": [
+        {"source_id": "p1", "target_id": "p2", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [],
+      "expected": {"positions": {"p1": [4, 5], "p2": [40, 5], "a": [4, 16], "b": [20, 16]}, "frames": {}}
+    },
+    {
+      "name": "local tidy pushes a neighbour whole",
+      "says": "Only g1 is laid out. It grows into g2, which moves as one piece, and g2 pushes g3. The far frame stays.",
+      "items": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 3, "group_id": "g1"},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 10, "group_id": "g1"},
+        {"id": "out", "kind": "card", "width_cells": 20, "height_cells": 12, "orig_col": 2, "orig_row": 17, "group_id": "g1"},
+        {"id": "c", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 40, "orig_row": 3, "group_id": "g2"},
+        {"id": "d", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 41, "orig_row": 12, "group_id": "g2"},
+        {"id": "e", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 40, "orig_row": 30, "group_id": "g3"},
+        {"id": "f", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 80, "group_id": "g4"}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "b", "target_id": "out", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"},
+        {"source_id": "c", "target_id": "e", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [{"id": "g1"}, {"id": "g2"}, {"id": "g3"}, {"id": "g4"}],
+      "scope_group_ids": ["g1"],
+      "expected": {
+        "positions": {
+          "a": [2, 3],
+          "b": [18, 3],
+          "out": [34, 3],
+          "c": [40, 26],
+          "d": [41, 35],
+          "e": [40, 51],
+          "f": [2, 80]
+        },
+        "frames": {
+          "g1": [0, 0, 56, 17],
+          "g2": [38, 23, 16, 19],
+          "g3": [38, 48, 16, 10],
+          "g4": [0, 77, 16, 10]
+        }
+      }
+    }
+  ],
+  "place": [
+    {
+      "name": "two output cards on one node",
+      "says": "A reader has the cells right of the node. One card goes below it and the other above, at full size.",
+      "existing": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 16, "orig_row": 0}
+      ],
+      "new_items": [
+        {"id": "t1", "kind": "card", "width_cells": 20, "height_cells": 12, "orig_col": 0, "orig_row": 0},
+        {"id": "t2", "kind": "card", "width_cells": 16, "height_cells": 12, "orig_col": 0, "orig_row": 0}
+      ],
+      "edges": [
+        {"source_id": "a", "target_id": "b", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "a", "target_id": "t1", "source_port_row": 1, "target_port_row": 1, "kind": "output_card"},
+        {"source_id": "a", "target_id": "t2", "source_port_row": 2, "target_port_row": 1, "kind": "output_card"}
+      ],
+      "groups": [],
+      "expected": {"positions": {"t1": [16, 7], "t2": [16, -14]}, "frames": {}}
+    },
+    {
+      "name": "new frame beside the others",
+      "says": "A frame with its own members lands whole, a frame gap away from all that stands.",
+      "existing": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 3, "group_id": "old"},
+        {"id": "loose", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 20}
+      ],
+      "new_items": [
+        {"id": "n1", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "new"},
+        {"id": "n2", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "new"}
+      ],
+      "edges": [
+        {"source_id": "n1", "target_id": "n2", "source_port_row": 1, "target_port_row": 1, "kind": "data"},
+        {"source_id": "a", "target_id": "n1", "source_port_row": 1, "target_port_row": 1, "kind": "data"}
+      ],
+      "groups": [{"id": "old"}, {"id": "new"}],
+      "expected": {
+        "positions": {"n1": [24, 3], "n2": [40, 3]},
+        "frames": {"old": [0, 0, 16, 10], "new": [22, 0, 32, 10]}
+      }
+    },
+    {
+      "name": "new member grows its frame",
+      "says": "The card lands inside its frame, below the node, because a neighbour stands on the right.",
+      "existing": [
+        {"id": "a", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 2, "orig_row": 3, "group_id": "g"},
+        {"id": "b", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 24, "orig_row": 3}
+      ],
+      "new_items": [
+        {"id": "t", "kind": "card", "width_cells": 12, "height_cells": 6, "orig_col": 0, "orig_row": 0, "group_id": "g"}
+      ],
+      "edges": [],
+      "groups": [{"id": "g"}],
+      "expected": {"positions": {"t": [2, 13]}, "frames": {"g": [0, 0, 16, 21]}}
+    }
+  ]
+}

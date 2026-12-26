@@ -1,6 +1,6 @@
 """Checked marks on a step's output: a person read an item and accepts it.
 
-A mark is keyed by the output it is on (Graph, node, port) and by the item:
+A mark is keyed by the output it is on (Project, node, port) and by the item:
 the source item id when the output records one, ``index:{n}`` with the list's
 ``source_sequence_id`` otherwise, or ``whole`` for a single output. It records the
 reading that was checked, so a later reading of the same item shows as new rather
@@ -20,11 +20,10 @@ INDEX_ITEM_KEY_PREFIX = "index:"
 
 @dataclass(frozen=True, slots=True)
 class OutputPortRef:
-    """One output port of one node of one Graph of a Project."""
+    """One output port of one node on a Project's canvas."""
 
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
     node_id: str
     port: str
 

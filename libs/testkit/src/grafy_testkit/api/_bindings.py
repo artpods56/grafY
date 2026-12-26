@@ -11,31 +11,6 @@ class AdminCalls:
         self.get_user = portal.bind(resources.admin.get_user)
 
 
-class AgentsCalls:
-    def __init__(self, resources: Resources, portal: Portal) -> None:
-        self.cancel_agent_turn = portal.bind(resources.agents.cancel_agent_turn)
-        self.clear_agent_key = portal.bind(resources.agents.clear_agent_key)
-        self.fork_agent_conversation = portal.bind(
-            resources.agents.fork_agent_conversation
-        )
-        self.get_active_agent_turn = portal.bind(resources.agents.get_active_agent_turn)
-        self.get_agent_conversation = portal.bind(
-            resources.agents.get_agent_conversation
-        )
-        self.get_agent_model = portal.bind(resources.agents.get_agent_model)
-        self.list_agent_conversation_events = portal.bind(
-            resources.agents.list_agent_conversation_events
-        )
-        self.list_agent_conversations = portal.bind(
-            resources.agents.list_agent_conversations
-        )
-        self.send_agent_turn = portal.bind(resources.agents.send_agent_turn)
-        self.set_agent_key = portal.bind(resources.agents.set_agent_key)
-        self.start_agent_conversation = portal.bind(
-            resources.agents.start_agent_conversation
-        )
-
-
 class ArtifactsCalls:
     def __init__(self, resources: Resources, portal: Portal) -> None:
         self.artifact_thumbnail = portal.bind(resources.artifacts.artifact_thumbnail)
@@ -303,7 +278,7 @@ class RunsCalls:
         self.get_instance_result = portal.bind(resources.runs.get_instance_result)
         self.get_instance_results = portal.bind(resources.runs.get_instance_results)
         self.get_run = portal.bind(resources.runs.get_run)
-        self.list_graph_instances = portal.bind(resources.runs.list_graph_instances)
+        self.list_instances = portal.bind(resources.runs.list_instances)
         self.list_runs = portal.bind(resources.runs.list_runs)
         self.start_run = portal.bind(resources.runs.start_run)
         self.stream_node_preview = portal.bind(resources.runs.stream_node_preview)
@@ -372,7 +347,6 @@ class WorkspacesCalls:
 class Calls:
     def __init__(self, resources: Resources, portal: Portal) -> None:
         self.admin = AdminCalls(resources, portal)
-        self.agents = AgentsCalls(resources, portal)
         self.artifacts = ArtifactsCalls(resources, portal)
         self.auth = AuthCalls(resources, portal)
         self.catalog = CatalogCalls(resources, portal)

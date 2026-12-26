@@ -71,9 +71,8 @@ export const shell = {
   "graph.rename": "Rename graph…",
   "graph.duplicate": "Duplicate graph",
   "graph.delete": "Delete graph…",
-  "graph.main": "Main",
   "graph.delete.confirm":
-    "Delete “{name}”? You can bring it back from Version history.",
+    "Delete “{name}” and everything in it? You can undo this.",
   "graph.delete.refused":
     "“{name}” is used by {callers}. Remove those steps first.",
   "graph.switch.blocked": "Wait until your changes are saved.",
@@ -253,6 +252,28 @@ export const shell = {
   "canvas.tidyUp.vertical.help": "Arrange steps from top to bottom.",
   "canvas.tidyUp.lanes": "Lanes",
   "canvas.tidyUp.lanes.help": "Keep parallel branches in separate rows.",
+  "canvas.graph.usedIn": {
+    one: "Used in {count} place",
+    other: "Used in {count} places",
+  },
+  "canvas.graph.notCallable": "“{name}” cannot be used as a step",
+  "canvas.graph.notCallable.why":
+    "It runs here, but cannot be used as a step while:",
+  "canvas.graph.more": "More actions for {name}",
+  "canvas.graph.rename": "Rename",
+  "canvas.graph.tidyUp": "Tidy up inside",
+  "canvas.graph.hide": "Hide",
+  "canvas.graph.dissolve": "Ungroup, keep the steps",
+  "canvas.graph.delete": "Delete with everything inside",
+  "canvas.graph.empty": "No steps in this graph yet",
+  "canvas.graph.port.sharedEngine": "Same engine in every call",
+  "canvas.graph.port.canvasOnly": "Only on this canvas",
+  "canvas.origin.role": "When “{graph}” is used as a step",
+  "canvas.origin.constant": "Constant",
+  "canvas.origin.constant.help": "This value goes along into every use.",
+  "canvas.origin.example": "Example",
+  "canvas.origin.example.help":
+    "This value stays here. Every use brings its own.",
   "canvas.fit": "Fit to screen",
   "canvas.zoomIn": "Zoom in",
   "canvas.zoomOut": "Zoom out",
@@ -463,7 +484,7 @@ export const shell = {
   "project.presence.pending": "Looking up places…",
   "project.presence.noresults": "No matches found.",
   "project.presence.failed": "Lookup failed.",
-  "project.presence.where.here": "On this graph",
+  "project.presence.where.here": "On this canvas",
   "project.presence.where.graph": "On {graph}",
   "project.presence.where.elsewhere": "Not on a graph",
   "project.presence.doing.moving": "Moving {what}",
@@ -530,6 +551,10 @@ export const shell = {
   "notice.deletedPipes": {
     one: "Removed {count} connection.",
     other: "Removed {count} connections.",
+  },
+  "notice.ungrouped": {
+    one: "Ungrouped, steps kept.",
+    other: "Ungrouped {count} graphs, steps kept.",
   },
   "notice.unlinkedSnapshot": {
     one: "Unlinked — snapshot kept.",

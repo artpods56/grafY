@@ -10,7 +10,6 @@ from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.domain.identity import WorkspaceRole
 from grafy_testkit.api.runs import (
-    FLOW_GRAPH_ID,
     RoomHarness,
     room_harness,
 )
@@ -109,7 +108,7 @@ def test_the_room_keeps_its_own_heartbeat_on_the_wire(
 
     assert ready["type"] == "room.ready"
     assert heartbeat["type"] == "room.heartbeat"
-    assert heartbeat["protocol_version"] == 2
+    assert heartbeat["protocol_version"] == 3
     assert (
         heartbeat["authorization_version"]
         == ready["capabilities"]["authorization_version"]
@@ -179,16 +178,14 @@ def test_presence_reaches_the_other_participant_and_the_next_joiner(
             assert join["participant"]["actor"]["actor_id"] == str(
                 project_room.cast.editor.id
             )
-            # A join says who is here, not where they are: the Graph and the cursor
-            # arrive with the first update.
-            assert join["participant"]["graph_id"] is None
+            # A join says who is here, not where they are: the cursor arrives with
+            # the first update.
             assert join["participant"]["cursor"] is None
 
             editor_room.send(
                 {
-                    "protocol_version": 2,
+                    "protocol_version": 3,
                     "type": "presence.update",
-                    "graph_id": FLOW_GRAPH_ID,
                     "presence_sequence": 1,
                     "cursor": {"x": 12.5, "y": -4.0},
                     "selected_node_ids": ["first"],
@@ -230,7 +227,7 @@ def test_a_frame_that_is_not_a_room_message_closes_the_room_with_protocol_error(
         project_room.as_user(project_room.cast.viewer.id)
         with project_room.open_room(project_id) as viewer_room:
             viewer_room.expect("room.ready")
-            viewer_room.send({"protocol_version": 2, "type": "graph.command.submit"})
+            viewer_room.send({"protocol_version": 3, "type": "graph.command.submit"})
             with pytest.raises(WebSocketDisconnect) as closed:
                 viewer_room.next()
 

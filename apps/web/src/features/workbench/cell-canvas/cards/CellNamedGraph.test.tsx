@@ -5,22 +5,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CellCardModel } from "../cell-model";
 import type { NamedGraphPresentation } from "../named-graph-presentation";
-import {
-  CellAnnotationCard,
-  type CellAnnotationCardProps,
-} from "./CellAnnotationCard";
+import type { GraphFrameSurfaceData } from "../cell-contracts";
+import { CellAnnotationCard } from "./CellAnnotationCard";
+import { CellNamedGraph, type CellNamedGraphProps } from "./CellNamedGraph";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const frame: CellCardModel = {
-  id: "graph",
+  id: "graph:scan",
   title: "Read a scan",
   subtitle: "",
-  kind: "annotation",
+  kind: "graph",
   col: 3,
   row: 2,
   widthCells: 16,
   heightCells: 5,
+  ports: [],
+};
+const surface: GraphFrameSurfaceData = {
+  kind: "graph",
+  graphId: "scan",
+  name: frame.title,
+  color: "slate",
+  memberIds: ["ocr"],
+  callerCount: 0,
+  callability: [],
   ports: [],
 };
 const capsule: CellCardModel = {
@@ -62,7 +71,7 @@ describe("Named graph on the canvas", () => {
 
   function render(
     state: Partial<NamedGraphPresentation> = {},
-    props: Partial<CellAnnotationCardProps> = {},
+    props: Partial<CellNamedGraphProps> = {},
   ) {
     const graph: NamedGraphPresentation = {
       active: true,
@@ -90,18 +99,11 @@ describe("Named graph on the canvas", () => {
     React.act(() =>
       root.render(
         <div onKeyDown={shortcuts} onKeyUp={shortcuts} onClick={shortcuts}>
-          <CellAnnotationCard
+          <CellNamedGraph
             card={graph.collapsed ? capsule : frame}
-            surface={{
-              kind: "annotation",
-              variant: "section",
-              title: frame.title,
-              color: "slate",
-              bodyText: "",
-              memberIds: ["ocr"],
-              layer: "under-cards",
-            }}
-            namedGraph={graph}
+            surface={surface}
+            graph={graph}
+            editable
             onCardPointerDown={drag}
             {...props}
           />
@@ -119,11 +121,11 @@ describe("Named graph on the canvas", () => {
     return button;
   }
 
-  it("keeps the annotation identity, dispatches all four actions and shields the canvas", () => {
-    const { graph, drag, shortcuts } = render({}, { onTitleChange: vi.fn() });
+  it("names its Graph, dispatches all four actions and shields the canvas", () => {
+    const { graph, drag, shortcuts } = render({ onRename: vi.fn() });
     expect(
       host.querySelector(
-        '[data-card-id="graph"][data-annotation-variant="section"][data-graph-collapsed="false"]',
+        '[data-card-kind="graph"][data-graph-id="scan"][data-graph-collapsed="false"]',
       ),
     ).not.toBeNull();
     expect(action("collapse").getAttribute("aria-expanded")).toBe("true");
@@ -150,7 +152,7 @@ describe("Named graph on the canvas", () => {
     }
     expect(drag).not.toHaveBeenCalled();
     expect(shortcuts).not.toHaveBeenCalled();
-    expect(host.querySelector("[data-annotation-editor]")).toBeNull();
+    expect(host.querySelector("[data-graph-name-editor]")).toBeNull();
     expect(host.querySelector("[data-graph-progress]")).toBeNull();
   });
 
@@ -251,11 +253,11 @@ describe("Named graph on the canvas", () => {
   it.each(["Enter", "Escape"])(
     "keeps the graph name open on composing %s",
     (key) => {
-      const onTitleChange = vi.fn();
-      render({}, { selected: true, onTitleChange });
+      const onRename = vi.fn();
+      render({ onRename }, { selected: true });
       React.act(() => {
         host
-          .querySelector("[data-annotation-label]")!
+          .querySelector("[data-graph-name]")!
           .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
       const input = host.querySelector<HTMLInputElement>(
@@ -274,28 +276,22 @@ describe("Named graph on the canvas", () => {
       });
 
       expect(document.activeElement).toBe(input);
-      expect(onTitleChange).not.toHaveBeenCalled();
+      expect(onRename).not.toHaveBeenCalled();
     },
   );
 
   it("keeps a note in edit mode on IME Escape", () => {
     const onTextChange = vi.fn();
-    render(
-      {},
-      {
-        surface: {
-          kind: "annotation",
-          variant: "note",
-          title: "",
-          color: "slate",
-          bodyText: "",
-          memberIds: [],
-          layer: "under-cards",
-        },
-        inlineEditingCardId: frame.id,
-        onSetInlineEditingCardId: vi.fn(),
-        onTextChange,
-      },
+    React.act(() =>
+      root.render(
+        <CellAnnotationCard
+          card={{ ...frame, id: "note", kind: "annotation" }}
+          surface={{ kind: "annotation", color: "slate", bodyText: "" }}
+          inlineEditingCardId="note"
+          onSetInlineEditingCardId={vi.fn()}
+          onTextChange={onTextChange}
+        />,
+      ),
     );
     const note = host.querySelector<HTMLTextAreaElement>("textarea")!;
     note.value = "Draft note";
@@ -314,40 +310,185 @@ describe("Named graph on the canvas", () => {
     expect(onTextChange).not.toHaveBeenCalled();
   });
 
-  it("still edits the name in place and keeps colour swatches in the menu", async () => {
-    const onTitleChange = vi.fn();
+  it("edits the name in place and keeps colour swatches in the menu", async () => {
+    const onRename = vi.fn();
     const onColorChange = vi.fn();
     const { shortcuts } = render(
-      {},
-      { selected: true, onTitleChange, onColorChange },
+      { onRename, onColorChange },
+      { selected: true },
     );
     expect(
       host.querySelector("[data-cell-card-toolbar], [data-annotation-swatch]"),
     ).toBeNull();
-    React.act(() => {
-      host
-        .querySelector("[data-annotation-label]")
-        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    });
-    const input = host.querySelector<HTMLInputElement>(
-      '[aria-label="Graph name"]',
-    );
-    expect(document.activeElement).toBe(input);
-    if (!input) throw new Error("Missing name editor");
-    React.act(() => {
-      input.value = "Read a document";
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
-    });
-    expect(onTitleChange).toHaveBeenCalledWith("graph", "Read a document");
+
+    typeName("  Read a document ", "Enter");
     await React.act(async () => action("colour").click());
     const swatch = document.querySelector<HTMLElement>(
       '[data-annotation-swatch="blue"]',
     );
-    expect(swatch).not.toBeNull();
     await React.act(async () => swatch?.click());
-    expect(onColorChange).toHaveBeenCalledWith("graph", "#0369a1");
+
+    expect(onRename).toHaveBeenCalledWith("Read a document");
+    expect(onColorChange).toHaveBeenCalledWith("#0369a1");
     expect(shortcuts).not.toHaveBeenCalled();
+  });
+
+  /** Open the name, type over it, and press `key`. */
+  function typeName(name: string, key: "Enter" | "Escape") {
+    React.act(() => {
+      host
+        .querySelector("[data-graph-name]")!
+        .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const field = host.querySelector<HTMLInputElement>(
+      '[aria-label="Graph name"]',
+    )!;
+    expect(document.activeElement).toBe(field);
+    React.act(() => {
+      field.value = name;
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  }
+
+  it.each([
+    ["Escape", "Something else"],
+    ["Enter", "   "],
+  ] as const)("keeps the old name on %s over “%s”", (key, name) => {
+    const onRename = vi.fn();
+    render({ onRename }, { selected: true });
+
+    typeName(name, key);
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(host.querySelector("[data-graph-name]")?.textContent).toBe(
+      frame.title,
+    );
+  });
+
+  it("says how many steps elsewhere run the Graph", () => {
+    render({}, { surface: { ...surface, callerCount: 1 } });
+    const once = host.querySelector("[data-graph-callers]")?.textContent;
+    render({}, { surface: { ...surface, callerCount: 3 } });
+    const often = host.querySelector("[data-graph-callers]")?.textContent;
+    render();
+
+    expect(once).toBe("Used in 1 place");
+    expect(often).toBe("Used in 3 places");
+    expect(host.querySelector("[data-graph-callers]")).toBeNull();
+  });
+
+  it("explains why it cannot be called, and leads to the step in the way", async () => {
+    const onShowStep = vi.fn();
+    render(
+      { onShowStep },
+      {
+        surface: {
+          ...surface,
+          callability: [
+            {
+              kind: "external_config_input",
+              nodeId: "ocr",
+              stepTitle: "Read text",
+              reason: "a setting is fed from outside the Graph",
+            },
+          ],
+        },
+      },
+    );
+    const trigger = action("callability");
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "“Read a scan” cannot be used as a step",
+    );
+
+    await React.act(async () => trigger.click());
+    const issue = document.querySelector<HTMLElement>(
+      '[data-callability-issue="external_config_input"]',
+    );
+    expect(issue?.textContent).toContain("Read text");
+    expect(issue?.textContent).toContain(
+      "a setting is fed from outside the Graph",
+    );
+    await React.act(async () => issue?.click());
+
+    expect(onShowStep).toHaveBeenCalledWith("ocr");
+  });
+
+  async function openMore() {
+    await React.act(async () => action("more").click());
+    return (name: string) =>
+      document.querySelector<HTMLElement>(
+        `[role="menuitem"][data-graph-action="${name}"]`,
+      );
+  }
+
+  it.each([
+    ["hide", "onHide"],
+    ["tidy-up", "onTidyUp"],
+    ["dissolve", "onDissolve"],
+    ["delete", "onDelete"],
+  ] as const)("offers %s in the menu", async (name, handler) => {
+    const run = vi.fn();
+    render({ [handler]: run }, { selected: true });
+
+    const item = await openMore();
+    await React.act(async () => item(name)?.click());
+
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("neither ungroups nor deletes a Graph that something calls, and says why", async () => {
+    const onDissolve = vi.fn();
+    const onDelete = vi.fn();
+    render({
+      onDissolve,
+      onDelete,
+      deleteRefusal: "“Read a scan” is still called from “Report”.",
+    });
+
+    const item = await openMore();
+    await React.act(async () => {
+      item("dissolve")?.click();
+      item("delete")?.click();
+    });
+
+    expect(document.body.textContent).toContain("still called from “Report”");
+    expect(onDissolve).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("offers no edit on a canvas that only reads", async () => {
+    render(
+      {
+        onRename: vi.fn(),
+        onColorChange: vi.fn(),
+        onDelete: vi.fn(),
+        onHide: vi.fn(),
+      },
+      { editable: false, selected: true },
+    );
+
+    const item = await openMore();
+
+    expect(host.querySelector('[data-graph-action="colour"]')).toBeNull();
+    expect(item("rename")).toBeNull();
+    expect(item("delete")).toBeNull();
+    expect(item("hide")).not.toBeNull();
+  });
+
+  it("invites steps into an empty Graph, which drags from anywhere", () => {
+    render({}, { surface: { ...surface, memberIds: [] } });
+
+    const root = host.querySelector("[data-graph-empty]");
+    expect(root?.textContent).toContain("No steps in this graph yet");
+  });
+
+  it("shows what a frame is without anything to do, on a picture of a canvas", () => {
+    render({}, { graph: undefined, surface: { ...surface, callerCount: 2 } });
+
+    expect(host.querySelector("[data-graph-name]")?.textContent).toBe(
+      frame.title,
+    );
+    expect(host.querySelector("[data-graph-callers]")).not.toBeNull();
+    expect(host.querySelector("[data-graph-action]")).toBeNull();
   });
 });

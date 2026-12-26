@@ -8,14 +8,13 @@ export type ViewFollowState =
   | {
       kind: "opening";
       pointer: ViewPointer;
-      graphId: string;
       continuous: boolean;
     }
   | { kind: "following"; snapshot: ViewSnapshot }
   | { kind: "local"; snapshot: ViewSnapshot };
 
 export type ViewFollowAction =
-  | { kind: "open"; pointer: ViewPointer; graphId: string; continuous: boolean }
+  | { kind: "open"; pointer: ViewPointer; continuous: boolean }
   | { kind: "received"; snapshot: ViewSnapshot }
   | { kind: "takeover" }
   | { kind: "leave" }
@@ -34,19 +33,15 @@ export function reduceViewFollow(
       return {
         kind: "opening",
         pointer: action.pointer,
-        graphId: action.graphId,
         continuous: action.continuous,
       };
     case "received": {
       if (state.kind === "idle" || state.kind === "local") return state;
       const expected =
         state.kind === "opening" ? state.pointer : state.snapshot;
-      const graphId =
-        state.kind === "opening" ? state.graphId : state.snapshot.graph_id;
       const next = action.snapshot;
       if (
         next.session_id !== expected.session_id ||
-        next.graph_id !== graphId ||
         next.view_id !== expected.view_id ||
         next.revision < expected.revision ||
         (state.kind === "following" && next.revision === expected.revision)

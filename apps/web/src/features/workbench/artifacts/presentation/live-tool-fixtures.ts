@@ -1,59 +1,122 @@
-import type { GraphDefinition, NodeSpec, Port } from "@/lib/api";
+import type { CanvasEdge, NodeSpec, Port } from "@/lib/api";
+
+import { addNodeCommand } from "../../authoring/graph-document-adapter";
+import type { GraphCanvas } from "../../authoring/graph-interface";
+import {
+  createWorkflowNodeData,
+  type WorkflowEdge,
+  type WorkflowNode,
+} from "../../authoring/types";
+
+/** A Graph of a test canvas: its steps and the wires between them. */
+export interface GraphFixture {
+  readonly id: string;
+  readonly name: string;
+  readonly steps: readonly {
+    readonly id: string;
+    readonly operatorId: string;
+  }[];
+  readonly edges: readonly CanvasEdge[];
+}
 
 /**
- * A sibling Graph of one unwired lookup step. The step's open ports are the
- * Graph's (ADR 0040), so which ports it has is the spec a test registers.
+ * A Graph of one unwired lookup step, `<id>-lookup`. The step's open ports are
+ * the Graph's (ADR 0040), so which ports it has is the spec a test registers.
  */
 export function lookupGraph(
   id: string,
   operatorId = "gis.geonames.lookup",
-): GraphDefinition {
+): GraphFixture {
   return {
     id,
     name: `Atlas ${id}`,
-    document: {
-      schema_version: 7,
-      nodes: [
-        {
-          id: "lookup",
-          kind: "builtin",
-          operator_id: operatorId,
-          operator_version: 1,
-          position: { x: 0, y: 0 },
-          config: {},
-          input_plugs: [],
-          artifact_type_bindings: [],
-        },
-      ],
-      edges: [],
-      origins: [],
-      agents: [],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
-    },
+    steps: [{ id: `${id}-lookup`, operatorId }],
+    edges: [],
   };
 }
 
 /** A second unwired step: its open ports join the Graph's. */
 export function withStep(
-  graph: GraphDefinition,
-  nodeId: string,
+  graph: GraphFixture,
+  id: string,
   operatorId: string,
-): GraphDefinition {
-  const added = lookupGraph(graph.id, operatorId).document.nodes.map(
-    (node) => ({ ...node, id: nodeId }),
+): GraphFixture {
+  return { ...graph, steps: [...graph.steps, { id, operatorId }] };
+}
+
+/** The live nodes of `graphs`, for the steps `specs` knows. */
+export function graphSteps(
+  graphs: readonly GraphFixture[],
+  specs: readonly NodeSpec[],
+): WorkflowNode[] {
+  return graphs.flatMap((graph) =>
+    graph.steps.flatMap(({ id, operatorId }) => {
+      const spec = specs.find((entry) => entry.operator_id === operatorId);
+      if (!spec) return [];
+      const data = createWorkflowNodeData(spec);
+      return [{ id, graphId: graph.id, position: { x: 0, y: 0 }, data }];
+    }),
   );
+}
+
+/** The canvas that holds these live nodes and Graphs. */
+export function canvasOf(
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[] = [],
+  graphs: readonly GraphFixture[] = [],
+): GraphCanvas {
   return {
-    ...graph,
-    document: {
-      ...graph.document,
-      nodes: [...graph.document.nodes, ...added],
-    },
+    graphs: graphs.map(({ id, name }) => ({
+      id,
+      name,
+      color: "#475569",
+      empty_position: null,
+    })),
+    nodes: [
+      ...nodes.map(
+        (node) =>
+          addNodeCommand(
+            node.id,
+            node.data,
+            node.position,
+            node.graphId ?? null,
+          ).node,
+      ),
+      ...graphs.flatMap((graph) =>
+        graph.steps
+          .filter((step) => !nodes.some((node) => node.id === step.id))
+          .map((step) => ({
+            id: step.id,
+            kind: "builtin" as const,
+            operator_id: step.operatorId,
+            operator_version: 1,
+            graph_id: graph.id,
+            position: { x: 0, y: 0 },
+            layout: null,
+            config: {},
+            input_plugs: [],
+            artifact_type_bindings: [],
+            refresh_generation: 0,
+          })),
+      ),
+    ],
+    edges: [
+      ...edges.map((edge): CanvasEdge => ({
+        id: edge.id,
+        from_node: edge.source,
+        from_port: edge.sourcePort,
+        to_node: edge.target,
+        to_port: edge.targetPort,
+        to_plug: edge.targetPlug ?? null,
+        enabled: edge.data?.enabled ?? true,
+        collection_mode: edge.data?.collectionMode ?? "direct",
+        projection: edge.data?.projection ?? null,
+        conversion_path: edge.data?.conversionPath ?? [],
+        route_offset: null,
+      })),
+      ...graphs.flatMap((graph) => graph.edges),
+    ],
+    origins: [],
   };
 }
 

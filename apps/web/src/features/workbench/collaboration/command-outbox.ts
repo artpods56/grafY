@@ -48,12 +48,17 @@ export interface ProjectRoomCommandSubmission {
   readonly sends: readonly OutgoingProjectCommand[];
 }
 
+interface CommandWaiter {
+  readonly resolve: (result: ProjectRoomCommandResult) => void;
+  readonly reject: (error: Error) => void;
+}
+
 interface QueuedCommand {
   readonly commandId: string;
   /** The batch as submitted: a Project command batch is one unit of work. */
-  readonly commands: readonly RoomProjectCommand[];
-  readonly resolve: (result: ProjectRoomCommandResult) => void;
-  readonly reject: (error: Error) => void;
+  commands: readonly RoomProjectCommand[];
+  /** One per submission. Merged moves are several submissions in one batch. */
+  readonly waiters: CommandWaiter[];
   sent: boolean;
   roomEpoch: string | null;
   observedSequence: number | null;
@@ -150,12 +155,15 @@ export class ProjectRoomCommandOutbox {
   }
 
   /**
-   * Queue one command batch, replacing unsent snapshot batches of the same
-   * kind. The returned promise settles with the batch's receipt.
+   * Queue one command batch. A move of what the last unsent batch also moves
+   * joins that batch, and a whole canvas takes the place of an unsent one. The
+   * returned promise settles with the receipt of the batch that was sent.
    */
   submit(
     commands: readonly RoomProjectCommand[],
   ): ProjectRoomCommandSubmission {
+    const merged = this.mergeQueuedMoves(commands);
+    if (merged) return merged;
     this.supersedeQueuedSnapshotCommand(commands);
     if (this.pendingCount() >= ROOM_COMMAND_QUEUE_CAP) {
       return {
@@ -176,8 +184,7 @@ export class ProjectRoomCommandOutbox {
       this.queue.push({
         commandId,
         commands,
-        resolve,
-        reject,
+        waiters: [{ resolve, reject }],
         sent: false,
         roomEpoch: null,
         observedSequence: null,
@@ -254,7 +261,8 @@ export class ProjectRoomCommandOutbox {
         // covered. Reject instead of looping head refreshes forever.
         this.inFlight = null;
         this.localCommandIds.delete(pending.commandId);
-        pending.reject(
+        rejectWaiters(
+          pending,
           new ProjectRoomCommandError(
             pending.commandId,
             "epoch_reset",
@@ -289,7 +297,8 @@ export class ProjectRoomCommandOutbox {
     this.inFlight = null;
     this.notifyPendingCommands();
     this.onCommandRejected?.(message);
-    pending.reject(
+    rejectWaiters(
+      pending,
       new ProjectRoomCommandError(
         message.command_id,
         message.error_code,
@@ -351,7 +360,8 @@ export class ProjectRoomCommandOutbox {
     this.inFlight = null;
     this.localCommandIds.delete(commandId);
     this.requestHeadRefresh();
-    pending.reject(
+    rejectWaiters(
+      pending,
       new ProjectRoomCommandError(
         commandId,
         "send_failed",
@@ -367,11 +377,11 @@ export class ProjectRoomCommandOutbox {
     const interrupted = this.inFlight;
     this.inFlight = null;
     if (interrupted) {
-      interrupted.reject(error);
+      rejectWaiters(interrupted, error);
     }
     const queued = this.queue.splice(0, this.queue.length);
     for (const item of queued) {
-      item.reject(error);
+      rejectWaiters(item, error);
     }
     this.awaitingHeadRehydration = false;
     this.notifyPendingCommands();
@@ -395,31 +405,57 @@ export class ProjectRoomCommandOutbox {
     const receipt = pending.receipt;
     if (this.inFlight !== pending || receipt === null) return;
     this.inFlight = null;
-    pending.resolve({
-      receipt,
-      accepted: pending.accepted,
+    for (const waiter of pending.waiters)
+      waiter.resolve({ receipt, accepted: pending.accepted });
+  }
+
+  /**
+   * The last queued batch, while it can still change. An interrupted batch is
+   * replayed as it was, and one with others behind it must keep its place.
+   */
+  private lastUnsentCommand(): QueuedCommand | null {
+    const last = this.queue[this.queue.length - 1];
+    return last && !last.sent ? last : null;
+  }
+
+  /**
+   * Dragging the same items again before the room took the previous drag: only
+   * where they end up matters, so both drags become one batch.
+   */
+  private mergeQueuedMoves(
+    commands: readonly RoomProjectCommand[],
+  ): ProjectRoomCommandSubmission | null {
+    const last = this.lastUnsentCommand();
+    if (!last) return null;
+    const moved = movedItemsKey(commands);
+    if (moved === null || movedItemsKey(last.commands) !== moved) return null;
+    last.commands = commands;
+    const promise = new Promise<ProjectRoomCommandResult>((resolve, reject) => {
+      last.waiters.push({ resolve, reject });
     });
+    return { promise, sends: this.drainQueue() };
   }
 
   private supersedeQueuedSnapshotCommand(
     commands: readonly RoomProjectCommand[],
   ): void {
-    const kind = snapshotCommandKind(commands);
-    if (kind === null) return;
-    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
-      const item = this.queue[index];
-      if (!item || item.sent || snapshotCommandKind(item.commands) !== kind)
-        continue;
-      this.queue.splice(index, 1);
-      this.localCommandIds.delete(item.commandId);
-      item.reject(
-        new ProjectRoomCommandError(
-          item.commandId,
-          "superseded",
-          "A newer snapshot command replaced this queued command.",
-        ),
-      );
-    }
+    const last = this.lastUnsentCommand();
+    if (
+      !last ||
+      !isCanvasSnapshot(commands) ||
+      !isCanvasSnapshot(last.commands)
+    )
+      return;
+    this.queue.pop();
+    this.localCommandIds.delete(last.commandId);
+    rejectWaiters(
+      last,
+      new ProjectRoomCommandError(
+        last.commandId,
+        "superseded",
+        "A newer snapshot command replaced this queued command.",
+      ),
+    );
   }
 
   private drainQueue(): readonly OutgoingProjectCommand[] {
@@ -450,19 +486,38 @@ export class ProjectRoomCommandOutbox {
   }
 }
 
+function rejectWaiters(item: QueuedCommand, error: Error): void {
+  for (const waiter of item.waiters) waiter.reject(error);
+}
+
+/** A whole canvas says nothing about the one before it, so only the last counts. */
+function isCanvasSnapshot(commands: readonly RoomProjectCommand[]): boolean {
+  return commands.length === 1 && commands[0]?.kind === "replace_canvas";
+}
+
 /**
- * The snapshot commands replace a whole body rather than describe a change, so
- * an unsent one is worthless once a newer snapshot is queued. Compared by the
- * inner kind, whether it arrived bare or addressed to one Graph.
+ * What a batch moves, when moving is all it does. A dragged frame moves its
+ * steps, cards and notes in one batch, so the kinds are read together.
  */
-function snapshotCommandKind(
-  commands: readonly RoomProjectCommand[],
-): "replace_document" | "replace_presentation" | null {
-  if (commands.length !== 1) return null;
-  const [command] = commands;
-  if (!command) return null;
-  const inner = command.kind === "in_graph" ? command.command : command;
-  if (inner.kind === "replace_document") return "replace_document";
-  if (inner.kind === "replace_presentation") return "replace_presentation";
-  return null;
+function movedItemsKey(commands: readonly RoomProjectCommand[]): string | null {
+  const moved = new Set<string>();
+  for (const command of commands) {
+    switch (command.kind) {
+      case "move_nodes":
+        for (const { node_id } of command.positions)
+          moved.add(`node:${node_id}`);
+        break;
+      case "move_cards":
+        for (const { card_id } of command.positions)
+          moved.add(`card:${card_id}`);
+        break;
+      case "move_notes":
+        for (const { note_id } of command.positions)
+          moved.add(`note:${note_id}`);
+        break;
+      default:
+        return null;
+    }
+  }
+  return JSON.stringify([...moved].sort());
 }

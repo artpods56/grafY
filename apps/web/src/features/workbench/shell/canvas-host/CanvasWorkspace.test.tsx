@@ -3,7 +3,6 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { SelectionLinksContextValue } from "../../artifacts/selection-links/SelectionLinksContext";
 import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
@@ -25,7 +24,6 @@ import {
   WorkbenchDialogHost,
   WorkbenchPanelHost,
 } from "../WorkbenchChrome";
-import { useCardLayerState } from "../workbench-card-layer";
 import { CanvasWorkspace } from "./CanvasWorkspace";
 import type { useCanvasController } from "./useCanvasController";
 
@@ -348,33 +346,20 @@ describe("CanvasWorkspace & production chrome render isolation", () => {
       const roomCommandSyncRef = React.useRef({
         submitLocal: () => undefined,
       });
-      const [, setCardLayer] = useCardLayerState({
-        nodes: [
-          {
-            id: "card-1",
-            position: { x: 0, y: 0 },
-            data: {} as ArtifactCardCanvasState["nodes"][number]["data"],
-          },
-        ],
-        edges: [],
-        bindings: [],
-        annotations: [],
-        views: [],
-      });
       const authoring = useWorkbenchAuthoringReducer({
         localAuthoringEnabledRef,
         localAuthoringBlockedMessageRef,
         nodeRegistry: null,
         roomCommandSyncRef,
-        setCardLayer,
         setRunError: noop,
         onBatchApplied: store.actions.onAuthoringBatchApplied,
       });
       const canvasSelection = useCanvasSelection({
-        setSelectedAgentIds: authoring.setSelectedAgentIds,
-        setCardLayer,
         setSelectedEdgeIdSet: authoring.setSelectedEdgeIdSet,
         setSelectedNodeIdSet: authoring.setSelectedNodeIdSet,
+        setSelectedCardIdSet: authoring.setSelectedCardIdSet,
+        setSelectedNoteIdSet: authoring.setSelectedNoteIdSet,
+        setSelectedGraphIdSet: authoring.setSelectedGraphIdSet,
       });
       const [panel, setPanel] = React.useState<WorkbenchPanelState>(
         () =>

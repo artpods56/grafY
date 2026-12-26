@@ -38,22 +38,13 @@ from grafy_core.artifacts import (
 )
 from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
-)
+from grafy_core.domain.graph_documents import CanvasEdge, CanvasNode, CanvasOrigin
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
-)
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import (
     FailureRecord,
     InstanceHistoryEntry,
@@ -86,7 +77,14 @@ from grafy_core.runtime.in_memory.store import newest_first
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import Field
 
-from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
+from grafy_testkit.kernel.builders import (
+    in_graph,
+    make_call,
+    make_edge,
+    make_graph,
+    make_node,
+    make_origin,
+)
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000a01")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000a02")
@@ -109,15 +107,15 @@ HANG_GUARD_SECONDS = 10
 # --- Documents ---------------------------------------------------------------
 
 
-def value_node(node_id: str, *, value: int = 1) -> GraphNode:
+def value_node(node_id: str, *, value: int = 1) -> CanvasNode:
     return make_node(node_id, operator_id=VALUE_OPERATOR, config={"value": value})
 
 
-def never_node(node_id: str) -> GraphNode:
+def never_node(node_id: str) -> CanvasNode:
     return make_node(node_id, operator_id=NEVER_OPERATOR)
 
 
-def secret_node(node_id: str, *, credential: str = "prod") -> GraphNode:
+def secret_node(node_id: str, *, credential: str = "prod") -> CanvasNode:
     return make_node(
         node_id,
         operator_id=SECRET_OPERATOR,
@@ -125,12 +123,12 @@ def secret_node(node_id: str, *, credential: str = "prod") -> GraphNode:
     )
 
 
-def ghost_node(node_id: str) -> GraphNode:
+def ghost_node(node_id: str) -> CanvasNode:
     """A node the catalog does not register: no digest, no cache policy."""
     return make_node(node_id, operator_id=GHOST_OPERATOR)
 
 
-def live_node(node_id: str, *, page: int = 1) -> GraphNode:
+def live_node(node_id: str, *, page: int = 1) -> CanvasNode:
     """``test.live_call``: a few overridable scalars, and settings that stay typed in."""
     return make_node(
         node_id,
@@ -147,8 +145,8 @@ def live_node(node_id: str, *, page: int = 1) -> GraphNode:
     )
 
 
-def call_node(node_id: str, callee: str) -> GraphNode:
-    return make_node(node_id, kind=CALL_NODE_KIND, operator_id=callee)
+def call_node(node_id: str, callee: str) -> CanvasNode:
+    return make_call(node_id, callee)
 
 
 def edge(
@@ -159,7 +157,7 @@ def edge(
     to_port: str = "value",
     edge_id: str | None = None,
     enabled: bool = True,
-) -> GraphEdge:
+) -> CanvasEdge:
     return make_edge(
         f"{from_node}->{to_node}" if edge_id is None else edge_id,
         from_node,
@@ -176,7 +174,7 @@ def origin(
     to_port: str = "value",
     origin_id: str | None = None,
     mark: str = "one",
-) -> GraphOrigin:
+) -> CanvasOrigin:
     return make_origin(
         f"o-{to_node}" if origin_id is None else origin_id,
         to_node,
@@ -196,36 +194,42 @@ def artifact(mark: str) -> ArtifactRef:
 
 def graph(
     graph_id: str,
-    nodes: Sequence[GraphNode],
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
+    nodes: Sequence[CanvasNode],
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
     *,
     refresh: Mapping[str, int] | None = None,
-) -> GraphDefinition:
-    return GraphDefinition(
-        id=graph_id,
-        name=f"Graph {graph_id}",
-        document=GraphDocument(
-            nodes=tuple(nodes),
-            edges=tuple(edges),
-            origins=tuple(origins),
-        ),
-        refresh_generations=dict(refresh or {}),
+) -> CanvasDocument:
+    """A canvas that holds one Graph; ``join_canvases`` puts several on one.
+
+    Not validated by itself: a step may call a Graph that another part brings, so the
+    joined canvas is the first one that can be checked.
+    """
+    generations = refresh or {}
+    members = (
+        node.model_copy(update={"refresh_generation": generations.get(node.id, 0)})
+        for node in nodes
+    )
+    return CanvasDocument.model_construct(
+        graphs=(make_graph(graph_id, name=f"Graph {graph_id}"),),
+        nodes=in_graph(graph_id, *members),
+        edges=tuple(edges),
+        origins=tuple(origins),
     )
 
 
-def main_graph(*, value: int = 1, with_sink: bool = True) -> GraphDefinition:
+def main_graph(*, value: int = 1, with_sink: bool = True) -> CanvasDocument:
     """``main``: ``value`` -> ``sink``. ``value`` is the node every test edits."""
-    nodes: list[GraphNode] = [value_node("value", value=value)]
-    edges: list[GraphEdge] = []
+    nodes: list[CanvasNode] = [value_node("value", value=value)]
+    edges: list[CanvasEdge] = []
     if with_sink:
         nodes.append(never_node("sink"))
         edges.append(edge("value", "sink"))
     return graph("main", nodes, edges)
 
 
-def side_graph(node_id: str = "solo", *, value: int = 7) -> GraphDefinition:
-    """A second root Graph, reachable by name only: nothing calls it.
+def side_graph(node_id: str = "solo", *, value: int = 7) -> CanvasDocument:
+    """A second Graph beside ``main``: nothing calls it.
 
     Its own value on purpose: a node computing the same thing as one in ``main``
     would share that computation rather than be a second piece of work.
@@ -237,7 +241,7 @@ def child_graph(
     *,
     credential: str = "prod",
     refresh: Mapping[str, int] | None = None,
-) -> GraphDefinition:
+) -> CanvasDocument:
     """``child``: one secret-carrying step ``f``.
 
     Nothing inside feeds or reads it, so the Graph exposes its input and its
@@ -250,13 +254,13 @@ def child_graph(
     )
 
 
-def caller_graph(*call_node_ids: str, mark: str | None = None) -> GraphDefinition:
+def caller_graph(*call_node_ids: str, mark: str | None = None) -> CanvasDocument:
     """``main`` calling ``child`` once per named call node, then reading it.
 
     Each call site feeds its callee a value of its own unless ``mark`` names one
     value for them all, which is when the two calls become one computation.
     """
-    nodes: list[GraphNode] = [call_node(node_id, "child") for node_id in call_node_ids]
+    nodes: list[CanvasNode] = [call_node(node_id, "child") for node_id in call_node_ids]
     nodes.extend(never_node(f"seen-by-{node_id}") for node_id in call_node_ids)
     # The callee's own output port is what the caller reads, which is how expansion
     # knows to rewire the edge onto the instance the call placed.
@@ -493,23 +497,22 @@ class FakeSecretRevisionResolver:
     def __init__(self, revisions: Mapping[str, str] | None = None) -> None:
         self.revisions: dict[str, str] = dict(revisions or {})
         self.unset: set[str] = set()
-        self.calls: list[tuple[str, str, str, str, tuple[tuple[str, str], ...]]] = []
+        self.calls: list[tuple[str, str, str, tuple[tuple[str, str], ...]]] = []
 
     async def cache_revision(
         self,
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
+        graph_id: str | None,
         node_id: str,
         name: str,
         dependencies: Mapping[str, JsonValue],
     ) -> str:
-        del workspace_id
+        del workspace_id, graph_id
         self.calls.append(
             (
                 str(project_id),
-                graph_id,
                 node_id,
                 name,
                 tuple(sorted((key, str(value)) for key, value in dependencies.items())),
@@ -543,11 +546,11 @@ class FakeProjectDocumentSource:
 
     def __init__(
         self,
-        project: ProjectDocument | None = None,
+        project: CanvasDocument | None = None,
         *,
-        other_project: ProjectDocument | None = None,
+        other_project: CanvasDocument | None = None,
     ) -> None:
-        self.documents: dict[UUID, ProjectDocument] = {}
+        self.documents: dict[UUID, CanvasDocument] = {}
         if project is not None:
             self.documents[PROJECT_ID] = project
         if other_project is not None:
@@ -555,11 +558,11 @@ class FakeProjectDocumentSource:
         self.reads = 0
 
     @property
-    def document(self) -> ProjectDocument:
+    def document(self) -> CanvasDocument:
         """The head of the Project every test here starts from."""
         return self.documents[PROJECT_ID]
 
-    def edit(self, document: ProjectDocument) -> None:
+    def edit(self, document: CanvasDocument) -> None:
         """Move the head, the way a committed command batch would."""
         self.documents[PROJECT_ID] = document
 
@@ -567,7 +570,7 @@ class FakeProjectDocumentSource:
         self,
         workspace_id: UUID,
         project_id: UUID,
-    ) -> ProjectDocument:
+    ) -> CanvasDocument:
         del workspace_id
         self.reads += 1
         try:
@@ -626,7 +629,7 @@ class FakeRunRepository:
         project_id: UUID,
         *,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
@@ -637,8 +640,8 @@ class FakeRunRepository:
         ]
         if active_only:
             rows = [row for row in rows if row.is_active]
-        if graph_id is not None:
-            rows = [row for row in rows if row.graph_id == graph_id]
+        if scope_graph_id is not None:
+            rows = [row for row in rows if row.scope_graph_id == scope_graph_id]
         if before is not None:
             rows = [row for row in rows if listed_after(row, before)]
         rows = newest_first(
@@ -1124,18 +1127,20 @@ class RunServiceHarness:
     async def start(
         self,
         *,
-        graph_id: str = "main",
+        graph_id: str | None = "main",
         targets: Sequence[RunTarget] = (),
         project_id: UUID = PROJECT_ID,
         workspace_id: UUID = WORKSPACE_ID,
     ) -> Run:
-        return await self.service.start(
+        """Start a Run of one Graph, or of the whole canvas with ``graph_id=None``."""
+        started = await self.service.start(
             workspace_id=workspace_id,
             project_id=project_id,
-            graph_id=graph_id,
+            scope_graph_id=graph_id,
             targets=targets,
             started_by_user_id=USER_ID,
         )
+        return started.run
 
     async def started(self, run_id: UUID | None = None, *, after: int = 0) -> Run:
         """The Run this service announced as started (by default, the next one)."""
@@ -1176,11 +1181,10 @@ class RunServiceHarness:
         self.release(*node_ids)
         return await self.finished(run_id)
 
-    async def states(self, graph_id: str | None = None) -> list[InstanceStateSnapshot]:
+    async def states(self) -> list[InstanceStateSnapshot]:
         return await self.service.instance_states(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
-            graph_id=graph_id,
         )
 
     def state_of(
@@ -1233,8 +1237,8 @@ def harness(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    project: ProjectDocument | None = None,
-    other_project: ProjectDocument | None = None,
+    project: CanvasDocument | None = None,
+    other_project: CanvasDocument | None = None,
     secrets: FakeSecretRevisionResolver | None = None,
     concurrency: int = 4,
     registers: Sequence[str] = (VALUE_OPERATOR, NEVER_OPERATOR, SECRET_OPERATOR),

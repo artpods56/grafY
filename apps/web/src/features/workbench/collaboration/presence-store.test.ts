@@ -6,8 +6,6 @@ import {
   sameVisualParticipants,
 } from "./presence-store";
 
-const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_GRAPH_ID = "22222222-2222-4222-8222-222222222222";
 const LOCAL_SESSION_ID = "local-session";
 
 function participant(
@@ -21,7 +19,6 @@ function participant(
       display_name: `Editor ${sessionId}`,
       color: "indigo",
     },
-    graph_id: GRAPH_ID,
     presence_sequence: 1,
     cursor: { x: 10, y: 20 },
     selected_node_ids: ["selected-node"],
@@ -45,7 +42,6 @@ describe("ProjectRoomPresenceStore", () => {
       { ...base, actor: { ...base.actor, display_name: "Other editor" } },
       { ...base, actor: { ...base.actor, color: "rose" } },
       { ...base, source: "agent" },
-      { ...base, graph_id: OTHER_GRAPH_ID },
       { ...base, cursor: null },
       { ...base, cursor: { x: 11, y: 20 } },
       { ...base, cursor: { x: 10, y: 21 } },
@@ -94,10 +90,10 @@ describe("ProjectRoomPresenceStore", () => {
     });
     store.replaceParticipants([local, first, last], LOCAL_SESSION_ID);
 
-    const people = store.getPeople(GRAPH_ID);
-    const cursors = store.getCursorSamples(GRAPH_ID);
-    const selections = store.getRemoteSelectionColors(GRAPH_ID);
-    const drags = store.getRemoteDragTargets(GRAPH_ID);
+    const people = store.getPeople();
+    const cursors = store.getCursorSamples();
+    const selections = store.getRemoteSelectionColors();
+    const drags = store.getRemoteDragTargets();
 
     expect(people.map((item) => item.name)).toEqual(["First", "Last"]);
     expect(selections.get("selected-node")).toBe("#0f766e");
@@ -109,44 +105,30 @@ describe("ProjectRoomPresenceStore", () => {
 
     store.upsertParticipant({ ...first, presence_sequence: 2 });
 
-    expect(store.getPeople(GRAPH_ID)).toBe(people);
-    expect(store.getRemoteSelectionColors(GRAPH_ID)).toBe(selections);
-    expect(store.getRemoteDragTargets(GRAPH_ID)).toBe(drags);
-    const nextCursors = store.getCursorSamples(GRAPH_ID);
+    expect(store.getPeople()).toBe(people);
+    expect(store.getRemoteSelectionColors()).toBe(selections);
+    expect(store.getRemoteDragTargets()).toBe(drags);
+    const nextCursors = store.getCursorSamples();
     expect(nextCursors).not.toBe(cursors);
     expect(nextCursors[0]?.sampleRevision).toBeGreaterThan(
       cursors[0]?.sampleRevision ?? 0,
     );
   });
 
-  it("scopes every projection to the active Graph and publishes removals", () => {
+  it("shows everyone else on the canvas and publishes removals", () => {
     const store = new ProjectRoomPresenceStore();
     const current = participant("current");
-    const other = participant("other", {
-      graph_id: OTHER_GRAPH_ID,
-      selected_node_ids: ["foreign-selection"],
-      transient_node_positions: [{ node_id: "foreign-drag", x: 100, y: 200 }],
-    });
     store.replaceParticipants(
-      [participant(LOCAL_SESSION_ID), current, other],
+      [participant(LOCAL_SESSION_ID), current],
       LOCAL_SESSION_ID,
     );
 
-    expect(
-      store.getPeople(GRAPH_ID).map((item) => [item.sessionId, item.graphId]),
-    ).toEqual([
-      ["current", GRAPH_ID],
-      ["other", OTHER_GRAPH_ID],
+    expect(store.getPeople().map((item) => item.sessionId)).toEqual([
+      "current",
     ]);
-    expect(store.getCursorSamples(GRAPH_ID)).toHaveLength(1);
-    expect(
-      store.getRemoteSelectionColors(GRAPH_ID).has("foreign-selection"),
-    ).toBe(false);
-    expect(store.getRemoteDragTargets(GRAPH_ID).has("foreign-drag")).toBe(
-      false,
-    );
+    expect(store.getCursorSamples()).toHaveLength(1);
 
-    const liveTargets = store.getRemoteDragTargets(GRAPH_ID);
+    const liveTargets = store.getRemoteDragTargets();
     expect(liveTargets.has("dragged-node")).toBe(true);
     store.upsertParticipant({
       ...current,
@@ -155,15 +137,15 @@ describe("ProjectRoomPresenceStore", () => {
       activity_target_ids: [],
       transient_node_positions: [],
     });
-    const releasedTargets = store.getRemoteDragTargets(GRAPH_ID);
+    const releasedTargets = store.getRemoteDragTargets();
     expect(releasedTargets).not.toBe(liveTargets);
     expect(releasedTargets.has("dragged-node")).toBe(false);
 
     store.removeParticipant("current");
-    expect(store.getPeople(GRAPH_ID)).toHaveLength(1);
-    expect(store.getCursorSamples(GRAPH_ID)).toEqual([]);
-    expect(store.getRemoteSelectionColors(GRAPH_ID).size).toBe(0);
-    expect(store.getRemoteDragTargets(GRAPH_ID).size).toBe(0);
+    expect(store.getPeople()).toEqual([]);
+    expect(store.getCursorSamples()).toEqual([]);
+    expect(store.getRemoteSelectionColors().size).toBe(0);
+    expect(store.getRemoteDragTargets().size).toBe(0);
   });
 
   describe("expiry", () => {
@@ -206,7 +188,7 @@ describe("ProjectRoomPresenceStore", () => {
         },
       });
       store.replaceParticipants([base], "local");
-      expect(store.getPeople("g1")[0]?.viewSession?.revision).toBe(2);
+      expect(store.getPeople()[0]?.viewSession?.revision).toBe(2);
 
       store.upsertParticipant({
         ...base,
@@ -218,7 +200,7 @@ describe("ProjectRoomPresenceStore", () => {
           revision: 3,
         },
       });
-      expect(store.getPeople("g1")[0]?.viewSession?.revision).toBe(3);
+      expect(store.getPeople()[0]?.viewSession?.revision).toBe(3);
     });
   });
 });

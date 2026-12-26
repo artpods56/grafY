@@ -4,6 +4,7 @@ import {
   packFixture,
   taskFixture,
 } from "../test-fixtures";
+import { emptyCanvasDocument } from "./graph-document";
 import { hydrateAuthoredGraphDocument } from "./saved-graph";
 import {
   buildSourceFilters,
@@ -16,58 +17,33 @@ import {
   CALL_NODE_OPERATOR_VERSION,
   PROJECT_GRAPHS_PLUGIN_SLUG,
   callNodeSpecs,
+  callPathsByGraph,
   callableGraphs,
   graphCallers,
   graphDeleteRefusal,
+  liveCallPath,
   nextDuplicateGraphName,
   projectCatalogKey,
   registryWithProjectGraphs,
   wouldCreateCycle,
 } from "./project-graphs";
-import type {
-  GraphDefinition,
-  NodeRegistry,
-  NodeSpec,
-  SavedGraphDocument,
-  SavedGraphEdge,
-  SavedGraphNode,
-} from "@/lib/api";
+import type { CanvasEdge, CanvasNode, NodeRegistry, NodeSpec } from "@/lib/api";
+import type { GraphCanvas } from "./graph-interface";
 
-function documentOf(nodes: readonly SavedGraphNode[]): SavedGraphDocument {
+/** A node that runs a Graph of the same canvas. */
+function callNode(id: string, calleeId: string): CanvasNode {
   return {
-    schema_version: 7,
-    nodes,
-    edges: [],
-    origins: [],
-    agents: [],
-    presentation: {
-      views: [],
-      cards: [],
-      links: [],
-      bindings: [],
-      annotations: [],
-    },
-  };
-}
-
-/** A node that places a sibling Graph on the canvas. */
-function callNode(id: string, calleeId: string): SavedGraphNode {
-  return {
-    id,
+    ...plain(id, calleeId),
     kind: "call",
-    operator_id: calleeId,
     operator_version: CALL_NODE_OPERATOR_VERSION,
-    position: { x: 0, y: 0 },
-    config: {},
-    input_plugs: [],
-    artifact_type_bindings: [],
   };
 }
 
 /** An ordinary node, whose open ports are its Graph's. */
-function plain(id: string, operatorId = "demo.op"): SavedGraphNode {
+function plain(id: string, operatorId = "demo.op"): CanvasNode {
   return {
     id,
+    graph_id: null,
     kind: "builtin",
     operator_id: operatorId,
     operator_version: 1,
@@ -75,21 +51,50 @@ function plain(id: string, operatorId = "demo.op"): SavedGraphNode {
     config: {},
     input_plugs: [],
     artifact_type_bindings: [],
+    refresh_generation: 0,
   };
 }
 
+interface Frame {
+  readonly id: string;
+  readonly name: string;
+  readonly nodes: readonly CanvasNode[];
+}
+
+/** A Graph and the nodes that belong to it. */
 function graph(
   id: string,
   name: string,
-  nodes: readonly SavedGraphNode[] = [],
-  edges: readonly SavedGraphEdge[] = [],
-): GraphDefinition {
-  return { id, name, document: { ...documentOf(nodes), edges } };
+  nodes: readonly CanvasNode[] = [],
+): Frame {
+  return {
+    id,
+    name,
+    nodes: nodes.map((node) => ({ ...node, graph_id: id })),
+  };
+}
+
+function canvas(
+  frames: readonly Frame[],
+  edges: readonly CanvasEdge[] = [],
+  loose: readonly CanvasNode[] = [],
+): GraphCanvas {
+  return {
+    graphs: frames.map(({ id, name }) => ({
+      id,
+      name,
+      color: "#475569",
+      empty_position: null,
+    })),
+    nodes: [...frames.flatMap((frame) => frame.nodes), ...loose],
+    edges,
+    origins: [],
+  };
 }
 
 const TEXT = { id: "scalar.text", schema_version: 1 };
 
-function edge(from: string, to: string): SavedGraphEdge {
+function edge(from: string, to: string): CanvasEdge {
   return {
     id: `${from}-${to}`,
     enabled: true,
@@ -176,99 +181,108 @@ function registryWith(operatorIds: readonly string[]): NodeRegistry {
 }
 
 describe("project-graphs calls", () => {
-  it("lists every call site of a Graph in graph order then node order", () => {
-    const graphs = [
-      graph("caller-a", "Caller A", [
-        plain("ignored", "callee"),
-        callNode("a-2", "callee"),
-        callNode("a-1", "callee"),
-      ]),
-      graph("other", "Other", [plain("x")]),
-      graph("caller-b", "Caller B", [callNode("b-1", "callee")]),
-      graph("callee", "Callee", [callNode("self", "unrelated")]),
-    ];
+  it("lists every call of a Graph in document order, loose ones included", () => {
+    const placed = canvas(
+      [
+        graph("caller-a", "Caller A", [
+          plain("ignored", "callee"),
+          callNode("a-2", "callee"),
+          callNode("a-1", "callee"),
+        ]),
+        graph("other", "Other", [plain("x")]),
+        graph("caller-b", "Caller B", [callNode("b-1", "callee")]),
+        graph("callee", "Callee", [callNode("self", "unrelated")]),
+      ],
+      [],
+      [callNode("loose", "callee")],
+    );
 
-    expect(graphCallers(graphs, "callee")).toEqual([
+    const callers = graphCallers(placed, "callee");
+
+    expect(callers).toEqual([
       { graphId: "caller-a", nodeId: "a-2" },
       { graphId: "caller-a", nodeId: "a-1" },
       { graphId: "caller-b", nodeId: "b-1" },
+      { graphId: null, nodeId: "loose" },
     ]);
   });
 
-  it("refuses a call that would make the call relation cyclic", () => {
-    const chain = [
-      graph("a", "A", [callNode("a-to-b", "b")]),
-      graph("b", "B", [callNode("b-to-c", "c")]),
-      graph("c", "C"),
-    ];
-    // A Graph never calls itself.
-    expect(wouldCreateCycle(chain, "a", "a")).toBe(true);
-    // B calling A would close A -> B -> A.
-    expect(wouldCreateCycle(chain, "b", "a")).toBe(true);
-    // C calling A would close A -> B -> C -> A.
-    expect(wouldCreateCycle(chain, "c", "a")).toBe(true);
+  const chain = canvas([
+    graph("a", "A", [callNode("a-to-b", "b")]),
+    graph("b", "B", [callNode("b-to-c", "c")]),
+    graph("c", "C"),
+  ]);
+  const diamond = canvas([
+    graph("a", "A", [callNode("a-to-b", "b"), callNode("a-to-c", "c")]),
+    graph("b", "B"),
+    graph("c", "C"),
+  ]);
 
-    const diamond = [
-      graph("a", "A", [callNode("a-to-b", "b"), callNode("a-to-c", "c")]),
-      graph("b", "B"),
-      graph("c", "C"),
-    ];
-    // B calling C is the other half of a diamond, not a cycle.
-    expect(wouldCreateCycle(diamond, "b", "c")).toBe(false);
+  it.each([
+    ["a Graph calling itself", chain, "a", "a", true],
+    ["closing a pair", chain, "b", "a", true],
+    ["closing a chain", chain, "c", "a", true],
+    ["the other half of a diamond", diamond, "b", "c", false],
+    ["a loose call", chain, null, "a", false],
+  ])("reads %s", (_, placed, callerId, calleeId, cyclic) => {
+    const answer = wouldCreateCycle(placed, callerId, calleeId);
+
+    expect(answer).toBe(cyclic);
   });
 
-  it("offers the siblings a Graph may call, in graph order", () => {
-    const graphs = [
+  it.each([
+    // D calls B, so B cannot call it back; C only reaches A, so it may.
+    ["b", ["a", "c"]],
+    // The same rule from A's side: C calls A, so A cannot call C.
+    ["a", ["b", "d"]],
+    [null, ["a", "b", "c", "d"]],
+  ])("offers what a call placed in %s may name", (callerId, expected) => {
+    const placed = canvas([
       graph("a", "A"),
       graph("b", "B"),
       graph("c", "C", [callNode("c-to-a", "a")]),
       graph("d", "D", [callNode("d-to-b", "b")]),
-    ];
-    // D calls B, so B cannot call it back; C only reaches A, so it may.
-    expect(
-      callableGraphs(graphs, "b").map((candidate) => candidate.id),
-    ).toEqual(["a", "c"]);
-    // The same rule from A's side: C calls A, so A cannot call C.
-    expect(
-      callableGraphs(graphs, "a").map((candidate) => candidate.id),
-    ).toEqual(["b", "d"]);
+    ]);
+
+    const offered = callableGraphs(placed, callerId);
+
+    expect(offered.map(({ id }) => id)).toEqual(expected);
   });
 
-  it("refuses to delete a Graph that is still called, naming its callers", () => {
-    const graphs = [
-      graph("one", "One", [callNode("one-to-target", "target")]),
-      graph("two", "Two", [
-        callNode("two-to-target-1", "target"),
-        callNode("two-to-target-2", "target"),
-      ]),
-      graph("target", "Target"),
-      graph("free", "Free"),
-    ];
+  it.each(["free", "no-such-graph", "one"])(
+    "lets %s, which nothing calls, go",
+    (graphId) => {
+      const placed = canvas([
+        graph("one", "One", [callNode("one-to-target", "target")]),
+        graph("target", "Target"),
+        graph("free", "Free"),
+      ]);
 
-    expect(graphDeleteRefusal(graphs, "free")).toBeNull();
-    expect(graphDeleteRefusal(graphs, "no-such-graph")).toBeNull();
-    expect(graphDeleteRefusal(graphs, "one")).toBeNull();
+      const refusal = graphDeleteRefusal(placed, graphId);
 
-    expect(graphDeleteRefusal(graphs, "two")).toBeNull();
+      expect(refusal).toBeNull();
+    },
+  );
 
-    expect(graphDeleteRefusal(graphs, "target")).toBe(
-      "“Target” is still called from “One”, “Two”. Remove those call nodes first.",
+  it("refuses to delete a called Graph, naming each caller once", () => {
+    const placed = canvas(
+      [
+        graph("one", "One", [callNode("one-to-target", "target")]),
+        graph("two", "Two", [
+          callNode("two-to-target-1", "target"),
+          callNode("two-to-target-2", "target"),
+        ]),
+        graph("target", "Target"),
+      ],
+      [],
+      [callNode("loose", "target")],
     );
 
-    const once = [
-      graph("solo", "Solo", [
-        callNode("solo-to-target-1", "target"),
-        callNode("solo-to-target-2", "target"),
-      ]),
-      graph("target", "Target"),
-    ];
-    expect(graphDeleteRefusal(once, "target")).toBe(
-      "“Target” is still called from “Solo”. Remove those call nodes first.",
-    );
+    const refusal = graphDeleteRefusal(placed, "target");
 
-    // A call node inside the Graph itself is not a caller of it.
-    const selfish = [graph("target", "Target", [callNode("own", "target")])];
-    expect(graphDeleteRefusal(selfish, "target")).toBeNull();
+    expect(refusal).toBe(
+      "“Target” is still called from “One”, “Two”, outside any Graph. Remove those call nodes first.",
+    );
   });
 });
 
@@ -299,14 +313,11 @@ describe("project-graphs specs", () => {
         }),
       ],
     });
-    const callee = graph("callee", "Callee", [plain("a", "rows.describe")]);
+    const placed = canvas([
+      graph("callee", "Callee", [plain("a", "rows.describe")]),
+    ]);
 
-    const [spec] = callNodeSpecs(
-      [callee],
-      [callee],
-      { nodes: [describe] },
-      () => true,
-    );
+    const [spec] = callNodeSpecs(placed, { nodes: [describe] });
 
     expect(spec).toMatchObject({
       operator_id: "callee",
@@ -332,11 +343,14 @@ describe("project-graphs specs", () => {
   });
 
   it("hydrates a saved call node and its connection without compatibility errors", () => {
-    const callee = graph("callee", "Callee", [plain("up", "text.upper")]);
-    const main = graph(
-      "main",
-      "Main",
-      [plain("source", "text.source"), callNode("call", "callee")],
+    const placed = canvas(
+      [
+        graph("callee", "Callee", [plain("up", "text.upper")]),
+        graph("main", "Main", [
+          plain("source", "text.source"),
+          callNode("call", "callee"),
+        ]),
+      ],
       [edge("source", "call")],
     );
     const registry = registryWithProjectGraphs(
@@ -354,53 +368,39 @@ describe("project-graphs specs", () => {
           },
         ],
       },
-      [main, callee],
-      main.id,
+      placed,
     );
 
     const hydrated = hydrateAuthoredGraphDocument(
-      {
-        name: main.name,
-        nodes: main.document.nodes,
-        edges: main.document.edges,
-        origins: [],
-        agents: [],
-      },
+      { ...emptyCanvasDocument(), ...placed, name: "Project" },
       registry,
     );
 
     expect(hydrated.edges).toHaveLength(1);
     expect(hydrated.edges[0]?.data?.compatibilityIssues ?? []).toEqual([]);
     expect(hydrated.nodes.map(({ data }) => data.compatibility.status)).toEqual(
-      ["supported", "supported"],
+      ["supported", "supported", "supported"],
     );
   });
 
   it("adds the Project's Graphs to the registry without touching the input", () => {
-    const graphs = [
-      graph("open", "Open"),
-      graph("visible", "Visible"),
-      graph("blocked", "Blocked", [callNode("blocked-to-open", "open")]),
-    ];
+    const placed = canvas([graph("one", "One"), graph("two", "Two")]);
     const registry = registryWith(["demo.op"]);
-    const before = registry.nodes.length;
 
-    const withGraphs = registryWithProjectGraphs(registry, graphs, "open");
-    const added = withGraphs.nodes.slice(before);
+    const withGraphs = registryWithProjectGraphs(registry, placed);
 
-    expect(withGraphs).not.toBe(registry);
-    expect(registry.nodes.length).toBe(before);
-    expect(withGraphs.plugins).toHaveLength(2);
-    expect(withGraphs.plugins[1]?.slug).toBe(PROJECT_GRAPHS_PLUGIN_SLUG);
-
-    expect(added.map((spec) => spec.operator_id)).toEqual([
-      "visible",
-      "blocked",
+    expect(registry.nodes).toHaveLength(1);
+    expect(withGraphs.plugins.map(({ slug }) => slug)).toEqual([
+      "builtin",
+      PROJECT_GRAPHS_PLUGIN_SLUG,
     ]);
-    const visibility = new Map(
-      added.map((spec) => [spec.operator_id, spec.catalog_visible]),
-    );
-    expect(visibility.get("visible")).toBe(true);
+    expect(
+      withGraphs.nodes.map((spec) => [spec.operator_id, spec.catalog_visible]),
+    ).toEqual([
+      ["demo.op", true],
+      ["one", true],
+      ["two", true],
+    ]);
     expect(
       buildSourceFilters(withGraphs).map((filter) => filter.title),
     ).toEqual(["All"]);
@@ -408,106 +408,151 @@ describe("project-graphs specs", () => {
       groupCatalogNodes(catalogNodeSpecs(withGraphs), [])
         .at(-1)
         ?.nodes.map((node) => node.operator_id),
-    ).toEqual(["visible"]);
+    ).toEqual(["one", "two"]);
+  });
+
+  it("replaces the entries of an earlier canvas", () => {
+    const first = registryWithProjectGraphs(
+      registryWith(["demo.op"]),
+      canvas([graph("one", "One"), graph("two", "Two")]),
+    );
+
+    const again = registryWithProjectGraphs(
+      first,
+      canvas([graph("two", "Renamed")]),
+    );
+
+    expect(again.nodes.map(({ title }) => title)).toEqual([
+      "demo.op",
+      "Renamed",
+    ]);
+    expect(again.plugins).toHaveLength(first.plugins.length);
+  });
+
+  it("files the Graphs under the tasks that take them", () => {
+    const registry: NodeRegistry = {
+      ...registryWith(["demo.op"]),
+      areas: [{ slug: "graph", title: "Graph building" }],
+      tasks: [
+        taskFixture({
+          slug: "reuse_graphs",
+          title: "Reuse graphs and values",
+          area: "graph",
+          pack_slugs: ["subgraphs"],
+          includes_project_graphs: true,
+        }),
+      ],
+      packs: [
+        packFixture({
+          slug: "subgraphs",
+          title: "Sub-graphs & Constants",
+          includes_project_graphs: true,
+        }),
+      ],
+    };
 
     const subscribed = registryWithProjectGraphs(
-      {
-        ...registry,
-        areas: [{ slug: "graph", title: "Graph building" }],
-        tasks: [
-          taskFixture({
-            slug: "reuse_graphs",
-            title: "Reuse graphs and values",
-            area: "graph",
-            pack_slugs: ["subgraphs"],
-            includes_project_graphs: true,
-          }),
-        ],
-        packs: [
-          packFixture({
-            slug: "subgraphs",
-            title: "Sub-graphs & Constants",
-            includes_project_graphs: true,
-          }),
-        ],
-      },
-      graphs,
-      "open",
+      registry,
+      canvas([graph("one", "One")]),
     );
+
     expect(
       buildSourceFilters(subscribed).map((filter) => filter.title),
     ).toEqual(["All", "Graph building"]);
     expect(
-      catalogNodeSpecs(subscribed).map((spec) => spec.operator_id),
-    ).toEqual(["demo.op", "visible"]);
-    expect(
-      subscribed.nodes.find((spec) => spec.operator_id === "visible"),
+      subscribed.nodes.find((spec) => spec.operator_id === "one"),
     ).toMatchObject({
       catalog_visible: true,
       pack_slugs: ["subgraphs"],
       task_slugs: ["reuse_graphs"],
     });
-    // Blocked reaches the open Graph, so calling it back would be a cycle.
-    expect(visibility.get("blocked")).toBe(false);
+  });
 
-    // Re-projecting the result adds the plugin entry once.
-    const again = registryWithProjectGraphs(withGraphs, graphs, "open");
-    expect(again.nodes).toHaveLength(withGraphs.nodes.length);
-    expect(
-      again.plugins.filter(
-        (plugin) => plugin.slug === PROJECT_GRAPHS_PLUGIN_SLUG,
-      ),
-    ).toHaveLength(1);
+  it("does not offer a Graph that cannot be called, and says why", () => {
+    const placed = canvas(
+      [graph("fed", "Fed", [plain("up", "text.upper")])],
+      [{ ...edge("source", "up"), to_port: "config.style" }],
+      [plain("source", "text.source")],
+    );
 
-    // With no Graph open nothing is offered, but every Graph is still described.
-    const nothingOpen = registryWithProjectGraphs(registry, graphs, null);
-    expect(
-      nothingOpen.nodes
-        .slice(before)
-        .map((spec) => [spec.operator_id, spec.catalog_visible]),
-    ).toEqual([
-      ["open", false],
-      ["visible", false],
-      ["blocked", false],
-    ]);
+    const [spec] = callNodeSpecs(placed, { nodes: [textSource, textUpper] });
+
+    expect(spec?.catalog_visible).toBe(false);
+    expect(spec?.uncallable_reason).toBe(
+      "This Graph cannot be called: a setting is fed from outside the Graph or by an example value.",
+    );
+    expect(spec?.inputs.map(({ name }) => name)).toEqual(["text"]);
   });
 });
 
 describe("projectCatalogKey", () => {
   const installed = { nodes: [textSource, textUpper] };
-  const unwired = [plain("source", "text.source"), plain("up", "text.upper")];
-  const open = graph("open", "Open", unwired);
-  const caller = graph("caller", "Caller", [callNode("call", "open")]);
-  const sibling = graph("sibling", "Sibling", unwired);
+  const frame = graph("one", "One", [
+    plain("source", "text.source"),
+    plain("up", "text.upper"),
+  ]);
 
-  it("holds still while the open Graph and its callers are wired", () => {
-    const wired = graph("open", "Open", unwired, [edge("source", "up")]);
-    const grown = graph("caller", "Caller", [
-      callNode("call", "open"),
-      plain("up", "text.upper"),
-    ]);
+  it("holds still when no Graph's ports move", () => {
+    const before = projectCatalogKey(canvas([frame]), installed);
 
-    const before = projectCatalogKey(
-      [open, caller, sibling],
-      "open",
+    const after = projectCatalogKey(
+      canvas([frame], [], [plain("loose", "text.upper")]),
       installed,
     );
-    const after = projectCatalogKey([wired, grown, sibling], "open", installed);
 
     expect(after).toBe(before);
   });
 
-  it("changes when a Graph the open one can call changes its ports", () => {
-    const wired = graph("sibling", "Sibling", unwired, [edge("source", "up")]);
+  it("changes when a Graph's ports do", () => {
+    const before = projectCatalogKey(canvas([frame]), installed);
 
-    const before = projectCatalogKey(
-      [open, caller, sibling],
-      "open",
+    const after = projectCatalogKey(
+      canvas([frame], [edge("source", "up")]),
       installed,
     );
-    const after = projectCatalogKey([open, caller, wired], "open", installed);
 
     expect(after).not.toBe(before);
+  });
+});
+
+describe("live call path", () => {
+  const inner = { ...callNode("call-inner", "maps"), graph_id: "reports" };
+  const nodes = [callNode("call-outer", "reports"), inner, plain("step")];
+
+  it("keeps a path whose calls still run into each other", () => {
+    const path = ["call-outer", "call-inner"];
+
+    const live = liveCallPath(nodes, path);
+
+    expect(live).toBe(path);
+  });
+
+  it.each([
+    { path: ["call-outer", "gone"], live: ["call-outer"] },
+    { path: ["gone", "call-inner"], live: [] },
+    // `call-outer` stands on the canvas, not in the Graph `call-inner` runs.
+    { path: ["call-inner", "call-outer"], live: ["call-inner"] },
+    { path: ["step"], live: [] },
+  ])("cuts $path to $live", ({ path, live }) => {
+    const kept = liveCallPath(nodes, path);
+
+    expect(kept).toEqual(live);
+  });
+});
+
+describe("call paths by Graph", () => {
+  it("gives each Graph on the path the calls that lead into it", () => {
+    const inner = { ...callNode("call-inner", "maps"), graph_id: "reports" };
+
+    const paths = callPathsByGraph(
+      [callNode("call-outer", "reports"), inner],
+      ["call-outer", "call-inner"],
+    );
+
+    expect([...paths]).toEqual([
+      ["reports", ["call-outer"]],
+      ["maps", ["call-outer", "call-inner"]],
+    ]);
   });
 });
 

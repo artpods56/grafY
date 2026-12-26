@@ -80,14 +80,12 @@ def _sequence(
 def _key(
     *,
     project_id: UUID = PROJECT_ID,
-    graph_id: str = "root",
     call_path: tuple[str, ...] = (),
     node_id: str = "node-1",
     map_index: int | None = None,
 ) -> InstanceKey:
     return InstanceKey(
         project_id=str(project_id),
-        graph_id=graph_id,
         call_path=call_path,
         node_id=node_id,
         map_index=map_index,
@@ -104,7 +102,6 @@ def _run(
     return Run(
         workspace_id=workspace_id,
         project_id=project_id,
-        graph_id="root",
         targets=targets,
         started_by_user_id=USER_ID,
         created_at=created_at,
@@ -407,7 +404,7 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
         loaded = await runs.get(WORKSPACE_ONE, PROJECT_ID, running_first.id)
     assert loaded is not None
     assert loaded.targets == ()
-    assert loaded.graph_id == "root"
+    assert loaded.scope_graph_id is None
     assert loaded.started_by_user_id == USER_ID
     assert loaded.status is RunStatus.RUNNING
     loaded_finished = next(run for run in listed if run.id == finished.id)
@@ -425,16 +422,16 @@ async def test_runs_list_one_graph_and_page_back_from_a_cursor(
 ) -> None:
     await _seed_project(database, WORKSPACE_ONE, PROJECT_ID)
 
-    def run(ident: int, created_at: datetime, graph_id: str = "root") -> Run:
+    def run(ident: int, created_at: datetime, scope: str | None = "clean") -> Run:
         made = _run(created_at=created_at)
         made.id = UUID(int=ident)
-        made.graph_id = graph_id
+        made.scope_graph_id = scope
         return made
 
     newest = run(9, T3)
     # One instant, told apart by id ascending, as the unfiltered list orders them.
     tied_low = run(2, T2)
-    elsewhere = run(3, T2, graph_id="side")
+    elsewhere = run(3, T2, scope=None)
     tied_high = run(5, T2)
     oldest = run(1, T1)
     async with database.sessions.begin() as session:
@@ -455,13 +452,13 @@ async def test_runs_list_one_graph_and_page_back_from_a_cursor(
             tied_high.id,
             oldest.id,
         ]
-        assert await listed(graph_id="root") == [
+        assert await listed(scope_graph_id="clean") == [
             newest.id,
             tied_low.id,
             tied_high.id,
             oldest.id,
         ]
-        assert await listed(graph_id="root", before=tied_low, limit=2) == [
+        assert await listed(scope_graph_id="clean", before=tied_low, limit=2) == [
             tied_high.id,
             oldest.id,
         ]

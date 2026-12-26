@@ -20,7 +20,7 @@ from grafy_core.domain.graph_documents import GraphPresentationViewPaneSourceLiv
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import dump, grafy, graph_of
+from grafy_api.adapters.mcp.context import dump, grafy
 from grafy_api.adapters.mcp.tools.authoring import (
     ArtifactSpec,
     artifact_value,
@@ -126,7 +126,6 @@ def _session_rows(
 
 async def call_view_tool(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     pane_id: str,
     arguments: Annotated[
@@ -145,8 +144,8 @@ async def call_view_tool(
     session_id: UUID | None = None,
     expected_revision: Annotated[int | None, Field(ge=1)] = None,
 ) -> dict[str, Any]:
-    """Compute a view's live-tool pane on temporary arguments: the pane's local node,
-    sibling Graph's node, or sibling Graph's public interface. Records no Run, edits
+    """Compute a view's live-tool pane on temporary arguments: the pane's
+    node, or its Graph run as one step. Records no Run, edits
     nothing and moves no node's result, so it needs `view_project` and `start_run`
     but not `edit_project`. Unchanged computations can reuse cached results.
 
@@ -168,15 +167,14 @@ async def call_view_tool(
             session = await client.view_sessions.get(
                 workspace_id, project_id, session_id
             )
-            if (session.graph_id, session.view_id) != (graph_id, view_id):
-                raise ToolError("The session is inspecting a different Graph or View")
+            if session.view_id != view_id:
+                raise ToolError("The session is inspecting a different View")
             # The revision is not checked here: the PATCH below is the same gate
             # update_view_session uses, so a stale expected_revision — passed stale
             # or made stale by a concurrent update while this call ran — comes
             # back as the route's own HTTP 409, never as attached candidates.
         head = await client.projects.head(workspace_id, project_id)
-        graph = graph_of(head, graph_id)
-        view = view_or_raise(graph, view_id)
+        view = view_or_raise(head.document, view_id)
         pane = pane_or_raise(view, pane_id)
         source = pane.source
         if source.kind != "live-tool":
@@ -184,9 +182,9 @@ async def call_view_tool(
                 f"Pane {pane_id!r} is a {source.kind} pane; only a live-tool pane "
                 "can be called"
             )
-        target = resolve_target(graph_id, source)
+        target = resolve_target(source)
         if target.node_id is None and config_overrides:
-            raise ToolError("config_overrides apply to a node, not a Graph interface")
+            raise ToolError("config_overrides apply to a node, not a Graph")
         hashes: dict[UUID, str | None] = {}
         specs = [spec for argument in arguments or [] for spec in _specs(argument)]
         if needs_library_hashes(specs):
@@ -196,7 +194,17 @@ async def call_view_tool(
             _call_argument(argument, hashes) for argument in arguments or []
         ]
         outputs = () if source.output_port is None else (source.output_port,)
-        if target.node_id is None:
+        if target.node_id is not None:
+            result = await client.runs.call_node(
+                workspace_id,
+                project_id,
+                node_id=target.node_id,
+                arguments=call_arguments,
+                config_overrides=config_overrides,
+                outputs=outputs,
+            )
+        else:
+            assert target.graph_id is not None
             result = await client.runs.call_graph(
                 workspace_id,
                 project_id,
@@ -204,22 +212,12 @@ async def call_view_tool(
                 arguments=call_arguments,
                 outputs=outputs,
             )
-        else:
-            result = await client.runs.call_node(
-                workspace_id,
-                project_id,
-                graph_id=target.graph_id,
-                node_id=target.node_id,
-                arguments=call_arguments,
-                config_overrides=config_overrides,
-                outputs=outputs,
-            )
         selected = source.output_port
         if selected is None and len(result.outputs) == 1:
             selected = next(iter(result.outputs))
         response: dict[str, Any] = {
             "target": {
-                "scope": "sibling" if target.sibling else "local",
+                "scope": "graph" if target.node_id is None else "node",
                 "graph_id": target.graph_id,
                 "node_id": target.node_id,
             },

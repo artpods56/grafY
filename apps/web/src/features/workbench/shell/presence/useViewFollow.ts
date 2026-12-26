@@ -17,12 +17,10 @@ import { reduceViewFollow } from "./view-follow";
 interface ViewFollowOptions {
   workspaceId: string;
   projectId: string | null;
-  graphId: string | null;
-  graphReady: boolean;
+  canvasReady: boolean;
   canvas: PresenceFollow;
   stage: StageSession;
   views: readonly SavedPresentationView[];
-  switchGraph: (id: string) => boolean | void;
   guard: (action: () => void) => void;
   notify: (notice: { title: string; type: string }) => void;
   closeEmpty: () => void;
@@ -33,12 +31,10 @@ interface ViewFollowOptions {
 export function useViewFollow({
   workspaceId,
   projectId,
-  graphId,
-  graphReady,
+  canvasReady,
   canvas,
   stage,
   views,
-  switchGraph,
   guard,
   notify,
   closeEmpty,
@@ -62,16 +58,10 @@ export function useViewFollow({
     : undefined;
   const pointer = participant?.viewSession;
   const revision = pointer?.revision;
-  const targetGraph = opening ? state.graphId : snapshot?.graph_id;
   const targetId = opening ? state.pointer.view_id : snapshot?.view_id;
   const saved = views.find((view) => view.id === targetId);
   const showing =
-    snapshot &&
-    graphId === snapshot.graph_id &&
-    stage.view?.id === snapshot.view_id &&
-    saved
-      ? snapshot
-      : null;
+    snapshot && stage.view?.id === snapshot.view_id && saved ? snapshot : null;
   const takeOver = React.useCallback(() => dispatch({ kind: "takeover" }), []);
   /**
    * The saved view `apply` just asked the Stage to open, until the Stage's
@@ -92,19 +82,6 @@ export function useViewFollow({
       next.revision < revision
     )
       return;
-    if (state.kind === "opening" && next.graph_id !== graphId) {
-      // The session lives on another Graph than the participant's pointer
-      // said: go there and retarget, so the next read sees the right Graph.
-      switchGraph(next.graph_id);
-      dispatch({
-        kind: "open",
-        pointer: state.pointer,
-        graphId: next.graph_id,
-        continuous: state.continuous,
-      });
-      return;
-    }
-    if (next.graph_id !== graphId) return;
     if (opening && stage.view?.id !== saved.id) {
       closeEmpty();
       pendingOpenRef.current = saved.id;
@@ -120,7 +97,7 @@ export function useViewFollow({
       dispatch({ kind: "leave" });
       return;
     }
-    if (!graphReady || targetGraph !== graphId) return;
+    if (!canvasReady) return;
     if (!saved) {
       unavailable();
       return;
@@ -146,9 +123,7 @@ export function useViewFollow({
     revision,
     workspaceId,
     projectId,
-    graphId,
-    graphReady,
-    targetGraph,
+    canvasReady,
     saved,
     applied,
   ]);
@@ -213,54 +188,42 @@ export function useViewFollow({
   }, [watching, opening, takeOver]);
 
   const liveRef = React.useRef({
-    graphId,
     canvas,
     stage,
     views,
-    switchGraph,
     notify,
     closeEmpty,
   });
   React.useLayoutEffect(() => {
     liveRef.current = {
-      graphId,
       canvas,
       stage,
       views,
-      switchGraph,
       notify,
       closeEmpty,
     };
   });
 
   function visit(person: PresencePerson, continuous: boolean) {
-    const target = person.graphId;
     const view = person.viewSession;
-    if (!view || !target) {
+    if (!view) {
       (continuous ? canvas.follow : canvas.jumpTo)(person);
       return;
     }
     guard(() => {
       const live = liveRef.current;
       live.canvas.stop();
-      if (target !== live.graphId) {
-        if (live.switchGraph(target) === false) return;
-      }
-      dispatch({ kind: "open", pointer: view, graphId: target, continuous });
+      dispatch({ kind: "open", pointer: view, continuous });
     });
   }
 
   /**
    * Reopens a decision's recorded inspection context: the saved View it names
-   * opens on this Graph (switching Graphs when needed) and every pane shows
-   * the captured selection, filters, viewports, and candidates locally. No
-   * follow is started, the Project is not mutated, and no live tool runs.
+   * opens on this Project and every pane shows the captured selection,
+   * filters, viewports, and candidates locally. No follow is started, the
+   * Project is not mutated, and no live tool runs.
    */
   const restoreRevision = React.useRef(0);
-  const pendingInspection = React.useRef<{
-    readonly context: InspectionContext;
-    readonly fromGraphId: string | null;
-  } | null>(null);
   function openInspection(context: InspectionContext) {
     const live = liveRef.current;
     const target = live.views.find((view) => view.id === context.view_id);
@@ -279,7 +242,6 @@ export function useViewFollow({
       snapshot: {
         session_id: "inspection-context",
         view_id: target.id,
-        graph_id: context.graph_id,
         revision: ++restoreRevision.current,
         active_pane_id: context.active_pane_id ?? null,
         view_title: context.view_title ?? target.title,
@@ -288,47 +250,16 @@ export function useViewFollow({
       },
     });
   }
-  const finishSwitch = React.useEffectEvent(openInspection);
-  React.useEffect(() => {
-    pendingInspection.current = null;
-  }, [projectId]);
-  React.useEffect(() => {
-    const pending = pendingInspection.current;
-    if (!pending) return;
-    if (
-      graphId !== pending.fromGraphId &&
-      graphId !== pending.context.graph_id
-    ) {
-      pendingInspection.current = null;
-      return;
-    }
-    if (!graphReady || pending.context.graph_id !== graphId) return;
-    pendingInspection.current = null;
-    finishSwitch(pending.context);
-  }, [graphId, graphReady]);
-
   function restoreContext(context: InspectionContext) {
-    const sameGraph = context.graph_id === graphId;
-    if (sameGraph && !views.some((view) => view.id === context.view_id)) {
+    if (!views.some((view) => view.id === context.view_id)) {
       notify({ title: t("project.presence.unavailable"), type: "info" });
       return;
     }
     const restore = () => {
-      const live = liveRef.current;
-      const isSameGraph = context.graph_id === live.graphId;
-      live.canvas.stop();
-      if (isSameGraph) {
-        pendingInspection.current = null;
-        openInspection(context);
-        return;
-      }
-      if (live.switchGraph(context.graph_id) === false) {
-        pendingInspection.current = null;
-        return;
-      }
-      pendingInspection.current = { context, fromGraphId: live.graphId };
+      liveRef.current.canvas.stop();
+      openInspection(context);
     };
-    if (sameGraph && stage.view?.id === context.view_id) restore();
+    if (stage.view?.id === context.view_id) restore();
     else guard(restore);
   }
   const observation = React.useMemo(

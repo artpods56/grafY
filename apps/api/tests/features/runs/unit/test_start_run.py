@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.state import InstanceState
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -27,6 +27,7 @@ from grafy_testkit.api.run_harness import (
     side_graph,
     value_node,
 )
+from grafy_testkit.kernel.builders import join_canvases
 
 from apps.api.tests.features.runs.unit.run_support import (
     GRAPH,
@@ -35,7 +36,7 @@ from apps.api.tests.features.runs.unit.run_support import (
 )
 
 
-def unread_call_graph() -> GraphDefinition:
+def unread_call_graph() -> CanvasDocument:
     """``main`` placing ``child`` once, with nothing reading what the call exposes."""
     return graph(GRAPH, [call_node("call", "child")], origins=[origin("call")])
 
@@ -43,9 +44,7 @@ def unread_call_graph() -> GraphDefinition:
 async def test_a_run_is_recorded_announced_and_waits_for_its_own_computation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     value_target = RunTarget("value")
     run = await service.start(targets=[value_target])
@@ -54,7 +53,7 @@ async def test_a_run_is_recorded_announced_and_waits_for_its_own_computation(
 
     assert started.id == run.id
     assert run.status is RunStatus.RUNNING
-    assert started.graph_id == GRAPH
+    assert started.scope_graph_id == GRAPH
     assert started.targets == (value_target,)
     assert started.started_by_user_id == USER_ID
     assert service.runner.calls == ["value"]
@@ -86,24 +85,19 @@ async def test_no_targets_means_the_whole_graph_that_was_named(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                main_graph(),
-                side_graph("lonely"),
-            )
-        ),
+        project=join_canvases(main_graph(), side_graph("lonely")),
     )
 
     run = await service.start()
     await service.started()
     await service.running("value")
 
-    # ``side`` is another definition in the same Project, and an instance of it is
-    # not part of a Run that named ``main``. ``sink`` is part of it but sits behind
-    # ``value``, so it waits rather than being started and then corrected.
+    # ``side`` is another Graph on the same canvas, and a step of it is not part of a
+    # Run that named ``main``. ``sink`` is part of it but sits behind ``value``, so it
+    # waits rather than being started and then corrected.
     assert run.targets == ()
     assert service.runner.calls == ["value"]
-    assert service.state_of(await service.states(GRAPH), "sink") is InstanceState.QUEUED
+    assert service.state_of(await service.states(), "sink") is InstanceState.QUEUED
 
     service.release("value")
     await service.running("sink")
@@ -118,17 +112,12 @@ async def test_two_runs_in_one_project_are_both_active_and_both_announced(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                main_graph(),
-                side_graph(),
-            )
-        ),
+        project=join_canvases(main_graph(), side_graph()),
     )
 
     first = await service.start(targets=[RunTarget("value")])
     await service.started()
-    second = await service.start(graph_id="side", targets=[RunTarget("solo")])
+    second = await service.start(targets=[RunTarget("solo")])
     await service.started()
     await service.running("solo")
 
@@ -164,9 +153,7 @@ async def test_two_runs_in_one_project_are_both_active_and_both_announced(
 async def test_a_run_over_what_is_already_fresh_finishes_without_computing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     first = await service.start()
     await service.started()
     await service.complete("value", "sink")
@@ -193,9 +180,7 @@ async def test_a_run_over_what_is_already_fresh_finishes_without_computing(
 async def test_a_run_whose_targets_are_a_fresh_frontier_runs_only_what_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
     await service.start(targets=[RunTarget("value")])
     await service.started()
     await service.complete("value")
@@ -213,9 +198,7 @@ async def test_a_run_whose_targets_are_a_fresh_frontier_runs_only_what_is_stale(
 async def test_a_graph_the_project_does_not_hold_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as raised:
         await service.start(graph_id="nowhere")
@@ -228,9 +211,7 @@ async def test_a_graph_the_project_does_not_hold_is_rejected(
 async def test_a_target_that_is_not_an_instance_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as raised:
         await service.start(targets=[RunTarget("nowhere")])
@@ -247,7 +228,7 @@ async def test_a_service_node_target_is_rejected_with_its_node_id(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main_graph(),)),
+        project=main_graph(),
         service_operators=[(VALUE_OPERATOR, 1)],
     )
 
@@ -263,9 +244,7 @@ async def test_a_service_node_target_is_rejected_with_its_node_id(
 async def test_a_target_that_is_not_an_instance_names_its_node_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
-    )
+    service = harness(tmp_path, monkeypatch, project=main_graph())
 
     with pytest.raises(RunRejectedError) as raised:
         await service.start(targets=[RunTarget("nowhere")])
@@ -282,9 +261,7 @@ async def test_an_operator_this_build_does_not_register_rejects_the_run(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(graph(GRAPH, [value_node("v"), never_node("gone")]),)
-        ),
+        project=graph(GRAPH, [value_node("v"), never_node("gone")]),
         registers=(VALUE_OPERATOR, SECRET_OPERATOR),
     )
 
@@ -306,7 +283,7 @@ async def test_no_targets_includes_what_an_unread_call_node_exposes(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(unread_call_graph(), child_graph())),
+        project=join_canvases(unread_call_graph(), child_graph()),
     )
 
     run = await service.start()
@@ -327,7 +304,7 @@ async def test_a_call_node_target_computes_the_steps_behind_its_outputs(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(unread_call_graph(), child_graph())),
+        project=join_canvases(unread_call_graph(), child_graph()),
     )
 
     run = await service.start(targets=[RunTarget("call")])
@@ -349,11 +326,8 @@ async def test_a_call_node_of_a_graph_with_no_output_is_nothing_to_compute(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                graph(GRAPH, [call_node("call", "child")]),
-                graph("child", []),
-            )
+        project=join_canvases(
+            graph(GRAPH, [call_node("call", "child")]), graph("child", [])
         ),
     )
 
@@ -373,11 +347,8 @@ async def test_two_calls_of_one_graph_with_one_value_compute_once(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(
-            graphs=(
-                caller_graph("call-a", "call-b", mark="one-value"),
-                child_graph(),
-            )
+        project=join_canvases(
+            caller_graph("call-a", "call-b", mark="one-value"), child_graph()
         ),
         secrets=secrets,
     )
@@ -393,9 +364,7 @@ async def test_two_calls_of_one_graph_with_one_value_compute_once(
     # computation, whose single result serves both instances.
     # Both call paths read the same secret under one identity, and that is the only
     # identity this document declares: a second call path adds no second reading.
-    assert {(call[0], call[1], call[2], call[3]) for call in secrets.calls} == {
-        (str(PROJECT_ID), "child", "f", "api_key")
-    }
+    assert {call[:3] for call in secrets.calls} == {(str(PROJECT_ID), "f", "api_key")}
     states = await service.states()
     callees = [
         snapshot
@@ -408,7 +377,7 @@ async def test_two_calls_of_one_graph_with_one_value_compute_once(
     }
     assert {snapshot.state for snapshot in callees} == {InstanceState.FRESH}
     assert len({snapshot.fingerprint for snapshot in callees}) == 1
-    assert run.graph_id == GRAPH
+    assert run.scope_graph_id == GRAPH
     await service.close()
 
 
@@ -433,7 +402,7 @@ async def test_a_run_that_needs_a_call_with_a_lost_input_is_rejected(
 
     assert raised.value.code == "invalid_document"
     assert raised.value.node_id == "k"
-    assert "Node 'k' of graph 'main' has no input 'value'" in str(raised.value)
+    assert "Node 'k' has no input 'value'" in str(raised.value)
     assert service.rows.added == []
     assert service.runner.calls == []
     await service.close()
@@ -454,7 +423,7 @@ async def test_a_run_that_needs_a_lost_call_output_is_rejected(
 
     assert raised.value.code == "invalid_document"
     assert raised.value.node_id == "k"
-    assert "Node 'k' of graph 'main' has no output 'gone'" in str(raised.value)
+    assert "Node 'k' has no output 'gone'" in str(raised.value)
     assert service.rows.added == []
     assert service.runner.calls == []
     await service.close()
@@ -471,7 +440,7 @@ async def test_a_run_that_needs_a_lost_call_output_is_rejected(
     ids=["beside-input", "upstream-of-input", "beside-output", "call-itself"],
 )
 async def test_a_step_that_does_not_need_the_broken_connection_still_runs(
-    project: ProjectDocument,
+    project: CanvasDocument,
     target: str,
     computed: str,
     tmp_path: Path,
@@ -505,9 +474,7 @@ async def test_a_value_held_on_a_lost_call_input_rejects_the_run(
 ) -> None:
     held = graph(GRAPH, [call_node("k", "child")], origins=[origin("k")])
     child = graph("child", [secret_node("v")], origins=[origin("v")])
-    service = harness(
-        tmp_path, monkeypatch, project=ProjectDocument(graphs=(held, child))
-    )
+    service = harness(tmp_path, monkeypatch, project=join_canvases(held, child))
 
     with pytest.raises(RunRejectedError) as raised:
         await service.start(targets=[RunTarget("k")])
@@ -526,7 +493,7 @@ async def test_a_whole_run_rejects_a_broken_call_that_exposes_no_output(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=ProjectDocument(graphs=(main, graph("child", []))),
+        project=join_canvases(main, graph("child", [])),
     )
 
     with pytest.raises(RunRejectedError) as raised:

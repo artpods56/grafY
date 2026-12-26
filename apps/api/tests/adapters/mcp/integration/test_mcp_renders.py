@@ -69,7 +69,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         project_id = stage.ok(
             "create_project", {"name": "Headless render test"}, token=token
         )["id"]
-        graph = {"project_id": project_id, "graph_id": "main"}
+        project = {"project_id": project_id}
 
         table = stage.ok(
             "create_artifact",
@@ -81,9 +81,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         table_card = stage.ok(
             "add_card",
             {
-                **graph,
-                "x": 80,
-                "y": 140,
+                **project,
                 "artifacts": [
                     {
                         "artifact_id": table["artifact_id"],
@@ -97,7 +95,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         stage.ok(
             "add_nodes",
             {
-                **graph,
+                **project,
                 "nodes": [
                     {
                         "id": "to-geo",
@@ -117,7 +115,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         stage.ok(
             "place_artifacts",
             {
-                **graph,
+                **project,
                 "target": {"node": "to-geo", "port": "table"},
                 "card": table_card["card_id"],
             },
@@ -126,9 +124,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         scan_card = stage.ok(
             "add_card",
             {
-                **graph,
-                "x": 460,
-                "y": 440,
+                **project,
                 "artifacts": [
                     {
                         "artifact_id": scan["artifact_id"],
@@ -144,7 +140,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
             token=token,
         )
 
-        run = stage.ok("start_run", graph, token=token)
+        run = stage.ok("start_run", project, token=token)
         waited = stage.ok(
             "wait_for_run",
             {"project_id": project_id, "run_id": run["id"]},
@@ -156,7 +152,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         canvas_img, canvas_meta = _decode_tool_png(
             stage.tool(
                 "render_canvas",
-                {**graph, "width": 960, "height": 600},
+                {**project, "width": 960, "height": 600},
                 token=token,
             )
         )
@@ -169,7 +165,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         focused_img, focused_meta = _decode_tool_png(
             stage.tool(
                 "render_canvas",
-                {**graph, "width": 640, "height": 480, "node_ids": ["to-geo"]},
+                {**project, "width": 640, "height": 480, "node_ids": ["to-geo"]},
                 token=token,
             )
         )
@@ -180,7 +176,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         saved = stage.ok(
             "save_view",
             {
-                **graph,
+                **project,
                 "view": {
                     "title": "Research workbench",
                     "layout": {
@@ -223,7 +219,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         # 3. Open interactive session with selection, filters, map & image viewports
         session = stage.ok(
             "open_view_session",
-            {**graph, "view_id": saved["id"], "active_pane_id": "places"},
+            {**project, "view_id": saved["id"], "active_pane_id": "places"},
             token=token,
         )
         updated = stage.ok(
@@ -274,7 +270,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
             stage.tool(
                 "render_view",
                 {
-                    **graph,
+                    **project,
                     "view_id": saved["id"],
                     "width": 1200,
                     "height": 800,
@@ -303,7 +299,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
             stage.tool(
                 "render_pane",
                 {
-                    **graph,
+                    **project,
                     "view_id": saved["id"],
                     "pane_id": "scan",
                     "width": 640,
@@ -323,21 +319,21 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         # 6. Resource limits, auth, and stale session errors
         too_big = stage.tool(
             "render_canvas",
-            {**graph, "width": 1600, "height": 1600},
+            {**project, "width": 1600, "height": 1600},
             token=token,
         )
         assert "413" in _error_text(too_big)
 
         forbidden = stage.tool(
             "render_view",
-            {**graph, "view_id": saved["id"]},
+            {**project, "view_id": saved["id"]},
             token=stage.blind_token,
         )
         assert "403" in _error_text(forbidden)
 
         foreign = stage.tool(
             "render_view",
-            {**graph, "view_id": saved["id"], "session_id": session["session_id"]},
+            {**project, "view_id": saved["id"], "session_id": session["session_id"]},
             token=stage.reader_token,
         )
         assert "404" in _error_text(foreign)
@@ -345,7 +341,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         stage.ok(
             "revise_view",
             {
-                **graph,
+                **project,
                 "view_id": saved["id"],
                 "expected_version": saved["version"],
                 "operations": [{"op": "set_title", "title": "Research workbench v2"}],
@@ -354,7 +350,7 @@ def test_mcp_headless_renders_canvas_panes_and_view_with_session(
         )
         stale = stage.tool(
             "render_view",
-            {**graph, "view_id": saved["id"], "session_id": session["session_id"]},
+            {**project, "view_id": saved["id"], "session_id": session["session_id"]},
             token=token,
         )
         assert "409" in _error_text(stale)
@@ -370,7 +366,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         project_id = stage.ok(
             "create_project", {"name": "Label features test"}, token=token
         )["id"]
-        graph = {"project_id": project_id, "graph_id": "main"}
+        project = {"project_id": project_id}
 
         table = stage.ok(
             "create_artifact",
@@ -380,9 +376,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         table_card = stage.ok(
             "add_card",
             {
-                **graph,
-                "x": 80,
-                "y": 140,
+                **project,
                 "artifacts": [
                     {
                         "artifact_id": table["artifact_id"],
@@ -396,7 +390,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         stage.ok(
             "add_nodes",
             {
-                **graph,
+                **project,
                 "nodes": [
                     {
                         "id": "to-geo",
@@ -416,14 +410,14 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         stage.ok(
             "place_artifacts",
             {
-                **graph,
+                **project,
                 "target": {"node": "to-geo", "port": "table"},
                 "card": table_card["card_id"],
             },
             token=token,
         )
 
-        run = stage.ok("start_run", graph, token=token)
+        run = stage.ok("start_run", project, token=token)
         waited = stage.ok(
             "wait_for_run",
             {"project_id": project_id, "run_id": run["id"]},
@@ -434,7 +428,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         saved = stage.ok(
             "save_view",
             {
-                **graph,
+                **project,
                 "view": {
                     "title": "Map labels",
                     "layout": "map",
@@ -457,7 +451,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
         plain_img, plain_meta = _decode_tool_png(
             stage.tool(
                 "render_pane",
-                {**graph, "view_id": saved["id"], "pane_id": "map"},
+                {**project, "view_id": saved["id"], "pane_id": "map"},
                 token=token,
             )
         )
@@ -469,7 +463,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
             stage.tool(
                 "render_pane",
                 {
-                    **graph,
+                    **project,
                     "view_id": saved["id"],
                     "pane_id": "map",
                     "label_features": "index",
@@ -485,7 +479,7 @@ def test_mcp_render_pane_label_features_draws_map_labels(
             stage.tool(
                 "render_pane",
                 {
-                    **graph,
+                    **project,
                     "view_id": saved["id"],
                     "pane_id": "map",
                     "label_features": "id",

@@ -109,7 +109,7 @@ export function useCellPipeState(pipeId: string): CellPipeInteractionState {
 
 const s = stylex.create({
   // A 1px world-unit plane; 2D transforms keep WebKit from allocating
-  // graph-size backing stores for sections/overlays.
+  // graph-size backing stores for frames/overlays.
   layer: {
     position: "absolute",
     top: 0,

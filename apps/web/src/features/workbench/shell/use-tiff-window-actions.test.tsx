@@ -64,11 +64,16 @@ const props: Props = {
   nodes: [upstream, area],
   document: {
     name: "graph",
+    graphs: [],
     nodes: [],
     edges: [],
-    agents: [],
+    cards: [],
+    bindings: [],
+    notes: [],
+    views: [],
     origins: [
       {
+        role: "constant",
         id: "origin",
         to_node: "area",
         to_port: "tiff",
@@ -96,7 +101,7 @@ const props: Props = {
     ],
     views: [],
     bindings: [],
-    annotations: [],
+    notes: [],
   },
   leave,
   place,

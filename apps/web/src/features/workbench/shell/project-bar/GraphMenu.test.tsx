@@ -3,7 +3,7 @@
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GraphDefinition, SavedGraphNode } from "@/lib/api";
+import type { CanvasGraph, CanvasNode } from "@/lib/api";
 
 import {
   button,
@@ -17,33 +17,12 @@ import { useGraphMenu, type UseGraphMenuOptions } from "./use-graph-menu";
 
 afterEach(cleanup);
 
-function graph(
-  id: string,
-  name: string,
-  nodes: readonly SavedGraphNode[] = [],
-): GraphDefinition {
-  return {
-    id,
-    name,
-    document: {
-      schema_version: 7,
-      nodes,
-      edges: [],
-      origins: [],
-      agents: [],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
-    },
-  };
+function graph(id: string, name: string): CanvasGraph {
+  return { id, name, color: "#475569" };
 }
 
 /** A step that places the sibling Graph `calleeId` on the canvas. */
-function callNode(id: string, calleeId: string): SavedGraphNode {
+function callNode(id: string, calleeId: string): CanvasNode {
   return {
     id,
     kind: "call",
@@ -53,6 +32,7 @@ function callNode(id: string, calleeId: string): SavedGraphNode {
     config: {},
     input_plugs: [],
     artifact_type_bindings: [],
+    refresh_generation: 0,
   };
 }
 
@@ -81,6 +61,7 @@ function mount(overrides: Partial<UseGraphMenuOptions> = {}) {
   const fns = handlers();
   const options: UseGraphMenuOptions = {
     graphs: [graph("main", "Main"), graph("clean", "Clean pages")],
+    nodes: [],
     openGraphId: "main",
     canEdit: true,
     canSwitch: true,
@@ -166,10 +147,8 @@ describe("GraphMenu", () => {
 
   it("refuses to delete the first Graph while another one calls it", () => {
     const fns = mount({
-      graphs: [
-        graph("main", "Main"),
-        graph("report", "Report", [callNode("call-1", "main")]),
-      ],
+      graphs: [graph("main", "Main"), graph("report", "Report")],
+      nodes: [{ ...callNode("call-1", "main"), graph_id: "report" }],
     });
     openRowActions("Main");
     click(item("Delete graph…"));
@@ -179,13 +158,14 @@ describe("GraphMenu", () => {
     expect(fns.removeGraph).not.toHaveBeenCalled();
   });
 
-  it("keeps the only Graph of a Project", () => {
-    mount({ graphs: [graph("main", "Main")] });
+  it("deletes the only Graph of a Project, which may have none", () => {
+    const fns = mount({ graphs: [graph("main", "Main")] });
     openRowActions("Main");
-    expect(item("Rename graph…").getAttribute("aria-disabled")).not.toBe(
-      "true",
-    );
-    expect(item("Delete graph…").getAttribute("aria-disabled")).toBe("true");
+
+    click(item("Delete graph…"));
+    click(button("Delete"));
+
+    expect(fns.removeGraph).toHaveBeenCalledWith("main");
   });
 
   it("switches to another Graph", () => {
@@ -241,7 +221,7 @@ describe("GraphMenu", () => {
     openRowActions("Clean pages");
     click(item("Delete graph…"));
     expect(document.body.textContent).toContain(
-      "Delete “Clean pages”? You can bring it back from Version history.",
+      "Delete “Clean pages” and everything in it? You can undo this.",
     );
     click(button("Delete"));
     expect(fns.removeGraph).toHaveBeenCalledWith("clean");
@@ -249,10 +229,8 @@ describe("GraphMenu", () => {
 
   it("refuses to delete a Graph another Graph calls, naming the callers", () => {
     const fns = mount({
-      graphs: [
-        graph("main", "Main", [callNode("call-1", "clean")]),
-        graph("clean", "Clean pages"),
-      ],
+      graphs: [graph("main", "Main"), graph("clean", "Clean pages")],
+      nodes: [{ ...callNode("call-1", "clean"), graph_id: "main" }],
       openGraphId: "clean",
     });
     openRowActions("Clean pages");

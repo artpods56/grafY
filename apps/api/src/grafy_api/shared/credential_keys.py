@@ -1,7 +1,6 @@
 """The one deployment key that seals every write-only credential (issue #202).
 
-Node secrets and Agent keys are different records with different permissions, and they
-must not drift into two rules about what "the encryption key" means: the same
+Every sealed record must follow one rule about what "the encryption key" means: the same
 base64-encoded 32 bytes under ``GRAFY_CREDENTIAL_ENCRYPTION_KEY``, and the same short id
 derived from it and stored beside the ciphertext. That id is how a record written under
 an old key admits it cannot be read by this server, instead of failing to decrypt on

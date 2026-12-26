@@ -3,7 +3,6 @@
 from grafy_api.features.runs._engine.public_config import public_config, step_settings
 from grafy_core.kernel.instances import Connection, ExpandedInstance, InstanceKey
 from grafy_testkit.kernel.builders import (
-    DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
     make_edge,
     make_node,
@@ -30,12 +29,7 @@ def test_a_secret_value_never_reaches_the_public_config() -> None:
 
 def test_the_settings_name_the_step_and_each_connected_engine() -> None:
     engine = ExpandedInstance(
-        key=InstanceKey(
-            project_id=DEFAULT_PROJECT_ID,
-            graph_id=DEFAULT_GRAPH_ID,
-            call_path=(),
-            node_id="engine",
-        ),
+        key=InstanceKey(project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="engine"),
         node=make_node(
             "engine",
             operator_id="ocr.engine",
@@ -45,23 +39,13 @@ def test_the_settings_name_the_step_and_each_connected_engine() -> None:
         origins=(),
     )
     upstream = ExpandedInstance(
-        key=InstanceKey(
-            project_id=DEFAULT_PROJECT_ID,
-            graph_id=DEFAULT_GRAPH_ID,
-            call_path=(),
-            node_id="pages",
-        ),
+        key=InstanceKey(project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="pages"),
         node=make_node("pages", operator_id="pdf.pages", config={"dpi": 300}),
         connections=(),
         origins=(),
     )
     step = ExpandedInstance(
-        key=InstanceKey(
-            project_id=DEFAULT_PROJECT_ID,
-            graph_id=DEFAULT_GRAPH_ID,
-            call_path=(),
-            node_id="read",
-        ),
+        key=InstanceKey(project_id=DEFAULT_PROJECT_ID, call_path=(), node_id="read"),
         node=make_node("read", operator_id="ocr.read", config={"language": "pl"}),
         connections=(
             Connection(

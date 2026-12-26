@@ -2,7 +2,7 @@
 
 Review saves a correction as a fresh artifact, made with ``POST /artifacts`` and derived
 from the reading it corrects, and hands it to the Corrections step on an origin that no
-canvas card owns (``source_card_ids=None``). The document comment on ``GraphOrigin``
+canvas card owns (``source_card_ids=None``). The document comment on ``CanvasOrigin``
 describes a cardless origin as a Library contribution, and the corrected artifact is not
 in the Library. So this pins what the save path depends on: the room accepts such an
 origin, and re-deriving the Project's instances over it neither fails nor drops it.
@@ -27,9 +27,12 @@ from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeK
 from grafy_core.domain.collaboration import (
     AddNodeCommand,
     AddOriginCommand,
-    InGraphCommand,
 )
-from grafy_core.domain.graph_documents import GraphNode, GraphOrigin, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNodeDraft,
+    CanvasOrigin,
+    GraphPoint,
+)
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
@@ -106,7 +109,7 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     corrected_body = corrected_response.data
     assert corrected_body.derived_from_artifact_id == reading.artifact_id
     corrected = ArtifactRef.from_key(artifact_id=corrected_body.artifact_id, key=TEXT)
-    origin = GraphOrigin(
+    origin = CanvasOrigin(
         id="corrections-corrected",
         to_node="corrected-pages",
         to_port="items",
@@ -116,20 +119,17 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
 
     expected_origin = origin.model_dump(mode="json")
     commands = (
-        InGraphCommand(
-            graph_id="main",
-            command=AddNodeCommand(
-                node=GraphNode(
-                    kind="builtin",
-                    id="corrected-pages",
-                    operator_id="sequence.slice",
-                    operator_version=1,
-                    config={},
-                    position=GraphPoint(x=0, y=0),
-                )
-            ),
+        AddNodeCommand(
+            node=CanvasNodeDraft(
+                kind="builtin",
+                id="corrected-pages",
+                operator_id="sequence.slice",
+                operator_version=1,
+                config={},
+                position=GraphPoint(x=0, y=0),
+            )
         ),
-        InGraphCommand(graph_id="main", command=AddOriginCommand(origin=origin)),
+        AddOriginCommand(origin=origin),
     )
     with caplog.at_level(logging.ERROR, logger="grafy_api.realtime.publish"):
         submitted = api.projects.submit_project_commands(
@@ -157,11 +157,8 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     current = api.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=project.id
     )
-    graph = next(graph for graph in current.data.document.graphs if graph.id == "main")
-    [stored] = graph.document.origins
-    graphs = current.response.json()["document"]["graphs"]
-    main = next(g for g in graphs if g["id"] == "main")
-    assert main["document"]["origins"] == [expected_origin]
+    [stored] = current.data.document.origins
+    assert current.response.json()["document"]["origins"] == [expected_origin]
     assert stored.id == origin.id
     assert stored.to_node == "corrected-pages"
     assert stored.to_port == "items"
@@ -181,8 +178,8 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     api.browser.portal.call(
         partial(runs.project_changed, workspace_id=WORKSPACE_ID, project_id=project.id)
     )
-    instances = api.runs.list_graph_instances(
-        workspace_id=WORKSPACE_ID, project_id=project.id, graph_id="main"
+    instances = api.runs.list_instances(
+        workspace_id=WORKSPACE_ID, project_id=project.id
     )
     assert instances.status_code == 200, instances.text
     [instance] = instances.data.instances

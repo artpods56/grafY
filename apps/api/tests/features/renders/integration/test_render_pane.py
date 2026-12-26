@@ -35,7 +35,6 @@ from apps.api.tests.features.renders.integration.render_support import (
 )
 from apps.api.tests.features.renders.render_documents import (
     GEO_ID,
-    GRAPH_ID,
     IMAGE_ID,
     OWNER_ACCESS,
     PROJECT_ID,
@@ -70,7 +69,6 @@ async def test_table_pane_render_with_filters_and_selection(tmp_path: Path) -> N
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -104,7 +102,6 @@ async def test_table_pane_feature_cap_is_max_rows_drawn(tmp_path: Path) -> None:
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -155,7 +152,6 @@ async def test_geo_pane_render_with_viewport_selection_and_candidate_pins(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=map_pane,
@@ -185,7 +181,6 @@ async def test_geo_pane_feature_cap_truncates(tmp_path: Path) -> None:
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "map-pane"),
@@ -207,7 +202,6 @@ async def test_image_pane_render_full_and_viewport_crop(tmp_path: Path) -> None:
     full = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -237,7 +231,6 @@ async def test_image_pane_render_full_and_viewport_crop(tmp_path: Path) -> None:
     cropped = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -272,7 +265,6 @@ async def test_image_pane_oversized_region_falls_back_to_overview(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "img-pane"),
@@ -312,7 +304,6 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -331,7 +322,6 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(
     idle = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane,
@@ -348,7 +338,6 @@ async def test_output_pane_resolves_latest_instance_result(tmp_path: Path) -> No
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "out-pane"),
@@ -365,7 +354,6 @@ async def test_output_pane_resolves_latest_instance_result(tmp_path: Path) -> No
     empty = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "out-pane"),
@@ -385,7 +373,6 @@ async def test_fallback_panes_never_crash(tmp_path: Path) -> None:
     render = await harness.service.render_pane(
         access=OWNER_ACCESS,
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=harness.document,
         view=view,
         pane=pane_of(view, "flow-pane"),

@@ -20,13 +20,12 @@ _ACTIVE_PROGRESS_STATES = frozenset({"queued", "running"})
 _PROGRESS_FRAMES_PER_INSTANCE = 20
 _PROGRESS_INSTANCES_PER_PROJECT = 128
 
-type _InstanceIdentity = tuple[UUID, str, tuple[str, ...], str, int | None]
+type _InstanceIdentity = tuple[UUID, tuple[str, ...], str, int | None]
 
 
 def _instance_identity(instance: InstanceKeyEntry) -> _InstanceIdentity:
     return (
         instance.project_id,
-        instance.graph_id,
         instance.call_path,
         instance.node_id,
         instance.map_index,

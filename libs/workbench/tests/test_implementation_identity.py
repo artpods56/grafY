@@ -17,7 +17,10 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from grafy_core.domain.graph_documents import GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    CanvasNode,
+    GraphPoint,
+)
 from grafy_core.kernel.implementation_digests import (
     EXECUTION_EPOCH,
     ImplementationDigests,
@@ -39,8 +42,8 @@ UV_LOCK = REPO_ROOT / "uv.lock"
 HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 
 
-def _node(node_id: str, *, operator_id: str, operator_version: int = 1) -> GraphNode:
-    return GraphNode(
+def _node(node_id: str, *, operator_id: str, operator_version: int = 1) -> CanvasNode:
+    return CanvasNode(
         kind="builtin",
         id=node_id,
         operator_id=operator_id,

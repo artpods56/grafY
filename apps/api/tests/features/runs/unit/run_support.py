@@ -1,6 +1,6 @@
 """Shared documents and fingerprint lookup for Run service tests."""
 
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_testkit.api.run_harness import (
     RunServiceHarness,
     call_node,
@@ -10,56 +10,53 @@ from grafy_testkit.api.run_harness import (
     secret_node,
     value_node,
 )
+from grafy_testkit.kernel.builders import join_canvases
 
 GRAPH = "main"
 
 
-def lost_input_project(*, enabled: bool = True) -> ProjectDocument:
+def lost_input_project(*, enabled: bool = True) -> CanvasDocument:
     """``src`` still wired to ``k.value`` after ``child`` got a second ``value``.
 
     ``child`` held one step ``v`` when the edge was drawn. With ``w`` beside it the
     ports are ``value@v`` and ``value@w``, and the edge names neither. ``after``
     reads the call, and ``alone`` has nothing to do with it.
     """
-    return ProjectDocument(
-        graphs=(
-            graph(
-                GRAPH,
-                [
-                    value_node("src"),
-                    call_node("k", "child"),
-                    never_node("after"),
-                    value_node("alone", value=9),
-                ],
-                [
-                    edge("src", "k", enabled=enabled),
-                    edge("k", "after", from_port="value@v"),
-                ],
-            ),
-            graph(
-                "child",
-                [secret_node("v"), secret_node("w", credential="other")],
-            ),
-        )
+    return join_canvases(
+        graph(
+            GRAPH,
+            [
+                value_node("src"),
+                call_node("k", "child"),
+                never_node("after"),
+                value_node("alone", value=9),
+            ],
+            [
+                edge("src", "k", enabled=enabled),
+                edge("k", "after", from_port="value@v"),
+            ],
+        ),
+        graph(
+            "child",
+            [secret_node("v"), secret_node("w", credential="other")],
+        ),
     )
 
 
-def lost_output_project() -> ProjectDocument:
+def lost_output_project() -> CanvasDocument:
     """``reader`` still wired to ``k.gone``, and ``alone`` beside it."""
-    return ProjectDocument(
-        graphs=(
-            graph(
-                GRAPH,
-                [
-                    call_node("k", "child"),
-                    never_node("reader"),
-                    never_node("after"),
-                    value_node("alone", value=9),
-                ],
-                [edge("k", "reader", from_port="gone"), edge("reader", "after")],
-            ),
-            graph("child", [value_node("v")]),
-        )
+    return join_canvases(
+        graph(
+            GRAPH,
+            [
+                call_node("k", "child"),
+                never_node("reader"),
+                never_node("after"),
+                value_node("alone", value=9),
+            ],
+            [edge("k", "reader", from_port="gone"), edge("reader", "after")],
+        ),
+        graph("child", [value_node("v")]),
     )
 
 

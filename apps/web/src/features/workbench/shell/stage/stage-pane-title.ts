@@ -5,7 +5,7 @@ import type { StagePaneData } from "./stage-pane-context";
 /** What a pane's header calls it: a card's title, `Step · Port`, and so on. */
 export function stagePaneTitle(
   pane: StagePane,
-  data: Pick<StagePaneData, "nodes" | "cards" | "cardEdges" | "projectGraphs"> &
+  data: Pick<StagePaneData, "nodes" | "cards" | "cardEdges" | "canvas"> &
     Partial<Pick<StagePaneData, "registry">>,
   mode: "edit" | "use" = "edit",
 ): string {
@@ -46,10 +46,7 @@ export function stagePaneTitle(
     case "decision-queue":
       return "Decisions";
     case "live-tool":
-      return liveToolTitle(
-        { ...data, registry: data.registry ?? null },
-        source,
-      );
+      return liveToolTitle({ canvas: data.canvas, nodes: data.nodes }, source);
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
     case "flow":

@@ -1,6 +1,10 @@
 from grafy_client._endpoints.base import ApiResponse
-from grafy_client.agents import AgentClient
 from grafy_client.artifacts import ArtifactClient
+from grafy_client.canvas_layout import (
+    arrange_document,
+    estimate_canvas_sizes,
+    place_new_items,
+)
 from grafy_client.client import GrafyClient
 from grafy_client.discovery import CatalogClient, WorkspaceClient
 from grafy_client.errors import ExecutionTimeoutError, GrafyClientError
@@ -12,16 +16,15 @@ from grafy_client.graph_builder import (
     NodeHandle,
     OutputHandle,
 )
-from grafy_client.graph_diff import graph_commands
-from grafy_client.graph_ports import CatalogPortResolver, graph_interface
+from grafy_client.graph_contents import replace_graph_contents
+from grafy_client.graph_diff import canvas_commands
+from grafy_client.graph_ports import (
+    CatalogPortResolver,
+    callability_issues,
+    graph_interface,
+)
 from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
 from grafy_client.models import (
-    ActiveAgentTurn,
-    AgentConversation,
-    AgentConversationEvent,
-    AgentConversationEvents,
-    AgentModel,
-    AgentTurn,
     CatalogArea,
     CatalogConversion,
     CatalogConversionKey,
@@ -65,6 +68,7 @@ from grafy_client.models import (
     SourcePlacement,
     SourceRegion,
     SourceViewMeta,
+    StartedRun,
     SubmittedCommands,
     TableCell,
     TableCellValue,
@@ -175,16 +179,14 @@ __all__ = [
     "SourcePlacement",
     "SourceRegion",
     "SourceViewMeta",
-    "graph_commands",
+    "arrange_document",
+    "estimate_canvas_sizes",
+    "canvas_commands",
     "CatalogPortResolver",
+    "callability_issues",
     "graph_interface",
-    "ActiveAgentTurn",
-    "AgentClient",
-    "AgentConversation",
-    "AgentConversationEvent",
-    "AgentConversationEvents",
-    "AgentModel",
-    "AgentTurn",
+    "replace_graph_contents",
+    "place_new_items",
     "ArtifactClient",
     "CardHandle",
     "CatalogClient",
@@ -238,6 +240,7 @@ __all__ = [
     "RunClient",
     "RunStarter",
     "RunTarget",
+    "StartedRun",
     "SubmittedCommands",
     "TableCell",
     "TableCellValue",

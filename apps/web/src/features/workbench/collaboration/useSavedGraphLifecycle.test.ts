@@ -7,10 +7,14 @@ import type {
   CollaborativeHead,
   NodeRegistry,
   NodeSpec,
-  SavedGraph,
-  SavedGraphDocument,
+  CanvasDocument,
   SavedGraphSummary,
 } from "@/lib/api";
+import {
+  authoredGraphDocument,
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "../authoring/graph-document";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { deferred } from "../test/deferred";
 import { renderHook } from "../test/renderHook";
@@ -31,11 +35,9 @@ const savedGraphQuery = vi.hoisted(() => ({
 const graphSummaryRefresh = vi.hoisted(() => vi.fn());
 
 /**
- * The Project endpoints the lifecycle touches. A canvas is one Graph inside one
- * Project, so opening reads the Project head, saving writes the document as a
- * Project command, and deleting retires the whole Project.
- * `graphFromProjectHead` stays the real projection: a mock that reimplemented it
- * could pass while the client projected a different Graph than the canvas shows.
+ * The Project endpoints the lifecycle touches. The canvas is the Project's one
+ * document, so opening reads the Project head, a first save writes the whole
+ * document, and deleting retires the Project.
  */
 const api = vi.hoisted(() => ({
   createProject: vi.fn(),
@@ -43,7 +45,7 @@ const api = vi.hoisted(() => ({
   getCollaborativeHead: vi.fn(),
   submitProjectCommand: vi.fn(),
   checkpointProject: vi.fn(),
-  listGraphInstances: vi.fn(),
+  listProjectInstances: vi.fn(),
   getInstanceResult: vi.fn(),
 }));
 
@@ -72,12 +74,11 @@ vi.mock("@/lib/api/projects", async (importOriginal) => ({
 }));
 vi.mock("@/lib/api/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/runs")>()),
-  listGraphInstances: api.listGraphInstances,
+  listProjectInstances: api.listProjectInstances,
   getInstanceResult: api.getInstanceResult,
 }));
 
-// The route, the room, and the head are all addressed by Project, so these are
-// Project ids; each Project holds the one Graph the canvas shows.
+// The route, the room, and the head are all addressed by Project.
 const GRAPH_A_ID = "00000000-0000-4000-8000-00000000000a";
 const GRAPH_B_ID = "00000000-0000-4000-8000-00000000000b";
 const PROJECT_ID = GRAPH_A_ID;
@@ -92,40 +93,40 @@ const registry: NodeRegistry = {
   nodes: [],
 };
 
-function savedGraph(id: string, name: string, revision = 1): SavedGraph {
+/** One stored Project, as its head is built from it. */
+interface StoredProject {
+  readonly id: string;
+  readonly revision: number;
+  readonly name: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly document: CanvasDocument;
+}
+
+function savedGraph(id: string, name: string, revision = 1): StoredProject {
   return {
     id,
     revision,
     name,
     created_at: "2026-07-17T12:00:00Z",
     updated_at: "2026-07-17T12:00:00Z",
-    document: {
-      schema_version: 7,
-      nodes: [],
-      edges: [],
-      origins: [],
-      agents: [],
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      },
-    },
+    document: emptyCanvasDocument(),
   };
+}
+
+/** A canvas under this name with nothing on it. */
+function blankCanvas(name: string): AuthoredGraphDocument {
+  return authoredGraphDocument({ name, document: emptyCanvasDocument() });
 }
 
 const ROOM_EPOCH = "00000000-0000-4000-8000-0000000000ee";
 
-function savedGraphSummary(graph: SavedGraph): SavedGraphSummary {
+function savedGraphSummary(graph: StoredProject): SavedGraphSummary {
   return {
     id: graph.id,
     revision: graph.revision,
     name: graph.name,
-    // The list counts a Project's Graphs, which is what the browser shows for
-    // it; a canvas is one of them.
-    graph_count: 1,
+    graph_count: graph.document.graphs.length,
     node_count: graph.document.nodes.length,
     edge_count: graph.document.edges.length,
     updated_at: graph.updated_at,
@@ -133,17 +134,12 @@ function savedGraphSummary(graph: SavedGraph): SavedGraphSummary {
   };
 }
 
-/**
- * A Project head holding one Graph. The route names the Project and the canvas
- * shows its Graph, so the fixture keeps them on the same id: a test that cares
- * about which Graph a canvas is showing says so with `graphId`.
- */
+/** The head of a stored Project. */
 function projectHead(
-  graph: SavedGraph,
+  graph: StoredProject,
   overrides: {
     collaborationSequence?: number;
     checkpointSequence?: number;
-    graphName?: string;
     name?: string;
     updatedAt?: string;
     roomEpoch?: string;
@@ -160,22 +156,12 @@ function projectHead(
     checkpoint_sequence: checkpointSequence,
     checkpoint_revision: checkpointSequence,
     updated_at: overrides.updatedAt ?? graph.updated_at,
-    // A Project document is a list of Graphs; the route names the Project and
-    // this fixture keeps its one Graph on the same id.
-    document: {
-      graphs: [
-        {
-          id: graph.id,
-          name: overrides.graphName ?? graph.name,
-          document: graph.document,
-        },
-      ],
-    },
+    document: graph.document,
   };
 }
 
-/** The open path: a Project whose head holds this Graph. */
-function stubOpen(graph: SavedGraph): void {
+/** The open path: a Project whose head holds this canvas. */
+function stubOpen(graph: StoredProject): void {
   api.getCollaborativeHead.mockImplementation((_workspaceId, projectId) =>
     Promise.resolve(
       projectHead(
@@ -188,7 +174,7 @@ function stubOpen(graph: SavedGraph): void {
 }
 
 /** A first save copies the authored draft into a newly created Project. */
-function stubCreate(projectId: string, graph: SavedGraph) {
+function stubCreate(projectId: string, graph: StoredProject) {
   api.createProject.mockResolvedValue({
     id: projectId,
     name: graph.name,
@@ -204,8 +190,8 @@ function stubCreate(projectId: string, graph: SavedGraph) {
   );
 }
 
-function submittedDocuments(): SavedGraphDocument[] {
-  return api.createProject.mock.calls.map((call) => call[1].graph_document);
+function submittedDocuments(): CanvasDocument[] {
+  return api.createProject.mock.calls.map((call) => call[1].document);
 }
 
 type LifecycleOptions = Parameters<typeof useSavedGraphLifecycle>[0];
@@ -215,7 +201,6 @@ const PERSISTENCE: ReadonlySet<AutosaveHold> = new Set(["persistence"]);
 
 interface LifecycleCallbacks {
   replaceDocument: ReturnType<typeof vi.fn>;
-  replacePresentation: ReturnType<typeof vi.fn>;
   refreshNodeSecretStatuses: LifecycleOptions["refreshNodeSecretStatuses"];
   clearGraphSecretStatuses: ReturnType<typeof vi.fn>;
   clearPendingConnectionRoute: ReturnType<typeof vi.fn>;
@@ -230,30 +215,15 @@ function lifecycleOptions(
   refreshNodeSecretStatuses: LifecycleOptions["refreshNodeSecretStatuses"] = vi
     .fn()
     .mockResolvedValue(true),
-  initialDocument: LifecycleOptions["document"] = {
-    name: "Untitled workflow",
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-  },
+  initialDocument: LifecycleOptions["document"] = blankCanvas(
+    "Untitled workflow",
+  ),
 ): { options: LifecycleOptions; callbacks: LifecycleCallbacks } {
-  const document = {
-    name: initialDocument.name,
-    nodes: initialDocument.nodes,
-    edges: initialDocument.edges,
-    origins: initialDocument.origins,
-    agents: initialDocument.agents,
-  };
+  const document = { ...initialDocument };
   const callbacks = {
     replaceDocument: vi.fn((nextDocument: LifecycleOptions["document"]) => {
-      document.name = nextDocument.name;
-      document.nodes = nextDocument.nodes;
-      document.edges = nextDocument.edges;
-      document.origins = nextDocument.origins;
-      document.agents = nextDocument.agents;
+      Object.assign(document, nextDocument);
     }),
-    replacePresentation: vi.fn(),
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses: vi.fn(),
     clearPendingConnectionRoute: vi.fn(),
@@ -273,7 +243,6 @@ function lifecycleOptions(
       registry,
       document,
       replaceDocument: callbacks.replaceDocument,
-      replacePresentation: callbacks.replacePresentation,
       updateDocumentName,
       refreshNodeSecretStatuses: callbacks.refreshNodeSecretStatuses,
       clearGraphSecretStatuses: callbacks.clearGraphSecretStatuses,
@@ -305,9 +274,9 @@ async function waitFor(assertion: () => boolean): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  // A Graph whose instances nobody has run holds no results, so the cards open
+  // A Project nobody has run holds no results, so the cards open
   // empty rather than failing the open.
-  api.listGraphInstances.mockResolvedValue({ instances: [] });
+  api.listProjectInstances.mockResolvedValue({ instances: [] });
   api.createProject.mockImplementation((_workspaceId, body) =>
     Promise.resolve({
       id: PROJECT_ID,
@@ -328,13 +297,11 @@ describe("useSavedGraphLifecycle document ownership", () => {
     try {
       const graph = savedGraph(GRAPH_A_ID, "My draft");
       stubCreate(GRAPH_A_ID, graph);
-      const { options } = lifecycleOptions(null, undefined, {
-        name: "My draft",
-        nodes: [],
-        edges: [],
-        origins: [],
-        agents: [],
-      });
+      const { options } = lifecycleOptions(
+        null,
+        undefined,
+        blankCanvas("My draft"),
+      );
       const hook = await renderHook((props: LifecycleOptions) => {
         const lifecycle = useSavedGraphLifecycle(props);
         useGraphAutosave({
@@ -413,24 +380,19 @@ describe("useSavedGraphLifecycle document ownership", () => {
       operator_version: 1,
       config: { label: "source" },
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
       position: finalPosition,
       layout: null,
     };
-    const graph: SavedGraph = {
+    const graph: StoredProject = {
       ...savedGraph(GRAPH_A_ID, "Dragged graph", 3),
       document: {
         ...savedGraph(GRAPH_A_ID, "Dragged graph", 3).document,
         nodes: [node],
       },
     };
-    const document = {
-      name: "Dragged graph",
-      nodes: [node],
-      edges: [],
-      origins: [],
-      agents: [],
-    };
+    const document = { ...blankCanvas("Dragged graph"), nodes: [node] };
     stubCreate(GRAPH_A_ID, graph);
     const { options, callbacks } = lifecycleOptions(null, undefined, document);
     const hook = await renderHook(useSavedGraphLifecycle, options);
@@ -439,7 +401,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
       await hook.result.current.saveCurrentGraph();
     });
 
-    // A first save names a Project and writes the canvas into its Graph. The
+    // A first save names a Project and writes the canvas into it. The
     // node has to carry the position the drag ended at, not the one it started
     // from, or the canvas the next person opens is the canvas before the drag.
     expect(api.createProject).toHaveBeenCalledWith(
@@ -474,6 +436,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
       config: { base_url: "https://first.example" },
       position: { x: 0, y: 0 },
       input_plugs: [],
+      refresh_generation: 0,
       artifact_type_bindings: [],
     };
     const graph = savedGraph(GRAPH_A_ID, "Live graph", 1);
@@ -574,7 +537,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
 
   it("restores the canonical final drag position when opening", async () => {
     const finalPosition = { x: 240, y: 180 };
-    const graph: SavedGraph = {
+    const graph: StoredProject = {
       ...savedGraph(GRAPH_A_ID, "Dragged graph", 3),
       document: {
         ...savedGraph(GRAPH_A_ID, "Dragged graph", 3).document,
@@ -586,6 +549,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
             operator_version: 1,
             config: { label: "source" },
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
             position: finalPosition,
             layout: null,
@@ -604,7 +568,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
   });
 
   it("opens a graph containing an unavailable operator as a preserved placeholder", async () => {
-    const graph: SavedGraph = {
+    const graph: StoredProject = {
       ...savedGraph(GRAPH_A_ID, "Legacy graph"),
       document: {
         ...savedGraph(GRAPH_A_ID, "Legacy graph").document,
@@ -617,6 +581,7 @@ describe("useSavedGraphLifecycle document ownership", () => {
             config: { preserved: true },
             position: { x: 20, y: 40 },
             input_plugs: [],
+            refresh_generation: 0,
             artifact_type_bindings: [],
           },
         ],
@@ -951,13 +916,11 @@ describe("useSavedGraphLifecycle document ownership", () => {
     });
 
     it("leaves without asking while the graph exists only in this tab", async () => {
-      const { options } = lifecycleOptions(null, undefined, {
-        name: "Drawn but never saved",
-        nodes: [],
-        edges: [],
-        origins: [],
-        agents: [],
-      });
+      const { options } = lifecycleOptions(
+        null,
+        undefined,
+        blankCanvas("Drawn but never saved"),
+      );
       await renderHook(useSavedGraphLifecycle, options);
 
       expect(fireBeforeUnload()).toBe(false);
@@ -971,135 +934,83 @@ describe("useSavedGraphLifecycle document ownership", () => {
   });
 });
 
-describe("useSavedGraphLifecycle Graphs inside one Project", () => {
-  // Every other case here puts a Project and its Graph on the same id, which is
-  // the shape a single-Graph Project really has. These cases keep the two apart,
-  // because "which Graph of this Project is the canvas showing?" is a question
-  // the Project model newly asks and a shared fixture cannot answer.
-  const SHARED_PROJECT_ID = "00000000-0000-4000-8000-00000000000d";
+describe("useSavedGraphLifecycle one canvas per Project", () => {
+  const framedDocument: CanvasDocument = {
+    ...emptyCanvasDocument(),
+    graphs: [
+      {
+        id: "reports",
+        name: "Reports",
+        color: "#475569",
+        empty_position: { x: 0, y: 0 },
+      },
+      {
+        id: "maps",
+        name: "Maps",
+        color: "#475569",
+        empty_position: { x: 400, y: 0 },
+      },
+    ],
+  };
 
-  function graphDefinition(id: string, name: string) {
-    return { id, name, document: savedGraph(id, name).document };
-  }
+  it("opens every Graph of a Project on its one canvas", async () => {
+    stubOpen({
+      ...savedGraph(GRAPH_A_ID, "Archive", 6),
+      document: framedDocument,
+    });
+    const { options, callbacks } = lifecycleOptions(GRAPH_A_ID);
 
-  function headWithGraphs(
-    graphs: readonly {
-      id: string;
-      name: string;
-      document: SavedGraphDocument;
-    }[],
-    sequences: { collaboration: number; checkpoint?: number },
-  ): CollaborativeHead {
-    const checkpoint = sequences.checkpoint ?? sequences.collaboration;
-    return {
-      project_id: SHARED_PROJECT_ID,
-      name: "Two graphs, one project",
-      room_epoch: ROOM_EPOCH,
-      collaboration_sequence: sequences.collaboration,
-      checkpoint_sequence: checkpoint,
-      checkpoint_revision: checkpoint,
-      updated_at: "2026-08-14T12:00:00Z",
-      document: { graphs },
-    };
-  }
-
-  it("opens a Project's first Graph and keeps the Project's own address", async () => {
-    api.getCollaborativeHead.mockResolvedValue(
-      headWithGraphs(
-        [
-          graphDefinition(GRAPH_A_ID, "First"),
-          graphDefinition(GRAPH_B_ID, "Second"),
-        ],
-        { collaboration: 6 },
-      ),
-    );
-    const { options } = lifecycleOptions(SHARED_PROJECT_ID);
     const hook = await renderHook(useSavedGraphLifecycle, options);
     await waitFor(() => hook.result.current.activeGraph !== null);
 
-    // The route names the Project and the canvas shows one Graph of it, so the
-    // caller needs both ids to say which. The revision is the head's: no Graph
-    // of a Project has a counter of its own to disagree with.
     expect(hook.result.current.activeGraph).toMatchObject({
-      id: SHARED_PROJECT_ID,
-      graphId: GRAPH_A_ID,
+      id: GRAPH_A_ID,
       revision: 6,
     });
-    expect(hook.result.current.graphName).toBe("First");
-    // Stored results belong to a Graph's node instances, addressed inside the
-    // Project. Asking with the Project id as the Graph would open the first
-    // Graph's cards onto whichever Graph the canvas ended up showing.
-    const instanceRead = api.listGraphInstances.mock.calls.at(0);
-    if (instanceRead === undefined)
-      throw new Error("Expected the open to read the Graph's instances");
-    expect(instanceRead.slice(0, 3)).toEqual([
+    expect(hook.result.current.graphName).toBe("Archive");
+    expect(
+      callbacks.replaceDocument.mock.calls[0]?.[0].graphs.map(
+        (graph: { name: string }) => graph.name,
+      ),
+    ).toEqual(["Reports", "Maps"]);
+    expect(api.listProjectInstances.mock.calls[0]?.slice(0, 2)).toEqual([
       "workspace-1",
-      SHARED_PROJECT_ID,
       GRAPH_A_ID,
     ]);
   });
 
-  it("keeps the Graph the canvas opened when a newer head lists it second", async () => {
-    api.getCollaborativeHead.mockResolvedValue(
-      headWithGraphs(
-        [
-          graphDefinition(GRAPH_A_ID, "First"),
-          graphDefinition(GRAPH_B_ID, "Second"),
-        ],
-        { collaboration: 6 },
-      ),
-    );
-    const { options, callbacks } = lifecycleOptions(SHARED_PROJECT_ID);
+  it("opens a Project that holds no Graph", async () => {
+    stubOpen(savedGraph(GRAPH_A_ID, "Empty project"));
+    const { options, callbacks } = lifecycleOptions(GRAPH_A_ID);
+
     const hook = await renderHook(useSavedGraphLifecycle, options);
-    await waitFor(
-      () => hook.result.current.activeGraph?.graphId === GRAPH_A_ID,
-    );
+    await waitFor(() => hook.result.current.activeGraph !== null);
 
-    // A checkpoint that happens to list the Graphs in the other order is not a
-    // request to change what the author is looking at: the canvas keeps its
-    // Graph and the document it was given.
-    React.act(() => {
-      hook.result.current.syncFromCollaborativeHead(
-        headWithGraphs(
-          [
-            graphDefinition(GRAPH_B_ID, "Second"),
-            graphDefinition(GRAPH_A_ID, "First"),
-          ],
-          { collaboration: 7 },
-        ),
-      );
-    });
-
-    expect(hook.result.current.activeGraph).toMatchObject({
-      id: SHARED_PROJECT_ID,
-      graphId: GRAPH_A_ID,
-      revision: 7,
-    });
-    expect(callbacks.replaceDocument).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: "First" }),
-    );
+    expect(hook.result.current.persistenceError).toBeNull();
+    expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
   });
 
-  it("says so when a Project holds no Graph to open", async () => {
-    api.getCollaborativeHead.mockResolvedValue(
-      headWithGraphs([], { collaboration: 1 }),
-    );
-    const { options, callbacks } = lifecycleOptions(SHARED_PROJECT_ID);
+  it("saves the frames of a draft with its canvas", async () => {
+    const draft = authoredGraphDocument({
+      name: "Framed draft",
+      document: framedDocument,
+    });
+    stubCreate(GRAPH_A_ID, {
+      ...savedGraph(GRAPH_A_ID, "Framed draft"),
+      document: framedDocument,
+    });
+    const { options } = lifecycleOptions(null, undefined, draft);
     const hook = await renderHook(useSavedGraphLifecycle, options);
-    await waitFor(() => hook.result.current.persistenceError !== null);
 
-    // An empty Project is a state the browser can genuinely link to. The canvas
-    // stays where it was and the person is told, rather than being shown a blank
-    // canvas under the address of somebody else's work.
-    expect(hook.result.current.persistenceError).toBe(
-      "This project holds no graph to open.",
-    );
-    expect(hook.result.current.activeGraph).toBeNull();
-    expect(callbacks.replaceDocument).not.toHaveBeenCalled();
+    await React.act(async () => {
+      await hook.result.current.saveCurrentGraph();
+    });
+
+    expect(submittedDocuments()[0]?.graphs).toEqual(framedDocument.graphs);
   });
 });
 
-describe("useSavedGraphLifecycle presentation ownership", () => {
+describe("useSavedGraphLifecycle card ownership", () => {
   const sourceSpec: NodeSpec = nodeSpecFixture({
     operator_id: "test.source",
     title: "Source",
@@ -1121,88 +1032,53 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     operator_version: 1,
     config: {},
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
     position: { x: 0, y: 0 },
     layout: null,
   };
 
-  const savedCard = {
+  const savedCard: CanvasDocument["cards"][number] = {
     id: "card-1",
+    graph_id: null,
     position: { x: 320, y: 0 },
     layout: null,
     mode: null,
-    artifact_ref: null,
+    source: {
+      kind: "output",
+      node_id: "node-a",
+      port: "output",
+      projection: null,
+      route_offset: null,
+    },
+    title: null,
   };
 
-  const cardLink = {
-    id: "card-link-1",
-    source_node_id: "node-a",
-    source_port_name: "output",
-    target_card_id: "card-1",
-    projection: null,
-    route_offset: null,
-  };
-
-  /**
-   * Models the workbench's artifact-card slice: `replacePresentation` is the only writer,
-   * so whatever it last held is what the canvas paints and the save body carries.
-   */
-  function presentationCanvas() {
-    const held = {
-      presentation: {
-        views: [],
-        cards: [],
-        links: [],
-        bindings: [],
-        annotations: [],
-      } as NonNullable<SavedGraphDocument["presentation"]>,
-    };
+  function projectWithCard(): StoredProject {
     return {
-      held,
-      replace(presentation: typeof held.presentation) {
-        held.presentation = presentation;
+      ...savedGraph(GRAPH_A_ID, "Graph with cards", 4),
+      document: {
+        ...emptyCanvasDocument(),
+        nodes: [producerNode],
+        cards: [savedCard],
       },
     };
   }
 
   it("saves a new graph without the artifact cards of the graph opened before it", async () => {
-    const graphA: SavedGraph = {
-      ...savedGraph(GRAPH_A_ID, "Graph with cards", 4),
-      document: {
-        ...savedGraph(GRAPH_A_ID, "Graph with cards", 4).document,
-        nodes: [producerNode],
-        presentation: {
-          views: [],
-          cards: [savedCard],
-          links: [cardLink],
-          bindings: [],
-          annotations: [],
-        },
-      },
-    };
-    stubOpen(graphA);
+    stubOpen(projectWithCard());
     stubCreate(GRAPH_B_ID, savedGraph(GRAPH_B_ID, "Untitled workflow", 1));
-
-    const canvas = presentationCanvas();
-    const { options, callbacks } = lifecycleOptions(GRAPH_A_ID);
+    const { options } = lifecycleOptions(GRAPH_A_ID);
     options.registry = { ...registry, nodes: [sourceSpec] };
-    callbacks.replacePresentation.mockImplementation(canvas.replace);
-    const props = () => ({
+    const props = (initialGraphId: string | null) => ({
       ...options,
-      presentation: canvas.held.presentation,
+      initialGraphId,
+      document: { ...options.document },
     });
-
-    const hook = await renderHook(useSavedGraphLifecycle, props());
+    const hook = await renderHook(useSavedGraphLifecycle, props(GRAPH_A_ID));
     await waitFor(() => hook.result.current.activeGraph?.id === GRAPH_A_ID);
-    await hook.rerender(props());
-
-    // Opening a graph puts its cards on the canvas.
-    expect(canvas.held.presentation.cards.map((card) => card.id)).toEqual([
-      "card-1",
-    ]);
-    expect(canvas.held.presentation.links.map((link) => link.id)).toEqual([
-      "card-link-1",
-    ]);
+    await hook.rerender(props(GRAPH_A_ID));
+    expect(options.document.cards).toEqual([savedCard]);
 
     // Starting a new graph moves the route and renders the blank draft over the top.
     await React.act(async () => {
@@ -1211,96 +1087,47 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
     expect(router.push).toHaveBeenCalledWith("/workspaces/team/projects/new", {
       scroll: false,
     });
-    await React.act(async () => {
-      await hook.rerender({
-        ...props(),
-        initialGraphId: null,
-      });
-    });
-    // The workbench then renders the blank draft, which hands the hook the presentation
-    // the canvas now holds — the same re-render that replaces the document.
-    await React.act(async () => {
-      await hook.rerender({
-        ...props(),
-        initialGraphId: null,
-      });
-    });
-
+    await hook.rerender(props(null));
+    await hook.rerender(props(null));
     expect(hook.result.current.activeGraph).toBeNull();
-    expect(canvas.held.presentation.cards).toEqual([]);
-    expect(canvas.held.presentation.links).toEqual([]);
+    expect(options.document.cards).toEqual([]);
 
     await React.act(async () => {
-      await hook.result.current.saveCurrentGraph();
+      await hook.result.current.saveCurrentGraph("Next project");
     });
 
-    const document = submittedDocuments()[0];
-    expect(document?.nodes).toEqual([]);
-    // The cards are the canvas' own layout, so a new Project starts with none of
-    // the previous Graph's cards on it.
-    expect(document?.presentation?.links).toEqual([]);
-    expect(document?.presentation?.cards).toEqual([]);
+    expect(submittedDocuments()).toEqual([emptyCanvasDocument()]);
   });
 
   it("keeps the cards a collaborator moved during a delete on the draft it keeps", async () => {
-    const graphA: SavedGraph = {
-      ...savedGraph(GRAPH_A_ID, "Graph with cards", 4),
-      document: {
-        ...savedGraph(GRAPH_A_ID, "Graph with cards", 4).document,
-        nodes: [producerNode],
-        presentation: {
-          views: [],
-          cards: [savedCard],
-          links: [cardLink],
-          bindings: [],
-          annotations: [],
-        },
-      },
-    };
-    stubOpen(graphA);
+    const stored = projectWithCard();
+    const movedCard = { ...savedCard, position: { x: 999, y: 0 } };
+    stubOpen(stored);
     const deleteResponse = deferred<void>();
     api.deleteProject.mockReturnValue(deleteResponse.promise);
-
-    const canvas = presentationCanvas();
     const { options, callbacks } = lifecycleOptions(GRAPH_A_ID);
     options.registry = { ...registry, nodes: [sourceSpec] };
-    callbacks.replacePresentation.mockImplementation(canvas.replace);
-    const props = () => ({
-      ...options,
-      presentation: canvas.held.presentation,
-    });
-
-    const hook = await renderHook(useSavedGraphLifecycle, props());
+    const hook = await renderHook(useSavedGraphLifecycle, options);
     await waitFor(() => hook.result.current.activeGraph?.id === GRAPH_A_ID);
-    await hook.rerender(props());
 
     let deletePromise!: Promise<void>;
     await React.act(async () => {
       deletePromise = hook.result.current.removeSavedGraph(
-        savedGraphSummary(graphA),
+        savedGraphSummary(stored),
       );
       await Promise.resolve();
     });
-
     // The card moves while the delete is in flight. Local editing is paused for the
     // whole delete, so this can only be a command that arrived from the room.
-    canvas.replace({
-      ...canvas.held.presentation,
-      cards: [{ ...savedCard, position: { x: 999, y: 0 } }],
-    });
-    await React.act(async () => {
-      await hook.rerender(props());
-    });
-
+    const moved = { ...options.document, cards: [movedCard] };
+    await hook.rerender({ ...options, document: moved });
     await React.act(async () => {
       deleteResponse.resolve();
       await deletePromise;
     });
 
-    expect(canvas.held.presentation.cards[0]?.position).toEqual({
-      x: 999,
-      y: 0,
-    });
+    // Only the open wrote the canvas: the delete left it as the room had it.
+    expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
     expect(hook.result.current.persistenceError).toContain(
       "remain as an unsaved draft",
     );
@@ -1308,29 +1135,19 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
 });
 
 describe("useSavedGraphLifecycle first save", () => {
-  const draftDocument = {
-    name: "My draft",
-    nodes: [],
-    edges: [],
-    origins: [],
-    agents: [],
-  };
+  const draftDocument = blankCanvas("My draft");
 
-  /** The head a first save creates: the Project takes the name, its Graph is "Main". */
+  /** The head a first save creates. */
   function createdHead(
     overrides: Parameters<typeof projectHead>[1] = {},
   ): CollaborativeHead {
-    return projectHead(savedGraph(GRAPH_A_ID, "My draft"), {
-      graphName: "Main",
-      ...overrides,
-    });
+    return projectHead(savedGraph(GRAPH_A_ID, "My draft"), overrides);
   }
 
   async function renderDraft() {
     api.getCollaborativeHead.mockResolvedValue(createdHead());
-    const syncGraphName = vi.fn();
     const rendered = lifecycleOptions(null, undefined, draftDocument);
-    const options = { ...rendered.options, syncGraphName };
+    const options = rendered.options;
     const hook = await renderHook(useSavedGraphLifecycle, options);
     const save = async (): Promise<SaveOutcome> => {
       let outcome!: SaveOutcome;
@@ -1339,7 +1156,7 @@ describe("useSavedGraphLifecycle first save", () => {
       });
       return outcome;
     };
-    return { ...rendered, options, hook, save, syncGraphName };
+    return { ...rendered, hook, save };
   }
 
   it("answers saved once the Project exists and remembers it", async () => {
@@ -1389,7 +1206,7 @@ describe("useSavedGraphLifecycle first save", () => {
   });
 
   it("keeps the canvas when the room's first head is what it saved", async () => {
-    const { hook, save, callbacks, syncGraphName } = await renderDraft();
+    const { hook, save, callbacks } = await renderDraft();
     await save();
 
     React.act(() => {
@@ -1397,8 +1214,6 @@ describe("useSavedGraphLifecycle first save", () => {
     });
 
     expect(callbacks.replaceDocument).not.toHaveBeenCalled();
-    expect(callbacks.replacePresentation).not.toHaveBeenCalled();
-    expect(syncGraphName).toHaveBeenCalledExactlyOnceWith("Main");
   });
 
   it("rebuilds for a head after the first", async () => {
@@ -1413,7 +1228,6 @@ describe("useSavedGraphLifecycle first save", () => {
     });
 
     expect(callbacks.replaceDocument).toHaveBeenCalledOnce();
-    expect(callbacks.replacePresentation).toHaveBeenCalledOnce();
   });
 
   it.each([

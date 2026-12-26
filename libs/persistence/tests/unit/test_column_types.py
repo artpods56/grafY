@@ -9,7 +9,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.domain.graph_documents import CanvasGraph
 from grafy_core.domain.identity import (
     WorkspaceCapability,
     WorkspaceKind,
@@ -20,11 +20,15 @@ from grafy_core.domain.security_audit import (
     SecurityAuditActorKind,
     SecurityAuditOutcome,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_persistence import schema
 
 
 MODEL_CASES = [
-    (schema.GraphDocumentType, GraphDocument()),
+    (
+        schema.CanvasDocumentType,
+        CanvasDocument(graphs=(CanvasGraph(id="clean", name="Clean"),)),
+    ),
 ]
 ENUM_CASES = [
     (schema.WorkspaceKindType, WorkspaceKind, 16),

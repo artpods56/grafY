@@ -237,7 +237,7 @@ test("switching to compact cancels an active split and leaves the next drag usab
   );
   const nodeId = await card.getAttribute("data-card-id");
   expect(nodeId).toBeTruthy();
-  await page.goto(`${project.path}?graph=main&pane=node:${nodeId}`);
+  await page.goto(`${project.path}?pane=node:${nodeId}`);
   await page.locator("[data-pane-menu]").click();
   await page.getByRole("menuitem", { name: "Split right" }).click();
   const divider = page.getByRole("separator", { name: "Resize split panes" });

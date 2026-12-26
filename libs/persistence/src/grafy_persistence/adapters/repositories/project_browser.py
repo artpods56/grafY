@@ -11,7 +11,7 @@ from grafy_core.domain.projects import (
     ProjectBrowserItem,
     ProjectBrowserLocation,
 )
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from sqlalchemy import String, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,10 +127,10 @@ async def list_accessible(
     rows = (await session.execute(query)).mappings()
     items: list[ProjectBrowserItem] = []
     for row in rows:
-        document = cast(ProjectDocument, row["head_document"])
+        document = cast(CanvasDocument, row["head_document"])
         graph_count = len(document.graphs)
-        node_count = sum(len(graph.document.nodes) for graph in document.graphs)
-        edge_count = sum(len(graph.document.edges) for graph in document.graphs)
+        node_count = len(document.nodes)
+        edge_count = len(document.edges)
         folder_id = row["folder_id"]
         creator_id = row["creator_id"]
         items.append(

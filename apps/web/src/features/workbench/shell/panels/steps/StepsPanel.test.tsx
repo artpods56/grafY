@@ -348,19 +348,7 @@ describe("Graphs panel", () => {
     );
   }
 
-  it("reuses a named graph as a step from its actions", () => {
-    const onReuseAsStep = vi.fn();
-    mount({ onReuseAsStep });
-
-    actions();
-    click(menuItem("Reuse as a step"));
-
-    expect(onReuseAsStep).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "maps", kind: "named" }),
-    );
-  });
-
-  it("offers no reuse where the Project cannot take a new Graph", () => {
+  it("offers no reuse of a named Graph as a copied step", () => {
     mount();
 
     actions();
@@ -694,26 +682,20 @@ describe("Graphs panel", () => {
   });
 
   describe("the Project's Graphs", () => {
-    function projectGraph(id: string, name: string, calls: string[] = []) {
-      return {
-        id,
-        name,
-        document: {
-          nodes: calls.map((callee) => ({
-            id: `call-${callee}`,
-            kind: "call",
-            operator_id: callee,
-          })),
-        },
-      };
-    }
-    const main = projectGraph("main", "Main", ["sub"]);
-    const sub = projectGraph("sub", "Normalise spelling");
-    const report = projectGraph("report", "Report");
+    const main = { id: "main", name: "Main" };
+    const sub = { id: "sub", name: "Normalise spelling" };
+    const report = { id: "report", name: "Report" };
+    const callOfSub = {
+      id: "call-sub",
+      kind: "call",
+      operator_id: "sub",
+      graph_id: "main",
+    };
 
     function mountGraphs(overrides: Record<string, unknown> = {}) {
       const graphMenu = {
         graphs: [main, sub, report],
+        nodes: [callOfSub],
         openGraph: main,
         canEdit: true,
         canDelete: true,
@@ -787,14 +769,21 @@ describe("Graphs panel", () => {
       expect(menu.requestDelete).toHaveBeenCalledWith("main");
     });
 
-    it("disables Delete on the only Graph", () => {
-      mountGraphs({ graphs: [report], openGraph: report, canDelete: false });
+    it("offers Delete on the only Graph", () => {
+      const menu = mountGraphs({ graphs: [report], openGraph: report });
 
       click(get('[aria-label="Actions for Report"]'));
+      click(menuItem("Delete graph…"));
 
-      expect(menuItem("Delete graph…").getAttribute("aria-disabled")).toBe(
-        "true",
-      );
+      expect(menu.requestDelete).toHaveBeenCalledWith("report");
+    });
+
+    it("offers a first Graph in a Project that has none", () => {
+      const menu = mountGraphs({ graphs: [], nodes: [], openGraph: null });
+
+      click(button("New graph…"));
+
+      expect(menu.add).toHaveBeenCalledOnce();
     });
 
     it("hides the list from a viewer of a single-Graph Project", () => {

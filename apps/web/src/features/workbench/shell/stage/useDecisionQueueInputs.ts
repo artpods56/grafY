@@ -12,7 +12,7 @@
 
 import * as React from "react";
 
-import type { ArtifactRef, SavedGraphOrigin } from "@/lib/api";
+import type { ArtifactRef, CanvasOrigin } from "@/lib/api";
 
 import type { WorkflowEdge } from "../../authoring/types";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
@@ -47,7 +47,7 @@ function edgeIsEnabled(edge: WorkflowEdge): boolean {
 }
 
 /** The exact artifact an origin holds; a sequence contributes its first. */
-function originArtifactRef(origin: SavedGraphOrigin): ArtifactRef | null {
+function originArtifactRef(origin: CanvasOrigin): ArtifactRef | null {
   return cardArtifactRefs(origin.value)[0] ?? null;
 }
 
@@ -56,7 +56,7 @@ function portSource(
   nodeId: string,
   port: string,
   edges: readonly WorkflowEdge[],
-  origins: readonly SavedGraphOrigin[],
+  origins: readonly CanvasOrigin[],
 ): DecisionPortSource | null {
   const edge = edges.find(
     (entry) =>
@@ -79,7 +79,7 @@ function portSource(
 export function resolveDecisionQueuePorts(input: {
   readonly nodeId: string;
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
 }): DecisionQueuePorts {
   const { nodeId, edges, origins } = input;
   const decisionsOrigin = origins.find(
@@ -124,14 +124,13 @@ export interface DecisionQueueInputs {
 export function useDecisionQueueInputs(input: {
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly refreshToken: number;
   readonly nodeId: string | null;
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
 }): DecisionQueueInputs {
-  const { workspaceId, projectId, graphId, refreshToken, nodeId } = input;
+  const { workspaceId, projectId, refreshToken, nodeId } = input;
   const ports = React.useMemo(() => {
     if (!nodeId)
       return { items: null, candidates: null, decisionsOrigin: null };
@@ -148,7 +147,6 @@ export function useDecisionQueueInputs(input: {
   const stored = useInstanceOutputs({
     workspaceId,
     projectId: feed ? projectId : null,
-    graphId: feed ? graphId : null,
     nodeId: producerId,
     resultFingerprint: feed
       ? (input.instanceStates[producerId]?.last_result_fingerprint ?? null)
@@ -162,7 +160,6 @@ export function useDecisionQueueInputs(input: {
   const candidatesStored = useInstanceOutputs({
     workspaceId,
     projectId: candidatesFeed ? projectId : null,
-    graphId: candidatesFeed ? graphId : null,
     nodeId: candidatesProducerId,
     resultFingerprint: candidatesFeed
       ? (input.instanceStates[candidatesProducerId]?.last_result_fingerprint ??

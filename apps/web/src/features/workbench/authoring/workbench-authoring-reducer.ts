@@ -18,8 +18,8 @@ import {
 import type { XYPosition } from "./types";
 
 /**
- * Pure authoring state for one open graph: the document, its node overlays,
- * the three selection sets and drag overrides. What the shell shows around
+ * Pure authoring state for the Project's canvas: the document, its node
+ * overlays, what is selected of each kind and drag overrides. What the shell shows around
  * the canvas (popovers, dialogs, card folds) lives in
  * `shell/session/shell-ui-reducer.ts`.
  */
@@ -30,7 +30,9 @@ export interface WorkbenchAuthoringState {
   readonly error: string | null;
   readonly selectedNodeIds: ReadonlySet<string>;
   readonly selectedEdgeIds: ReadonlySet<string>;
-  readonly selectedAgentIds: ReadonlySet<string>;
+  readonly selectedCardIds: ReadonlySet<string>;
+  readonly selectedNoteIds: ReadonlySet<string>;
+  readonly selectedGraphIds: ReadonlySet<string>;
   readonly positionOverrides: Readonly<Record<string, XYPosition>>;
   readonly fitRevision: number;
 }
@@ -58,7 +60,9 @@ export type WorkbenchAuthoringAction =
     }
   | { readonly kind: "setSelectedNodeIds"; readonly ids: ReadonlySet<string> }
   | { readonly kind: "setSelectedEdgeIds"; readonly ids: ReadonlySet<string> }
-  | { readonly kind: "setSelectedAgentIds"; readonly ids: ReadonlySet<string> }
+  | { readonly kind: "setSelectedCardIds"; readonly ids: ReadonlySet<string> }
+  | { readonly kind: "setSelectedNoteIds"; readonly ids: ReadonlySet<string> }
+  | { readonly kind: "setSelectedGraphIds"; readonly ids: ReadonlySet<string> }
   | {
       readonly kind: "setPositionOverrides";
       readonly overrides: Readonly<Record<string, XYPosition>>;
@@ -71,10 +75,6 @@ export type WorkbenchAuthoringEffect =
   | { readonly kind: "reportBlockedError"; readonly message: string }
   | { readonly kind: "clearRunError" }
   | {
-      readonly kind: "pruneArtifactCardEdges";
-      readonly nodeIds: readonly string[];
-    }
-  | {
       readonly kind: "syncRoomCommands";
       readonly commands: readonly GraphCommand[];
       readonly before: AuthoredGraphDocument;
@@ -86,10 +86,14 @@ export const DEFAULT_AUTHORED_DOCUMENT: AuthoredGraphDocument = {
   // A new Project's name until someone names it; must equal NEW_GRAPH_NAME, or
   // an untouched draft would count as edited and save itself.
   name: t("project.untitled"),
+  graphs: [],
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
+  cards: [],
+  bindings: [],
+  notes: [],
+  views: [],
 };
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -103,7 +107,9 @@ export function initialWorkbenchAuthoringState(): WorkbenchAuthoringState {
     error: null,
     selectedNodeIds: EMPTY_IDS,
     selectedEdgeIds: EMPTY_IDS,
-    selectedAgentIds: EMPTY_IDS,
+    selectedCardIds: EMPTY_IDS,
+    selectedNoteIds: EMPTY_IDS,
+    selectedGraphIds: EMPTY_IDS,
     positionOverrides: EMPTY_OVERRIDES,
     fitRevision: 0,
   };
@@ -149,9 +155,15 @@ export function workbenchAuthoringReducer(
     case "setSelectedEdgeIds":
       if (sameStringSet(action.ids, state.selectedEdgeIds)) return state;
       return { ...state, selectedEdgeIds: action.ids };
-    case "setSelectedAgentIds":
-      if (sameStringSet(action.ids, state.selectedAgentIds)) return state;
-      return { ...state, selectedAgentIds: action.ids };
+    case "setSelectedCardIds":
+      if (sameStringSet(action.ids, state.selectedCardIds)) return state;
+      return { ...state, selectedCardIds: action.ids };
+    case "setSelectedNoteIds":
+      if (sameStringSet(action.ids, state.selectedNoteIds)) return state;
+      return { ...state, selectedNoteIds: action.ids };
+    case "setSelectedGraphIds":
+      if (sameStringSet(action.ids, state.selectedGraphIds)) return state;
+      return { ...state, selectedGraphIds: action.ids };
     case "setPositionOverrides":
       if (action.overrides === state.positionOverrides) return state;
       return { ...state, positionOverrides: action.overrides };
@@ -215,10 +227,6 @@ function applyCommands(
         })
       : reduced;
 
-  const removedNodes = removedNodeIds(action.commands);
-  if (removedNodes.length > 0) {
-    exec({ kind: "pruneArtifactCardEdges", nodeIds: removedNodes });
-  }
   exec({ kind: "clearRunError" });
   if (action.options?.syncRoom !== false) {
     exec({
@@ -242,9 +250,17 @@ function applyCommands(
       state.selectedEdgeIds,
       idsOf(after.document.edges),
     ),
-    selectedAgentIds: pruneIdSet(
-      state.selectedAgentIds,
-      idsOf(after.document.agents),
+    selectedCardIds: pruneIdSet(
+      state.selectedCardIds,
+      idsOf(after.document.cards),
+    ),
+    selectedNoteIds: pruneIdSet(
+      state.selectedNoteIds,
+      idsOf(after.document.notes),
+    ),
+    selectedGraphIds: pruneIdSet(
+      state.selectedGraphIds,
+      idsOf(after.document.graphs),
     ),
     positionOverrides: EMPTY_OVERRIDES,
   };
@@ -278,18 +294,11 @@ function replaceDocument(
     error: null,
     selectedNodeIds: EMPTY_IDS,
     selectedEdgeIds: EMPTY_IDS,
-    selectedAgentIds: EMPTY_IDS,
+    selectedCardIds: EMPTY_IDS,
+    selectedNoteIds: EMPTY_IDS,
+    selectedGraphIds: EMPTY_IDS,
     positionOverrides: EMPTY_OVERRIDES,
   };
-}
-
-function removedNodeIds(commands: readonly GraphCommand[]): string[] {
-  const nodeIds: string[] = [];
-  for (const command of commands) {
-    if (command.kind !== "remove_nodes") continue;
-    for (const nodeId of command.node_ids) nodeIds.push(nodeId);
-  }
-  return nodeIds;
 }
 
 function idsOf(items: readonly { readonly id: string }[]): Set<string> {

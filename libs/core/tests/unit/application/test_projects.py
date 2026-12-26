@@ -17,14 +17,14 @@ from grafy_testkit.fakes.projects import (
 )
 
 from grafy_core.application.projects import ProjectService
-from grafy_core.domain.collaboration import empty_project_document
+from grafy_core.domain.collaboration import empty_canvas_document
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
     NotFoundError,
     ProjectFolderNameConflictError,
     UserDisabledError,
 )
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import CanvasNode, GraphPoint
 from grafy_core.domain.identity import (
     ActorContext,
     User,
@@ -33,7 +33,7 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.domain.projects import ProjectCheckpoint, ProjectFolder
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 
 
 def actor_for(user: User) -> ActorContext:
@@ -80,12 +80,12 @@ class Harness:
         *,
         name: str,
         actor: ActorContext | None = None,
-        document: ProjectDocument | None = None,
+        document: CanvasDocument | None = None,
     ):
         project, _head = self.store.seed_project(
             workspace_id=workspace.id,
             name=name,
-            document=empty_project_document("main") if document is None else document,
+            document=empty_canvas_document() if document is None else document,
             created_by_user_id=None if actor is None else actor.user_id,
         )
         return project
@@ -162,7 +162,7 @@ async def test_browser_listing_shows_head_state_and_only_visible_workspaces(
     assert item.draft.checkpoint_sequence == 0
     assert item.draft.checkpoint_revision == 1
     assert (item.draft.graph_count, item.draft.node_count, item.draft.edge_count) == (
-        1,
+        0,
         0,
         0,
     )
@@ -657,38 +657,30 @@ def _seed_checkpoint(
     *,
     revision: int,
     name: str,
-    document: ProjectDocument | None = None,
+    document: CanvasDocument | None = None,
 ) -> ProjectCheckpoint:
     checkpoint = ProjectCheckpoint(
         workspace_id=workspace_id,
         project_id=project_id,
         revision=revision,
         name=name,
-        document=empty_project_document("main") if document is None else document,
+        document=empty_canvas_document() if document is None else document,
         created_at=datetime(2026, 1, revision + 1, tzinfo=UTC),
     )
     harness.store.checkpoints[(project_id, revision)] = checkpoint
     return checkpoint
 
 
-def _project_document_with_artifact(artifact_id: UUID) -> ProjectDocument:
-    return ProjectDocument(
-        graphs=(
-            GraphDefinition(
-                id="main",
-                name="Main",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="upload-1",
-                            operator_id="file.upload",
-                            operator_version=1,
-                            position=GraphPoint(x=0, y=0),
-                            config={"artifact_id": str(artifact_id)},
-                        ),
-                    )
-                ),
+def _project_document_with_artifact(artifact_id: UUID) -> CanvasDocument:
+    return CanvasDocument(
+        nodes=(
+            CanvasNode(
+                kind="builtin",
+                id="upload-1",
+                operator_id="file.upload",
+                operator_version=1,
+                position=GraphPoint(x=0, y=0),
+                config={"artifact_id": str(artifact_id)},
             ),
         )
     )

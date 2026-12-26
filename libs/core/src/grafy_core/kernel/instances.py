@@ -6,33 +6,34 @@ from types import MappingProxyType
 from typing import Literal
 
 from grafy_core.domain.graph_documents import (
-    GraphEdge,
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphInputPlug,
-    GraphNode,
-    GraphOrigin,
 )
+from grafy_core.kernel.interface import CallabilityIssue
 
 
 @dataclass(frozen=True, slots=True)
 class InstanceKey:
-    """``(project, graph, call path, node id[, map index])``.
+    """``(project, call path, node id[, map index])``.
 
-    ``call_path`` lists the ids of the call nodes entered to reach ``graph_id``,
-    outermost first. It is empty for a Graph run directly. ``map_index`` is
-    reserved for MAP items and stays ``None`` until that decision is made.
+    ``call_path`` lists the ids of the call nodes entered to reach the node,
+    outermost first. It is empty for a step that runs where it stands on the
+    canvas. The Graph a step belongs to is not part of its identity, so naming a
+    Graph around it keeps its result. ``map_index`` is reserved for MAP items and
+    stays ``None`` until that decision is made.
     """
 
     project_id: str
-    graph_id: str
     call_path: tuple[str, ...]
     node_id: str
     map_index: int | None = None
 
     @property
-    def sort_key(self) -> tuple[str, str, tuple[str, ...], str, int]:
+    def sort_key(self) -> tuple[str, tuple[str, ...], str, int]:
         return (
             self.project_id,
-            self.graph_id,
             self.call_path,
             self.node_id,
             -1 if self.map_index is None else self.map_index,
@@ -44,13 +45,13 @@ class Connection:
     """One enabled incoming edge, resolved to the upstream instance it reads.
 
     ``edge`` carries the transport (ports, plug, collection mode, projection,
-    conversion path). Its ``from_node`` / ``to_node`` ids are those of the
-    graph the edge was written in, not of the expanded instances; ``source``
-    is the authoritative upstream.
+    conversion path). Its ``from_node`` / ``to_node`` ids are those the edge was
+    written with, not of the expanded instances; ``source`` is the authoritative
+    upstream.
     """
 
     source: InstanceKey
-    edge: GraphEdge
+    edge: CanvasEdge
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +65,9 @@ class ExpandedInstance:
     """
 
     key: InstanceKey
-    node: GraphNode
+    node: CanvasNode
     connections: tuple[Connection, ...]
-    origins: tuple[GraphOrigin, ...]
+    origins: tuple[CanvasOrigin, ...]
     refresh_generation: int = 0
 
 
@@ -98,8 +99,17 @@ class BrokenConnection:
 
 
 @dataclass(frozen=True, slots=True)
+class UninvocableCall:
+    """A placed call node whose Graph cannot run as one step."""
+
+    call: InstanceKey
+    callee_id: str
+    issues: tuple[CallabilityIssue, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ExpandedGraph:
-    """Every instance of one target Graph, call nodes inlined.
+    """Every instance of a canvas or of one called Graph, call nodes inlined.
 
     ``order`` is a deterministic topological order over ``connections``.
     Call nodes are not instances: an edge into a call connects straight to the
@@ -111,14 +121,19 @@ class ExpandedGraph:
     ``broken`` lists the connections expansion could not place. The instances are
     wired as if those did not exist, so nothing that depends on one may run
     (``broken_connections`` in ``kernel/expansion.py``).
+
+    A tolerant expansion also leaves out what it cannot place and says so:
+    ``uninvocable`` holds the calls it did not enter, and ``cyclic`` the instances
+    and calls in, or downstream of, a dependency cycle.
     """
 
     project_id: str
-    graph_id: str
     instances: Mapping[InstanceKey, ExpandedInstance]
     order: tuple[InstanceKey, ...]
     calls: Mapping[InstanceKey, tuple[InstanceKey, ...]] = MappingProxyType({})
     broken: tuple[BrokenConnection, ...] = ()
+    uninvocable: tuple[UninvocableCall, ...] = ()
+    cyclic: tuple[InstanceKey, ...] = ()
 
 
 def numbered_plug_id(port: str, position: int) -> str:
@@ -130,7 +145,7 @@ def numbered_plug_id(port: str, position: int) -> str:
     return f"{port}#{position}"
 
 
-def with_numbered_plugs(node: GraphNode, port: str, count: int) -> GraphNode:
+def with_numbered_plugs(node: CanvasNode, port: str, count: int) -> CanvasNode:
     """``node`` with ``count`` numbered plugs in place of its own on ``port``."""
     kept = tuple(plug for plug in node.input_plugs if plug.port != port)
     supplied = tuple(

@@ -296,14 +296,14 @@ def test_mcp_places_an_authored_artifact_and_can_replace_its_bound_origin(
             )
             head = stage.ok(
                 "get_project",
-                {"project_id": project["id"], "graph_id": "main"},
+                {"project_id": project["id"]},
                 token=token,
             )
-            document = head["document"]["graphs"][0]["document"]
-            card = document["presentation"]["cards"][0]
+            document = head["document"]
+            card = document["cards"][0]
             origin = document["origins"][0]
             assert card["id"] == card_id
-            assert card["artifact_ref"]["artifact_id"] == prior
+            assert card["source"]["artifact_ref"]["artifact_id"] == prior
             assert origin["source_card_ids"] == [card_id]
             assert origin["value"]["artifact_id"] == prior
 
@@ -346,12 +346,17 @@ def test_an_agent_authors_runs_and_reads_a_graph(tmp_path: Path) -> None:
         project = stage.ok("create_project", {"name": "Agent built"}, token=token)
         authored = stage.ok(
             "author_graph",
-            {"project_id": project["id"], "graph_id": "main", **_counting_graph()},
+            {
+                "project_id": project["id"],
+                "graph_id": "main",
+                "graph_name": "Counting",
+                **_counting_graph(),
+            },
             token=token,
         )
         head = stage.ok(
             "get_project",
-            {"project_id": project["id"], "graph_id": "main"},
+            {"project_id": project["id"]},
             token=token,
         )
         run = stage.ok(
@@ -366,7 +371,7 @@ def test_an_agent_authors_runs_and_reads_a_graph(tmp_path: Path) -> None:
         )
         result = stage.ok(
             "get_instance_result",
-            {"project_id": project["id"], "graph_id": "main", "node_id": "count"},
+            {"project_id": project["id"], "node_id": "count"},
             token=token,
         )
         projects = stage.ok("list_projects", {}, token=token)
@@ -374,14 +379,18 @@ def test_an_agent_authors_runs_and_reads_a_graph(tmp_path: Path) -> None:
     assert workspace["id"] == str(stage.workspace.id)
     assert set(workspace["capabilities"]) == {scope.value for scope in EDITOR_SCOPES}
     assert authored["checkpointed"] is True
-    document = head["document"]["graphs"][0]["document"]
+    document = head["document"]
     assert [node["id"] for node in document["nodes"]] == [
         "two",
         "three",
         "collect",
         "count",
     ]
-    assert document["presentation"]["links"][0]["target_card_id"] == "card-count"
+    (graph,) = document["graphs"]
+    assert (graph["id"], graph["name"]) == ("main", "Counting")
+    (card,) = document["cards"]
+    assert card["source"]["node_id"] == "count"
+    assert {item["graph_id"] for item in (*document["nodes"], card)} == {"main"}
     assert finished["status"] == "succeeded", finished
     assert result["instance"]["state"] == "fresh"
     assert "count" in result["outputs"]
@@ -461,7 +470,7 @@ def test_an_agent_authors_a_reusable_graph_with_open_inputs(tmp_path: Path) -> N
         head = stage.ok("get_project", {"project_id": project["id"]}, token=token)
 
     assert authored["checkpointed"] is True
-    document = head["document"]["graphs"][0]["document"]
+    document = head["document"]
     assert [node["id"] for node in document["nodes"]] == ["merge"]
     assert document["edges"] == []
 
@@ -567,7 +576,7 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
         )
         result = stage.ok(
             "get_instance_result",
-            {"project_id": project["id"], "graph_id": "main", "node_id": "import"},
+            {"project_id": project["id"], "node_id": "import"},
             token=token,
         )
         assert finished["status"] == "succeeded", result["instance"]["error"]
@@ -585,7 +594,7 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
         )
         head = stage.ok(
             "get_project",
-            {"project_id": project["id"], "graph_id": "main"},
+            {"project_id": project["id"]},
             token=token,
         )
 
@@ -594,9 +603,9 @@ def test_an_agent_imports_a_csv_and_queries_the_table(tmp_path: Path) -> None:
     assert [column["title"] for column in schema["columns"]] == ["site", "period"]
     assert page["total_rows"] == 3
     assert roman["row_indices"] == [0, 2]
-    document = head["document"]["graphs"][0]["document"]
+    document = head["document"]
     assert document["origins"][0]["source_card_ids"] == ["card-file"]
-    assert document["presentation"]["bindings"][0]["effects"] == ["filter"]
+    assert document["bindings"][0]["effects"] == ["filter"]
 
 
 def test_an_origin_resolves_the_exact_library_reference(tmp_path: Path) -> None:
@@ -652,11 +661,11 @@ def test_an_origin_resolves_the_exact_library_reference(tmp_path: Path) -> None:
         )
         head = stage.ok(
             "get_project",
-            {"project_id": project["id"], "graph_id": "main"},
+            {"project_id": project["id"]},
             token=token,
         )
 
-    origin = head["document"]["graphs"][0]["document"]["origins"][0]
+    origin = head["document"]["origins"][0]
     assert origin["value"]["content_hash"] == uploaded["content_hash"]
     assert origin["source_card_ids"] is None
     assert unknown["isError"] is True

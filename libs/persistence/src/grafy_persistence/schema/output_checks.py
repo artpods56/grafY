@@ -19,7 +19,6 @@ output_checks = Table(
     metadata,
     Column("workspace_id", SaUuid(as_uuid=True), primary_key=True),
     Column("project_id", SaUuid(as_uuid=True), primary_key=True),
-    Column("graph_id", String(255), primary_key=True),
     Column("node_id", String(255), primary_key=True),
     Column("port", String(255), primary_key=True),
     # The source item id, ``index:{n}``, or ``whole`` for a single output.

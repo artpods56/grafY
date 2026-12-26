@@ -164,7 +164,7 @@ describe("useCardCommands", () => {
       cardLayer: {
         nodes: [],
         edges: [OUTPUT_LINK],
-        annotations: [],
+        notes: [],
       } as unknown as ArtifactCardCanvasState,
       nodes: [],
       mutateCache: mutateCache as unknown as CardCommandsDeps["mutateCache"],
@@ -198,7 +198,7 @@ describe("useCardCommands", () => {
       cardLayer: {
         nodes: [],
         edges: [],
-        annotations: [],
+        notes: [],
         views: [],
         bindings: [],
       },
@@ -320,7 +320,7 @@ describe("useCardCommands", () => {
             },
           ],
           edges: [],
-          annotations: [],
+          notes: [],
           bindings: [],
         },
         duplicateArtifactCard,
@@ -395,7 +395,7 @@ describe("useCardCommands", () => {
           ],
           edges: [],
           bindings: [],
-          annotations: [],
+          notes: [],
         },
       });
       props().onArtifactEdit?.("card");
@@ -433,7 +433,7 @@ describe("useCardCommands", () => {
         ],
         edges: [],
         bindings: [],
-        annotations: [],
+        notes: [],
       },
     });
 

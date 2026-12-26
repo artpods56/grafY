@@ -9,8 +9,8 @@ import {
   type ArtifactRef,
   type NodeRegistry,
   type NodeSpec,
-  type SavedGraphNode,
-  type SavedGraphOrigin,
+  type CanvasNode,
+  type CanvasOrigin,
 } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { getInstanceResult } from "@/lib/api/runs";
@@ -111,24 +111,10 @@ import type { ReviewTarget } from "./use-review-route";
 /** Marks are read again this often while Review is open (§8.4, D15). */
 export const CHECKS_REFRESH_MS = 20_000;
 
-type ChecksKey = readonly [
-  "output-checks",
-  string,
-  string,
-  string,
-  string,
-  string,
-];
+type ChecksKey = readonly ["output-checks", string, string, string, string];
 
-function loadChecks([
-  ,
-  workspaceId,
-  projectId,
-  graphId,
-  nodeId,
-  port,
-]: ChecksKey) {
-  return getOutputChecks(workspaceId, projectId, { graphId, nodeId, port });
+function loadChecks([, workspaceId, projectId, nodeId, port]: ChecksKey) {
+  return getOutputChecks(workspaceId, projectId, { nodeId, port });
 }
 
 /** What Review needs from the Workbench to save corrections (§8.3). */
@@ -147,7 +133,7 @@ export interface ReviewCorrectionsHost {
     spec: NodeSpec,
     besideNodeId: string,
     bindings: Readonly<Record<string, { id: string; schema_version: number }>>,
-  ) => SavedGraphNode | null;
+  ) => CanvasNode | null;
   /** The Corrections step was added: hold it once Review closes. */
   readonly onStepAdded: (nodeId: string) => void;
   /**
@@ -174,13 +160,12 @@ function ancestorsOf(nodeId: string, edges: readonly WorkflowEdge[]): string[] {
   return [...seen].sort();
 }
 
-type UpstreamKey = readonly ["review-upstream", string, string, string, string];
+type UpstreamKey = readonly ["review-upstream", string, string, string];
 
 async function loadUpstream([
   ,
   workspaceId,
   projectId,
-  graphId,
   joined,
 ]: UpstreamKey): Promise<Record<string, Record<string, ArtifactOutputValue>>> {
   const ids = joined
@@ -190,7 +175,6 @@ async function loadUpstream([
   const results = await Promise.all(
     ids.map((nodeId) =>
       getInstanceResult(workspaceId, projectId, {
-        graph_id: graphId,
         node_id: nodeId,
         call_path: [],
       })
@@ -215,7 +199,7 @@ export interface ReviewSessionInput {
   readonly openOutput: (output: ReviewableOutput) => void;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
-  readonly origins: readonly SavedGraphOrigin[];
+  readonly origins: readonly CanvasOrigin[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;
   readonly registry: NodeRegistry | null;
@@ -295,7 +279,6 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   const stored = useInstanceOutputs({
     workspaceId,
     projectId,
-    graphId,
     nodeId,
     resultFingerprint: node ? fingerprint : null,
     refreshToken,
@@ -343,8 +326,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     )
     .join(",");
   const upstreamKey: UpstreamKey | null =
-    projectId && graphId && ancestors.length > 0
-      ? ["review-upstream", workspaceId, projectId, graphId, upstreamJoined]
+    projectId && ancestors.length > 0
+      ? ["review-upstream", workspaceId, projectId, upstreamJoined]
       : null;
   const upstream = useSWR(upstreamKey, loadUpstream, {
     keepPreviousData: true,
@@ -466,8 +449,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   );
 
   const checksKey: ChecksKey | null =
-    target && projectId && graphId && !viewingHistory
-      ? ["output-checks", workspaceId, projectId, graphId, nodeId, port]
+    target && projectId && !viewingHistory
+      ? ["output-checks", workspaceId, projectId, nodeId, port]
       : null;
   const checks = useSWR(checksKey, loadChecks, {
     refreshInterval: CHECKS_REFRESH_MS,
@@ -740,8 +723,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
 
   // --- Writing marks and corrections ------------------------------------
   const writeChecks = (writes: ReturnType<typeof checkWrite>[]) => {
-    if (!checksKey || !projectId || !graphId) return;
-    const address = { graphId, nodeId, port };
+    if (!checksKey || !projectId) return;
+    const address = { nodeId, port };
     const now = new Date().toISOString();
     const optimistic = (current?: OutputCheckList): OutputCheckList => {
       const keys = new Set(writes.map((write) => write.item_key));

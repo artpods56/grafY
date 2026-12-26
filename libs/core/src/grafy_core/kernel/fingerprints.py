@@ -21,12 +21,13 @@ collection mode and conversion path. The upstream fingerprint is what makes the
 digest transitive: an upstream configuration change moves the upstream digest
 and therefore every descendant's, while an unchanged subtree keeps its result.
 
-Everything else stays out. Node ids, positions, layout and canvas routing,
-edge and origin ids, and the ``InstanceKey`` itself — project, graph, call path,
-node id, map index — never enter a digest, so two instances with identical
+Everything else stays out. The Graph a step belongs to, node ids, positions, layout and canvas routing,
+edge and origin ids, and the ``InstanceKey`` itself — project, call path, node
+id, map index — never enter a digest, so two instances with identical
 content and identical upstream fingerprints get the same fingerprint wherever
 they sit. That equality is what lets two calls of the same Graph with the same
-inputs compute once and share one stored result.
+inputs compute once and share one stored result. An origin's ``role`` stays out too:
+it decides what a call sees, not what the step computes.
 
 The walk follows ``graph.order``, which is already topological: an instance can
 only be fingerprinted once every instance feeding it has been. A connection
@@ -73,10 +74,7 @@ def _describe(key: InstanceKey) -> str:
     """Name one instance in an error message (never in a digest)."""
     call_path = "/".join(key.call_path) if key.call_path else "(root)"
     map_index = "" if key.map_index is None else f" map_index={key.map_index}"
-    return (
-        f"instance node={key.node_id!r} graph={key.graph_id!r} "
-        f"call_path={call_path}{map_index}"
-    )
+    return f"instance node={key.node_id!r} call_path={call_path}{map_index}"
 
 
 def _fed_plugs(instance: ExpandedInstance) -> set[str]:

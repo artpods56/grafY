@@ -9,7 +9,6 @@ from types import ModuleType
 import pytest
 
 import grafy_core.runtime.in_memory as in_memory
-import grafy_core.runtime.in_memory.agents as agents_module
 import grafy_core.runtime.in_memory.artifacts as artifacts_module
 import grafy_core.runtime.in_memory.collaboration as collaboration_module
 import grafy_core.runtime.in_memory.output_checks as output_checks_module
@@ -29,7 +28,6 @@ MONOLITH = REPO_ROOT / "libs/core/src/grafy_core/runtime/in_memory.py"
 STORE = "store"
 UNIT_OF_WORK = "uow"
 REPOSITORIES = (
-    "agents",
     "artifacts",
     "collaboration",
     "output_checks",
@@ -45,7 +43,6 @@ ALLOWED_IMPORTS: dict[str, frozenset[str]] = {
     UNIT_OF_WORK: frozenset({STORE, *REPOSITORIES}),
 }
 MODULES: dict[str, ModuleType] = {
-    "agents": agents_module,
     "artifacts": artifacts_module,
     "collaboration": collaboration_module,
     "output_checks": output_checks_module,
@@ -57,8 +54,6 @@ MODULES: dict[str, ModuleType] = {
     "workspace_packs": workspace_packs_module,
 }
 FACADE_CLASSES = (
-    "InMemoryAgentConversationRepository",
-    "InMemoryAgentTurnRepository",
     "InMemoryArtifactRepository",
     "InMemoryCollaborationRepository",
     "InMemoryDataStore",

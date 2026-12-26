@@ -14,7 +14,6 @@ class NodeSecretsEndpoints(BaseEndpoints):
         *,
         project_id: UUID | str,
         workspace_id: UUID | str,
-        graph_id: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[wire.ProjectNodeSecretsResponse]:
         return await self._request(
@@ -22,7 +21,6 @@ class NodeSecretsEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/node-secrets",
             wire.ProjectNodeSecretsResponse,
-            params={"graph_id": graph_id},
             headers=headers,
         )
 
@@ -30,7 +28,6 @@ class NodeSecretsEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         node_id: str,
         name: str,
         workspace_id: UUID | str,
@@ -40,7 +37,7 @@ class NodeSecretsEndpoints(BaseEndpoints):
         return await self._request(
             "set_shared_binding",
             "PUT",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/nodes/{segment(node_id)}/secrets/{segment(name)}/shared-binding",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/secrets/{segment(name)}/shared-binding",
             wire.NodeSecretStatusResponse,
             body=body,
             headers=headers,
@@ -50,7 +47,6 @@ class NodeSecretsEndpoints(BaseEndpoints):
         self,
         *,
         project_id: UUID | str,
-        graph_id: str,
         node_id: str,
         name: str,
         workspace_id: UUID | str,
@@ -60,7 +56,7 @@ class NodeSecretsEndpoints(BaseEndpoints):
         return await self._request(
             "verify_node_secret",
             "POST",
-            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/graphs/{segment(graph_id)}/nodes/{segment(node_id)}/secrets/{segment(name)}/verify",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/secrets/{segment(name)}/verify",
             wire.CredentialVerificationResponse,
             body=body,
             headers=headers,

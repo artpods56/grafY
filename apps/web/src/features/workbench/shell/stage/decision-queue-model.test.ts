@@ -829,6 +829,7 @@ describe("buildInlineDecisionInsertCommands", () => {
         config: { key_column: "reference_id" },
         input_plugs: [],
         artifact_type_bindings: [],
+        refresh_generation: 0,
       },
       sourceNodeId: "match",
       sourcePort: "matched",
@@ -864,6 +865,7 @@ describe("buildInlineDecisionInsertCommands", () => {
         config: { key_column: "ref_key" },
         input_plugs: [],
         artifact_type_bindings: [],
+        refresh_generation: 0,
       },
       sourceNodeId: "match-1",
       sourcePort: "matched",
@@ -1008,7 +1010,6 @@ describe("proposed and handback buckets", () => {
     sources: [{ kind: "candidate", label: "GeoNames 12345" }],
   };
   const CONTEXT: InspectionContext = {
-    graph_id: "graph-1",
     view_id: "view-1",
     view_title: "Historical sources",
     active_pane_id: "pane-a",

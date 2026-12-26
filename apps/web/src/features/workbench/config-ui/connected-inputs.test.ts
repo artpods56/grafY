@@ -4,7 +4,7 @@ import type {
   ArtifactConversionSpec,
   ArtifactRef,
   ArtifactTypeSpec,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
@@ -69,11 +69,12 @@ const ref: ArtifactRef = {
   schema_version: text.schema_version,
 };
 
-function savedOrigin(value: SavedGraphOrigin["value"]): SavedGraphOrigin {
+function savedOrigin(value: CanvasOrigin["value"]): CanvasOrigin {
   return {
     id: "origin",
     to_node: "target",
     to_port: "input",
+    role: "constant",
     collection_mode: "direct",
     conversion_path: [],
     value,

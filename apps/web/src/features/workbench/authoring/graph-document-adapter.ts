@@ -1,7 +1,7 @@
 import {
   applyGraphCommandNormalized,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
   executionInvalidatedNodeIds,
   type AuthoredGraphDocument,
   type GraphCommand,
@@ -64,7 +64,7 @@ export function reduceWorkbenchAuthoringState(
   action: WorkbenchAuthoringAction,
 ): WorkbenchAuthoringState {
   if (action.kind === "replace_document") {
-    const document = authoredGraphDocument(createGraphDraft(action.document));
+    const document = authoredGraphDocument(createCanvasDraft(action.document));
     return {
       document,
       nodeOverlays: action.nodeOverlays,
@@ -79,9 +79,9 @@ export function reduceWorkbenchAuthoringState(
   }
 
   try {
-    // Normalize the starting document once per batch, then apply each command
-    // through the canonical transition without re-normalizing per command.
-    let nextDocument = authoredGraphDocument(createGraphDraft(state.document));
+    // The state holds a normalized document, so nothing an edit leaves alone is
+    // copied: a step the batch did not touch stays the same object.
+    let nextDocument = state.document;
     const invalidatedNodeIds = new Set<string>();
     for (const command of action.commands) {
       for (const nodeId of executionInvalidatedNodeIds(nextDocument, command)) {
@@ -112,6 +112,7 @@ export function addNodeCommand(
   nodeId: string,
   data: WorkflowNodeData,
   position: WorkflowNode["position"],
+  graphId: string | null = null,
 ): Extract<GraphCommand, { readonly kind: "add_node" }> {
   return {
     kind: "add_node",
@@ -126,6 +127,7 @@ export function addNodeCommand(
         }),
       ),
       config: structuredClone(data.config),
+      graph_id: graphId,
       id: nodeId,
       kind: newNodeKind(data.spec),
       input_plugs: data.inputPlugs.map((plug) => ({
@@ -136,6 +138,7 @@ export function addNodeCommand(
       operator_id: data.spec.operator_id,
       operator_version: data.spec.operator_version,
       position: { x: position.x, y: position.y },
+      refresh_generation: 0,
     },
   };
 }

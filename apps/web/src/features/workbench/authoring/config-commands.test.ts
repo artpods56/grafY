@@ -4,7 +4,8 @@ import { configPatchCommands } from "./config-commands";
 import {
   applyGraphCommand,
   authoredGraphDocument,
-  createGraphDraft,
+  createCanvasDraft,
+  emptyCanvasDocument,
   type AuthoredGraphDocument,
 } from "./graph-document";
 import {
@@ -44,10 +45,12 @@ function builder(
     config: {},
     position: { x: 0, y: 0 },
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
   });
   return authoredGraphDocument(
-    createGraphDraft({
+    createCanvasDraft({
+      ...emptyCanvasDocument(),
       name: "Formats",
       nodes: [
         {
@@ -58,8 +61,6 @@ function builder(
         node("child"),
       ],
       edges: wired.map(wire),
-      origins: [],
-      agents: [],
     }),
   );
 }

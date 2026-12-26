@@ -6,19 +6,21 @@ import {
   formatArtifactTypeContract,
   type ArtifactTypeCatalog,
 } from "../../artifacts/artifact-type-label";
-import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { NamedGraphPresentation } from "../../cell-canvas/named-graph-presentation";
 import { projectNamedGraphs } from "../../cell-canvas/named-graph-projection";
-import { createAnnotationNode } from "../../authoring/annotations";
-import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import { DEFAULT_CANVAS_COLOR } from "../../authoring/annotations";
+import type {
+  AuthoredGraphDocument,
+  GraphCommand,
+} from "../../authoring/graph-document";
+import { graphDeleteRefusal } from "../../authoring/project-graphs";
+import { createUuid } from "../../authoring/uuid";
 import type { CanvasFitViewOptions, WorkflowEdge } from "../../authoring/types";
 import type { CanvasSelectionCommands } from "../../authoring/workbench-canvas-selection";
-import {
-  cellToWorldOrigin,
-  type CellGraph,
-  type CellPort,
-} from "../../cell-canvas/cell-model";
+import { canvasMemberRefs } from "../../cell-canvas/cell-document-adapter";
+import { frameCardId } from "../../cell-canvas/graph-frame-cards";
+import type { CellGraph, CellPort } from "../../cell-canvas/cell-model";
 import {
   activeCanvasGraph,
   canvasGraphs,
@@ -26,17 +28,11 @@ import {
   type CanvasGraphsControls,
 } from "../panels/steps/canvas-graphs";
 import { partitionCellSelection } from "../workbench-cell-canvas";
-import type { useCardLayerCommands } from "../workbench-card-layer";
 import type { OwnRunState } from "../../execution/useRunExecution";
 import { ownRunForTargets } from "../run/run-button-model";
 import type { CanvasRunTarget } from "../run/run-launch-types";
 import { GRAPH_FOCUS } from "./fit-obstacles";
-import {
-  changeGraphMembers,
-  groupCards,
-  placeAnnotation,
-  visibleCanvasGraph,
-} from "./canvas-graph-members";
+import { groupCards, visibleCanvasGraph } from "./canvas-graph-members";
 
 import {
   allGraphsVisible,
@@ -53,18 +49,19 @@ interface CanvasGraphsInput {
   readonly definitionKey: string | null;
   readonly document: AuthoredGraphDocument;
   readonly edges: readonly WorkflowEdge[];
-  readonly presentation: ArtifactCardCanvasState;
   readonly selection: CanvasSelectionCommands;
   readonly selectedIds: readonly string[];
   readonly selectedPipeIds: ReadonlySet<string>;
   readonly scene: CellGraph | undefined;
-  readonly commit: ReturnType<typeof useCardLayerCommands>["commitCardLayer"];
   readonly fit: (options: CanvasFitViewOptions) => void;
   readonly canEdit: boolean;
   readonly canRun: boolean;
-  readonly ownRunsOnOpenGraph: readonly OwnRunState[];
+  readonly ownRuns: readonly OwnRunState[];
   readonly runGraph: (target: CanvasRunTarget) => void;
-  readonly reuseAsStep?: ((sectionId: string) => void) | null;
+  readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
+  readonly tidyGraph: (graphId: string) => void;
+  readonly deleteGraph: (graphId: string) => void;
+  readonly showStep: (nodeId: string) => void;
 }
 
 const NO_SURFACES = {};
@@ -80,11 +77,33 @@ function portLabel(port: CellPort, types: ArtifactTypeCatalog) {
     : "Artifact";
 }
 
+function namedGroupsOf(document: AuthoredGraphDocument) {
+  return document.graphs.map((graph) => {
+    const nodeIds = document.nodes
+      .filter((node) => node.graph_id === graph.id)
+      .map((node) => node.id);
+    const memberIds = [
+      ...nodeIds,
+      ...document.cards
+        .filter((card) => card.graph_id === graph.id)
+        .map((card) => card.id),
+      ...document.notes
+        .filter((note) => note.graph_id === graph.id)
+        .map((note) => note.id),
+    ];
+    return {
+      id: graph.id,
+      title: graph.name.trim() || t("graph.untitled"),
+      nodeIds,
+      memberIds,
+    };
+  });
+}
+
 export function useCanvasGraphs({
   definitionKey,
   document,
   edges,
-  presentation,
   selection,
   selectedIds: heldIds,
   selectedPipeIds: heldPipes,
@@ -94,45 +113,30 @@ export function useCanvasGraphs({
   copyLink,
   linkTarget,
   onMissingGraph,
-  commit,
   fit,
   canEdit,
   canRun,
-  ownRunsOnOpenGraph,
+  ownRuns,
   runGraph,
-  reuseAsStep,
+  applyAuthoringCommands,
+  tidyGraph,
+  deleteGraph,
+  showStep,
 }: CanvasGraphsInput) {
-  const { annotations } = presentation;
   const groups = React.useMemo(() => {
-    const steps = new Set(document.nodes.map(({ id }) => id));
-    const named = annotations.flatMap(({ id, data }) => {
-      if (data.kind !== "section") return [];
-      const memberIds = data.memberIds ?? [];
-      return [
-        {
-          id,
-          title: data.title.trim() || t("graph.untitled"),
-          nodeIds: memberIds.filter((member) => steps.has(member)),
-          memberIds,
-        },
-      ];
-    });
-    return canvasGraphs(document.nodes, edges, named);
-  }, [annotations, document.nodes, edges]);
+    return canvasGraphs(document.nodes, edges, namedGroupsOf(document));
+  }, [document, edges]);
   const [visibility, update] = React.useReducer(
     changeGraphVisibility,
     definitionKey,
     allGraphsVisible,
   );
-  // Two definitions may contain copies with identical card and frame ids.
   if (visibility.definitionKey !== definitionKey)
     update({ type: "reset", definitionKey });
   const { hidden, isolated, collapsed } = visibility;
   const projection = React.useMemo(() => {
     if (!scene) return;
-    // Build the contract before hiding other groups, so Hide never changes
-    // which inputs and outputs the boundary declares.
-    const projected = projectNamedGraphs(scene, surfaces, groups, collapsed);
+    const projected = projectNamedGraphs(scene, surfaces, collapsed);
     return {
       summaries: projected.summaries,
       graph: visibleCanvasGraph(projected.graph, groups, hidden),
@@ -143,16 +147,11 @@ export function useCanvasGraphs({
     () => outsideGraph(projection?.graph, isolatedGroup),
     [projection, isolatedGroup],
   );
-  // Keep the frame id of a folded graph, but never its invisible members.
-  // Isolation leaves context on screen for layout and routing only.
   const scope = React.useMemo(() => {
     const graph = projection?.graph;
     const cards = graph?.cards.filter(({ id }) => !mutedCardIds.has(id)) ?? [];
     const cardIds = new Set(cards.map(({ id }) => id));
     const pipeIds = new Set<string>();
-    // A boundary pipe of a folded graph is drawn between visible cards, but
-    // cutting it can end a hidden member. Select All and the marquee keep
-    // only pipes whose own ends are both on screen.
     const wholePipeIds = new Set<string>();
     const originalPipes = new Map(
       (scene?.pipes ?? []).map((pipe) => [pipe.id, pipe]),
@@ -172,7 +171,6 @@ export function useCanvasGraphs({
     }
     return { cards, cardIds, pipeIds, wholePipeIds };
   }, [projection, mutedCardIds, scene?.pipes]);
-  // Unprojected selections can briefly lead the scene when placing a card.
   const restricted = projection?.graph !== scene || mutedCardIds.size > 0;
   const selectedIds = React.useMemo(
     () =>
@@ -198,7 +196,6 @@ export function useCanvasGraphs({
       partitionCellSelection(
         { cardIds: new Set(selectedIds), pipeIds: selectedPipeIds },
         document,
-        presentation,
       ),
     );
   }, [
@@ -209,7 +206,6 @@ export function useCanvasGraphs({
     selectedPipeIds,
     selectOnly,
     document,
-    presentation,
   ]);
 
   const selectAll = () =>
@@ -222,17 +218,13 @@ export function useCanvasGraphs({
           ),
         },
         document,
-        presentation,
       ),
     );
   const active = isolatedGroup ?? activeCanvasGraph(groups, selectedIds);
-  const frames = new Set(
-    annotations.filter((a) => a.data.kind === "section").map((a) => a.id),
-  );
+  const frames = new Set(document.graphs.map((graph) => frameCardId(graph.id)));
   const foreground = selectedIds.filter((id) => !frames.has(id));
   const showAll = React.useCallback(() => update({ type: "showAll" }), []);
 
-  // A click in Data, Runs or the outline reveals just the requested card.
   const reveal = React.useCallback(
     (id: string) => {
       if (!hidden.size && !isolated && !collapsed.size) return;
@@ -244,10 +236,10 @@ export function useCanvasGraphs({
 
   const focus = React.useCallback(
     (group: CanvasGraphGroup) => {
-      const ids = group.kind === "named" ? [group.id] : group.nodeIds;
-      if (group.kind === "named") selectOnly({ annotationIds: ids });
+      const ids =
+        group.kind === "named" ? [frameCardId(group.id)] : group.nodeIds;
+      if (group.kind === "named") selectOnly({ graphIds: [group.id] });
       else selectOnly({ nodeIds: ids });
-      // The local visibility change has to reach the canvas before it can fit.
       requestAnimationFrame(() =>
         fit({
           nodes: ids.map((id) => ({ id })),
@@ -296,9 +288,10 @@ export function useCanvasGraphs({
           return surface?.kind !== "operator" || !surface.isEngine;
         }),
       );
-      return targets.size > 0 && !ownRunForTargets(ownRunsOnOpenGraph, targets);
+      const graphId = group.kind === "named" ? group.id : null;
+      return targets.size > 0 && !ownRunForTargets(ownRuns, targets, graphId);
     },
-    [canRun, ownRunsOnOpenGraph, surfaces],
+    [canRun, ownRuns, surfaces],
   );
 
   const onRun = React.useCallback(
@@ -314,8 +307,10 @@ export function useCanvasGraphs({
     if (!projection?.summaries.size) return NO_NAMED_GRAPHS;
     const graphCards = new Map<string, NamedGraphPresentation>();
     for (const group of groups) {
+      if (group.kind !== "named") continue;
       const summary = projection.summaries.get(group.id);
       if (!summary) continue;
+      const refusal = graphDeleteRefusal(document, group.id);
       graphCards.set(group.id, {
         collapsed: collapsed.has(group.id),
         active: activeId === group.id,
@@ -327,37 +322,92 @@ export function useCanvasGraphs({
         onToggleIsolate: () => onToggleIsolate(group),
         onToggleCollapsed: () => onToggleCollapsed(group),
         onCopyLink: () => copyLink?.(group.id),
+        onHide: () => {
+          if (!hidden.has(group.id)) selectOnly({});
+          update({ type: "hide", id: group.id });
+        },
+        onTidyUp: canEdit ? () => tidyGraph(group.id) : undefined,
+        onRename: canEdit
+          ? (name) => {
+              if (!name.trim()) return;
+              applyAuthoringCommands([
+                { kind: "rename_graph", graph_id: group.id, name: name.trim() },
+              ]);
+            }
+          : undefined,
+        onColorChange: canEdit
+          ? (color) =>
+              applyAuthoringCommands([
+                {
+                  kind: "update_graph_style",
+                  graph_id: group.id,
+                  color,
+                },
+              ])
+          : undefined,
+        onDissolve: canEdit
+          ? () => {
+              if (refusal) return;
+              applyAuthoringCommands([
+                { kind: "dissolve_graph", graph_id: group.id },
+              ]);
+              showAll();
+            }
+          : undefined,
+        onDelete: canEdit
+          ? () => {
+              if (refusal) return;
+              deleteGraph(group.id);
+            }
+          : undefined,
+        deleteRefusal: refusal,
+        onShowStep: showStep,
         portTypeLabel: (port) => portLabel(port, artifactTypes),
       });
     }
     return graphCards;
   }, [
     activeId,
+    applyAuthoringCommands,
     artifactTypes,
+    canEdit,
     canRunGroup,
     collapsed,
     copyLink,
+    deleteGraph,
+    document,
     groups,
+    hidden,
     isolated,
     onRun,
     onToggleCollapsed,
     onToggleIsolate,
     projection,
+    selectOnly,
+    showAll,
+    showStep,
+    tidyGraph,
   ]);
 
   const nameSelection = (title: string, ids: readonly string[]) => {
     if (!canEdit || !title.trim() || !ids.length) return;
-    const membership = new Set(ids);
-    const anchor = scene?.cards.find((card) => membership.has(card.id));
-    const position = anchor
-      ? cellToWorldOrigin(anchor.col, anchor.row)
-      : { x: 0, y: 0 };
-    const frame = createAnnotationNode("section", position);
-    frame.data.title = title.trim();
-    if (commit((current) => placeAnnotation(current, frame, ids))) {
-      selection.clearWorkflowSelection();
-      showAll();
-    }
+    const members = canvasMemberRefs(document, ids);
+    if (!members.length) return;
+    const graphId = createUuid();
+    applyAuthoringCommands([
+      {
+        kind: "create_graph",
+        graph: {
+          id: graphId,
+          name: title.trim(),
+          color: DEFAULT_CANVAS_COLOR,
+          empty_position: null,
+        },
+        members,
+      },
+    ]);
+    selectOnly({ graphIds: [graphId] });
+    showAll();
   };
 
   const controls: CanvasGraphsControls = {
@@ -379,55 +429,35 @@ export function useCanvasGraphs({
         nameSelection(name, group.nodeIds);
         return;
       }
-      commit((current) => ({
-        ...current,
-        annotations: current.annotations.map((frame) =>
-          frame.id === group.id
-            ? { ...frame, data: { ...frame.data, title: name.trim() } }
-            : frame,
-        ),
-      }));
+      applyAuthoringCommands([
+        { kind: "rename_graph", graph_id: group.id, name: name.trim() },
+      ]);
     },
     onRun,
     onToggleCollapsed,
     onToggleIsolate,
-    ...(canEdit && reuseAsStep
-      ? {
-          onReuseAsStep(group: CanvasGraphGroup) {
-            if (group.kind === "named") reuseAsStep(group.id);
-          },
-        }
-      : {}),
     onToggleHidden(group) {
       if (!hidden.has(group.id)) selectOnly({});
       update({ type: "hide", id: group.id });
     },
     onDissolve(group) {
       if (!canEdit || group.kind !== "named") return;
-      if (
-        commit((current) => ({
-          ...current,
-          annotations: current.annotations.filter(
-            (frame) => frame.id !== group.id,
-          ),
-        }))
-      )
-        showAll();
+      if (graphDeleteRefusal(document, group.id)) return;
+      applyAuthoringCommands([{ kind: "dissolve_graph", graph_id: group.id }]);
+      showAll();
     },
     onChangeMembers(group, action) {
       if (!canEdit || group.kind !== "named" || !foreground.length) return;
-      if (
-        commit((current) => ({
-          ...current,
-          annotations: changeGraphMembers(
-            current.annotations,
-            group.id,
-            foreground,
-            action,
-          ),
-        }))
-      )
-        showAll();
+      const members = canvasMemberRefs(document, foreground);
+      if (!members.length) return;
+      applyAuthoringCommands([
+        {
+          kind: "assign_to_graph",
+          graph_id: action === "add" ? group.id : null,
+          members,
+        },
+      ]);
+      showAll();
     },
   };
   return {

@@ -51,7 +51,7 @@ def _edges(head: dict[str, Any]) -> set[tuple[str, str, str]]:
             f"{edge['to_node']}.{edge['to_port']}",
             edge["collection_mode"],
         )
-        for edge in head["document"]["graphs"][0]["document"]["edges"]
+        for edge in head["document"]["edges"]
     }
 
 
@@ -105,12 +105,11 @@ def test_an_agent_extends_a_mapped_chain_wire_by_wire(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-mapped-connect.sqlite3") as stage:
         token = stage.editor_token
         project_id = _project(stage, token)
-        graph = {"project_id": project_id, "graph_id": "main"}
         scan = _upload(stage, token, "page-1.pdf", PDF)
         _ = stage.ok(
             "add_nodes",
             {
-                **graph,
+                "project_id": project_id,
                 "nodes": [
                     {"id": "engine", "operator_id": "mistral.ocr.provider"},
                     {"id": "read", "operator_id": "ocr.read_document"},
@@ -123,7 +122,7 @@ def test_an_agent_extends_a_mapped_chain_wire_by_wire(tmp_path: Path) -> None:
         _ = stage.ok(
             "place_artifacts",
             {
-                **graph,
+                "project_id": project_id,
                 "target": {"node": "read", "port": "document"},
                 "artifacts": [scan],
                 "as_sequence": True,
@@ -137,7 +136,7 @@ def test_an_agent_extends_a_mapped_chain_wire_by_wire(tmp_path: Path) -> None:
             _wire("read.markdown", "extract.markdown", "map"),
             _wire("extract.table", "concat.tables"),
         ):
-            _ = stage.ok("connect", {**graph, **wire}, token=token)
+            _ = stage.ok("connect", {"project_id": project_id, **wire}, token=token)
         head = stage.ok("get_project", {"project_id": project_id}, token=token)
 
     assert _edges(head) == {
@@ -207,7 +206,9 @@ def test_an_authored_mapped_origin_runs_into_an_aggregator(tmp_path: Path) -> No
             "wait_for_run", {"project_id": project_id, "run_id": run["id"]}, token=token
         )
         result = stage.ok(
-            "get_instance_result", {**graph, "node_id": "concat"}, token=token
+            "get_instance_result",
+            {"project_id": project_id, "node_id": "concat"},
+            token=token,
         )
         assert finished["status"] == "succeeded", result["instance"]["error"]
         page = stage.ok(

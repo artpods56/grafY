@@ -1,12 +1,16 @@
-"""Instance expansion: one target Graph, its calls inlined (ADR 0020, ADR 0040).
+"""Instance expansion: the canvas, its calls inlined (ADR 0020, 0040, 0041).
 
-``expand_graph`` walks a target Graph of a :class:`ProjectDocument` and places
-one :class:`ExpandedInstance` per non-call node of the target and, recursively,
-of every callee Graph. A call node never becomes an instance. Its ports are the
-callee's derived interface, and each one names the inner node that really owns
-the port, however many calls lie between. An edge into or out of a call is
-therefore rewritten to connect those inner nodes directly, and an origin held on
-a call port moves to the inner node.
+``expand_canvas`` places one :class:`ExpandedInstance` per step of a
+:class:`CanvasDocument` where it stands, and one more for every call node that
+reaches it. A call node never becomes an instance. Its ports are the callee's derived
+interface, and each one names the inner node that really owns the port, however many
+calls lie between. An edge into or out of a call is therefore rewritten to connect
+those inner nodes directly, and an origin held on a call port moves to the inner node.
+
+On the canvas a step reads everything wired to it. Inside a call it reads only what
+belongs to its Graph: the wires between its members and its constants. An engine wired
+in from outside is the exception, and every call reads the one instance of it that
+stands on the canvas.
 
 Nothing about a call enters an instance except its ``InstanceKey``, so two calls
 of one Graph supplied with the same inputs produce equal instances, and equal
@@ -21,20 +25,25 @@ An enabled connection onto a port the callee does not expose cannot be placed. I
 is kept in ``ExpandedGraph.broken``, and ``broken_connections`` says whether what a
 Run or call asks for depends on one.
 
-The function is pure: it reads the document, mutates nothing, performs no I/O,
-and raises :class:`ExpansionError` when the expanded instances form a cycle.
+The functions are pure: they read the document, mutate nothing, perform no I/O, and
+raise :class:`ExpansionError` when the instances form a cycle or a call node runs a
+Graph that cannot be called. A tolerant expansion places everything else instead and
+names what it left out.
 """
 
 import heapq
-from collections.abc import Iterable, Mapping, Sequence
+from collections import deque
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+    CanvasNode,
+    CanvasOrigin,
     GraphArtifactTypeBinding,
-    GraphNode,
-    GraphOrigin,
+    GraphPoint,
 )
 from grafy_core.kernel.instances import (
     BrokenConnection,
@@ -43,46 +52,59 @@ from grafy_core.kernel.instances import (
     ExpandedInstance,
     InstanceInput,
     InstanceKey,
+    UninvocableCall,
     numbered_plug_id,
     with_numbered_plugs,
 )
 from grafy_core.kernel.interface import (
+    CallabilityIssue,
+    CanvasInterfaces,
     GraphInterface,
     InterfacePort,
     PortResolver,
     PortSource,
-    graph_interfaces,
 )
 from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
-    GraphDefinition,
-    ProjectDocument,
+    CanvasDocument,
     ProjectDocumentError,
+    is_call_node,
 )
+
+#: The call node that ``expand_graph_call`` makes up. No canvas holds it.
+LIVE_CALL_ID = "__live_call__"
 
 
 class ExpansionError(ProjectDocumentError):
     """A Graph cannot be expanded into instances a Run could schedule."""
 
 
+class UninvocableGraphError(ExpansionError):
+    """A Graph was called that cannot run as one step."""
+
+    def __init__(self, graph_id: str, issues: Sequence[CallabilityIssue]) -> None:
+        self.graph_id = graph_id
+        self.issues = tuple(issues)
+        reasons = "; ".join(
+            f"{issue.reason} ({issue.node_id}"
+            + (")" if issue.port is None else f".{issue.port})")
+            for issue in self.issues
+        )
+        super().__init__(f"Graph {graph_id!r} cannot be called: {reasons}")
+
+
 def _describe(key: InstanceKey) -> str:
     """Name one instance in an error message."""
     call_path = "/".join(key.call_path) if key.call_path else "(root)"
-    return f"instance node={key.node_id!r} graph={key.graph_id!r} call_path={call_path}"
-
-
-def _is_call(node: GraphNode) -> bool:
-    return node.kind == CALL_NODE_KIND
+    return f"instance node={key.node_id!r} call_path={call_path}"
 
 
 @dataclass
 class _Pending:
     """One instance while its edges, origins and supplied facts are collected."""
 
-    node: GraphNode
-    refresh_generation: int
+    node: CanvasNode
     connections: list[Connection] = field(default_factory=list[Connection])
-    origins: list[GraphOrigin] = field(default_factory=list[GraphOrigin])
+    origins: list[CanvasOrigin] = field(default_factory=list[CanvasOrigin])
     #: Plug count per port, for a list a call node supplies.
     supplied_plugs: dict[str, int] = field(default_factory=dict[str, int])
     #: Types a call node binds, by the inner node's own variable name.
@@ -93,10 +115,16 @@ class _Pending:
 
 @dataclass(frozen=True, slots=True)
 class _Visit:
-    """One occurrence of a Graph: the target, or a callee at one call path."""
+    """Steps placed together: those on the canvas, or a callee at one call path.
 
-    graph: GraphDefinition
+    ``shared_edges`` bring in engines that stand on the canvas.
+    """
+
     call_path: tuple[str, ...]
+    nodes: Mapping[str, CanvasNode]
+    edges: tuple[CanvasEdge, ...] = ()
+    origins: tuple[CanvasOrigin, ...] = ()
+    shared_edges: tuple[CanvasEdge, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +144,6 @@ def source_key(
     """The instance behind an exposed port of the Graph placed at ``call_path``."""
     return InstanceKey(
         project_id=project_id,
-        graph_id=source.graph_id,
         call_path=(*call_path, *source.call_path),
         node_id=source.node_id,
     )
@@ -127,105 +154,177 @@ def _incoming_order(connection: Connection) -> tuple[str, str]:
     return (connection.edge.to_port, connection.edge.to_plug or "")
 
 
-def _visits(
-    project: ProjectDocument,
-    graph: GraphDefinition,
-    call_path: tuple[str, ...],
-    entered: tuple[str, ...],
-) -> list[_Visit]:
-    """This Graph and, under each call node in document order, its callees.
+@dataclass
+class _Expansion:
+    """Places steps, wires them, and keeps what it could not place."""
 
-    Each call node occurrence opens exactly one deeper call path, so a Graph
-    reached twice sits at two paths. ``entered`` holds the Graphs on the way
-    here: a document already refuses a call cycle, and one built without
-    validation stops here instead of descending forever.
-    """
-    if graph.id in entered:
-        raise ExpansionError(
-            f"Graph {graph.id!r} calls itself at call path {'/'.join(call_path)}"
-        )
-    visits = [_Visit(graph, call_path)]
-    for node in graph.document.nodes:
-        if _is_call(node):
-            visits.extend(
-                _visits(
-                    project,
-                    project.get_graph(node.operator_id),
-                    (*call_path, node.id),
-                    (*entered, graph.id),
-                )
-            )
-    return visits
-
-
-@dataclass(frozen=True, slots=True)
-class _Wiring:
-    """Moves what one Graph occurrence holds onto the instances it concerns."""
-
+    canvas: CanvasDocument
     project_id: str
-    interfaces: Mapping[str, GraphInterface]
-    pending: Mapping[InstanceKey, _Pending]
-    broken: list[BrokenConnection] = field(default_factory=list[BrokenConnection])
+    ports: PortResolver | None
+    tolerant: bool = False
 
-    def wire(self, visit: _Visit) -> None:
-        nodes = {node.id: node for node in visit.graph.document.nodes}
-        self._wire_edges(visit, nodes)
-        self._wire_origins(visit, nodes)
+    def __post_init__(self) -> None:
+        self.canvas_nodes = {node.id: node for node in self.canvas.nodes}
+        self.interfaces = (
+            None if self.ports is None else CanvasInterfaces(self.canvas, self.ports)
+        )
+        self.visits: list[_Visit] = []
+        self.pending: dict[InstanceKey, _Pending] = {}
+        self.broken: list[BrokenConnection] = []
+        self.uninvocable: dict[InstanceKey, UninvocableCall] = {}
 
-    def _wire_edges(self, visit: _Visit, nodes: Mapping[str, GraphNode]) -> None:
-        for edge in visit.graph.document.edges:
-            if not edge.enabled:
+    # --- What to place ------------------------------------------------------------
+
+    def place_canvas(self, node_ids: Collection[str] | None = None) -> None:
+        """Place the steps on the canvas, or only these, with everything they feed on."""
+        nodes = self.canvas_nodes
+        if node_ids is not None:
+            nodes = {node.id: node for node in self.canvas.nodes if node.id in node_ids}
+        visit = _Visit(
+            call_path=(),
+            nodes=nodes,
+            edges=tuple(
+                edge
+                for edge in self.canvas.edges
+                if edge.enabled and edge.to_node in nodes
+            ),
+            origins=tuple(
+                origin for origin in self.canvas.origins if origin.to_node in nodes
+            ),
+        )
+        self.place(visit)
+
+    def place(self, visit: _Visit) -> None:
+        """Place these steps and, under each call node in document order, its callee.
+
+        Each call node occurrence opens exactly one deeper call path, so a Graph
+        reached twice sits at two paths.
+        """
+        self.visits.append(visit)
+        for node in visit.nodes.values():
+            if not is_call_node(node):
+                self.pending[self._node_key(visit, node)] = _Pending(node)
                 continue
-            reader = nodes[edge.to_node]
-            source = self._output(visit, nodes[edge.from_node], edge.from_port)
-            target = self._input(visit, reader, edge.to_port, edge.to_plug)
-            if target is None:
-                self._lost_input(visit, reader, edge.to_port)
+            callee_id = node.operator_id
+            issues = self._known_interfaces().issues(callee_id)
+            if not issues:
+                self.place_call(callee_id, (*visit.call_path, node.id))
                 continue
-            if source is None:
-                self.broken.append(
-                    BrokenConnection(
-                        call=self._node_key(visit, nodes[edge.from_node]),
-                        callee_id=nodes[edge.from_node].operator_id,
-                        direction="output",
-                        port=edge.from_port,
-                        target=self._node_key(visit, reader),
-                        slot=target,
-                    )
-                )
+            if not self.tolerant:
+                raise UninvocableGraphError(callee_id, issues)
+            key = self._node_key(visit, node)
+            self.uninvocable[key] = UninvocableCall(key, callee_id, issues)
+
+    def place_call(self, graph_id: str, call_path: tuple[str, ...]) -> None:
+        interior = self._known_interfaces().interior(graph_id)
+        self.place(
+            _Visit(
+                call_path=call_path,
+                nodes={node.id: node for node in interior.nodes},
+                edges=interior.edges,
+                origins=interior.constants,
+                shared_edges=interior.service_edges,
+            )
+        )
+
+    def upstream_nodes(self, node_ids: Iterable[str]) -> set[str]:
+        """These steps on the canvas and every step there that they need.
+
+        A call needs what is wired to it, and the engines its Graph borrows.
+        """
+        sources: dict[str, list[str]] = {}
+        for edge in self.canvas.edges:
+            if edge.enabled:
+                sources.setdefault(edge.to_node, []).append(edge.from_node)
+        reached: set[str] = set()
+        frontier = deque(node_ids)
+        while frontier:
+            node_id = frontier.popleft()
+            node = self.canvas_nodes.get(node_id)
+            if node is None or node_id in reached:
                 continue
-            self.pending[target.key].connections.append(
-                Connection(
-                    source=source.key,
-                    edge=edge.model_copy(
-                        update={
-                            "from_port": source.port,
-                            "to_port": target.port,
-                            "to_plug": target.plug,
-                        }
-                    ),
+            reached.add(node_id)
+            frontier.extend(sources.get(node_id, ()))
+            if is_call_node(node):
+                frontier.extend(self.borrowed_engines(node.operator_id))
+        return reached
+
+    def borrowed_engines(self, graph_id: str) -> set[str]:
+        """The steps outside that give this Graph, or one it calls, an engine."""
+        interior = self._known_interfaces().interior(graph_id)
+        engines = {edge.from_node for edge in interior.service_edges}
+        for node in interior.nodes:
+            if is_call_node(node):
+                engines |= self.borrowed_engines(node.operator_id)
+        return engines
+
+    # --- Wiring -------------------------------------------------------------------
+
+    def wire(self) -> None:
+        canvas_visit = self.visits[0]
+        for visit in self.visits:
+            for edge in visit.edges:
+                self._wire_edge(edge, visit, visit)
+            for edge in visit.shared_edges:
+                self._wire_edge(edge, canvas_visit, visit)
+            for origin in visit.origins:
+                self._wire_origin(origin, visit)
+            self._bind_types(visit)
+
+    def _wire_edge(self, edge: CanvasEdge, sources: _Visit, readers: _Visit) -> None:
+        provider = sources.nodes[edge.from_node]
+        reader = readers.nodes[edge.to_node]
+        if self._node_key(readers, reader) in self.uninvocable:
+            return
+        source = self._output(sources, provider, edge.from_port)
+        target = self._input(readers, reader, edge.to_port, edge.to_plug)
+        if target is None:
+            self._lost_input(readers, reader, edge.to_port)
+            return
+        if source is None:
+            self.broken.append(
+                BrokenConnection(
+                    call=self._node_key(sources, provider),
+                    callee_id=provider.operator_id,
+                    direction="output",
+                    port=edge.from_port,
+                    target=self._node_key(readers, reader),
+                    slot=target,
                 )
             )
-
-    def _wire_origins(self, visit: _Visit, nodes: Mapping[str, GraphNode]) -> None:
-        for origin in visit.graph.document.origins:
-            target = self._input(
-                visit, nodes[origin.to_node], origin.to_port, origin.to_plug
-            )
-            if target is None:
-                self._lost_input(visit, nodes[origin.to_node], origin.to_port)
-                continue
-            self.pending[target.key].origins.append(
-                origin.model_copy(
+            return
+        self.pending[target.key].connections.append(
+            Connection(
+                source=source.key,
+                edge=edge.model_copy(
                     update={
-                        "to_node": target.key.node_id,
+                        "from_port": source.port,
                         "to_port": target.port,
                         "to_plug": target.plug,
                     }
-                )
+                ),
             )
+        )
 
-    def _lost_input(self, visit: _Visit, call: GraphNode, port: str) -> None:
+    def _wire_origin(self, origin: CanvasOrigin, visit: _Visit) -> None:
+        reader = visit.nodes[origin.to_node]
+        if self._node_key(visit, reader) in self.uninvocable:
+            return
+        target = self._input(visit, reader, origin.to_port, origin.to_plug)
+        if target is None:
+            self._lost_input(visit, reader, origin.to_port)
+            return
+        self.pending[target.key].origins.append(
+            origin.model_copy(
+                update={
+                    "to_node": target.key.node_id,
+                    "to_port": target.port,
+                    "to_plug": target.plug,
+                }
+            )
+        )
+
+    def _lost_input(self, visit: _Visit, call: CanvasNode, port: str) -> None:
         key = self._node_key(visit, call)
         self.broken.append(
             BrokenConnection(
@@ -238,10 +337,12 @@ class _Wiring:
             )
         )
 
-    def _output(self, visit: _Visit, node: GraphNode, port: str) -> _OutputEnd | None:
-        if not _is_call(node):
+    def _output(self, visit: _Visit, node: CanvasNode, port: str) -> _OutputEnd | None:
+        if not is_call_node(node):
             return _OutputEnd(self._node_key(visit, node), port)
-        exposed = self.interfaces[node.operator_id].output(port)
+        if self._node_key(visit, node) in self.uninvocable:
+            return None
+        exposed = self._interface(node).output(port)
         if exposed is None:
             return None
         return _OutputEnd(self._exposed_key(visit, node, exposed), exposed.source.port)
@@ -249,18 +350,18 @@ class _Wiring:
     def _input(
         self,
         visit: _Visit,
-        node: GraphNode,
+        node: CanvasNode,
         port: str,
         plug: str | None,
     ) -> InstanceInput | None:
         """Where a value aimed at ``port`` lands.
 
         A call node that feeds a list port also hands over its plugs for it, so the
-        inner node reads the caller's list and not the empty one it was saved with.
+        inner node reads the caller's list and not the one it has on the canvas.
         """
-        if not _is_call(node):
+        if not is_call_node(node):
             return InstanceInput(self._node_key(visit, node), port, plug)
-        exposed = self.interfaces[node.operator_id].input(port)
+        exposed = self._interface(node).input(port)
         if exposed is None:
             return None
         key = self._exposed_key(visit, node, exposed)
@@ -276,32 +377,19 @@ class _Wiring:
         )
         return InstanceInput(key, inner_port, inner_plug)
 
-    def _node_key(self, visit: _Visit, node: GraphNode) -> InstanceKey:
-        return InstanceKey(self.project_id, visit.graph.id, visit.call_path, node.id)
-
-    def _exposed_key(
-        self,
-        visit: _Visit,
-        call: GraphNode,
-        exposed: InterfacePort,
-    ) -> InstanceKey:
-        return source_key(
-            exposed.source,
-            project_id=self.project_id,
-            call_path=(*visit.call_path, call.id),
-        )
-
-    def bind_types(self, visit: _Visit, ports: PortResolver) -> None:
+    def _bind_types(self, visit: _Visit) -> None:
         """Hand the types each call node binds to the inner nodes that lack them.
 
         A bound variable is no longer part of the callee's interface, so a binding
         left over from before the inner node was bound matches nothing here.
         """
-        for node in visit.graph.document.nodes:
-            if not _is_call(node) or not node.artifact_type_bindings:
+        for node in visit.nodes.values():
+            if not is_call_node(node) or not node.artifact_type_bindings:
+                continue
+            if self._node_key(visit, node) in self.uninvocable:
                 continue
             bindings = node.artifact_type_binding_map()
-            interface = self.interfaces[node.operator_id]
+            interface = self._interface(node)
             for direction in ("input", "output"):
                 exposed_ports = (
                     interface.inputs if direction == "input" else interface.outputs
@@ -311,50 +399,111 @@ class _Wiring:
                     if exposed_variable is None or exposed_variable not in bindings:
                         continue
                     inner = self.pending[self._exposed_key(visit, node, exposed)]
-                    variable = _declared_variable(
-                        inner.node, direction, exposed.source.port, ports
+                    variable = self._declared_variable(
+                        inner.node, direction, exposed.source.port
                     )
                     if variable is not None:
                         inner.supplied_types[variable] = bindings[exposed_variable]
 
-    def calls(
-        self, visits: Sequence[_Visit]
-    ) -> dict[InstanceKey, tuple[InstanceKey, ...]]:
+    def _declared_variable(
+        self,
+        node: CanvasNode,
+        direction: Literal["input", "output"],
+        port_name: str,
+    ) -> str | None:
+        """The unbound variable of one port under the operator's own name for it.
+
+        An operator may use one name for an input and an output of different types.
+        """
+        resolved = None if self.ports is None else self.ports.ports_of(node)
+        if resolved is None:
+            return None
+        for port in resolved.inputs if direction == "input" else resolved.outputs:
+            if port.name == port_name:
+                return port.artifact_type_variable
+        return None
+
+    # --- The result ---------------------------------------------------------------
+
+    def result(self) -> ExpandedGraph:
+        self.wire()
+        draft = {
+            key: ExpandedInstance(
+                key=key,
+                node=_supplied_node(item),
+                connections=tuple(sorted(item.connections, key=_incoming_order)),
+                origins=tuple(item.origins),
+                refresh_generation=item.node.refresh_generation,
+            )
+            for key, item in self.pending.items()
+        }
+        order = _topological_order(draft)
+        placed = set(order)
+        cyclic = [key for key in draft if key not in placed]
+        if cyclic and not self.tolerant:
+            raise ExpansionError(
+                "Expanded graph holds a dependency cycle: "
+                + " -> ".join(_describe(key) for key in _one_cycle(cyclic, draft))
+            )
+        calls: dict[InstanceKey, tuple[InstanceKey, ...]] = {}
+        for call, behind in self._calls().items():
+            if placed.issuperset(behind):
+                calls[call] = behind
+            else:
+                cyclic.append(call)
+        return ExpandedGraph(
+            project_id=self.project_id,
+            instances={key: draft[key] for key in order},
+            order=order,
+            calls=calls,
+            broken=tuple(self.broken),
+            uninvocable=tuple(self.uninvocable.values()),
+            cyclic=tuple(cyclic),
+        )
+
+    def _calls(self) -> dict[InstanceKey, tuple[InstanceKey, ...]]:
         """Each placed call node with the instances behind its artifact outputs."""
         calls: dict[InstanceKey, tuple[InstanceKey, ...]] = {}
-        for visit in visits:
-            for node in visit.graph.document.nodes:
-                if not _is_call(node):
+        for visit in self.visits:
+            for node in visit.nodes.values():
+                key = self._node_key(visit, node)
+                if not is_call_node(node) or key in self.uninvocable:
                     continue
                 behind = dict.fromkeys(
                     self._exposed_key(visit, node, exposed)
-                    for exposed in self.interfaces[node.operator_id].outputs
+                    for exposed in self._interface(node).outputs
                     if exposed.contract.kind == "artifact"
                 )
-                calls[self._node_key(visit, node)] = tuple(behind)
+                calls[key] = tuple(behind)
         return calls
 
+    # --- Addresses ----------------------------------------------------------------
 
-def _declared_variable(
-    node: GraphNode,
-    direction: Literal["input", "output"],
-    port_name: str,
-    ports: PortResolver,
-) -> str | None:
-    """The unbound variable of one port under the operator's own name for it.
+    def _known_interfaces(self) -> CanvasInterfaces:
+        if self.interfaces is None:
+            raise ExpansionError("expanding a call node needs a port resolver")
+        return self.interfaces
 
-    An operator may use one name for an input and an output of different types.
-    """
-    resolved = ports.ports_of(node)
-    if resolved is None:
-        return None
-    for port in resolved.inputs if direction == "input" else resolved.outputs:
-        if port.name == port_name:
-            return port.artifact_type_variable
-    return None
+    def _interface(self, call: CanvasNode) -> GraphInterface:
+        return self._known_interfaces().interface(call.operator_id)
+
+    def _node_key(self, visit: _Visit, node: CanvasNode) -> InstanceKey:
+        return InstanceKey(self.project_id, visit.call_path, node.id)
+
+    def _exposed_key(
+        self,
+        visit: _Visit,
+        call: CanvasNode,
+        exposed: InterfacePort,
+    ) -> InstanceKey:
+        return source_key(
+            exposed.source,
+            project_id=self.project_id,
+            call_path=(*visit.call_path, call.id),
+        )
 
 
-def _supplied_node(item: _Pending) -> GraphNode:
+def _supplied_node(item: _Pending) -> CanvasNode:
     """The node with the plugs and type bindings its callers supply."""
     node = item.node
     for port, count in item.supplied_plugs.items():
@@ -383,8 +532,7 @@ def _topological_order(
     """Kahn's algorithm with a heap keyed on ``InstanceKey.sort_key``.
 
     A heap rather than a set makes the order a property of the graph, not of
-    insertion or iteration luck. Instances left over at the end sit in, or
-    downstream of, a cycle; one cycle is named in the raised error.
+    insertion or iteration luck. Instances in, or downstream of, a cycle are left out.
     """
     predecessors = {
         key: {connection.source for connection in instance.connections}
@@ -408,30 +556,22 @@ def _topological_order(
             if not remaining[successor]:
                 heapq.heappush(ready, successor.sort_key)
 
-    if len(order) != len(instances):
-        raise ExpansionError(
-            "Expanded graph holds a dependency cycle: "
-            + " -> ".join(_describe(key) for key in _one_cycle(order, instances))
-        )
     return tuple(order)
 
 
 def _one_cycle(
-    order: list[InstanceKey],
+    unplaced: Sequence[InstanceKey],
     instances: Mapping[InstanceKey, ExpandedInstance],
 ) -> tuple[InstanceKey, ...]:
     """One dependency cycle among the unplaced instances, deterministically."""
-    unplaced = [key for key in instances if key not in set(order)]
-    unplaced.sort(key=lambda key: key.sort_key)
     outside = set(unplaced)
-    start = unplaced[0]
     path: list[InstanceKey] = []
     seen: dict[InstanceKey, int] = {}
-    current = start
+    current = min(unplaced, key=lambda key: key.sort_key)
     while current not in seen:
         seen[current] = len(path)
         path.append(current)
-        feeders = sorted(
+        current = min(
             (
                 connection.source
                 for connection in instances[current].connections
@@ -439,69 +579,70 @@ def _one_cycle(
             ),
             key=lambda key: key.sort_key,
         )
-        current = feeders[0]
     return tuple(path[seen[current] :])
 
 
-def expand_graph(
-    project: ProjectDocument,
-    graph_id: str,
+def expand_canvas(
+    canvas: CanvasDocument,
     *,
     project_id: str,
     ports: PortResolver | None = None,
+    targets: Iterable[InstanceKey] | None = None,
+    tolerant: bool = False,
 ) -> ExpandedGraph:
-    """Expand one target Graph into every instance it runs, call nodes inlined.
+    """Expand the canvas into every instance it runs, call nodes inlined.
 
-    ``graph_id`` names the target; :class:`UnknownGraphError` is raised when
-    the Project holds no such Graph. ``project_id`` labels every produced
-    :class:`InstanceKey`: the document is identity-free, so the caller states
-    where it lives. ``ports`` reads the operators' ports. Only a Graph that
-    reaches no call node can do without it.
+    ``project_id`` labels every produced :class:`InstanceKey`: the document is
+    identity-free, so the caller states where it lives. ``ports`` reads the
+    operators' ports. Only a canvas without call nodes can do without it.
+
+    ``targets`` are instances or call nodes. With them, only the steps on the canvas
+    they depend on are placed, so a mistake elsewhere cannot stop them. A target that
+    names nothing on the canvas is ignored here: the caller sees it was not placed.
+
+    A ``tolerant`` expansion never raises over a call to a Graph that cannot be
+    called or over a dependency cycle. It leaves those out and names them.
     """
-    visits = _visits(project, project.get_graph(graph_id), (), ())
-    interfaces: Mapping[str, GraphInterface] = {}
-    if len(visits) > 1:
-        if ports is None:
-            raise ExpansionError(
-                "expanding a Graph with call nodes needs a port resolver"
-            )
-        interfaces = graph_interfaces(
-            project, (visit.graph.id for visit in visits), ports
-        )
+    expansion = _Expansion(canvas, project_id, ports, tolerant)
+    if targets is None:
+        expansion.place_canvas()
+    else:
+        named = [key.call_path[0] if key.call_path else key.node_id for key in targets]
+        expansion.place_canvas(expansion.upstream_nodes(named))
+    return expansion.result()
 
-    pending = {
-        InstanceKey(project_id, visit.graph.id, visit.call_path, node.id): _Pending(
-            node=node,
-            refresh_generation=visit.graph.refresh_generations.get(node.id, 0),
-        )
-        for visit in visits
-        for node in visit.graph.document.nodes
-        if not _is_call(node)
-    }
-    wiring = _Wiring(project_id=project_id, interfaces=interfaces, pending=pending)
-    for visit in visits:
-        wiring.wire(visit)
-        if ports is not None:
-            wiring.bind_types(visit, ports)
 
-    draft = {
-        key: ExpandedInstance(
-            key=key,
-            node=_supplied_node(item),
-            connections=tuple(sorted(item.connections, key=_incoming_order)),
-            origins=tuple(item.origins),
-            refresh_generation=item.refresh_generation,
-        )
-        for key, item in pending.items()
-    }
-    order = _topological_order(draft)
-    return ExpandedGraph(
+def expand_graph_call(
+    canvas: CanvasDocument,
+    graph_id: str,
+    *,
+    project_id: str,
+    ports: PortResolver,
+    synthetic_call_id: str = LIVE_CALL_ID,
+) -> ExpandedGraph:
+    """Expand one Graph as a call node would, without a call node on the canvas.
+
+    Its steps sit at ``(synthetic_call_id,)`` and read what any call of it reads: no
+    example value and no wire from outside, except the engines it borrows. Those
+    stand on the canvas as usual.
+    """
+    canvas.get_graph(graph_id)
+    issues = CanvasInterfaces(canvas, ports).issues(graph_id)
+    if issues:
+        raise UninvocableGraphError(graph_id, issues)
+    call = CanvasNode(
+        id=synthetic_call_id,
+        kind="call",
+        operator_id=graph_id,
+        operator_version=1,
+        position=GraphPoint(x=0, y=0),
+    )
+    called = canvas.with_changes(nodes=(*canvas.nodes, call))
+    return expand_canvas(
+        called,
         project_id=project_id,
-        graph_id=graph_id,
-        instances={key: draft[key] for key in order},
-        order=order,
-        calls=wiring.calls(visits),
-        broken=tuple(wiring.broken),
+        ports=ports,
+        targets=(InstanceKey(project_id, (), synthetic_call_id),),
     )
 
 
@@ -549,10 +690,29 @@ def _is_at_or_inside(key: InstanceKey, node: InstanceKey) -> bool:
     return key == node or key.call_path[: len(inside)] == inside
 
 
+def uninvocable_calls(
+    graph: ExpandedGraph, targets: Iterable[InstanceKey]
+) -> tuple[UninvocableCall, ...]:
+    """The calls a tolerant expansion did not enter that ``targets`` depend on."""
+    asked = set(targets)
+    calls = {uninvocable.call: uninvocable for uninvocable in graph.uninvocable}
+    placed = [key for key in asked if key in graph.instances or key in graph.calls]
+    needed = {broken.call for broken in broken_connections(graph, placed)}
+    return tuple(
+        uninvocable
+        for call, uninvocable in calls.items()
+        if call in needed or any(_is_at_or_inside(key, call) for key in asked)
+    )
+
+
 __all__ = [
+    "LIVE_CALL_ID",
     "ExpansionError",
+    "UninvocableGraphError",
     "broken_connections",
-    "expand_graph",
+    "expand_canvas",
+    "expand_graph_call",
     "source_key",
+    "uninvocable_calls",
     "upstream_closure",
 ]

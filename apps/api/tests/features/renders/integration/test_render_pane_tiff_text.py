@@ -11,11 +11,11 @@ from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
-from grafy_api.features.artifacts.regions.service import ArtifactRegionService
 from grafy_api.features.artifacts.regions.contracts import (
     InspectTiffRegionsRequest,
     InspectTiffRegionsResponse,
 )
+from grafy_api.features.artifacts.regions.service import ArtifactRegionService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.renders.models import PaneRenderMeta
 from grafy_api.features.renders.service import HeadlessRenderService
@@ -37,14 +37,13 @@ from grafy_core.contracts.ocr import (
     TiffTextRegions,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
+    CanvasCard,
+    CardSourceArtifact,
     GraphPoint,
-    GraphPresentationCard,
-    GraphPresentationDocument,
-    GraphPresentationView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewSplitLeaf,
+    ProjectView,
 )
 from grafy_core.domain.identity import (
     ActorContext,
@@ -52,6 +51,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
@@ -71,7 +71,6 @@ from apps.api.tests.features.renders.integration.render_support import (
 )
 from apps.api.tests.features.renders.render_documents import (
     CARD_LAYOUT,
-    GRAPH_ID,
     PROJECT_ID,
 )
 
@@ -133,40 +132,39 @@ async def store_regions(
     return artifact
 
 
-def make_tiff_text_document(artifact_id: UUID, artifact_type: str) -> GraphDocument:
+def make_tiff_text_document(artifact_id: UUID, artifact_type: str) -> CanvasDocument:
     pane = GraphPresentationViewPane(
         id="tiff-text-pane",
         source=GraphPresentationViewPaneSourceCard(
             kind="card", card_id="card-tiff-text"
         ),
     )
-    view = GraphPresentationView(
+    view = ProjectView(
         id="view-tiff-text",
         title="TIFF text",
         root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="tiff-text-pane"),
         panes=(pane,),
     )
-    return GraphDocument(
+    return CanvasDocument(
         nodes=(),
         edges=(),
-        presentation=GraphPresentationDocument(
-            cards=(
-                GraphPresentationCard(
-                    id="card-tiff-text",
-                    position=GraphPoint(x=0.0, y=0.0),
-                    layout=CARD_LAYOUT,
-                    title="TIFF text",
+        cards=(
+            CanvasCard(
+                id="card-tiff-text",
+                position=GraphPoint(x=0.0, y=0.0),
+                layout=CARD_LAYOUT,
+                title="TIFF text",
+                source=CardSourceArtifact(
                     artifact_ref=ArtifactRef(
                         artifact_id=artifact_id,
                         artifact_type=artifact_type,
                         schema_version=1,
-                    ),
+                    )
                 ),
             ),
-            links=(),
-            annotations=(),
-            views=(view,),
         ),
+        notes=(),
+        views=(view,),
     )
 
 
@@ -251,7 +249,6 @@ async def test_tiff_text_regions_pane_renders_with_region_overlay(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -296,7 +293,6 @@ async def test_tiff_recognized_text_pane_renders_with_region_overlay(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -335,7 +331,6 @@ async def test_tiff_text_uses_raster_when_payload_has_one(tmp_path: Path) -> Non
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -372,7 +367,6 @@ async def test_tiff_text_uses_source_when_payload_has_no_raster(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -425,7 +419,6 @@ async def test_tiff_text_highlights_selected_regions(tmp_path: Path) -> None:
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -475,7 +468,6 @@ async def test_tiff_text_ignores_selection_with_wrong_artifact_id(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -524,7 +516,6 @@ async def test_tiff_text_highlights_selection_with_null_artifact_id(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -579,7 +570,6 @@ async def test_tiff_text_viewport_on_same_page_crops_to_viewport(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -628,7 +618,6 @@ async def test_tiff_text_viewport_on_another_page_falls_back_to_window(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -673,7 +662,6 @@ async def test_tiff_text_with_malformed_payload_falls_back_cleanly(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),
@@ -730,7 +718,6 @@ async def render_with_patch(
     render = await service.render_pane(
         access=access(),
         project_id=PROJECT_ID,
-        graph_id=GRAPH_ID,
         document=document,
         view=view,
         pane=pane_of(view, "tiff-text-pane"),

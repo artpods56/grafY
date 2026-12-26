@@ -5,10 +5,17 @@ import * as stylex from "@stylexjs/stylex";
 import {
   ChevronDown,
   ChevronRight,
+  Ellipsis,
+  EyeOff,
   Focus,
   Link2,
   Palette,
+  Pencil,
   Play,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  Ungroup,
 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
@@ -16,12 +23,16 @@ import { ColorWell } from "@/components/ui/color-field";
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { zoomInk } from "@/lib/stylex/zoom-ink";
 
@@ -30,7 +41,10 @@ import {
   annotationHexFromToken,
 } from "../annotation-palette";
 import { annotationColorVars } from "../cell-card-geometry";
-import type { AnnotationColorValue } from "../cell-contracts";
+import type {
+  AnnotationColorValue,
+  GraphFrameSurfaceData,
+} from "../cell-contracts";
 import {
   cardPlateFill,
   cellCornerRadius,
@@ -65,11 +79,13 @@ interface Props extends Pick<
   | "pipe"
   | "cardFill"
 > {
-  graph: NamedGraphPresentation;
-  name: string;
-  color: AnnotationColorValue;
+  surface: GraphFrameSurfaceData;
+  graph?: NamedGraphPresentation;
+  editable: boolean;
+  dropTarget: boolean;
+  /** The open name field, or null while the name is only read. */
   editor: React.ReactNode;
-  onColorChange?: (id: string, color: string) => void;
+  onStartRename?: () => void;
 }
 
 function stop(event: React.SyntheticEvent) {
@@ -89,7 +105,11 @@ function GraphColourMenu({
   name,
   color,
   onChange,
-}: Pick<Props, "name" | "color"> & { onChange: (hex: string) => void }) {
+}: {
+  name: string;
+  color: AnnotationColorValue;
+  onChange: (hex: string) => void;
+}) {
   const well = React.useRef<HTMLInputElement>(null);
   return (
     <>
@@ -108,7 +128,7 @@ function GraphColourMenu({
         <MenuContent align="end">
           <MenuRadioGroup
             value={annotationHexFromToken(color)}
-            onValueChange={onChange}
+            onValueChange={(hex: string) => onChange(hex)}
           >
             {ANNOTATION_PALETTE.map(([token, hex]) => (
               <MenuRadioItem
@@ -147,103 +167,335 @@ function GraphColourMenu({
   );
 }
 
+/** Why no call can run the Graph, with a way to each step that is in the way. */
+function CallabilityMenu({
+  name,
+  callability,
+  onShowStep,
+}: {
+  name: string;
+  callability: GraphFrameSurfaceData["callability"];
+  onShowStep?: (nodeId: string) => void;
+}) {
+  const reasons = callability.map(
+    (note) => `${note.stepTitle}: ${note.reason}`,
+  );
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <IconButton
+            size="xs"
+            data-graph-action="callability"
+            xstyle={s.warning}
+            label={t("canvas.graph.notCallable", { name })}
+            title={reasons.join("\n")}
+          />
+        }
+      >
+        <TriangleAlert size={14} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent align="end" xstyle={s.reasons}>
+        <MenuGroup>
+          <MenuGroupLabel xstyle={s.sentence}>
+            {t("canvas.graph.notCallable.why")}
+          </MenuGroupLabel>
+          {callability.map((note, index) => (
+            <MenuItem
+              key={`${note.kind}:${note.nodeId}:${index}`}
+              data-callability-issue={note.kind}
+              disabled={!onShowStep}
+              onClick={() => onShowStep?.(note.nodeId)}
+            >
+              <span {...stylex.props(s.reason)}>
+                <span {...stylex.props(s.reasonStep)}>{note.stepTitle}</span>
+                <span>{note.reason}</span>
+              </span>
+            </MenuItem>
+          ))}
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** What is asked for less often than running a Graph or looking into it. */
+function GraphMoreMenu({
+  name,
+  graph,
+  editable,
+  onStartRename,
+}: {
+  name: string;
+  graph: NamedGraphPresentation;
+  editable: boolean;
+  onStartRename?: () => void;
+}) {
+  // The name field takes the focus itself, so the menu must not take it back.
+  const renaming = React.useRef(false);
+  const refusal = graph.deleteRefusal ?? null;
+  const canRemove = editable && (graph.onDissolve || graph.onDelete);
+  if (!graph.onHide && !canRemove && !onStartRename && !graph.onTidyUp)
+    return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <IconButton
+            size="xs"
+            data-graph-action="more"
+            label={t("canvas.graph.more", { name })}
+          />
+        }
+      >
+        <Ellipsis size={14} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent
+        align="end"
+        finalFocus={() => {
+          const keepsFocus = renaming.current;
+          renaming.current = false;
+          return !keepsFocus;
+        }}
+      >
+        {onStartRename ? (
+          <MenuItem
+            data-graph-action="rename"
+            icon={<Pencil size={13} />}
+            onClick={() => {
+              renaming.current = true;
+              onStartRename();
+            }}
+          >
+            {t("canvas.graph.rename")}
+          </MenuItem>
+        ) : null}
+        {editable && graph.onTidyUp ? (
+          <MenuItem
+            data-graph-action="tidy-up"
+            icon={<Sparkles size={13} />}
+            onClick={graph.onTidyUp}
+          >
+            {t("canvas.graph.tidyUp")}
+          </MenuItem>
+        ) : null}
+        {graph.onHide ? (
+          <MenuItem
+            data-graph-action="hide"
+            icon={<EyeOff size={13} />}
+            onClick={graph.onHide}
+          >
+            {t("canvas.graph.hide")}
+          </MenuItem>
+        ) : null}
+        {canRemove ? (
+          <>
+            <MenuSeparator />
+            <MenuGroup>
+              {refusal ? (
+                <MenuGroupLabel xstyle={s.sentence}>{refusal}</MenuGroupLabel>
+              ) : null}
+              {graph.onDissolve ? (
+                <MenuItem
+                  data-graph-action="dissolve"
+                  icon={<Ungroup size={13} />}
+                  disabled={refusal !== null}
+                  onClick={graph.onDissolve}
+                >
+                  {t("canvas.graph.dissolve")}
+                </MenuItem>
+              ) : null}
+              {graph.onDelete ? (
+                <MenuItem
+                  danger
+                  data-graph-action="delete"
+                  icon={<Trash2 size={13} />}
+                  disabled={refusal !== null}
+                  onClick={graph.onDelete}
+                >
+                  {t("canvas.graph.delete")}
+                </MenuItem>
+              ) : null}
+            </MenuGroup>
+          </>
+        ) : null}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 function GraphHeader({
   card,
   graph,
-  name,
+  surface,
+  editable,
   editor,
-  color,
-  onColorChange,
   hovered,
   selected,
+  onStartRename,
 }: Props) {
+  const { name, color, callerCount, callability } = surface;
   const compact = card.widthCells * CELL_SIZE < 315;
-  const showActions =
-    graph.collapsed || graph.active || graph.isolated || selected || hovered;
-  const isolate = graph.isolated ? "Exit isolation" : "Isolate";
-  const Toggle = graph.collapsed ? ChevronRight : ChevronDown;
   return (
     <div {...stylex.props(s.header, compact && s.compactHeader)}>
-      <span {...actionEvents} {...stylex.props(s.toggle, zoomInk.mark)}>
-        <IconButton
-          data-graph-action="collapse"
-          size="xs"
-          label={`${graph.collapsed ? "Expand" : "Collapse"} ${name}`}
-          aria-expanded={!graph.collapsed}
-          onClick={graph.onToggleCollapsed}
-        >
-          <Toggle size={15} aria-hidden="true" />
-        </IconButton>
-      </span>
+      {graph ? <FoldToggle name={name} graph={graph} /> : null}
       <div
-        data-annotation-label="true"
+        data-graph-name="true"
         title={name}
-        {...stylex.props(s.name, !editor && zoomInk.title)}
+        {...stylex.props(s.name, editor ? s.nameField : zoomInk.title)}
       >
         {editor ?? name}
       </div>
-      {!editor ? (
-        <div
-          {...actionEvents}
-          role="group"
-          aria-label={`Actions for ${name}`}
-          {...stylex.props(
-            s.actions,
-            compact && s.compactActions,
-            zoomInk.micro,
-            !showActions && s.quiet,
-          )}
-        >
-          <Button
-            data-graph-action="run"
-            size="xs"
-            variant="ghost"
-            xstyle={s.action}
-            aria-label={`Run ${name}`}
-            title={compact ? `Run ${name}` : undefined}
-            disabled={!graph.canRun}
-            onClick={graph.onRun}
-          >
-            <Play size={12} aria-hidden="true" />
-            {!compact && "Run"}
-          </Button>
-          <Button
-            data-graph-action="isolate"
-            size="xs"
-            variant="ghost"
-            xstyle={s.action}
-            aria-label={
-              graph.isolated ? `Exit isolation for ${name}` : `Isolate ${name}`
-            }
-            title={isolate}
-            onClick={graph.onToggleIsolate}
-          >
-            <Focus size={13} aria-hidden="true" />
-            {!compact && isolate}
-          </Button>
-          <IconButton
-            data-graph-action="copy"
-            size="xs"
-            label={`Copy link to ${name}`}
-            disabled={!graph.canCopyLink}
-            onClick={graph.onCopyLink}
-          >
-            <Link2 size={13} aria-hidden="true" />
-          </IconButton>
-          {onColorChange ? (
-            <GraphColourMenu
+      {editor ? null : (
+        <>
+          {callerCount > 0 ? (
+            <span
+              data-graph-callers={callerCount}
+              {...stylex.props(s.callers, zoomInk.micro)}
+            >
+              {t("canvas.graph.usedIn", { count: callerCount })}
+            </span>
+          ) : null}
+          {callability.length > 0 ? (
+            <span {...actionEvents} {...stylex.props(s.toggle, zoomInk.mark)}>
+              <CallabilityMenu
+                name={name}
+                callability={callability}
+                onShowStep={graph?.onShowStep}
+              />
+            </span>
+          ) : null}
+          {graph ? (
+            <GraphActions
               name={name}
               color={color}
-              onChange={(hex) => onColorChange(card.id, hex)}
+              graph={graph}
+              editable={editable}
+              compact={compact}
+              quiet={!selected && !hovered}
+              onStartRename={onStartRename}
             />
           ) : null}
-        </div>
-      ) : null}
+        </>
+      )}
     </div>
   );
 }
 
-/** Boundary ports describe existing wires. They are never drop targets. */
+function FoldToggle({
+  name,
+  graph,
+}: {
+  name: string;
+  graph: NamedGraphPresentation;
+}) {
+  const Toggle = graph.collapsed ? ChevronRight : ChevronDown;
+  return (
+    <span {...actionEvents} {...stylex.props(s.toggle, zoomInk.mark)}>
+      <IconButton
+        data-graph-action="collapse"
+        size="xs"
+        label={`${graph.collapsed ? "Expand" : "Collapse"} ${name}`}
+        aria-expanded={!graph.collapsed}
+        onClick={graph.onToggleCollapsed}
+      >
+        <Toggle size={15} aria-hidden="true" />
+      </IconButton>
+    </span>
+  );
+}
+
+function GraphActions({
+  name,
+  color,
+  graph,
+  editable,
+  compact,
+  quiet,
+  onStartRename,
+}: {
+  name: string;
+  color: AnnotationColorValue;
+  graph: NamedGraphPresentation;
+  editable: boolean;
+  compact: boolean;
+  /** Neither held nor hovered: the actions wait until someone looks for them. */
+  quiet: boolean;
+  onStartRename?: () => void;
+}) {
+  const isolate = graph.isolated ? "Exit isolation" : "Isolate";
+  // A capsule is narrow and always shows its actions, so the name needs the room.
+  const iconsOnly = compact || graph.collapsed;
+  const hidden = quiet && !graph.collapsed && !graph.active && !graph.isolated;
+  return (
+    <div
+      {...actionEvents}
+      role="group"
+      aria-label={`Actions for ${name}`}
+      {...stylex.props(
+        s.actions,
+        compact && s.compactActions,
+        zoomInk.micro,
+        hidden && s.quiet,
+      )}
+    >
+      <Button
+        data-graph-action="run"
+        size="xs"
+        variant="ghost"
+        xstyle={s.action}
+        aria-label={`Run ${name}`}
+        title={iconsOnly ? `Run ${name}` : undefined}
+        disabled={!graph.canRun}
+        onClick={graph.onRun}
+      >
+        <Play size={12} aria-hidden="true" />
+        {!iconsOnly && "Run"}
+      </Button>
+      <Button
+        data-graph-action="isolate"
+        size="xs"
+        variant="ghost"
+        xstyle={s.action}
+        aria-label={
+          graph.isolated ? `Exit isolation for ${name}` : `Isolate ${name}`
+        }
+        title={isolate}
+        onClick={graph.onToggleIsolate}
+      >
+        <Focus size={13} aria-hidden="true" />
+        {!iconsOnly && isolate}
+      </Button>
+      <IconButton
+        data-graph-action="copy"
+        size="xs"
+        label={`Copy link to ${name}`}
+        disabled={!graph.canCopyLink}
+        onClick={graph.onCopyLink}
+      >
+        <Link2 size={13} aria-hidden="true" />
+      </IconButton>
+      {editable && graph.onColorChange ? (
+        <GraphColourMenu
+          name={name}
+          color={color}
+          onChange={graph.onColorChange}
+        />
+      ) : null}
+      <GraphMoreMenu
+        name={name}
+        graph={graph}
+        editable={editable}
+        onStartRename={onStartRename}
+      />
+    </div>
+  );
+}
+
+/**
+ * What a call of the Graph takes and hands back, and any other wire that crosses
+ * the frame. A capsule's ports are never drop targets.
+ */
 function GraphPort({
   card,
   port,
@@ -251,12 +503,13 @@ function GraphPort({
   pipe,
   well,
   graph,
-}: Pick<Props, "card" | "material" | "pipe" | "well" | "graph"> & {
+}: Pick<Props, "card" | "material" | "pipe" | "well"> & {
+  graph: NamedGraphPresentation;
   port: CellPort;
 }) {
   const input = port.direction === "input";
   const type = graph.portTypeLabel(port);
-  const label = `${input ? "Input" : "Output"} · ${port.name} · ${type}`;
+  const label = `${input ? "Input" : "Output"} · ${port.name} · ${port.helperCaption ?? type}`;
   const color =
     port.kind === "service"
       ? tokens.colorAccent
@@ -287,7 +540,9 @@ function GraphPort({
         )}
       >
         <span {...stylex.props(s.truncate)}>{port.name}</span>
-        <span {...stylex.props(s.truncate, s.type)}>{type}</span>
+        <span {...stylex.props(s.truncate, s.type)}>
+          {port.helperCaption ?? type}
+        </span>
       </div>
       {socket ? (
         <span {...styled({ left: socket.x, top: socket.y }, s.socket)}>
@@ -321,7 +576,13 @@ function GraphPort({
   );
 }
 
-function CapsuleSummary({ graph, card, material, pipe, well }: Props) {
+function CapsuleSummary({
+  graph,
+  card,
+  material,
+  pipe,
+  well,
+}: Omit<Props, "graph"> & { graph: NamedGraphPresentation }) {
   const { completed, steps, failed, working, result, resultOutput } =
     graph.summary;
   return (
@@ -380,15 +641,17 @@ export function NamedGraphContent(props: Props) {
   const {
     card,
     graph,
-    color,
+    surface,
     selected,
+    dropTarget,
     corners = "rounded",
     well,
     material = "frost",
     cardFill,
   } = props;
-  const { fill, border } = annotationColorVars(color);
-  const active = selected || graph.active || graph.isolated;
+  const { fill, border } = annotationColorVars(surface.color);
+  const folded = graph?.collapsed === true;
+  const active = selected || dropTarget || graph?.active || graph?.isolated;
   const line = active
     ? border
     : `color-mix(in srgb, ${border} 45%, transparent)`;
@@ -401,9 +664,9 @@ export function NamedGraphContent(props: Props) {
         {...styled(
           {
             borderRadius: cellCornerRadius(corners),
-            backgroundColor: graph.collapsed ? capsule : zone,
-            boxShadow: `inset 0 0 0 1px ${line}`,
-            ...(graph.collapsed && well === "punched"
+            backgroundColor: folded ? capsule : zone,
+            boxShadow: `inset 0 0 0 ${dropTarget ? 2 : 1}px ${line}`,
+            ...(folded && well === "punched"
               ? punchedHoleMask(card, card.ports, { x: 0, y: 0 })
               : null),
           },
@@ -411,7 +674,12 @@ export function NamedGraphContent(props: Props) {
         )}
       />
       <GraphHeader {...props} />
-      {graph.collapsed && <CapsuleSummary {...props} />}
+      {folded && graph ? <CapsuleSummary {...props} graph={graph} /> : null}
+      {!folded && surface.memberIds.length === 0 ? (
+        <p {...stylex.props(s.empty, zoomInk.micro)}>
+          {t("canvas.graph.empty")}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -432,7 +700,7 @@ const s = stylex.create({
   toggle: { display: "inline-flex", flexShrink: 0 },
   name: {
     minWidth: 0,
-    flex: 1,
+    flex: "0 1 auto",
     color: tokens.colorTextEmphasis,
     fontSize: tokens.fontSizeMd,
     lineHeight: "21px",
@@ -442,8 +710,52 @@ const s = stylex.create({
     textOverflow: "ellipsis",
     overflow: "hidden",
   },
-  actions: { display: "flex", alignItems: "center", gap: "2px" },
-  compactActions: { position: "absolute", top: "26px", left: 0 },
+  nameField: { flex: 1 },
+  callers: {
+    flexShrink: 0,
+    marginLeft: "4px",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: "21px",
+    whiteSpace: "nowrap",
+  },
+  warning: { color: tokens.colorWarning },
+  reasons: { maxWidth: "340px" },
+  sentence: {
+    paddingBlock: "5px",
+    paddingInline: "8px",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: 1.35,
+  },
+  reason: {
+    display: "flex",
+    flexDirection: "column",
+    whiteSpace: "normal",
+  },
+  reasonStep: { fontWeight: 600 },
+  empty: {
+    position: "absolute",
+    insetInline: "16px",
+    top: "50%",
+    margin: 0,
+    textAlign: "center",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
+    pointerEvents: "none",
+  },
+  actions: {
+    marginLeft: "auto",
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+  },
+  compactActions: {
+    position: "absolute",
+    top: "26px",
+    left: 0,
+    marginLeft: 0,
+  },
   quiet: {
     opacity: { default: 0, ":focus-within": 1 },
     pointerEvents: { default: "none", ":focus-within": "auto" },

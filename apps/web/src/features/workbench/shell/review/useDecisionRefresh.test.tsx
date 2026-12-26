@@ -34,6 +34,7 @@ function makeHead(args: {
             to_node: nodeId,
             to_port: DECISION_DECISIONS_PORT,
             collection_mode: "direct" as const,
+            role: "constant" as const,
             conversion_path: [],
             value: {
               artifact_id: args.decisionsArtifactId,
@@ -52,26 +53,15 @@ function makeHead(args: {
     name: "Project",
     updated_at: "2026-08-07T10:00:00Z",
     document: {
-      graphs: [
-        {
-          id: graphId,
-          name: "Main",
-          document: {
-            schema_version: 7,
-            nodes: [],
-            edges: [],
-            origins,
-            agents: [],
-            presentation: {
-              views: [],
-              cards: [],
-              links: [],
-              bindings: [],
-              annotations: [],
-            },
-          },
-        },
-      ],
+      schema_version: 8,
+      graphs: [{ id: graphId, name: "Main", color: "#475569" }],
+      nodes: [],
+      edges: [],
+      origins,
+      cards: [],
+      bindings: [],
+      notes: [],
+      views: [],
     },
   };
 }
@@ -82,7 +72,6 @@ describe("confirmedDecisionsArtifactId", () => {
     expect(
       confirmedDecisionsArtifactId({
         projectId: "p1",
-        graphId: "g1",
         nodeId: "n1",
         head,
         localDecisionsArtifactId: "art-optimistic",
@@ -94,7 +83,6 @@ describe("confirmedDecisionsArtifactId", () => {
     expect(
       confirmedDecisionsArtifactId({
         projectId: null,
-        graphId: null,
         nodeId: "n1",
         head: null,
         localDecisionsArtifactId: "art-draft",

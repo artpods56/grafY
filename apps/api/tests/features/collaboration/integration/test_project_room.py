@@ -31,7 +31,7 @@ def test_ready_admits_a_member_with_the_state_it_cannot_get_elsewhere(
     with project_room.open_room(project_id) as room:
         ready = room.expect("room.ready")
 
-    assert ready["protocol_version"] == 2
+    assert ready["protocol_version"] == 3
     assert ready["workspace_id"] == str(project_room.workspace_id)
     assert ready["project_id"] == str(project_id)
     assert ready["actor"]["actor_id"] == str(project_room.cast.owner.id)
@@ -39,15 +39,11 @@ def test_ready_admits_a_member_with_the_state_it_cannot_get_elsewhere(
     assert ready["capabilities"]["authorization_version"] >= 1
     assert "edit_project" in ready["capabilities"]["capabilities"]
     head = ready["head"]
-    # The opening batch is checkpoint 1 at sequence 0; the Graph added by the fixture is
-    # the one accepted batch since, and nothing was checkpointed after it.
-    assert head["collaboration_sequence"] == 1
+    # The opening batch is checkpoint 1 at sequence 0, and nothing followed it.
+    assert head["collaboration_sequence"] == 0
     assert head["checkpoint_sequence"] == 0
     assert head["checkpoint_revision"] == 1
-    assert [graph["id"] for graph in head["document"]["graphs"]] == [
-        "main",
-        FLOW_GRAPH_ID,
-    ]
+    assert [graph["id"] for graph in head["document"]["graphs"]] == [FLOW_GRAPH_ID]
     assert ready["active_runs"] == []
     assert [(item["node_id"], item["state"]) for item in ready["instances"]] == [
         (FIRST, "stale"),

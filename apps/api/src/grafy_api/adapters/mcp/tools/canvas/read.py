@@ -1,9 +1,13 @@
-"""Read one Graph as the Workbench canvas presents it."""
+"""Read the canvas as the Workbench canvas presents it."""
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from grafy_client import ProjectHead
+from grafy_client import CatalogPortResolver, NodeCatalog, ProjectHead
+from grafy_core.domain.graph_documents import CanvasGraph
+from grafy_core.kernel.interface import CanvasInterfaces
+
+from pydantic import Field
 
 from grafy_api.adapters.mcp.context import grafy, graph_of, type_label
 
@@ -12,20 +16,39 @@ def _port_label(node: str, port: str, plug: str | None = None) -> str:
     return f"{node}.{port}" if plug is None else f"{node}.{port}[{plug}]"
 
 
-def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
-    graph = graph_of(head, graph_id)
-    document = graph.document
-    followed: dict[str, str] = {
-        link.target_card_id: _port_label(link.source_node_id, link.source_port_name)
-        for link in document.presentation.links
-    }
+def _graph_view(graph: CanvasGraph, interfaces: CanvasInterfaces) -> dict[str, Any]:
+    issues = [
+        {"node": issue.node_id, "port": issue.port, "reason": issue.reason}
+        for issue in interfaces.issues(graph.id)
+    ]
     return {
-        "graph_id": graph.id,
+        "id": graph.id,
         "name": graph.name,
+        "color": graph.color,
+        **({"cannot_run_as_step": issues} if issues else {}),
+    }
+
+
+def canvas_view(
+    head: ProjectHead, catalog: NodeCatalog, graph_id: str | None = None
+) -> dict[str, Any]:
+    """The canvas, or one Graph of it with the wires that cross its frame."""
+    canvas = head.document
+    interfaces = CanvasInterfaces(canvas, CatalogPortResolver(catalog))
+    graphs = canvas.graphs if graph_id is None else (graph_of(canvas, graph_id),)
+    nodes, cards, notes = canvas.nodes, canvas.cards, canvas.notes
+    if graph_id is not None:
+        members = canvas.members_of(graph_id)
+        nodes, cards, notes = members.nodes, members.cards, members.notes
+    shown = {node.id for node in nodes}
+    shown_cards = {card.id for card in cards}
+    return {
         "collaboration_sequence": head.collaboration_sequence,
+        "graphs": [_graph_view(graph, interfaces) for graph in graphs],
         "nodes": [
             {
                 "id": node.id,
+                "graph_id": node.graph_id,
                 "kind": node.kind,
                 "operator": f"{node.operator_id}@{node.operator_version}",
                 "x": node.position.x,
@@ -53,7 +76,7 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
                     }
                 ),
             }
-            for node in document.nodes
+            for node in nodes
         ],
         "connections": [
             {
@@ -76,7 +99,8 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
                     }
                 ),
             }
-            for edge in document.edges
+            for edge in canvas.edges
+            if edge.from_node in shown or edge.to_node in shown
         ],
         "placed_artifacts": [
             {
@@ -89,21 +113,24 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
                     else {"from_cards": list(origin.source_card_ids)}
                 ),
             }
-            for origin in document.origins
+            for origin in canvas.origins
+            if origin.to_node in shown
         ],
         "cards": [
             {
                 "id": card.id,
+                "graph_id": card.graph_id,
                 "x": card.position.x,
                 "y": card.position.y,
-                **({"follows": followed[card.id]} if card.id in followed else {}),
                 **(
                     {}
-                    if card.artifact_ref is None
-                    else {"artifact": card.artifact_ref.model_dump(mode="json")}
+                    if card.source is None
+                    else {"follows": _port_label(card.source.node_id, card.source.port)}
+                    if card.source.kind == "output"
+                    else {"artifact": card.source.artifact_ref.model_dump(mode="json")}
                 ),
             }
-            for card in document.presentation.cards
+            for card in cards
         ],
         "card_bindings": [
             {
@@ -116,39 +143,41 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
                 },
                 "effects": list(binding.effects),
             }
-            for binding in document.presentation.bindings
+            for binding in canvas.bindings
+            if {binding.source_card_id, binding.target_card_id} & shown_cards
         ],
-        "annotations": [
+        "notes": [
             {
-                "id": annotation.id,
-                "kind": annotation.kind,
-                "x": annotation.position.x,
-                "y": annotation.position.y,
-                "width": annotation.layout.width,
-                "height": annotation.layout.height,
-                "text": annotation.text,
-                "title": annotation.title,
-                "color": annotation.color,
+                "id": note.id,
+                "graph_id": note.graph_id,
+                "x": note.position.x,
+                "y": note.position.y,
+                "width": note.layout.width,
+                "height": note.layout.height,
+                "text": note.text,
+                "color": note.color,
             }
-            for annotation in document.presentation.annotations
-        ],
-        "agents": [
-            {
-                "id": agent.id,
-                "name": agent.name,
-                "x": agent.position.x,
-                "y": agent.position.y,
-                "tools": [link.node_id for link in agent.tools],
-            }
-            for agent in document.agents
+            for note in notes
         ],
     }
 
 
-async def get_canvas(project_id: UUID, graph_id: str) -> dict[str, Any]:
-    """One Graph as the canvas shows it: nodes with positions and config, wires
-    (`node.port` -> `node.port`), placed artifacts, cards, card bindings,
-    annotations and Agents. Use the ids it lists with every other canvas tool."""
+async def get_canvas(
+    project_id: UUID,
+    graph_id: Annotated[
+        str | None,
+        Field(
+            description="Only this Graph, with the wires that cross its frame; "
+            "default the whole canvas"
+        ),
+    ] = None,
+) -> dict[str, Any]:
+    """The Project's canvas: its Graphs (named frames), nodes with positions and
+    config, wires (`node.port` -> `node.port`), placed artifacts, cards, card bindings
+    and notes. `graph_id` on an item names the Graph it is in, null when it stands
+    loose. `cannot_run_as_step` says why no call node may run a Graph. Use the ids it
+    lists with every other canvas tool."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
-    return canvas_view(head, graph_id)
+        catalog = await client.catalog.get(workspace_id)
+    return canvas_view(head, catalog, graph_id)

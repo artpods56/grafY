@@ -8,6 +8,7 @@ import { VirtualRasterCard } from "../VirtualRasterCard";
 import { TIFF_ENTRY } from "../presentation/entries/tiff-entry";
 import { PaneShell } from "../presentation/PaneShell";
 import { nodeSpecFixture, artifactPortFixture } from "../../test-fixtures";
+import { canvasOf } from "../presentation/live-tool-fixtures";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { callNodeTool } from "@/lib/api/runs";
 import type { NodeRegistry } from "@/lib/api/contract";
@@ -160,12 +161,16 @@ it("opens a read-only Stage page and passes the stored window even when Original
       ],
     }),
   );
+  const nodes = [{ id: "detect", position: { x: 0, y: 0 }, data }];
   const liveTools = {
     projectId: "project",
-    graphId: "graph",
+    canvas: canvasOf(nodes),
     canStartRun: true,
-    registry: { artifact_conversions: [] } as unknown as NodeRegistry,
-    nodes: [{ id: "detect", position: { x: 0, y: 0 }, data }],
+    registry: {
+      artifact_conversions: [],
+      nodes: [],
+    } as unknown as NodeRegistry,
+    nodes,
     edges: [],
     onOpenArtifactBeside: vi.fn(),
   };
@@ -204,7 +209,7 @@ it("opens a read-only Stage page and passes the stored window even when Original
   expect(host.querySelector("img")?.src).toContain(
     "/area/thumbnail?edge=1024&page=0",
   );
-  expect(vi.mocked(callNodeTool).mock.calls[0]?.[4]).toEqual({
+  expect(vi.mocked(callNodeTool).mock.calls[0]?.[3]).toEqual({
     arguments: [{ to_port: "window", value: artifact, conversion_path: [] }],
     call_path: [],
     outputs: [],

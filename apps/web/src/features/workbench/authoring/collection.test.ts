@@ -6,7 +6,7 @@ import type {
   NodeSpec,
   Port,
   RunNodeResult,
-  SavedGraphOrigin,
+  CanvasOrigin,
 } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import { createWorkflowNodeData, type WorkflowEdge } from "./types";
@@ -128,12 +128,13 @@ function plugEdge(
   };
 }
 
-function origin(plugId: string, value: ArtifactRef): SavedGraphOrigin {
+function origin(plugId: string, value: ArtifactRef): CanvasOrigin {
   return {
     id: `origin-${plugId}`,
     to_node: "collection",
     to_port: COLLECTION_PORT,
     to_plug: plugId,
+    role: "constant",
     value,
     collection_mode: "direct",
     conversion_path: [],
@@ -210,6 +211,7 @@ describe("collecting cards", () => {
         library("lib-1", 0, 0),
       ],
       nodes: [producer],
+      graphId: null,
       collectSpec,
       createNodeData: (nodeSpec, plugs) =>
         createWorkflowNodeData(nodeSpec, plugs),
@@ -254,6 +256,7 @@ describe("collecting cards", () => {
     });
     expect(last.origin).toMatchObject({
       to_plug: plugs[2],
+      role: "constant",
       value: ref("lib-2"),
     });
     expect([...plan.removedCardIds].sort()).toEqual(
@@ -271,6 +274,7 @@ describe("collecting cards", () => {
         { ...output(300, 400), cardId: "card-fed-again" },
       ],
       nodes: [producer],
+      graphId: null,
       collectSpec,
       createNodeData: (nodeSpec, plugs) =>
         createWorkflowNodeData(nodeSpec, plugs),

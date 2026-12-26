@@ -27,7 +27,6 @@ T2 = datetime(2026, 12, 1, 11, tzinfo=UTC)
 OUTPUT = OutputPortRef(
     workspace_id=UUID(int=0x77),
     project_id=UUID(int=0x88),
-    graph_id="main",
     node_id="read",
     port="text",
 )

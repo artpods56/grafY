@@ -25,14 +25,15 @@ from grafy_api.realtime.protocol import ActorPresentation, PresenceActivityKind
 from grafy_api.realtime.sessions import ProjectRoomSession
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,
-    InGraphCommand,
     MoveNodePosition,
     MoveNodesCommand,
     RemoveEdgesCommand,
     RemoveNodesCommand,
     UpdateNodeConfigurationCommand,
 )
-from grafy_core.domain.graph_documents import GraphEdge
+from grafy_core.domain.graph_documents import (
+    CanvasEdge,
+)
 from starlette.websockets import WebSocketState
 
 WORKSPACE_ID = UUID(int=7)
@@ -88,9 +89,7 @@ async def _act(
         credential_reference=token,
         activity=activity
         or AgentActivity(
-            graph_id="flow",
-            node_ids=("first",),
-            activity=PresenceActivityKind.EDITING_NODE,
+            node_ids=("first",), activity=PresenceActivityKind.EDITING_NODE
         ),
     )
 
@@ -101,38 +100,30 @@ async def _act(
 def test_a_move_focuses_the_moved_nodes() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=MoveNodesCommand(
-                    positions=(
-                        MoveNodePosition(node_id="a", x=1, y=2),
-                        MoveNodePosition(node_id="b", x=3, y=4),
-                    )
-                ),
+            MoveNodesCommand(
+                positions=(
+                    MoveNodePosition(node_id="a", x=1, y=2),
+                    MoveNodePosition(node_id="b", x=3, y=4),
+                )
             )
         ]
     )
     assert activity == AgentActivity(
-        graph_id="flow",
-        node_ids=("a", "b"),
-        activity=PresenceActivityKind.MOVING_NODES,
+        node_ids=("a", "b"), activity=PresenceActivityKind.MOVING_NODES
     )
 
 
 def test_a_wire_focuses_both_ends_and_names_the_edge() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=AddEdgeCommand(
-                    edge=GraphEdge(
-                        id="e1",
-                        from_node="a",
-                        from_port="value",
-                        to_node="b",
-                        to_port="items",
-                    )
-                ),
+            AddEdgeCommand(
+                edge=CanvasEdge(
+                    id="e1",
+                    from_node="a",
+                    from_port="value",
+                    to_node="b",
+                    to_port="items",
+                )
             )
         ]
     )
@@ -144,21 +135,9 @@ def test_a_wire_focuses_both_ends_and_names_the_edge() -> None:
 def test_a_node_the_batch_removed_is_not_where_the_agent_is() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=UpdateNodeConfigurationCommand(
-                    node_id="a", field="value", value=1
-                ),
-            ),
-            InGraphCommand(
-                graph_id="flow",
-                command=UpdateNodeConfigurationCommand(
-                    node_id="b", field="value", value=1
-                ),
-            ),
-            InGraphCommand(
-                graph_id="flow", command=RemoveNodesCommand(node_ids=("a",))
-            ),
+            UpdateNodeConfigurationCommand(node_id="a", field="value", value=1),
+            UpdateNodeConfigurationCommand(node_id="b", field="value", value=1),
+            RemoveNodesCommand(node_ids=("a",)),
         ]
     )
     assert activity.node_ids == ("b",)
@@ -168,21 +147,16 @@ def test_a_node_the_batch_removed_is_not_where_the_agent_is() -> None:
 def test_a_wire_the_batch_removed_is_not_left_selected() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=AddEdgeCommand(
-                    edge=GraphEdge(
-                        id="e1",
-                        from_node="a",
-                        from_port="value",
-                        to_node="b",
-                        to_port="items",
-                    )
-                ),
+            AddEdgeCommand(
+                edge=CanvasEdge(
+                    id="e1",
+                    from_node="a",
+                    from_port="value",
+                    to_node="b",
+                    to_port="items",
+                )
             ),
-            InGraphCommand(
-                graph_id="flow", command=RemoveEdgesCommand(edge_ids=("e1",))
-            ),
+            RemoveEdgesCommand(edge_ids=("e1",)),
         ]
     )
     assert activity.edge_ids == ()
@@ -193,33 +167,25 @@ def test_a_wire_the_batch_removed_is_not_left_selected() -> None:
 def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=AddEdgeCommand(
-                    edge=GraphEdge(
-                        id="e1",
-                        from_node="a",
-                        from_port="value",
-                        to_node="b",
-                        to_port="items",
-                    )
-                ),
+            AddEdgeCommand(
+                edge=CanvasEdge(
+                    id="e1",
+                    from_node="a",
+                    from_port="value",
+                    to_node="b",
+                    to_port="items",
+                )
             ),
-            InGraphCommand(
-                graph_id="flow",
-                command=AddEdgeCommand(
-                    edge=GraphEdge(
-                        id="e2",
-                        from_node="b",
-                        from_port="value",
-                        to_node="c",
-                        to_port="items",
-                    )
-                ),
+            AddEdgeCommand(
+                edge=CanvasEdge(
+                    id="e2",
+                    from_node="b",
+                    from_port="value",
+                    to_node="c",
+                    to_port="items",
+                )
             ),
-            InGraphCommand(
-                graph_id="flow", command=RemoveNodesCommand(node_ids=("a",))
-            ),
+            RemoveNodesCommand(node_ids=("a",)),
         ]
     )
     assert activity.node_ids == ("b", "c")
@@ -228,55 +194,39 @@ def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -
 
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="flow",
-                command=AddEdgeCommand(
-                    edge=GraphEdge(
-                        id="e1",
-                        from_node="a",
-                        from_port="value",
-                        to_node="b",
-                        to_port="items",
-                    )
-                ),
+            AddEdgeCommand(
+                edge=CanvasEdge(
+                    id="e1",
+                    from_node="a",
+                    from_port="value",
+                    to_node="b",
+                    to_port="items",
+                )
             ),
-            InGraphCommand(
-                graph_id="flow", command=RemoveNodesCommand(node_ids=("a", "b"))
-            ),
+            RemoveNodesCommand(node_ids=("a", "b")),
         ]
     )
-    assert activity == AgentActivity(graph_id="flow")
+    assert activity == AgentActivity()
 
 
-def test_a_batch_that_only_removes_shows_the_graph_and_no_focus() -> None:
-    activity = agent_activity_of(
-        [InGraphCommand(graph_id="flow", command=RemoveNodesCommand(node_ids=("a",)))]
-    )
-    assert activity == AgentActivity(graph_id="flow")
+def test_a_batch_that_only_removes_shows_no_focus() -> None:
+    activity = agent_activity_of([RemoveNodesCommand(node_ids=("a",))])
+    assert activity == AgentActivity()
 
 
-def test_the_last_graph_of_a_batch_is_the_one_it_worked_in() -> None:
+def test_a_batch_that_edits_several_steps_shows_them_all() -> None:
     activity = agent_activity_of(
         [
-            InGraphCommand(
-                graph_id="one",
-                command=UpdateNodeConfigurationCommand(node_id="a", field="v", value=1),
-            ),
-            InGraphCommand(
-                graph_id="two",
-                command=UpdateNodeConfigurationCommand(node_id="z", field="v", value=1),
-            ),
+            UpdateNodeConfigurationCommand(node_id="a", field="v", value=1),
+            UpdateNodeConfigurationCommand(node_id="z", field="v", value=1),
         ]
     )
-    assert activity.graph_id == "two"
-    assert activity.node_ids == ("z",)
+    assert activity.node_ids == ("a", "z")
 
 
 def test_focus_is_bounded_like_browser_presence() -> None:
     positions = tuple(MoveNodePosition(node_id=f"n{i}", x=0, y=0) for i in range(200))
-    activity = agent_activity_of(
-        [InGraphCommand(graph_id="flow", command=MoveNodesCommand(positions=positions))]
-    )
+    activity = agent_activity_of([MoveNodesCommand(positions=positions)])
     assert len(activity.node_ids) == 64
 
 
@@ -298,9 +248,7 @@ def test_an_agent_is_announced_once_then_updated_and_is_not_the_owners_browser()
             hub,
             project_id,
             activity=AgentActivity(
-                graph_id="flow",
-                node_ids=("second",),
-                activity=PresenceActivityKind.MOVING_NODES,
+                node_ids=("second",), activity=PresenceActivityKind.MOVING_NODES
             ),
         )
 
@@ -364,11 +312,10 @@ def test_focus_clears_then_the_agent_leaves_without_anyone_else_acting() -> None
         assert cleared["type"] == "presence.update"
         assert cleared["participant"]["selected_node_ids"] == []
         assert cleared["participant"]["activity"] is None
-        assert cleared["participant"]["graph_id"] == "flow"
         assert cleared["participant"]["presence_sequence"] == 2
         leave = await _frame(watcher)
         assert leave == {
-            "protocol_version": 2,
+            "protocol_version": 3,
             "type": "presence.leave",
             "project_room_session_id": session_id,
         }

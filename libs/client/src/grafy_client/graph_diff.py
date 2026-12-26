@@ -1,60 +1,289 @@
-"""Turn an edited Graph document into the commands a user's gestures would send.
+"""Turn an edited canvas into the commands a user's gestures would send.
 
-A client that edits a copy of a Graph (move these nodes, connect that port, drop
-this card) can submit the whole new document as ``replace_document``, but then
-every peer in the room sees the Graph swapped wholesale and a concurrent edit to
-anything conflicts. :func:`graph_commands` instead returns the fine-grained
-commands the Workbench itself sends (``move_nodes``, ``add_edge``,
-``update_node_configuration`` ...), each carrying the value it expects to replace,
-so the server applies them exactly like a person's edits.
+A client that edits a copy of the canvas (move these nodes, connect that port, drop
+this card) could submit the whole new document as ``replace_canvas``, but then every
+peer in the room sees the canvas swapped wholesale and a concurrent edit to anything
+conflicts. :func:`canvas_commands` instead returns the fine-grained commands the
+Workbench itself sends (``move_nodes``, ``add_edge``, ``update_card`` ...), each
+carrying the value it expects to replace, so the server applies them exactly like a
+person's edits.
 """
 
-from collections.abc import Sequence
-from typing import cast
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Protocol
 
 from grafy_core.domain.collaboration import (
-    AddAgentCommand,
+    AddCardCommand,
     AddEdgeCommand,
     AddNodeCommand,
+    AddNoteCommand,
     AddOriginCommand,
+    AssignToGraphCommand,
+    CanvasCardPatch,
+    CanvasNotePatch,
     ClearNodeArtifactTypeBindingCommand,
-    ConfigureAgentCommand,
-    GraphCommand,
-    MoveAnnotationPosition,
-    MoveAnnotationsCommand,
+    CreateGraphCommand,
+    DissolveGraphCommand,
+    GraphMemberAssignment,
     MoveCardPosition,
     MoveCardsCommand,
+    MoveEmptyGraphCommand,
     MoveNodePosition,
     MoveNodesCommand,
-    PresentationReplacement,
-    RemoveAgentCommand,
+    MoveNotePosition,
+    MoveNotesCommand,
+    ProjectCommand,
+    RemoveBindingsCommand,
+    RemoveCardsCommand,
     RemoveEdgesCommand,
     RemoveNodesCommand,
+    RemoveNotesCommand,
     RemoveOriginsCommand,
-    ReplacePresentationCommand,
+    RemoveViewCommand,
+    RenameGraphCommand,
     SetNodeArtifactTypeBindingCommand,
     SetNodeInputPlugsCommand,
+    UpdateCardCommand,
     UpdateEdgeCommand,
+    UpdateGraphStyleCommand,
     UpdateNodeConfigurationAndInputPlugsCommand,
     UpdateNodeConfigurationCommand,
     UpdateNodeLayoutCommand,
+    UpdateNoteCommand,
     UpdateOriginCommand,
+    UpsertBindingCommand,
+    UpsertViewCommand,
 )
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphPresentationDocument,
-)
+from grafy_core.domain.graph_documents import CanvasCard, CanvasNode, CanvasNote
+from grafy_core.kernel.project import CanvasDocument, CanvasMemberKind
+
+_CARD_FIELDS = ("layout", "mode", "title", "source")
+_NOTE_FIELDS = ("layout", "text", "color")
 
 
-def _by_id[T](items: Sequence[T]) -> dict[str, T]:
-    return {cast(str, getattr(item, "id")): item for item in items}
+class _Identified(Protocol):
+    @property
+    def id(self) -> str: ...
 
 
-def _node_commands(before: GraphNode, after: GraphNode) -> list[GraphCommand]:
+def canvas_commands(
+    before: CanvasDocument, after: CanvasDocument
+) -> list[ProjectCommand]:
+    """The ordered commands that turn ``before`` into ``after``.
+
+    Removals come first, then the Graphs and who belongs to them, then new and
+    changed nodes, then wires, cards and what refers to them, so every command finds
+    what it names. A node whose operator changed under the same id is removed and
+    added again. Equal documents give no commands.
+
+    The order of items and refresh generations are not part of an edit: the server
+    appends what is new, and only ``refresh_node`` advances a generation.
+    """
+    commands, current = _removals(before, after)
+    graph_commands, current = _graph_changes(current, after)
+    commands += graph_commands
+    commands += _node_changes(current, after)
+    commands += _wire_changes(current, after)
+    commands += _presentation_changes(current, after)
+    return commands
+
+
+def _by_id[T: _Identified](items: Iterable[T]) -> dict[str, T]:
+    return {item.id: item for item in items}
+
+
+def _gone(
+    before: Iterable[_Identified], after: Iterable[_Identified]
+) -> tuple[str, ...]:
+    kept = {item.id for item in after}
+    return tuple(item.id for item in before if item.id not in kept)
+
+
+# --- Removals ---------------------------------------------------------------------
+
+
+def _removals(
+    before: CanvasDocument, after: CanvasDocument
+) -> tuple[list[ProjectCommand], CanvasDocument]:
+    """The removals, and the canvas the server holds once it has applied them."""
+    kept_nodes = _by_id(after.nodes)
+    nodes = tuple(
+        node.id
+        for node in before.nodes
+        if node.id not in kept_nodes or not _same_operator(node, kept_nodes[node.id])
+    )
+    # A removed node takes its wires and origins along, and a removed card its
+    # bindings, so only what would outlive them is named.
+    edges = tuple(
+        edge_id
+        for edge_id, edge in _by_id(before.edges).items()
+        if edge_id not in _by_id(after.edges)
+        and edge.from_node not in nodes
+        and edge.to_node not in nodes
+    )
+    origins = tuple(
+        origin_id
+        for origin_id, origin in _by_id(before.origins).items()
+        if origin_id not in _by_id(after.origins) and origin.to_node not in nodes
+    )
+    cards = _gone(before.cards, after.cards)
+    bindings = tuple(
+        binding_id
+        for binding_id, binding in _by_id(before.bindings).items()
+        if binding_id not in _by_id(after.bindings)
+        and binding.source_card_id not in cards
+        and binding.target_card_id not in cards
+    )
+    notes = _gone(before.notes, after.notes)
+
+    commands: list[ProjectCommand] = []
+    if edges:
+        commands.append(RemoveEdgesCommand(edge_ids=edges))
+    if origins:
+        commands.append(RemoveOriginsCommand(origin_ids=origins))
+    if bindings:
+        commands.append(RemoveBindingsCommand(binding_ids=bindings))
+    if notes:
+        commands.append(RemoveNotesCommand(note_ids=notes))
+    if cards:
+        commands.append(RemoveCardsCommand(card_ids=cards))
+    if nodes:
+        commands.append(RemoveNodesCommand(node_ids=nodes))
+
+    current = before.with_changes(
+        edges=tuple(edge for edge in before.edges if edge.id not in edges),
+        origins=tuple(item for item in before.origins if item.id not in origins),
+        bindings=tuple(item for item in before.bindings if item.id not in bindings),
+    )
+    # In the order the commands run, because a view looks for a card to show in
+    # place of a node that goes.
+    current = current.remove_items(note_ids=notes)
+    current = current.remove_items(card_ids=cards)
+    current = current.remove_items(node_ids=nodes)
+    views = _gone(current.views, after.views)
+    commands += [RemoveViewCommand(view_id=view_id) for view_id in views]
+    return commands, current.with_changes(
+        views=tuple(view for view in current.views if view.id not in views)
+    )
+
+
+def _same_operator(before: CanvasNode, after: CanvasNode) -> bool:
+    return (
+        before.kind == after.kind
+        and before.operator_id == after.operator_id
+        and before.operator_version == after.operator_version
+    )
+
+
+# --- Graphs -----------------------------------------------------------------------
+
+
+def _graph_changes(
+    current: CanvasDocument, after: CanvasDocument
+) -> tuple[list[ProjectCommand], CanvasDocument]:
+    commands: list[ProjectCommand] = []
+    for graph_id in _gone(current.graphs, after.graphs):
+        members = current.members_of(graph_id).ids
+        commands.append(
+            DissolveGraphCommand(graph_id=graph_id, expected_member_ids=members)
+        )
+        current = current.dissolve_graph(graph_id)
+
+    existing = _by_id(current.graphs)
+    for graph in after.graphs:
+        previous = existing.get(graph.id)
+        if previous is None:
+            corner = after.members_of(graph.id).frame_corner() or graph.empty_position
+            commands.append(
+                CreateGraphCommand(
+                    graph_id=graph.id,
+                    name=graph.name,
+                    color=graph.color,
+                    empty_position=corner,
+                )
+            )
+            continue
+        if graph.name != previous.name:
+            commands.append(
+                RenameGraphCommand(
+                    graph_id=graph.id, name=graph.name, expected_name=previous.name
+                )
+            )
+        if graph.color != previous.color:
+            commands.append(
+                UpdateGraphStyleCommand(
+                    graph_id=graph.id,
+                    color=graph.color,
+                    expected_color=previous.color,
+                )
+            )
+
+    assignments: dict[str | None, list[GraphMemberAssignment]] = {}
+    kinds: tuple[tuple[CanvasMemberKind, Sequence[_Member], Sequence[_Member]], ...] = (
+        ("node", current.nodes, after.nodes),
+        ("card", current.cards, after.cards),
+        ("note", current.notes, after.notes),
+    )
+    for kind, was, now in kinds:
+        old = _by_id(was)
+        for item in now:
+            if item.id not in old or old[item.id].graph_id == item.graph_id:
+                continue
+            assignments.setdefault(item.graph_id, []).append(
+                GraphMemberAssignment(
+                    kind=kind, id=item.id, expected_graph_id=old[item.id].graph_id
+                )
+            )
+    commands += [
+        AssignToGraphCommand(graph_id=graph_id, assignments=tuple(moved))
+        for graph_id, moved in assignments.items()
+    ]
+
+    for graph in after.graphs:
+        previous = existing.get(graph.id)
+        corner = graph.empty_position
+        if previous is None or corner is None or corner == previous.empty_position:
+            continue
+        # An empty frame has a place of its own. One that is emptied just now keeps
+        # the place it had, which the server works out.
+        if not current.members_of(graph.id).ids and not after.members_of(graph.id).ids:
+            commands.append(MoveEmptyGraphCommand(graph_id=graph.id, position=corner))
+    return commands, current
+
+
+type _Member = CanvasNode | CanvasCard | CanvasNote
+
+
+# --- Nodes ------------------------------------------------------------------------
+
+
+def _node_changes(
+    current: CanvasDocument, after: CanvasDocument
+) -> list[ProjectCommand]:
+    commands: list[ProjectCommand] = []
+    old_nodes = _by_id(current.nodes)
+    commands += [
+        AddNodeCommand(node=node) for node in after.nodes if node.id not in old_nodes
+    ]
+    moved: list[MoveNodePosition] = []
+    for node in after.nodes:
+        previous = old_nodes.get(node.id)
+        if previous is None:
+            continue
+        if previous.position != node.position:
+            moved.append(
+                MoveNodePosition(node_id=node.id, x=node.position.x, y=node.position.y)
+            )
+        commands.extend(_node_commands(previous, node))
+    if moved:
+        commands.append(MoveNodesCommand(positions=tuple(moved)))
+    return commands
+
+
+def _node_commands(before: CanvasNode, after: CanvasNode) -> list[ProjectCommand]:
     """Commands that turn one node into its edited self (same id, same operator)."""
 
-    commands: list[GraphCommand] = []
+    commands: list[ProjectCommand] = []
     old_config = before.config_dict()
     new_config = after.config_dict()
     plugs_changed = before.input_plugs != after.input_plugs
@@ -124,180 +353,111 @@ def _node_commands(before: GraphNode, after: GraphNode) -> list[GraphCommand]:
     return commands
 
 
-def _same_identity(before: GraphNode, after: GraphNode) -> bool:
-    return (
-        before.kind == after.kind
-        and before.operator_id == after.operator_id
-        and before.operator_version == after.operator_version
-    )
+# --- Wires, origins, cards, notes and views ---------------------------------------
 
 
-def _presentation_commands(
-    before: GraphPresentationDocument, after: GraphPresentationDocument
-) -> list[GraphCommand]:
-    if before == after:
-        return []
-    old_cards = _by_id(before.cards)
-    old_annotations = _by_id(before.annotations)
-    cards_only_moved = [card.id for card in after.cards] == [
-        card.id for card in before.cards
-    ] and all(
-        card.model_copy(update={"position": old_cards[card.id].position})
-        == old_cards[card.id]
-        for card in after.cards
-    )
-    annotations_only_moved = [annotation.id for annotation in after.annotations] == [
-        annotation.id for annotation in before.annotations
-    ] and all(
-        annotation.model_copy(
-            update={"position": old_annotations[annotation.id].position}
-        )
-        == old_annotations[annotation.id]
-        for annotation in after.annotations
-    )
-    if (
-        not cards_only_moved
-        or not annotations_only_moved
-        or before.links != after.links
-        or before.bindings != after.bindings
-        or before.views != after.views
-    ):
-        return [
-            ReplacePresentationCommand(
-                presentation=PresentationReplacement.from_document(after)
-            )
-        ]
-    commands: list[GraphCommand] = []
-    moved_cards = tuple(
-        MoveCardPosition(card_id=card.id, x=card.position.x, y=card.position.y)
-        for card in after.cards
-        if card.position != old_cards[card.id].position
-    )
-    if moved_cards:
-        commands.append(MoveCardsCommand(positions=moved_cards))
-    moved_annotations = tuple(
-        MoveAnnotationPosition(
-            annotation_id=annotation.id,
-            x=annotation.position.x,
-            y=annotation.position.y,
-        )
-        for annotation in after.annotations
-        if annotation.position != old_annotations[annotation.id].position
-    )
-    if moved_annotations:
-        commands.append(MoveAnnotationsCommand(positions=moved_annotations))
-    return commands
-
-
-def graph_commands(before: GraphDocument, after: GraphDocument) -> list[GraphCommand]:
-    """The ordered graph commands that turn ``before`` into ``after``.
-
-    Removals come first (edges and origins, then nodes), then new nodes, then
-    edits to surviving nodes, then wiring, then the canvas presentation and Agents,
-    so every command finds what it refers to. A node whose operator changed under
-    the same id is removed and added again. Equal documents give no commands.
-
-    Raises ``ValueError`` when the presentation has to be replaced and ``after``
-    leaves its ``views`` unset, because the replacement would delete the saved ones.
-    """
-
-    old_nodes = _by_id(before.nodes)
-    new_nodes = _by_id(after.nodes)
-    old_edges = _by_id(before.edges)
-    new_edges = _by_id(after.edges)
-    old_origins = _by_id(before.origins)
-    new_origins = _by_id(after.origins)
-
-    replaced_nodes = {
-        node_id
-        for node_id, node in new_nodes.items()
-        if node_id in old_nodes and not _same_identity(old_nodes[node_id], node)
-    }
-    removed_nodes = [
-        node_id
-        for node_id in old_nodes
-        if node_id not in new_nodes or node_id in replaced_nodes
-    ]
-    removed_set = set(removed_nodes)
-
-    commands: list[GraphCommand] = []
-    # A removed node takes its edges and origins with it on the server.
-    removed_edges = tuple(
-        edge_id
-        for edge_id, edge in old_edges.items()
-        if edge_id not in new_edges
-        and edge.from_node not in removed_set
-        and edge.to_node not in removed_set
-    )
-    if removed_edges:
-        commands.append(RemoveEdgesCommand(edge_ids=removed_edges))
-    removed_origins = tuple(
-        origin_id
-        for origin_id, origin in old_origins.items()
-        if origin_id not in new_origins and origin.to_node not in removed_set
-    )
-    if removed_origins:
-        commands.append(RemoveOriginsCommand(origin_ids=removed_origins))
-    if removed_nodes:
-        commands.append(RemoveNodesCommand(node_ids=tuple(removed_nodes)))
-
-    for node in after.nodes:
-        if node.id not in old_nodes or node.id in replaced_nodes:
-            commands.append(AddNodeCommand(node=node))
-
-    moved: list[MoveNodePosition] = []
-    for node in after.nodes:
-        previous = old_nodes.get(node.id)
-        if previous is None or node.id in replaced_nodes:
-            continue
-        if previous.position != node.position:
-            moved.append(
-                MoveNodePosition(node_id=node.id, x=node.position.x, y=node.position.y)
-            )
-        commands.extend(_node_commands(previous, node))
-    if moved:
-        commands.append(MoveNodesCommand(positions=tuple(moved)))
-
+def _wire_changes(
+    current: CanvasDocument, after: CanvasDocument
+) -> list[ProjectCommand]:
+    commands: list[ProjectCommand] = []
+    old_edges = _by_id(current.edges)
     for edge in after.edges:
-        previous_edge = old_edges.get(edge.id)
-        survives = previous_edge is not None and (
-            previous_edge.from_node not in removed_set
-            and previous_edge.to_node not in removed_set
-        )
-        if previous_edge is not None and survives:
-            if previous_edge != edge:
-                commands.append(
-                    UpdateEdgeCommand(edge=edge, expected_edge=previous_edge)
-                )
-            continue
-        commands.append(AddEdgeCommand(edge=edge))
-
-    for origin in after.origins:
-        previous_origin = old_origins.get(origin.id)
-        if previous_origin is not None and previous_origin.to_node not in removed_set:
-            if previous_origin != origin:
-                commands.append(
-                    UpdateOriginCommand(origin=origin, expected_origin=previous_origin)
-                )
-            continue
-        commands.append(AddOriginCommand(origin=origin))
-
-    # The server prunes links to removed nodes itself; compare against that.
-    pruned = before.presentation.prune_for_removed_nodes(removed_set)
-    commands.extend(_presentation_commands(pruned, after.presentation))
-
-    old_agents = {agent.id: agent.without_nodes(removed_set) for agent in before.agents}
-    new_agents = _by_id(after.agents)
-    for agent_id in old_agents:
-        if agent_id not in new_agents:
-            commands.append(RemoveAgentCommand(agent_id=agent_id))
-    for agent in after.agents:
-        previous_agent = old_agents.get(agent.id)
-        if previous_agent is None:
-            commands.append(AddAgentCommand(agent=agent))
-        elif previous_agent != agent:
-            commands.append(ConfigureAgentCommand(agent=agent))
+        previous = old_edges.get(edge.id)
+        if previous is None:
+            commands.append(AddEdgeCommand(edge=edge))
+        elif previous != edge:
+            commands.append(UpdateEdgeCommand(edge=edge, expected_edge=previous))
     return commands
 
 
-__all__ = ["graph_commands"]
+def _presentation_changes(
+    current: CanvasDocument, after: CanvasDocument
+) -> list[ProjectCommand]:
+    commands: list[ProjectCommand] = []
+    old_cards = _by_id(current.cards)
+    moved_cards: list[MoveCardPosition] = []
+    for card in after.cards:
+        previous = old_cards.get(card.id)
+        if previous is None:
+            commands.append(AddCardCommand(card=card))
+            continue
+        old, new = _changed_fields(previous, card, _CARD_FIELDS)
+        if new:
+            commands.append(
+                UpdateCardCommand(
+                    card_id=card.id,
+                    patch=CanvasCardPatch.model_validate(new),
+                    expected=CanvasCardPatch.model_validate(old),
+                )
+            )
+        if previous.position != card.position:
+            moved_cards.append(
+                MoveCardPosition(card_id=card.id, x=card.position.x, y=card.position.y)
+            )
+    if moved_cards:
+        commands.append(MoveCardsCommand(positions=tuple(moved_cards)))
+
+    # After the cards, because an origin only keeps an owner that is on the canvas.
+    old_origins = _by_id(current.origins)
+    for origin in after.origins:
+        previous = old_origins.get(origin.id)
+        if previous is None:
+            commands.append(AddOriginCommand(origin=origin))
+        elif previous != origin:
+            commands.append(
+                UpdateOriginCommand(origin=origin, expected_origin=previous)
+            )
+
+    old_notes = _by_id(current.notes)
+    moved_notes: list[MoveNotePosition] = []
+    for note in after.notes:
+        previous = old_notes.get(note.id)
+        if previous is None:
+            commands.append(AddNoteCommand(note=note))
+            continue
+        old, new = _changed_fields(previous, note, _NOTE_FIELDS)
+        if new:
+            commands.append(
+                UpdateNoteCommand(
+                    note_id=note.id,
+                    patch=CanvasNotePatch.model_validate(new),
+                    expected=CanvasNotePatch.model_validate(old),
+                )
+            )
+        if previous.position != note.position:
+            moved_notes.append(
+                MoveNotePosition(note_id=note.id, x=note.position.x, y=note.position.y)
+            )
+    if moved_notes:
+        commands.append(MoveNotesCommand(positions=tuple(moved_notes)))
+
+    old_bindings = _by_id(current.bindings)
+    commands += [
+        UpsertBindingCommand(
+            binding=binding, expected_binding=old_bindings.get(binding.id)
+        )
+        for binding in after.bindings
+        if old_bindings.get(binding.id) != binding
+    ]
+    old_views = _by_id(current.views)
+    commands += [
+        UpsertViewCommand(view=view, expected_view=old_views.get(view.id))
+        for view in after.views
+        if old_views.get(view.id) != view
+    ]
+    return commands
+
+
+def _changed_fields(
+    before: CanvasCard | CanvasNote,
+    after: CanvasCard | CanvasNote,
+    fields: Iterable[str],
+) -> tuple[dict[str, object], dict[str, object]]:
+    """The fields that differ, as they were and as they are now."""
+    old: Mapping[str, object] = dict(before)
+    new: Mapping[str, object] = dict(after)
+    changed = [name for name in fields if old[name] != new[name]]
+    return {name: old[name] for name in changed}, {name: new[name] for name in changed}
+
+
+__all__ = ["canvas_commands"]

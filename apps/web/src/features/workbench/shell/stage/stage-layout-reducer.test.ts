@@ -1,4 +1,3 @@
-import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -999,7 +998,10 @@ it("patches a live binding and keeps results only after its last map closes or i
   for (const action of [
     { kind: "close_pane", paneId: "map-1" } as const,
     prune,
-    { ...prune, projectGraphs: [lookupGraph("atlas")] },
+    {
+      ...prune,
+      projectGraphs: [{ id: "atlas", name: "Atlas atlas", color: "#475569" }],
+    },
   ]) {
     expect(viewOf(run(changed, action).state).panes.tool?.source).toEqual({
       kind: "live-tool",
@@ -1011,12 +1013,12 @@ it("patches a live binding and keeps results only after its last map closes or i
   const valid = (nodeId: string) =>
     isSourceValid(
       { kind: "live-tool", graphId: "atlas", nodeId },
-      new Set(["local"]),
+      new Set(["lookup"]),
       new Set(),
-      [lookupGraph("atlas")],
+      [{ id: "atlas", name: "Atlas atlas", color: "#475569" }],
     );
   expect(valid("lookup")).toBe(true);
-  expect(valid("local")).toBe(false);
+  expect(valid("deleted")).toBe(false);
 });
 
 it("retains lookup columns across map and mode changes until the tool changes", () => {

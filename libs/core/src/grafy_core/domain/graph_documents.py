@@ -1,25 +1,21 @@
-"""The value types of one Graph's canvas: nodes, edges, origins and presentation.
+"""The value types of a Project's one canvas: Graphs, steps, wires and cards.
 
-These are the shape a single Graph is drawn with. They carry no identity, no
-revision and no filing: the aggregate that owns them is a Project Graph, in
-``grafy_core.kernel.project.GraphDefinition``, and the object that holds them is
-``grafy_core.domain.projects.Project``.
+They carry no revision and no filing. ``grafy_core.kernel.project.CanvasDocument``
+holds them and owns the rules that span them, and the object that owns the document
+is ``grafy_core.domain.projects.Project``.
 """
 
-import re
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping, Set as AbstractSet
 from math import isfinite
 from types import MappingProxyType
 from typing import Annotated, ClassVar, Literal, Self, cast
-from uuid import UUID
 
 from pydantic import (
-    AnyHttpUrl,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
-    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -191,19 +187,59 @@ class GraphArtifactTypeBinding(GraphValue):
         return value
 
 
+GRAPH_NAME_MAX_LENGTH = 160
+
+GraphName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=GRAPH_NAME_MAX_LENGTH
+    ),
+]
+RefreshGeneration = Annotated[int, Field(ge=0, strict=True)]
+
+
+def _upper_color(value: object) -> object:
+    return value.upper() if isinstance(value, str) else value
+
+
+AnnotationColor = Annotated[
+    str,
+    BeforeValidator(_upper_color),
+    StringConstraints(pattern=r"^#[0-9A-F]{6}$"),
+]
+DEFAULT_ANNOTATION_COLOR = "#475569"
+
+
+class CanvasGraph(GraphValue):
+    """A named frame on the canvas, and what a call node or a live tool runs.
+
+    Its members name it in ``graph_id``, and its frame is drawn around them.
+    ``empty_position`` is the frame's top-left corner while it has no member.
+    """
+
+    id: GraphIdentifier
+    name: GraphName
+    color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
+    empty_position: GraphPoint | None = None
+
+
 GraphNodeKind = Literal["builtin", "module", "call"]
 
 
-class GraphNode(GraphValue):
+class CanvasNodeDraft(GraphValue):
+    """A step to add. Without a position the canvas finds it a free place."""
+
     kind: GraphNodeKind
     id: GraphIdentifier
     operator_id: GraphIdentifier
     operator_version: int = Field(ge=1)
+    graph_id: GraphIdentifier | None = None
     config: Mapping[str, object] = Field(default_factory=dict)
-    position: GraphPoint
+    position: GraphPoint | None = None
     layout: GraphNodeLayout | None = None
     input_plugs: tuple[GraphInputPlug, ...] = ()
     artifact_type_bindings: tuple[GraphArtifactTypeBinding, ...] = ()
+    refresh_generation: RefreshGeneration = 0
 
     @field_validator("config")
     @classmethod
@@ -245,6 +281,17 @@ class GraphNode(GraphValue):
         }
 
 
+class CanvasNode(CanvasNodeDraft):
+    """One step. ``graph_id`` names the Graph it belongs to; None is a loose step.
+
+    A call node has ``kind == "call"``, the called Graph's id in ``operator_id``
+    and ``operator_version == 1``.
+    """
+
+    # Every value here is frozen, so narrowing the draft's field is safe.
+    position: GraphPoint  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]
+
+
 class GraphProjection(GraphValue):
     path: tuple[GraphIdentifier, ...] = Field(min_length=1)
 
@@ -254,7 +301,9 @@ class GraphConversion(GraphValue):
     version: int = Field(ge=1)
 
 
-class GraphEdge(GraphValue):
+class CanvasEdge(GraphValue):
+    """A wire between two steps. Its ends may belong to different Graphs."""
+
     id: GraphIdentifier
     enabled: bool = True
     from_node: GraphIdentifier
@@ -271,14 +320,22 @@ class GraphEdge(GraphValue):
     route_offset: GraphPoint | None = None
 
 
-class GraphOrigin(GraphValue):
-    """Exact artifact value held on one node input with no incoming edge."""
+OriginRole = Literal["constant", "example"]
+
+
+class CanvasOrigin(GraphValue):
+    """Exact artifact value held on one node input with no incoming edge.
+
+    A ``constant`` is part of the Graph the step belongs to. An ``example`` feeds the
+    step on the canvas only, so a call and a live tool see that input as open.
+    """
 
     id: GraphIdentifier
     to_node: GraphIdentifier
     to_port: GraphIdentifier
     to_plug: GraphIdentifier | None = None
     value: ArtifactRef | ArtifactRefSequence
+    role: OriginRole = "constant"
     # One owner per reference; None marks a cardless contribution: a Library item,
     # or a corrected artifact a Corrections step reads (ADR 0028).
     source_card_ids: tuple[GraphIdentifier | None, ...] | None = None
@@ -314,18 +371,46 @@ def graph_input_slot(
     return (to_node, to_plug if to_plug is not None else to_port)
 
 
-class GraphPresentationCard(GraphValue):
+class CardSourceOutput(GraphValue):
+    """A card showing what one output port of a step produced."""
+
+    kind: Literal["output"] = "output"
+    node_id: GraphIdentifier
+    port: GraphIdentifier
+    # Optional field projection applied when previewing the output.
+    projection: GraphProjection | None = None
+    # Visual routing adjustment from the wire's natural midpoint.
+    route_offset: GraphPoint | None = None
+
+
+class CardSourceArtifact(GraphValue):
+    """A card showing stored artifacts, which runs nothing.
+
+    One reference shows one artifact; a sequence shows them in the order the card
+    passes them on. The reference is kept even when the artifact is gone, so the card
+    can show a missing state until the user removes it.
+    """
+
+    kind: Literal["artifact"] = "artifact"
+    artifact_ref: ArtifactRef | ArtifactRefSequence
+
+
+CardSource = Annotated[
+    CardSourceOutput | CardSourceArtifact,
+    Field(discriminator="kind"),
+]
+
+
+class CanvasCardDraft(GraphValue):
+    """A card to add. Without a position the canvas finds it a free place."""
+
     id: GraphIdentifier
-    position: GraphPoint
+    graph_id: GraphIdentifier | None = None
+    position: GraphPoint | None = None
     layout: GraphPresentationCardLayout | None = None
     mode: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, max_length=160)
-    # A node-less card: it presents persisted artifacts and executes nothing.
-    # One reference shows one artifact; a sequence shows them in the order the
-    # card passes them on. The reference is kept even when the artifact is gone,
-    # so the card can show a missing state until the user removes it. It is
-    # never a link target.
-    artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
+    source: CardSource | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -339,98 +424,38 @@ class GraphPresentationCard(GraphValue):
     @classmethod
     def validate_card_id(cls, value: str) -> str:
         if not value.startswith("card-"):
-            raise ValueError("Presentation card id must start with 'card-'")
+            raise ValueError("Card id must start with 'card-'")
         return value
 
 
-AnnotationKind = Literal["text", "section"]
-AnnotationColor = Annotated[
-    str,
-    StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$"),
-]
-DEFAULT_ANNOTATION_COLOR = "#475569"
+class CanvasCard(CanvasCardDraft):
+    """A card on the canvas. ``graph_id`` only puts it inside a Graph's frame."""
+
+    position: GraphPoint  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]
 
 
 class GraphAnnotationLayout(GraphValue):
-    """Axis-aligned size for a presentation annotation on the canvas."""
+    """Axis-aligned size for a note on the canvas."""
 
     width: float = Field(ge=24, le=GRAPH_LAYOUT_DIMENSION_MAX)
     height: float = Field(ge=24, le=GRAPH_LAYOUT_DIMENSION_MAX)
 
 
-class GraphPresentationAnnotation(GraphValue):
-    """A canvas note or a named graph's frame, stored as a section."""
+class CanvasNote(GraphValue):
+    """A text note. ``graph_id`` only puts it inside a Graph's frame."""
 
     id: GraphIdentifier
-    kind: AnnotationKind
+    graph_id: GraphIdentifier | None = None
     position: GraphPoint
     layout: GraphAnnotationLayout
     text: str = Field(default="", max_length=8_000)
-    title: str = Field(default="", max_length=200)
     color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
-    member_ids: tuple[GraphIdentifier, ...] = ()
 
     @field_validator("id")
     @classmethod
-    def validate_annotation_id(cls, value: str) -> str:
-        if not value.startswith("annotation-"):
-            raise ValueError("Presentation annotation id must start with 'annotation-'")
-        return value
-
-    @field_validator("color", mode="before")
-    @classmethod
-    def canonicalize_annotation_color(cls, value: object) -> object:
-        if isinstance(value, str):
-            return value.upper()
-        return value
-
-    @model_validator(mode="after")
-    def validate_words_for_kind(self) -> Self:
-        if self.kind != "text" and self.text != "":
-            # Only a note carries a body, and not even blank space.
-            raise ValueError(
-                f"Presentation annotation {self.id} of kind {self.kind!r} "
-                "must not carry text"
-            )
-        if self.kind != "section" and self.title != "":
-            raise ValueError(
-                f"Presentation annotation {self.id} of kind {self.kind!r} "
-                "must not carry a title"
-            )
-        if self.kind != "section" and self.member_ids:
-            raise ValueError("Only a section may have graph members")
-        return self
-
-
-def _prune_graph_members(
-    annotations: tuple[GraphPresentationAnnotation, ...], removed_ids: set[str]
-) -> tuple[GraphPresentationAnnotation, ...]:
-    updated: list[GraphPresentationAnnotation] = []
-    for annotation in annotations:
-        members = annotation.member_ids
-        if not members or removed_ids.isdisjoint(members):
-            updated.append(annotation)
-            continue
-        kept = tuple(member for member in members if member not in removed_ids)
-        updated.append(annotation.model_copy(update={"member_ids": kept}))
-    return tuple(updated)
-
-
-class GraphPresentationLink(GraphValue):
-    id: GraphIdentifier
-    source_node_id: GraphIdentifier
-    source_port_name: GraphIdentifier
-    target_card_id: GraphIdentifier
-    # Optional field projection applied when previewing the linked output.
-    projection: GraphProjection | None = None
-    # Visual routing adjustment from the link's natural midpoint.
-    route_offset: GraphPoint | None = None
-
-    @field_validator("id")
-    @classmethod
-    def validate_link_id(cls, value: str) -> str:
-        if not value.startswith("card-link-"):
-            raise ValueError("Presentation link id must start with 'card-link-'")
+    def validate_note_id(cls, value: str) -> str:
+        if not value.startswith(("annotation-", "note-")):
+            raise ValueError("Note id must start with 'annotation-' or 'note-'")
         return value
 
 
@@ -473,7 +498,7 @@ class GraphPresentationBinding(GraphValue):
 GRAPH_PRESENTATION_VIEW_TITLE_MAX_LENGTH = 120
 GRAPH_PRESENTATION_VIEW_MODE_MAX_LENGTH = 64
 GRAPH_PRESENTATION_VIEW_MAX_PANES = 8
-GRAPH_PRESENTATION_VIEWS_MAX_COUNT = 20
+PROJECT_VIEWS_MAX_COUNT = 100
 GRAPH_PRESENTATION_VIEW_MIN_RATIO = 0.2
 GRAPH_PRESENTATION_VIEW_MAX_RATIO = 0.8
 # Matches the web's MAX_VISIBLE_COLUMN_COUNT.
@@ -488,8 +513,8 @@ class GraphPresentationViewSplitLeaf(GraphValue):
 
 class GraphPresentationViewSplitBranch(GraphValue):
     # Recursive models otherwise emit identical -Input/-Output schema duplicates in
-    # Pydantic's OpenAPI pass, which cascades up through GraphPresentationDocument
-    # and GraphDocument. Input and output shapes here are identical.
+    # Pydantic's OpenAPI pass, which cascades up through ProjectView and
+    # CanvasDocument. Input and output shapes here are identical.
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid",
         frozen=True,
@@ -548,6 +573,8 @@ GraphPresentationViewColumnId = Annotated[
 
 
 class GraphPresentationViewPaneSourceLiveTool(GraphValue):
+    """A pane that runs one Graph, or one step, on what the user points at."""
+
     kind: Literal["live-tool"] = "live-tool"
     graph_id: GraphIdentifier | None = None
     node_id: GraphIdentifier | None = None
@@ -645,7 +672,9 @@ GraphPresentationViewCoordinatorKind = Literal[
 ]
 
 
-class GraphPresentationView(GraphValue):
+class ProjectView(GraphValue):
+    """A saved layout of panes over the Project's results."""
+
     id: GraphIdentifier
     title: Annotated[
         str,
@@ -743,15 +772,15 @@ class GraphPresentationView(GraphValue):
         return self
 
 
-def _pane_source_node_id(
+def pane_source_node_id(
     source: GraphPresentationViewPaneSource,
 ) -> GraphIdentifier | None:
-    """The step a pane's source points at; a card, review slot, or flow tile has none."""
+    """The step a pane points at; a card, a review slot and a flow tile have none."""
     if (
         source.kind == "output"
         or source.kind == "node"
         or source.kind == "decision-queue"
-        or (source.kind == "live-tool" and source.graph_id is None)
+        or source.kind == "live-tool"
     ):
         return source.node_id
     return None
@@ -789,32 +818,36 @@ def _prune_map_targets(
 
 
 def _named_result_cards(
-    cards: tuple[GraphPresentationCard, ...],
-    links: tuple[GraphPresentationLink, ...],
+    cards: tuple[CanvasCard, ...],
 ) -> dict[tuple[str, str], str | None]:
     """Only a uniquely named card showing the entire output can stand in for it."""
-    named = {card.id for card in cards if card.title and card.artifact_ref is None}
     card_by_output: dict[tuple[str, str], str | None] = {}
-    for link in links:
-        if link.target_card_id not in named or link.projection is not None:
+    for card in cards:
+        source = card.source
+        if not card.title or source is None or source.kind != "output":
             continue
-        key = (link.source_node_id, link.source_port_name)
-        card_by_output[key] = None if key in card_by_output else link.target_card_id
+        if source.projection is not None:
+            continue
+        key = (source.node_id, source.port)
+        card_by_output[key] = None if key in card_by_output else card.id
     return card_by_output
 
 
-def _prune_views(
-    views: tuple[GraphPresentationView, ...],
+def prune_views(
+    views: tuple[ProjectView, ...],
     *,
-    removed_node_ids: set[str],
-    removed_card_ids: set[str],
-    removed_graph_id: str | None = None,
-    cards: tuple[GraphPresentationCard, ...] = (),
-    links: tuple[GraphPresentationLink, ...] = (),
-) -> tuple[GraphPresentationView, ...]:
-    """Keep independent panes and bind legacy outputs before their links vanish."""
-    card_by_output = _named_result_cards(cards, links)
-    pruned: list[GraphPresentationView] = []
+    cards: tuple[CanvasCard, ...],
+    removed_node_ids: AbstractSet[str] = frozenset(),
+    removed_card_ids: AbstractSet[str] = frozenset(),
+    removed_graph_ids: AbstractSet[str] = frozenset(),
+) -> tuple[ProjectView, ...]:
+    """The views without the panes that lost what they show.
+
+    ``cards`` are the cards as they were before the removal, still naming their
+    sources: an output pane whose step goes away moves to the card that shows it.
+    """
+    card_by_output = _named_result_cards(cards)
+    pruned: list[ProjectView] = []
     for view in views:
         lost_coordinator = (
             view.coordinator_node_id is not None
@@ -846,16 +879,11 @@ def _prune_views(
                         }
                     )
                     continue
-            if source.kind == "card":
-                if source.card_id in removed_card_ids:
-                    dropped_pane_ids.add(pane.id)
-                continue
-            if source.kind == "live-tool" and source.graph_id is not None:
-                if source.graph_id == removed_graph_id:
-                    dropped_pane_ids.add(pane.id)
-                continue
-            node_id = _pane_source_node_id(source)
-            if node_id is not None and node_id in removed_node_ids:
+            if source.kind == "card" and source.card_id in removed_card_ids:
+                dropped_pane_ids.add(pane.id)
+            if source.kind == "live-tool" and source.graph_id in removed_graph_ids:
+                dropped_pane_ids.add(pane.id)
+            if pane_source_node_id(source) in removed_node_ids:
                 dropped_pane_ids.add(pane.id)
         if not dropped_pane_ids and not rebound:
             pruned.append(view)
@@ -874,491 +902,7 @@ def _prune_views(
     return tuple(pruned)
 
 
-class GraphPresentationDocument(GraphValue):
-    cards: tuple[GraphPresentationCard, ...] = ()
-    links: tuple[GraphPresentationLink, ...] = ()
-    bindings: tuple[GraphPresentationBinding, ...] = ()
-    annotations: tuple[GraphPresentationAnnotation, ...] = ()
-    views: tuple[GraphPresentationView, ...] = Field(
-        default=(),
-        max_length=GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
-    )
-
-    @model_validator(mode="after")
-    def validate_presentation(self) -> Self:
-        card_ids = [card.id for card in self.cards]
-        if len(card_ids) != len(set(card_ids)):
-            raise ValueError("Presentation card ids must be unique")
-        known_cards = set(card_ids)
-        artifact_cards = {
-            card.id for card in self.cards if card.artifact_ref is not None
-        }
-
-        link_ids = [link.id for link in self.links]
-        if len(link_ids) != len(set(link_ids)):
-            raise ValueError("Presentation link ids must be unique")
-        linked_cards: set[str] = set()
-        for link in self.links:
-            if link.target_card_id not in known_cards:
-                raise ValueError(
-                    f"Presentation link {link.id} references missing card "
-                    f"{link.target_card_id}"
-                )
-            if link.target_card_id in artifact_cards:
-                raise ValueError(
-                    f"Presentation link {link.id} cannot target artifact card "
-                    f"{link.target_card_id}"
-                )
-            if link.target_card_id in linked_cards:
-                raise ValueError(
-                    f"Presentation card {link.target_card_id} accepts at most one link"
-                )
-            linked_cards.add(link.target_card_id)
-
-        binding_ids = [binding.id for binding in self.bindings]
-        if len(binding_ids) != len(set(binding_ids)):
-            raise ValueError("Presentation binding ids must be unique")
-        for binding in self.bindings:
-            if binding.source_card_id not in known_cards:
-                raise ValueError(
-                    f"Presentation binding {binding.id} references missing source "
-                    f"card {binding.source_card_id}"
-                )
-            if binding.target_card_id not in known_cards:
-                raise ValueError(
-                    f"Presentation binding {binding.id} references missing target "
-                    f"card {binding.target_card_id}"
-                )
-
-        annotation_ids = [annotation.id for annotation in self.annotations]
-        if len(annotation_ids) != len(set(annotation_ids)):
-            raise ValueError("Presentation annotation ids must be unique")
-        frames = {a.id for a in self.annotations if a.kind == "section"}
-        assigned: set[str] = set()
-        for annotation in self.annotations:
-            for member in annotation.member_ids:
-                if member in frames:
-                    raise ValueError("A named graph cannot contain a graph frame")
-                if member in assigned:
-                    raise ValueError(f"Card {member} already has a graph membership")
-                assigned.add(member)
-
-        view_ids = [view.id for view in self.views]
-        if len(view_ids) != len(set(view_ids)):
-            raise ValueError("Presentation view ids must be unique")
-        for view in self.views:
-            for pane in view.panes:
-                if (
-                    pane.source.kind == "card"
-                    and pane.source.card_id not in known_cards
-                ):
-                    raise ValueError(
-                        f"Presentation view {view.id} pane {pane.id} references "
-                        f"missing card {pane.source.card_id}"
-                    )
-        return self
-
-    def prune_for_removed_graph(self, graph_id: str) -> Self:
-        views = _prune_views(
-            self.views,
-            removed_node_ids=set(),
-            removed_card_ids=set(),
-            removed_graph_id=graph_id,
-        )
-        return self if views == self.views else self.model_copy(update={"views": views})
-
-    def prune_for_removed_nodes(
-        self,
-        removed_node_ids: set[str],
-    ) -> "GraphPresentationDocument":
-        if not removed_node_ids:
-            return self
-        return GraphPresentationDocument(
-            cards=self.cards,
-            links=tuple(
-                link
-                for link in self.links
-                if link.source_node_id not in removed_node_ids
-            ),
-            bindings=self.bindings,
-            annotations=_prune_graph_members(self.annotations, removed_node_ids),
-            views=_prune_views(
-                self.views,
-                removed_node_ids=removed_node_ids,
-                removed_card_ids=set(),
-                cards=self.cards,
-                links=self.links,
-            ),
-        )
-
-    def prune_for_removed_cards(
-        self,
-        removed_card_ids: set[str],
-    ) -> "GraphPresentationDocument":
-        if not removed_card_ids:
-            return self
-        return GraphPresentationDocument(
-            cards=tuple(card for card in self.cards if card.id not in removed_card_ids),
-            links=tuple(
-                link
-                for link in self.links
-                if link.target_card_id not in removed_card_ids
-            ),
-            bindings=tuple(
-                binding
-                for binding in self.bindings
-                if binding.source_card_id not in removed_card_ids
-                and binding.target_card_id not in removed_card_ids
-            ),
-            annotations=_prune_graph_members(self.annotations, removed_card_ids),
-            views=_prune_views(
-                self.views,
-                removed_node_ids=set(),
-                removed_card_ids=removed_card_ids,
-            ),
-        )
-
-
-def empty_presentation() -> GraphPresentationDocument:
-    return GraphPresentationDocument()
-
-
-SAVED_GRAPH_SCHEMA_VERSION = 7
-
-
-class DeploymentAgentModel(GraphValue):
-    kind: Literal["deployment"] = "deployment"
-
-
-class CustomAgentModel(GraphValue):
-    kind: Literal["custom"] = "custom"
-    endpoint: str = Field(min_length=1, max_length=2048)
-    model: GraphIdentifier
-
-    @field_validator("endpoint")
-    @classmethod
-    def validate_endpoint(cls, value: str) -> str:
-        from grafy_core.providers.egress import validated_public_destination
-
-        return str(
-            validated_public_destination(AnyHttpUrl(value), service_name="Agent")
-        )
-
-
-AgentModel = Annotated[
-    DeploymentAgentModel | CustomAgentModel, Field(discriminator="kind")
-]
-
-
-#: What a model may call a tool: lower-case words, short enough for every provider.
-AGENT_TOOL_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
-
-
-class AgentContextLink(GraphValue):
-    """One thing connected to an Agent as context, read by reference (ADR 0021).
-
-    The three kinds name what is read, never a copy of it: the output port of a node
-    of this Graph, a card on this canvas, or an item of the Library. A card and a
-    Library item are loose references on purpose. Removing either must not be
-    refused because an Agent still points at it, so a missing one is skipped, and
-    said so, when a turn reads its context. A node is different: removing it removes
-    the link, as it removes the edges.
-    """
-
-    id: GraphIdentifier
-    kind: Literal["node_output", "card", "library_item"]
-    node_id: GraphIdentifier | None = None
-    port: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
-    card_id: GraphIdentifier | None = None
-    library_item_id: UUID | None = None
-
-    @model_validator(mode="after")
-    def validate_kind(self) -> Self:
-        named = {
-            "node_id": self.node_id,
-            "port": self.port,
-            "card_id": self.card_id,
-            "library_item_id": self.library_item_id,
-        }
-        wanted = {
-            "node_output": {"node_id", "port"},
-            "card": {"card_id"},
-            "library_item": {"library_item_id"},
-        }[self.kind]
-        missing = sorted(name for name in wanted if named[name] is None)
-        if missing:
-            raise ValueError(
-                f"Agent context link {self.id} of kind {self.kind} needs "
-                f"{', '.join(missing)}"
-            )
-        extra = sorted(
-            name for name, value in named.items() if name not in wanted and value
-        )
-        if extra:
-            raise ValueError(
-                f"Agent context link {self.id} of kind {self.kind} must not carry "
-                f"{', '.join(extra)}"
-            )
-        return self
-
-
-class AgentToolLink(GraphValue):
-    """A node of this Graph an Agent may call as a tool (ADR 0021).
-
-    ``filled_ports`` are the node's open inputs the model gives a value; every other
-    input keeps what the Graph feeds it, so inputs wired from upstream stay fixed.
-    ``returned_ports`` are the outputs handed back to the model; none named means all
-    of them. ``name`` is what the model sees and is unique among an Agent's tools.
-    """
-
-    id: GraphIdentifier
-    node_id: GraphIdentifier
-    name: str = Field(pattern=AGENT_TOOL_NAME_PATTERN.pattern)
-    description: str = Field(default="", max_length=2_000)
-    filled_ports: tuple[
-        Annotated[str, StringConstraints(min_length=1, max_length=128)], ...
-    ] = ()
-    returned_ports: tuple[
-        Annotated[str, StringConstraints(min_length=1, max_length=128)], ...
-    ] = ()
-
-    @model_validator(mode="after")
-    def validate_ports(self) -> Self:
-        for label, ports in (
-            ("filled", self.filled_ports),
-            ("returned", self.returned_ports),
-        ):
-            if len(ports) != len(set(ports)):
-                raise ValueError(
-                    f"Agent tool {self.id} names a {label} port more than once"
-                )
-        return self
-
-
-class GraphAgent(GraphValue):
-    id: GraphIdentifier
-    name: GraphIdentifier
-    instructions: str = Field(default="", max_length=100_000)
-    model: AgentModel = Field(default_factory=DeploymentAgentModel)
-    context: tuple[AgentContextLink, ...] = ()
-    tools: tuple[AgentToolLink, ...] = ()
-
-    @model_validator(mode="after")
-    def validate_links(self) -> Self:
-        link_ids = [link.id for link in (*self.context, *self.tools)]
-        if len(link_ids) != len(set(link_ids)):
-            raise ValueError(f"Agent {self.id} link ids must be unique")
-        names = [tool.name for tool in self.tools]
-        if len(names) != len(set(names)):
-            raise ValueError(f"Agent {self.id} tool names must be unique")
-        return self
-
-    def without_nodes(self, removed: Collection[str]) -> "GraphAgent":
-        """The Agent with every link to a removed node dropped, as edges are."""
-        return self.model_copy(
-            update={
-                "context": tuple(
-                    link for link in self.context if link.node_id not in removed
-                ),
-                "tools": tuple(
-                    tool for tool in self.tools if tool.node_id not in removed
-                ),
-            }
-        )
-
-    position: GraphPoint = Field(default_factory=lambda: GraphPoint(x=0, y=0))
-    width: float = Field(default=360, ge=260, le=GRAPH_LAYOUT_DIMENSION_MAX)
-    height: float = Field(default=480, ge=96, le=GRAPH_LAYOUT_DIMENSION_MAX)
-
-
-class GraphDocument(GraphValue):
-    schema_version: Literal[7] = SAVED_GRAPH_SCHEMA_VERSION
-    agents: tuple[GraphAgent, ...] = ()
-    nodes: tuple[GraphNode, ...] = ()
-    edges: tuple[GraphEdge, ...] = ()
-    origins: tuple[GraphOrigin, ...] = ()
-    presentation: GraphPresentationDocument = Field(default_factory=empty_presentation)
-
-    @field_validator("presentation")
-    @classmethod
-    def prune_missing_members(
-        cls, presentation: GraphPresentationDocument, info: ValidationInfo
-    ) -> GraphPresentationDocument:
-        # A presentation edit may cross a node, note, card or agent removal.
-        # Do not let a stale reference reattach to a later card with the same id.
-        missing = {
-            member
-            for annotation in presentation.annotations
-            for member in annotation.member_ids
-        }
-        if not missing:
-            return presentation
-        nodes = cast(tuple[GraphNode, ...], info.data.get("nodes", ()))
-        agents = cast(tuple[GraphAgent, ...], info.data.get("agents", ()))
-        missing.difference_update(node.id for node in nodes)
-        missing.difference_update(agent.id for agent in agents)
-        missing.difference_update(card.id for card in presentation.cards)
-        missing.difference_update(a.id for a in presentation.annotations)
-        if not missing:
-            return presentation
-        return presentation.model_copy(
-            update={
-                "annotations": _prune_graph_members(presentation.annotations, missing)
-            }
-        )
-
-    @model_validator(mode="after")
-    def validate_structure(self) -> Self:
-        agent_ids = [agent.id for agent in self.agents]
-        if len(agent_ids) != len(set(agent_ids)):
-            raise ValueError("Graph Agent ids must be unique")
-        node_ids = [node.id for node in self.nodes]
-        if len(node_ids) != len(set(node_ids)):
-            raise ValueError("Saved graph node ids must be unique")
-
-        edge_ids = [edge.id for edge in self.edges]
-        if len(edge_ids) != len(set(edge_ids)):
-            raise ValueError("Saved graph edge ids must be unique")
-
-        origin_ids = [origin.id for origin in self.origins]
-        if len(origin_ids) != len(set(origin_ids)):
-            raise ValueError("Saved graph origin ids must be unique")
-
-        known_nodes = set(node_ids)
-        for agent in self.agents:
-            for tool in agent.tools:
-                if tool.node_id not in known_nodes:
-                    raise ValueError(
-                        f"Agent {agent.id} tool {tool.id} references missing node "
-                        f"{tool.node_id}"
-                    )
-            for link in agent.context:
-                if link.node_id is not None and link.node_id not in known_nodes:
-                    raise ValueError(
-                        f"Agent {agent.id} context link {link.id} references "
-                        f"missing node {link.node_id}"
-                    )
-        plugs_by_node: dict[str, dict[str, GraphInputPlug]] = {}
-        for node in self.nodes:
-            plug_ids = [plug.id for plug in node.input_plugs]
-            if len(plug_ids) != len(set(plug_ids)):
-                raise ValueError(
-                    f"Saved graph input plug ids must be unique within node {node.id}"
-                )
-            plugs_by_node[node.id] = {plug.id: plug for plug in node.input_plugs}
-
-        connected_plugs: set[tuple[str, str]] = set()
-        enabled_slots: dict[tuple[str, str], str] = {}
-        for edge in self.edges:
-            if edge.enabled:
-                enabled_slots.setdefault(
-                    graph_input_slot(
-                        to_node=edge.to_node,
-                        to_port=edge.to_port,
-                        to_plug=edge.to_plug,
-                    ),
-                    edge.id,
-                )
-            if edge.from_node not in known_nodes:
-                raise ValueError(
-                    f"Saved graph edge {edge.id} references missing source node "
-                    f"{edge.from_node}"
-                )
-            if edge.to_node not in known_nodes:
-                raise ValueError(
-                    f"Saved graph edge {edge.id} references missing target node "
-                    f"{edge.to_node}"
-                )
-            if edge.to_plug is None:
-                continue
-            target_plug = plugs_by_node[edge.to_node].get(edge.to_plug)
-            if target_plug is None:
-                raise ValueError(
-                    f"Saved graph edge {edge.id} references missing input plug "
-                    f"{edge.to_plug} on target node {edge.to_node}"
-                )
-            if target_plug.port != edge.to_port:
-                raise ValueError(
-                    f"Saved graph edge {edge.id} targets port {edge.to_port}, but "
-                    f"input plug {edge.to_plug} belongs to port {target_plug.port}"
-                )
-            plug_key = (edge.to_node, edge.to_plug)
-            if plug_key in connected_plugs:
-                raise ValueError(
-                    f"Saved graph input plug {edge.to_plug} on node "
-                    f"{edge.to_node} accepts at most one edge"
-                )
-            connected_plugs.add(plug_key)
-
-        for origin in self.origins:
-            if origin.to_node not in known_nodes:
-                raise ValueError(
-                    f"Saved graph origin {origin.id} references missing target node "
-                    f"{origin.to_node}"
-                )
-            if origin.to_plug is not None:
-                target_plug = plugs_by_node[origin.to_node].get(origin.to_plug)
-                if target_plug is None:
-                    raise ValueError(
-                        f"Saved graph origin {origin.id} references missing input "
-                        f"plug {origin.to_plug} on target node {origin.to_node}"
-                    )
-                if target_plug.port != origin.to_port:
-                    raise ValueError(
-                        f"Saved graph origin {origin.id} targets port "
-                        f"{origin.to_port}, but input plug {origin.to_plug} belongs "
-                        f"to port {target_plug.port}"
-                    )
-            slot = graph_input_slot(
-                to_node=origin.to_node,
-                to_port=origin.to_port,
-                to_plug=origin.to_plug,
-            )
-            if slot in enabled_slots:
-                raise ValueError(
-                    f"Saved graph input {origin.to_plug or origin.to_port} on node "
-                    f"{origin.to_node} is already satisfied by edge "
-                    f"{enabled_slots[slot]}"
-                )
-            enabled_slots[slot] = origin.id
-
-        for link in self.presentation.links:
-            if link.source_node_id not in known_nodes:
-                raise ValueError(
-                    f"Presentation link {link.id} references missing source node "
-                    f"{link.source_node_id}"
-                )
-        for view in self.presentation.views:
-            if (
-                view.coordinator_node_id is not None
-                and view.coordinator_node_id not in known_nodes
-            ):
-                raise ValueError(
-                    f"Presentation view {view.id} references missing coordinator "
-                    f"node {view.coordinator_node_id}"
-                )
-            for pane in view.panes:
-                node_id = _pane_source_node_id(pane.source)
-                if node_id is not None and node_id not in known_nodes:
-                    raise ValueError(
-                        f"Presentation view {view.id} pane {pane.id} references "
-                        f"missing node {node_id}"
-                    )
-        return self
-
-    def with_topology(
-        self,
-        *,
-        nodes: tuple[GraphNode, ...] | None = None,
-        edges: tuple[GraphEdge, ...] | None = None,
-        origins: tuple[GraphOrigin, ...] | None = None,
-        presentation: GraphPresentationDocument | None = None,
-        agents: tuple[GraphAgent, ...] | None = None,
-    ) -> "GraphDocument":
-        return GraphDocument(
-            agents=self.agents if agents is None else agents,
-            nodes=self.nodes if nodes is None else nodes,
-            edges=self.edges if edges is None else edges,
-            origins=self.origins if origins is None else origins,
-            presentation=(self.presentation if presentation is None else presentation),
-        )
+# ``grafy_workbench`` imports ``GraphNode`` by this name, and a node's implementation
+# digest covers the bytes of its module. Renaming the import there would forget every
+# stored result, so the name stays (ADR 0041).
+GraphNode = CanvasNode

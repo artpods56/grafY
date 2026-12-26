@@ -1,7 +1,7 @@
-import type { SavedGraphEdge } from "@/lib/api";
+import type { CanvasEdge } from "@/lib/api";
 
 /** How an edge gathers its upstream: one value, or one per item. */
-export type EdgeCollectionMode = SavedGraphEdge["collection_mode"];
+export type EdgeCollectionMode = CanvasEdge["collection_mode"];
 
 import type { ConnectionRoute } from "./connection-routes";
 import type {

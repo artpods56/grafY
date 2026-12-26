@@ -21,8 +21,10 @@ configures a model, a provider login, an API key, or an agent step:
 | `mcp-views.e2e.ts` | Follow selection changes, take over locally and close the session. |
 | `mcp-renders.e2e.ts` | Compare server-rendered images with Workbench state. |
 | `mcp-reviews.e2e.ts` | Read 50 distinct crops from a synthetic sheet, file proposals, reopen a crop after session close, then accept, correct, reject and hand back records. |
+| `canvas-graphs.e2e.ts` | Name a Graph around a step, check that a new step stays loose, isolate, fold, run, move and rename the frame, add a second Graph, then delete one with its steps and undo. |
+| `project-view-route.e2e.ts` | Open a Project View from the canvas and from a direct Use link; neither address names a Graph. |
 | `view-use.e2e.ts` | Pick a related candidate in Edit, approve another record in Use, then revoke the reviewer's grant. Both saves check the submitted evidence against the queue. |
-| `view-reconnect.e2e.ts` | Replace a View's producer, save a decision in Use and rerun it after an ordinal change and a change to the reviewed text. |
+| `view-reconnect.e2e.ts` | Run one Graph, replace a View's producer, save a decision in Use and rerun it after an ordinal change and a change to the reviewed text. |
 | `core-flow.e2e.ts` | Sign in through the SSO button, create and save a Project, add a Text input, run after a live edit, open Review of the output. |
 | `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and move a Project to Trash and restore it on the Projects page. |
 | `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |

@@ -13,27 +13,27 @@ const PROJECT =
   "https://graphs.example/workspaces/team/projects/f2e0fcd7-fb54-4e67-b770-6a11f6f0ed08";
 
 describe("shared view links", () => {
-  it("shares only the named View, its owner definition and the requested mode", () => {
+  it("shares only the named View and the requested mode", () => {
     const url = `${PROJECT}?at=0,0,1&graph=old&mode=use&pane=card&view=view-old&settings=keys#inspect`;
-    const target = { graphId: "sheet & 2", viewId: "view-register/1" };
-    const saved = `${PROJECT}?graph=sheet+%26+2&view=view-register%2F1`;
+    const target = { viewId: "view-register/1" };
+    const saved = `${PROJECT}?view=view-register%2F1`;
     expect(savedProjectViewHref(url, target, "use")).toBe(`${saved}&mode=use`);
     expect(savedProjectViewHref(url, target, "edit")).toBe(saved);
   });
 
-  it("shares the saved boundary in its own definition and strips one-shot inspection state", () => {
+  it("shares the focused Graph frame and strips one-shot inspection state", () => {
     const href = namedGraphHref(
       `${PROJECT}?at=0,0,1&graph=old&mode=use&view=x&review=n#local`,
-      "main",
       "frame & 2",
     );
-    expect(href).toBe(`${PROJECT}?graph=main&namedGraph=frame+%26+2`);
+    expect(href).toBe(`${PROJECT}?graph=frame+%26+2`);
     expect(parseSharedView(new URL(href).searchParams)).toEqual({
-      graphId: "main",
-      namedGraphId: "frame & 2",
+      graphId: "frame & 2",
       camera: null,
     });
-    expect(sharedViewHref(href, "main", null)).toBe(`${PROJECT}?graph=main`);
+    expect(sharedViewHref(href, "frame & 2", null)).toBe(
+      `${PROJECT}?graph=frame+%26+2`,
+    );
     expect(parseSharedView(new URLSearchParams("namedGraph=invalid"))).toEqual({
       graphId: null,
       camera: null,
@@ -76,7 +76,7 @@ describe("nextSharedViewStep", () => {
     camera: { x: 10, y: 20, zoom: 1 },
   };
   const canvas = {
-    openGraphId: "g-1",
+    canvasReady: true,
     projectGraphIds: ["g-1", "g-2"],
     loading: false,
   };
@@ -87,26 +87,23 @@ describe("nextSharedViewStep", () => {
     );
   });
 
-  it("waits while a Graph loads or before one is open", () => {
+  it("waits while the canvas loads or before it is ready", () => {
     expect(nextSharedViewStep(view, { ...canvas, loading: true }).kind).toBe(
       "wait",
     );
     expect(
-      nextSharedViewStep(view, { ...canvas, openGraphId: null }).kind,
+      nextSharedViewStep(view, { ...canvas, canvasReady: false }).kind,
     ).toBe("wait");
     expect(
       nextSharedViewStep(view, { ...canvas, projectGraphIds: null }).kind,
     ).toBe("wait");
   });
 
-  it("opens the named Graph, then looks", () => {
+  it("focuses the named Graph frame", () => {
     expect(nextSharedViewStep(view, canvas)).toEqual({
-      kind: "open",
+      kind: "focus",
       graphId: "g-2",
     });
-    expect(nextSharedViewStep(view, { ...canvas, openGraphId: "g-2" })).toEqual(
-      { kind: "look", camera: view.camera },
-    );
   });
 
   it("drops the camera of a Graph the Project no longer holds", () => {
@@ -115,7 +112,7 @@ describe("nextSharedViewStep", () => {
     ).toEqual({ kind: "done" });
   });
 
-  it("looks on whatever Graph opens when the link names none", () => {
+  it("looks on the canvas when the link names no Graph", () => {
     expect(
       nextSharedViewStep({ graphId: null, camera: view.camera }, canvas),
     ).toEqual({ kind: "look", camera: view.camera });

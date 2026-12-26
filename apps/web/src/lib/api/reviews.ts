@@ -12,7 +12,6 @@ import { projectPath } from "./project-path";
 export function listReviewDecisions(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   nodeId: string,
 ) {
   return request<ReviewDecisionsResponse>(
@@ -20,7 +19,7 @@ export function listReviewDecisions(
     projectPath(
       workspaceId,
       projectId,
-      `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
+      `/reviews/${encodeURIComponent(nodeId)}/decisions`,
     ),
     { parseJson: parseLosslessJson },
   );
@@ -30,7 +29,6 @@ export function listReviewDecisions(
 export function submitReviewDecisions(
   workspaceId: string,
   projectId: string,
-  graphId: string,
   nodeId: string,
   body: SubmitReviewDecisionsRequest,
 ) {
@@ -39,7 +37,7 @@ export function submitReviewDecisions(
     projectPath(
       workspaceId,
       projectId,
-      `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
+      `/reviews/${encodeURIComponent(nodeId)}/decisions`,
     ),
     {
       body,
@@ -53,7 +51,6 @@ export function submitReviewDecisions(
 
 /** One output port of one step: what a Checked mark is about. */
 export interface OutputPortAddress {
-  graphId: string;
   nodeId: string;
   port: string;
 }
@@ -66,7 +63,6 @@ export function getOutputChecks(
   signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({
-    graph_id: output.graphId,
     node_id: output.nodeId,
     port: output.port,
   });
@@ -94,7 +90,6 @@ export function putOutputChecks(
     projectPath(workspaceId, projectId, "/output-checks"),
     {
       body: {
-        graph_id: output.graphId,
         node_id: output.nodeId,
         port: output.port,
         items,

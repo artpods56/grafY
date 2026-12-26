@@ -11,7 +11,6 @@ from grafy_api.adapters.mcp.context import EDIT, READ, dump, grafy, tool
 
 async def open_view_session(
     project_id: UUID,
-    graph_id: str,
     view_id: str,
     active_pane_id: str | None = None,
 ) -> dict[str, Any]:
@@ -23,7 +22,6 @@ async def open_view_session(
             await client.view_sessions.open(
                 workspace_id,
                 project_id,
-                graph_id=graph_id,
                 view_id=view_id,
                 active_pane_id=active_pane_id,
             )

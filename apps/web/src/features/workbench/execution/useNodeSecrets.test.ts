@@ -7,7 +7,7 @@ import type {
   NodeSpec,
   ProjectNodeSecrets,
   NodeSecretStatus,
-  SavedGraphNode,
+  CanvasNode,
 } from "@/lib/api";
 import { createWorkflowNodeData } from "../authoring/types";
 import type { WorkflowNode } from "./execution-plan";
@@ -34,8 +34,6 @@ const workspaceId = "workspace-1";
 const projectId = "00000000-0000-4000-8000-000000000001";
 const otherProjectId = "00000000-0000-4000-8000-000000000008";
 /** The Graph inside that Project the node lives in. */
-const graphId = "main";
-const otherGraphId = "analysis";
 const nodeId = "llm-1";
 const secretName = "api_key";
 const selection = {
@@ -86,7 +84,7 @@ function workflowNode(baseUrl = savedBaseUrl, id = nodeId): WorkflowNode {
   };
 }
 
-function savedNode(baseUrl = savedBaseUrl, id = nodeId): SavedGraphNode {
+function savedNode(baseUrl = savedBaseUrl, id = nodeId): CanvasNode {
   return {
     id,
     kind: "builtin",
@@ -95,18 +93,18 @@ function savedNode(baseUrl = savedBaseUrl, id = nodeId): SavedGraphNode {
     position: { x: 0, y: 0 },
     config: { base_url: baseUrl },
     input_plugs: [],
+    refresh_generation: 0,
     artifact_type_bindings: [],
   };
 }
 
 function graph(
   projectId: string,
-  graphId: string,
   revision: number,
   baseUrl = savedBaseUrl,
-  nodes: readonly SavedGraphNode[] = [savedNode(baseUrl)],
+  nodes: readonly CanvasNode[] = [savedNode(baseUrl)],
 ): NodeSecretGraph {
-  return { id: projectId, graphId, revision, nodes };
+  return { id: projectId, revision, nodes };
 }
 
 function statusRow(id: string, configured: boolean): NodeSecretStatus {
@@ -130,7 +128,6 @@ function projectSecrets(
 ): ProjectNodeSecrets {
   return {
     project_id: activeGraph.id,
-    graph_id: activeGraph.graphId,
     head_sequence: headSequence,
     unresolved_nodes: [],
     secrets: [statusRow(nodeId, configured)],
@@ -162,7 +159,7 @@ beforeEach(() => {
 describe("useNodeSecrets", () => {
   it("shares the opening credential read but starts a fresh read after a write", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 1);
+    const activeGraph = graph(projectId, 1);
     api.getProjectNodeSecrets.mockResolvedValue(
       projectSecrets(activeGraph, false),
     );
@@ -198,7 +195,7 @@ describe("useNodeSecrets", () => {
       outputs: [],
       persistedNode: savedNode(),
     };
-    const activeGraph = graph(projectId, graphId, 1);
+    const activeGraph = graph(projectId, 1);
     const hook = await renderHook(
       ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
         useNodeSecrets(workspaceId, nodes),
@@ -218,9 +215,9 @@ describe("useNodeSecrets", () => {
     expect(hook.result.current.nodeSecretStatuses).toEqual({});
   });
 
-  it("asks for the Project and the Graph as two distinct things", async () => {
+  it("asks for the secrets of the whole Project", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 2);
+    const activeGraph = graph(projectId, 2);
     api.getProjectNodeSecrets.mockResolvedValue(
       projectSecrets(activeGraph, false),
     );
@@ -239,17 +236,14 @@ describe("useNodeSecrets", () => {
     expect(api.getProjectNodeSecrets).toHaveBeenCalledWith(
       workspaceId,
       projectId,
-      graphId,
       undefined,
     );
   });
 
   it("keeps the newest refresh when an older graph request finishes last", async () => {
     const node = workflowNode();
-    // Both Graphs live in one Project: the Project id alone cannot tell them
-    // apart, so the Graph is what makes an older response stale.
-    const olderGraph = graph(projectId, otherGraphId, 1);
-    const newerGraph = graph(projectId, graphId, 3);
+    const olderGraph = graph(otherProjectId, 1);
+    const newerGraph = graph(projectId, 3);
     const olderResponse = deferred<ProjectNodeSecrets>();
     const newerResponse = deferred<ProjectNodeSecrets>();
     api.getProjectNodeSecrets
@@ -295,39 +289,11 @@ describe("useNodeSecrets", () => {
     });
   });
 
-  it("does not apply a listing that names a different Graph than it was asked for", async () => {
-    const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 4);
-    api.getProjectNodeSecrets.mockResolvedValue(
-      projectSecrets(graph(projectId, otherGraphId, 4), true),
-    );
-    const hook = await renderHook(
-      ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
-        useNodeSecrets(workspaceId, nodes),
-      { nodes: [node] },
-    );
-
-    await React.act(async () => {
-      await expect(
-        hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]),
-      ).resolves.toBe(false);
-    });
-
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: {
-        [secretName]: {
-          state: "error",
-          message: "Secret status could not be loaded.",
-        },
-      },
-    });
-  });
-
   it("does not apply a listing that names a different Project than it was asked for", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 4);
+    const activeGraph = graph(projectId, 4);
     api.getProjectNodeSecrets.mockResolvedValue(
-      projectSecrets(graph(otherProjectId, graphId, 4), true),
+      projectSecrets(graph(otherProjectId, 4), true),
     );
     const hook = await renderHook(
       ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
@@ -353,7 +319,7 @@ describe("useNodeSecrets", () => {
 
   it("does not restore statuses after the active graph is cleared", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 2);
+    const activeGraph = graph(projectId, 2);
     const response = deferred<ProjectNodeSecrets>();
     api.getProjectNodeSecrets.mockReturnValue(response.promise);
     const hook = await renderHook(
@@ -383,7 +349,7 @@ describe("useNodeSecrets", () => {
 
   it("does not repopulate a forgotten node when a refresh finishes", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 5);
+    const activeGraph = graph(projectId, 5);
     const response = deferred<ProjectNodeSecrets>();
     api.getProjectNodeSecrets.mockReturnValue(response.promise);
     const hook = await renderHook(
@@ -413,7 +379,7 @@ describe("useNodeSecrets", () => {
     const otherNodeId = "llm-2";
     const firstNode = workflowNode();
     const otherNode = workflowNode(savedBaseUrl, otherNodeId);
-    const activeGraph = graph(projectId, graphId, 6, savedBaseUrl, [
+    const activeGraph = graph(projectId, 6, savedBaseUrl, [
       savedNode(),
       savedNode(savedBaseUrl, otherNodeId),
     ]);
@@ -422,7 +388,6 @@ describe("useNodeSecrets", () => {
     api.getProjectNodeSecrets
       .mockResolvedValueOnce({
         project_id: activeGraph.id,
-        graph_id: activeGraph.graphId,
         head_sequence: activeGraph.revision,
         unresolved_nodes: [],
         secrets: [statusRow(nodeId, false), statusRow(otherNodeId, false)],
@@ -450,7 +415,7 @@ describe("useNodeSecrets", () => {
       );
     });
     const nextUrl = "https://provider.example/v2";
-    const acceptedGraph = graph(projectId, graphId, 7, savedBaseUrl, [
+    const acceptedGraph = graph(projectId, 7, savedBaseUrl, [
       savedNode(),
       savedNode(nextUrl, otherNodeId),
     ]);
@@ -483,7 +448,6 @@ describe("useNodeSecrets", () => {
     await React.act(async () => {
       refreshResponse.resolve({
         project_id: activeGraph.id,
-        graph_id: activeGraph.graphId,
         head_sequence: activeGraph.revision,
         unresolved_nodes: [],
         secrets: [statusRow(nodeId, false), statusRow(otherNodeId, true)],
@@ -501,7 +465,7 @@ describe("useNodeSecrets", () => {
 
   it("fails closed when a secret dependency no longer matches the saved node", async () => {
     const node = workflowNode("https://openrouter.ai/api/v1");
-    const activeGraph = graph(projectId, graphId, 4);
+    const activeGraph = graph(projectId, 4);
     api.getProjectNodeSecrets.mockResolvedValue(
       projectSecrets(activeGraph, true),
     );
@@ -530,7 +494,7 @@ describe("useNodeSecrets", () => {
     // node, a peer editing the same Project — moves the head to 7 without a
     // checkpoint, so the listing this token came from is the only thing that is
     // stale, and the write has to be re-addressed at 7 rather than refused.
-    const activeGraph = graph(projectId, graphId, 4);
+    const activeGraph = graph(projectId, 4);
     api.getProjectNodeSecrets
       .mockResolvedValueOnce(projectSecrets(activeGraph, false))
       .mockResolvedValueOnce(projectSecrets(activeGraph, false, 7));
@@ -552,12 +516,12 @@ describe("useNodeSecrets", () => {
 
     expect(vaultApi.setSharedBinding).toHaveBeenNthCalledWith(
       1,
-      { workspaceId, projectId, graphId, nodeId, name: secretName },
+      { workspaceId, projectId, nodeId, name: secretName },
       { ...selection, expected_head_sequence: 4 },
     );
     expect(vaultApi.setSharedBinding).toHaveBeenNthCalledWith(
       2,
-      { workspaceId, projectId, graphId, nodeId, name: secretName },
+      { workspaceId, projectId, nodeId, name: secretName },
       { ...selection, expected_head_sequence: 7 },
     );
     // The retry's token came from a listing the server answered at 7 — the only
@@ -570,7 +534,7 @@ describe("useNodeSecrets", () => {
 
   it("re-reads the listing for no other failure than a head conflict", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 4);
+    const activeGraph = graph(projectId, 4);
     api.getProjectNodeSecrets.mockResolvedValue(
       projectSecrets(activeGraph, false),
     );
@@ -606,7 +570,7 @@ describe("useNodeSecrets", () => {
 
   it("writes no binding when no listing has told it the head to guard", async () => {
     const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 3);
+    const activeGraph = graph(projectId, 3);
     api.getProjectNodeSecrets.mockRejectedValue(new Error("offline"));
     const hook = await renderHook(
       ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
@@ -643,8 +607,8 @@ describe("useNodeSecrets", () => {
 
   it("does not carry one Graph's head into another Graph of the same Project", async () => {
     const node = workflowNode();
-    const openedGraph = graph(projectId, graphId, 5);
-    const switchingGraph = graph(projectId, otherGraphId, 5);
+    const openedGraph = graph(projectId, 5);
+    const switchingGraph = graph(otherProjectId, 5);
     const switchResponse = deferred<ProjectNodeSecrets>();
     api.getProjectNodeSecrets
       .mockResolvedValueOnce(projectSecrets(openedGraph, true))

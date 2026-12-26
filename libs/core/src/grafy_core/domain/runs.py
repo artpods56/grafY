@@ -37,10 +37,10 @@ def _utc_now() -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class RunTarget:
-    """One node instance a Run wants fresh, inside the Run's root Graph.
+    """One node instance a Run wants fresh.
 
     ``call_path`` lists the call node ids entered to reach the instance,
-    outermost first; it is empty for a node of the root Graph itself.
+    outermost first; it is empty for a step that runs where it stands on the canvas.
     """
 
     node_id: str
@@ -51,11 +51,11 @@ class RunTarget:
 class Run:
     workspace_id: UUID
     project_id: UUID
-    graph_id: str
-    """The root Graph the Run expands. Ids of Graphs inside a Project are strings."""
     targets: tuple[RunTarget, ...]
-    """Empty means every node of the root Graph."""
+    """Empty means every step of ``scope_graph_id``, or of the canvas without one."""
     started_by_user_id: UUID | None
+    scope_graph_id: str | None = None
+    """The Graph the Run was started for, if it was started for one."""
     id: UUID = field(default_factory=uuid4)
     status: RunStatus = RunStatus.RUNNING
     created_at: datetime = field(default_factory=_utc_now)

@@ -30,7 +30,11 @@ const EMPTY_DOCUMENT: AuthoredGraphDocument = {
   nodes: [],
   edges: [],
   origins: [],
-  agents: [],
+  graphs: [],
+  cards: [],
+  bindings: [],
+  notes: [],
+  views: [],
 };
 
 function documentWith(
@@ -58,6 +62,7 @@ const FORMAT_ORIGIN = {
   to_port: "json_schema",
   to_plug: null,
   collection_mode: "direct" as const,
+  role: "constant" as const,
   conversion_path: [],
   value: {
     artifact_id: "artifact-1",
@@ -115,7 +120,9 @@ describe("siblingAnswerFormatCommands", () => {
 
   it("copies a format origin by value under a fresh id", () => {
     const commands = run({
-      document: documentWith({ origins: [FORMAT_ORIGIN] }),
+      document: documentWith({
+        origins: [{ ...FORMAT_ORIGIN, role: "constant" }],
+      }),
     });
     expect(commands).toHaveLength(1);
     const command = commands[0];
@@ -136,7 +143,7 @@ describe("siblingAnswerFormatCommands", () => {
     const commands = run({
       document: documentWith({
         edges: [EXTRACTION_EDGE],
-        origins: [FORMAT_ORIGIN],
+        origins: [{ ...FORMAT_ORIGIN, role: "constant" }],
       }),
     });
     expect(commands[0]?.kind).toBe("add_edge");

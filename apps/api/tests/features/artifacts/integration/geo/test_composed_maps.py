@@ -26,15 +26,14 @@ from grafy_core.artifacts import (
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.artifacts.lineage import ItemLocator
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
+    CanvasNode,
+    CanvasOrigin,
     GraphInputPlug,
-    GraphNode,
-    GraphOrigin,
     GraphPoint,
 )
-from grafy_core.kernel.expansion import expand_graph
+from grafy_core.kernel.expansion import expand_canvas
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_core.nodes import Ref, UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
@@ -147,19 +146,11 @@ class Maps:
         )
 
     async def run(
-        self, node: GraphNode, origins: Sequence[GraphOrigin]
+        self, node: CanvasNode, origins: Sequence[CanvasOrigin]
     ) -> ArtifactObject:
         """Compute one saved Compose map node and return the map it stored."""
-        project = ProjectDocument(
-            graphs=(
-                GraphDefinition(
-                    id="main",
-                    name="Main",
-                    document=GraphDocument(nodes=(node,), origins=tuple(origins)),
-                ),
-            )
-        )
-        graph = expand_graph(project, "main", project_id=str(PROJECT_ID))
+        project = CanvasDocument(nodes=(node,), origins=tuple(origins))
+        graph = expand_canvas(project, project_id=str(PROJECT_ID))
         [instance] = graph.instances.values()
         runner = self.components.runner_factory.for_project(
             workspace_id=WS, project_id=PROJECT_ID, store=InMemoryResultStore()
@@ -181,7 +172,7 @@ class Maps:
     ) -> ArtifactObject:
         """Run v2 with one plug per value and the spare plug the canvas keeps."""
         return await self.run(
-            GraphNode(
+            CanvasNode(
                 kind="builtin",
                 id="map",
                 operator_id="gis.map.compose",
@@ -197,7 +188,7 @@ class Maps:
                 ),
             ),
             [
-                GraphOrigin(
+                CanvasOrigin(
                     id=f"origin-{index}",
                     to_node="map",
                     to_port="layers",

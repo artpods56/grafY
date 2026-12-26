@@ -5,7 +5,6 @@ import { projectPath } from "./project-path";
 export interface NodeFieldAddress {
   workspaceId: string;
   projectId: string;
-  graphId: string;
   nodeId: string;
   fieldName: string;
   includeAll?: boolean;
@@ -21,15 +20,14 @@ export function listNodeFieldOptions(
   address: NodeFieldAddress,
   signal?: AbortSignal,
 ) {
-  const { workspaceId, projectId, graphId, nodeId, fieldName, includeAll } =
-    address;
+  const { workspaceId, projectId, nodeId, fieldName, includeAll } = address;
   const query = includeAll ? "?include_all=true" : "";
   return request<NodeFieldOptions>(
     "GET",
     projectPath(
       workspaceId,
       projectId,
-      `/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options${query}`,
+      `/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options${query}`,
     ),
     { signal },
   );

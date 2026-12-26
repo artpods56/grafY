@@ -1,4 +1,7 @@
-import type { AuthoredGraphDocument } from "@/features/workbench/authoring/graph-document";
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+} from "@/features/workbench/authoring/graph-document";
 import { defaultNodeConfig } from "@/features/workbench/authoring/types";
 import {
   EXTRACT_STRUCTURED_OPERATOR_ID,
@@ -16,6 +19,7 @@ export const EXTRACT_STRUCTURED_FIXTURE = "extract-structured@1";
 export const EXTRACT_STRUCTURED_CARD_ID = "extract-structured";
 
 export const askAModelDocument: AuthoredGraphDocument = {
+  ...emptyCanvasDocument(),
   name: "Extract structured data",
   nodes: [
     {
@@ -28,9 +32,7 @@ export const askAModelDocument: AuthoredGraphDocument = {
       config: defaultNodeConfig(spec),
       input_plugs: [],
       artifact_type_bindings: [],
+      refresh_generation: 0,
     },
   ],
-  edges: [],
-  origins: [],
-  agents: [],
 };

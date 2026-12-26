@@ -2,13 +2,18 @@
 
 import * as React from "react";
 
-import { type ActiveRunSummary } from "@/lib/api";
+import type { ActiveRunSummary, CanvasOrigin } from "@/lib/api";
 import { cancelRun } from "@/lib/api/runs";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { instanceKeyText, type RoomInstanceState } from "../collaboration";
 import { isServiceProviderNode } from "../authoring/types";
-import { selectedNodeAndAncestorIds, type RunScope } from "./execution-plan";
+import { callPathsByGraph } from "../authoring/project-graphs";
+import {
+  selectedNodeAndAncestorIds,
+  wholeRunSteps,
+  type RunScope,
+} from "./execution-plan";
 import { useRunExecution } from "./useRunExecution";
 import {
   initialWorkbenchRunState,
@@ -16,6 +21,7 @@ import {
 } from "./workbench-run-reducer";
 
 const EMPTY_PROGRESS: readonly string[] = [];
+const NO_ORIGINS: readonly CanvasOrigin[] = [];
 
 type RunExecutionOptions = Parameters<typeof useRunExecution>[0];
 type StartRunWorkflow = ReturnType<typeof useRunExecution>["runWorkflow"];
@@ -32,8 +38,8 @@ type UseWorkbenchRunReducerOptions = Omit<
   > & {
     /** Instance lookups ignore selection. Run launch still reads selected nodes. */
     readonly sceneNodes?: RunExecutionOptions["nodes"];
-    readonly openGraphId: string | null;
-    readonly callTrail: readonly { readonly nodeId: string }[];
+    /** The calls a person opened: the steps inside show what they hold there. */
+    readonly callPath: readonly string[];
     readonly roomActiveRuns: readonly ActiveRunSummary[];
     readonly roomInstances: ReadonlyMap<string, RoomInstanceState>;
     readonly authoringError: string | null;
@@ -45,8 +51,7 @@ type UseWorkbenchRunReducerOptions = Omit<
 
 export function useWorkbenchRunReducer({
   sceneNodes,
-  openGraphId,
-  callTrail,
+  callPath,
   roomInstances,
   authoringError,
   onClearAuthoringError,
@@ -54,7 +59,7 @@ export function useWorkbenchRunReducer({
   onRunningChange,
   ...executionOptions
 }: UseWorkbenchRunReducerOptions) {
-  const { workspaceId, projectId, nodes } = executionOptions;
+  const { workspaceId, projectId, nodes, activeGraph } = executionOptions;
   const startRunWorkflowRef = React.useRef<StartRunWorkflow | null>(null);
   const lastLaunchPromiseRef = React.useRef<Promise<void> | undefined>(
     undefined,
@@ -82,6 +87,7 @@ export function useWorkbenchRunReducer({
             effect.explicitNodeIds,
             effect.progressSnapshot,
             effect.quiet,
+            effect.graphId,
           );
           break;
         case "cancelGraphRun": {
@@ -112,7 +118,7 @@ export function useWorkbenchRunReducer({
         }
       }
     },
-    // Launch against the Graph that supplied the snapshot, even if navigation
+    // Launch against the canvas that supplied the snapshot, even if navigation
     // is batched into the same render.
     { flush: "sync" },
   );
@@ -157,7 +163,6 @@ export function useWorkbenchRunReducer({
     ownRunStatus,
     ownRun,
     ownRuns,
-    ownRunsOnOpenGraph,
     stoppingRunIds,
     activeRuns,
     instanceStates,
@@ -197,25 +202,32 @@ export function useWorkbenchRunReducer({
    * count against it.
    */
   const progressSnapshot =
-    ownRun?.progressSnapshot ??
-    (outcome?.graphId === openGraphId
-      ? outcome.progressSnapshot
-      : EMPTY_PROGRESS);
+    ownRun?.progressSnapshot ?? outcome?.progressSnapshot ?? EMPTY_PROGRESS;
   const snapshotInputsRef = React.useRef({
     nodes,
     edges: executionOptions.edges,
+    origins: executionOptions.origins ?? NO_ORIGINS,
     states: {} as Record<string, RoomInstanceState>,
   });
   const runWorkflow = React.useCallback(
     (
       scope: RunScope,
       explicitNodeIds?: readonly string[],
-      options?: { quiet?: boolean },
+      options?: { quiet?: boolean; graphId?: string },
     ) => {
-      const { nodes: current, edges, states } = snapshotInputsRef.current;
+      const {
+        nodes: current,
+        edges,
+        origins,
+        states,
+      } = snapshotInputsRef.current;
       const closure =
         scope === "all"
-          ? new Set(current.map((node) => node.id))
+          ? new Set(
+              wholeRunSteps(current, edges, origins, options?.graphId).map(
+                (node) => node.id,
+              ),
+            )
           : selectedNodeAndAncestorIds(
               current,
               edges,
@@ -237,6 +249,7 @@ export function useWorkbenchRunReducer({
         explicitNodeIds,
         progressSnapshot: snapshot,
         quiet: options?.quiet,
+        graphId: options?.graphId,
       });
       return lastLaunchPromiseRef.current;
     },
@@ -247,24 +260,16 @@ export function useWorkbenchRunReducer({
     [dispatch, projectId],
   );
 
-  const openGraphRuns = React.useMemo(
-    () =>
-      openGraphId
-        ? activeRuns.filter((run) => run.graph_id === openGraphId)
-        : [],
-    [openGraphId, activeRuns],
-  );
   const instanceNodes = sceneNodes ?? nodes;
   const nodeInstanceStates = React.useMemo(() => {
     const states: Record<string, RoomInstanceState> = {};
-    if (openGraphId === null || projectId === null) return states;
-    const callPath = callTrail.map((entry) => entry.nodeId);
+    if (projectId === null || !activeGraph) return states;
+    const pathOf = callPathsByGraph(activeGraph.nodes, callPath);
     for (const node of instanceNodes) {
       const instance = roomInstances.get(
         instanceKeyText({
           project_id: projectId,
-          graph_id: openGraphId,
-          call_path: callPath,
+          call_path: (node.graphId && pathOf.get(node.graphId)) || [],
           node_id: node.id,
           map_index: null,
         }),
@@ -272,12 +277,13 @@ export function useWorkbenchRunReducer({
       if (instance) states[node.id] = instance;
     }
     return states;
-  }, [callTrail, instanceNodes, openGraphId, projectId, roomInstances]);
+  }, [activeGraph, callPath, instanceNodes, projectId, roomInstances]);
 
   React.useLayoutEffect(() => {
     snapshotInputsRef.current = {
       nodes,
       edges: executionOptions.edges,
+      origins: executionOptions.origins ?? NO_ORIGINS,
       states: nodeInstanceStates,
     };
   });
@@ -302,7 +308,6 @@ export function useWorkbenchRunReducer({
     runWorkflow,
     cancellingRunIds,
     cancelGraphRun,
-    openGraphRuns,
     nodeInstanceStates,
     ownRunStatus,
     activeRuns,
@@ -310,9 +315,8 @@ export function useWorkbenchRunReducer({
     resultByNodeId,
     refresh,
     ownRuns,
-    ownRunsOnOpenGraph,
     stoppingRunIds,
-    /** Newest active Run this tab launched on the open Graph. */
+    /** Newest active Run this tab launched. */
     ownRun,
     /** Stop this tab's own Run (⌘., the Run button, the run strip). */
     cancelCurrentRun,

@@ -19,7 +19,6 @@ import { ApiError } from "@/lib/api/client";
 
 import {
   createWorkflowNodeData,
-  type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
 import {
@@ -27,8 +26,10 @@ import {
   nodeSpecFixture,
   servicePortFixture,
 } from "../../test-fixtures";
+import { canvasOf } from "./live-tool-fixtures";
 import { isRateLimitError } from "./place-candidates-model";
 import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
+import type { PaneLiveToolGraph } from "./types";
 import {
   useTiffLiveToolOutput,
   type TiffLiveToolOutput,
@@ -187,7 +188,10 @@ const VIRTUAL_RASTER_REF: ArtifactRef = {
 
 const NODES = [detect, recognize, lookup, alternate];
 
-const REGISTRY = { artifact_conversions: [] } as unknown as NodeRegistry;
+const REGISTRY = {
+  artifact_conversions: [],
+  nodes: [],
+} as unknown as NodeRegistry;
 
 function geoQuery(
   near: { lon: number; lat: number } | null = null,
@@ -283,18 +287,28 @@ function mount(input: UseLiveNodeToolInput) {
   };
 }
 
-function input(
-  overrides: Partial<UseLiveNodeToolInput> = {},
-): UseLiveNodeToolInput {
+type InputOverrides = Partial<Omit<UseLiveNodeToolInput, "host">> &
+  Partial<Omit<PaneLiveToolGraph, "canvas">>;
+
+function input({
+  projectId = "pr-1",
+  nodes = [lookup],
+  edges = [],
+  registry = REGISTRY,
+  canStartRun = true,
+  ...overrides
+}: InputOverrides = {}): UseLiveNodeToolInput {
   return {
     workspaceId: "ws-1",
-    projectId: "pr-1",
-    graphId: "graph-1",
+    host: {
+      canvas: canvasOf(nodes, edges),
+      projectId,
+      nodes,
+      edges,
+      registry,
+      canStartRun,
+    },
     selection: geoQuery(),
-    nodes: [lookup],
-    edges: [] as readonly WorkflowEdge[],
-    registry: REGISTRY,
-    canStartRun: true,
     scopeKey: "scope-a",
     onResult: vi.fn(),
     ...overrides,
@@ -361,7 +375,7 @@ async function flush() {
 }
 
 function signalOf(call: unknown[] | undefined): AbortSignal {
-  const signal = call?.[5];
+  const signal = call?.[4];
   if (!(signal instanceof AbortSignal)) {
     throw new Error("the call went out without an abort signal");
   }
@@ -369,7 +383,7 @@ function signalOf(call: unknown[] | undefined): AbortSignal {
 }
 
 function bodyOf(call: unknown[] | undefined): Record<string, unknown> {
-  const body = call?.[4];
+  const body = call?.[3];
   if (typeof body !== "object" || body === null) {
     throw new Error("the call went out without a body");
   }
@@ -680,10 +694,10 @@ describe("useLiveNodeTool", () => {
     expect(view.current.tools).toEqual([]);
   });
 
-  it("offers nothing until the graph and the catalog are both there", () => {
+  it("offers nothing until the canvas, its Project and the catalog are there", () => {
     const view = mount(input({ projectId: null }));
     expect(view.current.tools).toEqual([]);
-    view.rerender(input({ graphId: null }));
+    view.rerender({ ...input(), host: null });
     expect(view.current.tools).toEqual([]);
     view.rerender(input({ registry: null }));
     expect(view.current.tools).toEqual([]);
@@ -703,10 +717,9 @@ describe("useLiveNodeTool", () => {
     await flush();
 
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(api.callNodeTool.mock.calls[0]?.slice(0, 5)).toEqual([
+    expect(api.callNodeTool.mock.calls[0]?.slice(0, 4)).toEqual([
       "ws-1",
       "pr-1",
-      "graph-1",
       "lookup",
       {
         arguments: [
@@ -851,26 +864,24 @@ describe("useLiveNodeTool", () => {
     expect(view.current.error).toBeNull();
   });
 
-  it("addresses sibling nodes and direct Graphs with the same inline arguments", async () => {
+  it("addresses a step and a Graph with the same inline arguments", async () => {
     const view = mount(input({ nodes: [lookup] }));
     const tool = toolAt(view, 0);
     const signal = new AbortController().signal;
     const context = {
       workspaceId: "ws",
       projectId: "project",
-      graphId: "open",
       signal,
     };
     api.callNodeTool.mockResolvedValue(response({ places: ref("node") }));
     api.callGraphTool.mockResolvedValue(response({ places: ref("graph") }));
     await callMatchedTool({
       ...context,
-      tool: { ...tool, graphId: "sibling" },
+      tool,
     });
     expect(api.callNodeTool).toHaveBeenCalledWith(
       "ws",
       "project",
-      "sibling",
       "lookup",
       expect.anything(),
       signal,
@@ -899,7 +910,6 @@ describe("useLiveNodeTool", () => {
       callMatchedTool({
         workspaceId: "ws",
         projectId: "project",
-        graphId: "open",
         signal: AbortSignal.abort(),
         tool: toolAt(view, 0),
       }),
@@ -1162,13 +1172,13 @@ describe("window tool scope", () => {
       const pending = deferred<CallNodeToolResponse>();
       api.callNodeTool.mockReturnValue(pending.promise);
       const onResult = vi.fn();
-      const props = input({ nodes: [tool], selection, onResult });
-      const view = mount(props);
+      const props = { nodes: [tool], selection, onResult };
+      const view = mount(input(props));
 
       start(view, toolAt(view, 0));
       await flush();
 
-      expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
+      expect(api.callNodeTool.mock.calls[0]?.[3]).toMatchObject({
         arguments: [
           {
             to_port: "window",
@@ -1188,20 +1198,22 @@ describe("window tool scope", () => {
       const signal = signalOf(api.callNodeTool.mock.calls[0]);
 
       view.rerender(
-        change === "rectangle"
-          ? {
-              ...props,
-              selection: { ...selection, window: { ...WINDOW, col: 11 } },
-            }
-          : {
-              ...props,
-              nodes: [
-                {
-                  ...tool,
-                  data: { ...tool.data, config: { strategy: "Single crop" } },
-                },
-              ],
-            },
+        input(
+          change === "rectangle"
+            ? {
+                ...props,
+                selection: { ...selection, window: { ...WINDOW, col: 11 } },
+              }
+            : {
+                ...props,
+                nodes: [
+                  {
+                    ...tool,
+                    data: { ...tool.data, config: { strategy: "Single crop" } },
+                  },
+                ],
+              },
+        ),
       );
       pending.resolve(response({ regions: ref("late") }));
       await flush();
@@ -1255,29 +1267,34 @@ describe("window tool scope", () => {
       const pending = deferred<CallNodeToolResponse>();
       api.callNodeTool.mockReturnValue(pending.promise);
       const onResult = vi.fn();
-      const props = input({ nodes, edges, selection, onResult });
-      const view = mount(props);
+      const props = { nodes, edges, selection, onResult };
+      const view = mount(input(props));
       start(view, toolAt(view, 0));
       await flush();
       const signal = signalOf(api.callNodeTool.mock.calls[0]);
 
       const changedId = change === "provider settings" ? "a" : "setting";
       view.rerender(
-        change === "wiring"
-          ? {
-              ...props,
-              edges: edges.map((edge) =>
-                edge.id === "engine" ? { ...edge, source: "b" } : edge,
-              ),
-            }
-          : {
-              ...props,
-              nodes: nodes.map((node) =>
-                node.id === changedId
-                  ? { ...node, data: { ...node.data, config: { value: 0.8 } } }
-                  : node,
-              ),
-            },
+        input(
+          change === "wiring"
+            ? {
+                ...props,
+                edges: edges.map((edge) =>
+                  edge.id === "engine" ? { ...edge, source: "b" } : edge,
+                ),
+              }
+            : {
+                ...props,
+                nodes: nodes.map((node) =>
+                  node.id === changedId
+                    ? {
+                        ...node,
+                        data: { ...node.data, config: { value: 0.8 } },
+                      }
+                    : node,
+                ),
+              },
+        ),
       );
       pending.resolve(response({ regions: ref("late") }));
       await flush();

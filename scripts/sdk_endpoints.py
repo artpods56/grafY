@@ -130,8 +130,6 @@ def _domain(path: str) -> str:
         return "uploads"
     if "credentials" in segments:
         return "credentials"
-    if "agents" in segments:
-        return "agents"
     if "library" in segments:
         return "library"
     if segments.intersection(

@@ -6,7 +6,7 @@ import type {
   WorkspaceCapability,
 } from "@/lib/api";
 
-export const ROOM_PROTOCOL_VERSION = 2;
+export const ROOM_PROTOCOL_VERSION = 3;
 export const ROOM_COMMAND_QUEUE_CAP = 32;
 
 export const CLOSE_PERMISSIONS_CHANGED = 4003;
@@ -90,8 +90,6 @@ export interface PresenceParticipant {
   readonly view_session?: ViewSessionPointer | null;
   readonly project_room_session_id: string;
   readonly actor: ActorPresentation;
-  /** Which Graph of the Project this participant is looking at, if any. */
-  readonly graph_id: string | null;
   readonly presence_sequence: number;
   readonly cursor: PresencePoint | null;
   readonly selected_node_ids: readonly string[];
@@ -106,25 +104,24 @@ export interface PresenceParticipant {
 }
 
 export interface PresenceJoinMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "presence.join";
   readonly participant: PresenceParticipant;
 }
 
 export interface PresenceLeaveMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "presence.leave";
   readonly project_room_session_id: string;
 }
 
 export interface PresenceUpdateMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "presence.update";
   readonly participant: PresenceParticipant;
 }
 
 export interface PresenceUpdateSubmit {
-  readonly graph_id?: string | null;
   readonly presence_sequence: number;
   readonly cursor?: PresencePoint | null;
   readonly selected_node_ids?: readonly string[];
@@ -143,10 +140,12 @@ export interface PresenceUpdateSubmit {
 export type TerminalRunStatus =
   "succeeded" | "failed" | "cancelled" | "interrupted";
 
-/** The room's identity for one node instance. */
+/**
+ * The room's identity for one node instance. A step is on the Project's one
+ * canvas, so its id and the calls it was reached through name it alone.
+ */
 export interface RoomInstanceKey {
   readonly project_id: string;
-  readonly graph_id: string;
   readonly call_path: readonly string[];
   readonly node_id: string;
   readonly map_index: number | null;
@@ -172,7 +171,7 @@ export interface RoomInstanceState extends RoomInstanceKey {
 export type FailureDetailRecord = Readonly<Record<string, unknown>>;
 
 export interface RoomReadyMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "room.ready";
   readonly workspace_id: string;
   readonly project_id: string;
@@ -192,13 +191,13 @@ export interface RoomReadyMessage {
 }
 
 export interface RunStartedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "run.started";
   readonly run: ActiveRunSummary;
 }
 
 export interface RunFinishedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "run.finished";
   readonly run_id: string;
   readonly status: TerminalRunStatus;
@@ -208,7 +207,7 @@ export interface RunFinishedMessage {
 }
 
 export interface NodeProgressMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "node.progress";
   readonly instance: RoomInstanceKey;
   readonly fingerprint: string;
@@ -228,7 +227,7 @@ export interface NodeProgressMessage {
 
 /** Instance-state deltas. `removed` names the instances that no longer exist. */
 export interface InstancesChangedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "instances.changed";
   readonly changed: readonly RoomInstanceState[];
   readonly removed: readonly RoomInstanceKey[];
@@ -236,7 +235,7 @@ export interface InstancesChangedMessage {
 }
 
 export interface ProjectCommandSubmitMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "project.command.submit";
   readonly command_id: string;
   readonly room_epoch: string;
@@ -245,7 +244,7 @@ export interface ProjectCommandSubmitMessage {
 }
 
 export interface ProjectCheckpointedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "project.checkpointed";
   readonly room_epoch: string;
   readonly checkpoint_sequence: number;
@@ -253,7 +252,7 @@ export interface ProjectCheckpointedMessage {
 }
 
 export interface ProjectCommandAcceptedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "project.command.accepted";
   readonly command_id: string;
   readonly room_epoch: string;
@@ -264,7 +263,7 @@ export interface ProjectCommandAcceptedMessage {
 }
 
 export interface ProjectCommandReceiptMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "project.command.receipt";
   readonly command_id: string;
   readonly outcome: "accepted" | "idempotent_replay";
@@ -277,9 +276,14 @@ export interface ProjectCommandReceiptMessage {
 }
 
 export interface ProjectCommandRejectedMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "project.command.rejected";
   readonly command_id: string;
+  /**
+   * `head_conflict` says the batch was read against an older head. Any other
+   * code is about the edit itself, `field_conflict` first among them: over REST
+   * the same refusal is a 422 with this code as `rejection_code`.
+   */
   readonly error_code: string;
   readonly detail: string;
   readonly current_room_epoch: string | null;
@@ -287,7 +291,7 @@ export interface ProjectCommandRejectedMessage {
 }
 
 export interface RoomRehydrateMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "room.rehydrate";
   readonly reason: "epoch_reset";
   readonly head: CollaborativeHead;
@@ -295,7 +299,7 @@ export interface RoomRehydrateMessage {
 
 /** Server-owned keepalive; it also revalidates membership. */
 export interface RoomHeartbeatMessage {
-  readonly protocol_version: 2;
+  readonly protocol_version: typeof ROOM_PROTOCOL_VERSION;
   readonly type: "room.heartbeat";
   readonly authorization_version: number;
 }
@@ -444,14 +448,6 @@ function parseParticipant(value: unknown): PresenceParticipant | null {
     };
   }
   if (!isNonNegativeInt(value.presence_sequence)) return null;
-  const graphId = optionalString(value.graph_id);
-  if (
-    graphId === undefined &&
-    value.graph_id !== undefined &&
-    value.graph_id !== null
-  ) {
-    return null;
-  }
   const cursor =
     value.cursor === null || value.cursor === undefined
       ? null
@@ -487,7 +483,6 @@ function parseParticipant(value: unknown): PresenceParticipant | null {
   return {
     project_room_session_id: value.project_room_session_id,
     actor,
-    graph_id: graphId ?? null,
     presence_sequence: value.presence_sequence,
     cursor,
     selected_node_ids: selectedNodeIds,
@@ -520,37 +515,26 @@ function parseCapabilities(value: unknown): CapabilitySnapshot | null {
   };
 }
 
+const CANVAS_LISTS = [
+  "graphs",
+  "nodes",
+  "edges",
+  "origins",
+  "cards",
+  "bindings",
+  "notes",
+  "views",
+] as const;
+
 /**
- * The head of a Project: the whole Project document, whose `graphs` each hold
- * one Graph document. A flat head, or a document without its Graphs, is a
- * protocol error rather than something to paper over.
+ * The head of a Project: its name and its one canvas (ADR 0041). A head without
+ * one of the canvas' lists is a protocol error, not something to paper over.
  */
 function parseHead(value: unknown): CollaborativeHead | null {
-  if (!isRecord(value)) return null;
-  if (
-    "nodes" in value ||
-    "edges" in value ||
-    "origins" in value ||
-    "presentation" in value ||
-    "graph_id" in value
-  ) {
-    return null;
-  }
-  const document = value.document;
-  if (!isRecord(document) || !Array.isArray(document.graphs)) return null;
-  for (const graph of document.graphs) {
-    if (!isRecord(graph)) return null;
-    if (!isString(graph.id) || !isString(graph.name)) return null;
-    const graphDocument = graph.document;
-    if (
-      !isRecord(graphDocument) ||
-      !Array.isArray(graphDocument.nodes) ||
-      !Array.isArray(graphDocument.edges) ||
-      !Array.isArray(graphDocument.origins)
-    ) {
-      return null;
-    }
-  }
+  if (!isRecord(value) || !isRecord(value.document)) return null;
+  const { document } = value;
+  if (document.schema_version !== 8) return null;
+  if (!CANVAS_LISTS.every((list) => Array.isArray(document[list]))) return null;
   if (
     !isString(value.project_id) ||
     !isString(value.room_epoch) ||
@@ -571,7 +555,6 @@ function parseInstanceKey(value: unknown): RoomInstanceKey | null {
   if (
     callPath === null ||
     !isString(value.project_id) ||
-    !isString(value.graph_id) ||
     !isString(value.node_id)
   ) {
     return null;
@@ -585,7 +568,6 @@ function parseInstanceKey(value: unknown): RoomInstanceKey | null {
   }
   return {
     project_id: value.project_id,
-    graph_id: value.graph_id,
     call_path: callPath,
     node_id: value.node_id,
     map_index: isNonNegativeInt(value.map_index) ? value.map_index : null,
@@ -639,10 +621,12 @@ function parseRunTargets(
 function parseActiveRun(value: unknown): ActiveRunSummary | null {
   if (!isRecord(value)) return null;
   const targets = parseRunTargets(value.targets ?? []);
+  const scopeGraphId = optionalString(value.scope_graph_id);
   if (
     targets === null ||
+    // Null is a Run of picked steps or of the whole canvas.
+    scopeGraphId === undefined ||
     !isString(value.run_id) ||
-    !isString(value.graph_id) ||
     !isString(value.started_at) ||
     !isBoolean(value.cancellable)
   ) {
@@ -653,7 +637,7 @@ function parseActiveRun(value: unknown): ActiveRunSummary | null {
     if (!starter) return null;
     return {
       run_id: value.run_id,
-      graph_id: value.graph_id,
+      scope_graph_id: scopeGraphId,
       targets,
       starter,
       started_at: value.started_at,
@@ -662,7 +646,7 @@ function parseActiveRun(value: unknown): ActiveRunSummary | null {
   }
   return {
     run_id: value.run_id,
-    graph_id: value.graph_id,
+    scope_graph_id: scopeGraphId,
     targets,
     starter: null,
     started_at: value.started_at,
@@ -713,7 +697,7 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
     return null;
   }
   return {
-    protocol_version: 2,
+    protocol_version: ROOM_PROTOCOL_VERSION,
     type: "node.progress",
     instance,
     fingerprint: value.fingerprint,
@@ -796,7 +780,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const nodeProgress = parseNodeProgressList(raw.node_progress);
     if (nodeProgress === null) return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "room.ready",
       workspace_id: raw.workspace_id,
       project_id: raw.project_id,
@@ -815,13 +799,13 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "presence.join" || type === "presence.update") {
     const participant = parseParticipant(raw.participant);
     if (!participant) return null;
-    return { protocol_version: 2, type, participant };
+    return { protocol_version: ROOM_PROTOCOL_VERSION, type, participant };
   }
 
   if (type === "presence.leave") {
     if (!isString(raw.project_room_session_id)) return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "presence.leave",
       project_room_session_id: raw.project_room_session_id,
     };
@@ -830,7 +814,11 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "run.started") {
     const run = parseActiveRun(raw.run);
     if (!run) return null;
-    return { protocol_version: 2, type: "run.started", run };
+    return {
+      protocol_version: ROOM_PROTOCOL_VERSION,
+      type: "run.started",
+      run,
+    };
   }
 
   if (type === "run.finished") {
@@ -847,7 +835,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const error = optionalString(raw.error);
     if (error === undefined && raw.error != null) return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "run.finished",
       run_id: raw.run_id,
       status,
@@ -870,7 +858,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const removed = raw.removed.map(parseInstanceKey);
     if (removed.some((key) => key === null)) return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "instances.changed",
       changed: changed as RoomInstanceState[],
       removed: removed as RoomInstanceKey[],
@@ -912,7 +900,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "project.command.accepted",
       command_id: raw.command_id,
       room_epoch: raw.room_epoch,
@@ -936,7 +924,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "project.command.receipt",
       command_id: raw.command_id,
       outcome: raw.outcome,
@@ -968,7 +956,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       return null;
     }
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "project.command.rejected",
       command_id: raw.command_id,
       error_code: raw.error_code,
@@ -982,7 +970,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
     const head = parseHead(raw.head);
     if (!head || raw.reason !== "epoch_reset") return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "room.rehydrate",
       reason: "epoch_reset",
       head,
@@ -992,7 +980,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   if (type === "room.heartbeat") {
     if (!isPositiveInt(raw.authorization_version)) return null;
     return {
-      protocol_version: 2,
+      protocol_version: ROOM_PROTOCOL_VERSION,
       type: "room.heartbeat",
       authorization_version: raw.authorization_version,
     };
@@ -1001,10 +989,12 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
   return null;
 }
 
-/** Stable text for one instance key, so a delta can replace what it supersedes. */
+/**
+ * Stable text for one instance of this Project, so a delta can replace what it
+ * supersedes.
+ */
 export function instanceKeyText(key: RoomInstanceKey): string {
   return [
-    key.graph_id,
     key.call_path.join("/"),
     key.node_id,
     key.map_index === null ? "" : String(key.map_index),

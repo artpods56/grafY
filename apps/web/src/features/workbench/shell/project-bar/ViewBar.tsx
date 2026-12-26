@@ -40,9 +40,9 @@ import { ConfirmDialog } from "../dialogs/ConfirmDialog";
 import { RenameDialog } from "../dialogs/RenameDialog";
 import {
   filterProjectViews,
-  projectViewLabel,
+  projectViewEntries,
   projectViewPillSlots,
-  type ProjectViewListItem,
+  type ProjectViewEntry,
   type ProjectViewNavigation,
   type ProjectViewTarget,
 } from "../project-views";
@@ -56,8 +56,6 @@ import type { GraphMenuModel } from "./use-graph-menu";
 
 export interface ViewBarProps extends ProjectViewNavigation {
   readonly graphMenu?: GraphMenuModel | null;
-  readonly openGraphId: string | null;
-  readonly switchBlocked: string | null;
   readonly openInUse: boolean;
   readonly savedViews: readonly SavedPresentationView[];
   /** Active saved view id when Stage is showing a saved view, else null. */
@@ -98,13 +96,9 @@ type ViewDialog =
 type PendingAction =
   | { readonly kind: "canvas" }
   | { readonly kind: "blank" }
-  | { readonly kind: "select"; readonly view: ProjectViewListItem }
+  | { readonly kind: "select"; readonly view: ProjectViewEntry }
   | { readonly kind: "use"; readonly target: ProjectViewTarget }
   | { readonly kind: "duplicate"; readonly viewId: string };
-
-function viewKey(view: ProjectViewListItem): string {
-  return JSON.stringify([view.graphId, view.viewId]);
-}
 
 function PillDivider() {
   return <span aria-hidden="true" {...stylex.props(s.divider)} />;
@@ -134,12 +128,10 @@ function DirtyDot() {
  *   when dirty, Save + `×` for an unsaved/preview layout).
  */
 export function ViewBar(props: ViewBarProps) {
-  const switchHint = React.useId();
   const saveHint = React.useId();
   const {
     graphMenu,
     projectViews,
-    openGraphId,
     savedViews,
     activeSavedViewId,
     stageOpen,
@@ -162,20 +154,13 @@ export function ViewBar(props: ViewBarProps) {
   const canAdd = canEdit && savedViews.length < MAX_SAVED_VIEWS;
   const openSave = () => setDialog({ kind: "save" });
 
-  // An unsaved Project has no definition id. Its views remain local until saved.
-  const views: readonly ProjectViewListItem[] = projectViews.length
+  // The Views of an unsaved Project remain local until it is saved.
+  const views = projectViews.length
     ? projectViews
-    : savedViews.map((view) => ({
-        graphId: openGraphId,
-        graphName: "",
-        viewId: view.id,
-        title: view.title,
-      }));
+    : projectViewEntries(savedViews);
 
-  const isActiveSaved = (view: ProjectViewListItem) =>
-    stageOpen &&
-    view.graphId === openGraphId &&
-    view.viewId === activeSavedViewId;
+  const isActiveSaved = (view: ProjectViewEntry) =>
+    stageOpen && view.viewId === activeSavedViewId;
 
   const activeSaved = views.find(isActiveSaved) ?? null;
   const isDraftActive = stageOpen && activeSaved === null;
@@ -187,9 +172,6 @@ export function ViewBar(props: ViewBarProps) {
       : "";
   // The label on the Canvas segment leads back only while the canvas shows.
   const backLabel = canvasActive ? (graphMenu?.backLabel ?? null) : null;
-
-  const crossGraphBlocked = (view: ProjectViewListItem): string | null =>
-    view.graphId !== openGraphId ? props.switchBlocked : null;
 
   const execute = (action: PendingAction) => {
     switch (action.kind) {
@@ -207,18 +189,11 @@ export function ViewBar(props: ViewBarProps) {
         return;
       case "select": {
         const { view } = action;
-        if (crossGraphBlocked(view)) return;
-        if (
-          view.graphId === null ||
-          (view.graphId === openGraphId && !props.openInUse)
-        ) {
+        if (!props.openInUse) {
           props.onSelectSavedView(view.viewId);
           return;
         }
-        props.onOpenProjectView(
-          { graphId: view.graphId, viewId: view.viewId },
-          props.openInUse ? "use" : "edit",
-        );
+        props.onOpenProjectView({ viewId: view.viewId }, "use");
       }
     }
   };
@@ -232,7 +207,6 @@ export function ViewBar(props: ViewBarProps) {
       props.onSelectSavedView(action.view.viewId);
       return;
     }
-    if (action.kind === "select" && crossGraphBlocked(action.view)) return;
     if (activeViewDirty) {
       setPending(action);
       return;
@@ -256,7 +230,7 @@ export function ViewBar(props: ViewBarProps) {
   const emptyCalm = views.length === 0 && !stageOpen && openGraphName === "";
 
   const matches = filterProjectViews(views, query);
-  const firstEnabled = matches.find((view) => !crossGraphBlocked(view));
+  const firstMatch = matches[0];
 
   React.useLayoutEffect(() => {
     if (popoverOpen && !query) {
@@ -296,10 +270,9 @@ export function ViewBar(props: ViewBarProps) {
   const canvasLabel =
     canvasActive && openGraphName !== "" ? openGraphName : t("mode.canvas");
 
-  const activeTarget: ProjectViewTarget | null =
-    activeSaved && openGraphId !== null
-      ? { graphId: openGraphId, viewId: activeSaved.viewId }
-      : null;
+  const activeTarget: ProjectViewTarget | null = activeSaved
+    ? { viewId: activeSaved.viewId }
+    : null;
   const hasSavedActions = Boolean(
     activeTarget || activeViewDirty || canEdit || canAdd,
   );
@@ -361,11 +334,6 @@ export function ViewBar(props: ViewBarProps) {
 
   const bar = (
     <div data-view-bar="" {...stylex.props(s.row)}>
-      {props.switchBlocked ? (
-        <span hidden id={switchHint}>
-          {props.switchBlocked}
-        </span>
-      ) : null}
       {!canSaveCurrent ? (
         <span hidden id={saveHint}>
           {t("mode.views.saveDisabled")}
@@ -410,25 +378,21 @@ export function ViewBar(props: ViewBarProps) {
               const selected = isActiveSaved(view);
               const prevActive =
                 idx === 0 ? canvasActive : isActiveSaved(inline[idx - 1]!);
-              const label = projectViewLabel(view, views);
-              const reason = crossGraphBlocked(view);
-              const key = viewKey(view);
               return (
-                <React.Fragment key={key}>
+                <React.Fragment key={view.viewId}>
                   {!prevActive && !selected ? <PillDivider /> : null}
                   {selected ? (
                     <span {...stylex.props(s.activeSegment)}>
                       <button
                         type="button"
                         data-view-tab={view.viewId}
-                        data-view-graph={view.graphId ?? undefined}
                         aria-current="page"
                         aria-pressed="true"
-                        title={label}
+                        title={view.title}
                         onClick={() => request({ kind: "select", view })}
                         {...stylex.props(s.tab, s.tabInSegment)}
                       >
-                        <span {...stylex.props(s.title)}>{label}</span>
+                        <span {...stylex.props(s.title)}>{view.title}</span>
                         {activeViewDirty ? <DirtyDot /> : null}
                       </button>
                       {activeViewDirty && canEdit ? (
@@ -554,15 +518,12 @@ export function ViewBar(props: ViewBarProps) {
                     <button
                       type="button"
                       data-view-tab={view.viewId}
-                      data-view-graph={view.graphId ?? undefined}
                       aria-pressed="false"
-                      disabled={reason !== null}
-                      aria-describedby={reason ? switchHint : undefined}
-                      title={reason ?? label}
+                      title={view.title}
                       onClick={() => request({ kind: "select", view })}
                       {...stylex.props(s.tab, s.savedTab)}
                     >
-                      <span {...stylex.props(s.title)}>{label}</span>
+                      <span {...stylex.props(s.title)}>{view.title}</span>
                     </button>
                   )}
                 </React.Fragment>
@@ -682,46 +643,38 @@ export function ViewBar(props: ViewBarProps) {
                     return;
                   }
                   event.stopPropagation();
-                  if (event.key === "Enter" && firstEnabled) {
+                  if (event.key === "Enter" && firstMatch) {
                     event.preventDefault();
                     setPopoverOpen(false);
                     setQuery("");
-                    request({ kind: "select", view: firstEnabled });
+                    request({ kind: "select", view: firstMatch });
                   }
                 }}
               />
               <div aria-label={t("mode.views.label")} {...stylex.props(s.list)}>
                 {matches.map((view) => {
                   const active = isActiveSaved(view);
-                  const label = projectViewLabel(view, views);
-                  const reason = crossGraphBlocked(view);
                   return (
                     <Button
-                      key={viewKey(view)}
+                      key={view.viewId}
                       ref={active ? selectedRowRef : undefined}
                       variant="ghost"
                       size="sm"
                       data-view-row={view.viewId}
-                      data-view-graph={view.graphId ?? undefined}
                       aria-current={active ? "page" : undefined}
-                      disabled={reason !== null}
-                      aria-describedby={reason ? switchHint : undefined}
-                      title={reason ?? label}
+                      title={view.title}
                       xstyle={s.rowButton}
                       onClick={() => {
                         setPopoverOpen(false);
                         request({ kind: "select", view });
                       }}
                     >
-                      <span {...stylex.props(s.rowLabel)}>{label}</span>
+                      <span {...stylex.props(s.rowLabel)}>{view.title}</span>
                       {active && activeViewDirty ? <DirtyDot /> : null}
                       {active ? <Check size={14} aria-hidden="true" /> : null}
                     </Button>
                   );
                 })}
-                {matches.length > 0 && !firstEnabled ? (
-                  <span role="status">{props.switchBlocked}</span>
-                ) : null}
                 {matches.length === 0 ? (
                   <div role="status" {...stylex.props(s.empty)}>
                     {views.length > 0

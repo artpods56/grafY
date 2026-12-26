@@ -16,10 +16,10 @@ from types import MappingProxyType
 import pytest
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.graph_documents import (
-    GraphEdge,
-    GraphNode,
+    CanvasEdge,
+    CanvasNode,
     GraphNodeLayout,
-    GraphOrigin,
+    CanvasOrigin,
     GraphPoint,
     GraphProjection,
 )
@@ -34,17 +34,16 @@ from grafy_core.plugins import NodeCachePolicy
 from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
-    DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
-    ExpandedGraphBuilder,
     FakeFacts,
-    expand_document,
     make_bindings,
     make_conversions,
     make_edge,
     make_node,
     make_origin,
     make_plugs,
+    ExpandedGraphBuilder,
+    expand_document,
 )
 
 FINGERPRINT_SHAPE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -71,13 +70,12 @@ TARGET_PLUGS = (("in", "value"), ("alt", "value"), ("spare", "value"))
 class Scenario:
     """One hand-built graph plus the deployment facts it is fingerprinted under."""
 
-    nodes: tuple[GraphNode, ...]
-    edges: tuple[GraphEdge, ...] = ()
-    origins: tuple[GraphOrigin, ...] = ()
+    nodes: tuple[CanvasNode, ...]
+    edges: tuple[CanvasEdge, ...] = ()
+    origins: tuple[CanvasOrigin, ...] = ()
     facts: FakeFacts = field(default_factory=FakeFacts)
     refresh: Mapping[str, int] = MappingProxyType({})
     project_id: str = "project-1"
-    graph_id: str = "graph-1"
     call_path: tuple[str, ...] = ()
 
     def graph(self) -> ExpandedGraph:
@@ -86,7 +84,6 @@ class Scenario:
             self.edges,
             self.origins,
             project_id=self.project_id,
-            graph_id=self.graph_id,
             call_path=self.call_path,
             refresh_generations=self.refresh,
         )
@@ -99,13 +96,13 @@ class Scenario:
             ).items()
         }
 
-    def node(self, node_id: str) -> GraphNode:
+    def node(self, node_id: str) -> CanvasNode:
         return next(node for node in self.nodes if node.id == node_id)
 
-    def edge(self, edge_id: str) -> GraphEdge:
+    def edge(self, edge_id: str) -> CanvasEdge:
         return next(edge for edge in self.edges if edge.id == edge_id)
 
-    def origin(self, origin_id: str) -> GraphOrigin:
+    def origin(self, origin_id: str) -> CanvasOrigin:
         return next(origin for origin in self.origins if origin.id == origin_id)
 
     def with_node(self, node_id: str, **changes: object) -> "Scenario":
@@ -945,17 +942,36 @@ def test_edge_identity_and_routing_never_enter_a_fingerprint(
 
 
 def test_the_instance_key_never_enters_a_fingerprint() -> None:
-    """The same content under another project, graph, call path or map index."""
+    """The same content under another project, call path or map index."""
     base = _chain()
     before = base.fingerprints()
 
     elsewhere = replace(
         base,
         project_id="project-2",
-        graph_id="graph-9",
         call_path=("call-node-1", "call-node-2"),
     )
     assert elsewhere.fingerprints() == before
+
+
+def test_the_graph_a_node_belongs_to_never_enters_a_fingerprint() -> None:
+    base = _chain()
+
+    framed = base.with_node(TARGET, graph_id="graph-9")
+
+    assert framed.fingerprints() == base.fingerprints()
+
+
+def test_the_role_of_an_origin_never_enters_a_fingerprint() -> None:
+    origin = make_origin("held", "step")
+    example = origin.model_copy(update={"role": "example"})
+
+    constant = expand_document([make_node("step")], origins=[origin])
+    shown = expand_document([make_node("step")], origins=[example])
+
+    assert compute_fingerprints(constant, FakeFacts()) == compute_fingerprints(
+        shown, FakeFacts()
+    )
 
 
 def test_map_index_never_enters_a_fingerprint() -> None:
@@ -1008,7 +1024,6 @@ def test_the_enabled_flag_of_an_already_expanded_connection_is_not_digested() ->
     graph = _chain().graph()
     muted = ExpandedGraph(
         project_id=graph.project_id,
-        graph_id=graph.graph_id,
         instances={
             key: replace(
                 instance,
@@ -1155,7 +1170,6 @@ def test_a_connection_whose_source_is_not_in_the_graph_is_rejected() -> None:
         Connection(
             source=InstanceKey(
                 project_id=DEFAULT_PROJECT_ID,
-                graph_id=DEFAULT_GRAPH_ID,
                 call_path=(),
                 node_id="ghost",
             ),
@@ -1197,7 +1211,6 @@ def test_an_order_that_names_an_unknown_instance_is_rejected() -> None:
                 order=[
                     InstanceKey(
                         project_id=DEFAULT_PROJECT_ID,
-                        graph_id=DEFAULT_GRAPH_ID,
                         call_path=(),
                         node_id="nowhere",
                     )
@@ -1361,19 +1374,19 @@ def test_the_digest_scheme_has_a_known_answer() -> None:
 
 def test_the_builder_vocabulary_matches_the_pinned_models() -> None:
     """The builders hand the pinned types values of the pinned shape."""
-    node: GraphNode = make_node(
+    node: CanvasNode = make_node(
         SOURCE,
         plugs=TARGET_PLUGS,
         bindings=(("payload", "table.row", 1),),
     )
-    edge: GraphEdge = make_edge(
+    edge: CanvasEdge = make_edge(
         "e-shape",
         SOURCE,
         TARGET,
         projection=("payload",),
         conversion=(("text.to.lower", 1),),
     )
-    origin: GraphOrigin = make_origin(
+    origin: CanvasOrigin = make_origin(
         "o-shape",
         TARGET,
         value=ArtifactRef(
@@ -1384,7 +1397,6 @@ def test_the_builder_vocabulary_matches_the_pinned_models() -> None:
     )
     key: InstanceKey = InstanceKey(
         project_id=DEFAULT_PROJECT_ID,
-        graph_id=DEFAULT_GRAPH_ID,
         call_path=("call-a",),
         node_id=SOURCE,
         map_index=2,
@@ -1458,7 +1470,6 @@ def test_only_a_mapped_instance_has_an_item_base() -> None:
         != fingerprints[
             InstanceKey(
                 project_id=DEFAULT_PROJECT_ID,
-                graph_id=DEFAULT_GRAPH_ID,
                 call_path=(),
                 node_id=READ,
             )
@@ -1469,7 +1480,6 @@ def test_only_a_mapped_instance_has_an_item_base() -> None:
             graph.instances[
                 InstanceKey(
                     project_id=DEFAULT_PROJECT_ID,
-                    graph_id=DEFAULT_GRAPH_ID,
                     call_path=(),
                     node_id=PAGES,
                 )

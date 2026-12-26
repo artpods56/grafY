@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { CellCardSurfaceData } from "./cell-contracts";
+import type {
+  CellCardSurfaceData,
+  GraphFramePort,
+  GraphFrameSurfaceData,
+} from "./cell-contracts";
 import { rectsOverlap } from "./cell-group-drag";
 import type {
   CellCardModel,
@@ -57,12 +61,13 @@ function card(
 }
 
 function frame(id: string, col: number) {
-  return card(id, col, {
-    kind: "annotation",
+  return card(`graph:${id}`, col, {
+    title: `Graph ${id}`,
+    kind: "graph",
     ports: [],
     widthCells: 20,
     heightCells: 12,
-    resizable: true,
+    resizable: false,
   });
 }
 
@@ -82,8 +87,31 @@ function wire(
   };
 }
 
-function named(id: string, ...nodeIds: string[]) {
-  return { id, kind: "named" as const, title: `Graph ${id}`, nodeIds };
+/** The frames of these Graphs, by the id of their card. */
+function framed(
+  ...graphs: Pick<GraphFrameSurfaceData, "graphId" | "memberIds">[]
+): Record<string, GraphFrameSurfaceData> {
+  return Object.fromEntries(
+    graphs.map((graph) => [
+      `graph:${graph.graphId}`,
+      {
+        kind: "graph",
+        name: `Graph ${graph.graphId}`,
+        color: "slate",
+        callerCount: 0,
+        callability: [],
+        ports: [],
+        ...graph,
+      },
+    ]),
+  );
+}
+
+const STEP: CellCardSurfaceData = { kind: "operator" };
+
+/** What a call takes or hands back, straight from a member's own port. */
+function open(memberId: string, port: CellPort): GraphFramePort {
+  return { memberId, memberPort: port.id, port };
 }
 
 function results(...labels: string[]): CellCardSurfaceData {
@@ -108,76 +136,141 @@ function results(...labels: string[]): CellCardSurfaceData {
 }
 
 describe("projectNamedGraphs", () => {
-  it("uses the real boundary sockets, preserving service types, fan-out, and edge metadata", () => {
-    const graph: CellGraph = {
-      cards: [
-        frame("g", 20),
-        card("step", 24, { ports: [input, service, output] }),
-        card("note", 23, { kind: "annotation", ports: [] }),
-        card("document", 0),
-        card("engine", 0, {
-          row: 10,
-          ports: [{ ...service, direction: "output" }],
-        }),
-        card("a", 48),
-        card("b", 48, { row: 10 }),
-      ],
-      pipes: [
-        wire("ocr", "engine", "step", {
-          sourcePortId: "engine",
-          targetPortId: "engine",
-        }),
-        wire("document", "document", "step"),
-        wire("first", "step", "a", {
-          collectionMode: "map",
-          conversionLabel: "Extract text",
-        }),
-        wire("second", "step", "b", { enabled: false, incompatible: true }),
-        wire("unrelated", "document", "b"),
-      ],
+  const steps: CellGraph = {
+    cards: [
+      frame("g", 20),
+      card("step", 24, { ports: [input, service, output] }),
+      card("note", 23, { kind: "annotation", ports: [] }),
+      card("document", 0),
+      card("engine", 0, {
+        row: 10,
+        ports: [{ ...service, direction: "output" }],
+      }),
+      card("a", 48),
+      card("b", 48, { row: 10 }),
+    ],
+    pipes: [
+      wire("ocr", "engine", "step", {
+        sourcePortId: "engine",
+        targetPortId: "engine",
+      }),
+      wire("document", "document", "step"),
+      wire("first", "step", "a", {
+        collectionMode: "map",
+        conversionLabel: "Extract text",
+      }),
+      wire("second", "step", "b", { enabled: false, incompatible: true }),
+      wire("unrelated", "document", "b"),
+    ],
+  };
+
+  it("shows what a call takes and hands back, and a socket for each other wire", () => {
+    const surfaces = framed({ graphId: "g", memberIds: ["step", "note"] });
+    // An engine from outside is shared by every call, so no call offers it.
+    surfaces["graph:g"] = {
+      ...surfaces["graph:g"]!,
+      ports: [open("step", input), open("step", output)],
     };
-    const original = structuredClone(graph);
-    const groups = [{ ...named("g", "step"), memberIds: ["step", "note"] }];
-    const collapse = (scene: CellGraph) =>
-      projectNamedGraphs(scene, {}, groups, new Set(["g"])).graph;
-    const projected = collapse(graph);
+    const original = structuredClone(steps);
+
+    const projected = projectNamedGraphs(steps, surfaces, new Set(["g"])).graph;
+
     const [capsule] = projected.cards;
     expect(projected.cards.map((item) => item.id)).toEqual([
-      "g",
+      "graph:g",
       "document",
       "engine",
       "a",
       "b",
     ]);
     expect(capsule).toMatchObject({
-      id: "g",
       title: "Graph g",
-      kind: "annotation",
+      kind: "graph",
       resizable: false,
       widthCells: 16,
       heightCells: 6,
       col: 22,
       row: 3,
       ports: [
-        { ...input, id: expect.any(String), rowOffset: 3 },
-        { ...service, id: expect.any(String), rowOffset: 4 },
-        { ...output, id: expect.any(String), rowOffset: 3 },
+        { ...input, rowOffset: 3 },
+        { ...output, rowOffset: 3 },
+        {
+          ...service,
+          id: expect.any(String),
+          rowOffset: 4,
+          helperCaption: "Same engine in every call",
+        },
       ],
     });
-    const ids = capsule!.ports.map((port) => port.id);
-    expect(new Set(ids).size).toBe(3);
+    const engineSocket = capsule!.ports[2]!.id;
     expect(projected.pipes).toEqual([
-      { ...graph.pipes[0], targetCardId: "g", targetPortId: ids[1] },
-      { ...graph.pipes[1], targetCardId: "g", targetPortId: ids[0] },
-      { ...graph.pipes[2], sourceCardId: "g", sourcePortId: ids[2] },
-      { ...graph.pipes[3], sourceCardId: "g", sourcePortId: ids[2] },
-      graph.pipes[4],
+      {
+        ...steps.pipes[0],
+        targetCardId: "graph:g",
+        targetPortId: engineSocket,
+      },
+      { ...steps.pipes[1], targetCardId: "graph:g", targetPortId: "text" },
+      { ...steps.pipes[2], sourceCardId: "graph:g", sourcePortId: "text" },
+      { ...steps.pipes[3], sourceCardId: "graph:g", sourcePortId: "text" },
+      steps.pipes[4],
     ]);
-    expect(
-      collapse({ ...graph, pipes: [...graph.pipes].reverse() }).cards,
-    ).toEqual(projected.cards);
-    expect(projectNamedGraphs(graph, {}, groups, new Set()).graph).toBe(graph);
-    expect(graph).toEqual(original);
+    expect(steps).toEqual(original);
+    expect(projectNamedGraphs(steps, surfaces, new Set()).graph).toBe(steps);
+  });
+
+  it("keeps an open port that no wire reaches, and ignores the order of wires", () => {
+    const surfaces = framed({ graphId: "g", memberIds: ["step"] });
+    surfaces["graph:g"] = {
+      ...surfaces["graph:g"]!,
+      ports: [open("step", input), open("step", output)],
+    };
+    const collapse = (pipes: readonly CellPipeModel[]) =>
+      projectNamedGraphs({ ...steps, pipes }, surfaces, new Set(["g"])).graph;
+
+    const unwired = collapse([]);
+    const reversed = collapse([...steps.pipes].reverse());
+
+    expect(unwired.cards[0]?.ports.map(({ name }) => name)).toEqual([
+      "Original text",
+      "Text blocks",
+    ]);
+    expect(reversed.cards).toEqual(collapse(steps.pipes).cards);
+  });
+
+  it("follows a public name and a plug back to the member's own port", () => {
+    const member = card("step", 24, {
+      ports: [{ ...input, id: "text::plug-1" }, output],
+    });
+    const surfaces = framed({ graphId: "g", memberIds: ["step"] });
+    surfaces["graph:g"] = {
+      ...surfaces["graph:g"]!,
+      ports: [
+        {
+          memberId: "step",
+          memberPort: "text",
+          port: { ...input, id: "text@step" },
+        },
+      ],
+    };
+
+    const { graph } = projectNamedGraphs(
+      {
+        cards: [frame("g", 20), member, card("document", 0)],
+        pipes: [
+          wire("document", "document", "step", {
+            targetPortId: "text::plug-1",
+          }),
+        ],
+      },
+      surfaces,
+      new Set(["g"]),
+    );
+
+    expect(graph.pipes[0]).toMatchObject({
+      targetCardId: "graph:g",
+      targetPortId: "text@step",
+    });
+    expect(graph.cards[0]?.ports).toHaveLength(1);
   });
 
   it("routes between two capsules and removes internal and dangling pipes without phantom ports", () => {
@@ -196,16 +289,23 @@ describe("projectNamedGraphs", () => {
         wire("stale", "start", "end", { targetPortId: "removed" }),
       ],
     };
-    const groups = [named("left", "start", "next"), named("right", "end")];
+
     const { graph: projected } = projectNamedGraphs(
       graph,
-      {},
-      groups,
+      framed(
+        { graphId: "left", memberIds: ["start", "next"] },
+        { graphId: "right", memberIds: ["end"] },
+      ),
       new Set(["left", "right"]),
     );
+
     const [left, right] = projected.cards;
     expect(left?.ports).toMatchObject([
-      { name: "Text blocks", direction: "output" },
+      {
+        name: "Text blocks",
+        direction: "output",
+        helperCaption: "Only on this canvas",
+      },
     ]);
     expect(right?.ports).toMatchObject([
       { name: "Original text", direction: "input" },
@@ -213,9 +313,9 @@ describe("projectNamedGraphs", () => {
     expect(projected.pipes).toEqual([
       {
         id: "between",
-        sourceCardId: "left",
+        sourceCardId: "graph:left",
         sourcePortId: left!.ports[0]!.id,
-        targetCardId: "right",
+        targetCardId: "graph:right",
         targetPortId: right!.ports[0]!.id,
       },
     ]);
@@ -243,12 +343,17 @@ describe("projectNamedGraphs", () => {
         wire("bad", "stale", "two"),
       ],
     };
+
     const { graph: projected } = projectNamedGraphs(
       graph,
-      {},
-      [named("g", "one", "two")],
+      {
+        ...framed({ graphId: "g", memberIds: ["one", "two"] }),
+        one: STEP,
+        two: STEP,
+      },
       new Set(["g"]),
     );
+
     const [capsule] = projected.cards;
     expect(capsule?.status).toBe("done");
     expect(capsule?.ports.map((p) => p.rowOffset)).toEqual([3, 4]);
@@ -269,18 +374,18 @@ describe("projectNamedGraphs", () => {
       pipes: [wire("export", "ok", "other")],
     };
     const surfaces = {
+      ...framed({
+        graphId: "g",
+        memberIds: ["active", "ok", "failed", "engine"],
+      }),
       engine: { kind: "operator" as const, isEngine: true },
       active: results("Previously processed"),
       ok: results("Trace", "Text blocks"),
       failed: results("Old output"),
     };
-    const group = named("g", "active", "ok", "failed", "engine");
-    const projected = projectNamedGraphs(
-      graph,
-      surfaces,
-      [group],
-      new Set(["g"]),
-    );
+
+    const projected = projectNamedGraphs(graph, surfaces, new Set(["g"]));
+
     expect(projected.summaries.get("g")).toEqual({
       steps: 3,
       completed: 1,
@@ -289,31 +394,41 @@ describe("projectNamedGraphs", () => {
       result: "Text blocks · 3",
     });
     expect(projected.graph.cards[0]?.status).toBe("error");
-    expect(
-      projectNamedGraphs(graph, surfaces, [group], new Set()).summaries,
-    ).toEqual(projected.summaries);
+    expect(projectNamedGraphs(graph, surfaces, new Set()).summaries).toEqual(
+      projected.summaries,
+    );
   });
 
-  it("summarizes terminal results, ignores disabled dependencies and never collapses loose or absent frames", () => {
+  it("summarizes terminal results and ignores disabled dependencies", () => {
     const graph = {
-      cards: [card("a", 0), card("b", 20), card("c", 40)],
+      cards: [
+        frame("g", 0),
+        card("a", 0),
+        card("b", 20),
+        card("c", 40),
+        card("held", 60, { kind: "artifact" }),
+      ],
       pipes: [
         wire("internal", "a", "b"),
         wire("disabled", "a", "c", { enabled: false }),
       ],
     };
-    const groups = [
-      named("missing", "a", "b"),
-      { ...named("other", "c"), kind: "loose" as const },
-    ];
+
     const projected = projectNamedGraphs(
       graph,
-      { a: results("Raw"), b: results("Final") },
-      groups,
-      new Set(["missing", "other"]),
+      {
+        ...framed({ graphId: "g", memberIds: ["a", "b", "held"] }),
+        a: results("Raw"),
+        b: results("Final"),
+      },
+      new Set(["missing"]),
     );
+
     expect(projected.summaries.size).toBe(1);
-    expect(projected.summaries.get("missing")?.result).toBe("Final · 3");
+    expect(projected.summaries.get("g")).toMatchObject({
+      steps: 2,
+      result: "Final · 3",
+    });
     expect(projected.graph).toBe(graph);
   });
 
@@ -334,15 +449,16 @@ describe("projectNamedGraphs", () => {
       kind: "text",
       thumbnails: [],
     };
+
     const { summaries } = projectNamedGraphs(
       {
         cards: [frame("g", 20), card("in", 22), card("out", 50)],
         pipes: [wire("export", "in", "out")],
       },
-      { in: surface },
-      [named("g", "in")],
+      { ...framed({ graphId: "g", memberIds: ["in"] }), in: surface },
       new Set(["g"]),
     );
+
     expect(summaries.get("g")?.resultOutput).toBe(exported);
   });
 
@@ -356,13 +472,13 @@ describe("projectNamedGraphs", () => {
       cards: [frame("a", 0), neighbor, frame("b", 0)],
       pipes: [],
     };
-    const groups = [named("a"), named("b")];
+
     const projected = projectNamedGraphs(
       graph,
-      {},
-      groups,
+      framed({ graphId: "a", memberIds: [] }, { graphId: "b", memberIds: [] }),
       new Set(["b", "a"]),
     );
+
     const [a, existing, b] = projected.graph.cards;
     expect(existing).toBe(neighbor);
     expect(a).toMatchObject({ heightCells: 5, ports: [], status: "idle" });

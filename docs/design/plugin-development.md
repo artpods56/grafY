@@ -116,7 +116,7 @@ A config field can offer suggestions without the platform learning what they are
 of. The field declares `field_ui(dynamic_options=True)`, the node registers
 `field_options={"model": provider}` where the provider is a
 `grafy_core.nodes.field_options.NodeFieldOptionsProvider`, and the Workbench asks
-`GET …/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options` when
+`GET …/projects/{project_id}/nodes/{node_id}/fields/{field_name}/options` when
 someone reaches for the picker. Provider models, feature server
 layers and bucket names all fit that one shape.
 

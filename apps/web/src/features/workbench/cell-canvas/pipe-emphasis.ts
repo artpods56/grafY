@@ -2,7 +2,7 @@ import type { CellCardSurfaceData } from "./cell-contracts";
 import type { CellPipeModel } from "./cell-model";
 
 /** Hover traces a single route. Selection traces the immediate connections of
- * the held cards, including their members when a whole graph is selected. */
+ * the held cards, including their members when a whole Graph is selected. */
 export function pipeEmphasis(
   pipes: readonly CellPipeModel[],
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
@@ -15,7 +15,7 @@ export function pipeEmphasis(
   const members = new Set(selectedCards);
   for (const id of selectedCards) {
     const surface = surfaces[id];
-    if (surface?.kind !== "annotation") continue;
+    if (surface?.kind !== "graph") continue;
     for (const member of surface.memberIds) members.add(member);
   }
   const muted = new Set<string>();

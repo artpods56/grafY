@@ -11,20 +11,13 @@ import { AREA_BAND_MIN_CELLS } from "./cell-card-geometry";
 import type { AreaStepSurface } from "./cell-contracts";
 import { isSelectArea } from "../authoring/tiff-window-commands";
 import { readTiffWindow } from "../artifacts/tiff-window";
-import type {
-  NodeRegistry,
-  NodeSpec,
-  Port,
-  SavedGraphNode,
-  ServiceContract,
-} from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port, ServiceContract } from "@/lib/api";
 
 import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
 import {
   BODY_HEIGHT_MIN,
   DEFAULT_NODE_PLACEMENT_HEIGHT,
   DEFAULT_NODE_WIDTH,
-  LAYOUT_DIMENSION_MAX,
   NODE_WIDTH_MIN,
   type SavedNodeLayout,
   serializeNodeLayout,
@@ -50,12 +43,13 @@ import {
   schemaBuilderPlugsByField,
 } from "../authoring/schema-builder";
 import { addNodeCommand } from "../authoring/graph-document-adapter";
-import type {
-  AuthoredGraphDocument,
-  AuthoredGraphEdge,
-  AuthoredGraphNode,
-  AuthoredGraphOrigin,
-  GraphCommand,
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type AuthoredGraphEdge,
+  type AuthoredGraphNode,
+  type AuthoredGraphOrigin,
+  type GraphCommand,
 } from "../authoring/graph-document";
 import {
   nodeSecretBindingReady,
@@ -116,6 +110,7 @@ import {
   cellOriginFromWorld,
   portArtifactType,
   portTypeId,
+  servicePortContractLabel,
   snapPixelsToCell,
   targetPortId,
 } from "./cell-adapter-shared";
@@ -187,7 +182,7 @@ export interface CellNodeRunState {
 export interface CellNodeSecretState {
   statuses: Readonly<Record<string, WorkflowNodeSecretStatuses>>;
   /** The nodes as last saved; `null` while the graph has never been saved. */
-  savedNodes: readonly SavedGraphNode[] | null;
+  savedNodes: readonly AuthoredGraphNode[] | null;
   /** Names the graph and room epoch a key was written for. */
   scope: string;
   vault?: NodeCredentialController & {
@@ -294,23 +289,6 @@ function connectionsByNode(document: AuthoredGraphDocument) {
     if (!byPort.has(portId)) byPort.set(portId, connection);
   }
   return byNode;
-}
-
-function servicePortContractLabel(
-  port: Port,
-  serviceContracts: readonly ServiceContract[] | undefined,
-): string {
-  const contracts = port.service_contracts ?? [];
-  if (contracts.length === 0) return "service";
-  return contracts
-    .map((key) => {
-      const match = serviceContracts?.find(
-        (contract) =>
-          contract.id === key.id && contract.version === key.version,
-      );
-      return match?.title ?? `${key.id}@${key.version}`;
-    })
-    .join(", ");
 }
 
 /**
@@ -1038,11 +1016,9 @@ function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
   const nodes = listed ? registry.nodes : [...registry.nodes, spec];
   const { cards, surfaces } = buildOperatorCardsAndSurfaces(
     {
+      ...emptyCanvasDocument(),
       name: "",
       nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
-      edges: [],
-      origins: [],
-      agents: [],
     },
     { ...registry, nodes },
   );
@@ -1368,102 +1344,4 @@ export function graphCommandsFromCellRemovePlug(
       plug_id: rawPlugId,
     },
   ];
-}
-
-export function graphCommandsFromCellMovesForDocument(
-  document: AuthoredGraphDocument,
-  moves: readonly { cardId: string; col: number; row: number }[],
-): GraphCommand[] {
-  if (moves.length === 0) return [];
-  const nodeIds = new Set(document.nodes.map((node) => node.id));
-  const agentsById = new Map(document.agents.map((agent) => [agent.id, agent]));
-  const nodeMoves: { cardId: string; col: number; row: number }[] = [];
-  const agentCommands: GraphCommand[] = [];
-  for (const move of moves) {
-    if (nodeIds.has(move.cardId)) {
-      nodeMoves.push(move);
-      continue;
-    }
-    const agent = agentsById.get(move.cardId);
-    if (agent) {
-      agentCommands.push({
-        kind: "configure_agent",
-        agent: {
-          ...agent,
-          position: cellToWorldOrigin(move.col, move.row),
-        },
-      });
-    }
-  }
-  return [...graphCommandsFromCellMoves(nodeMoves), ...agentCommands];
-}
-
-/** An agent's box is bounded by `GraphAgent`, which has no appendix to carry. */
-function clampAgentDimension(
-  value: number,
-  fallback: number,
-  min: number,
-): number {
-  const candidate = Number.isFinite(value)
-    ? value
-    : Number.isFinite(fallback)
-      ? fallback
-      : min;
-  return Math.min(LAYOUT_DIMENSION_MAX, Math.max(min, candidate));
-}
-
-export function graphCommandsFromCellResizeForDocument(
-  document: AuthoredGraphDocument,
-  commit: CellResizeCommit,
-): GraphCommand[] {
-  const node = document.nodes.find(
-    (candidate) => candidate.id === commit.cardId,
-  );
-  if (node) {
-    return graphCommandsFromCellResize(commit, node.layout);
-  }
-  const agent = document.agents.find(
-    (candidate) => candidate.id === commit.cardId,
-  );
-  if (agent) {
-    return [
-      {
-        kind: "configure_agent",
-        agent: {
-          ...agent,
-          width: clampAgentDimension(
-            commit.widthCells * CELL_SIZE,
-            agent.width,
-            NODE_WIDTH_MIN,
-          ),
-          height: clampAgentDimension(
-            commit.heightCells * CELL_SIZE,
-            agent.height,
-            BODY_HEIGHT_MIN,
-          ),
-        },
-      },
-    ];
-  }
-  return [];
-}
-
-export function graphCommandsFromCellDeleteForDocument(
-  document: AuthoredGraphDocument,
-  cardIds: readonly string[],
-  pipeIds: readonly string[],
-): GraphCommand[] {
-  const edgeIds = new Set(document.edges.map((edge) => edge.id));
-  const nodeIds = new Set(document.nodes.map((node) => node.id));
-  const agentIds = new Set(document.agents.map((agent) => agent.id));
-
-  const docEdgeIds = pipeIds.filter((id) => edgeIds.has(id));
-  const docNodeIds = cardIds.filter((id) => nodeIds.has(id));
-  const docAgentIds = cardIds.filter((id) => agentIds.has(id));
-
-  const commands = graphCommandsFromCellDelete(docNodeIds, docEdgeIds);
-  for (const agentId of docAgentIds) {
-    commands.push({ kind: "remove_agent", agent_id: agentId });
-  }
-  return commands;
 }

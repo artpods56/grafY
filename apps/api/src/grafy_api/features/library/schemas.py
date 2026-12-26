@@ -34,8 +34,9 @@ class LibraryListResponse(ApiResponse):
 
 
 class SaveInstanceArtifactRequest(ApiResponse):
+    """One result item to keep. The Graph its step belongs to is read off the canvas."""
+
     project_id: UUID
-    graph_id: BoundedNodeId
     call_path: tuple[BoundedNodeId, ...] = ()
     node_id: BoundedNodeId
     map_index: int | None = Field(default=None, ge=0)

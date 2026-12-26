@@ -1,4 +1,4 @@
-"""What a Graph exposes, and under what names (ADR 0040).
+"""What a Graph exposes, under what names, and when it can be called (ADR 0040, 0041).
 
 ``fixtures/graph_interfaces.json`` is the shared account of the rules: the Python
 client and the Web derive the same interfaces from the same file. The tests below
@@ -13,26 +13,21 @@ from pathlib import Path
 import pytest
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.services import ServiceContractKey
-from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphEdge,
-    GraphNode,
-    GraphOrigin,
-)
+from grafy_core.domain.graph_documents import CanvasEdge, CanvasNode, CanvasOrigin
 from grafy_core.kernel.interface import (
+    CallabilityIssue,
     CallSiteIssue,
     GraphInterface,
     InterfacePort,
     PortSource,
     call_site_issues,
+    callability_issues,
     graph_interface,
     graph_interfaces,
 )
 from grafy_core.kernel.project import (
-    CALL_NODE_KIND,
+    CanvasDocument,
     GraphCallCycleError,
-    GraphDefinition,
-    ProjectDocument,
     UnknownGraphError,
 )
 from grafy_core.nodes import (
@@ -47,13 +42,16 @@ from grafy_testkit.kernel.builders import (
     make_edge,
     make_node,
     make_origin,
+    in_graph,
+    make_call,
+    make_graph,
 )
 from pydantic import TypeAdapter
 
 _FIXTURE = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "graph_interfaces.json").read_text()
 )
-_PROJECT = ProjectDocument.model_validate(_FIXTURE["project"])
+_CANVAS = CanvasDocument.model_validate(_FIXTURE["project"])
 _TYPE_KEY = TypeAdapter(ArtifactTypeKey)
 
 NUMBER = ArtifactTypeKey(id="scalar.integer", schema_version=1)
@@ -136,7 +134,6 @@ def _wire(port: InterfacePort) -> dict[str, object]:
         "node_id": port.node_id,
         "source": {
             "call_path": list(port.source.call_path),
-            "graph_id": port.source.graph_id,
             "node_id": port.source.node_id,
             "port": port.source.port,
         },
@@ -157,9 +154,9 @@ def _wire(port: InterfacePort) -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize("graph_id", [graph.id for graph in _PROJECT.graphs])
+@pytest.mark.parametrize("graph_id", [graph.id for graph in _CANVAS.graphs])
 def test_a_graph_exposes_what_the_shared_fixture_says(graph_id: str) -> None:
-    interface = graph_interface(_PROJECT, graph_id, _catalog_ports())
+    interface = graph_interface(_CANVAS, graph_id, _catalog_ports())
 
     exposed = {
         "inputs": [_wire(port) for port in interface.inputs],
@@ -169,27 +166,29 @@ def test_a_graph_exposes_what_the_shared_fixture_says(graph_id: str) -> None:
 
 
 def test_the_fixture_states_an_interface_for_every_graph() -> None:
-    assert list(_FIXTURE["interfaces"]) == [graph.id for graph in _PROJECT.graphs]
+    assert list(_FIXTURE["interfaces"]) == [graph.id for graph in _CANVAS.graphs]
+
+
+@pytest.mark.parametrize("graph_id", [graph.id for graph in _CANVAS.graphs])
+def test_a_graph_can_be_called_unless_the_shared_fixture_says_why_not(
+    graph_id: str,
+) -> None:
+    issues = callability_issues(_CANVAS, graph_id, _catalog_ports())
+
+    expected = [
+        TypeAdapter(CallabilityIssue).validate_python(issue)
+        for issue in _FIXTURE["callability"].get(graph_id, [])
+    ]
+    assert list(issues) == expected
 
 
 def test_names_do_not_depend_on_node_order() -> None:
-    reversed_project = ProjectDocument(
-        graphs=tuple(
-            graph.model_copy(
-                update={
-                    "document": graph.document.model_copy(
-                        update={"nodes": graph.document.nodes[::-1]}
-                    )
-                }
-            )
-            for graph in _PROJECT.graphs
-        )
-    )
+    reversed_canvas = _CANVAS.with_changes(nodes=_CANVAS.nodes[::-1])
     ports = _catalog_ports()
-    graph_ids = [graph.id for graph in _PROJECT.graphs]
+    graph_ids = [graph.id for graph in _CANVAS.graphs]
 
-    forward = graph_interfaces(_PROJECT, graph_ids, ports)
-    backward = graph_interfaces(reversed_project, graph_ids, ports)
+    forward = graph_interfaces(_CANVAS, graph_ids, ports)
+    backward = graph_interfaces(reversed_canvas, graph_ids, ports)
 
     for graph_id in graph_ids:
         assert _names_by_source(forward[graph_id].inputs) == _names_by_source(
@@ -228,27 +227,31 @@ PORTS = FakePorts(
 )
 
 
-def _call(node_id: str, callee: str) -> GraphNode:
-    return make_node(node_id, kind=CALL_NODE_KIND, operator_id=callee)
-
-
-def _graph(
-    graph_id: str,
-    nodes: Sequence[GraphNode],
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
-) -> GraphDefinition:
-    return GraphDefinition(
-        id=graph_id,
-        name=f"Graph {graph_id}",
-        document=GraphDocument(
-            nodes=tuple(nodes), edges=tuple(edges), origins=tuple(origins)
+def _canvas(
+    members: Mapping[str, Sequence[CanvasNode]],
+    edges: Sequence[CanvasEdge] = (),
+    origins: Sequence[CanvasOrigin] = (),
+    *,
+    loose: Sequence[CanvasNode] = (),
+) -> CanvasDocument:
+    """A canvas of these Graphs and, beside them, the ``loose`` steps."""
+    return CanvasDocument(
+        graphs=tuple(make_graph(graph_id) for graph_id in members),
+        nodes=(
+            *loose,
+            *(
+                node
+                for graph_id, nodes in members.items()
+                for node in in_graph(graph_id, *nodes)
+            ),
         ),
+        edges=tuple(edges),
+        origins=tuple(origins),
     )
 
 
-def _callee(operator_id: str = "step") -> GraphDefinition:
-    return _graph("callee", [make_node("inner", operator_id=operator_id)])
+#: What a call of the Graph ``callee`` runs in most tests below.
+INNER = make_node("inner", operator_id="step")
 
 
 def test_names_stay_distinct_for_ids_and_ports_made_of_separators() -> None:
@@ -257,9 +260,9 @@ def test_names_stay_distinct_for_ids_and_ports_made_of_separators() -> None:
     ids = list(dict.fromkeys(words))
     ports = FakePorts({"odd": _operator("Odd", outputs=ids)})
     nodes = [make_node(node_id, operator_id="odd") for node_id in ids]
-    project = ProjectDocument(graphs=(_graph("g", nodes),))
+    canvas = _canvas({"g": nodes})
 
-    interface = graph_interface(project, "g", ports)
+    interface = graph_interface(canvas, "g", ports)
 
     names = [port.name for port in interface.outputs]
     assert len(names) == len(ids) ** 2
@@ -269,19 +272,10 @@ def test_names_stay_distinct_for_ids_and_ports_made_of_separators() -> None:
 def test_a_collision_takes_the_bare_name_from_every_port_and_undoing_it_returns_it() -> (
     None
 ):
-    alone = ProjectDocument(graphs=(_callee(),))
-    crowded = alone.replace_graph_document(
-        "callee",
-        GraphDocument(
-            nodes=(
-                make_node("inner", operator_id="step"),
-                make_node("late", operator_id="step"),
-            )
-        ),
-    )
-    undone = crowded.replace_graph_document(
-        "callee", alone.get_graph("callee").document
-    )
+    late = make_node("late", operator_id="step")
+    alone = _canvas({"callee": [INNER]})
+    crowded = _canvas({"callee": [INNER, late]})
+    undone = crowded.remove_items(node_ids={"late"})
 
     before = graph_interface(alone, "callee", PORTS)
     during = graph_interface(crowded, "callee", PORTS)
@@ -312,10 +306,10 @@ def test_a_port_keeps_every_fact_of_its_operator_that_names_no_sibling() -> None
     )
     ports = FakePorts({"sum": FakeOperator("Sum", inputs=(declared, socket))})
     node = make_node("n", operator_id="sum")
-    project = ProjectDocument(graphs=(_graph("g", [node]),))
+    canvas = _canvas({"g": [node]})
     resolved = ports.ports_of(node)
 
-    interface = graph_interface(project, "g", ports)
+    interface = graph_interface(canvas, "g", ports)
 
     assert resolved is not None
     assert tuple(port.contract for port in interface.inputs) == resolved.inputs
@@ -347,11 +341,11 @@ def test_an_enabled_map_edge_makes_a_steps_output_a_list(enabled: bool) -> None:
     )
     nodes = [
         make_node("source", operator_id="source"),
-        make_node("inner", operator_id="step"),
+        INNER,
     ]
-    project = ProjectDocument(graphs=(_graph("g", nodes, [edge]),))
+    canvas = _canvas({"g": nodes}, [edge])
 
-    interface = graph_interface(project, "g", PORTS)
+    interface = graph_interface(canvas, "g", PORTS)
 
     assert _shapes(interface)["result"] == (_MANY if enabled else _ONE)
 
@@ -376,90 +370,87 @@ def test_a_mapped_step_keeps_its_engine_output_as_declared() -> None:
         }
     )
     held = make_origin("o", "n", collection_mode="map")
-    project = ProjectDocument(
-        graphs=(_graph("g", [make_node("n", operator_id="both")], origins=[held]),)
-    )
+    canvas = _canvas({"g": [make_node("n", operator_id="both")]}, origins=[held])
 
-    interface = graph_interface(project, "g", ports)
+    interface = graph_interface(canvas, "g", ports)
 
     assert _shapes(interface) == {"result": _MANY, "engine": _ONE}
 
 
 def test_mapping_over_a_call_widens_only_the_step_that_owns_the_input() -> None:
-    callee = _graph(
-        "callee",
-        [
-            make_node("first", operator_id="step"),
-            make_node("second", operator_id="other"),
-        ],
-    )
-    caller = _graph(
-        "caller",
-        [_call("call", "callee")],
+    canvas = _canvas(
+        {
+            "caller": [make_call("call", "callee")],
+            "callee": [
+                make_node("first", operator_id="step"),
+                make_node("second", operator_id="other"),
+            ],
+        },
         origins=[make_origin("o", "call", collection_mode="map")],
     )
-    project = ProjectDocument(graphs=(caller, callee))
 
-    interfaces = graph_interfaces(project, ("caller",), PORTS)
+    interfaces = graph_interfaces(canvas, ("caller",), PORTS)
 
     assert _shapes(interfaces["caller"]) == {"result": _MANY, "answer": _ONE}
     assert _shapes(interfaces["callee"]) == {"result": _ONE, "answer": _ONE}
 
 
 def test_interfaces_come_with_their_callees_first() -> None:
-    project = ProjectDocument(
-        graphs=(
-            _graph("top", [_call("c", "middle")]),
-            _graph("middle", [_call("c", "callee")]),
-            _callee(),
-            _graph("unrelated", []),
-        )
+    canvas = _canvas(
+        {
+            "top": [make_call("call-middle", "middle")],
+            "middle": [make_call("call-callee", "callee")],
+            "callee": [INNER],
+            "unrelated": [],
+        }
     )
 
-    interfaces = graph_interfaces(project, ("top", "callee"), PORTS)
+    interfaces = graph_interfaces(canvas, ("top", "callee"), PORTS)
 
     assert list(interfaces) == ["callee", "middle", "top"]
 
 
 def test_an_unknown_graph_is_refused() -> None:
     with pytest.raises(UnknownGraphError):
-        graph_interface(ProjectDocument(), "ghost", PORTS)
+        graph_interface(CanvasDocument(), "ghost", PORTS)
 
 
 def test_a_call_cycle_in_an_unvalidated_document_names_its_path() -> None:
-    project = ProjectDocument.model_construct(
-        graphs=(
-            _graph("entry", [_call("c", "a")]),
-            _graph("a", [_call("c", "b")]),
-            _graph("b", [_call("c", "a")]),
-        )
+    canvas = CanvasDocument.model_construct(
+        graphs=(make_graph("entry"), make_graph("a"), make_graph("b")),
+        nodes=(
+            *in_graph("entry", make_call("c1", "a")),
+            *in_graph("a", make_call("c2", "b")),
+            *in_graph("b", make_call("c3", "a")),
+        ),
     )
 
     with pytest.raises(GraphCallCycleError, match="Graph call cycle: a -> b -> a"):
-        graph_interface(project, "entry", PORTS)
+        graph_interface(canvas, "entry", PORTS)
 
 
 # call_site_issues
 
 
-def _connected_caller() -> ProjectDocument:
-    """``source`` -> a call of a Graph that is one open ``step`` -> ``sink``."""
-    return ProjectDocument(
-        graphs=(
-            _graph(
-                "a",
-                [
-                    make_node("source", operator_id="source"),
-                    _call("call", "callee"),
-                    make_node("sink", operator_id="step"),
-                ],
-                [
-                    make_edge("e-in", "source", "call", from_port="value"),
-                    make_edge("e-out", "call", "sink", from_port="result"),
-                ],
-            ),
-            _callee(),
-        )
+def _connected_caller(
+    *callee: CanvasNode, wires: Sequence[CanvasEdge] = ()
+) -> CanvasDocument:
+    """``source`` -> a call of the Graph ``callee`` -> ``sink``.
+
+    The wires were drawn while the callee was the one step ``inner``.
+    """
+    return _canvas(
+        {"callee": callee},
+        [
+            make_edge("e-in", "source", "call", from_port="value"),
+            make_edge("e-out", "call", "sink", from_port="result"),
+            *wires,
+        ],
+        loose=[
+            make_node("source", operator_id="source"),
+            make_call("call", "callee"),
+            make_node("sink", operator_id="step"),
+        ],
     )
 
 
@@ -473,7 +464,6 @@ def _issue(
 ) -> CallSiteIssue:
     return TypeAdapter(CallSiteIssue).validate_python(
         {
-            "graph_id": "a",
             "node_id": node_id,
             "edge_id": edge_id,
             "origin_id": origin_id,
@@ -484,15 +474,13 @@ def _issue(
 
 
 def test_a_call_whose_connections_match_the_interface_has_no_issue() -> None:
-    issues = call_site_issues(_connected_caller(), PORTS)
+    issues = call_site_issues(_connected_caller(INNER), PORTS)
 
     assert issues == ()
 
 
 def test_a_changed_callee_is_reported_and_never_refused() -> None:
-    changed = _connected_caller().replace_graph_document(
-        "callee", _callee("other").document
-    )
+    changed = _connected_caller(make_node("inner", operator_id="other"))
 
     issues = call_site_issues(changed, PORTS)
 
@@ -504,15 +492,10 @@ def test_a_changed_callee_is_reported_and_never_refused() -> None:
 
 
 def test_a_port_wired_inside_the_callee_is_reported_at_the_call() -> None:
-    wired = _connected_caller().replace_graph_document(
-        "callee",
-        GraphDocument(
-            nodes=(
-                make_node("own", operator_id="source"),
-                make_node("inner", operator_id="step"),
-            ),
-            edges=(make_edge("e", "own", "inner", from_port="value"),),
-        ),
+    wired = _connected_caller(
+        make_node("own", operator_id="source"),
+        INNER,
+        wires=[make_edge("e", "own", "inner", from_port="value")],
     )
 
     issues = call_site_issues(wired, PORTS)
@@ -520,22 +503,27 @@ def test_a_port_wired_inside_the_callee_is_reported_at_the_call() -> None:
     assert issues == (_issue("unknown_input_port", "value", edge_id="e-in"),)
 
 
-def test_an_origin_on_an_unknown_call_port_is_reported() -> None:
-    project = ProjectDocument(
-        graphs=(
-            _graph(
-                "a",
-                [_call("call", "callee")],
-                origins=[
-                    make_origin("o-good", "call"),
-                    make_origin("o-bad", "call", to_port="gone"),
-                ],
-            ),
-            _callee(),
-        )
+def test_a_wire_from_outside_the_callee_changes_nothing_at_the_call() -> None:
+    fed = _connected_caller(
+        INNER, wires=[make_edge("e", "source", "inner", from_port="value")]
     )
 
-    issues = call_site_issues(project, PORTS)
+    issues = call_site_issues(fed, PORTS)
+
+    assert issues == ()
+
+
+def test_an_origin_on_an_unknown_call_port_is_reported() -> None:
+    canvas = _canvas(
+        {"callee": [INNER]},
+        origins=[
+            make_origin("o-good", "call"),
+            make_origin("o-bad", "call", to_port="gone"),
+        ],
+        loose=[make_call("call", "callee")],
+    )
+
+    issues = call_site_issues(canvas, PORTS)
 
     assert issues == (_issue("unknown_input_port", "gone", origin_id="o-bad"),)
 
@@ -552,46 +540,94 @@ def test_an_optional_input_left_open_on_a_call_is_no_issue() -> None:
             )
         }
     )
-    project = ProjectDocument(
-        graphs=(_graph("a", [_call("call", "callee")]), _callee())
-    )
+    canvas = _canvas({"callee": [INNER]}, loose=[make_call("call", "callee")])
 
-    issues = call_site_issues(project, ports)
+    issues = call_site_issues(canvas, ports)
 
     assert issues == (_issue("missing_required_input", "needed"),)
 
 
 def test_a_disabled_edge_neither_satisfies_a_port_nor_reports_one() -> None:
-    project = ProjectDocument(
-        graphs=(
-            _graph(
-                "a",
-                [make_node("source", operator_id="source"), _call("call", "callee")],
-                [
-                    make_edge("e-off", "source", "call", enabled=False),
-                    make_edge("e-lost", "source", "call", to_port="x", enabled=False),
-                ],
-            ),
-            _callee(),
-        )
+    canvas = _canvas(
+        {"callee": [INNER]},
+        [
+            make_edge("e-off", "source", "call", enabled=False),
+            make_edge("e-lost", "source", "call", to_port="x", enabled=False),
+        ],
+        loose=[
+            make_node("source", operator_id="source"),
+            make_call("call", "callee"),
+        ],
     )
 
-    issues = call_site_issues(project, PORTS)
+    issues = call_site_issues(canvas, PORTS)
 
     assert issues == (_issue("missing_required_input", "value"),)
 
 
 def test_issues_are_ordered_by_call_site() -> None:
-    project = ProjectDocument(
-        graphs=(
-            _graph("a", [_call("call-2", "callee"), _call("call-1", "callee")]),
-            _callee(),
-        )
+    canvas = _canvas(
+        {"callee": [INNER]},
+        loose=[make_call("call-2", "callee"), make_call("call-1", "callee")],
     )
 
-    issues = call_site_issues(project, PORTS)
+    issues = call_site_issues(canvas, PORTS)
 
     assert issues == (
         _issue("missing_required_input", "value", node_id="call-1"),
         _issue("missing_required_input", "value", node_id="call-2"),
     )
+
+
+# callability_issues
+
+
+def test_every_callability_issue_carries_a_reason_a_person_can_read() -> None:
+    kinds = {
+        issue["kind"] for issues in _FIXTURE["callability"].values() for issue in issues
+    }
+    adapter = TypeAdapter(CallabilityIssue)
+
+    reasons = {
+        kind: adapter.validate_python({"kind": kind, "node_id": "n"}).reason
+        for kind in kinds
+    }
+
+    assert len(set(reasons.values())) == len(kinds) == 6
+
+
+def test_a_graph_that_borrows_an_engine_from_its_own_caller_is_not_callable() -> None:
+    """Calls alone never form a cycle; an engine borrowed from the canvas can."""
+    engine = ServiceContractKey("test.engine", 1)
+    ports = FakePorts(
+        {
+            "relay": FakeOperator(
+                "Relay",
+                inputs=(
+                    InputPortSpec(
+                        name="engine",
+                        accepts=None,
+                        kind="service",
+                        service_contracts=(engine,),
+                    ),
+                ),
+                outputs=(
+                    OutputPortSpec(
+                        name="engine",
+                        produces=None,
+                        kind="service",
+                        service_contracts=(engine,),
+                    ),
+                ),
+            )
+        }
+    )
+    canvas = _canvas(
+        {"g": [make_node("inner", operator_id="relay")]},
+        [make_edge("e", "call", "inner", from_port="engine", to_port="engine")],
+        loose=[make_call("call", "g")],
+    )
+
+    issues = callability_issues(canvas, "g", ports)
+
+    assert [issue.kind for issue in issues] == ["external_service_cycle"]

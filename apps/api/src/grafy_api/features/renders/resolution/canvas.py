@@ -1,20 +1,19 @@
-"""Graph document to canvas drawing-spec resolution."""
+"""Canvas document to canvas drawing-spec resolution."""
 
-from collections.abc import Sequence
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import WorkspaceAccess
+from grafy_core.kernel.project import CanvasDocument
 
 from grafy_api.features.renders import layout
 from grafy_api.features.renders.draw import canvas as draw
 from grafy_api.features.renders.models import WorldBoundsResponse
-from grafy_api.features.renders.resolution.common import first_ref
+from grafy_api.features.renders.resolution.common import stored_ref
 from grafy_api.features.renders.resolution.content import ContentResolution
 
 
 class CanvasResolution:
-    """Resolve canvas nodes, cards, edges, links, and annotations."""
+    """Resolve canvas frames, nodes, cards, edges, links and notes."""
 
     def __init__(self, *, content: ContentResolution) -> None:
         self._content = content
@@ -22,16 +21,13 @@ class CanvasResolution:
     async def canvas_spec(
         self,
         access: WorkspaceAccess,
-        document: GraphDocument,
+        document: CanvasDocument,
         *,
-        focus: Sequence[str] | None,
+        part: layout.CanvasPart,
         world_bounds: WorldBoundsResponse,
     ) -> draw.CanvasSpec:
-        focus_set = None if focus is None else set(focus)
         nodes: list[draw.CanvasNodeSpec] = []
-        for node in document.nodes:
-            if focus_set is not None and node.id not in focus_set:
-                continue
+        for node in part.nodes:
             rect = layout.node_world_rect(node)
             output_ports = tuple(
                 dict.fromkeys(
@@ -53,35 +49,23 @@ class CanvasResolution:
                         dict.fromkeys(plug.port for plug in node.input_plugs)
                     ),
                     output_ports=output_ports,
-                    focused=focus_set is not None,
+                    focused=part.focused,
                 )
             )
-        visible_card_ids = {
-            card.id
-            for card in document.presentation.cards
-            if focus_set is None
-            or any(
-                link.source_node_id in focus_set and link.target_card_id == card.id
-                for link in document.presentation.links
-            )
-        }
-        visible_cards = [
-            card for card in document.presentation.cards if card.id in visible_card_ids
-        ]
         artifact_ids: list[UUID] = []
-        for card in visible_cards:
-            ref = first_ref(card.artifact_ref)
+        for card in part.cards:
+            ref = stored_ref(card)
             if ref is not None:
                 artifact_ids.append(ref.artifact_id)
         artifacts = await self._content.get_many(access.workspace_id, artifact_ids)
 
         thumbnails: dict[UUID, bytes | None] = {}
         cards: list[draw.CanvasCardSpec] = []
-        for card in visible_cards:
+        for card in part.cards:
             rect = layout.card_world_rect(card)
             artifact_type: str | None = None
             thumbnail: bytes | None = None
-            ref = first_ref(card.artifact_ref)
+            ref = stored_ref(card)
             artifact = artifacts.get(ref.artifact_id) if ref is not None else None
             if artifact is not None:
                 artifact_type = artifact.artifact_type
@@ -102,6 +86,7 @@ class CanvasResolution:
                     thumbnail=thumbnail,
                 )
             )
+        shown_nodes = {node.id for node in part.nodes}
         edges = [
             draw.CanvasEdgeSpec(
                 from_node=edge.from_node,
@@ -111,46 +96,51 @@ class CanvasResolution:
                 enabled=edge.enabled,
             )
             for edge in document.edges
-            if focus_set is None
-            or (edge.from_node in focus_set and edge.to_node in focus_set)
+            if edge.from_node in shown_nodes and edge.to_node in shown_nodes
         ]
         links = [
             draw.CanvasLinkSpec(
-                source_node_id=link.source_node_id,
-                target_card_id=link.target_card_id,
+                source_node_id=card.source.node_id, target_card_id=card.id
             )
-            for link in document.presentation.links
-            if focus_set is None
-            or (
-                link.source_node_id in focus_set
-                and link.target_card_id in visible_card_ids
-            )
+            for card in part.cards
+            if card.source is not None
+            and card.source.kind == "output"
+            and card.source.node_id in shown_nodes
         ]
-        annotations = (
-            []
-            if focus_set is not None
-            else [
-                draw.CanvasAnnotationSpec(
-                    id=annotation.id,
-                    kind=annotation.kind,
-                    title=annotation.title,
-                    text=annotation.text,
-                    color=annotation.color,
-                    x=annotation.position.x,
-                    y=annotation.position.y,
-                    width=annotation.layout.width,
-                    height=annotation.layout.height,
+        frames: list[draw.CanvasFrameSpec] = []
+        for graph in part.graphs:
+            rect = layout.graph_world_rect(document, graph)
+            frames.append(
+                draw.CanvasFrameSpec(
+                    id=graph.id,
+                    name=graph.name,
+                    color=graph.color,
+                    x=rect[0],
+                    y=rect[1],
+                    width=rect[2] - rect[0],
+                    height=rect[3] - rect[1],
                 )
-                for annotation in document.presentation.annotations
-            ]
-        )
+            )
+        notes = [
+            draw.CanvasNoteSpec(
+                id=note.id,
+                text=note.text,
+                color=note.color,
+                x=note.position.x,
+                y=note.position.y,
+                width=note.layout.width,
+                height=note.layout.height,
+            )
+            for note in part.notes
+        ]
         return draw.CanvasSpec(
             world_bounds=world_bounds,
             nodes=tuple(nodes),
             cards=tuple(cards),
             edges=tuple(edges),
             links=tuple(links),
-            annotations=tuple(annotations),
+            frames=tuple(frames),
+            notes=tuple(notes),
         )
 
 

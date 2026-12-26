@@ -94,7 +94,7 @@ function harness(overrides: Partial<UseGisLayerPlacementInput> = {}) {
     nodes: [],
     bindings: [],
     edges: [],
-    annotations: [],
+    notes: [],
   };
   const commitCardLayer = vi.fn(
     (update: (current: ArtifactCardCanvasState) => ArtifactCardCanvasState) => {
@@ -121,9 +121,20 @@ function harness(overrides: Partial<UseGisLayerPlacementInput> = {}) {
     nodesRef: { current: [] },
     edgesRef: { current: [] },
     authoredDocumentRef: {
-      current: { name: "Graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: {
+        name: "Graph",
+        graphs: [],
+        nodes: [],
+        edges: [],
+        origins: [],
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
+      },
     },
     cellScene: null,
+    graphAtPoint: () => null,
     applyAuthoringCommands,
     commitCardLayer,
     canvasSelection: { selectOnly, clearWorkflowSelection: vi.fn() },
@@ -171,7 +182,7 @@ describe("useGisLayerPlacement.addGisLayer", () => {
     const step = commands.find((command) => command.kind === "add_node")!;
     expect(spies.selectOnly).toHaveBeenCalledWith({
       nodeIds: [step.node.id],
-      artifactCardIds: [card!.id],
+      cardIds: [card!.id],
     });
     expect(spies.fitBounds).toHaveBeenCalledWith(
       expect.objectContaining({ width: expect.any(Number) }),
@@ -191,8 +202,21 @@ describe("useGisLayerPlacement.addGisLayer", () => {
     expect(step).toMatchObject({ kind: "add_node" });
     expect(step).not.toMatchObject({ node: { position: { x: 600 } } });
     expect(spies.selectOnly).toHaveBeenCalledWith(
-      expect.objectContaining({ artifactCardIds: [] }),
+      expect.objectContaining({ cardIds: [] }),
     );
+  });
+
+  it("puts the file and its steps in the Graph around the point", async () => {
+    const spies = harness({ graphAtPoint: () => "maps" });
+    const { result } = await renderHook(useGisLayerPlacement, spies.input);
+
+    result.current.addGisLayer(geojsonState(), { x: 2000, y: 1000 });
+
+    expect(spies.cards().nodes[0]?.graphId).toBe("maps");
+    const steps = spies.applyAuthoringCommands.mock.calls[0]![0].flatMap(
+      (command) => (command.kind === "add_node" ? command.node : []),
+    );
+    expect(steps.map((step) => step.graph_id)).toEqual(steps.map(() => "maps"));
   });
 
   it("changes nothing when the chosen map is gone", async () => {

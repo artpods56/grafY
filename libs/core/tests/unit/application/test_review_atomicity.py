@@ -10,11 +10,11 @@ from sqlalchemy.exc import OperationalError
 
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.collaboration.outcomes import CommandSubmission
-from grafy_core.artifacts import ArtifactObject, ArtifactRef
+from grafy_core.application.collaboration.review import ReviewOriginCommand
+from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.collaboration import (
     AddOriginCommand,
     CommandReceiptOutcome,
-    InGraphCommand,
     ProjectHead,
     UpdateOriginCommand,
     command_hmac_digest,
@@ -26,13 +26,13 @@ from grafy_core.domain.errors import (
     CollaborationIdempotencyMismatchError,
 )
 from grafy_core.domain.graph_documents import (
-    GraphDocument,
-    GraphNode,
-    GraphOrigin,
+    CanvasNode,
+    CanvasOrigin,
     GraphPoint,
 )
 from grafy_core.domain.identity import ActorContext, Workspace, WorkspaceRole
 from grafy_core.domain.security_audit import SecurityAuditOutcome
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_persistence import schema
@@ -86,12 +86,11 @@ class Review:
         *,
         node_id: str = "review",
         actor: ActorContext | None = None,
-    ) -> tuple[CommandSubmission, InGraphCommand]:
+    ) -> tuple[CommandSubmission, ReviewOriginCommand]:
         return await self.service.submit_review_decisions(
             actor=actor or self.reviewer,
             workspace_id=self.head.workspace_id,
             project_id=self.head.project_id,
-            graph_id="main",
             node_id=node_id,
             observed_sequence=self.head.collaboration_sequence,
             observed_room_epoch=self.head.room_epoch,
@@ -107,16 +106,13 @@ class Review:
         actor: ActorContext | None = None,
     ) -> CommandSubmission:
         # Proposal and handback both use the exact-sequence editor path.
-        command = InGraphCommand(
-            graph_id="main",
-            command=AddOriginCommand(
-                origin=GraphOrigin(
-                    id="decision-table",
-                    to_node="review",
-                    to_port="decisions",
-                    value=registration.artifact.ref(),
-                )
-            ),
+        command = AddOriginCommand(
+            origin=CanvasOrigin(
+                id="decision-table",
+                to_node="review",
+                to_port="decisions",
+                value=registration.artifact.ref(),
+            )
         )
         return await self.service.submit_commands(
             actor=actor or self.editor,
@@ -157,9 +153,9 @@ async def review(database: Database) -> Review:
         actor=editor,
         workspace_id=workspace.id,
         name="Review",
-        graph_document=GraphDocument(
+        document=CanvasDocument(
             nodes=(
-                GraphNode(
+                CanvasNode(
                     kind="builtin",
                     id="review",
                     operator_id="table.apply_decisions",
@@ -217,7 +213,7 @@ async def _check_rows(
                 == accepted.receipt
             )
             [table] = tables
-            [origin] = head.document.get_graph("main").document.origins
+            [origin] = head.document.origins
             assert isinstance(origin.value, ArtifactRef)
             assert origin.value.matches(table.ref())
             [success] = successes
@@ -278,12 +274,12 @@ async def test_handback_validates_the_old_origin_before_registering_the_new_tabl
     first = review.prepare(review.editor)
     submitted = await review.edit(first, uuid4())
     head = submitted.head
-    [prior] = head.document.get_graph("main").document.origins
+    [prior] = head.document.origins
     handback = review.prepare(review.editor)
     handback.artifact.metadata["derived_from_artifact_id"] = str(first.artifact.id)
     updated = prior.model_copy(update={"value": handback.artifact.ref()})
 
-    async def write(expected: GraphOrigin) -> CommandSubmission:
+    async def write(expected: CanvasOrigin) -> CommandSubmission:
         return await review.service.submit_commands(
             actor=review.editor,
             workspace_id=head.workspace_id,
@@ -291,14 +287,7 @@ async def test_handback_validates_the_old_origin_before_registering_the_new_tabl
             command_id=uuid4(),
             observed_sequence=head.collaboration_sequence,
             observed_room_epoch=head.room_epoch,
-            commands=(
-                InGraphCommand(
-                    graph_id="main",
-                    command=UpdateOriginCommand(
-                        origin=updated, expected_origin=expected
-                    ),
-                ),
-            ),
+            commands=(UpdateOriginCommand(origin=updated, expected_origin=expected),),
             require_exact_sequence=True,
             register_artifact=handback,
         )
@@ -314,7 +303,7 @@ async def test_handback_validates_the_old_origin_before_registering_the_new_tabl
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         current = await uow.collaboration.get_head(head.workspace_id, head.project_id)
         assert current is not None
-        assert current.document.get_graph("main").document.origins == (updated,)
+        assert current.document.origins == (updated,)
         assert (
             await uow.collaboration.get_receipt(
                 head.workspace_id, head.project_id, accepted.receipt.command_id
@@ -477,7 +466,6 @@ async def test_mismatched_registration_rolls_back(
             actor=review.reviewer,
             workspace_id=review.head.workspace_id,
             project_id=review.head.project_id,
-            graph_id="main",
             node_id="review",
             observed_sequence=review.head.collaboration_sequence,
             observed_room_epoch=review.head.room_epoch,
@@ -486,3 +474,32 @@ async def test_mismatched_registration_rolls_back(
         )
     assert different.calls == 1
     await _check_rows(database, review)
+
+
+async def test_a_registered_table_may_arrive_as_an_item_of_a_list(
+    database: Database, review: Review
+) -> None:
+    registration = review.prepare(review.editor)
+    tables = ArtifactRefSequence.from_key(
+        key=TABLE_DATA.key, item_refs=[registration.artifact.ref()]
+    )
+    origin = CanvasOrigin(id="tables", to_node="review", to_port="tables", value=tables)
+
+    submitted = await review.service.submit_commands(
+        actor=review.editor,
+        workspace_id=review.head.workspace_id,
+        project_id=review.head.project_id,
+        command_id=uuid4(),
+        observed_sequence=review.head.collaboration_sequence,
+        observed_room_epoch=review.head.room_epoch,
+        commands=(AddOriginCommand(origin=origin),),
+        register_artifact=registration,
+    )
+
+    assert registration.calls == 1
+    assert submitted.head.document.origins == (origin,)
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        stored = await uow.artifacts.get(
+            review.head.workspace_id, registration.artifact.id
+        )
+    assert stored is not None

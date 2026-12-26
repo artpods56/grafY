@@ -24,7 +24,7 @@ export function PresenceAvatars({
 }: {
   store: ProjectRoomPresenceStore;
 }) {
-  const people = usePresencePeople(store, null);
+  const people = usePresencePeople(store);
   if (people.length === 0) return null;
   const extra = people.length - SHOWN;
   return (

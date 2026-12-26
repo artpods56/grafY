@@ -11,7 +11,7 @@ from typing import cast
 from pydantic_core import PydanticUndefined
 
 from grafy_core.artifacts import ArtifactTypeKey
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.kernel.interface import PortContract, ResolvedPorts
 from grafy_core.nodes import (
     ArtifactTypeContract,
@@ -30,7 +30,7 @@ class RegistryPortResolver:
     def __init__(self, registry: PluginRegistry) -> None:
         self._registry = registry
 
-    def ports_of(self, node: GraphNode) -> ResolvedPorts | None:
+    def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
         try:
             registration = self._registry.node_registration(
                 node.operator_id, node.operator_version
@@ -50,7 +50,7 @@ class RegistryPortResolver:
 
 
 def resolve_ports(
-    node: GraphNode,
+    node: CanvasNode,
     *,
     title: str,
     inputs: Iterable[InputPortSpec],

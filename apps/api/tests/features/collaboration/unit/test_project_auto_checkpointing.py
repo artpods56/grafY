@@ -8,7 +8,8 @@ from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_core.application.collaboration.outcomes import CheckpointOutcome
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.domain.collaboration import ProjectHead, empty_project_document
+from grafy_core.domain.collaboration import ProjectHead
+from grafy_core.domain.collaboration import empty_canvas_document
 from grafy_shared.config import RealtimeConfig
 
 
@@ -40,7 +41,7 @@ def head_at(sequence: int, *, checkpoint: int = 0) -> ProjectHead:
         checkpoint_sequence=checkpoint,
         checkpoint_revision=checkpoint + 1,
         name="Project",
-        document=empty_project_document("main", "Main"),
+        document=empty_canvas_document(),
     )
 
 

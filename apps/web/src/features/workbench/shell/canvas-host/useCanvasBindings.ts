@@ -23,13 +23,13 @@ import type {
   CellCanvasProps,
 } from "../../cell-canvas/CellCanvas";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
-import { graphCommandsFromCellResizeForDocument } from "../../cell-canvas/cell-document-adapter";
+import {
+  canAssignToGraph,
+  graphCommandsFromCellMovesForDocument,
+  graphCommandsFromCellResizeForDocument,
+} from "../../cell-canvas/cell-document-adapter";
 import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
-import { CELL_SIZE } from "../../cell-canvas/cell-model";
-import type {
-  PresentationRoomSync,
-  useWorkbenchSyncReducer,
-} from "../../collaboration/useWorkbenchSyncReducer";
+import type { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { useWorkbenchRunReducer } from "../../execution/useWorkbenchRunReducer";
 import type { useServiceEnginePrompt } from "../use-service-engine-prompt";
@@ -37,7 +37,6 @@ import type { useArtifactCardCommands } from "../workbench-artifact-cards";
 import type { useCardLayerCommands } from "../workbench-card-layer";
 import {
   cellConnectionToWorkbenchConnection,
-  partitionCellMoves,
   partitionCellSelection,
   resolveCellPortEndpoint,
 } from "../workbench-cell-canvas";
@@ -66,7 +65,7 @@ export type CanvasHostCanvasProps = Omit<
 >;
 
 export interface UseCanvasBindingsInput {
-  readonly openGraphId: string | null;
+  readonly projectId: string | null;
   readonly projectRoom: SyncState["projectRoom"];
   readonly cellScene: CanvasScene["cellScene"];
   readonly onCellArtifactImageLoad: CanvasScene["onCellArtifactImageLoad"];
@@ -78,10 +77,6 @@ export interface UseCanvasBindingsInput {
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly nodes: readonly WorkflowNode[];
   readonly cardLayer: ArtifactCardCanvasState;
-  readonly setCardLayer: React.Dispatch<
-    React.SetStateAction<ArtifactCardCanvasState>
-  >;
-  readonly presentationRoomSyncRef: React.RefObject<PresentationRoomSync>;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
   readonly inspectedPipeId: string | null;
@@ -107,11 +102,8 @@ export interface UseCanvasBindingsInput {
   readonly toggleAppendix: (cardId: string) => void;
   readonly onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
   readonly onPlaceOutputPort: NonNullable<CellCanvasProps["onPlaceOutputPort"]>;
-  readonly updateAnnotationColor: CardLayerCommands["updateAnnotationColor"];
-  readonly updateAnnotationText: CardLayerCommands["updateAnnotationText"];
-  readonly updateAnnotationTitle: CardLayerCommands["updateAnnotationTitle"];
-  readonly updateAnnotationLayout: CardLayerCommands["updateAnnotationLayout"];
-  readonly updateArtifactCardLayout: CardLayerCommands["updateArtifactCardLayout"];
+  readonly updateNoteColor: CardLayerCommands["updateNoteColor"];
+  readonly updateNoteText: CardLayerCommands["updateNoteText"];
   readonly updateArtifactCardTitle: CardLayerCommands["updateArtifactCardTitle"];
   readonly canMergeArtifactCards: CardCommands["canMergeArtifactCards"];
   readonly mergeArtifactCards: CardCommands["mergeArtifactCards"];
@@ -147,7 +139,7 @@ export interface UseCanvasBindingsInput {
   readonly closeCanvasPopovers: (closeExternal?: boolean) => void;
   readonly closeInspectedPipe: () => void;
   readonly toggleInspectedPipe: (
-    graphId: string | null,
+    projectId: string | null,
     pipeId: string,
     anchor: XYPosition,
   ) => void;
@@ -164,7 +156,7 @@ export interface UseCanvasBindingsInput {
  * when drawn canvas data actually moves.
  */
 export function useCanvasBindings({
-  openGraphId,
+  projectId,
   projectRoom,
   cellScene,
   onCellArtifactImageLoad,
@@ -176,8 +168,6 @@ export function useCanvasBindings({
   authoredDocumentRef,
   nodes,
   cardLayer,
-  setCardLayer,
-  presentationRoomSyncRef,
   selectedNodeIds,
   selectedEdgeIdSet,
   inspectedPipeId,
@@ -197,11 +187,8 @@ export function useCanvasBindings({
   toggleAppendix,
   onOutputPortClick,
   onPlaceOutputPort,
-  updateAnnotationColor,
-  updateAnnotationText,
-  updateAnnotationTitle,
-  updateAnnotationLayout,
-  updateArtifactCardLayout,
+  updateNoteColor,
+  updateNoteText,
   updateArtifactCardTitle,
   canMergeArtifactCards,
   mergeArtifactCards,
@@ -248,7 +235,7 @@ export function useCanvasBindings({
     nodes,
     cardLayer,
     activeServicePort,
-    openGraphId,
+    projectId,
     canvasCenter,
     removeWithUndo,
     runWorkflow,
@@ -263,9 +250,6 @@ export function useCanvasBindings({
     toggleInspectedPipe,
     setConfigSection,
     applyAuthoringCommands,
-    setCardLayer,
-    updateArtifactCardLayout,
-    updateAnnotationLayout,
     removeNodeInputPlug,
     pickEngine,
     closePrompt,
@@ -278,7 +262,7 @@ export function useCanvasBindings({
       nodes,
       cardLayer,
       activeServicePort,
-      openGraphId,
+      projectId,
       canvasCenter,
       removeWithUndo,
       runWorkflow,
@@ -293,9 +277,6 @@ export function useCanvasBindings({
       toggleInspectedPipe,
       setConfigSection,
       applyAuthoringCommands,
-      setCardLayer,
-      updateArtifactCardLayout,
-      updateAnnotationLayout,
       removeNodeInputPlug,
       pickEngine,
       closePrompt,
@@ -305,78 +286,39 @@ export function useCanvasBindings({
     };
   });
 
+  // One batch: the frame of a Graph never arrives without what moved with it.
   const moveCellCards: NonNullable<CellCanvasProps["onMoveCards"]> =
     React.useCallback(
-      (moves) => {
-        const live = canvasLiveRef.current;
+      (moves, membership) => {
         if (!localAuthoringEnabledRef.current) return;
-        const { graphCommands, cardPositions, annotationPositions } =
-          partitionCellMoves(
-            moves,
-            authoredDocumentRef.current,
-            live.cardLayer,
-          );
-        live.applyAuthoringCommands(graphCommands);
-        if (cardPositions.length || annotationPositions.length) {
-          const cards = new Map(
-            cardPositions.map(({ card_id, x, y }) => [card_id, { x, y }]),
-          );
-          const annotations = new Map(
-            annotationPositions.map(({ annotation_id, x, y }) => [
-              annotation_id,
-              { x, y },
-            ]),
-          );
-          live.setCardLayer((current) => ({
-            ...current,
-            nodes: current.nodes.map((node) => {
-              const position = cards.get(node.id);
-              return position ? { ...node, position } : node;
-            }),
-            annotations: current.annotations.map((node) => {
-              const position = annotations.get(node.id);
-              return position ? { ...node, position } : node;
-            }),
-          }));
-          if (cardPositions.length)
-            presentationRoomSyncRef.current.submitMove(cardPositions);
-          if (annotationPositions.length)
-            presentationRoomSyncRef.current.submitMoveAnnotations(
-              annotationPositions,
-            );
-        }
+        const commands = graphCommandsFromCellMovesForDocument(
+          authoredDocumentRef.current,
+          moves,
+          membership,
+        );
+        if (commands.length)
+          canvasLiveRef.current.applyAuthoringCommands(commands);
       },
-      [authoredDocumentRef, localAuthoringEnabledRef, presentationRoomSyncRef],
+      [authoredDocumentRef, localAuthoringEnabledRef],
+    );
+  const canAssignStable: NonNullable<CellCanvasProps["canAssignToGraph"]> =
+    React.useCallback(
+      (change) => canAssignToGraph(authoredDocumentRef.current, change),
+      [authoredDocumentRef],
     );
 
   const resizeCellCard: NonNullable<CellCanvasProps["onResizeCard"]> =
     React.useCallback(
       (commit) => {
-        const live = canvasLiveRef.current;
-        const { cardId, widthCells, heightCells } = commit;
-        const width = widthCells * CELL_SIZE;
-        const height = heightCells * CELL_SIZE;
-        const card = live.cardLayer.nodes.find((node) => node.id === cardId);
-        if (card) {
-          live.updateArtifactCardLayout(cardId, {
-            ...card.data.layout,
-            width,
-            bodyHeight: height,
-          });
-        } else if (
-          live.cardLayer.annotations.some((node) => node.id === cardId)
-        ) {
-          live.updateAnnotationLayout(cardId, { width, height });
-        } else {
-          live.applyAuthoringCommands(
-            graphCommandsFromCellResizeForDocument(
-              authoredDocumentRef.current,
-              commit,
-            ),
-          );
-        }
+        if (!localAuthoringEnabledRef.current) return;
+        const commands = graphCommandsFromCellResizeForDocument(
+          authoredDocumentRef.current,
+          commit,
+        );
+        if (commands.length)
+          canvasLiveRef.current.applyAuthoringCommands(commands);
       },
-      [authoredDocumentRef],
+      [authoredDocumentRef, localAuthoringEnabledRef],
     );
 
   const onCellConnectDropEmpty: NonNullable<
@@ -463,11 +405,7 @@ export function useCanvasBindings({
     ) => {
       const live = canvasLiveRef.current;
       live.canvasSelection.selectOnly(
-        partitionCellSelection(
-          selection,
-          authoredDocumentRef.current,
-          live.cardLayer,
-        ),
+        partitionCellSelection(selection, authoredDocumentRef.current),
       );
     },
     [authoredDocumentRef],
@@ -488,7 +426,7 @@ export function useCanvasBindings({
     ) => {
       const live = canvasLiveRef.current;
       live.toggleInspectedPipe(
-        live.openGraphId,
+        live.projectId,
         pipeId,
         anchor ?? live.canvasCenter({ x: 0, y: 0 }),
       );
@@ -569,7 +507,7 @@ export function useCanvasBindings({
         ? {
             presenceStore: projectRoom.presenceStore,
             localSessionId: projectRoom.localSessionId,
-            graphId: openGraphId,
+            projectId,
             ...cellScene,
             look: cellLook,
             routing: cellRouting,
@@ -583,6 +521,7 @@ export function useCanvasBindings({
             onHandleReady: setCellCanvasHandle,
             onOpenInStage,
             onMoveCards: moveCellCards,
+            canAssignToGraph: canAssignStable,
             onDragCardsProgress,
             onGestureActiveChange,
             onSpreadGestureActiveChange,
@@ -617,9 +556,8 @@ export function useCanvasBindings({
             onPickServiceEngine: localAuthoringEnabled
               ? onPickServiceEngineStable
               : undefined,
-            onAnnotationColorChange: updateAnnotationColor,
-            onAnnotationTextChange: updateAnnotationText,
-            onAnnotationTitleChange: updateAnnotationTitle,
+            onAnnotationColorChange: updateNoteColor,
+            onAnnotationTextChange: updateNoteText,
             canMergeArtifactCards,
             onMergeArtifactCards: mergeArtifactCards,
             onReorderArtifactCardItem: reorderArtifactCardItem,
@@ -648,6 +586,7 @@ export function useCanvasBindings({
       activeServicePort,
       addNodeInputPlug,
       canMergeArtifactCards,
+      canAssignStable,
       cardVerbs.onArtifactDownload,
       cardVerbs.onArtifactSaveToLibrary,
       cardVerbs.onArtifactEdit,
@@ -688,8 +627,8 @@ export function useCanvasBindings({
       onSelectEdgeAttachmentStable,
       onSelectionChangeStable,
       onSpreadGestureActiveChange,
-      openGraphId,
       openNodeSwap,
+      projectId,
       projectRoom.localSessionId,
       projectRoom.presenceStore,
       removeArtifactCardItem,
@@ -701,9 +640,8 @@ export function useCanvasBindings({
       setInlineEditingCardId,
       toggleAppendix,
       ungroupArtifacts,
-      updateAnnotationColor,
-      updateAnnotationText,
-      updateAnnotationTitle,
+      updateNoteColor,
+      updateNoteText,
       updateArtifactCardTitle,
       updateConfig,
     ],

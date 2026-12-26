@@ -60,7 +60,7 @@ def _run_from_row(row: RowMapping) -> Run:
     return Run(
         workspace_id=cast(UUID, row["workspace_id"]),
         project_id=cast(UUID, row["project_id"]),
-        graph_id=cast(str, row["graph_id"]),
+        scope_graph_id=cast(str | None, row["scope_graph_id"]),
         targets=_targets_from_storage(row["targets"]),
         started_by_user_id=row["started_by_user_id"],
         id=cast(UUID, row["id"]),
@@ -84,7 +84,7 @@ class SqlRunRepository(RunRepositoryPort):
                 id=run.id,
                 workspace_id=run.workspace_id,
                 project_id=run.project_id,
-                graph_id=run.graph_id,
+                scope_graph_id=run.scope_graph_id,
                 targets=_targets_to_storage(run.targets),
                 started_by_user_id=run.started_by_user_id,
                 status=run.status.value,
@@ -148,7 +148,7 @@ class SqlRunRepository(RunRepositoryPort):
         project_id: UUID,
         *,
         active_only: bool = False,
-        graph_id: str | None = None,
+        scope_graph_id: str | None = None,
         before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
@@ -164,8 +164,8 @@ class SqlRunRepository(RunRepositoryPort):
         )
         if active_only:
             statement = statement.where(table.c.status == RunStatus.RUNNING.value)
-        if graph_id is not None:
-            statement = statement.where(table.c.graph_id == graph_id)
+        if scope_graph_id is not None:
+            statement = statement.where(table.c.scope_graph_id == scope_graph_id)
         if before is not None:
             # The rows after the cursor in this very order: older, or as old
             # with a greater id.

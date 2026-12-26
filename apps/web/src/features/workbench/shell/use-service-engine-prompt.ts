@@ -192,7 +192,6 @@ function providerFootprints(
 export function useServiceEnginePrompt({
   workspaceId,
   projectId,
-  graphId,
   canEdit,
   running,
   documentRef,
@@ -216,7 +215,6 @@ export function useServiceEnginePrompt({
 }: {
   workspaceId: string;
   projectId: string | null;
-  graphId: string | null;
   canEdit: boolean;
   running: boolean;
   documentRef: React.RefObject<AuthoredGraphDocument>;
@@ -253,19 +251,19 @@ export function useServiceEnginePrompt({
     null,
   );
   const noticeRef = React.useRef(notice);
-  const graphIdRef = React.useRef(graphId);
+  const projectIdRef = React.useRef(projectId);
   const pendingRef = React.useRef<PendingSharedBinding[]>([]);
   const writingKeysRef = React.useRef<Set<string>>(new Set());
   const bindingGenerationRef = React.useRef(0);
-  const graphSeenRef = React.useRef(graphId);
+  const projectSeenRef = React.useRef(projectId);
   const expectedLabelsRef = React.useRef<Map<string, readonly string[]>>(
     new Map(),
   );
   const completedCountRef = React.useRef<Map<string, number>>(new Map());
   const failedNodeIdsRef = React.useRef<Set<string>>(new Set());
-  const [noticeGraphId, setNoticeGraphId] = React.useState(graphId);
-  if (noticeGraphId !== graphId) {
-    setNoticeGraphId(graphId);
+  const [noticeProjectId, setNoticeProjectId] = React.useState(projectId);
+  if (noticeProjectId !== projectId) {
+    setNoticeProjectId(projectId);
     setNotice(null);
   }
 
@@ -299,7 +297,7 @@ export function useServiceEnginePrompt({
             return;
           }
           openDiscoveryRef.current({
-            graphId: effect.graphId,
+            graphId: effect.projectId,
             sourceNodeId: effect.consumerNodeId,
             sourceEndpoint: {
               kind: "port",
@@ -355,7 +353,7 @@ export function useServiceEnginePrompt({
                 credentialId: binding.credentialId,
                 providerTitle: effect.providerTitle,
                 credentialLabel: binding.label,
-                graphId: effect.graphId,
+                projectId: effect.projectId,
               }),
             );
             pendingRef.current = [
@@ -376,7 +374,7 @@ export function useServiceEnginePrompt({
     [],
   );
 
-  const [, dispatch] = useEffectReducer(
+  const [promptState, dispatch] = useEffectReducer(
     serviceEnginePromptReducer,
     initialServiceEnginePromptState,
     runEffect,
@@ -394,13 +392,13 @@ export function useServiceEnginePrompt({
     onRejectedRef.current = onRejected;
     clearErrorRef.current = clearError;
     noticeRef.current = notice;
-    graphIdRef.current = graphId;
+    projectIdRef.current = projectId;
   });
 
   const bindingStillCurrent = React.useCallback(
     (binding: PendingSharedBinding, generation: number) =>
       bindingGenerationRef.current === generation &&
-      graphIdRef.current === binding.graphId &&
+      projectIdRef.current === binding.projectId &&
       !failedNodeIdsRef.current.has(binding.nodeId) &&
       documentRef.current.nodes.some(({ id }) => id === binding.nodeId),
     [documentRef],
@@ -434,24 +432,16 @@ export function useServiceEnginePrompt({
     async (binding: PendingSharedBinding, generation: number) => {
       if (!projectId)
         throw new Error("Save the Graph before binding an engine.");
-      const { graphId, nodeId, secretName: name, credentialId } = binding;
-      const address = { workspaceId, projectId, graphId, nodeId, name };
+      const { nodeId, secretName: name, credentialId } = binding;
+      const address = { workspaceId, projectId, nodeId, name };
 
       const write = async () => {
-        const listing = await getProjectNodeSecrets(
-          workspaceId,
-          projectId,
-          graphId,
-        );
+        const listing = await getProjectNodeSecrets(workspaceId, projectId);
         if (!bindingStillCurrent(binding, generation)) return;
         const target = listing.secrets.find(
           (secret) => secret.node_id === nodeId && secret.name === name,
         );
-        if (
-          listing.project_id !== projectId ||
-          listing.graph_id !== graphId ||
-          !target
-        ) {
+        if (listing.project_id !== projectId || !target) {
           throw new Error("The engine credential status is unavailable.");
         }
         if (target.shared_binding_mode !== "none") {
@@ -510,7 +500,7 @@ export function useServiceEnginePrompt({
           writingKeysRef.current.delete(key);
           if (
             bindingGenerationRef.current !== generation ||
-            graphIdRef.current !== binding.graphId
+            projectIdRef.current !== binding.projectId
           ) {
             return;
           }
@@ -527,8 +517,8 @@ export function useServiceEnginePrompt({
   );
 
   React.useEffect(() => {
-    if (graphSeenRef.current !== graphId) {
-      graphSeenRef.current = graphId;
+    if (projectSeenRef.current !== projectId) {
+      projectSeenRef.current = projectId;
       bindingGenerationRef.current += 1;
       pendingRef.current = [];
       expectedLabelsRef.current.clear();
@@ -537,7 +527,7 @@ export function useServiceEnginePrompt({
     }
     const partitioned = partitionPendingBindings({
       pending: pendingRef.current,
-      graphId,
+      projectId,
       // A layout effect can connect the engine before this render's passive
       // effects run. The authored document already contains the provider.
       canvasNodeIds: new Set(documentRef.current.nodes.map(({ id }) => id)),
@@ -545,7 +535,7 @@ export function useServiceEnginePrompt({
     });
     pendingRef.current = [...partitioned.waiting];
     for (const binding of partitioned.ready) startWrite(binding);
-  }, [documentRef, graphId, nodes, savedNodes, startWrite]);
+  }, [documentRef, projectId, nodes, savedNodes, startWrite]);
 
   const canvasCardBoundsRef = React.useRef<readonly CanvasCardBounds[] | null>(
     null,
@@ -590,11 +580,11 @@ export function useServiceEnginePrompt({
   React.useLayoutEffect(() => {
     dispatch({
       type: "gates",
-      graphId: graphId ?? "",
+      projectId: projectId ?? "",
       canEdit,
       running,
     });
-  }, [canEdit, dispatch, graphId, running]);
+  }, [canEdit, dispatch, projectId, running]);
 
   const hasKeyedEngines = Boolean(
     registry?.nodes.some(
@@ -611,7 +601,7 @@ export function useServiceEnginePrompt({
 
   const pickEngine = React.useCallback(
     (nodeId: string, portName: string) => {
-      if (!graphId) return;
+      if (!projectId) return;
       const node = nodesRef.current.find(
         (candidate) => candidate.id === nodeId,
       );
@@ -628,7 +618,7 @@ export function useServiceEnginePrompt({
       };
       dispatch({
         type: "pick_engine",
-        graphId,
+        projectId,
         canEdit,
         running,
         consumer,
@@ -636,16 +626,20 @@ export function useServiceEnginePrompt({
         world: worldWithCards(),
       });
     },
-    [canEdit, dispatch, graphId, running, worldWithCards],
+    [canEdit, dispatch, projectId, running, worldWithCards],
   );
 
   const connectFromWireDrop = React.useCallback(
     (input: WireDropEngineConnect) => {
       const placed = worldWithCards();
-      if (!graphId || !placed) return;
+      if (!projectId || !placed) return;
+      const consumer = nodesRef.current.find(
+        (candidate) => candidate.id === input.consumerNodeId,
+      );
       dispatch({
         type: "connect_from_wire_drop",
-        graphId,
+        projectId,
+        graphId: consumer?.graphId ?? null,
         canEdit,
         running,
         consumerNodeId: input.consumerNodeId,
@@ -657,7 +651,7 @@ export function useServiceEnginePrompt({
         placedPosition: input.placedPosition,
       });
     },
-    [canEdit, dispatch, graphId, running, worldWithCards],
+    [canEdit, dispatch, projectId, running, worldWithCards],
   );
 
   const chooseProvider = React.useCallback(
@@ -667,11 +661,17 @@ export function useServiceEnginePrompt({
       placedPosition: WireDropEngineConnect["placedPosition"],
     ) => {
       const placed = worldWithCards();
-      if (!graphId || !placed) return;
+      if (!projectId || !placed) return;
+      const consumerId =
+        promptState.phase === "prompting" ? promptState.consumerNodeId : null;
+      const consumer = consumerId
+        ? nodesRef.current.find((candidate) => candidate.id === consumerId)
+        : undefined;
       dispatch({
         type: "provider_chosen",
         placedPosition,
-        graphId,
+        projectId,
+        graphId: consumer?.graphId ?? null,
         canEdit,
         running,
         spec,
@@ -680,7 +680,7 @@ export function useServiceEnginePrompt({
         draftIds: draftIds(),
       });
     },
-    [canEdit, dispatch, graphId, running, worldWithCards],
+    [canEdit, dispatch, projectId, promptState, running, worldWithCards],
   );
 
   const closePrompt = React.useCallback(() => {

@@ -5,7 +5,7 @@ from typing import ClassVar
 from uuid import UUID
 
 from grafy_core.domain.collaboration import ProjectHead
-from grafy_core.kernel.project import ProjectDocument
+from grafy_core.kernel.project import CanvasDocument
 from pydantic import BaseModel, ConfigDict
 
 
@@ -26,7 +26,7 @@ class ProjectHeadResponse(ProjectApiModel):
     checkpoint_revision: int
     name: str
     updated_at: datetime
-    document: ProjectDocument
+    document: CanvasDocument
 
     @classmethod
     def from_head(cls, head: ProjectHead) -> "ProjectHeadResponse":

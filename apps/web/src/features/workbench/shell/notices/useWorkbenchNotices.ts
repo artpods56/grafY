@@ -65,7 +65,6 @@ export function useWorkbenchNotices(
     reviewOutputs,
     workspaceId,
     projectId,
-    graphId,
     nodeInstanceStates,
     runStates,
     nodes,
@@ -73,7 +72,7 @@ export function useWorkbenchNotices(
     canStartRun,
     openDecisionQueue,
     openReviewAt,
-    onRunOutOfDate,
+    onRunAgain,
     openAddKey,
     openSettings,
     pickEngineFor,
@@ -104,8 +103,7 @@ export function useWorkbenchNotices(
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
 
-  const progressSnapshot =
-    runOutcome?.graphId === graphId ? runOutcome.progressSnapshot : [];
+  const progressSnapshot = runOutcome?.progressSnapshot ?? [];
   const runDecisionTarget = resolveRunDecisionTarget(
     runOutcome,
     progressSnapshot,
@@ -122,7 +120,6 @@ export function useWorkbenchNotices(
   const runTargetHistory = useOutputHistory({
     workspaceId,
     projectId,
-    graphId,
     nodeId: runReviewTarget?.nodeId ?? null,
     fingerprint:
       runReviewTarget === null
@@ -157,7 +154,6 @@ export function useWorkbenchNotices(
 
   const runNotice = buildRunOutcomeNotice({
     runOutcome,
-    graphId,
     runsInView,
     runStates,
     nodes,
@@ -170,7 +166,7 @@ export function useWorkbenchNotices(
     clearRunOutcome,
     openDecisionQueue,
     openReviewAt,
-    onRunOutOfDate,
+    onRunAgain,
     openAddKey,
     openSettings,
     pickEngineFor,

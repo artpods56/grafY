@@ -4,7 +4,14 @@ import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactCardCanvasState } from "../../artifacts/card-presentation";
-import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import {
+  DEFAULT_CANVAS_COLOR,
+  DEFAULT_NOTE_LAYOUT,
+} from "../../authoring/annotations";
+import type {
+  AuthoredGraphDocument,
+  GraphCommand,
+} from "../../authoring/graph-document";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { renderHook } from "../../test/renderHook";
@@ -25,15 +32,12 @@ const deleteUndo = vi.hoisted(() => ({
   snapshot: { tag: "delete-snapshot" },
   batch: {
     commands: [{ kind: "add_edge" as const, edge: { id: "pipe-1" } }],
-    presentation: null as unknown,
     restored: {
       nodeIds: [] as string[],
-      agentIds: [] as string[],
-      artifactCardIds: [] as string[],
-      annotationIds: [] as string[],
+      cardIds: [] as string[],
+      noteIds: [] as string[],
     },
   },
-  headAfterDelete: vi.fn((before: unknown) => before),
   snapshotDelete: vi.fn(() => ({ tag: "delete-snapshot" })),
   deleteNoticeFor: vi.fn(() => ({
     kind: "notice.deleted" as const,
@@ -45,11 +49,8 @@ vi.mock("../commands/delete-undo", () => deleteUndo);
 
 const removals = vi.hoisted(() => ({
   partitionCellRemovals: vi.fn((..._args: unknown[]) => ({
-    graphCommands: [],
-    removedWorkflowNodeIds: [],
-    removedCardIds: [],
-    removedAnnotationIds: [],
-    removedCardEdgeIds: [],
+    graphCommands: [] as GraphCommand[],
+    removedCardIds: [] as string[],
     frozenCards: [],
     removedEmptyPreviewCardIds: [],
   })),
@@ -59,11 +60,21 @@ vi.mock("../workbench-cell-canvas", () => ({
 }));
 
 function emptyDocument(): AuthoredGraphDocument {
-  return { name: "graph", nodes: [], edges: [], origins: [], agents: [] };
+  return {
+    name: "graph",
+    graphs: [],
+    nodes: [],
+    edges: [],
+    origins: [],
+    cards: [],
+    bindings: [],
+    notes: [],
+    views: [],
+  };
 }
 
 function emptyCards(): ArtifactCardCanvasState {
-  return { nodes: [], edges: [], bindings: [], annotations: [], views: [] };
+  return { nodes: [], edges: [], bindings: [], notes: [], views: [] };
 }
 
 function makeInput(
@@ -86,8 +97,7 @@ function makeInput(
     },
     applyAuthoringCommands: vi.fn(),
     commitCardLayer: vi.fn(() => true),
-    removeArtifactCard: vi.fn(),
-    removeAnnotation: vi.fn(),
+    updateArtifactCardActivity: vi.fn(),
     pruneInspectedPipes: vi.fn(),
     localAuthoringEnabled: true,
     localAuthoringEnabledRef: { current: true },
@@ -117,14 +127,7 @@ async function flushMicrotasks() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  deleteUndo.batch.presentation = null;
-  deleteUndo.batch.restored = {
-    nodeIds: [],
-    agentIds: [],
-    artifactCardIds: [],
-    annotationIds: [],
-  };
-  deleteUndo.headAfterDelete.mockImplementation((before: unknown) => before);
+  deleteUndo.batch.restored = { nodeIds: [], cardIds: [], noteIds: [] };
   deleteUndo.snapshotDelete.mockImplementation(() => deleteUndo.snapshot);
   deleteUndo.deleteNoticeFor.mockImplementation(() => ({
     kind: "notice.deleted",
@@ -133,10 +136,7 @@ beforeEach(() => {
   deleteUndo.undoBatch.mockImplementation(() => deleteUndo.batch);
   removals.partitionCellRemovals.mockImplementation(() => ({
     graphCommands: [],
-    removedWorkflowNodeIds: [],
     removedCardIds: [],
-    removedAnnotationIds: [],
-    removedCardEdgeIds: [],
     frozenCards: [],
     removedEmptyPreviewCardIds: [],
   }));
@@ -190,7 +190,6 @@ describe("useCanvasDeletion.removeWithUndo", () => {
     await flushMicrotasks();
 
     expect(deleteUndo.snapshotDelete).toHaveBeenCalledTimes(1);
-    expect(deleteUndo.headAfterDelete).toHaveBeenCalledTimes(1);
     expect(removals.partitionCellRemovals).toHaveBeenCalledTimes(1);
     const flushCall = removals.partitionCellRemovals.mock.calls[0];
     expect(flushCall?.[0]).toEqual(["card-1"]);
@@ -207,12 +206,32 @@ describe("useCanvasDeletion.removeWithUndo", () => {
   });
 
   it("excludes stale cards and wires from the removal and its Undo snapshot", async () => {
+    const document = {
+      ...emptyDocument(),
+      notes: [
+        {
+          id: "n1",
+          text: "",
+          position: { x: 0, y: 0 },
+          color: DEFAULT_CANVAS_COLOR,
+          layout: DEFAULT_NOTE_LAYOUT,
+        },
+      ],
+    };
     const input = makeInput({
+      authoredDocument: document,
+      authoredDocumentRef: { current: document },
       selectionScope: {
         cardIds: new Set(["n1"]),
         pipeIds: new Set(["pipe-1"]),
       },
     });
+    removals.partitionCellRemovals.mockImplementation(() => ({
+      graphCommands: [{ kind: "remove_notes", note_ids: ["n1"] }],
+      removedCardIds: [],
+      frozenCards: [],
+      removedEmptyPreviewCardIds: [],
+    }));
     const { result } = await renderHook(useCanvasDeletion, input);
 
     result.current.removeWithUndo(["n1", "n2"], ["pipe-1", "pipe-2"]);
@@ -222,10 +241,14 @@ describe("useCanvasDeletion.removeWithUndo", () => {
       ["n1"],
       ["pipe-1"],
     ]);
-    expect(deleteUndo.headAfterDelete.mock.calls[0]?.slice(1, 3)).toEqual([
+    expect(deleteUndo.snapshotDelete).toHaveBeenCalledExactlyOnceWith(
+      document,
+      expect.objectContaining({ notes: [] }),
+    );
+    expect(deleteUndo.deleteNoticeFor).toHaveBeenCalledWith(
+      deleteUndo.snapshot,
       ["n1"],
-      ["pipe-1"],
-    ]);
+    );
   });
 
   it("ignores an empty request entirely", async () => {
@@ -299,20 +322,16 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
   });
 
-  it("undo during a Run restores commands, presentation and selection", async () => {
+  it("undo during a Run restores the document and the selection", async () => {
     const input = makeInput({ running: true });
-    const restoredPresentation = emptyCards();
-    deleteUndo.batch.presentation = restoredPresentation;
     const restoredSelection = {
       nodeIds: ["card-1"],
-      agentIds: [],
-      artifactCardIds: [],
-      annotationIds: [],
+      cardIds: [],
+      noteIds: [],
     };
     deleteUndo.batch.restored = restoredSelection;
 
     const { result, key } = await deletedWithNotice(input);
-    vi.mocked(input.commitCardLayer).mockClear();
 
     await React.act(async () => {
       result.current.deleteUndo.undo(key);
@@ -320,17 +339,11 @@ describe("useCanvasDeletion.deleteUndo", () => {
 
     expect(deleteUndo.undoBatch).toHaveBeenCalledWith(
       deleteUndo.snapshot,
-      expect.objectContaining({
-        document: input.authoredDocumentRef.current,
-        presentation: input.cardLayerRef.current,
-      }),
+      input.authoredDocumentRef.current,
     );
-    expect(input.applyAuthoringCommands).toHaveBeenCalledWith(
+    expect(input.applyAuthoringCommands).toHaveBeenCalledExactlyOnceWith(
       deleteUndo.batch.commands,
     );
-    expect(input.commitCardLayer).toHaveBeenCalledTimes(1);
-    const updater = vi.mocked(input.commitCardLayer).mock.calls[0]?.[0];
-    expect(updater?.(input.cardLayerRef.current)).toBe(restoredPresentation);
     expect(input.canvasSelection.selectOnly).toHaveBeenCalledWith(
       restoredSelection,
     );
@@ -374,14 +387,13 @@ describe("useCanvasDeletion.deleteUndo", () => {
   it("refuses to replay a retained deletion in another Project's graph", async () => {
     const input = makeInput({
       canvasTargetRef: {
-        current: { kind: "saved", projectId: "one", graphId: "main" },
+        current: { kind: "saved", projectId: "one" },
       },
     });
     const { result, key } = await deletedWithNotice(input);
     input.canvasTargetRef.current = {
       kind: "saved",
       projectId: "two",
-      graphId: "main",
     };
 
     React.act(() => result.current.deleteUndo.undo(key));
@@ -395,12 +407,9 @@ describe("useCanvasDeletion.deleteUndo", () => {
 
   it("restores a draft deletion once the draft has been saved", async () => {
     const input = makeInput();
-    const restoredPresentation = emptyCards();
-    deleteUndo.batch.presentation = restoredPresentation;
     const { result, key } = await deletedWithNotice(input);
     input.canvasTargetRef.current = canvasPlacementTarget({
       projectId: "project-a",
-      graphId: "main",
       draftSessionId: "draft",
       createdFromDraftProjectId: "project-a",
     });
@@ -412,7 +421,6 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(input.applyAuthoringCommands).toHaveBeenCalledWith(
       deleteUndo.batch.commands,
     );
-    expect(input.commitCardLayer).toHaveBeenCalledOnce();
     expect(input.toastManager.add).not.toHaveBeenCalled();
   });
 
@@ -427,6 +435,61 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(result.current.deleteUndo.notices).toHaveLength(0);
     expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("useCanvasDeletion.deleteGraph", () => {
+  function withGraph(callers: AuthoredGraphDocument["nodes"] = []) {
+    const step = addNodeCommand(
+      "step",
+      createWorkflowNodeData(nodeSpecFixture({ operator_id: "text.clean" })),
+      { x: 0, y: 0 },
+      "clean",
+    ).node;
+    const document: AuthoredGraphDocument = {
+      ...emptyDocument(),
+      graphs: [{ id: "clean", name: "Clean", color: DEFAULT_CANVAS_COLOR }],
+      nodes: [step, ...callers],
+    };
+    return makeInput({
+      authoredDocument: document,
+      authoredDocumentRef: { current: document },
+    });
+  }
+
+  it("removes the frame with its members and offers one Undo", async () => {
+    const input = withGraph();
+    const { result } = await renderHook(useCanvasDeletion, input);
+
+    React.act(() => result.current.deleteGraph("clean"));
+
+    expect(removals.partitionCellRemovals.mock.calls[0]?.[0]).toEqual(["step"]);
+    expect(input.applyAuthoringCommands).toHaveBeenCalledExactlyOnceWith([
+      { kind: "remove_graph", graph_id: "clean" },
+    ]);
+    expect(result.current.deleteUndo.notices).toHaveLength(1);
+  });
+
+  it("keeps a Graph that is still called and names the caller", async () => {
+    const input = withGraph([
+      {
+        ...addNodeCommand(
+          "call",
+          createWorkflowNodeData(nodeSpecFixture({ operator_id: "clean" })),
+          { x: 400, y: 0 },
+        ).node,
+        kind: "call",
+      },
+    ]);
+    const { result } = await renderHook(useCanvasDeletion, input);
+
+    React.act(() => result.current.deleteGraph("clean"));
+
+    expect(input.setRunError).toHaveBeenCalledExactlyOnceWith(
+      "“Clean” is still called from outside any Graph. Remove those call nodes first.",
+    );
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
   });
 });
 

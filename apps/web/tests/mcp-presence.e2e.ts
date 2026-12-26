@@ -23,10 +23,6 @@ test("the owner's MCP client edits the live canvas as a separate participant", a
   await expectDraftSaved(handles);
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
-  await expect(browser).toHaveURL(/[?&]graph=[^&]+/);
-  const graphId = await browser.evaluate(() =>
-    new URL(window.location.href).searchParams.get("graph"),
-  );
   const owner = await apiAs(person);
   const agent = await researchClient(app.baseUrl, owner, workspaceId, [
     "view_project",
@@ -35,7 +31,6 @@ test("the owner's MCP client edits the live canvas as a separate participant", a
   try {
     await agent.call("add_nodes", {
       project_id: projectId,
-      graph_id: graphId,
       nodes: [
         {
           id: "research-count",

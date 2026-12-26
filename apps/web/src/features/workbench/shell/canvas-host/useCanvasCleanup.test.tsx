@@ -29,7 +29,7 @@ vi.mock("../workbench-cell-canvas-cleanup", async (importOriginal) => ({
 const mounted: HTMLElement[] = [];
 
 function emptyCards(): ArtifactCardCanvasState {
-  return { nodes: [], edges: [], bindings: [], annotations: [], views: [] };
+  return { nodes: [], edges: [], bindings: [], notes: [], views: [] };
 }
 
 function makeInput(
@@ -44,19 +44,26 @@ function makeInput(
   return {
     workspaceId: "workspace-1",
     projectId: "project-1",
-    openGraphId: "graph-1",
     registry: {} as UseCanvasCleanupInput["registry"],
     running: false,
     localAuthoringEnabledRef: { current: true },
     authoredDocumentRef: {
-      current: { name: "graph", nodes: [], edges: [], origins: [], agents: [] },
+      current: {
+        name: "graph",
+        graphs: [],
+        nodes: [],
+        edges: [],
+        origins: [],
+        cards: [],
+        bindings: [],
+        notes: [],
+        views: [],
+      },
     },
     cardLayerRef: { current: cards },
     nodesRef: { current: [] },
     applyAuthoringCommands: vi.fn(),
-    commitCardLayer: vi.fn(() => true),
-    selectedNodeIdSet: new Set<string>(),
-    selectedAgentIds: new Set<string>(),
+    selectedIds: [],
     nodeInstanceStates: {},
     collapsedAppendices: new Set<string>(),
     configSections: {},
@@ -74,21 +81,20 @@ function makeInput(
 }
 
 /** A plan that changes one card and leaves the presentation object alone. */
-function changedPlan(input: UseCanvasCleanupInput) {
+function changedPlan() {
   return {
     changed: true,
     graphCommands: [],
-    nextCardLayer: input.cardLayerRef.current,
     affectedCardCount: 2,
     experimentCount: 0,
     bounds: null,
     undoSnapshot: {
-      nodeSnapshots: new Map(),
-      agentSnapshots: new Map(),
+      nodes: new Map(),
+      cards: new Map(),
+      notes: new Map(),
       edgeRouteOffsets: new Map(),
-      cardSnapshots: new Map(),
-      cardEdgeRouteOffsets: new Map(),
-      annotationSnapshots: new Map(),
+      cardRouteOffsets: new Map(),
+      emptyGraphs: new Map(),
     },
   };
 }
@@ -183,7 +189,7 @@ describe("cleanup layout preference", () => {
 describe("useCanvasCleanup history and toast", () => {
   it("finishes a pending cleanup when a Run starts while the planner loads", async () => {
     const input = makeInput();
-    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan());
     const { result } = await renderHook(() => {
       const [running, setRunning] = React.useState(false);
       const cleanup = useCanvasCleanup({ ...input, running });
@@ -202,7 +208,7 @@ describe("useCanvasCleanup history and toast", () => {
 
   it("accepts cleanup during a Run and ignores a second request while loading", async () => {
     const input = makeInput({ running: true });
-    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan());
     const { result } = await renderHook(useCanvasCleanup, input);
 
     await React.act(async () => {
@@ -217,20 +223,10 @@ describe("useCanvasCleanup history and toast", () => {
     "allows %s during a Run once authoring is restored",
     async (action) => {
       const input = makeInput();
-      const cards = input.cardLayerRef.current;
-      cards.edges = [
-        {
-          id: "wire",
-          source: "node",
-          target: "card",
-          targetHandle: "card-input",
-          data: { sourcePortName: "result" },
-        },
-      ];
-      const first = changedPlan(input);
-      const second = changedPlan(input);
-      first.undoSnapshot.cardEdgeRouteOffsets.set("wire", { x: 25, y: 0 });
-      second.undoSnapshot.cardEdgeRouteOffsets.set("wire", { x: 50, y: 0 });
+      const first = changedPlan();
+      const second = changedPlan();
+      first.undoSnapshot.cardRouteOffsets.set("card", { x: 25, y: 0 });
+      second.undoSnapshot.cardRouteOffsets.set("card", { x: 50, y: 0 });
       planner.planWorkbenchCanvasCleanup
         .mockReturnValueOnce(first)
         .mockReturnValueOnce(second);
@@ -246,23 +242,17 @@ describe("useCanvasCleanup history and toast", () => {
       expect(result.current.undoCount).toBe(2);
       expect(result.current.toast).toBe(toast);
 
-      expect(input.commitCardLayer).not.toHaveBeenCalled();
+      expect(input.applyAuthoringCommands).toHaveBeenCalledTimes(2);
       input.localAuthoringEnabledRef.current = true;
       await React.act(() => result.current[action]());
 
       expect(result.current.undoCount).toBe(action === "undo" ? 1 : 0);
-      expect(input.commitCardLayer).toHaveBeenCalledTimes(1);
-      const [restore] = vi.mocked(input.commitCardLayer).mock.calls[0]!;
-      expect(restore(cards).edges[0]?.data?.routeOffset).toEqual({
-        x: action === "undo" ? 50 : 25,
-        y: 0,
-      });
     },
   );
 
   it("resets the history when the open graph changes", async () => {
     const input = makeInput();
-    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan());
     const { result, rerender } = await renderHook(useCanvasCleanup, input);
     expect(result.current.undoCount).toBe(0);
 
@@ -272,19 +262,19 @@ describe("useCanvasCleanup history and toast", () => {
     expect(result.current.undoCount).toBe(1);
     expect(result.current.toast).not.toBeNull();
 
-    await rerender({ ...input, openGraphId: "graph-2" });
+    await rerender({ ...input, projectId: "project-2" });
     expect(result.current.undoCount).toBe(0);
     expect(result.current.toast).toBeNull();
 
     // Back on the first graph nothing was lost: the history stayed under its
     // own target key.
-    await rerender({ ...input, openGraphId: "graph-1" });
+    await rerender({ ...input, projectId: "project-1" });
     expect(result.current.undoCount).toBe(1);
   });
 
   it("hides the toast while the engine-connect notice stands", async () => {
     const input = makeInput();
-    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan());
     const { result, rerender } = await renderHook(useCanvasCleanup, input);
     await React.act(async () => {
       await result.current.run("all");
@@ -308,7 +298,7 @@ describe("useCanvasCleanup history and toast", () => {
 
   it("dismissToast clears the toast and keeps the undo stack", async () => {
     const input = makeInput();
-    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan());
     const { result } = await renderHook(useCanvasCleanup, input);
     await React.act(async () => {
       await result.current.run("all");
@@ -333,7 +323,7 @@ describe("useCanvasCleanup history and toast", () => {
 
     const input = makeInput();
     planner.planWorkbenchCanvasCleanup.mockReturnValue({
-      ...changedPlan(input),
+      ...changedPlan(),
       changed: false,
     });
     const { result } = await renderHook(useCanvasCleanup, input);

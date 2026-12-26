@@ -107,6 +107,8 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
   await browser.locator("[data-view-canvas]").click();
   const cards = browser.locator('[data-cell-card="true"]');
   await expect(cards).toHaveCount(2);
+  // Placing a card centres it, which would slide the step under the open panel.
+  await screen.getByRole("button", { name: "Hide panel" }).click();
   const place = sheet.getByRole("button", { name: "Place Table on canvas" });
   await place.click();
   await expect(cards).toHaveCount(3);

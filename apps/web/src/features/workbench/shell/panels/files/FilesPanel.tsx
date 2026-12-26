@@ -122,9 +122,7 @@ export function FilesPanel(panel: PanelContext) {
     if (!itemsOf && filter === "all" && !query) return files.model;
     const input = files.modelInput;
     const graphs = itemsOf
-      ? input.graphs.map((graph) =>
-          graph.id === input.openGraphId ? { ...graph, itemsOf } : graph,
-        )
+      ? input.graphs.map((graph) => ({ ...graph, itemsOf }))
       : input.graphs;
     return projectFilesModel({ ...input, graphs, filter, query });
   }, [files, filter, itemsOf, query]);

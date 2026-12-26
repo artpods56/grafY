@@ -13,7 +13,7 @@ an error, never a default.** A missing implementation digest or registration rai
 ``unknown_operator``. A placeholder digest or a silent ``NEVER`` would hand a wrong
 result back as fresh, which is the one failure this design cannot take back.
 
-Secret revisions are resolved by ``(project, graph, node)``, never by call path:
+Secret revisions are resolved by ``(project, node)``, never by call path:
 a secret belongs to the node, and a Graph called twice runs under one
 credential, so both calls must fingerprint the same way.
 """
@@ -24,12 +24,12 @@ from types import MappingProxyType
 from typing import Protocol
 from uuid import UUID
 
-from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.kernel.facts import FingerprintFacts
 from grafy_core.kernel.implementation_digests import ImplementationDigests
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import CALL_NODE_KIND, ProjectDocument
+from grafy_core.kernel.project import CanvasDocument, is_call_node
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeRegistration,
@@ -49,13 +49,13 @@ UNAVAILABLE_SECRET_REVISION = "unavailable"
 _NO_SECRETS: Mapping[str, str] = MappingProxyType({})
 
 
-def _operator_named(node: GraphNode) -> str:
+def _operator_named(node: CanvasNode) -> str:
     return f"{node.operator_id}@{node.operator_version}"
 
 
 def _catalog_registration(
     registry: PluginRegistry,
-    node: GraphNode,
+    node: CanvasNode,
 ) -> NodeRegistration:
     """The catalog entry a node runs, or the rejection that it has none."""
     try:
@@ -92,7 +92,7 @@ def _config_validation_summary(exc: ValidationError) -> tuple[str | None, str]:
 
 def _effective_config(
     registration: NodeRegistration,
-    node: GraphNode,
+    node: CanvasNode,
 ) -> Mapping[str, JsonValue]:
     """The node's configuration as its own contract sees it.
 
@@ -119,8 +119,9 @@ def _effective_config(
 class SecretRevisionResolver(Protocol):
     """The revision one node secret is currently at.
 
-    The identity carries project, Graph and node — never a call path — because
-    the secret belongs to the node, not to the route taken to reach it.
+    The identity carries project and node — never a call path — because the secret
+    belongs to the node, not to the route taken to reach it. ``graph_id`` is part of
+    the resolver port only for compatibility (ADR 0041), so it is always ``None``.
     """
 
     async def cache_revision(
@@ -128,7 +129,7 @@ class SecretRevisionResolver(Protocol):
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
+        graph_id: str | None,
         node_id: str,
         name: str,
         dependencies: Mapping[str, JsonValue],
@@ -141,9 +142,9 @@ class ApplicationFacts:
 
     registry: PluginRegistry
     digests: ImplementationDigests
-    secrets: Mapping[tuple[str, str], Mapping[str, str]]
+    secrets: Mapping[str, Mapping[str, str]]
 
-    def implementation_digest(self, node: GraphNode) -> str:
+    def implementation_digest(self, node: CanvasNode) -> str:
         try:
             return self.digests.implementation_digest(node)
         except KeyError:
@@ -153,11 +154,11 @@ class ApplicationFacts:
                 node_id=node.id,
             ) from None
 
-    def cache_policy(self, node: GraphNode) -> NodeCachePolicy:
+    def cache_policy(self, node: CanvasNode) -> NodeCachePolicy:
         return _catalog_registration(self.registry, node).cache_policy
 
     def secret_revisions(self, key: InstanceKey) -> Mapping[str, str]:
-        return self.secrets.get((key.graph_id, key.node_id), _NO_SECRETS)
+        return self.secrets.get(key.node_id, _NO_SECRETS)
 
 
 class ApplicationFactsFactory:
@@ -165,7 +166,7 @@ class ApplicationFactsFactory:
 
     The catalog and its implementation digests are deployment-wide and built at
     startup; secret revisions are the only per-document reading, and they are
-    taken once per ``(graph, node)`` here rather than once per fingerprint.
+    taken once per node here rather than once per fingerprint.
     """
 
     def __init__(
@@ -184,7 +185,7 @@ class ApplicationFactsFactory:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        document: ProjectDocument,
+        document: CanvasDocument,
     ) -> FingerprintFacts:
         secrets = await self._secret_revisions(
             workspace_id=workspace_id,
@@ -202,42 +203,39 @@ class ApplicationFactsFactory:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        document: ProjectDocument,
-    ) -> Mapping[tuple[str, str], Mapping[str, str]]:
-        """Every declared secret of every node, resolved once per ``(graph, node)``.
+        document: CanvasDocument,
+    ) -> Mapping[str, Mapping[str, str]]:
+        """Every declared secret of every node, resolved once per node.
 
         A node with no declared secret inputs contributes nothing. A node this
         build does not register stops the whole document, rather than only the
-        Graph someone happened to run: the catalog cannot describe any node of
-        this Project well enough for its fingerprints to be trusted, and an
-        operator id is not scoped to one Graph.
+        steps someone happened to run: the catalog cannot describe any node of
+        this Project well enough for its fingerprints to be trusted.
 
         Unlike per-invocation execution, nothing here waits for cache policy
         ``EXACT``: a secret revision is part of what the node runs, so it enters
         the fingerprint of a node that never reuses its result too.
         """
-        resolved: dict[tuple[str, str], Mapping[str, str]] = {}
-        for graph in document.graphs:
-            for node in graph.document.nodes:
-                if node.kind == CALL_NODE_KIND:
-                    continue
-                registration = _catalog_registration(self._registry, node)
-                if not registration.secret_inputs:
-                    continue
-                effective = _effective_config(registration, node)
-                resolved[(graph.id, node.id)] = MappingProxyType(
-                    {
-                        secret_input.name: await self._cache_revision(
-                            workspace_id=workspace_id,
-                            project_id=project_id,
-                            graph_id=graph.id,
-                            node_id=node.id,
-                            secret_input=secret_input,
-                            effective_config=effective,
-                        )
-                        for secret_input in registration.secret_inputs
-                    }
-                )
+        resolved: dict[str, Mapping[str, str]] = {}
+        for node in document.nodes:
+            if is_call_node(node):
+                continue
+            registration = _catalog_registration(self._registry, node)
+            if not registration.secret_inputs:
+                continue
+            effective = _effective_config(registration, node)
+            resolved[node.id] = MappingProxyType(
+                {
+                    secret_input.name: await self._cache_revision(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        node_id=node.id,
+                        secret_input=secret_input,
+                        effective_config=effective,
+                    )
+                    for secret_input in registration.secret_inputs
+                }
+            )
         return MappingProxyType(resolved)
 
     async def _cache_revision(
@@ -245,7 +243,6 @@ class ApplicationFactsFactory:
         *,
         workspace_id: UUID,
         project_id: UUID,
-        graph_id: str,
         node_id: str,
         secret_input: NodeSecretInput,
         effective_config: Mapping[str, JsonValue],
@@ -254,7 +251,7 @@ class ApplicationFactsFactory:
         if missing:
             raise RunRejectedError(
                 "invalid_document",
-                f"Node {node_id!r} of graph {graph_id!r} cannot resolve the "
+                f"Node {node_id!r} cannot resolve the "
                 f"dependencies of secret {secret_input.name!r}: " + ", ".join(missing),
                 node_id=node_id,
                 field=missing[0],
@@ -267,7 +264,7 @@ class ApplicationFactsFactory:
             return await self._secrets.cache_revision(
                 workspace_id=workspace_id,
                 project_id=project_id,
-                graph_id=graph_id,
+                graph_id=None,
                 node_id=node_id,
                 name=secret_input.name,
                 dependencies=dependencies,

@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from grafy_api.features.runs.service import RunService
-from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     FakeComputationRunnerFactory,
     FakeProjectDocumentSource,
@@ -26,9 +25,7 @@ def test_the_concurrency_budget_must_be_at_least_one(
     for concurrency in (0, -1):
         with pytest.raises(ValueError, match="concurrency"):
             RunService(
-                documents=FakeProjectDocumentSource(
-                    ProjectDocument(graphs=(main_graph(),))
-                ),
+                documents=FakeProjectDocumentSource(main_graph()),
                 uow_factory=FakeUnitOfWorkFactory(),
                 result_store_factory=FakeResultStoreFactory(),
                 facts=facts_factory(catalog),

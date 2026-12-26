@@ -4,13 +4,14 @@ Accepted for the workbench. Amends the authoring vocabulary in ADR 0020 and
 the navigation in ADR 0026. Execution and the call interface stay compatible.
 Amended by [ADR 0040](../adr/0040-graph-ports-are-derived.md): a callable
 Graph's ports are derived from what its steps leave open, not declared.
+Amended by [ADR 0041](../adr/0041-single-project-canvas.md): a Project holds one
+canvas, and a named graph on it is the Graph that can be called.
 
 ## Boundaries
 
 - Workspace owns membership and Library. Project owns collaboration, history,
   its graph definitions, data references and Views.
-- Opening a Project without an explicit target opens its first stored
-  definition. An empty Project creates that definition on demand.
+- Opening a Project opens its canvas. A new one is empty.
 - Connecting unassigned steps produces anonymous graphs. Compute weakly
   connected components of enabled edges between those steps. An isolated
   unassigned step remains loose. Component identifiers have no durable meaning.
@@ -31,25 +32,14 @@ Graph's ports are derived from what its steps leave open, not declared.
   the whole selection. Without either, Run keeps the canvas scope. Engines
   are dependencies rather than independent targets. All scopes use the same
   dependency rules.
-- Every graph definition can be called by a sibling, and its ports are
-  derived from what its steps leave open (ADR 0040). Creating one is an explicit
-  action: **Reuse as a step** copies a named graph's members into a new
-  definition, and edges crossing the frame are left behind. Creating a named
-  graph on the canvas never allocates a sibling definition. All existing
-  definitions, call sites, ids, links and deep links remain available.
+- Every Graph can be called where it stands, and its ports are derived from what its
+  steps leave open to each other. Nothing is copied to make it callable.
 
 ## Storage
 
-- Retain the ProjectDocument JSON shape, schema version, and annotation kind
-  `section`. The annotation id becomes the graph id within the canvas. Its
-  title and colour survive. `member_ids` in that presentation is the whole
-  membership. It is never inferred from positions, and an empty list is an empty
-  graph. Sections stored before the list existed became empty named graphs
-  ([ADR 0038](../adr/0038-clean-break-compatibility-purge.md)).
-- A presentation replacement always sends `views`. It never keeps the stored
-  ones by leaving the field out.
-- Keep this metadata in presentation. The call graph, execution plan, result
-  identity, fingerprints, permissions and record lineage do not depend on it.
+ADR 0041 holds the stored shape. Membership is the `graph_id` of a node, card or note,
+and is never inferred from positions. A Graph without members is an empty frame at its
+`empty_position`.
 
 ## Data
 
@@ -64,8 +54,6 @@ explicit operation.
 
 ## Views
 
-A View belongs to its Project. Retain its owning definition as a storage
-coordinate for existing layouts and links. Resolve project-wide navigation by
-the pair of definition and view ids. Do not guess when old ids collide.
+A View belongs to its Project and is addressed by its id.
 Sharing a link cannot grant access. A reviewer needs separate permission to
 submit decisions, and that permission cannot authorize ordinary canvas edits.

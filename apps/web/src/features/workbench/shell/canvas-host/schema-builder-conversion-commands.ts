@@ -1,4 +1,4 @@
-import type { NodeSpec } from "@/lib/api";
+import type { CanvasCard, NodeSpec } from "@/lib/api";
 
 import { originBelongsToCard } from "../../artifacts/artifact-card";
 import type { ArtifactCardNode } from "../../artifacts/card-presentation";
@@ -31,7 +31,7 @@ export function prepareSchemaBuilderCommands({
 }: {
   nodeId: string;
   spec: NodeSpec;
-  card: ArtifactCardNode;
+  card: CanvasCard;
   plan: SchemaBuilderConversion;
   origins: readonly AuthoredGraphOrigin[];
   idFor: () => string;
@@ -40,7 +40,7 @@ export function prepareSchemaBuilderCommands({
   builder.config = { ...builder.config, ...plan.config };
   builder.inputPlugs = [];
   const commands: GraphCommand[] = [
-    addNodeCommand(nodeId, builder, card.position),
+    addNodeCommand(nodeId, builder, card.position, card.graph_id ?? null),
   ];
   if (origins.length)
     commands.push({
@@ -65,7 +65,11 @@ export function prepareSchemaBuilderCommands({
     });
   }
 
+  commands.push({ kind: "remove_cards", card_ids: [card.id] });
+
+  // The card comes back first: an origin only keeps an owner the canvas has.
   const undo: GraphCommand[] = [
+    { kind: "add_card", card },
     { kind: "remove_nodes", node_ids: [nodeId] },
     ...origins.map((origin): GraphCommand => ({ kind: "add_origin", origin })),
   ];

@@ -1,7 +1,8 @@
-import type {
-  AuthoredGraphDocument,
-  AuthoredGraphEdge,
-  AuthoredGraphNode,
+import {
+  emptyCanvasDocument,
+  type AuthoredGraphDocument,
+  type AuthoredGraphEdge,
+  type AuthoredGraphNode,
 } from "@/features/workbench/authoring/graph-document";
 import { defaultNodeConfig } from "@/features/workbench/authoring/types";
 import { CELL_SIZE } from "@/features/workbench/cell-canvas/cell-model";
@@ -38,6 +39,7 @@ function fixtureNode(
     config: { ...defaultNodeConfig(spec), ...config },
     input_plugs: [],
     artifact_type_bindings: [],
+    refresh_generation: 0,
   };
 }
 
@@ -96,6 +98,7 @@ const companySchema = {
  * gutters leave room for the router's tracks and stubs.
  */
 export const branchesDocument: AuthoredGraphDocument = {
+  ...emptyCanvasDocument(),
   name: "Parallel structured extraction",
   nodes: [
     fixtureNode(BRANCH_NODE_IDS.text, "text.input", 0, 10, {
@@ -146,6 +149,4 @@ export const branchesDocument: AuthoredGraphDocument = {
       "json_schema",
     ),
   ],
-  origins: [],
-  agents: [],
 };

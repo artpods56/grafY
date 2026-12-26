@@ -20,10 +20,6 @@ if TYPE_CHECKING:
     from grafy_persistence.database import Database
 
     from grafy_api.bootstrap.workbench import WorkbenchComponents
-    from grafy_api.features.agents.conversations import AgentConversationService
-    from grafy_api.features.agents.keys import AgentKeyService
-    from grafy_api.features.agents.model_resolution import AgentModelResolver
-    from grafy_api.features.agents.service import AgentService
     from grafy_api.features.credentials.service import CredentialService
     from grafy_api.features.feedback.service import FeedbackService
     from grafy_api.features.node_fields.service import NodeFieldOptionsService
@@ -49,14 +45,6 @@ class AppResources(RequestResources[RunService]):
     credentials: CredentialService
     # Reports people send about the app; read and triaged only by operators.
     feedback: FeedbackService
-    # Agent history, its write-only key, and the model its next turn will dial. The
-    # send/cancel routes and the room frames own everything above these three.
-    agent_keys: AgentKeyService
-    agent_conversations: AgentConversationService
-    agent_models: AgentModelResolver
-    # The turn runtime is the one Agent owner that holds tasks and open model clients, so
-    # it is the one with something to stop, and it is what startup recovery marks interrupted.
-    agent_turns: AgentService
     project_room_hub: ProjectRoomHub
     node_preview_hub: NodePreviewHub
     auto_checkpointer: ProjectAutoCheckpointer
@@ -70,9 +58,6 @@ class AppResources(RequestResources[RunService]):
             await connection.execute(text("SELECT 1"))
 
     async def cleanup(self) -> None:
-        # Turns first, while the room still exists: a turn's last act is to publish the
-        # text it finished with, and a hub that has already shut down cannot carry it.
-        await self.agent_turns.close()
         await self.node_preview_hub.shutdown()
         await self.project_room_hub.shutdown()
         await self.auto_checkpointer.shutdown()

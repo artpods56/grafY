@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.graph_documents import CanvasOrigin
 from grafy_core.kernel.instances import (
     BrokenConnection,
     ExpandedGraph,
@@ -38,7 +38,7 @@ class UnknownToolInstanceError(ValueError):
 def with_arguments(
     graph: ExpandedGraph,
     key: InstanceKey,
-    arguments: Sequence[GraphOrigin],
+    arguments: Sequence[CanvasOrigin],
     *,
     config_overrides: Mapping[str, object] = MappingProxyType({}),
 ) -> ExpandedGraph:
@@ -92,7 +92,7 @@ def with_port_arguments(
     graph: ExpandedGraph,
     key: InstanceKey,
     port: str,
-    arguments: Sequence[GraphOrigin],
+    arguments: Sequence[CanvasOrigin],
     *,
     instance_plugs: bool,
 ) -> ExpandedGraph:
@@ -146,7 +146,7 @@ def _instance(graph: ExpandedGraph, key: InstanceKey) -> ExpandedInstance:
     instance = graph.instances.get(key)
     if instance is None:
         raise UnknownToolInstanceError(
-            f"node {key.node_id!r} of graph {key.graph_id!r} is not an instance "
+            f"node {key.node_id!r} is not an instance "
             f"at call path {'/'.join(key.call_path) or '(root)'}"
         )
     return instance

@@ -23,6 +23,7 @@ import {
 } from "../dialogs/gis-layer/gis-layer-reducer";
 import type { useCardLayerCommands } from "../workbench-card-layer";
 import { planGisLayer } from "./gis-layer-plan";
+import { graphIdOfCard, obstaclesInGraph } from "./graph-placement";
 import type { CanvasFilePlacement } from "./useCanvasFilePlacement";
 import type { CanvasScene } from "./useCanvasScene";
 
@@ -42,6 +43,8 @@ export type UseGisLayerPlacementInput = {
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   /** The canvas's cards, for free-cell placement; null before there is a scene. */
   cellScene: CanvasScene["cellScene"];
+  /** The Graph whose frame is under a point, or null outside every frame. */
+  graphAtPoint: (point: XYPosition) => string | null;
   applyAuthoringCommands: ApplyAuthoringCommands;
   commitCardLayer: CommitCardLayer;
   canvasSelection: CanvasSelection;
@@ -67,6 +70,7 @@ export function useGisLayerPlacement({
   edgesRef,
   authoredDocumentRef,
   cellScene,
+  graphAtPoint,
   applyAuthoringCommands,
   commitCardLayer,
   canvasSelection,
@@ -83,6 +87,12 @@ export function useGisLayerPlacement({
           ? state.files[tab]
           : null;
       const ready = file?.phase === "ready" ? file : null;
+      const at = anchor ?? visibleCanvasPoint();
+      // A layer for a map that is there already joins the Graph of that map.
+      const graphId =
+        state.mapTarget.kind === "existing"
+          ? graphIdOfCard(authoredDocumentRef.current, state.mapTarget.nodeId)
+          : graphAtPoint(at);
       const plan = planGisLayer({
         tab,
         title: resolvedGisLayerTitle(state),
@@ -103,8 +113,9 @@ export function useGisLayerPlacement({
         })),
         edges: edgesRef.current,
         origins: authoredDocumentRef.current.origins,
-        cards: cellScene?.graph.cards ?? [],
-        anchor: anchor ?? visibleCanvasPoint(),
+        cards: obstaclesInGraph(cellScene?.graph.cards ?? [], graphId),
+        graphId,
+        anchor: at,
       });
       if (!plan) return false;
 
@@ -115,6 +126,7 @@ export function useGisLayerPlacement({
           const added: ArtifactCardNode = {
             id: card.id,
             type: ARTIFACT_CARD_NODE_TYPE,
+            graphId,
             position: card.position,
             selected: true,
             data: { layout: null, mode: null, artifactRef: card.value },
@@ -126,7 +138,7 @@ export function useGisLayerPlacement({
       applyAuthoringCommands(plan.commands);
       canvasSelection.selectOnly({
         nodeIds: plan.nodeIds,
-        artifactCardIds: card ? [card.id] : [],
+        cardIds: card ? [card.id] : [],
       });
       cellCanvasHandle?.viewportHandle.fitBounds(plan.bounds, 0.2, 1);
       return true;
@@ -139,6 +151,7 @@ export function useGisLayerPlacement({
       cellScene,
       commitCardLayer,
       edgesRef,
+      graphAtPoint,
       localAuthoringEnabledRef,
       nodesRef,
       registry,

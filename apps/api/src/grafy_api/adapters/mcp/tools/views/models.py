@@ -182,7 +182,7 @@ class CallArgument(ToolModel):
     """One input of the bound tool. Send exactly one of artifact, sequence, inline."""
 
     port: GraphIdentifier = Field(
-        description="A node's input port, or a Graph's public input name"
+        description="A node's input port, or a Graph's open input"
     )
     plug: GraphIdentifier | None = None
     artifact: ArtifactSpec | None = None
