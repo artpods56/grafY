@@ -22,6 +22,7 @@ from grafy_shared.config import (
     AppConfig,
     AuthConfig,
     CatalogConfig,
+    CodeExecutionConfig,
     EgressConfig,
     ExecutionConfig,
     FeedbackConfig,
@@ -61,6 +62,7 @@ class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
+    code_execution: CodeExecutionConfig = Field(default_factory=CodeExecutionConfig)
     keys: KeysConfig = Field(default_factory=KeysConfig)
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     providers: ProviderSecretsConfig = Field(default_factory=ProviderSecretsConfig)

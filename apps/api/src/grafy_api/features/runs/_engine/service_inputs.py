@@ -113,6 +113,7 @@ class ServiceInputBuilder:
                     workspace_id=self._workspace_id,
                     project_id=self._project_id,
                     graph_id=source.node.graph_id,
+                    service_revision=source.service_revision,
                     node_id=source.key.node_id,
                     call_path=source.key.call_path,
                     fingerprint=request.upstream_fingerprints.get(source.key),

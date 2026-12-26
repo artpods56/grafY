@@ -5,11 +5,13 @@ loaded and stored. ``ArtifactValues`` is the only object that opens a row,
 checks its ref, and inserts the stored object.
 """
 
+import asyncio
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from io import BytesIO
+from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
 
@@ -22,16 +24,22 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
-from grafy_core.domain.errors import NotFoundError
 from grafy_core.artifacts.lineage import (
     RECORD_LINEAGE_METADATA_KEY,
     RecordLineageDescriptor,
     build_record_lineage_document,
 )
+from grafy_core.domain.errors import NotFoundError
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
+from grafy_core.ports.storage import (
+    FileStoragePort,
+    ReadableStream,
+    SaveFileCommand,
+    StoredFile,
+)
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
+from grafy_core.workers import await_completion
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +63,23 @@ class ArtifactFiles:
         content_type: str,
         suffix: str,
     ) -> StoredFile:
-        digest = sha256(content).hexdigest()
+        return await self.save_stream(
+            spec,
+            BytesIO(content),
+            digest=sha256(content).hexdigest(),
+            content_type=content_type,
+            suffix=suffix,
+        )
+
+    async def save_stream(
+        self,
+        spec: ArtifactTypeSpec,
+        stream: ReadableStream,
+        *,
+        digest: str,
+        content_type: str,
+        suffix: str,
+    ) -> StoredFile:
         return await self.storage.save(
             SaveFileCommand(
                 bucket=self.bucket,
@@ -63,7 +87,7 @@ class ArtifactFiles:
                     f"workspaces/{self.workspace_id}/{spec.key.id}/"
                     f"v{spec.key.schema_version}/{digest}{suffix}"
                 ),
-                stream=BytesIO(content),
+                stream=stream,
                 content_type=content_type,
                 metadata={"artifact_kind": spec.key.id, "sha256": digest},
                 allow_overwrite=True,
@@ -276,11 +300,23 @@ class ArtifactValues:
     def declaration_for(self, key: ArtifactTypeKey) -> Artifact[Any] | None:
         return self._by_key.get(key)
 
-    async def open(self, ref: ArtifactRef, workspace_id: UUID) -> StoredArtifact:
+    async def references(
+        self, artifact_ids: Collection[UUID], workspace_id: UUID
+    ) -> dict[UUID, ArtifactRef]:
+        """Resolve embedded artifact IDs in the caller's Workspace."""
         async with self._uow as uow:
-            row = await uow.artifacts.get(workspace_id, ref.artifact_id)
+            rows = await uow.artifacts.get_many(workspace_id, artifact_ids)
+        return {key: row.ref() for key, row in rows.items()}
+
+    async def _row(self, artifact_id: UUID, workspace_id: UUID) -> ArtifactObject:
+        async with self._uow as uow:
+            row = await uow.artifacts.get(workspace_id, artifact_id)
         if row is None:
-            raise NotFoundError("Artifact", str(ref.artifact_id))
+            raise NotFoundError("Artifact", str(artifact_id))
+        return row
+
+    async def open(self, ref: ArtifactRef, workspace_id: UUID) -> StoredArtifact:
+        row = await self._row(ref.artifact_id, workspace_id)
         if not row.ref().matches(ref):
             raise ArtifactContractError(
                 "Artifact repository returned a different artifact ref for "
@@ -319,6 +355,59 @@ class ArtifactValues:
             node_id=context.node_context.node_id,
         )
         encoded = await declaration.write(cast(Any, value), files)
+        return await self._register(key, encoded, files, context)
+
+    async def write_staged_file(
+        self,
+        key: ArtifactTypeKey,
+        path: Path,
+        context: ArtifactWriteContext,
+        *,
+        content_type: str,
+        suffix: str,
+        filename: str,
+    ) -> ArtifactRef:
+        """Stream a confirmed file through the same object and provenance boundary."""
+        declaration = self._by_key[key]
+        files = ArtifactFiles(
+            self._storage,
+            self._bucket,
+            context.node_context.workspace_id,
+            context.node_context.node_id,
+        )
+        with path.open("rb") as stream:
+            digest = (
+                await await_completion(asyncio.to_thread(file_digest, stream, "sha256"))
+            ).hexdigest()
+            stream.seek(0)
+            stored = await files.save_stream(
+                declaration.spec,
+                stream,
+                digest=digest,
+                content_type=content_type,
+                suffix=suffix,
+            )
+        encoded = EncodedArtifact(
+            content_type=content_type,
+            byte_size=stored.byte_size,
+            sha256=stored.sha256,
+            stored=stored,
+            metadata={
+                "content_hash": stored.sha256,
+                "storage_byte_size": stored.byte_size,
+                "storage_sha256": stored.sha256,
+                "original_filename": filename,
+            },
+        )
+        return await self._register(key, encoded, files, context)
+
+    async def _register(
+        self,
+        key: ArtifactTypeKey,
+        encoded: EncodedArtifact,
+        files: ArtifactFiles,
+        context: ArtifactWriteContext,
+    ) -> ArtifactRef:
         metadata: JsonObject = dict(context.metadata)
         metadata["producer_node_id"] = context.node_context.node_id
         provenance = _provenance(context)

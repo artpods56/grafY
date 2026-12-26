@@ -69,6 +69,7 @@ class ExpandedInstance:
     connections: tuple[Connection, ...]
     origins: tuple[CanvasOrigin, ...]
     refresh_generation: int = 0
+    service_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

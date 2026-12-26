@@ -15,7 +15,7 @@ dependencies = [
     "grafy-core",
     "grafy-persistence",
     "grafy-shared",
-    "grafy-workbench[image,table]",
+    "grafy-workbench[code,image,table]",
     "httpx2",
     "pillow",
     "opentelemetry-sdk>=1.45.2,<2",

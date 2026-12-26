@@ -17,6 +17,7 @@ from grafy_core.kernel.tool_calls import (
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 from pydantic import ValidationError
 
+from grafy_api.features.runs.facts import pin_service_revisions
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     expand_targets,
@@ -116,6 +117,7 @@ class CallTool:
             project_id=project_id,
             document=document,
         )
+        called = pin_service_revisions(called, facts)
         fingerprints = compute_fingerprints(called, facts)
         fingerprint = fingerprints[key]
         called_node = called.instances[key].node

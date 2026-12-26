@@ -166,6 +166,9 @@ class NodeRuntime:
             node_context=context,
             item_index=context.invocation_index,
         )
+        context = replace(
+            context, input_provenance=provenance, artifact_metadata=metadata or {}
+        )
         try:
             # Providers called from this run publish on this node, not on the
             # service node that only built them.

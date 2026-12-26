@@ -169,7 +169,7 @@ def _element_type(node: ast.expr, aliases: Mapping[str, str]) -> str:
 
 def port_type(
     node: ast.expr, aliases: Mapping[str, str]
-) -> tuple[ArtifactTypeKey, PortShape, bool]:
+) -> tuple[ArtifactTypeKey, PortShape, bool, str]:
     element = _unwrap_optional(node, aliases)
     required = element is node
     shape = PortShape.ONE
@@ -179,4 +179,14 @@ def port_type(
     ):
         shape = PortShape.MANY
         element = element.slice
-    return ArtifactTypeKey(_element_type(element, aliases), 1), shape, required
+    identifier = _element_type(element, aliases)
+    hint = identifier.split(".")[0]
+    if identifier == "table.data":
+        name = qualified(element, aliases)
+        if name in {"pandas.DataFrame", "pd.DataFrame"}:
+            hint = "pandas"
+        elif name != "Table":
+            hint = "polars"
+    elif identifier == "text.markdown":
+        hint = "markdown"
+    return ArtifactTypeKey(identifier, 1), shape, required, hint

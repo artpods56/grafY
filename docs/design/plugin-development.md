@@ -93,6 +93,33 @@ family derives ports from Python annotations without loading the submitted
 module. Only a connected provider of `code.python_execution@1` may execute
 the source in isolation. There is no in-process fallback or SQL family.
 
+The Docker provider is disabled by default. The operator supplies a local image
+allowlist and resource ceilings through `GRAFY_CODE_EXECUTION_ENVIRONMENTS`.
+Only slugs and titles reach the field picker. The API and Docker daemon must
+see the same staged input files. Each invocation mounts those files read-only
+and returns a bounded, uncompressed tar stream over stdout. The host treats
+the stream and every result as untrusted. Prints share the bounded stderr log,
+which becomes artifact metadata, so code should avoid printing sensitive input.
+
+The host stages each distinct input once and limits their combined size to
+1 GiB. The environment's output limit bounds the archive. Values that the host
+materializes from JSON also have a 32 MiB per-item and 64 MiB combined limit.
+All Table outputs together may contain up to 100,000 rows and 2,000,000 cells,
+including sequence members. Use a file output for larger datasets. JSON and
+GeoJSON files have a 1 MiB limit per token. The host checks every output and
+resolves HTML sources in the caller's Workspace before saving any file or raster.
+Only the exclusive API owner sweeps deployment containers at startup. During
+normal operation cleanup retries target individual failed removals, since other
+containers may still belong to active Runs. Cleanup stops when a container is
+gone or after ten failed attempts, at which point the host logs its identifier.
+
+Planning resolves each selected local image to its OCI ID and the container
+runs that exact ID even if the tag moves while the Run is queued. The image
+and deployment limits enter the provider fingerprint. Python steps follow the
+refresh generation by default. Enabling `deterministic_cache` allows reuse on
+refresh, so it is appropriate only for functions determined by their inputs,
+source and runtime image.
+
 Registration rules enforced in `Plugin.node`:
 - Every node class must define its own non-empty `__doc__`
   (`node_class.__dict__.get("__doc__")`), so `ABC.__doc__` can never leak into

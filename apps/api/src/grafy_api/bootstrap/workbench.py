@@ -6,6 +6,10 @@ from pathlib import Path
 
 from grafy_core.artifacts.documents import FILE_ARTIFACTS
 from grafy_core.providers.egress import EgressPolicy, default_egress_policy
+from grafy_core.contracts.code_execution import (
+    CodeExecutionEnvironmentSpec,
+    CodeExecutionPolicy,
+)
 from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.nodes.context import NodePreviewReporter, NodeProgressReporter
@@ -22,7 +26,7 @@ from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
 from grafy_core.runtime.port_check import check_port_declarations
-from grafy_shared.config import ExecutionConfig
+from grafy_shared.config import CodeExecutionConfig, ExecutionConfig
 from grafy_shared.config.provider_cache import DEFAULT_TTL_SECONDS
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
@@ -102,11 +106,23 @@ class ComputationLimits:
         )
 
 
+def code_execution_policy(config: CodeExecutionConfig) -> CodeExecutionPolicy:
+    return CodeExecutionPolicy(
+        enabled=config.code_execution_enabled,
+        docker_binary=config.code_execution_docker_binary,
+        environments={
+            name: CodeExecutionEnvironmentSpec(**spec.model_dump())
+            for name, spec in config.code_execution_environments.items()
+        },
+    )
+
+
 def build_workbench_components(
     *,
     plugin_registry: PluginRegistry | None = None,
     workspace: Path,
     limits: ComputationLimits | None = None,
+    code_execution: CodeExecutionPolicy | None = None,
     unit_of_work: LibraryUnitOfWorkPort,
     storage: FileStoragePort | None = None,
     storage_backend: str = "local",
@@ -189,6 +205,7 @@ def build_workbench_components(
         mask_cache=raster_mask_cache,
     )
     plugin_context = PluginRuntimeContext(
+        code_execution=code_execution,
         workspace=resolved_workspace,
         storage=resolved_storage,
         uow=uow,
@@ -321,4 +338,5 @@ __all__ = [
     "ComputationLimits",
     "WorkbenchComponents",
     "build_workbench_components",
+    "code_execution_policy",
 ]

@@ -10,6 +10,10 @@ configuration. See ``docs/adr/0011-shared-configuration-is-a-leaf-package.md``.
 from grafy_shared.config.app import AppConfig
 from grafy_shared.config.auth import AuthConfig
 from grafy_shared.config.catalog import CatalogConfig
+from grafy_shared.config.code_execution import (
+    CodeExecutionConfig,
+    CodeExecutionEnvironmentConfig,
+)
 from grafy_shared.config.egress import EgressConfig
 from grafy_shared.config.execution import ExecutionConfig
 from grafy_shared.config.feedback import FeedbackConfig
@@ -32,6 +36,8 @@ __all__ = [
     "AppConfig",
     "AuthConfig",
     "CatalogConfig",
+    "CodeExecutionConfig",
+    "CodeExecutionEnvironmentConfig",
     "EgressConfig",
     "ExecutionConfig",
     "FeedbackConfig",

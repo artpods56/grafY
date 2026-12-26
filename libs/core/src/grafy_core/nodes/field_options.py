@@ -74,6 +74,7 @@ class FieldOptionsContext:
     config: Mapping[str, JsonValue]
     secrets: Mapping[str, ResolvedNodeSecret]
     http_client: httpx.AsyncClient
+    python_environments: tuple[FieldOption, ...] = ()
 
 
 type NodeFieldOptionsProvider = Callable[

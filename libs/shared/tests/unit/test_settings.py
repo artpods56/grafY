@@ -8,6 +8,7 @@ from grafy_shared.config import (
     AppConfig,
     AuthConfig,
     CatalogConfig,
+    CodeExecutionConfig,
     EgressConfig,
     ExecutionConfig,
     FeedbackConfig,
@@ -29,6 +30,7 @@ CONFIG_SECTIONS: tuple[
         AppConfig
         | AuthConfig
         | CatalogConfig
+        | CodeExecutionConfig
         | KeysConfig
         | ExecutionConfig
         | ProviderCacheConfig
@@ -46,6 +48,7 @@ CONFIG_SECTIONS: tuple[
     AppConfig,
     AuthConfig,
     CatalogConfig,
+    CodeExecutionConfig,
     KeysConfig,
     ExecutionConfig,
     ProviderCacheConfig,
@@ -375,3 +378,19 @@ def test_tracing_settings_can_be_constructed_by_field_name() -> None:
     assert config.otel_enabled is True
     assert config.otel_exporter_otlp_endpoint == "http://collector:4318"
     assert config.logfire_token == SecretStr("pylf_v1_us_x")
+
+
+def test_python_environments_replace_the_deployment_allowlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRAFY_CODE_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv(
+        "GRAFY_CODE_EXECUTION_ENVIRONMENTS",
+        '{"research":{"title":"Research","image":"approved:1","max_cpus":0.5}}',
+    )
+
+    section = CodeExecutionConfig()
+
+    assert section.code_execution_enabled
+    assert list(section.code_execution_environments) == ["research"]
+    assert section.code_execution_environments["research"].max_cpus == 0.5

@@ -6,10 +6,12 @@ egress-pinned client a credential check uses, and keeps a secret out of whatever
 comes back.
 """
 
+from dataclasses import replace
 from uuid import UUID
 
 from grafy_core.nodes.field_options import (
     FieldOption,
+    FieldOptionsContext,
     FieldOptionsResult,
     FieldOptionsStatus,
 )
@@ -36,9 +38,11 @@ class NodeFieldOptionsService:
         *,
         node_secrets: NodeFieldSecretResolver,
         credentials: NodeFieldCredentialProvider,
+        python_environments: tuple[FieldOption, ...] = (),
     ) -> None:
         self._node_secrets = node_secrets
         self._credentials = credentials
+        self._python_environments = python_environments
 
     async def resolve_field_options(
         self,
@@ -81,8 +85,14 @@ class NodeFieldOptionsService:
                     total_count=len(options),
                     curated=True,
                 )
+
+        async def configured(context: FieldOptionsContext) -> FieldOptionsResult:
+            return await provider(
+                replace(context, python_environments=self._python_environments)
+            )
+
         return await self._credentials.list_provider_field_options(
-            provider=provider,
+            provider=configured,
             config=bundle.config,
             secrets=bundle.secrets,
             actor_user_id=actor_user_id,

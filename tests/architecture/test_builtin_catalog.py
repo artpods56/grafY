@@ -25,6 +25,7 @@ from grafy_core.contracts.table import TABLE_DATA
 from grafy_workbench.catalog import build_builtin_registry
 
 EXPECTED_BUILTIN_OPERATORS = {
+    ("code.docker", 1),
     ("python.execute", 1),
     ("image.select_tiff_window", 1),
     ("image.draw_regions", 1),

@@ -14,6 +14,7 @@ dependencies = [
 # Named after the family subpackage that uses it, so that implementation identity
 # can tell which operators a dependency upgrade reaches (ADR 0020).
 [project.optional-dependencies]
+code = ["ijson>=3.5.1"]
 image = ["pillow"]
 table = ["openpyxl>=3.1.5"]
 
