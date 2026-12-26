@@ -1,4 +1,4 @@
-"""Service connections and mapped lists in ``GraphBuilder.connect``.
+"""Service connections, mapped lists and accepted types in ``GraphBuilder``.
 
 The operators mirror the production chain an agent wires over MCP: an OCR engine
 into a page reader, then pages read and extracted one by one and stacked again.
@@ -26,6 +26,8 @@ from grafy_core.nodes import PortShape
 IMAGE = ArtifactTypeKey("image.raster", 1)
 MARKDOWN = ArtifactTypeKey("text.markdown", 1)
 TABLE = ArtifactTypeKey("table.data", 1)
+TIFF = ArtifactTypeKey("file.tiff", 1)
+VIRTUAL_RASTER = ArtifactTypeKey("image.virtual_raster", 1)
 OCR = ServiceContractKey(id="ocr.read_document", version=1)
 OCR_NEXT = ServiceContractKey(id="ocr.read_document", version=2)
 DETECT = ServiceContractKey(id="ocr.detect_text", version=1)
@@ -119,6 +121,20 @@ def _catalog() -> NodeCatalog:
                 "table.concat",
                 inputs=(_artifact_port("tables", "input", TABLE, PortShape.MANY),),
                 outputs=(_artifact_port("table", "output", TABLE),),
+            ),
+            _node(
+                "image.select_tiff_window",
+                inputs=(
+                    CatalogPort(
+                        name="tiff",
+                        direction="input",
+                        artifact_type=TIFF,
+                        also_accepts=(VIRTUAL_RASTER,),
+                        shape=PortShape.ONE,
+                        accepted_shapes=(PortShape.ONE,),
+                    ),
+                ),
+                outputs=(_artifact_port("window", "output", VIRTUAL_RASTER),),
             ),
             _node(
                 "provider.with_input",
@@ -341,3 +357,42 @@ def test_a_disabled_mapped_connection_maps_nothing() -> None:
             builder.node("extract").output("table"),
             builder.node("concat").input("tables"),
         )
+
+
+def test_an_input_connects_to_an_output_of_a_type_it_also_accepts() -> None:
+    builder = GraphBuilder(_catalog())
+    first = builder.add_catalog_node("image.select_tiff_window", {}, node_id="first")
+    second = builder.add_catalog_node("image.select_tiff_window", {}, node_id="second")
+
+    builder.connect(first.output("window"), second.input("tiff"))
+
+    document = builder.build(open_inputs=True)
+    assert _wires(document) == [("first.window", "second.tiff", "direct")]
+    assert document.edges[0].conversion_path == ()
+
+
+def test_an_input_refuses_a_type_it_does_not_list() -> None:
+    builder = GraphBuilder(_catalog())
+    read = builder.add_catalog_node("ocr.read", {}, node_id="read")
+    select = builder.add_catalog_node("image.select_tiff_window", {}, node_id="select")
+
+    with pytest.raises(
+        GraphBuilderError,
+        match="Cannot connect artifact type text.markdown@1 to file.tiff@1",
+    ):
+        builder.connect(read.output("markdown"), select.input("tiff"))
+
+
+def test_an_origin_of_a_type_the_input_also_accepts_is_placed() -> None:
+    builder = GraphBuilder(_catalog())
+    select = builder.add_catalog_node("image.select_tiff_window", {}, node_id="select")
+    raster = ArtifactRef.from_key(
+        artifact_id=UUID("00000000-0000-0000-0000-000000000002"),
+        key=VIRTUAL_RASTER,
+        content_hash="b" * 64,
+    )
+
+    builder.place(select.input("tiff"), raster)
+
+    document = builder.build()
+    assert [origin.value for origin in document.origins] == [raster]

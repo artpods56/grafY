@@ -680,12 +680,16 @@ class GraphBuilder:
             current_type = conversion.target
             visited_types.add(current_type)
 
-        inferred_target = current_type if resolved_target is None else resolved_target
-        if current_type != inferred_target:
+        # A concrete input also takes the types it lists beside its own, unconverted.
+        # A type variable lists none, so it takes exactly what arrives.
+        if resolved_target is not None and current_type not in {
+            resolved_target,
+            *target_port.also_accepts,
+        }:
             raise GraphBuilderError(
                 f"Cannot connect artifact type {inferred_source.id}@"
-                f"{inferred_source.schema_version} to {inferred_target.id}@"
-                f"{inferred_target.schema_version} with the requested conversion path"
+                f"{inferred_source.schema_version} to {resolved_target.id}@"
+                f"{resolved_target.schema_version} with the requested conversion path"
             )
 
         if not target_port.variadic and self._input_is_satisfied(target):
@@ -716,7 +720,7 @@ class GraphBuilder:
         if resolved_source is None and source_variable is not None:
             source_node.bindings[source_variable] = inferred_source
         if resolved_target is None and target_variable is not None:
-            target_node.bindings[target_variable] = inferred_target
+            target_node.bindings[target_variable] = current_type
         if input_plug is not None:
             target_node.input_plugs.append(input_plug)
         self._edges.append(edge)
