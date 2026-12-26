@@ -197,7 +197,8 @@ async def patch_table(
     Pass ``expected_content_hash`` from a prior read to refuse a stale base.
     Continue from the returned ``artifact_id``, not the old one, because row and
     column indices can change after a patch. Use ``diff_table`` to inspect the
-    stored result.
+    stored result and ``save_artifact_to_library`` to promote it into the
+    Workspace Library.
     """
     try:
         request = wire.PatchTableRequest(
@@ -335,7 +336,8 @@ async def patch_geo_features(
     stale base. Chain further patches on the returned ``artifact_id``, not the
     old one, since indices shift after deletions. Use
     ``render_pane(label_features="index")`` on a map pane to see the ``#0,
-    #1, ...`` labels that match these indices.
+    #1, ...`` labels that match these indices, and ``save_artifact_to_library``
+    to promote the patched collection into the Workspace Library.
     """
     request = wire.PatchGeoFeaturesRequest(
         ops=ops,

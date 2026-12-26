@@ -97,3 +97,86 @@ async def test_extracts_gfm_pipe_table_with_inferred_headers() -> None:
         {"section": "Sample section", "column_1": "Горки", "column_2": "0.95"},
         {"section": "Sample section", "column_1": "Орша", "column_2": "0.88"},
     ]
+
+
+async def test_pipe_tables_skip_subheaders_column_index_rows_and_repeated_headers() -> (
+    None
+):
+    markdown = """
+## XXIII. Могилевская губернія.
+
+| № по губерніи | Названіе волости | Мѣстонахожденіе | Станъ | Наличныхъ душъ | |
+| --- | --- | --- | --- | --- | --- |
+| | | | | Мужчинъ | Женщинъ |
+| 1 | 2 | 3 | 4 | 5 | 6 |
+| 15 | 3. Глухская . . . | с. Глухи . . . | 3 | 4.809 | 4.858 |
+| № по губерніи | Названіе волости | Мѣстонахожденіе | Станъ | Наличныхъ душъ | |
+| 1. | 2. | 3. | 4. | 5. | 6. |
+| 16 | 4. Городецкая . . | с. Городецъ . . | 3 | 7.319 | 7.215 |
+"""
+
+    result = await ExtractMarkdownTablesNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        ExtractMarkdownTablesConfig(
+            skip_table_headers=True,
+            include_section_column=True,
+            strip_leader_dots=True,
+        ),
+        ExtractMarkdownTablesInput(markdown=MarkdownValue(markdown=markdown)),
+    )
+
+    assert [(col.id, col.title) for col in result.table.columns] == [
+        ("section", "Section"),
+        ("column_1", "№ по губерніи"),
+        ("column_2", "Названіе волости"),
+        ("column_3", "Мѣстонахожденіе"),
+        ("column_4", "Станъ"),
+        ("column_5", "Наличныхъ душъ / Мужчинъ"),
+        ("column_6", "Женщинъ"),
+    ]
+    assert result.table.rows == [
+        {
+            "section": "XXIII. Могилевская губернія.",
+            "column_1": "15",
+            "column_2": "3. Глухская",
+            "column_3": "с. Глухи",
+            "column_4": "3",
+            "column_5": "4.809",
+            "column_6": "4.858",
+        },
+        {
+            "section": "XXIII. Могилевская губернія.",
+            "column_1": "16",
+            "column_2": "4. Городецкая",
+            "column_3": "с. Городецъ",
+            "column_4": "3",
+            "column_5": "7.319",
+            "column_6": "7.215",
+        },
+    ]
+
+
+async def test_pipe_tables_keep_header_and_index_rows_when_skip_headers_is_false() -> (
+    None
+):
+    markdown = """
+| A | B | C | D |
+| --- | --- | --- | --- |
+| 1 | 2 | 3 | 4 |
+| x | y | z | w |
+"""
+
+    result = await ExtractMarkdownTablesNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        ExtractMarkdownTablesConfig(
+            column_names=["a", "b", "c", "d"],
+            skip_table_headers=False,
+        ),
+        ExtractMarkdownTablesInput(markdown=MarkdownValue(markdown=markdown)),
+    )
+
+    assert result.table.rows == [
+        {"a": "A", "b": "B", "c": "C", "d": "D"},
+        {"a": "1", "b": "2", "c": "3", "d": "4"},
+        {"a": "x", "b": "y", "c": "z", "d": "w"},
+    ]

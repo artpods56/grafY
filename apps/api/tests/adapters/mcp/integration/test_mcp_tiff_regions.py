@@ -587,3 +587,54 @@ def test_diff_blind_token_is_denied(regions: RegionStage) -> None:
         token=regions.stage.blind_token,
     )
     assert "403" in error_text(result)
+
+
+def test_patched_regions_can_be_saved_to_library_filed_and_deleted(
+    regions: RegionStage,
+) -> None:
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Silver!"}])
+    folder = regions.stage.ok(
+        "create_library_folder",
+        {"name": "Ground Truth"},
+        token=regions.stage.editor_token,
+    )
+
+    saved = regions.stage.ok(
+        "save_artifact_to_library",
+        {
+            "artifact_id": str(v1_id),
+            "name": "Silver GT",
+            "folder_id": folder["folder_id"],
+        },
+        token=regions.stage.editor_token,
+    )
+    listed = regions.stage.ok("list_library", {}, token=regions.stage.editor_token)
+    by_id = {item["artifact"]["artifact_id"]: item for item in listed}
+
+    assert saved["artifact"]["artifact_id"] == str(v1_id)
+    assert saved["name"] == "Silver GT"
+    assert saved["folder_id"] == folder["folder_id"]
+    assert by_id[str(v1_id)]["name"] == "Silver GT"
+    assert by_id[str(v1_id)]["folder_id"] == folder["folder_id"]
+
+    deleted = regions.stage.ok(
+        "delete_library_item",
+        {"artifact_id": str(v1_id)},
+        token=regions.stage.editor_token,
+    )
+    remaining = regions.stage.ok("list_library", {}, token=regions.stage.editor_token)
+
+    assert deleted == {"deleted": str(v1_id)}
+    assert str(v1_id) not in {item["artifact"]["artifact_id"] for item in remaining}
+
+
+def test_save_artifact_to_library_denies_reader_token(regions: RegionStage) -> None:
+    v1_id = _patch_chain(regions, [{"op": "set_text", "index": 0, "text": "Silver!"}])
+
+    result = regions.stage.tool(
+        "save_artifact_to_library",
+        {"artifact_id": str(v1_id), "name": "Silver GT"},
+        token=regions.stage.reader_token,
+    )
+
+    assert "403" in error_text(result)

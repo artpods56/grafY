@@ -88,7 +88,7 @@ Workbench never authorizes MCP.
 | graphs | `create_graph`, `rename_graph`, `assign_to_graph`, `dissolve_graph`, `remove_graph` |
 | views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
-| library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
+| library | `list_library`, `upload_file`, `save_result_to_library`, `save_artifact_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `patch_table`, `diff_table`, `get_geo_render`, `query_geo_features`, `patch_geo_features`, `get_image_info` |
 | independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
 | rendered layouts | `render_canvas`, `render_view`, `render_pane` (with `label_features` for map labels) |

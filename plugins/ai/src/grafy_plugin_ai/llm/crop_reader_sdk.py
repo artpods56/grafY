@@ -73,6 +73,9 @@ from grafy_plugin_ai.llm.reasoning import ReasoningEffortLevel, reasoning_effort
 
 # What a failure names as the provider: the key's provider kind.
 _PROVIDER: Final = "openai_compatible"
+# Status codes where an OpenAI-compatible server or proxy (e.g. vLLM or LiteLLM)
+# may reject a `json_schema` response_format even though plain JSON prompting works.
+_SCHEMA_FALLBACK_STATUS_CODES: Final = frozenset({400, 422, 500})
 
 OUTPUT_CONTRACT_INSTRUCTIONS: Final = (
     "You will receive a contact-sheet image containing numbered text crops. "
@@ -447,7 +450,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                 try:
                     raw_response = await send(with_schema=use_schema)
                 except APIStatusError as exc:
-                    if exc.status_code == 400 and use_schema:
+                    if exc.status_code in _SCHEMA_FALLBACK_STATUS_CODES and use_schema:
                         raw_response = await send(with_schema=False)
                         structured_mode.use_json_schema = False
                     else:
