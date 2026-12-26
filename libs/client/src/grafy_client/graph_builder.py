@@ -1,8 +1,9 @@
 import json
 import re
 from collections import deque
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from functools import cache
 from typing import Literal
 
 from pydantic import ValidationError
@@ -26,8 +27,6 @@ from grafy_core.domain.graph_documents import (
     CanvasEdge,
     GraphInputPlug,
     CanvasNode,
-    GraphNodeKind,
-    GraphNodeLayout,
     CanvasOrigin,
     GraphPresentationBinding,
     CanvasNote,
@@ -36,11 +35,32 @@ from grafy_core.domain.graph_documents import (
     CanvasCard,
     GraphProjection,
 )
+from grafy_core.kernel.expansion import expand_canvas
+from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
+from grafy_core.kernel.interface import (
+    CanvasInterfaces,
+    GraphInterface,
+    InterfacePort,
+    PortContract,
+    ResolvedPorts,
+)
 from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes import ArtifactTypeVariable, Node, PortShape
+from grafy_core.nodes.config_ports import is_config_port_name
 from grafy_core.contracts.schema import validate_json_schema_value
 
-from grafy_client.models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
+from grafy_client.graph_ports import (
+    CatalogPortResolver,
+    graph_interface,
+    resolve_catalog_ports,
+    schema_property_names,
+)
+from grafy_client.models import (
+    CatalogArtifactType,
+    CatalogConversion,
+    CatalogNode,
+    NodeCatalog,
+)
 
 
 def catalog_candidates(
@@ -72,8 +92,13 @@ class GraphBuilderError(ValueError):
 class NodeHandle:
     node_id: str
     builder_identity: object = field(repr=False, compare=False)
+    _authored: "_AuthoredNode | _CallNode | None" = field(
+        default=None, repr=False, compare=False
+    )
 
     def input(self, port: str) -> "InputHandle":
+        if self._authored is not None:
+            self._authored.input(port)
         return InputHandle(
             node_id=self.node_id,
             port=port,
@@ -81,6 +106,8 @@ class NodeHandle:
         )
 
     def output(self, port: str) -> "OutputHandle":
+        if self._authored is not None:
+            self._authored.output(port)
         return OutputHandle(
             node_id=self.node_id,
             port=port,
@@ -135,17 +162,171 @@ def _value_owners(value: ArtifactValue) -> int:
 
 
 @dataclass(slots=True)
-class _AuthoredNode:
-    handle: NodeHandle
+class _WiringNode:
+    node: CanvasNode
+
+    def bind(self, variable: str, artifact_type: ArtifactTypeKey) -> None:
+        bindings = self.node.artifact_type_binding_map()
+        bindings[variable] = artifact_type
+        self.node = self.node.model_copy(
+            update={"artifact_type_bindings": _bindings(bindings)}
+        )
+
+    def new_plug(self, port: PortContract) -> GraphInputPlug | None:
+        if not port.instance_plugs:
+            return None
+        plugs = self.node.input_plugs
+        return GraphInputPlug(
+            id=_fresh_id("plug", len(plugs) + 1, {plug.id for plug in plugs}),
+            port=port.name,
+        )
+
+    def add_plug(self, plug: GraphInputPlug) -> None:
+        self.node = self.node.model_copy(
+            update={"input_plugs": (*self.node.input_plugs, plug)}
+        )
+
+
+@dataclass(slots=True)
+class _AuthoredNode(_WiringNode):
     catalog_node: CatalogNode
-    config: dict[str, object]
-    bindings: dict[str, ArtifactTypeKey]
-    input_plugs: list[GraphInputPlug]
-    position: GraphPoint | None
-    kind: GraphNodeKind = "builtin"
-    layout: GraphNodeLayout | None = None
-    graph_id: str | None = None
-    refresh_generation: int = 0
+    ports: ResolvedPorts = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.ports = resolve_catalog_ports(
+            self.node, self.catalog_node, include_config=True
+        )
+
+    def input(self, name: str) -> PortContract:
+        for port in self.ports.inputs:
+            if port.name == name:
+                return port
+        raise GraphBuilderError(f"Node {self.node.id} has no input port {name!r}")
+
+    def output(self, name: str) -> PortContract:
+        for port in self.ports.outputs:
+            if port.name == name:
+                return port
+        raise GraphBuilderError(f"Node {self.node.id} has no output port {name!r}")
+
+    def bind(self, variable: str, artifact_type: ArtifactTypeKey) -> None:
+        super(_AuthoredNode, self).bind(variable, artifact_type)
+        self.ports = resolve_catalog_ports(
+            self.node, self.catalog_node, include_config=True
+        )
+
+
+@dataclass(slots=True)
+class _CallNode(_WiringNode):
+    resolve: Callable[[str], GraphInterface]
+
+    def interface(self) -> GraphInterface:
+        return self.resolve(self.node.operator_id)
+
+    def input(self, name: str) -> PortContract:
+        return self._port(self.interface().input(name), "input", name)
+
+    def output(self, name: str) -> PortContract:
+        return self._port(self.interface().output(name), "output", name)
+
+    def _port(
+        self, exposed: InterfacePort | None, direction: str, name: str
+    ) -> PortContract:
+        if exposed is None:
+            raise GraphBuilderError(
+                f"Node {self.node.id} has no {direction} port {name!r}"
+            )
+        contract = replace(exposed.contract, name=name)
+        variable = contract.artifact_type_variable
+        bindings = self.node.artifact_type_binding_map()
+        if variable is not None and variable in bindings:
+            return replace(
+                contract, artifact_type=bindings[variable], artifact_type_variable=None
+            )
+        return contract
+
+
+def _affected(
+    instance: ExpandedInstance, change: _AuthoredNode | CanvasEdge | CanvasOrigin
+) -> bool:
+    if isinstance(change, _AuthoredNode):
+        return instance.key.node_id == change.node.id
+    if isinstance(change, CanvasEdge):
+        return any(
+            connection.edge.id == change.id for connection in instance.connections
+        )
+    return any(origin.id == change.id for origin in instance.origins)
+
+
+def _mapped(instance: ExpandedInstance) -> bool:
+    return any(
+        connection.edge.collection_mode == "map" for connection in instance.connections
+    ) or any(origin.collection_mode == "map" for origin in instance.origins)
+
+
+def _check_mapped_outputs(authored: _AuthoredNode) -> None:
+    outputs = [port for port in authored.ports.outputs if port.kind == "artifact"]
+    if not outputs:
+        raise GraphBuilderError(
+            f"Node {authored.node.id!r} MAP invocation requires at least one artifact output port"
+        )
+    fields = schema_property_names(authored.catalog_node.output_schema)
+    non_ports = fields - {port.name for port in outputs}
+    if non_ports:
+        raise GraphBuilderError(
+            f"Node {authored.node.id!r} MAP output model has non-port fields: "
+            + ", ".join(sorted(non_ports))
+        )
+    for port in outputs:
+        if port.shape is not PortShape.ONE:
+            raise GraphBuilderError(
+                f"Node {authored.node.id!r} MAP output {port.name!r} must have shape 'one', "
+                f"got {port.shape.value!r}"
+            )
+
+
+def _check_map_edges(edges: Sequence[CanvasEdge]) -> None:
+    # Saved graph hydration counts even disabled MAP edges against this limit.
+    targets: set[tuple[str, str]] = set()
+    for edge in edges:
+        if edge.collection_mode != "map":
+            continue
+        target = (edge.to_node, edge.to_port)
+        if target in targets:
+            raise GraphBuilderError(
+                f"Input {edge.to_node}.{edge.to_port} accepts at most one MAP edge"
+            )
+        targets.add(target)
+
+
+def _check_map_input(target: InputHandle, port: PortContract) -> None:
+    if is_config_port_name(target.port):
+        raise GraphBuilderError(f"Cannot map setting {target.node_id}.{target.port}")
+    if port.instance_plugs or port.variadic:
+        raise GraphBuilderError(
+            f"Mapped connection cannot target variadic or instance-plug input "
+            f"{target.node_id}.{target.port}"
+        )
+
+
+def _bindings(
+    bindings: Mapping[str, ArtifactTypeKey],
+) -> tuple[GraphArtifactTypeBinding, ...]:
+    return tuple(
+        GraphArtifactTypeBinding(variable=name, artifact_type=key)
+        for name, key in sorted(bindings.items())
+    )
+
+
+def _validate_config(listed: CatalogNode, config: dict[str, object]) -> None:
+    try:
+        validate_json_schema_value(
+            json.dumps(listed.config_schema, ensure_ascii=False), config
+        )
+    except ValueError as exc:
+        raise GraphBuilderError(
+            f"Invalid configuration for {listed.operator_id}@{listed.operator_version}: {exc}"
+        ) from exc
 
 
 def _fresh_id(prefix: str, start: int, taken: set[str]) -> str:
@@ -156,14 +337,7 @@ def _fresh_id(prefix: str, start: int, taken: set[str]) -> str:
     return f"{prefix}-{number:04d}"
 
 
-def _port(ports: Sequence[CatalogPort], name: str) -> CatalogPort | None:
-    for port in ports:
-        if port.name == name:
-            return port
-    return None
-
-
-def _contract_names(port: CatalogPort) -> str:
+def _contract_names(port: PortContract) -> str:
     return ", ".join(f"{key.id}@{key.version}" for key in port.service_contracts)
 
 
@@ -186,13 +360,13 @@ class GraphBuilder:
     def __init__(self, catalog: NodeCatalog) -> None:
         self._catalog = catalog
         self._identity = object()
-        self._nodes: list[_AuthoredNode] = []
+        self._nodes: dict[str, _AuthoredNode | _CallNode] = {}
         self._edges: list[CanvasEdge] = []
         self._origins: list[CanvasOrigin] = []
         self._cards: list[CanvasCard] = []
         self._card_bindings: list[GraphPresentationBinding] = []
         # Loaded from an existing canvas and carried through unchanged: nodes the
-        # catalog cannot describe (call nodes, modules, a node of an unsubscribed
+        # catalog cannot describe (modules, a node of an unsubscribed
         # pack), notes and views.
         self._opaque_nodes: dict[str, CanvasNode] = {}
         self._node_order: list[str] = []
@@ -206,44 +380,24 @@ class GraphBuilder:
     ) -> "GraphBuilder":
         """A builder holding an existing canvas, to edit it with the same checks.
 
-        Every builtin node the catalog describes becomes a handle that
+        Call nodes and builtins the catalog describes become handles that
         :meth:`connect`, :meth:`place` and :meth:`add_output_card` validate against;
         anything else is kept as it is. :meth:`build` returns the canvas with the
         edits applied and every untouched part, layouts and notes included,
         exactly as loaded.
         """
         builder = cls(catalog)
+        resolver = CatalogPortResolver(catalog)
         for node in canvas.nodes:
             builder._node_order.append(node.id)
-            catalog_node = next(
-                (
-                    candidate
-                    for candidate in catalog.nodes
-                    if node.kind == "builtin"
-                    and candidate.operator_id == node.operator_id
-                    and candidate.operator_version == node.operator_version
-                ),
-                None,
-            )
-            if catalog_node is None:
+            if node.kind == "call":
+                builder._nodes[node.id] = _CallNode(node, builder._interface)
+                continue
+            catalog_node = resolver.listed_node(node)
+            if node.kind != "builtin" or catalog_node is None:
                 builder._opaque_nodes[node.id] = node
                 continue
-            builder._nodes.append(
-                _AuthoredNode(
-                    handle=NodeHandle(
-                        node_id=node.id, builder_identity=builder._identity
-                    ),
-                    catalog_node=catalog_node,
-                    config=node.config_dict(),
-                    bindings=node.artifact_type_binding_map(),
-                    input_plugs=list(node.input_plugs),
-                    position=node.position,
-                    kind=node.kind,
-                    layout=node.layout,
-                    graph_id=node.graph_id,
-                    refresh_generation=node.refresh_generation,
-                )
-            )
+            builder._nodes[node.id] = _AuthoredNode(node, catalog_node)
         builder._graphs = list(canvas.graphs)
         builder._edges = list(canvas.edges)
         builder._origins = list(canvas.origins)
@@ -252,6 +406,11 @@ class GraphBuilder:
         builder._views = canvas.views
         builder._notes = canvas.notes
         return builder
+
+    def _interface(self, graph_id: str) -> GraphInterface:
+        return graph_interface(
+            self.build(require_complete=False), graph_id, self._catalog
+        )
 
     def add_graph(
         self, graph_id: str, *, name: str, color: str = DEFAULT_ANNOTATION_COLOR
@@ -263,16 +422,16 @@ class GraphBuilder:
 
     def node(self, node_id: str) -> NodeHandle:
         """The handle of a node this builder holds, by id."""
-        authored = self._find_node(node_id)
+        authored = self._nodes.get(node_id)
         if authored is None:
             if node_id in self._opaque_nodes:
                 raise GraphBuilderError(
-                    f"Node {node_id!r} is not in the catalog (a call or module "
+                    f"Node {node_id!r} is not in the catalog (a module "
                     "node, or a node of an unsubscribed pack); it cannot be "
                     "validated here"
                 )
             raise GraphBuilderError(f"No node {node_id!r} on this canvas")
-        return authored.handle
+        return NodeHandle(node_id, self._identity, authored)
 
     def card(self, card_id: str) -> CardHandle:
         """The handle of a card this builder holds, by id."""
@@ -286,7 +445,7 @@ class GraphBuilder:
         raise GraphBuilderError(f"No card {card_id!r} on this canvas")
 
     def _node_ids(self) -> set[str]:
-        return {node.handle.node_id for node in self._nodes} | set(self._opaque_nodes)
+        return set(self._nodes) | set(self._opaque_nodes)
 
     def add[
         ConfigT: NodeConfig,
@@ -353,6 +512,7 @@ class GraphBuilder:
                     "input",
                     artifact_type,
                     artifact_type_variable,
+                    port.shape_field,
                     port.shape,
                     port.accepted_shapes,
                     port.instance_plugs,
@@ -379,6 +539,7 @@ class GraphBuilder:
                     "output",
                     artifact_type,
                     artifact_type_variable,
+                    port.shape_field,
                     port.shape,
                     (port.shape,),
                     False,
@@ -394,6 +555,7 @@ class GraphBuilder:
                 port.direction,
                 port.artifact_type,
                 port.artifact_type_variable,
+                port.shape_field,
                 port.shape,
                 port.accepted_shapes,
                 port.instance_plugs,
@@ -404,7 +566,11 @@ class GraphBuilder:
             )
             for port in (*catalog_node.inputs, *catalog_node.outputs)
         ]
-        if local_ports != catalog_ports:
+        if (
+            local_ports != catalog_ports
+            or catalog_node.dynamic_ports_config_field
+            != node_class.dynamic_ports_config_field
+        ):
             raise GraphBuilderError(
                 f"Local node class {node_class.operator_id}@"
                 f"{node_class.operator_version} does not match the catalog port "
@@ -452,16 +618,7 @@ class GraphBuilder:
             )
         catalog_node = matching[0]
         config_payload = dict(config)
-        try:
-            validate_json_schema_value(
-                json.dumps(catalog_node.config_schema, ensure_ascii=False),
-                config_payload,
-            )
-        except ValueError as exc:
-            raise GraphBuilderError(
-                f"Invalid configuration for {catalog_node.operator_id}@"
-                f"{catalog_node.operator_version}: {exc}"
-            ) from exc
+        _validate_config(catalog_node, config_payload)
         return self._append_node(
             catalog_node,
             config_payload,
@@ -504,7 +661,6 @@ class GraphBuilder:
             )
         if node_id in self._node_ids():
             raise GraphBuilderError(f"Node id {node_id!r} is already on this canvas")
-        handle = NodeHandle(node_id=node_id, builder_identity=self._identity)
         explicit_bindings = dict(bindings or {})
         unknown_bindings = sorted(
             set(explicit_bindings) - _artifact_type_variables(catalog_node)
@@ -515,19 +671,214 @@ class GraphBuilder:
                 "received unknown artifact type bindings: "
                 + ", ".join(unknown_bindings)
             )
-        self._node_order.append(node_id)
-        self._nodes.append(
-            _AuthoredNode(
-                handle=handle,
-                catalog_node=catalog_node,
-                config=config,
-                bindings=explicit_bindings,
-                input_plugs=[],
-                position=position,
-                graph_id=graph_id,
-            )
+        index = len(self._node_order)
+        node = CanvasNode(
+            kind="builtin",
+            id=node_id,
+            operator_id=catalog_node.operator_id,
+            operator_version=catalog_node.operator_version,
+            config=config,
+            position=position
+            or GraphPoint(x=float((index % 4) * 360), y=float((index // 4) * 240)),
+            graph_id=graph_id,
+            artifact_type_bindings=_bindings(explicit_bindings),
         )
-        return handle
+        self._nodes[node_id] = _AuthoredNode(node, catalog_node)
+        self._node_order.append(node_id)
+        return self.node(node_id)
+
+    def configure_node(self, handle: NodeHandle, config: Mapping[str, object]) -> None:
+        """Replace the config, keeping handles live and existing wiring intact."""
+        if handle.builder_identity is not self._identity:
+            raise GraphBuilderError("Cannot configure a node from another builder")
+        authored = self._nodes.get(handle.node_id)
+        if authored is None:
+            raise GraphBuilderError(f"No node {handle.node_id!r} on this canvas")
+        if isinstance(authored, _CallNode):
+            raise GraphBuilderError("A call node has no operator configuration")
+        payload = dict(config)
+        _validate_config(authored.catalog_node, payload)
+        updated = CanvasNode.model_validate(
+            {**authored.node.model_dump(), "config": payload}
+        )
+        candidate = _AuthoredNode(updated, authored.catalog_node)
+        if candidate.ports != authored.ports:
+            before = self.build(require_complete=False)
+            self._check_wiring(candidate, before, before.replace_node(updated))
+        authored.node = updated
+        authored.ports = candidate.ports
+
+    def _check_output_cards(
+        self,
+        change: _AuthoredNode,
+        before: CanvasDocument,
+        after: CanvasDocument,
+        resolver: CatalogPortResolver,
+    ) -> None:
+        previous = CanvasInterfaces(before, resolver)
+        updated = CanvasInterfaces(after, resolver)
+        for card in self._cards:
+            source = card.source
+            if not isinstance(source, CardSourceOutput):
+                continue
+            if source.node_id == change.node.id:
+                change.output(source.port)
+                continue
+            owner = self._nodes.get(source.node_id)
+            if not isinstance(owner, _CallNode):
+                continue
+            # Nested calls can also lose a port when a sibling now shares its
+            # name. Ignore cards that were already broken before this edit.
+            callee = owner.node.operator_id
+            if updated.interface(callee).output(source.port) is not None:
+                continue
+            if previous.interface(callee).output(source.port) is not None:
+                raise GraphBuilderError(
+                    f"Node {source.node_id} has no output port {source.port!r}"
+                )
+
+    def _check_feed(
+        self, feed: CanvasEdge | CanvasOrigin, plug: GraphInputPlug | None = None
+    ) -> None:
+        # A direct edit inside a callee can consume an exposed port or read an
+        # output widened by a MAP driver on an enclosing call.
+        if feed.collection_mode != "map":
+            graph_id = self._nodes[feed.to_node].node.graph_id
+            if graph_id is None or not any(
+                isinstance(node, _CallNode) and node.node.operator_id == graph_id
+                for node in self._nodes.values()
+            ):
+                return
+
+        before = self.build(require_complete=False)
+        candidate = before
+        if plug is not None:
+            target = _WiringNode(before.get_node(feed.to_node))
+            target.add_plug(plug)
+            candidate = before.replace_node(target.node)
+        if isinstance(feed, CanvasEdge):
+            edges = (*before.edges, feed)
+            if feed.collection_mode == "map":
+                _check_map_edges(edges)
+            after = candidate.with_changes(edges=edges)
+        else:
+            after = candidate.with_changes(origins=(*before.origins, feed))
+        self._check_wiring(feed, before, after)
+
+    def _check_wiring(
+        self,
+        change: _AuthoredNode | CanvasEdge | CanvasOrigin,
+        before: CanvasDocument,
+        after: CanvasDocument,
+    ) -> None:
+        """Check the proposed edit before mutating handles, bindings or wires.
+
+        Expansion resolves a call input to the step that actually maps, including
+        its hidden outputs and the consumers inside the call. Only a step with
+        its own map driver widens, so direct consumers need no further propagation.
+        """
+        resolver = CatalogPortResolver(self._catalog)
+        if isinstance(change, _AuthoredNode):
+            self._check_output_cards(change, before, after, resolver)
+
+        graph = expand_canvas(after, project_id="", ports=resolver, tolerant=True)
+        if graph.broken:
+            existing = expand_canvas(
+                before, project_id="", ports=resolver, tolerant=True
+            )
+            for broken in graph.broken:
+                if broken not in existing.broken:
+                    raise GraphBuilderError(
+                        f"Call {broken.call.node_id!r} has no {broken.direction} port {broken.port!r}"
+                    )
+        affected = {
+            instance.key
+            for instance in graph.instances.values()
+            if _affected(instance, change)
+        }
+        if not affected and not isinstance(change, _AuthoredNode):
+            raise GraphBuilderError(
+                f"Cannot resolve input {change.to_node}.{change.to_port}"
+            )
+
+        @cache
+        def authored(key: InstanceKey) -> _AuthoredNode | None:
+            instance = graph.instances[key]
+            original = self._nodes.get(key.node_id)
+            if not isinstance(original, _AuthoredNode):
+                return None
+            if instance.node is original.node:
+                return original
+            return _AuthoredNode(instance.node, original.catalog_node)
+
+        for key in affected:
+            instance = graph.instances[key]
+            node = authored(key)
+            if node is None:
+                continue
+            if _mapped(instance):
+                _check_mapped_outputs(node)
+            if isinstance(change, _AuthoredNode):
+                for origin in instance.origins:
+                    self._origin_type(
+                        InputHandle(key.node_id, origin.to_port, self._identity),
+                        node.input(origin.to_port),
+                        origin.value,
+                        origin.conversion_path,
+                        origin.collection_mode,
+                    )
+
+        for target in graph.instances.values():
+            for connection in target.connections:
+                if connection.source not in affected and target.key not in affected:
+                    continue
+                source = graph.instances[connection.source]
+                self._check_edge(
+                    connection.edge,
+                    authored(source.key),
+                    authored(target.key),
+                    mapped=_mapped(source),
+                )
+
+    def _check_edge(
+        self,
+        edge: CanvasEdge,
+        source: _AuthoredNode | None,
+        target: _AuthoredNode | None,
+        *,
+        mapped: bool,
+    ) -> None:
+        output = source.output(edge.from_port) if source is not None else None
+        port = target.input(edge.to_port) if target is not None else None
+        if output is None or port is None or output.kind == "service":
+            return
+        if edge.projection is not None:
+            output = self._projected_output(output, edge.projection)
+        self._connection_types(
+            OutputHandle(edge.from_node, edge.from_port, self._identity),
+            output,
+            InputHandle(edge.to_node, edge.to_port, self._identity),
+            port,
+            edge.conversion_path,
+            edge.collection_mode,
+            mapped=mapped,
+        )
+
+    def _projected_output(
+        self, output: PortContract, projection: GraphProjection
+    ) -> PortContract:
+        for entry in self._catalog.artifact_types:
+            listed = CatalogArtifactType.model_validate(entry)
+            if listed.key != output.artifact_type:
+                continue
+            for field_projection in listed.field_projections:
+                if field_projection.path == projection.path:
+                    return replace(
+                        output, artifact_type=field_projection.target_artifact_type
+                    )
+        raise GraphBuilderError(
+            f"Output {output.name!r} has no declared projection {'.'.join(projection.path)!r}"
+        )
 
     def connect(
         self,
@@ -540,8 +891,8 @@ class GraphBuilder:
         """Wire an output to an input, checked against the catalog.
 
         A step that already takes a mapped connection or origin runs once per item,
-        so its outputs are lists here. Connect such a step's inputs before its
-        outputs.
+        so its artifact outputs are lists. Adding a mapped input also checks
+        any consumers already connected to those outputs.
         """
         if (
             source.builder_identity is not self._identity
@@ -549,41 +900,13 @@ class GraphBuilder:
         ):
             raise GraphBuilderError("Cannot connect handles from another graph builder")
 
-        source_node = next(
-            (node for node in self._nodes if node.handle.node_id == source.node_id),
-            None,
-        )
-        target_node = next(
-            (node for node in self._nodes if node.handle.node_id == target.node_id),
-            None,
-        )
+        source_node = self._nodes.get(source.node_id)
+        target_node = self._nodes.get(target.node_id)
         if source_node is None or target_node is None:
             raise GraphBuilderError("Cannot connect a node that is not on this canvas")
 
-        source_port = next(
-            (
-                port
-                for port in source_node.catalog_node.outputs
-                if port.name == source.port
-            ),
-            None,
-        )
-        if source_port is None:
-            raise GraphBuilderError(
-                f"Node {source.node_id} has no output port {source.port!r}"
-            )
-        target_port = next(
-            (
-                port
-                for port in target_node.catalog_node.inputs
-                if port.name == target.port
-            ),
-            None,
-        )
-        if target_port is None:
-            raise GraphBuilderError(
-                f"Node {target.node_id} has no input port {target.port!r}"
-            )
+        source_port = source_node.output(source.port)
+        target_port = target_node.input(target.port)
         if source_port.kind == "service" or target_port.kind == "service":
             self._connect_service(
                 source,
@@ -595,40 +918,68 @@ class GraphBuilder:
             )
             return
 
-        source_shape = source_port.shape
-        if self._runs_per_item(source.node_id):
-            source_shape = PortShape.MANY
+        inferred_source, current_type = self._connection_types(
+            source,
+            source_port,
+            target,
+            target_port,
+            conversion_path,
+            collection_mode,
+            mapped=self._runs_per_item(source),
+        )
+        if not target_port.variadic and self._input_is_satisfied(target):
+            raise GraphBuilderError(
+                f"Input {target.node_id}.{target.port} accepts at most one edge"
+            )
+
+        input_plug = target_node.new_plug(target_port)
+        edge = CanvasEdge(
+            id=self._next_edge_id(),
+            from_node=source.node_id,
+            from_port=source.port,
+            to_node=target.node_id,
+            to_port=target.port,
+            to_plug=None if input_plug is None else input_plug.id,
+            collection_mode=collection_mode,
+            conversion_path=tuple(conversion_path),
+        )
+        self._check_feed(edge, input_plug)
+        if source_port.artifact_type_variable is not None:
+            source_node.bind(source_port.artifact_type_variable, inferred_source)
+        if target_port.artifact_type_variable is not None:
+            target_node.bind(target_port.artifact_type_variable, current_type)
+        if input_plug is not None:
+            target_node.add_plug(input_plug)
+        self._edges.append(edge)
+
+    def _connection_types(
+        self,
+        source: OutputHandle,
+        source_port: PortContract,
+        target: InputHandle,
+        target_port: PortContract,
+        conversion_path: Sequence[GraphConversion],
+        collection_mode: Literal["direct", "map"],
+        *,
+        mapped: bool,
+    ) -> tuple[ArtifactTypeKey, ArtifactTypeKey]:
+        source_shape = PortShape.MANY if mapped else source_port.shape
         if collection_mode == "map":
             if source_shape is not PortShape.MANY:
                 raise GraphBuilderError(
                     f"Mapped connection {source.node_id}.{source.port} requires "
                     "a many-shaped output"
                 )
-            if target_port.instance_plugs:
-                raise GraphBuilderError(
-                    f"Mapped connection cannot target instance-plug input "
-                    f"{target.node_id}.{target.port}"
-                )
-            source_shape = PortShape.ONE
-        if source_shape not in target_port.accepted_shapes:
+            _check_map_input(target, target_port)
+        elif source_shape not in target_port.accepted_shapes:
             raise GraphBuilderError(
                 f"Cannot connect {source.node_id}.{source.port} shape "
                 f"{source_shape.value!r} to {target.node_id}.{target.port}; "
                 "the input does not accept that shape"
             )
 
-        source_variable = source_port.artifact_type_variable
-        resolved_source = (
-            source_node.bindings.get(source_variable)
-            if source_variable is not None
-            else source_port.artifact_type
-        )
-        target_variable = target_port.artifact_type_variable
-        resolved_target = (
-            target_node.bindings.get(target_variable)
-            if target_variable is not None
-            else target_port.artifact_type
-        )
+        resolved_source = source_port.artifact_type
+        resolved_target = target_port.artifact_type
 
         if resolved_source is None and resolved_target is None:
             raise GraphBuilderError(
@@ -692,45 +1043,14 @@ class GraphBuilder:
                 f"{resolved_target.schema_version} with the requested conversion path"
             )
 
-        if not target_port.variadic and self._input_is_satisfied(target):
-            raise GraphBuilderError(
-                f"Input {target.node_id}.{target.port} accepts at most one edge"
-            )
-
-        input_plug: GraphInputPlug | None = None
-        if target_port.instance_plugs:
-            input_plug = GraphInputPlug(
-                id=_fresh_id(
-                    "plug",
-                    len(target_node.input_plugs) + 1,
-                    {plug.id for plug in target_node.input_plugs},
-                ),
-                port=target.port,
-            )
-        edge = CanvasEdge(
-            id=self._next_edge_id(),
-            from_node=source.node_id,
-            from_port=source.port,
-            to_node=target.node_id,
-            to_port=target.port,
-            to_plug=None if input_plug is None else input_plug.id,
-            collection_mode=collection_mode,
-            conversion_path=tuple(conversion_path),
-        )
-        if resolved_source is None and source_variable is not None:
-            source_node.bindings[source_variable] = inferred_source
-        if resolved_target is None and target_variable is not None:
-            target_node.bindings[target_variable] = current_type
-        if input_plug is not None:
-            target_node.input_plugs.append(input_plug)
-        self._edges.append(edge)
+        return inferred_source, current_type
 
     def _connect_service(
         self,
         source: OutputHandle,
-        source_port: CatalogPort,
+        source_port: PortContract,
         target: InputHandle,
-        target_port: CatalogPort,
+        target_port: PortContract,
         *,
         conversion_path: Sequence[GraphConversion],
         collection_mode: Literal["direct", "map"],
@@ -765,25 +1085,44 @@ class GraphBuilder:
             raise GraphBuilderError(
                 f"Input {target.node_id}.{target.port} accepts at most one edge"
             )
-        self._edges.append(
-            CanvasEdge(
-                id=self._next_edge_id(),
-                from_node=source.node_id,
-                from_port=source.port,
-                to_node=target.node_id,
-                to_port=target.port,
-            )
+        edge = CanvasEdge(
+            id=self._next_edge_id(),
+            from_node=source.node_id,
+            from_port=source.port,
+            to_node=target.node_id,
+            to_port=target.port,
         )
+        self._check_feed(edge)
+        self._edges.append(edge)
 
-    def _runs_per_item(self, node_id: str) -> bool:
-        """Whether an enabled edge or an origin maps a list over this node."""
-        for edge in self._edges:
-            if edge.to_node != node_id or not edge.enabled:
+    def _runs_per_item(self, source: OutputHandle) -> bool:
+        """Only outputs owned by the mapped step of a call become lists."""
+        mapped = {
+            edge.to_port
+            for edge in self._edges
+            if edge.enabled
+            and edge.to_node == source.node_id
+            and edge.collection_mode == "map"
+        }
+        mapped.update(
+            origin.to_port
+            for origin in self._origins
+            if origin.to_node == source.node_id and origin.collection_mode == "map"
+        )
+        node = self._nodes[source.node_id]
+        if not mapped or not isinstance(node, _CallNode):
+            return bool(mapped)
+        interface = node.interface()
+        output = interface.output(source.port)
+        if output is None:
+            return False
+        for port in interface.inputs:
+            if port.name not in mapped:
                 continue
-            if edge.collection_mode == "map":
-                return True
-        for origin in self._origins:
-            if origin.to_node == node_id and origin.collection_mode == "map":
+            if (
+                port.source.node_id == output.source.node_id
+                and port.source.call_path == output.source.call_path
+            ):
                 return True
         return False
 
@@ -792,15 +1131,13 @@ class GraphBuilder:
             "edge", len(self._edges) + 1, {edge.id for edge in self._edges}
         )
 
-    def _find_node(self, node_id: str) -> _AuthoredNode | None:
-        for authored in self._nodes:
-            if authored.handle.node_id == node_id:
-                return authored
-        return None
-
     def _input_is_satisfied(self, target: InputHandle) -> bool:
         for edge in self._edges:
-            if edge.to_node == target.node_id and edge.to_port == target.port:
+            if (
+                edge.enabled
+                and edge.to_node == target.node_id
+                and edge.to_port == target.port
+            ):
                 return True
         for origin in self._origins:
             if origin.to_node == target.node_id and origin.to_port == target.port:
@@ -857,57 +1194,20 @@ class GraphBuilder:
             card_id = card.id
         else:
             value = source
-        target_node = self._find_node(target.node_id)
+        target_node = self._nodes.get(target.node_id)
         if target_node is None:
             raise GraphBuilderError(
                 "Cannot place into a node that is not on this canvas"
             )
-        target_port = _port(target_node.catalog_node.inputs, target.port)
-        if target_port is None:
-            raise GraphBuilderError(
-                f"Node {target.node_id} has no input port {target.port!r}"
-            )
-        shape = type(target_port.shape)
-        value_shape = shape.ONE if isinstance(value, ArtifactRef) else shape.MANY
-        if collection_mode == "map":
-            if value_shape is not shape.MANY:
-                raise GraphBuilderError("A mapped origin needs an artifact sequence")
-            value_shape = shape.ONE
-        if value_shape not in target_port.accepted_shapes:
-            raise GraphBuilderError(
-                f"Input {target.node_id}.{target.port} does not accept a "
-                f"{value_shape.value!r} artifact value"
-            )
+        target_port = target_node.input(target.port)
+        delivered = self._origin_type(
+            target, target_port, value, conversion_path, collection_mode
+        )
         if not target_port.variadic and self._input_is_satisfied(target):
             raise GraphBuilderError(
                 f"Input {target.node_id}.{target.port} is already satisfied"
             )
-        delivered = self._convert(_value_type(value), conversion_path)
-        variable = target_port.artifact_type_variable
-        if variable is not None:
-            bound = target_node.bindings.get(variable)
-            if bound is not None and bound != delivered:
-                raise GraphBuilderError(
-                    f"Input {target.node_id}.{target.port} is bound to "
-                    f"{bound.id}@{bound.schema_version}, not "
-                    f"{delivered.id}@{delivered.schema_version}"
-                )
-        elif delivered not in {target_port.artifact_type, *target_port.also_accepts}:
-            raise GraphBuilderError(
-                f"Input {target.node_id}.{target.port} does not accept "
-                f"{delivered.id}@{delivered.schema_version}"
-            )
-
-        input_plug: GraphInputPlug | None = None
-        if target_port.instance_plugs:
-            input_plug = GraphInputPlug(
-                id=_fresh_id(
-                    "plug",
-                    len(target_node.input_plugs) + 1,
-                    {plug.id for plug in target_node.input_plugs},
-                ),
-                port=target.port,
-            )
+        input_plug = target_node.new_plug(target_port)
         origin = CanvasOrigin(
             id=_fresh_id(
                 "origin",
@@ -924,11 +1224,44 @@ class GraphBuilder:
             collection_mode=collection_mode,
             conversion_path=tuple(conversion_path),
         )
-        if variable is not None:
-            target_node.bindings[variable] = delivered
+        self._check_feed(origin, input_plug)
+        if target_port.artifact_type_variable is not None:
+            target_node.bind(target_port.artifact_type_variable, delivered)
         if input_plug is not None:
-            target_node.input_plugs.append(input_plug)
+            target_node.add_plug(input_plug)
         self._origins.append(origin)
+
+    def _origin_type(
+        self,
+        target: InputHandle,
+        target_port: PortContract,
+        value: ArtifactValue,
+        conversion_path: Sequence[GraphConversion],
+        collection_mode: Literal["direct", "map"],
+    ) -> ArtifactTypeKey:
+        value_shape = (
+            PortShape.ONE if isinstance(value, ArtifactRef) else PortShape.MANY
+        )
+        if collection_mode == "map":
+            if value_shape is not PortShape.MANY:
+                raise GraphBuilderError("A mapped origin needs an artifact sequence")
+            _check_map_input(target, target_port)
+        elif value_shape not in target_port.accepted_shapes:
+            raise GraphBuilderError(
+                f"Input {target.node_id}.{target.port} does not accept a "
+                f"{value_shape.value!r} artifact value"
+            )
+        delivered = self._convert(_value_type(value), conversion_path)
+        if target_port.artifact_type_variable is None and delivered not in {
+            target_port.artifact_type,
+            *target_port.also_accepts,
+        }:
+            raise GraphBuilderError(
+                f"Input {target.node_id}.{target.port} does not accept "
+                f"{delivered.id}@{delivered.schema_version}"
+            )
+
+        return delivered
 
     def _convert(
         self,
@@ -1006,16 +1339,13 @@ class GraphBuilder:
         """
         if source.builder_identity is not self._identity:
             raise GraphBuilderError("Cannot link a handle from another graph builder")
-        source_node = self._find_node(source.node_id)
+        source_node = self._nodes.get(source.node_id)
         if source_node is None:
             raise GraphBuilderError("Cannot link a node that is not on this canvas")
-        if _port(source_node.catalog_node.outputs, source.port) is None:
-            raise GraphBuilderError(
-                f"Node {source.node_id} has no output port {source.port!r}"
-            )
+        source_node.output(source.port)
         card = CanvasCard(
             id=card_id or self._next_card_id(),
-            graph_id=source_node.graph_id,
+            graph_id=source_node.node.graph_id,
             position=self._card_position(position),
             mode="artifact",
             source=CardSourceOutput(
@@ -1087,6 +1417,7 @@ class GraphBuilder:
         ``open_inputs=True`` skips only the required-input check, for a reusable
         Graph whose unconnected inputs are the ports its callers fill.
         """
+        _check_map_edges(self._edges)
         if require_complete:
             self._require_complete(open_inputs=open_inputs)
 
@@ -1098,6 +1429,8 @@ class GraphBuilder:
                 raise GraphBuilderError(
                     f"Edge {edge.id} connects a node that is not on this canvas"
                 )
+            if not edge.enabled:
+                continue
             incoming_count[edge.to_node] += 1
             outgoing.setdefault(edge.from_node, []).append(edge.to_node)
         queue = deque(
@@ -1114,42 +1447,12 @@ class GraphBuilder:
         if visited_count != len(node_ids):
             raise GraphBuilderError("The canvas contains a cycle")
 
-        authored_nodes = {node.handle.node_id: node for node in self._nodes}
-        nodes: list[CanvasNode] = []
-        for index, node_id in enumerate(self._node_order):
-            opaque = self._opaque_nodes.get(node_id)
-            if opaque is not None:
-                nodes.append(opaque)
-                continue
-            authored = authored_nodes[node_id]
-            nodes.append(
-                CanvasNode(
-                    kind=authored.kind,
-                    id=node_id,
-                    operator_id=authored.catalog_node.operator_id,
-                    operator_version=authored.catalog_node.operator_version,
-                    config=authored.config,
-                    position=(
-                        authored.position
-                        if authored.position is not None
-                        else GraphPoint(
-                            x=float((index % 4) * 360),
-                            y=float((index // 4) * 240),
-                        )
-                    ),
-                    layout=authored.layout,
-                    graph_id=authored.graph_id,
-                    refresh_generation=authored.refresh_generation,
-                    input_plugs=tuple(authored.input_plugs),
-                    artifact_type_bindings=tuple(
-                        GraphArtifactTypeBinding(
-                            variable=variable,
-                            artifact_type=artifact_type,
-                        )
-                        for variable, artifact_type in sorted(authored.bindings.items())
-                    ),
-                )
-            )
+        nodes = [
+            self._nodes[node_id].node
+            if node_id in self._nodes
+            else self._opaque_nodes[node_id]
+            for node_id in self._node_order
+        ]
         try:
             return CanvasDocument(
                 graphs=tuple(self._graphs),
@@ -1165,9 +1468,12 @@ class GraphBuilder:
             raise GraphBuilderError(f"Canvas document is invalid: {exc}") from exc
 
     def _require_complete(self, *, open_inputs: bool) -> None:
-        for authored in self._nodes:
+        for authored in self._nodes.values():
+            if isinstance(authored, _CallNode):
+                continue
             missing_bindings = sorted(
-                _artifact_type_variables(authored.catalog_node) - set(authored.bindings)
+                _artifact_type_variables(authored.catalog_node)
+                - set(authored.node.artifact_type_binding_map())
             )
             if missing_bindings:
                 raise GraphBuilderError(
@@ -1177,10 +1483,10 @@ class GraphBuilder:
                 )
             if open_inputs:
                 continue
-            for port in authored.catalog_node.inputs:
-                if not port.required:
+            for port in authored.ports.inputs:
+                if not port.required or is_config_port_name(port.name):
                     continue
-                handle = authored.handle.input(port.name)
+                handle = InputHandle(authored.node.id, port.name, self._identity)
                 if not self._input_is_satisfied(handle):
                     raise GraphBuilderError(
                         f"Node {authored.catalog_node.operator_id}@"

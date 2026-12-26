@@ -33,19 +33,40 @@ class CatalogPortResolver:
             (node.operator_id, node.operator_version): node for node in catalog.nodes
         }
 
+    def listed_node(self, node: CanvasNode) -> CatalogNode | None:
+        return self._nodes.get((node.operator_id, node.operator_version))
+
     def ports_of(self, node: CanvasNode) -> ResolvedPorts | None:
-        listed = self._nodes.get((node.operator_id, node.operator_version))
+        listed = self.listed_node(node)
         if listed is None:
             return None
-        # ``config_input_ports`` are listed apart from ``inputs`` and are never
-        # part of a Graph's interface.
-        return resolve_ports(
-            node,
-            title=listed.title,
-            inputs=map(_input_spec, listed.inputs),
-            outputs=map(_output_spec, listed.outputs),
-            config_defaults=_config_defaults(listed),
-        )
+        return resolve_catalog_ports(node, listed)
+
+
+def schema_property_names(schema: Mapping[str, object]) -> set[str]:
+    properties = schema.get("properties")
+    if not isinstance(properties, Mapping):
+        return set()
+    return set(cast(Mapping[str, object], properties))
+
+
+def resolve_catalog_ports(
+    node: CanvasNode, listed: CatalogNode, *, include_config: bool = False
+) -> ResolvedPorts:
+    """Config inputs are available for wiring but never exposed on a Graph."""
+    inputs = listed.inputs
+    if include_config:
+        inputs += listed.config_input_ports
+    return resolve_ports(
+        node,
+        title=listed.title,
+        inputs=map(_input_spec, inputs),
+        outputs=map(_output_spec, listed.outputs),
+        config_defaults=_config_defaults(listed),
+        dynamic_ports_config_field=listed.dynamic_ports_config_field,
+        input_fields=schema_property_names(listed.input_schema),
+        output_fields=schema_property_names(listed.output_schema),
+    )
 
 
 def graph_interface(
@@ -134,4 +155,10 @@ def _output_spec(port: CatalogPort) -> OutputPortSpec:
     )
 
 
-__all__ = ["CatalogPortResolver", "callability_issues", "graph_interface"]
+__all__ = [
+    "CatalogPortResolver",
+    "callability_issues",
+    "graph_interface",
+    "resolve_catalog_ports",
+    "schema_property_names",
+]

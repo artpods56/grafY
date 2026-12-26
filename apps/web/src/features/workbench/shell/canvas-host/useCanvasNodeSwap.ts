@@ -2,6 +2,7 @@ import * as React from "react";
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 
+import { targetPortId } from "../../cell-canvas/cell-adapter-shared";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import { connectionRouteSelection } from "../../authoring/connection-routes";
@@ -133,9 +134,7 @@ export function useCanvasNodeSwap({
             peer,
             end === "input"
               ? edge.sourcePort
-              : edge.targetPlug
-                ? `${edge.targetPort}::${edge.targetPlug}`
-                : edge.targetPort,
+              : targetPortId(edge.targetPort, edge.targetPlug),
             end === "input" ? "output" : "input",
           );
         // A connection the catalog cannot follow cannot be kept.
@@ -144,6 +143,7 @@ export function useCanvasNodeSwap({
           edge,
           end,
           peerPort: resolved.port,
+          peerSpec: peer.data.spec,
           peerMeta: resolved.meta,
         });
       }

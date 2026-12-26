@@ -9,6 +9,7 @@ import type {
   Port,
 } from "@/lib/api";
 
+import { acceptedPortShapes, hasMappableOutputs } from "./types";
 import { isConfigPortName } from "./config-input-ports";
 import { operatorSpecKey, resolveSpecForNode } from "./graph-semantics";
 
@@ -54,6 +55,7 @@ export interface InterfacePort {
   /** The node of this Graph that leaves the port open. */
   readonly nodeId: string;
   readonly source: PortSource;
+  readonly supportsMap?: boolean;
 }
 
 /** The ports a Graph offers its call sites, in document then contract order. */
@@ -108,6 +110,7 @@ interface NodePort {
   readonly port: Port;
   readonly title: string;
   readonly source: PortSource;
+  readonly supportsMap?: boolean;
 }
 
 interface NodePorts {
@@ -286,9 +289,7 @@ export class CanvasInterfaces {
       );
       if (!spec) return null;
       const placed = operatorPorts(node, spec);
-      return mapped.size === 0
-        ? placed
-        : { ...placed, outputs: placed.outputs.map(listed) };
+      return runPerItem(placed, mapped);
     }
     const callee = this.graphs.get(node.operator_id);
     if (!callee) return null;
@@ -476,7 +477,7 @@ function runPerItem(call: NodePorts, mapped: ReadonlySet<string>): NodePorts {
   if (mapped.size === 0) return call;
   const steps = new Set(
     call.inputs
-      .filter(({ port }) => mapped.has(port.name))
+      .filter(({ port, supportsMap }) => supportsMap && mapped.has(port.name))
       .map(({ source }) => portStepKey(source)),
   );
   return {
@@ -499,6 +500,7 @@ function listed(entry: NodePort): NodePort {
 function operatorPorts(node: CanvasNode, spec: NodeSpec): NodePorts {
   const resolved = resolveSpecForNode(node, spec);
   const bindings = bindingMap(node);
+  const supportsMap = hasMappableOutputs(resolved);
   const onNode = (port: Port): NodePort => ({
     port: bound(
       {
@@ -514,7 +516,7 @@ function operatorPorts(node: CanvasNode, spec: NodeSpec): NodePorts {
   });
   return {
     title: spec.title,
-    inputs: resolved.inputs.map(onNode),
+    inputs: resolved.inputs.map((port) => ({ ...onNode(port), supportsMap })),
     outputs: resolved.outputs.map(onNode),
   };
 }
@@ -528,6 +530,7 @@ function callPorts(
   const bindings = bindingMap(node);
   const onNode = (exposed: InterfacePort): NodePort => ({
     port: bound(exposed.port, bindings),
+    supportsMap: exposed.supportsMap,
     title: exposed.port.title || humanised(exposed.port.name),
     source: {
       ...exposed.source,
@@ -562,6 +565,50 @@ function bound(port: Port, bindings: ReturnType<typeof bindingMap>): Port {
 }
 
 /**
+ * A caller can widen a hidden output only if every direct consumer takes a
+ * list. A map edge repeats its own target, so follow those dependencies back
+ * to the driver. Step keys keep separate calls of the same Graph independent.
+ */
+function stepsBlockedByConsumers(
+  edges: readonly CanvasEdge[],
+  nodePorts: ReadonlyMap<string, NodePorts>,
+): ReadonlySet<string> {
+  const blocked = new Set<string>();
+  const drivers = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    const output = nodePorts
+      .get(edge.from_node)
+      ?.outputs.find(({ port }) => port.name === edge.from_port);
+    if (output?.port.kind !== "artifact") continue;
+    const owner = portStepKey(output.source);
+    const input = nodePorts
+      .get(edge.to_node)
+      ?.inputs.find(({ port }) => port.name === edge.to_port);
+    if (isConfigPortName(edge.to_port)) {
+      blocked.add(owner);
+      continue;
+    }
+    if (!input) continue;
+    if (edge.collection_mode === "direct") {
+      if (!acceptedPortShapes(input.port).includes("many")) blocked.add(owner);
+      continue;
+    }
+    if (!input.supportsMap) {
+      blocked.add(owner);
+      continue;
+    }
+    const target = portStepKey(input.source);
+    const upstream = drivers.get(target) ?? new Set<string>();
+    upstream.add(owner);
+    drivers.set(target, upstream);
+  }
+  for (const step of blocked) {
+    for (const driver of drivers.get(step) ?? []) blocked.add(driver);
+  }
+  return blocked;
+}
+
+/**
  * Keep the ports nothing in the Graph uses, and name them.
  *
  * An enabled edge uses both of its ends whether or not the other end is healthy:
@@ -580,6 +627,7 @@ function expose(
   const read = new Set(
     interior.edges.map((edge) => portKey(edge.from_node, edge.from_port)),
   );
+  const blocked = stepsBlockedByConsumers(interior.edges, nodePorts);
 
   const inputs: OpenPort[] = [];
   const outputs: OpenPort[] = [];
@@ -603,7 +651,11 @@ function expose(
       const group = entry.port.exclusive_group;
       if (fed.has(portKey(node.id, entry.port.name))) continue;
       if (group && settledGroups.has(group)) continue;
-      inputs.push(open(entry));
+      inputs.push({
+        ...open(entry),
+        supportsMap:
+          entry.supportsMap && !blocked.has(portStepKey(entry.source)),
+      });
     }
     for (const entry of ports.outputs) {
       if (!read.has(portKey(node.id, entry.port.name))) {
@@ -689,7 +741,14 @@ function published(
           outputNames.get(portKey(nodeId, review.candidate_port)) ?? null,
       };
     }
-    return [{ port: rewritten, nodeId, source: entry.source }];
+    return [
+      {
+        port: rewritten,
+        nodeId,
+        source: entry.source,
+        supportsMap: entry.supportsMap,
+      },
+    ];
   };
   return {
     inputs: inputs.flatMap(exposed),

@@ -300,6 +300,7 @@ export function useCanvasPlacement({
       const cards = cardLayerRef.current.nodes;
       const gap = 2 * CELL_SIZE;
       let nodeId: string;
+      let targetSpec: WorkflowNodeData["spec"];
       let port: Port | undefined;
       let bindings: Readonly<Record<string, ArtifactTypeKey>>;
       let stepPosition: XYPosition | null = null;
@@ -311,7 +312,8 @@ export function useCanvasPlacement({
         );
         if (!node || !workflowNodeIsSupported(node.data)) return null;
         nodeId = node.id;
-        port = node.data.spec.inputs.find(
+        targetSpec = node.data.spec;
+        port = targetSpec.inputs.find(
           (candidate) => candidate.name === target.portName,
         );
         bindings = node.data.artifactTypeBindings;
@@ -319,7 +321,8 @@ export function useCanvasPlacement({
       } else if (target.spec && isCatalogNode(target.spec)) {
         nodeId = `node-${createUuid()}`;
         newStepData = newCatalogNodeData(target.spec);
-        port = newStepData.spec.inputs.find(
+        targetSpec = newStepData.spec;
+        port = targetSpec.inputs.find(
           (candidate) => candidate.name === target.portName,
         );
         bindings = newStepData.artifactTypeBindings;
@@ -336,6 +339,7 @@ export function useCanvasPlacement({
         refs: choice.refs,
         how: choice.how,
         nodeId,
+        targetSpec,
         port,
         bindings,
         addNode: null,

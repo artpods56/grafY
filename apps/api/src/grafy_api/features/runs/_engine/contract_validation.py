@@ -168,7 +168,7 @@ def derive_invocation(
 
 
 def validate_input_plugs(
-    node: Node[Any, Any, Any],
+    ports: Mapping[str, InputPortSpec],
     graph_node: CanvasNode,
     incoming: Sequence[IncomingEdge],
 ) -> None:
@@ -181,7 +181,7 @@ def validate_input_plugs(
                 "This step has two slots with the same identity. "
                 "Remove the extra slot and add it again."
             )
-        target_port = node.input_contract.ports.get(plug.port)
+        target_port = ports.get(plug.port)
         if target_port is None:
             raise slot_problem(
                 "A slot on this step points at an input that no longer "
@@ -191,7 +191,7 @@ def validate_input_plugs(
             raise slot_problem("This input cannot take more than one connection.")
         plugs[plug.id] = plug.port
 
-    for port_name, port in node.input_contract.ports.items():
+    for port_name, port in ports.items():
         if not port.instance_plugs or not port.required:
             continue
         if any(plug.port == port_name for plug in graph_node.input_plugs):
@@ -205,7 +205,7 @@ def validate_input_plugs(
 
     connections_by_plug: dict[str, int] = {}
     for item in incoming:
-        target_port = node.input_contract.ports.get(item.to_port)
+        target_port = ports.get(item.to_port)
         if target_port is None:
             continue
         if not target_port.instance_plugs:
@@ -233,7 +233,7 @@ def validate_input_plugs(
         connections = connections_by_plug.get(plug_id, 0)
         if connections == 1:
             continue
-        if connections == 0 and node.input_contract.ports[port_name].spare_plugs:
+        if connections == 0 and ports[port_name].spare_plugs:
             continue
         raise slot_problem(
             "Each slot needs exactly one connection. An empty extra slot, "

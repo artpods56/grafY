@@ -31,6 +31,7 @@ function input(
     how: "replace",
     nodeId: "read",
     port: PORT,
+    targetSpec: { outputs: [{ ...PORT, direction: "output" }] },
     bindings: {},
     addNode: null,
     sourceCardId: null,

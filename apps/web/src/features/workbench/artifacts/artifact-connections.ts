@@ -163,9 +163,13 @@ export function resolveArtifactCardConnection(
         [binding.variable]: binding.artifactType,
       }
     : node.data.artifactTypeBindings;
-  if (!resolveArtifactDrop(payload, port, bindings, conversions)) return null;
+  if (
+    !resolveArtifactDrop(payload, port, bindings, conversions, node.data.spec)
+  )
+    return null;
   return {
     payload,
+    targetSpec: node.data.spec,
     target: { nodeId: node.id, portName: port.name, plugId },
     port,
     bindings,
@@ -222,6 +226,7 @@ export function artifactOriginConnections(
             : originCollectionModes(
                 port,
                 artifactDropPayload(origin.value).shape,
+                target.data.spec,
               ),
         },
       });

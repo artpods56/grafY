@@ -262,6 +262,11 @@ export function callNodeSpec(
     port_steps: {
       inputs: stepsByName(face.inputs),
       outputs: stepsByName(face.outputs),
+      supportsMap: Object.fromEntries(
+        face.inputs.flatMap(({ source, supportsMap }) =>
+          supportsMap === undefined ? [] : [[portStepKey(source), supportsMap]],
+        ),
+      ),
     },
     uncallable_reason: uncallable,
   };

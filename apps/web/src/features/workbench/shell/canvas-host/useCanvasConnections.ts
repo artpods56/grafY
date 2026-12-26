@@ -284,6 +284,7 @@ export function useCanvasConnections({
           resolved.port,
           resolved.bindings,
           {
+            targetSpec: resolved.targetSpec,
             edges,
             origins: authoredDocumentRef.current.origins,
             conversions: registry?.artifact_conversions ?? [],

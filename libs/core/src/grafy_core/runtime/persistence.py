@@ -83,7 +83,7 @@ class OutputPersister:
         return await self.persist_validated(
             contract,
             context,
-            contract.model.model_validate(output),
+            contract.validate_output(output),
             provenance,
             metadata,
         )
@@ -96,7 +96,10 @@ class OutputPersister:
         provenance: MaterializationProvenance,
         metadata: JsonObject | None = None,
     ) -> PersistedNodeOutput | BaseModel:
-        values = _model_values(validated_output)
+        values = {
+            port: getattr(validated_output, field)
+            for field, port in contract.field_names().items()
+        }
 
         for name, spec in contract.ports.items():
             if spec.kind == "service":
@@ -229,7 +232,3 @@ class OutputPersister:
             )
 
         return await self._write(spec.produces, cast(object, value), context)
-
-
-def _model_values(value: BaseModel) -> dict[str, object]:
-    return {name: getattr(value, name) for name in value.__class__.model_fields}

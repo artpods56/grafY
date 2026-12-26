@@ -12,6 +12,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, cast
 
+from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.layout import CELL_SIZE
 
@@ -37,6 +38,7 @@ class PortRow:
     name: str
     kind: Literal["artifact", "service"] = "artifact"
     instance_plugs: bool = False
+    artifact_type: ArtifactTypeKey | None = None
 
 
 @dataclass(frozen=True, slots=True)

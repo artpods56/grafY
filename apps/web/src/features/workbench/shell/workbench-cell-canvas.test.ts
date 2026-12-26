@@ -30,6 +30,10 @@ import {
   type ArtifactCardNode,
 } from "../artifacts/card-presentation";
 import { applyGraphCommandNormalized } from "../authoring/graph-document";
+import { cellGraphFromAuthoredDocument } from "../cell-canvas/cell-document-adapter";
+import { projectNamedGraphs } from "../cell-canvas/named-graph-projection";
+import { allCardPorts } from "../cell-canvas/cell-canvas-interaction-reducer";
+import { targetPortId } from "../cell-canvas/cell-adapter-shared";
 import { graphCommandsFromCellMovesForDocument } from "../cell-canvas/cell-canvas-commands";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
 import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
@@ -1528,6 +1532,128 @@ it("resolves a cell port endpoint with its type and plug id", () => {
   expect(
     resolveCellPortEndpoint(targetNode, "items::plug-a", "output"),
   ).toBeNull();
+});
+
+it("keeps a declared input containing the plug separator intact", () => {
+  const name = "items::fixed";
+  const placed = {
+    ...source,
+    config: { ports: { inputs: [{ name, artifact_type: type }] } },
+  };
+  const hydrated = hydrateAuthoredGraphDocument(
+    { ...graph, nodes: [placed], edges: [] },
+    { ...registry, nodes: [{ ...spec, dynamic_ports_config_field: "ports" }] },
+  );
+
+  const endpoint = resolveCellPortEndpoint(
+    hydrated.nodes[0]!,
+    targetPortId(name, null),
+    "input",
+  );
+
+  expect(endpoint).toMatchObject({
+    portName: name,
+    plugId: undefined,
+    meta: { artifactTypeId: type.id },
+  });
+});
+
+describe("a dynamic input named like a plug on the same step", () => {
+  const name = "items::p";
+  const dynamicRegistry = {
+    ...registry,
+    nodes: [{ ...spec, dynamic_ports_config_field: "ports" }],
+    artifact_types: [{ ...pictureType(type.id, "text"), key: type }],
+  };
+  const document = {
+    ...graph,
+    graphs: [
+      { id: "g", name: "Group", color: "#475569", empty_position: null },
+    ],
+    nodes: [
+      source,
+      {
+        ...graph.nodes[1]!,
+        graph_id: "g",
+        input_plugs: [{ port: "items", id: "p" }],
+        config: { ports: { inputs: [{ name, artifact_type: type }] } },
+      },
+    ],
+    edges: [
+      { ...graph.edges[0]!, id: "fixed", to_port: name, to_plug: null },
+      { ...graph.edges[0]!, id: "plug", to_plug: "p" },
+    ],
+  };
+  const hydrated = hydrateAuthoredGraphDocument(document, dynamicRegistry);
+  const scene = cellGraphFromAuthoredDocument(document, dynamicRegistry);
+  const member = scene.graph.cards.find((card) => card.id === "target")!;
+
+  it("keeps both handles in the interaction index", () => {
+    const ports = allCardPorts(member, scene.surfaceById.target);
+
+    const inputs = ports.filter((port) => port.direction === "input");
+    expect(inputs).toHaveLength(2);
+    expect(new Set(inputs.map((port) => port.id)).size).toBe(2);
+  });
+
+  it.each([
+    { id: "fixed", targetPort: name, targetPlug: null },
+    { id: "plug", targetPort: "items", targetPlug: "p" },
+  ])(
+    "wires a step or an artifact card to the $id input",
+    ({ id, targetPort, targetPlug }) => {
+      const pipe = scene.graph.pipes.find((pipe) => pipe.id === id)!;
+
+      const workflow = cellConnectionToWorkbenchConnection(
+        hydrated.nodes,
+        cards.nodes,
+        pipe,
+      );
+      const drop = cellConnectionToWorkbenchConnection(
+        hydrated.nodes,
+        cards.nodes,
+        {
+          ...pipe,
+          sourceCardId: "card",
+          sourcePortId: ARTIFACT_CARD_OUTPUT_HANDLE,
+        },
+      );
+
+      expect(workflow).toMatchObject({
+        kind: "workflow",
+        targetPort,
+        targetPlug,
+      });
+      expect(drop).toMatchObject({
+        kind: "artifact-card",
+        targetPort,
+        targetPlug,
+      });
+    },
+  );
+
+  it("retains both public inputs when the Graph folds", () => {
+    const folded = projectNamedGraphs(
+      scene.graph,
+      scene.surfaceById,
+      new Set(["g"]),
+    );
+
+    expect(folded.graph.pipes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "fixed",
+          targetCardId: "graph:g",
+          targetPortId: name,
+        }),
+        expect.objectContaining({
+          id: "plug",
+          targetCardId: "graph:g",
+          targetPortId: "items",
+        }),
+      ]),
+    );
+  });
 });
 
 it("uses the rendered shape for mapped outputs and the declared shape for inputs", () => {

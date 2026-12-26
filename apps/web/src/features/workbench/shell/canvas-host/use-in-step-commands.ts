@@ -16,7 +16,7 @@ import {
   type ArtifactDropPayload,
 } from "../../artifacts/artifact-drop";
 import type { GraphCommand } from "../../authoring/graph-document";
-import type { WorkflowEdge } from "../../authoring/types";
+import type { MapTarget, WorkflowEdge } from "../../authoring/types";
 import type { UseInStepHow } from "../dialogs/use-in-step-reducer";
 import { portTakesList } from "../dialogs/use-in-step-reducer";
 
@@ -39,6 +39,7 @@ export interface UseInStepPlanInput {
   readonly how: UseInStepHow;
   readonly nodeId: string;
   readonly port: Port;
+  readonly targetSpec: MapTarget;
   readonly bindings: Readonly<Record<string, ArtifactTypeKey>>;
   /** The new step's `add_node`, when the step is new. */
   readonly addNode: GraphCommand | null;
@@ -114,6 +115,7 @@ export function planUseInStep(input: UseInStepPlanInput): UseInStepPlan | null {
     port,
     input.bindings,
     {
+      targetSpec: input.targetSpec,
       edges: input.edges,
       origins: input.origins,
       conversions: input.conversions,

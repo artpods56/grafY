@@ -53,6 +53,8 @@ import {
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
 import {
+  defaultNodeConfig,
+  resolveInstancePorts,
   portMetaForPort,
   workflowNodeIsSupported,
   type GraphConnection,
@@ -288,6 +290,7 @@ export function useCanvasDiscovery({
           ? upstreamCandidatesFromInput({
               targetPort: { ...port, direction: "input" },
               targetMeta: meta,
+              targetSpec: fromNode.data.spec,
               registry,
               nodes: catalogNodes,
             })
@@ -377,6 +380,7 @@ export function useCanvasDiscovery({
             port,
             node.data.artifactTypeBindings,
             registry.artifact_conversions,
+            node.data.spec,
           );
         if (!port || !fits) {
           setRunError(
@@ -411,6 +415,7 @@ export function useCanvasDiscovery({
           port,
           node.data.artifactTypeBindings,
           {
+            targetSpec: node.data.spec,
             edges: edgesRef.current,
             origins: authoredDocumentRef.current.origins,
             conversions: registry.artifact_conversions,
@@ -540,6 +545,10 @@ export function useCanvasDiscovery({
               choice.candidatePort,
               bindings,
               registry.artifact_conversions,
+              resolveInstancePorts(
+                candidate.spec,
+                defaultNodeConfig(candidate.spec),
+              ),
             );
             return (
               resolution !== null &&
@@ -638,6 +647,7 @@ export function useCanvasDiscovery({
           choice.candidatePort,
           data.artifactTypeBindings,
           {
+            targetSpec: data.spec,
             edges: edgesRef.current,
             origins: authoredDocumentRef.current.origins,
             conversions: registry.artifact_conversions,

@@ -309,6 +309,20 @@ describe("artifact drop acceptance", () => {
     ).toEqual({ conversionPath: [], collectionMode: "map" });
   });
 
+  it("refuses a sequence that would map a step without artifact outputs", () => {
+    const payload = { value: sequence("a"), shape: "many" as const };
+
+    const resolution = resolveArtifactDrop(
+      payload,
+      port({ accepted_shapes: ["one"] }),
+      {},
+      [],
+      { outputs: [] },
+    );
+
+    expect(resolution).toBeNull();
+  });
+
   it("refuses a sequence on a variadic input that takes one item", () => {
     expect(
       resolveArtifactDrop(

@@ -2,7 +2,9 @@
 
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.catalog.schemas import NodeSpecResponse
-from grafy_core.plugins import PluginRegistry
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.plugins import Plugin, PluginRegistry
 from grafy_workbench.value.plugin import VALUE
 
 
@@ -75,3 +77,38 @@ def test_catalog_identifies_operators_with_http_egress() -> None:
     )
     assert spec.has_http_egress
     assert not _integer_spec().has_http_egress
+
+
+class _Config(NodeConfig):
+    # A scalar would otherwise be eligible for a config input.
+    ports: str | None = None
+    language: str = "en"
+
+
+class _Dynamic(Node[_Config, NodeInput, NodeOutput]):
+    """Choose ports per instance."""
+
+    dynamic_ports_config_field = "ports"
+
+    async def run(
+        self, context: NodeExecutionContext, config: _Config, inputs: NodeInput, /
+    ) -> NodeOutput:
+        raise AssertionError("Catalog inspection does not run operators")
+
+
+def test_catalog_identifies_the_manifest_setting_and_keeps_it_off_config_inputs() -> (
+    None
+):
+    plugin = Plugin(slug="test", title="Test")
+    plugin.node(operator_id="test.dynamic", version=1, title="Dynamic")(_Dynamic)
+    (registration,) = plugin.nodes
+
+    spec = NodeSpecResponse.from_registration(
+        registration, pack_slugs=(), catalog_visible=True
+    )
+
+    assert spec.dynamic_ports_config_field == "ports"
+    assert spec.model_dump(mode="json")["dynamic_ports_config_field"] == "ports"
+    assert [port.name for port in spec.config_input_ports] == ["config.language"]
+    assert spec.inputs == []
+    assert spec.outputs == []

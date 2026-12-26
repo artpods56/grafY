@@ -169,6 +169,9 @@ class NodeSpecResponse(ApiResponse):
     output_schema: dict[str, object]
     inputs: list[PortResponse]
     outputs: list[PortResponse]
+    dynamic_ports_config_field: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     config_input_ports: list[PortResponse] = Field(
         default_factory=lambda: list[PortResponse](),
         description=(
@@ -215,6 +218,7 @@ class NodeSpecResponse(ApiResponse):
                 PortResponse.from_output_port(port)
                 for port in node_class.output_contract.ports.values()
             ],
+            dynamic_ports_config_field=registration.dynamic_ports_config_field,
             config_input_ports=[
                 PortResponse.from_config_input_port(port)
                 for port in registration.config_input_ports

@@ -9,11 +9,12 @@ import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import {
   acceptedPortShapes,
   collectionModesForShapes,
-  defaultNodeConfig,
   originCollectionModes,
   outputRunsPerItem,
-  resolveInstancePortShapes,
+  resolveInstancePorts,
+  supportsMappedOutputs,
   type CallNodeSpec,
+  type MapTarget,
 } from "./types";
 
 /**
@@ -43,11 +44,8 @@ export interface CollectionModeOrigin {
 }
 
 /** One step's ports. A step with no interface to read is null. */
-export interface CollectionModeStep {
+export interface CollectionModeStep extends MapTarget {
   readonly inputs: readonly Port[];
-  readonly outputs: readonly Port[];
-  /** A call node's inner steps; absent for a step that runs as one. */
-  readonly port_steps?: CallNodeSpec["port_steps"];
 }
 
 /**
@@ -76,9 +74,18 @@ function mapDrivers(
   modes: ReadonlyMap<string, EdgeCollectionMode>,
   origins: readonly CollectionModeOrigin[],
   originModes: ReadonlyMap<string, EdgeCollectionMode>,
+  resolveStep: CollectionStepResolver,
 ): MapDrivers {
   const byInput = new Map<string, string>();
   const inputsByNode = new Map<string, Set<string>>();
+  const canDrive = (nodeId: string, portName: string) => {
+    const step = resolveStep(nodeId);
+    return (
+      step &&
+      step.inputs.some((port) => port.name === portName) &&
+      supportsMappedOutputs(step, portName)
+    );
+  };
   const driven = (nodeId: string, portName: string) => {
     const ports = inputsByNode.get(nodeId) ?? new Set<string>();
     ports.add(portName);
@@ -90,6 +97,11 @@ function mapDrivers(
         ? (originModes.get(origin.id) ?? origin.collection_mode)
         : origin.collection_mode;
     if (mode !== "map") continue;
+    if (
+      origin.to_port !== undefined &&
+      !canDrive(origin.to_node, origin.to_port)
+    )
+      continue;
     driven(origin.to_node, origin.to_port ?? "");
     if (origin.id !== undefined && origin.to_port !== undefined) {
       const key = inputKey(origin.to_node, origin.to_port);
@@ -98,6 +110,7 @@ function mapDrivers(
   }
   for (const connection of connections) {
     if (modes.get(connection.id) !== "map") continue;
+    if (!canDrive(connection.to_node, connection.to_port)) continue;
     driven(connection.to_node, connection.to_port);
     const key = inputKey(connection.to_node, connection.to_port);
     if (!byInput.has(key)) byInput.set(key, `edge:${connection.id}`);
@@ -134,7 +147,13 @@ export function solveCollectionModeRepairs(
     }
     const stored = originModes.get(origin.id);
     if (!stored) continue;
-    const drivers = mapDrivers(connections, modes, origins, originModes);
+    const drivers = mapDrivers(
+      connections,
+      modes,
+      origins,
+      originModes,
+      resolveStep,
+    );
     const driver = drivers.byInput.get(
       inputKey(origin.to_node, origin.to_port),
     );
@@ -144,15 +163,16 @@ export function solveCollectionModeRepairs(
     const targetPort = targetStep?.inputs.find(
       (port) => port.name === origin.to_port,
     );
-    if (!targetPort) continue;
+    if (!targetStep || !targetPort) continue;
 
     const shape: Port["shape"] = "item_refs" in origin.value ? "many" : "one";
-    const accepted = originCollectionModes(targetPort, shape);
+    const accepted = originCollectionModes(targetPort, shape, targetStep);
     if (accepted.length === 0 || accepted.includes(stored)) continue;
 
     const theOtherShape = originCollectionModes(
       targetPort,
       shape === "many" ? "one" : "many",
+      targetStep,
     );
     if (!theOtherShape.includes(stored)) continue;
 
@@ -164,7 +184,13 @@ export function solveCollectionModeRepairs(
   // Each pass either settles every connection or moves at least one mode to one
   // the graph asks for, so this bound is generous rather than load-bearing.
   for (let pass = 0; pass <= connections.length; pass += 1) {
-    const drivers = mapDrivers(connections, modes, origins, originModes);
+    const drivers = mapDrivers(
+      connections,
+      modes,
+      origins,
+      originModes,
+      resolveStep,
+    );
     let repaired = false;
     for (const connection of connections) {
       const stored = modes.get(connection.id);
@@ -196,6 +222,7 @@ export function solveCollectionModeRepairs(
         runsPerItem ? "many" : sourcePort.shape,
         targetPort,
         targetPort.shape,
+        targetStep,
       );
       if (accepted.length === 0 || accepted.includes(stored)) continue;
 
@@ -203,6 +230,7 @@ export function solveCollectionModeRepairs(
         runsPerItem ? sourcePort.shape : "many",
         targetPort,
         targetPort.shape,
+        targetStep,
       );
       // The mode the connection carries is the one the other mappedness of this
       // step asks for, and a step with inputs (or a config-driven port shape)
@@ -320,21 +348,9 @@ export function collectionModeRepairCommands(
   const steps = new Map<string, CollectionModeStep | null>(
     document.nodes.map((node) => {
       const rawSpec = specs.get(`${node.operator_id}@${node.operator_version}`);
-      const spec: CallNodeSpec | undefined = rawSpec
-        ? resolveInstancePortShapes(rawSpec, {
-            ...defaultNodeConfig(rawSpec),
-            ...(node.config ?? {}),
-          })
-        : undefined;
       return [
         node.id,
-        spec
-          ? {
-              inputs: spec.inputs,
-              outputs: spec.outputs,
-              port_steps: spec.port_steps,
-            }
-          : null,
+        rawSpec ? resolveInstancePorts(rawSpec, node.config ?? {}) : null,
       ];
     }),
   );

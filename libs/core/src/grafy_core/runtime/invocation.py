@@ -120,7 +120,9 @@ def validate_invocation(
             f"Node {node.operator_id!r} MAP invocation requires at least one "
             "artifact output port"
         )
-    non_port_fields = set(node.output_contract.model.model_fields) - set(output_ports)
+    non_port_fields = set(node.output_contract.field_names().values()) - set(
+        output_ports
+    )
     if non_port_fields:
         fields = ", ".join(sorted(non_port_fields))
         raise InvocationError(
@@ -170,6 +172,6 @@ def _supports_mapped_outputs(node: NodeContractSource) -> bool:
     output_ports = node.output_contract.ports
     if not output_ports:
         return False
-    if set(node.output_contract.model.model_fields) != set(output_ports):
+    if set(node.output_contract.field_names().values()) != set(output_ports):
         return False
     return all(port.shape is PortShape.ONE for port in output_ports.values())

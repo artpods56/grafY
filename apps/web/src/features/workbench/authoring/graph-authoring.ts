@@ -211,7 +211,12 @@ export function collectionModesForConnection(
     true,
     origins,
   );
-  return collectionModesForShapes(sourceShape, targetPort, targetShape);
+  return collectionModesForShapes(
+    sourceShape,
+    targetPort,
+    targetShape,
+    targetNode.data.spec,
+  );
 }
 
 export function isConnectionAccepted(

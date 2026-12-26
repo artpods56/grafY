@@ -37,7 +37,9 @@ async def list_nodes(
         Field(description="Only the nodes of this task slug (see list_tasks)"),
     ] = None,
 ) -> list[dict[str, Any]]:
-    """The node catalog: operator ids, versions, titles, tasks and port types."""
+    """Catalog operators and their static ports. When dynamic_ports_config_field
+    is present, that config field declares additional inputs and outputs per node.
+    See get_canvas for the ports of a configured instance."""
     async with grafy() as (client, workspace_id):
         catalog = await client.catalog.get(workspace_id)
     needle = None if query is None else query.lower()
@@ -60,6 +62,11 @@ async def list_nodes(
                 "description": node.description[:300],
                 "inputs": [_port_summary(port) for port in node.inputs],
                 "outputs": [_port_summary(port) for port in node.outputs],
+                **(
+                    {"dynamic_ports_config_field": node.dynamic_ports_config_field}
+                    if node.dynamic_ports_config_field is not None
+                    else {}
+                ),
             }
         )
     return listed

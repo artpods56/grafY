@@ -1,5 +1,6 @@
 "use client";
 
+import { targetPortId } from "../cell-adapter-shared";
 import { AreaStepPreview } from "./AreaStepPreview";
 import type { CardPreviewMode } from "../cell-card-geometry";
 import { t } from "@/lib/i18n";
@@ -1411,19 +1412,17 @@ function CellCardPort({
       ? tokens.colorAccent
       : artifactTypeColor(port.artifactTypeId, tokens.colorMuted);
   const sequence = port.shape === "many";
-  const plugSplitIndex =
-    port.direction === "input" ? port.id.indexOf("::") : -1;
   const dropInputAttrs =
     port.direction === "input" && !isService
-      ? plugSplitIndex >= 0
+      ? port.plug
         ? {
             "data-input-node-id": card.id,
-            "data-input-plug-port": port.id.slice(0, plugSplitIndex),
-            "data-input-plug-id": port.id.slice(plugSplitIndex + 2),
+            "data-input-plug-port": port.plug.port,
+            "data-input-plug-id": port.plug.id,
           }
         : {
             "data-input-node-id": card.id,
-            "data-input-port-name": port.id,
+            "data-input-port-name": port.portName ?? port.id,
           }
       : undefined;
   // The stem runs from the plate's outer edge to the well's or ring's rim.
@@ -2073,23 +2072,26 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   // Every instance plug is an input port on its own row: one the model already
   // lists keeps its entry, and a plug it does not list gets one here.
   const ports: CellPort[] = [...card.ports];
-  const listedPortIds = new Set(card.ports.map((port) => port.id));
+  const listedPortIds = new Set(
+    card.ports
+      .filter((port) => port.direction === "input")
+      .map((port) => port.id),
+  );
   const plugIds = new Set<string>();
   const connected = new Set(connectedPortIds);
   for (const group of groups) {
     group.plugs.forEach((plug, index) => {
-      const compositeId = `${group.portName}::${plug.plugId}`;
-      plugIds.add(plug.plugId);
+      const compositeId = targetPortId(group.portName, plug.plugId);
       plugIds.add(compositeId);
       if (plug.connected) {
-        connected.add(cellPortKey("input", plug.plugId));
         connected.add(cellPortKey("input", compositeId));
       }
-      if (listedPortIds.has(plug.plugId) || listedPortIds.has(compositeId)) {
+      if (listedPortIds.has(compositeId)) {
         return;
       }
       ports.push({
-        id: plug.plugId,
+        id: compositeId,
+        plug: { port: group.portName, id: plug.plugId },
         name: plug.label,
         direction: "input",
         rowOffset: plugRowOffset(group, index),
@@ -2100,14 +2102,10 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   }
 
   // The plug rows label their own ports; the rest pair up by row.
-  const plugPortNames = groups.map((group) => group.portName);
   const portRows = new Map<number, { input?: CellPort; output?: CellPort }>();
   for (const port of card.ports) {
-    if (plugIds.has(port.id)) continue;
-    const isPlug = plugPortNames.some(
-      (name) => port.name === name || port.id.startsWith(`${name}:`),
-    );
-    if (isPlug) continue;
+    if (port.direction === "input" && (port.plug || plugIds.has(port.id)))
+      continue;
     const row = portRows.get(port.rowOffset) ?? {};
     row[port.direction] = port;
     portRows.set(port.rowOffset, row);
@@ -2300,7 +2298,9 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 input.kind !== "service" ? card.id : undefined
               }
               data-input-port-name={
-                input.kind !== "service" ? input.id : undefined
+                input.kind !== "service"
+                  ? (input.portName ?? input.id)
+                  : undefined
               }
               {...stylex.props(
                 s.portSlot,
@@ -2349,9 +2349,6 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       {groups.map((group) => (
         <React.Fragment key={`plugs:${group.portName}`}>
           {group.plugs.map((plug, index) => {
-            const rawPlugId = plug.plugId.startsWith(`${group.portName}::`)
-              ? plug.plugId.slice(group.portName.length + 2)
-              : plug.plugId;
             return (
               <div
                 key={plug.plugId}
@@ -2359,7 +2356,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 data-plug-port={group.portName}
                 data-input-node-id={card.id}
                 data-input-plug-port={group.portName}
-                data-input-plug-id={rawPlugId}
+                data-input-plug-id={plug.plugId}
                 {...styled(
                   {
                     top: plateRowTop(plugRowOffset(group, index)),

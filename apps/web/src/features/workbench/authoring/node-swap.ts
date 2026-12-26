@@ -8,7 +8,11 @@ import {
   upstreamCandidatesFromInput,
   type ContextualRouteChoice,
 } from "./node-catalog";
-import type { PortMeta, WorkflowEdge } from "./types";
+import {
+  supportsMappedOutputs,
+  type PortMeta,
+  type WorkflowEdge,
+} from "./types";
 
 /** One edge of the node being swapped, seen from the node at its other end. */
 export interface SwapLink {
@@ -16,6 +20,7 @@ export interface SwapLink {
   /** The swapped node's end: an input the peer feeds, or an output feeding it. */
   readonly end: "input" | "output";
   readonly peerPort: Port;
+  readonly peerSpec?: NodeSpec;
   readonly peerMeta: PortMeta;
 }
 
@@ -71,6 +76,7 @@ export function swapCandidates({
         : upstreamCandidatesFromInput({
             targetPort: { ...link.peerPort, direction: "input" },
             targetMeta: link.peerMeta,
+            targetSpec: link.peerSpec,
             registry,
             nodes,
           });
@@ -107,6 +113,8 @@ export function swapCandidates({
         next.inputs.find(
           (input) =>
             input.artifact_type &&
+            (origin.collection_mode !== "map" ||
+              supportsMappedOutputs(next, input.name)) &&
             !fedInputs.has(input.name) &&
             artifactTypeKey(input.artifact_type) === artifactTypeKey(type),
         );

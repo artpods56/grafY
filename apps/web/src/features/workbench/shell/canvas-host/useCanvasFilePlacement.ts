@@ -471,6 +471,7 @@ export function useCanvasFilePlacement({
         port,
         node.data.artifactTypeBindings,
         {
+          targetSpec: node.data.spec,
           edges: edgesRef.current,
           origins: authoredDocumentRef.current.origins,
           conversions: registry?.artifact_conversions ?? [],

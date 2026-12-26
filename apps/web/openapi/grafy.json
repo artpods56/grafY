@@ -8259,6 +8259,17 @@
             "title": "Description",
             "type": "string"
           },
+          "dynamic_ports_config_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dynamic Ports Config Field"
+          },
           "has_http_egress": {
             "title": "Has Http Egress",
             "type": "boolean"

@@ -36,11 +36,10 @@ from grafy_core.layout import (
     place_in_free_space,
 )
 from grafy_core.layout.sizes import card_size, pixels_to_cells
-from pydantic import BaseModel
 
 from grafy_client.canvas_sizes import NodeFace, PortRow, node_size, port_rows
-from grafy_client.graph_ports import CatalogPortResolver
-from grafy_client.models import CatalogNode, NodeCatalog
+from grafy_client.graph_ports import CatalogPortResolver, resolve_catalog_ports
+from grafy_client.models import CatalogArtifactType, NodeCatalog
 
 #: Where the first box of an empty canvas goes, clear of the Web's toolbars.
 CANVAS_ORIGIN: Final = CellPoint(4, 5)
@@ -176,29 +175,13 @@ def _covering(position: GraphPoint, width: float, height: float) -> CellRect:
     )
 
 
-class _Projection(BaseModel):
-    path: tuple[str, ...]
-    target_artifact_type: ArtifactTypeKey
-
-
-class _ListedType(BaseModel):
-    """The part of a catalog artifact type that decides how a card looks."""
-
-    key: ArtifactTypeKey
-    preview_kind: str | None = None
-    field_projections: tuple[_Projection, ...] = ()
-
-
 class _CanvasReader:
     def __init__(self, canvas: CanvasDocument, catalog: NodeCatalog) -> None:
         self._canvas = canvas
-        self._interfaces = CanvasInterfaces(canvas, CatalogPortResolver(catalog))
-        self._operators = {
-            (node.operator_id, node.operator_version): node for node in catalog.nodes
-        }
-        listed = map(_ListedType.model_validate, catalog.artifact_types)
+        self._resolver = CatalogPortResolver(catalog)
+        self._interfaces = CanvasInterfaces(canvas, self._resolver)
+        listed = map(CatalogArtifactType.model_validate, catalog.artifact_types)
         self._artifact_types = {entry.key: entry for entry in listed}
-        self._nodes = {node.id: node for node in canvas.nodes}
         self._faces = {node.id: self._face(node) for node in canvas.nodes}
         self.boxes = [*self._read_boxes()]
 
@@ -265,14 +248,12 @@ class _CanvasReader:
         return None
 
     def _output_type(self, source: CardSourceOutput) -> ArtifactTypeKey | None:
-        node = self._nodes[source.node_id]
-        operator = self._operator(node)
-        for port in () if operator is None else operator.outputs:
-            if port.name != source.port:
-                continue
-            if port.artifact_type_variable is None:
+        face = self._faces[source.node_id]
+        if face is None:
+            return None
+        for port in face.outputs:
+            if port.name == source.port:
                 return port.artifact_type
-            return node.artifact_type_binding_map().get(port.artifact_type_variable)
         return None
 
     def _preview_kind(self, card: CanvasCard) -> str | None:
@@ -298,9 +279,6 @@ class _CanvasReader:
 
     # --- Nodes ---
 
-    def _operator(self, node: CanvasNode) -> CatalogNode | None:
-        return self._operators.get((node.operator_id, node.operator_version))
-
     def _face(self, node: CanvasNode) -> NodeFace | None:
         wired = [
             edge.to_port
@@ -310,17 +288,21 @@ class _CanvasReader:
         wired += [o.to_port for o in self._canvas.origins if o.to_node == node.id]
         if node.kind == "call":
             return self._call_face(node, wired)
-        operator = self._operator(node)
+        operator = self._resolver.listed_node(node)
         if operator is None:
             return None
+        ports = resolve_catalog_ports(node, operator)
         settings = {
             port.name: port.config_field
             for port in operator.config_input_ports
             if port.name in wired and port.config_field is not None
         }
         return NodeFace(
-            [PortRow(p.name, p.kind, p.instance_plugs) for p in operator.inputs],
-            [PortRow(p.name, p.kind) for p in operator.outputs],
+            [PortRow(p.name, p.kind, p.instance_plugs) for p in ports.inputs],
+            [
+                PortRow(p.name, p.kind, artifact_type=p.artifact_type)
+                for p in ports.outputs
+            ],
             config_schema=operator.config_schema,
             wired_ports=frozenset(wired),
             wired_settings=settings,
@@ -333,7 +315,10 @@ class _CanvasReader:
                 PortRow(p.name, p.contract.kind, p.contract.instance_plugs)
                 for p in face.inputs
             ],
-            [PortRow(p.name, p.contract.kind) for p in face.outputs],
+            [
+                PortRow(p.name, p.contract.kind, artifact_type=p.contract.artifact_type)
+                for p in face.outputs
+            ],
             wired_ports=frozenset(wired),
         )
 

@@ -1,4 +1,5 @@
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../../artifacts/artifact-connections";
+import { targetPortId } from "../../cell-canvas/cell-adapter-shared";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import {
   portAnchorCenter,
@@ -25,8 +26,8 @@ export function discoveryAnchor(
       ? null
       : endpoint.kind === "artifact-card"
         ? ARTIFACT_CARD_OUTPUT_HANDLE
-        : endpoint.plugId
-          ? `${endpoint.portName}::${endpoint.plugId}`
+        : endpoint.direction === "input"
+          ? targetPortId(endpoint.portName, endpoint.plugId)
           : endpoint.portName;
   const portDirection =
     endpoint.kind === "port" ? endpoint.direction : "output";

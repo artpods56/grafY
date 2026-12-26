@@ -133,11 +133,25 @@ class CatalogNode(ClientModel):
     output_schema: dict[str, object]
     inputs: tuple[CatalogPort, ...]
     outputs: tuple[CatalogPort, ...]
+    dynamic_ports_config_field: str | None = None
     config_input_ports: tuple[CatalogPort, ...] = ()
     secret_inputs: tuple[dict[str, object], ...] = ()
     catalog_visible: bool = True
     runnable: bool = True
     has_http_egress: bool = False
+
+
+class CatalogFieldProjection(BaseModel):
+    path: tuple[str, ...]
+    target_artifact_type: ArtifactTypeKey
+
+
+class CatalogArtifactType(BaseModel):
+    """Artifact metadata used by field projections and card previews."""
+
+    key: ArtifactTypeKey
+    preview_kind: str | None = None
+    field_projections: tuple[CatalogFieldProjection, ...] = ()
 
 
 class CatalogConversionKey(ClientModel):
