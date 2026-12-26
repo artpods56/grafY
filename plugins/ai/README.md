@@ -116,10 +116,23 @@ up to 64,000,000 bytes.
 
 ## LiteLLM OCR
 
-Slug `litellm_ocr`. CRAFT and YOLO26-Text word detection and PaddleOCR Cyrillic
+Slug `litellm_ocr`. CRAFT, MapText and YOLO26-Text word detection and PaddleOCR Cyrillic
 recognition through the LiteLLM gateway. Connect the providers to nodes that
 accept a text detector or crop text reader. All providers use the `litellm`
 credential kind.
+
+Connect **MapText text detector** (`ocr.maptext_provider@1`) to **Detect text**
+using a LiteLLM credential scoped to `POST /v1/ocr/maptext/detect`. The IHPAN
+service runs MapTextPipeline ViTAEv2-S with Rumsey weights for non-commercial
+research. It returns scored polygons in the input window's pixel coordinates.
+Recognition is a separate step. The service and `maptext.py` pin the same
+weights digest and inference revision.
+
+The defaults are a 0.4 minimum score, a 1536 px long edge and 2% histogram
+clipping for detection only. Turn off Auto contrast to evaluate a raster's
+own preprocessing. Use **Single crop** to reproduce a 1000 × 1000 window,
+or **Automatic** for large TIFFs. Each request accepts a single PNG up to
+4 MiB, 4096 px per side and 4,194,304 pixels total.
 
 The detector services and their gateway routes belong to the gateway host
 (`/opt/llm-stack` on `ai-test-ihpan`), not to this repository. The YOLO26-Text

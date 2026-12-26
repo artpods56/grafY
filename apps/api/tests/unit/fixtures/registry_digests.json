@@ -44,6 +44,7 @@
   "ocr.filter_tiff_jev@1": "64fbf023189952ac337d334dd47d22ac6bc281ddc526b50f33f4bd4adf828394",
   "ocr.filter_tiff_readings@1": "d0cbedf7c61137a4cbab35d16e491f609fc1f8d15bf81e0fb843f800c12fff94",
   "ocr.georeference_places@1": "56180e41763ed94820e384c709345b40e61c385c199f98fad4b8e38ff70adddb",
+  "ocr.maptext_provider@1": "edb7f2d5ef685d24b33b4575e9d28bf690fa409eb85c9207c54338e4a482b610",
   "ocr.paddle_cyrillic_provider@1": "3a4b3974e50926f5541f58eb5982231d88c067b6bbbc6e36d0cc1c9db52ddfb5",
   "ocr.places_table@1": "b99da8802e77fabbba56069afd24dd0f85f76a526824e68b097c3442836e105c",
   "ocr.postprocess_tiff_regions@1": "9c9eefd0f6ccbd90caa67c35faf92003a95a092f35ee98753b7a7e52a36f1017",

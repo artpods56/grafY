@@ -307,6 +307,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     assert after["eval.scorer.text_cer"].catalog_visible
     assert after["text.input"].catalog_visible
     assert after["ocr.craft_provider"].catalog_visible
+    assert after["ocr.maptext_provider"].catalog_visible
     assert after["ocr.yolo26_text_provider"].catalog_visible
     assert not after["ocr.filter_tiff_jev"].catalog_visible
     assert not after["gis.map.compose"].catalog_visible

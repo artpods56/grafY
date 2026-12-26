@@ -20,6 +20,7 @@ def test_catalog_registers_the_litellm_providers_with_vault_credentials() -> Non
     }
     assert {node.key for node in LITELLM_OCR.nodes} == {
         ("ocr.craft_provider", 1),
+        ("ocr.maptext_provider", 1),
         ("ocr.paddle_cyrillic_provider", 1),
         ("ocr.yolo26_text_provider", 1),
     }

@@ -20,7 +20,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("document_ocr", 3, 3),
         ("ai", 7, 1),
         ("maps", 14, 0),
-        ("map_toponyms", 15, 4),
+        ("map_toponyms", 15, 5),
         ("subgraphs", 2, 0),
         ("evaluation", 7, 7),
     ]
