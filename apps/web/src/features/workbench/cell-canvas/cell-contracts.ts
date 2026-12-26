@@ -1,3 +1,4 @@
+import type { PythonEditorSource } from "../authoring/python-editor/PythonEditor";
 import type { TiffWindow } from "../artifacts/tiff-window";
 import type { BuilderEditorProps } from "../config-ui/schema-builder-editor";
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
@@ -479,6 +480,7 @@ export interface OperatorCardSurfaceData {
   canCancel?: boolean;
   /** Cancels the run that owns this node. */
   onCancelRun?: () => void;
+  python?: PythonEditorSource;
   configFields?: readonly CellConfigFieldSpec[];
   /** Operator id for card-level config helpers (e.g. decision column auto-fill). */
   operatorId?: string;

@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  PYTHON_OPERATOR,
+  type AddPythonInput,
+} from "../../authoring/python-editor/python-input";
 import * as React from "react";
 import type { useSWRConfig } from "swr";
 
@@ -21,6 +25,7 @@ import {
 } from "../../artifacts/artifact-card";
 import {
   artifactDropCommands,
+  pythonOriginInput,
   artifactDropPayload,
   artifactDropTargetFromRow,
   isArtifactDrop,
@@ -91,6 +96,7 @@ export interface CanvasAddFilesRequest {
 
 /** Everything the file-placement owner reads from the controller's state. */
 export type UseCanvasFilePlacementInput = {
+  addPythonInput?: AddPythonInput;
   workspaceId: string;
   /** Names the Library folder uploads are filed in. */
   projectName: string;
@@ -130,6 +136,7 @@ export type UseCanvasFilePlacementInput = {
  * point under the pointer.
  */
 export function useCanvasFilePlacement({
+  addPythonInput,
   workspaceId,
   projectName,
   requestAddFiles,
@@ -463,6 +470,22 @@ export function useCanvasFilePlacement({
         (candidate) => candidate.id === target.nodeId,
       );
       if (!node || !workflowNodeIsSupported(node.data)) return;
+      if (target.addPythonInput) {
+        if (
+          node.data.spec.operator_id !== PYTHON_OPERATOR ||
+          !canEditProject ||
+          !localAuthoringEnabledRef.current
+        )
+          return;
+        const input = pythonOriginInput(payload);
+        if (!input) setRunError("Python does not support this artifact type.");
+        else if (!addPythonInput)
+          setRunError(
+            "Save the Project and wait for it to sync before adding a Python input.",
+          );
+        else addPythonInput(node.id, input);
+        return;
+      }
       const port = findInputPort(node.data.spec, target.portName);
       if (!port || !artifactDropTargetFitsNode(target, node.data, port)) return;
       const commands = artifactDropCommands(
@@ -486,6 +509,9 @@ export function useCanvasFilePlacement({
       );
     },
     [
+      addPythonInput,
+      canEditProject,
+      localAuthoringEnabledRef,
       applyAuthoringCommands,
       authoredDocumentRef,
       edgesRef,

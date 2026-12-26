@@ -1,5 +1,6 @@
 "use client";
 
+import type { AddPythonInput } from "../../authoring/python-editor/python-input";
 import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
@@ -92,6 +93,7 @@ export interface CanvasDiscoveryOverlay {
 }
 
 export interface CanvasControllerInput {
+  addPythonInput?: AddPythonInput;
   workspaceId: string;
   projectId: string | null;
   /** Names the Library folder uploads are filed in. */
@@ -161,6 +163,7 @@ export interface CanvasControllerInput {
  * pipe inspection, and stable `CellCanvas` bindings.
  */
 export function useCanvasController({
+  addPythonInput,
   workspaceId,
   projectId,
   projectName,
@@ -287,6 +290,7 @@ export function useCanvasController({
 
   const { updateEdge, addWorkflowEdge, isValidConnection, onConnect } =
     useCanvasConnections({
+      addPythonInput,
       nodes,
       edges,
       registry,
@@ -336,6 +340,7 @@ export function useCanvasController({
     addFilesFrom,
     placeFolderDropGroups,
   } = useCanvasFilePlacement({
+    addPythonInput,
     workspaceId,
     projectName,
     requestAddFiles,

@@ -255,23 +255,27 @@ export function workflowNodeIsSupported(data: WorkflowNodeData): boolean {
   return data.compatibility.status === "supported";
 }
 
-/** Shape fields use schema defaults. Only the instance can declare extra ports. */
+/** Resolve shapes and dynamic ports from the same settings as Core. */
 export function resolveInstancePorts(
   spec: NodeSpec,
   config: WorkflowNodeConfig,
 ): NodeSpec {
-  const resolved = resolveInstancePortShapes(spec, config);
   const field = spec.dynamic_ports_config_field;
-  return field == null ? resolved : appendDynamicPorts(resolved, config[field]);
+  const hasShapes = [...spec.inputs, ...spec.outputs].some(
+    (port) => port.shape_field,
+  );
+  if (!hasShapes && field == null) return spec;
+  const settings = { ...defaultNodeConfig(spec), ...config };
+  const resolved = hasShapes ? resolveInstancePortShapes(spec, settings) : spec;
+  return field == null
+    ? resolved
+    : appendDynamicPorts(resolved, settings[field]);
 }
 
 function resolveInstancePortShapes(
   spec: NodeSpec,
-  config: WorkflowNodeConfig,
+  settings: WorkflowNodeConfig,
 ): NodeSpec {
-  if (![...spec.inputs, ...spec.outputs].some((port) => port.shape_field))
-    return spec;
-  const settings = { ...defaultNodeConfig(spec), ...config };
   const resolve = (port: Port): Port => {
     const shape = port.shape_field ? settings[port.shape_field] : undefined;
     return shape === "one" || shape === "many"

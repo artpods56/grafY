@@ -679,20 +679,12 @@ def test_cards_refuse_unknown_outputs_and_self_bindings() -> None:
         )
 
 
-def test_typed_review_builder_matches_the_served_catalog() -> None:
+def _application_catalog() -> NodeCatalog:
     from grafy_api.bootstrap.families import build_application_registry
     from grafy_api.features.catalog.packs import CatalogPolicy
     from grafy_api.features.catalog.schemas import NodeRegistryResponse
     from grafy_api.features.catalog.snapshot import CatalogSnapshot
-    from grafy_plugin_map_toponyms.places.match_places import (
-        MatchPlacesConfig,
-        MatchPlacesNode,
-    )
     from grafy_shared.config.catalog import CatalogOverrides
-    from grafy_workbench.table.decisions import (
-        ApplyTableDecisionsConfig,
-        ApplyTableDecisionsNode,
-    )
 
     registry = build_application_registry()
     policy = CatalogPolicy(registry, CatalogOverrides())
@@ -701,7 +693,35 @@ def test_typed_review_builder_matches_the_served_catalog() -> None:
         policy,
         frozenset(pack.definition.slug for pack in policy.packs),
     )
-    catalog = NodeCatalog.model_validate_json(response.model_dump_json())
+    return NodeCatalog.model_validate_json(response.model_dump_json())
+
+
+def test_typed_python_builder_exposes_service_and_dynamic_ports() -> None:
+    from grafy_workbench.code.python_execute import (
+        PythonExecuteConfig,
+        PythonExecuteNode,
+    )
+
+    graph = GraphBuilder(_application_catalog())
+
+    script = graph.add(PythonExecuteNode, PythonExecuteConfig())
+
+    assert script.input("environment").port == "environment"
+    assert script.input("text").port == "text"
+    assert script.output("result").port == "result"
+
+
+def test_typed_review_builder_matches_the_served_catalog() -> None:
+    from grafy_plugin_map_toponyms.places.match_places import (
+        MatchPlacesConfig,
+        MatchPlacesNode,
+    )
+    from grafy_workbench.table.decisions import (
+        ApplyTableDecisionsConfig,
+        ApplyTableDecisionsNode,
+    )
+
+    catalog = _application_catalog()
     match = next(
         node for node in catalog.nodes if node.operator_id == "table.match_places"
     )

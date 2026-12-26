@@ -4,9 +4,10 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from pydantic.errors import PydanticInvalidForJsonSchema
 
 from grafy_core.artifacts import (
     ArtifactRef,
@@ -61,6 +62,24 @@ from grafy_client.models import (
     CatalogNode,
     NodeCatalog,
 )
+
+
+def _model_json_schema(model: type[BaseModel]) -> dict[str, object]:
+    try:
+        return cast(dict[str, object], model.model_json_schema())
+    except PydanticInvalidForJsonSchema as exc:
+        return {
+            "title": model.__name__,
+            "type": "object",
+            "x-schema-error": str(exc),
+            "properties": {
+                name: {
+                    "title": name,
+                    "x-python-type": str(field.annotation),
+                }
+                for name, field in model.model_fields.items()
+            },
+        }
 
 
 def catalog_candidates(
@@ -475,20 +494,18 @@ class GraphBuilder:
                 f"{node_class.operator_id}@{node_class.operator_version}"
             )
         catalog_node = matching[0]
-        if (
-            catalog_node.config_schema
-            != node_class.config_contract.model.model_json_schema()
+        if catalog_node.config_schema != _model_json_schema(
+            node_class.config_contract.model
         ):
             raise GraphBuilderError(
                 f"Local node class {node_class.operator_id}@"
                 f"{node_class.operator_version} does not match the catalog config "
                 "contract"
             )
-        if (
-            catalog_node.input_schema
-            != node_class.input_contract.model.model_json_schema()
-            or catalog_node.output_schema
-            != node_class.output_contract.model.model_json_schema()
+        if catalog_node.input_schema != _model_json_schema(
+            node_class.input_contract.model
+        ) or catalog_node.output_schema != _model_json_schema(
+            node_class.output_contract.model
         ):
             raise GraphBuilderError(
                 f"Local node class {node_class.operator_id}@"

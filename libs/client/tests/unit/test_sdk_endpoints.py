@@ -164,3 +164,51 @@ def test_signed_upload_credentials_are_not_in_response_reprs() -> None:
     )
     assert "private" not in repr(target)
     assert target.url.endswith("signature=private")
+
+
+async def test_python_apply_exposes_redacted_diagnostics_without_replaying(
+    client: GrafyClient, transport: FakeTransport, validation_problem: dict[str, object]
+) -> None:
+    transport.replies.append(
+        httpx.Response(
+            422,
+            json={
+                **validation_problem,
+                "code": "python.invalid_python_code",
+                "diagnostics": [
+                    {
+                        "code": "unsupported_annotation",
+                        "message": "Unsupported nrt_live_secret",
+                        "line": 1,
+                        "column": 12,
+                    }
+                ],
+            },
+        )
+    )
+    body = wire.PythonApplyRequest(
+        code="def run(x: Unknown) -> str: return x",
+        renames=wire.PythonPortRenames(inputs={"text": "x"}),
+    )
+
+    with pytest.raises(RequestValidationError) as caught:
+        await client.endpoints.catalog.apply_python_code(
+            workspace_id=WORKSPACE, project_id=PROJECT, node_id="script", body=body
+        )
+
+    (request,) = transport.calls
+    assert (
+        request.url.path
+        == f"/v1/workspaces/{WORKSPACE}/projects/{PROJECT}/nodes/script/python/apply"
+    )
+    assert json.loads(request.content) == {
+        "code": body.code,
+        "renames": {"inputs": {"text": "x"}},
+    }
+    problem = caught.value.problem
+    assert problem is not None
+    assert problem.code == "python.invalid_python_code"
+    (diagnostic,) = problem.diagnostics
+    assert diagnostic.code == "unsupported_annotation"
+    assert diagnostic.message == "Unsupported <redacted>"
+    assert (diagnostic.line, diagnostic.column) == (1, 12)

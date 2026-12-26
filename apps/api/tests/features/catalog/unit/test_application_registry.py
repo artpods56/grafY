@@ -32,7 +32,12 @@ def test_static_registry_supplies_the_catalog(
     assert raster_layer.pack_slugs == ["maps"]
     assert raster_layer.catalog_visible is False
     assert nodes["llm.structured_extractor.provider"].secret_inputs[0].name == "api_key"
-    assert not any(key.startswith(("sql.", "python.")) for key in nodes)
+    assert {key for key in nodes if key.startswith(("sql.", "python."))} == {
+        "python.execute"
+    }
+    assert nodes["python.execute"].catalog_visible
+    assert nodes["python.execute"].task_slugs == ["run_python"]
+    assert nodes["python.execute"].pack_slugs == ["code"]
     assert {"geo.feature_collection", "geo.map_layer", "geo.map_document"} <= {
         artifact.key.id for artifact in catalog.artifact_types
     }

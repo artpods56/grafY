@@ -66,7 +66,7 @@ describe("instance artifact ports", () => {
     expect(shaped.inputs).toHaveLength(1);
   });
 
-  it("uses shape defaults without inventing a manifest from schema defaults", () => {
+  it("uses schema defaults for both shapes and omitted manifests", () => {
     const withDefaults = {
       ...spec,
       inputs: [
@@ -87,7 +87,7 @@ describe("instance artifact ports", () => {
     const resolved = resolveInstancePorts(withDefaults, {});
 
     expect(resolved.inputs[0]?.shape).toBe("many");
-    expect(resolved.outputs).toEqual(spec.outputs);
+    expect(resolved.outputs).toMatchObject([...spec.outputs, item]);
   });
 
   it("materializes defaults on the first instance", () => {

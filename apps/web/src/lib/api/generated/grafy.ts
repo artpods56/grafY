@@ -1794,6 +1794,74 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/add-input": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Add Python Input */
+        readonly post: operations["add_python_input_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_add_input_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/apply": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Apply Python Code */
+        readonly post: operations["apply_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_apply_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/preview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Preview Python Code */
+        readonly post: operations["preview_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_preview_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/rename-port": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Rename Python Port */
+        readonly post: operations["rename_python_port_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_rename_port_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/secrets/{name}/shared-binding": {
         readonly parameters: {
             readonly query?: never;
@@ -3671,6 +3739,36 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "duplicate_nodes";
+        };
+        /** DynamicPortDeclaration */
+        readonly DynamicPortDeclaration: {
+            readonly artifact_type: components["schemas"]["ArtifactTypeKey"];
+            /** Description */
+            readonly description?: string | null;
+            /** Name */
+            readonly name: string;
+            /**
+             * Required
+             * @default true
+             */
+            readonly required: boolean;
+            /** @default one */
+            readonly shape: components["schemas"]["PortShape"];
+            /** Title */
+            readonly title?: string | null;
+        };
+        /** DynamicPortManifest */
+        readonly DynamicPortManifest: {
+            /**
+             * Inputs
+             * @default []
+             */
+            readonly inputs: readonly components["schemas"]["DynamicPortDeclaration"][];
+            /**
+             * Outputs
+             * @default []
+             */
+            readonly outputs: readonly components["schemas"]["DynamicPortDeclaration"][];
         };
         /** EvidenceSource */
         readonly EvidenceSource: {
@@ -6024,6 +6122,274 @@ export interface components {
             readonly node_id: string;
             /** Port */
             readonly port: string;
+        };
+        /** PythonAddInputEdge */
+        readonly PythonAddInputEdge: {
+            /**
+             * Collection Mode
+             * @default direct
+             * @enum {string}
+             */
+            readonly collection_mode: "direct" | "map";
+            /**
+             * Conversion Path
+             * @default []
+             */
+            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            /** From Node */
+            readonly from_node: string;
+            /** From Port */
+            readonly from_port: string;
+        };
+        /** PythonAddInputOrigin */
+        readonly PythonAddInputOrigin: {
+            /**
+             * Collection Mode
+             * @default direct
+             * @enum {string}
+             */
+            readonly collection_mode: "direct" | "map";
+            /**
+             * Conversion Path
+             * @default []
+             */
+            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            /**
+             * Role
+             * @default constant
+             * @enum {string}
+             */
+            readonly role: "constant" | "example";
+            /** Source Card Ids */
+            readonly source_card_ids?: readonly (string | null)[] | null;
+            /** Value */
+            readonly value: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
+        };
+        /** PythonAddInputRequest */
+        readonly PythonAddInputRequest: {
+            readonly artifact_type: components["schemas"]["ArtifactTypeKeyResponse"];
+            /** Command Id */
+            readonly command_id?: string | null;
+            readonly connect_from?: components["schemas"]["PythonAddInputEdge"] | null;
+            /** Name Hint */
+            readonly name_hint: string;
+            /** Observed Room Epoch */
+            readonly observed_room_epoch?: string | null;
+            /** Observed Sequence */
+            readonly observed_sequence?: number | null;
+            readonly origin?: components["schemas"]["PythonAddInputOrigin"] | null;
+            /**
+             * Required
+             * @default true
+             */
+            readonly required: boolean;
+            /** @default one */
+            readonly shape: components["schemas"]["PortShape"];
+        };
+        /** PythonAddInputResponse */
+        readonly PythonAddInputResponse: {
+            /** Code */
+            readonly code: string;
+            /** Code Sha256 */
+            readonly code_sha256: string;
+            readonly diff: components["schemas"]["PythonPortDiff"];
+            /** Edge Id */
+            readonly edge_id: string | null;
+            /** Input Name */
+            readonly input_name: string;
+            /** Origin Id */
+            readonly origin_id: string | null;
+            readonly ports: components["schemas"]["DynamicPortManifest"];
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
+            /** Sequence */
+            readonly sequence: number;
+        };
+        /** PythonApplyRequest */
+        readonly PythonApplyRequest: {
+            /** Code */
+            readonly code: string;
+            /** Command Id */
+            readonly command_id?: string | null;
+            /** Observed Room Epoch */
+            readonly observed_room_epoch?: string | null;
+            /** Observed Sequence */
+            readonly observed_sequence?: number | null;
+            readonly renames?: components["schemas"]["PythonPortRenames"] | null;
+        };
+        /** PythonApplyResponse */
+        readonly PythonApplyResponse: {
+            /** Code */
+            readonly code: string;
+            /** Code Sha256 */
+            readonly code_sha256: string;
+            readonly diff: components["schemas"]["PythonPortDiff"];
+            readonly ports: components["schemas"]["DynamicPortManifest"];
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
+            /** Sequence */
+            readonly sequence: number;
+        };
+        /**
+         * PythonDiagnostic
+         * @description One-based character positions, with an exclusive end.
+         */
+        readonly PythonDiagnostic: {
+            /** Code */
+            readonly code: string;
+            /** Column */
+            readonly column?: number | null;
+            /** End Column */
+            readonly end_column?: number | null;
+            /** End Line */
+            readonly end_line?: number | null;
+            /** Line */
+            readonly line?: number | null;
+            /** Message */
+            readonly message: string;
+        };
+        /** PythonPortDiff */
+        readonly PythonPortDiff: {
+            /**
+             * Added Inputs
+             * @default []
+             */
+            readonly added_inputs: readonly string[];
+            /**
+             * Added Outputs
+             * @default []
+             */
+            readonly added_outputs: readonly string[];
+            /** Affected Cards */
+            readonly affected_cards?: readonly components["schemas"]["PythonPortImpact"][];
+            /** Affected Edges */
+            readonly affected_edges?: readonly components["schemas"]["PythonPortImpact"][];
+            /** Affected Origins */
+            readonly affected_origins?: readonly components["schemas"]["PythonPortImpact"][];
+            /** Affected Views */
+            readonly affected_views?: readonly components["schemas"]["PythonPortImpact"][];
+            /**
+             * Removed Inputs
+             * @default []
+             */
+            readonly removed_inputs: readonly string[];
+            /**
+             * Removed Outputs
+             * @default []
+             */
+            readonly removed_outputs: readonly string[];
+            /** Renamed Inputs */
+            readonly renamed_inputs?: {
+                readonly [key: string]: string;
+            };
+            /** Renamed Outputs */
+            readonly renamed_outputs?: {
+                readonly [key: string]: string;
+            };
+        };
+        /** PythonPortImpact */
+        readonly PythonPortImpact: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            readonly action: "rewritten" | "broken";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            readonly direction: "input" | "output";
+            /** Id */
+            readonly id: string;
+            /** New Port */
+            readonly new_port: string | null;
+            /** Pane Id */
+            readonly pane_id?: string | null;
+            /** Port */
+            readonly port: string;
+        };
+        /** PythonPortRenames */
+        readonly PythonPortRenames: {
+            /** Inputs */
+            readonly inputs?: {
+                readonly [key: string]: string;
+            };
+            /** Outputs */
+            readonly outputs?: {
+                readonly [key: string]: string;
+            };
+        };
+        /** PythonPreview */
+        readonly PythonPreview: {
+            /** Code Sha256 */
+            readonly code_sha256: string;
+            /** Diagnostics */
+            readonly diagnostics: readonly components["schemas"]["PythonDiagnostic"][];
+            readonly diff: components["schemas"]["PythonPortDiff"];
+            readonly ports: components["schemas"]["DynamicPortManifest"] | null;
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
+            /** Sequence */
+            readonly sequence: number;
+            /** Valid */
+            readonly valid: boolean;
+        };
+        /** PythonPreviewRequest */
+        readonly PythonPreviewRequest: {
+            /** Code */
+            readonly code: string;
+            readonly renames?: components["schemas"]["PythonPortRenames"] | null;
+        };
+        /** PythonRenamePortRequest */
+        readonly PythonRenamePortRequest: {
+            /** Command Id */
+            readonly command_id?: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            readonly direction: "input" | "output";
+            /** New Name */
+            readonly new_name: string;
+            /** Observed Room Epoch */
+            readonly observed_room_epoch?: string | null;
+            /** Observed Sequence */
+            readonly observed_sequence?: number | null;
+            /** Old Name */
+            readonly old_name: string;
+        };
+        /** PythonRenamePortResponse */
+        readonly PythonRenamePortResponse: {
+            /** Code */
+            readonly code: string;
+            /** Code Sha256 */
+            readonly code_sha256: string;
+            readonly diff: components["schemas"]["PythonPortDiff"];
+            readonly ports: components["schemas"]["DynamicPortManifest"];
+            /** Rewritten Cards */
+            readonly rewritten_cards: readonly string[];
+            /** Rewritten Edges */
+            readonly rewritten_edges: readonly string[];
+            /** Rewritten Origins */
+            readonly rewritten_origins: readonly string[];
+            /** Rewritten Views */
+            readonly rewritten_views: readonly string[];
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
+            /** Sequence */
+            readonly sequence: number;
         };
         /**
          * RefreshNodeCommand
@@ -13225,6 +13591,154 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly add_python_input_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_add_input_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PythonAddInputRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PythonAddInputResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly apply_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_apply_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PythonApplyRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PythonApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly preview_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_preview_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PythonPreviewRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PythonPreview"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly rename_python_port_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_rename_port_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PythonRenamePortRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PythonRenamePortResponse"];
                 };
             };
             /** @description Validation Error */

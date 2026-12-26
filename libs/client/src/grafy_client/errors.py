@@ -1,7 +1,9 @@
-import httpx
-from pydantic import ConfigDict
+from collections.abc import Callable
 
-from grafy_client.wire import ProblemDetails
+import httpx
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from grafy_client.wire import ProblemDetails, PythonDiagnostic
 
 
 class GrafyClientError(RuntimeError):
@@ -48,8 +50,28 @@ class NotFoundError(GrafyClientError):
     pass
 
 
+class ValidationProblem(BaseModel):
+    """Only keep the fields a checked caller can use to correct a request."""
+
+    code: str
+    diagnostics: tuple[PythonDiagnostic, ...] = ()
+
+
 class RequestValidationError(GrafyClientError):
-    pass
+    problem: ValidationProblem | None = None
+
+    def read_problem(
+        self, response: httpx.Response, redact: Callable[[str], str]
+    ) -> None:
+        try:
+            problem = ValidationProblem.model_validate_json(response.content)
+        except ValidationError:
+            return
+        problem.code = redact(problem.code)
+        for item in problem.diagnostics:
+            item.code = redact(item.code)
+            item.message = redact(item.message)
+        self.problem = problem
 
 
 class ServerError(GrafyClientError):

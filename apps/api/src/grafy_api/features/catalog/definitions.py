@@ -264,6 +264,14 @@ TASKS = (
         operators=("eval.aggregate", "eval.compare"),
     ),
     TaskDefinition(
+        "run_python",
+        "Run Python code",
+        "Connect an environment and run a typed Python function.",
+        "graph",
+        operators=("python.execute",),
+        engines=(ServiceContractKey("code.python_execution", 1),),
+    ),
+    TaskDefinition(
         "work_with_lists",
         "Work with lists",
         "Group items into a list, count them, or take some of them.",
@@ -319,6 +327,13 @@ PACKS = (
         "Structured Extraction",
         "Define schemas and extract structured JSON from text, images, and tables.",
         tasks=("extract_structured",),
+        default_enabled=True,
+    ),
+    PackDefinition(
+        "code",
+        "Python & Code",
+        "Write Python steps with typed inputs and outputs.",
+        tasks=("run_python",),
         default_enabled=True,
     ),
     PackDefinition(

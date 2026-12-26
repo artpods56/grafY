@@ -9,6 +9,42 @@ from grafy_client._endpoints.base import ApiResponse, BaseEndpoints, segment
 
 
 class CatalogEndpoints(BaseEndpoints):
+    async def add_python_input(
+        self,
+        *,
+        workspace_id: UUID | str,
+        project_id: UUID | str,
+        node_id: str,
+        body: wire.PythonAddInputRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.PythonAddInputResponse]:
+        return await self._request(
+            "add_python_input",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/python/add-input",
+            wire.PythonAddInputResponse,
+            body=body,
+            headers=headers,
+        )
+
+    async def apply_python_code(
+        self,
+        *,
+        workspace_id: UUID | str,
+        project_id: UUID | str,
+        node_id: str,
+        body: wire.PythonApplyRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.PythonApplyResponse]:
+        return await self._request(
+            "apply_python_code",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/python/apply",
+            wire.PythonApplyResponse,
+            body=body,
+            headers=headers,
+        )
+
     async def list_node_field_options(
         self,
         *,
@@ -53,6 +89,42 @@ class CatalogEndpoints(BaseEndpoints):
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/packs",
             list[wire.CatalogPackResponse],
+            headers=headers,
+        )
+
+    async def preview_python_code(
+        self,
+        *,
+        project_id: UUID | str,
+        node_id: str,
+        workspace_id: UUID | str,
+        body: wire.PythonPreviewRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.PythonPreview]:
+        return await self._request(
+            "preview_python_code",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/python/preview",
+            wire.PythonPreview,
+            body=body,
+            headers=headers,
+        )
+
+    async def rename_python_port(
+        self,
+        *,
+        workspace_id: UUID | str,
+        project_id: UUID | str,
+        node_id: str,
+        body: wire.PythonRenamePortRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.PythonRenamePortResponse]:
+        return await self._request(
+            "rename_python_port",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/nodes/{segment(node_id)}/python/rename-port",
+            wire.PythonRenamePortResponse,
+            body=body,
             headers=headers,
         )
 

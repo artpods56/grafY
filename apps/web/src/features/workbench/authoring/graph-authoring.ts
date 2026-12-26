@@ -285,19 +285,15 @@ export function isConnectionAccepted(
     return false;
   }
 
-  const pendingNodeIds = [connection.target];
-  const visitedNodeIds = new Set<string>();
-  while (pendingNodeIds.length) {
-    const nodeId = pendingNodeIds.pop();
-    if (!nodeId || visitedNodeIds.has(nodeId)) continue;
-    if (nodeId === connection.source) return false;
-    visitedNodeIds.add(nodeId);
-    for (const edge of edges) {
-      if (edge.id !== existingEdgeId && edge.source === nodeId) {
-        pendingNodeIds.push(edge.target);
-      }
-    }
-  }
+  if (
+    wouldCreateWorkflowCycle(
+      connection.source,
+      connection.target,
+      edges,
+      existingEdgeId,
+    )
+  )
+    return false;
 
   if (portHasInstancePlugs(input)) {
     return !edges.some(
@@ -345,4 +341,27 @@ export function isConnectionAccepted(
     }
   }
   return true;
+}
+
+export function wouldCreateWorkflowCycle(
+  source: string,
+  target: string,
+  edges: readonly WorkflowEdge[],
+  existingEdgeId: string | null = null,
+) {
+  const pendingNodeIds = [target];
+  const visitedNodeIds = new Set<string>();
+  while (pendingNodeIds.length) {
+    const nodeId = pendingNodeIds.pop();
+    if (!nodeId || visitedNodeIds.has(nodeId)) continue;
+    if (nodeId === source) return true;
+    visitedNodeIds.add(nodeId);
+    for (const edge of edges) {
+      if (edge.id !== existingEdgeId && edge.source === nodeId) {
+        pendingNodeIds.push(edge.target);
+      }
+    }
+  }
+
+  return false;
 }

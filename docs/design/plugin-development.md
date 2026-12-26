@@ -88,8 +88,10 @@ covered by its extra.
 The family's `plugin.py` exports one `Plugin` containing node declarations, artifact contracts,
 and the `Artifact` declarations that load and store those types. The API
 composition owns the finite registration tuple (`apps/api/src/grafy_api/bootstrap/families.py`).
-An absent family has no catalog entry or execution route. Python execution and
-its presets are retired, and there is no SQL family.
+An absent family has no catalog entry or execution route. The builtin Code
+family derives ports from Python annotations without loading the submitted
+module. Only a connected provider of `code.python_execution@1` may execute
+the source in isolation. There is no in-process fallback or SQL family.
 
 Registration rules enforced in `Plugin.node`:
 - Every node class must define its own non-empty `__doc__`

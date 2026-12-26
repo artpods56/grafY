@@ -23,6 +23,7 @@ from grafy_api.features.node_secrets.router import router as node_secrets_router
 from grafy_api.features.projects.router import browser_router as project_browser_router
 from grafy_api.features.projects.router import folder_router as project_folders_router
 from grafy_api.features.projects.router import router as projects_router
+from grafy_api.features.python_nodes.router import router as python_nodes_router
 from grafy_api.features.renders.router import router as renders_router
 from grafy_api.features.reviews.router import router as reviews_router
 from grafy_api.features.runs.router import router as runs_router
@@ -62,6 +63,7 @@ def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:
     application.include_router(project_folders_router, prefix="/v1")
     application.include_router(projects_router, prefix="/v1")
     application.include_router(view_sessions_router, prefix="/v1")
+    application.include_router(python_nodes_router, prefix="/v1")
     application.include_router(renders_router, prefix="/v1")
     application.include_router(reviews_router, prefix="/v1")
     application.include_router(collaboration_router, prefix="/v1")

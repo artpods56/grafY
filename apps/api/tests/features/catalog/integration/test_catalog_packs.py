@@ -134,6 +134,7 @@ def test_default_packs_include_essentials(catalog: Catalog) -> None:
         "essentials",
         "document_ocr",
         "ai",
+        "code",
         "map_toponyms",
         "subgraphs",
         "evaluation",
