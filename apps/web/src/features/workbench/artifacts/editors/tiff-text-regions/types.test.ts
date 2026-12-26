@@ -149,4 +149,27 @@ describe("serializeTiffTextRegionsPayload raster round-trip", () => {
     });
     expect(serializeTiffTextRegionsPayload(payload).raster).toBe("not-a-ref");
   });
+
+  it("round-trips an optional region centerline and omits it when absent", () => {
+    const centerline = [
+      [10, 25],
+      [35, 20],
+      [60, 25],
+    ];
+    const payload = parse({
+      source: SOURCE,
+      window: WINDOW,
+      regions: [
+        { polygon: BOX, centerline, text: "Curved", score: 0.9 },
+        { polygon: BOX, text: "Straight", score: 0.8 },
+      ],
+    });
+    expect(payload.regions[0]?.centerline).toEqual(centerline);
+    expect(payload.regions[1]?.centerline).toBeUndefined();
+
+    const serialized = serializeTiffTextRegionsPayload(payload);
+    const regions = serialized.regions as Record<string, unknown>[];
+    expect(regions[0]?.centerline).toEqual(centerline);
+    expect("centerline" in (regions[1] ?? {})).toBe(false);
+  });
 });

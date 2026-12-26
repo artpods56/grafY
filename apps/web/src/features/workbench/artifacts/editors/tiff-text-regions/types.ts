@@ -36,6 +36,8 @@ export type RegionReadingField = "text" | "reading";
 export type EditableTextRegion = {
   /** Full-resolution page pixels. Closed implicitly, as the contract has it. */
   readonly polygon: readonly PixelPoint[];
+  /** Optional ordered polyline tracing the text spine for curved ribbons. */
+  readonly centerline?: readonly PixelPoint[] | null;
   /** Null when the region carries no transcription at all. */
   readonly reading: RegionReading | null;
   readonly readingField: RegionReadingField;
@@ -84,8 +86,8 @@ const READING_KEYS = new Set(["text", "confidence"]);
  * `reading` keeps its own `text` and `score` — they belong to the detector, and a
  * person editing the recognizer's words has no business overwriting them.
  */
-const REGION_READING_KEYS = new Set(["polygon", "reading"]);
-const REGION_TEXT_KEYS = new Set(["polygon", "text", "score"]);
+const REGION_READING_KEYS = new Set(["polygon", "reading", "centerline"]);
+const REGION_TEXT_KEYS = new Set(["polygon", "text", "score", "centerline"]);
 const SOURCE_MODELLED_KEYS = new Set([
   "artifact_id",
   "artifact_type",
@@ -182,7 +184,21 @@ function parseReading(value: unknown): RegionReading | null {
   return { text: reading.text, confidence: finiteOrNull(reading.confidence) };
 }
 
-function parseRegion(value: unknown): EditableTextRegion | null {
+export function parseCenterline(
+  value: unknown,
+): readonly PixelPoint[] | undefined {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 512)
+    return undefined;
+  const points: PixelPoint[] = [];
+  for (const item of value) {
+    const point = parsePoint(item);
+    if (!point) return undefined;
+    points.push(point);
+  }
+  return points;
+}
+
+export function parseRegion(value: unknown): EditableTextRegion | null {
   const region = record(value);
   if (!region || !Array.isArray(region.polygon)) return null;
   const polygon: PixelPoint[] = [];
@@ -193,10 +209,12 @@ function parseRegion(value: unknown): EditableTextRegion | null {
   }
   if (polygon.length < MIN_POLYGON_VERTICES) return null;
 
+  const centerline = parseCenterline(region.centerline);
   const extra = restKeys(
     region,
     "reading" in region ? REGION_READING_KEYS : REGION_TEXT_KEYS,
   );
+  const centerlinePart = centerline ? { centerline } : {};
   // A `reading` key at all means a recognizer spoke for this region, so its text
   // is the transcription a person reads and `text`/`score` stay in `extra`.
   if ("reading" in region) {
@@ -204,6 +222,7 @@ function parseRegion(value: unknown): EditableTextRegion | null {
     const source = record(region.reading);
     return {
       polygon,
+      ...centerlinePart,
       reading,
       readingField: "reading",
       extra,
@@ -214,6 +233,7 @@ function parseRegion(value: unknown): EditableTextRegion | null {
   const confidence = finiteOrNull(region.score);
   return {
     polygon,
+    ...centerlinePart,
     reading: text === null ? null : { text, confidence },
     readingField: "text",
     extra,
@@ -333,7 +353,13 @@ export function newEditableRegion(
 
 function serializeRegion(region: EditableTextRegion): Record<string, unknown> {
   const serialized: Record<string, unknown> = { ...region.extra };
+  delete serialized.centerline;
   serialized.polygon = region.polygon.map(([x, y]) => [x, y] as PixelPoint);
+  if (region.centerline && region.centerline.length >= 2) {
+    serialized.centerline = region.centerline.map(
+      ([x, y]) => [x, y] as PixelPoint,
+    );
+  }
   if (region.readingField === "reading") {
     // `model` names the recognizer the contract says wrote these words. One that
     // came with the region is kept exactly as it came — a correction of the words

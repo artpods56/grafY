@@ -694,49 +694,6 @@ def test_matcher_refuses_too_much_clipping_over_many_vertices() -> None:
         diff(base, target)
 
 
-def test_matcher_clips_larger_hull_by_smaller_to_bound_asymmetric_work(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Small base triangles enclosing a 2000-vertex target stay O(n * m), not O(m^2)."""
-    from grafy_api.features.artifacts.regions import diff as diff_module
-
-    base = detected(
-        *(
-            TextRegion(
-                polygon=[
-                    (100.0 + i, 100.0),
-                    (900.0 + i, 100.0),
-                    (500.0 + i, 900.0),
-                ],
-                text=f"tri{i}",
-            )
-            for i in range(5)
-        )
-    )
-    target = detected(
-        TextRegion(polygon=circle(500.0, 400.0, 100.0, 2000), text="circle")
-    )
-    clip_calls: list[tuple[int, int]] = []
-    real_clip = diff_module.convex_clip
-
-    def counted_clip(
-        subject: list[tuple[float, float]], clip: list[tuple[float, float]]
-    ) -> list[tuple[float, float]]:
-        clip_calls.append((len(subject), len(clip)))
-        return real_clip(subject, clip)
-
-    monkeypatch.setattr(diff_module, "convex_clip", counted_clip)
-
-    result = diff(base, target)
-
-    assert len(clip_calls) == 5
-    assert all(clip_len <= subject_len for subject_len, clip_len in clip_calls)
-    assert all(
-        clip_len == 3 and subject_len == 2000 for subject_len, clip_len in clip_calls
-    )
-    assert_invariants(result)
-
-
 def test_matcher_never_compares_regions_apart_along_x() -> None:
     """3000 x 3000 comparisons would pass the sweep budget, so none of this is."""
     base = detected(
@@ -777,38 +734,41 @@ def test_matcher_refuses_too_many_box_comparisons_without_overlaps() -> None:
         diff(base, target)
 
 
-def test_matcher_scores_a_concave_region_by_its_hull() -> None:
-    l_shape: PixelPolygon = [
-        (0, 0),
-        (100, 0),
-        (100, 100),
-        (90, 100),
-        (90, 10),
-        (0, 100),
-    ]
-    base = detected(TextRegion(polygon=l_shape, text="a"))
+def test_matcher_uses_true_polygon_iou_on_curved_arch_regions() -> None:
+    """A box inside the hollow interior of a curved arch has zero true overlap."""
+    angles = [pi * i / 12 for i in range(13)]
+    outer = [(300.0 + 115.0 * cos(a), 300.0 - 115.0 * sin(a)) for a in angles]
+    inner = [(300.0 + 85.0 * cos(a), 300.0 - 85.0 * sin(a)) for a in reversed(angles)]
+    arch = outer + inner
+    # Sits strictly inside the hollow space under the arch; convex-hull IoU would
+    # falsely pair these, whereas true polygon IoU is 0.0.
+    under_box = box(240.0, 230.0, 360.0, 290.0)
+    shifted_arch = [(x + 4.0, y) for x, y in arch]
+
+    base = detected(TextRegion(polygon=arch, text="river"))
     target = detected(
-        TextRegion(polygon=box(0, 0, 100, 60), text="a"),
-        TextRegion(polygon=box(0, 0, 100, 100), text="a"),
+        TextRegion(polygon=under_box, text="village"),
+        TextRegion(polygon=shifted_arch, text="river"),
     )
 
     result = diff(base, target)
 
     assert [region.target_index for region in result.modified] == [1]
     assert [region.index for region in result.added] == [0]
+    assert_invariants(result)
 
 
-def test_matcher_builds_each_unpaired_hull_once(
+def test_matcher_sanitizes_each_unpaired_polygon_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[int] = []
-    convex_hull = diff_module.convex_hull
+    real_sanitize = diff_module.sanitize_polygon
 
-    def counting_hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    def counting_sanitize(points: list[tuple[float, float]]) -> object:
         built.append(len(points))
-        return convex_hull(points)
+        return real_sanitize(points)
 
-    monkeypatch.setattr(diff_module, "convex_hull", counting_hull)
+    monkeypatch.setattr(diff_module, "sanitize_polygon", counting_sanitize)
     base = detected(
         *(TextRegion(polygon=box(i, 0, i + 100, 20), text="b") for i in range(5))
     )
@@ -872,3 +832,12 @@ def test_a_hop_without_a_usable_map_composes_nothing(second_hop: JsonObject) -> 
     composed = compose_patch_metadata(hops, base_artifact_id=BASE_ID, base_total=1)
 
     assert composed is None
+
+
+def test_diff_exposes_axis_only_change() -> None:
+    first = TextRegion(polygon=row(0), centerline=[(0, 20), (100, 20)])
+    second = TextRegion(polygon=row(0), centerline=[(0, 20), (50, 22), (100, 20)])
+    change = diff(detected(first), detected(second)).modified[0]
+    assert change.geometry_changed and not change.text_changed
+    assert change.base_centerline == first.centerline
+    assert change.target_centerline == second.centerline

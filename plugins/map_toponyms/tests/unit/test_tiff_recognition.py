@@ -700,3 +700,219 @@ async def test_recognizer_preferred_batch_size_drives_wave_size_with_bounded_cro
     assert peak_reads <= 8
     assert len(result.text.regions) == 20
     assert all(item.reading is not None for item in result.text.regions)
+
+
+async def test_curved_arch_label_is_unwarped_into_a_horizontal_strip() -> None:
+    import math
+
+    # Paint a 180-degree semicircular arch band (R=100, thickness=28) with a dark
+    # centerline stripe; rigid rotation would leave an ~114px tall arch, whereas
+    # curve unwarping produces a clean ~32px tall horizontal strip with the dark
+    # ink centered along the midline from left to right.
+    page_w, page_h = 400, 300
+    cx, cy = 200.0, 200.0
+    radius, thickness = 100.0, 28.0
+    angles = [math.pi * i / 16 for i in range(17)]
+    outer = [
+        (
+            cx + (radius + thickness / 2) * math.cos(a),
+            cy - (radius + thickness / 2) * math.sin(a),
+        )
+        for a in angles
+    ]
+    inner = [
+        (
+            cx + (radius - thickness / 2) * math.cos(a),
+            cy - (radius - thickness / 2) * math.sin(a),
+        )
+        for a in reversed(angles)
+    ]
+    arch: list[PixelPoint] = outer + inner
+    centerline: list[PixelPoint] = [
+        (cx + radius * math.cos(a), cy - radius * math.sin(a)) for a in reversed(angles)
+    ]
+
+    scan = Image.new("RGB", (page_w, page_h), "white")
+    draw = ImageDraw.Draw(scan)
+    draw.line(centerline, fill="black", width=6)
+
+    async def read(*, col: int, row: int, width: int, height: int) -> bytes:
+        buf = BytesIO()
+        scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        del workspace_id, artifact_id
+        return TiffPage(page_w, page_h, read, source_sha256="22" * 32, page=page)
+
+    crops: list[bytes] = []
+
+    class CapturingRecognizer(CropTextReader):
+        def cache_identity(self) -> ServiceCacheIdentity:
+            return ServiceCacheIdentity("curve-test", "1")
+
+        async def recognize(self, requests: Sequence[bytes]) -> list[TextReading]:
+            crops.extend(requests)
+            return [TextReading(text="Волга", confidence=0.95, model="test")]
+
+    source = Ref[TiffFile](
+        artifact_id=uuid4(), artifact_type="file.tiff", schema_version=1
+    )
+    window = TiffPixelWindow(page=0, col=0, row=0, width=page_w, height=page_h)
+    result = await ReadTiffTextNode(open_page).run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        RecognizeConfig(straighten_curves=True),
+        RecognizeInput(
+            regions=TiffTextRegions(
+                source=source,
+                window=window,
+                regions=[TextRegion(polygon=arch, centerline=centerline, score=0.9)],
+            ),
+            recognizer=CapturingRecognizer(),
+        ),
+    )
+
+    assert len(crops) == 1
+    assert result.text.regions[0].centerline == centerline
+    with Image.open(BytesIO(crops[0])) as rectified:
+        # Unwarped strip has arc-length width (~314px) and ribbon-thickness height (~36px),
+        # nowhere near the ~114px tall OBB of the unrectified arch.
+        assert rectified.width > 260
+        assert rectified.height < 60
+        mid_y = rectified.height // 2
+        # Dark ink sampled cleanly along the horizontal midline at 25%, 50%, 75%.
+        for frac in (0.25, 0.5, 0.75):
+            pixel = rectified.getpixel((int(rectified.width * frac), mid_y))
+            assert isinstance(pixel, tuple) and len(pixel) >= 3
+            assert (pixel[0] + pixel[1] + pixel[2]) / 3 < 80
+
+    crops.clear()
+    await ReadTiffTextNode(open_page).run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        RecognizeConfig(),
+        RecognizeInput(
+            regions=TiffTextRegions(
+                source=source,
+                window=window,
+                regions=[TextRegion(polygon=arch, centerline=centerline)],
+            ),
+            recognizer=CapturingRecognizer(),
+        ),
+    )
+    with Image.open(BytesIO(crops[0])) as original:
+        assert original.height > 100
+
+    # Also verify automatic Voronoi medial-axis unwarping when no explicit
+    # centerline is attached to the region.
+    crops.clear()
+    implicit = await ReadTiffTextNode(open_page).run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        RecognizeConfig(straighten_curves=True),
+        RecognizeInput(
+            regions=TiffTextRegions(
+                source=source,
+                window=window,
+                regions=[TextRegion(polygon=arch, score=0.9)],
+            ),
+            recognizer=CapturingRecognizer(),
+        ),
+    )
+    assert len(crops) == 1
+    assert implicit.text.regions[0].centerline is None
+    with Image.open(BytesIO(crops[0])) as auto_rectified:
+        assert auto_rectified.width > 240
+        assert auto_rectified.height < 65
+
+
+async def test_self_intersecting_polygon_is_repaired_without_crashing_crop() -> None:
+    bowtie: list[PixelPoint] = [(20.0, 20.0), (80.0, 60.0), (80.0, 20.0), (20.0, 60.0)]
+    scan = Image.new("RGB", (120, 100), "white")
+    ImageDraw.Draw(scan).rectangle((20, 20, 80, 60), fill="black")
+
+    async def read(*, col: int, row: int, width: int, height: int) -> bytes:
+        buf = BytesIO()
+        scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        del workspace_id, artifact_id
+        return TiffPage(120, 100, read, source_sha256="33" * 32, page=page)
+
+    class Recognizer(CropTextReader):
+        def cache_identity(self) -> ServiceCacheIdentity:
+            return ServiceCacheIdentity("bowtie-test", "1")
+
+        async def recognize(self, requests: Sequence[bytes]) -> list[TextReading]:
+            assert len(requests) == 1
+            return [TextReading(text="ok", confidence=0.8, model="test")]
+
+    source = Ref[TiffFile](
+        artifact_id=uuid4(), artifact_type="file.tiff", schema_version=1
+    )
+    window = TiffPixelWindow(page=0, col=0, row=0, width=120, height=100)
+    result = await ReadTiffTextNode(open_page).run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        RecognizeConfig(),
+        RecognizeInput(
+            regions=TiffTextRegions(
+                source=source, window=window, regions=[TextRegion(polygon=bowtie)]
+            ),
+            recognizer=Recognizer(),
+        ),
+    )
+    assert result.text.regions[0].reading is not None
+    assert result.text.regions[0].reading.text == "ok"
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+async def test_vertical_s_crop_preserves_start_end_and_sides(explicit: bool) -> None:
+    from math import pi, sin, cos, hypot
+    from grafy_plugin_map_toponyms.recognition.label_crop import read_label_crop
+
+    scan = Image.new("RGB", (250, 350), "white")
+    draw = ImageDraw.Draw(scan)
+    axis: list[PixelPoint] = []
+    left: list[PixelPoint] = []
+    right: list[PixelPoint] = []
+    for i in range(41):
+        t = i / 40
+        x, y = 125 + 40 * sin(2 * pi * t) - t, 50 + 240 * t
+        slope = (80 * pi * cos(2 * pi * t) - 1) / 240
+        half = 13 / hypot(1, slope)
+        axis.append((x, y))
+        left.append((x - half, y + slope * half))
+        right.append((x + half, y - slope * half))
+        if i in (8, 32):
+            # For downward reading the top of a letter lies to the right.
+            sign = 1 if i == 8 else -1
+            u, v = x + sign * half * 0.5, y - sign * slope * half * 0.5
+            draw.ellipse((u - 4, v - 4, u + 4, v + 4), fill="red" if i == 8 else "blue")
+
+    async def read(*, col: int, row: int, width: int, height: int) -> bytes:
+        buf = BytesIO()
+        scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    page = TiffPage(250, 350, read, source_sha256="22" * 32, page=0)
+    png = await read_label_crop(
+        page,
+        right + left[::-1],
+        centerline=axis if explicit else None,
+        straighten_curves=True,
+    )
+    assert png is not None
+    with Image.open(BytesIO(png)) as image:
+        assert image.width > 240 and image.height < 60
+        rgb = image.convert("RGB")
+        from PIL import ImageChops
+
+        red, _, blue = rgb.split()
+        beginning = ImageChops.subtract(red, blue).getbbox()
+        end = ImageChops.subtract(blue, red).getbbox()
+        assert beginning is not None and end is not None
+        assert beginning[2] < image.width / 2 < end[0]
+        assert beginning[1] + beginning[3] < image.height < end[1] + end[3]

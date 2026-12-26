@@ -19,7 +19,6 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
         ("eval.scorer.obb_iou", 1),
         ("eval.scorer.cyrillic_place", 1),
         ("ocr.recognize_tiff_text", 1),
-        ("ocr.prepare_tiff_labels", 1),
         ("ocr.postprocess_tiff_regions", 1),
         ("ocr.filter_tiff_readings", 1),
         ("ocr.places_table", 1),

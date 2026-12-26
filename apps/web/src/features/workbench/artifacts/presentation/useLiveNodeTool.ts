@@ -29,9 +29,8 @@ import { ApiError } from "@/lib/api/client";
 
 import type { PaneLiveToolGraph } from "./types";
 import {
-  MIN_POLYGON_VERTICES,
+  parseRegion,
   type EditableTextRegion,
-  type PixelPoint,
 } from "../editors/tiff-text-regions/types";
 import {
   matchingGraphNodesForSelection,
@@ -75,40 +74,6 @@ export function extractPrimaryArtifactRef(
   return isArtifactRef(value) ? value : null;
 }
 
-/** Region keys the region parsers take over; the rest is kept verbatim. */
-const REGION_READING_KEYS = new Set(["polygon", "reading"]);
-const REGION_TEXT_KEYS = new Set(["polygon", "text", "score"]);
-const READING_KEYS = new Set(["text", "confidence"]);
-
-function restKeys(
-  source: Readonly<Record<string, unknown>>,
-  keep: ReadonlySet<string>,
-): Record<string, unknown> {
-  const rest: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (!keep.has(key)) rest[key] = value;
-  }
-  return rest;
-}
-
-/**
- * A page-pixel corner. The editor refuses a negative coordinate, so a region
- * carrying one is dropped here rather than handed on as something to draw.
- */
-function pixelPoint(value: unknown): PixelPoint | null {
-  if (!Array.isArray(value) || value.length !== 2) return null;
-  const [x, y] = value;
-  if (typeof x !== "number" || typeof y !== "number") return null;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  if (x < 0 || y < 0) return null;
-  return [x, y];
-}
-
-function confidenceOf(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return value;
-}
-
 function regionsOf(payload: unknown): Record<string, unknown>[] | null {
   if (!isRecord(payload) || !Array.isArray(payload.regions)) return null;
   const regions: Record<string, unknown>[] = [];
@@ -133,45 +98,8 @@ export function parseDetectedRegionsPayload(
   if (!regions) return [];
   const parsed: EditableTextRegion[] = [];
   for (const region of regions) {
-    const raw = region.polygon;
-    if (!Array.isArray(raw)) continue;
-    const polygon: PixelPoint[] = [];
-    let broken = false;
-    for (const vertex of raw) {
-      const point = pixelPoint(vertex);
-      if (!point) {
-        broken = true;
-        break;
-      }
-      polygon.push(point);
-    }
-    if (broken || polygon.length < MIN_POLYGON_VERTICES) continue;
-
-    if ("reading" in region) {
-      const reading = isRecord(region.reading) ? region.reading : null;
-      const text = typeof reading?.text === "string" ? reading.text : null;
-      const carried = reading ? restKeys(reading, READING_KEYS) : {};
-      parsed.push({
-        polygon,
-        reading:
-          text === null
-            ? null
-            : { text, confidence: confidenceOf(reading?.confidence) },
-        readingField: "reading",
-        extra: restKeys(region, REGION_READING_KEYS),
-        readingExtra: carried,
-      });
-      continue;
-    }
-    const text = typeof region.text === "string" ? region.text : null;
-    parsed.push({
-      polygon,
-      reading:
-        text === null ? null : { text, confidence: confidenceOf(region.score) },
-      readingField: "text",
-      extra: restKeys(region, REGION_TEXT_KEYS),
-      readingExtra: {},
-    });
+    const parsedRegion = parseRegion(region);
+    if (parsedRegion) parsed.push(parsedRegion);
   }
   return parsed;
 }

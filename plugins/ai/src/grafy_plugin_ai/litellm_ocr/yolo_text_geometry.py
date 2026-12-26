@@ -12,11 +12,10 @@ import math
 from collections.abc import Sequence
 from typing import TypeAlias
 
+from grafy_core.raster.polygons import polygon_overlap, sanitize_polygon
 from PIL import Image
 from shapely import Polygon, STRtree
 from shapely.geometry import box
-from shapely.geometry.base import BaseGeometry
-from shapely.validation import make_valid
 
 Point: TypeAlias = tuple[float, float]
 Quad: TypeAlias = tuple[Point, Point, Point, Point]
@@ -187,8 +186,8 @@ def rot45_ccw_image(image: Image.Image, canvas: int) -> tuple[Image.Image, int, 
 def polygon_inside_window_fraction(
     polygon: Sequence[Point], width: int, height: int
 ) -> float:
-    shape = make_valid(Polygon(polygon))
-    if shape.is_empty or shape.area <= 0:
+    shape = sanitize_polygon(polygon)
+    if shape is None:
         return 0.0
     inter = shape.intersection(box(0.0, 0.0, float(width), float(height)))
     return float(inter.area / shape.area)
@@ -219,11 +218,11 @@ def merge_detections(
         detections,
         key=lambda item: -(item[1] if item[1] is not None else -1.0),
     )
-    shapes: list[BaseGeometry] = []
+    shapes: list[Polygon] = []
     usable: list[tuple[list[Point], float | None]] = []
     for polygon, score in ranked:
-        shape = make_valid(Polygon(polygon))
-        if shape.area > 0:
+        shape = sanitize_polygon(polygon)
+        if shape is not None:
             shapes.append(shape)
             usable.append((list(polygon), score))
     if not shapes:
@@ -239,8 +238,7 @@ def merge_detections(
             other = int(hit)
             if other <= index or other in suppressed:
                 continue
-            inter = shape.intersection(shapes[other]).area
-            union = shape.area + shapes[other].area - inter
-            if union > 0 and inter / union >= iou:
+            overlap_iou, _, _ = polygon_overlap(shape, shapes[other])
+            if overlap_iou >= iou:
                 suppressed.add(other)
     return kept

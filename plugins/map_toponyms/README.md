@@ -7,6 +7,13 @@ It also provides Cyrillic transliteration, table matching, and Visual Jev filter
 The detection and recognition nodes accept the builtin OCR service contracts.
 Connect a text detector and a crop text reader to run those steps.
 
+OCR crops preserve letter shapes by default. Enable **Straighten curved labels**
+in the recognizer’s advanced settings to try strip rectification for line OCR.
+It uses a validated reading axis when available and estimates one for curved
+outlines otherwise. Unsafe output sizes fall back to a masked, rotated crop.
+A region belongs to the half-open detection window containing the center of
+its axis-aligned bounds. The editor uses the same rule for replacements.
+
 Run `uv run pytest -c pytest.ini plugins/map_toponyms/tests` from the repository root to
 check the family.
 
@@ -17,7 +24,7 @@ Paths are relative to `src/grafy_plugin_map_toponyms/`.
 | Module | Operators |
 | --- | --- |
 | `detection/` | `ocr.split_tiff_windows`, `ocr.detect_tiff_text` |
-| `regions/` | `ocr.prepare_tiff_labels`, `ocr.filter_tiff_jev` |
+| `regions/` | `ocr.filter_tiff_jev` |
 | `region_postprocess/` | `ocr.postprocess_tiff_regions` |
 | `recognition/` | `ocr.recognize_tiff_text`, `ocr.filter_tiff_readings` |
 | `places/` | `ocr.places_table`, `ocr.collect_map_places`, `ocr.georeference_places`, `table.match_places` |

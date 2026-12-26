@@ -630,3 +630,35 @@ def test_an_empty_reading_is_kept_apart_from_a_cleared_one(
     region = patched.regions[0]
     assert region.reading == expected
     assert (region.text, region.score) == ("N0wa", 0.5)
+
+
+def test_centerline_tracks_adjust_and_clears_on_polygon_replacement() -> None:
+    base = detected(
+        TextRegion(
+            polygon=row(0),
+            centerline=[(0.0, 20.0), (50.0, 16.0), (100.0, 20.0)],
+            text="curve",
+        )
+    )
+
+    moved, _ = apply_region_patch(
+        base,
+        [AdjustRegionBoxOp(op="adjust", index=0, dx=10, dy=5)],
+        page_width=1000,
+        page_height=1000,
+        reading_model="manual",
+    )
+    assert moved.regions[0].centerline == [
+        (pytest.approx(10.0), pytest.approx(25.0)),  # pyright: ignore[reportUnknownMemberType]
+        (pytest.approx(60.0), pytest.approx(21.0)),  # pyright: ignore[reportUnknownMemberType]
+        (pytest.approx(110.0), pytest.approx(25.0)),  # pyright: ignore[reportUnknownMemberType]
+    ]
+
+    replaced, _ = apply_region_patch(
+        base,
+        [SetRegionPolygonOp(op="set_polygon", index=0, polygon=row(2))],
+        page_width=1000,
+        page_height=1000,
+        reading_model="manual",
+    )
+    assert replaced.regions[0].centerline is None

@@ -83,14 +83,17 @@ def _without_micro_specks(
 def _exceeds_size_cap(
     box: RegionBox, *, letter_height: float, options: PostprocessOptions
 ) -> bool:
+    # Use curve-aware ribbon thickness so curved river/place labels are judged by
+    # their letter height rather than the enclosing OBB height of their arc.
+    thickness = box.ribbon_thickness
     too_tall_for_letters = (
         letter_height > 0
         and options.max_height_ratio > 0
-        and box.height > options.max_height_ratio * letter_height
+        and thickness > options.max_height_ratio * letter_height
     )
     if too_tall_for_letters:
         return True
-    if options.max_height_px > 0 and box.height > options.max_height_px:
+    if options.max_height_px > 0 and thickness > options.max_height_px:
         return True
     return options.max_area_px > 0 and box.area > options.max_area_px
 
@@ -143,9 +146,9 @@ def prefilter_regions(
 
 
 def _is_below_absolute_minimum(box: RegionBox, options: PostprocessOptions) -> bool:
-    if options.min_width_px > 0 and box.width < options.min_width_px:
+    if options.min_width_px > 0 and box.arc_length < options.min_width_px:
         return True
-    if options.min_height_px > 0 and box.height < options.min_height_px:
+    if options.min_height_px > 0 and box.ribbon_thickness < options.min_height_px:
         return True
     return options.min_area_px > 0 and box.area < options.min_area_px
 
@@ -155,11 +158,11 @@ def _is_short_noise(
 ) -> bool:
     if letter_height <= 0 or options.min_height_ratio <= 0:
         return False
-    if box.height >= options.min_height_ratio * letter_height:
+    if box.ribbon_thickness >= options.min_height_ratio * letter_height:
         return False
     if options.drop_elongated_small:
         return True
-    return box.aspect < options.noise_square_aspect
+    return box.effective_aspect < options.noise_square_aspect
 
 
 def filter_small_noise(

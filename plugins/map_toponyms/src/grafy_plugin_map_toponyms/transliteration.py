@@ -8,7 +8,6 @@ from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortIdentityLineage
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import (
-    TextReading,
     TiffRecognizedRegion,
     TiffRecognizedText,
 )
@@ -87,17 +86,17 @@ def _transliterate_recognized_region(
     region: TiffRecognizedRegion,
 ) -> TiffRecognizedRegion:
     reading = region.reading
-    return TiffRecognizedRegion(
-        polygon=region.polygon,
-        text=None if region.text is None else transliterate_cyrillic(region.text),
-        score=region.score,
-        reading=None
-        if reading is None
-        else TextReading(
-            text=transliterate_cyrillic(reading.text),
-            confidence=reading.confidence,
-            model=reading.model,
-        ),
+    return region.model_copy(
+        update={
+            "text": None
+            if region.text is None
+            else transliterate_cyrillic(region.text),
+            "reading": None
+            if reading is None
+            else reading.model_copy(
+                update={"text": transliterate_cyrillic(reading.text)}
+            ),
+        }
     )
 
 

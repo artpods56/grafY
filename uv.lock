@@ -695,6 +695,7 @@ dependencies = [
     { name = "pillow" },
     { name = "pydantic" },
     { name = "referencing" },
+    { name = "shapely" },
 ]
 
 [package.metadata]
@@ -705,6 +706,7 @@ requires-dist = [
     { name = "pillow" },
     { name = "pydantic" },
     { name = "referencing", specifier = ">=0.36.2" },
+    { name = "shapely", specifier = ">=2.1.0" },
 ]
 
 [[package]]

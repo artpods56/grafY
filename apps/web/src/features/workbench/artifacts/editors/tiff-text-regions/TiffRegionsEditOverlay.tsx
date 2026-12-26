@@ -99,6 +99,7 @@ function fillStaticSvg(
     const label = readingLabel(
       region.polygon,
       region.readingField === "reading" ? region.reading?.text : null,
+      region.centerline,
     );
     if (label) shapes.append(label);
   }

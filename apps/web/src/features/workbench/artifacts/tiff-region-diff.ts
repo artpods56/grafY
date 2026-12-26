@@ -5,6 +5,7 @@ import type { PixelPolygon } from "./tiff-reading-label";
 export interface ModifiedTiffRegion {
   readonly baseIndex: number;
   readonly geometryChanged: boolean;
+  readonly axisOnly?: boolean;
   readonly textChanged: boolean;
   readonly previousText: string | null;
   readonly currentText: string | null;
@@ -45,6 +46,16 @@ export function tiffRegionChanges(diff: TiffRegionDiff): TiffRegionChanges {
         {
           baseIndex: region.base_index,
           geometryChanged: region.geometry_changed,
+          ...(region.geometry_changed &&
+          (region.base_centerline || region.target_centerline) &&
+          region.base_polygon.length === region.target_polygon.length &&
+          region.base_polygon.every(
+            ([x, y], i) =>
+              x === region.target_polygon[i]?.[0] &&
+              y === region.target_polygon[i]?.[1],
+          )
+            ? { axisOnly: true }
+            : {}),
           textChanged: region.text_changed,
           previousText: displayedText(
             region.base_text,
@@ -82,7 +93,8 @@ export function modifiedRegionText(change: ModifiedTiffRegion): string {
       `Now: ${quoted(change.currentText)}`,
     );
   }
-  if (change.geometryChanged) lines.push("Shape changed");
+  if (change.geometryChanged)
+    lines.push(change.axisOnly ? "Reading axis changed" : "Shape changed");
   return lines.join("\n");
 }
 

@@ -965,6 +965,36 @@ it("says why the regions it draws are its producer's input", async () => {
   }
 });
 
+it("uses the supplied axis for vertical readings in the non-editing overlay", () => {
+  const layer = createTiffOverlay(
+    150,
+    300,
+    [
+      [
+        [30, 10],
+        [70, 10],
+        [70, 250],
+        [30, 250],
+      ],
+    ],
+    {
+      readings: ["Река"],
+      centerlines: [
+        [
+          [50, 10],
+          [51, 100],
+          [49, 160],
+          [49, 250],
+        ],
+      ],
+      onSelect: vi.fn(),
+    },
+  );
+  const label = layer.querySelector("text");
+  expect(label?.getAttribute("text-anchor")).toBe("middle");
+  expect(label?.getAttribute("transform")).toMatch(/^rotate\(91/);
+});
+
 it("inspects OCR text on the source polygon by pointer or keyboard", () => {
   const select = vi.fn();
   const layer = createTiffOverlay(

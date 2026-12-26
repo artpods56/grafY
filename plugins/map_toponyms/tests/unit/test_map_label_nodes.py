@@ -29,10 +29,10 @@ from grafy_plugin_map_toponyms.recognition.recognize import (
     RecognizeConfig,
     RecognizeInput,
 )
-from grafy_plugin_map_toponyms.regions.prepare_labels import (
-    PrepareLabelsConfig,
-    PrepareLabelsInput,
-    PrepareMapLabelsNode,
+from grafy_plugin_map_toponyms.region_postprocess.node import (
+    PostprocessRegionsConfig,
+    PostprocessRegionsInput,
+    PostprocessTiffRegionsNode,
 )
 from PIL import Image, ImageDraw
 
@@ -76,10 +76,10 @@ async def test_map_label_nodes_pass_through_place_coordinates():
             assert len(crops) == 1
             return [TextReading(text="сел: Махово", confidence=0.81, model="test")]
 
-    prepared = await PrepareMapLabelsNode().run(
+    prepared = await PostprocessTiffRegionsNode().run(
         context,
-        PrepareLabelsConfig(min_height_ratio=0),
-        PrepareLabelsInput(regions=detected),
+        PostprocessRegionsConfig(preset="custom", min_height_ratio=0),
+        PostprocessRegionsInput(regions=detected),
     )
     recognized = await ReadTiffTextNode(open_page).run(
         context,

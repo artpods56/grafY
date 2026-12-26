@@ -712,11 +712,13 @@ class DiffDeletedRegion(BaseModel):
 
 class DiffModifiedRegion(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    base_centerline: PixelPolyline | None = None
     base_index: int
     base_polygon: PixelPolygon
     base_reading_text: str | None
     base_text: str | None
     geometry_changed: bool
+    target_centerline: PixelPolyline | None = None
     target_index: int
     target_polygon: PixelPolygon
     target_reading_text: str | None
@@ -1820,6 +1822,8 @@ type PixelPoint = Annotated[
 ]
 
 type PixelPolygon = Annotated[list[PixelPoint], Field(min_length=3)]
+
+type PixelPolyline = Annotated[list[PixelPoint], Field(min_length=2, max_length=512)]
 
 
 class PluginSpecResponse(BaseModel):
@@ -3215,6 +3219,7 @@ class VisibleTiffRegion(BaseModel):
     bbox: Annotated[
         tuple[float, float, float, float], Field(min_length=4, max_length=4)
     ]
+    centerline: PixelPolyline | None = None
     clipped: bool
     index: int
     polygon: PixelPolygon

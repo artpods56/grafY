@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from grafy_core.contracts.ocr import PixelPolygon
+from grafy_core.contracts.ocr import PixelPolygon, PixelPolyline
 from grafy_core.raster.windows import TiffPixelWindow
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -57,6 +57,7 @@ class VisibleTiffRegion(BaseModel):
     index: int
     bbox: tuple[float, float, float, float]
     polygon: PixelPolygon
+    centerline: PixelPolyline | None = None
     text: str | None
     score: float | None
     reading_text: str | None
@@ -304,6 +305,8 @@ class DiffModifiedRegion(BaseModel):
     text_changed: bool
     base_polygon: PixelPolygon
     target_polygon: PixelPolygon
+    base_centerline: PixelPolyline | None = None
+    target_centerline: PixelPolyline | None = None
     base_text: str | None
     target_text: str | None
     base_reading_text: str | None

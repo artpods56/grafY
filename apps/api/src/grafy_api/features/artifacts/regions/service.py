@@ -721,6 +721,7 @@ def _visible_regions(
                 index=index,
                 bbox=bboxes[index],
                 polygon=region.polygon,
+                centerline=region.centerline,
                 text=region.text,
                 score=region.score,
                 reading_text=reading.text if reading else None,

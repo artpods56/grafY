@@ -135,6 +135,7 @@ async def test_rewrites_recognized_tiff_readings_and_keeps_boxes() -> None:
         regions=[
             TiffRecognizedRegion(
                 polygon=[(10, 20), (40, 20), (40, 40), (10, 40)],
+                centerline=[(10, 30), (40, 30)],
                 text="детектор",
                 score=0.9,
                 reading=TextReading(text="Бѣлыничи", confidence=0.81, model="paddle"),
@@ -159,6 +160,7 @@ async def test_rewrites_recognized_tiff_readings_and_keeps_boxes() -> None:
     assert result.recognized.source == source
     assert result.recognized.window == window
     assert result.recognized.regions[0].polygon == recognized.regions[0].polygon
+    assert result.recognized.regions[0].centerline == [(10, 30), (40, 30)]
     assert result.recognized.regions[0].text == "detektor"
     assert result.recognized.regions[0].reading is not None
     assert result.recognized.regions[0].reading.text == "Belynichi"

@@ -86,13 +86,22 @@ def _recognizer_batch_size(recognizer: CropTextReader) -> int:
 
 
 async def _prepare(
-    page: TiffPage, region: TextRegion, semaphore: asyncio.Semaphore
+    page: TiffPage,
+    region: TextRegion,
+    semaphore: asyncio.Semaphore,
+    *,
+    straighten_curves: bool,
 ) -> bytes | None | UserFacingNodeError:
     # A normal crop failure stays a user-facing error rather than being hidden in
     # TaskGroup's ExceptionGroup. Unexpected failures still cancel sibling reads.
     async with semaphore:
         try:
-            return await read_label_crop(page, region.polygon)
+            return await read_label_crop(
+                page,
+                region.polygon,
+                centerline=region.centerline,
+                straighten_curves=straighten_curves,
+            )
         except UserFacingNodeError as exc:
             return exc
 
@@ -108,6 +117,12 @@ def _checked(readings: Sequence[TextReading], asked: int) -> list[TextReading]:
 
 
 class RecognizeConfig(NodeConfig):
+    straighten_curves: bool = Field(
+        default=False,
+        title="Straighten curved labels (experimental)",
+        description="Resample curved labels into horizontal strips before OCR. Leave off to preserve the original letter shapes.",
+        json_schema_extra=field_ui(widget="switch", advanced=True),
+    )
     crop_source: Literal["Original TIFF", "Preprocessed raster"] = Field(
         default="Original TIFF",
         title="Crop source",
@@ -237,7 +252,14 @@ class ReadTiffTextNode(Node[RecognizeConfig, RecognizeInput, RecognizeOutput]):
             for batch in batched(detected.regions, batch_size):
                 async with asyncio.TaskGroup() as group:
                     tasks = [
-                        group.create_task(_prepare(page, item, crop_reads))
+                        group.create_task(
+                            _prepare(
+                                page,
+                                item,
+                                crop_reads,
+                                straighten_curves=config.straighten_curves,
+                            )
+                        )
                         for item in batch
                     ]
                 prepared = [task.result() for task in tasks]
@@ -256,6 +278,7 @@ class ReadTiffTextNode(Node[RecognizeConfig, RecognizeInput, RecognizeOutput]):
                     regions.append(
                         TiffRecognizedRegion(
                             polygon=region.polygon,
+                            centerline=region.centerline,
                             text=region.text,
                             score=region.score,
                             reading=(

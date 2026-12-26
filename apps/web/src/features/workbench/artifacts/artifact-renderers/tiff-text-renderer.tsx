@@ -26,6 +26,7 @@ import {
   type TiffRegionsEditControlsProps,
 } from "../editors/tiff-text-regions/TiffRegionsEditControls";
 import {
+  parseCenterline,
   parseTiffTextRegionsPayload,
   serializeTiffTextRegionsPayload,
   type TiffTextRegionsPayload,
@@ -55,6 +56,7 @@ function editingOverlay({
     page: window.page,
     bounds: window,
     polygons: regions.map((region) => region.polygon),
+    centerlines: regions.map((region) => region.centerline),
     readings: regions.map((region) =>
       region.readingField === "reading" ? (region.reading?.text ?? null) : null,
     ),
@@ -101,6 +103,7 @@ function overlayPayload(payload: unknown) {
   if (!sourceRef || !window || !Array.isArray(value?.regions)) return null;
 
   const polygons: PixelPolygon[] = [];
+  const centerlines: (PixelPolygon | undefined)[] = [];
   const readings: (string | null)[] = [];
   let hasReadings = false;
   for (const region of value.regions) {
@@ -108,6 +111,7 @@ function overlayPayload(payload: unknown) {
     const polygon = item?.polygon;
     if (!isPolygon(polygon)) return null;
     polygons.push(polygon);
+    centerlines.push(parseCenterline(item?.centerline));
     const reading = record(item?.reading)?.text;
     readings.push(
       typeof reading === "string" && reading.trim() ? reading : null,
@@ -119,6 +123,7 @@ function overlayPayload(payload: unknown) {
     rasterRef,
     page: window.page,
     polygons,
+    centerlines,
     bounds: window,
     readings: hasReadings ? readings : undefined,
   };

@@ -214,3 +214,51 @@ async def test_without_tiff_reading_the_node_says_so() -> None:
 def test_a_page_carries_affine_and_crs_together() -> None:
     with pytest.raises(ValueError, match="together"):
         TiffPage(1, 1, _never_read, source_sha256="e" * 64, page=0, affine=_MERCATOR)
+
+
+async def test_georeference_places_curved_anchor_inside_arch_and_repairs_wkt() -> None:
+    angles = [math.pi * i / 12 for i in range(13)]
+    outer = [(100.0 + 48.0 * math.cos(a), 140.0 - 48.0 * math.sin(a)) for a in angles]
+    inner = [
+        (100.0 + 36.0 * math.cos(a), 140.0 - 36.0 * math.sin(a))
+        for a in reversed(angles)
+    ]
+    arch = outer + inner
+    bowtie = [(10.0, 10.0), (50.0, 50.0), (50.0, 10.0), (10.0, 50.0)]
+
+    recognized = TiffRecognizedText(
+        source=Ref[TiffFile](
+            artifact_id=uuid4(), artifact_type="file.tiff", schema_version=1
+        ),
+        window=TiffPixelWindow(page=0, col=0, row=0, width=200, height=200),
+        regions=[
+            TiffRecognizedRegion(
+                polygon=arch,
+                reading=TextReading(text="Дуга", confidence=0.9, model="paddle"),
+            ),
+            TiffRecognizedRegion(
+                polygon=bowtie,
+                reading=TextReading(text="Бант", confidence=0.8, model="paddle"),
+            ),
+        ],
+    )
+    node = GeoreferencePlacesNode(_opener(_MERCATOR, CRS.from_epsg(3857).to_wkt(), []))
+    result = await node.run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        NoConfig(),
+        GeoreferencePlacesInput(text=recognized),
+    )
+
+    arch_row, bowtie_row = result.places.rows
+    from shapely import Point as ShapelyPoint
+
+    px_col = arch_row["pixel_col"]
+    px_row = arch_row["pixel_row"]
+    assert isinstance(px_col, float) and isinstance(px_row, float)
+    assert Polygon(arch).contains(ShapelyPoint(px_col, px_row))
+
+    bowtie_wkt = bowtie_row["geometry_wkt"]
+    assert isinstance(bowtie_wkt, str)
+    repaired_geo = wkt.loads(bowtie_wkt)
+    assert isinstance(repaired_geo, Polygon)
+    assert repaired_geo.is_valid and repaired_geo.area > 0.0

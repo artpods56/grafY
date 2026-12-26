@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 
 from grafy_core.contracts.ocr import TextRegion
+from grafy_core.raster.polygons import valid_centerline
+from shapely import Polygon
 
 from grafy_plugin_map_toponyms.region_postprocess.baseline import join_baselines
 from grafy_plugin_map_toponyms.region_postprocess.filters import (
@@ -56,8 +58,21 @@ def postprocess_regions(
         if polygon is None:
             invalid_dropped += 1
             continue
+        axis = box.region.centerline
+        if axis is not None and (
+            box.was_merged
+            or not Polygon(box.region.polygon).is_valid
+            or not box.polygon.equals(Polygon(polygon))
+            or not valid_centerline(box.polygon, axis)
+        ):
+            axis = None
         output_regions.append(
-            TextRegion(polygon=polygon, text=box.region.text, score=box.region.score)
+            TextRegion(
+                polygon=polygon,
+                centerline=axis,
+                text=box.region.text,
+                score=box.region.score,
+            )
         )
 
     output_regions.sort(key=reading_order_key)

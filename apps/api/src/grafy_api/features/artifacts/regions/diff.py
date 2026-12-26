@@ -4,7 +4,7 @@ When the target artifact carries ``region_patch`` metadata naming the base, the
 stored ``index_map`` gives the base-to-target correspondence directly. Anything
 else — an older artifact without ``index_map``, malformed metadata, or two
 artifacts with no patch relationship — falls back to a deterministic matcher
-that pairs regions by exact polygon and text, then by convex-hull IoU.
+that pairs regions by exact polygon and text, then by polygon IoU.
 
 A lineage of several patches composes the maps of its hops into one, so a diff
 against a distant ancestor stays exact and keeps the delete reasons.
@@ -21,11 +21,20 @@ from uuid import UUID
 from grafy_core.artifacts import JsonObject
 from grafy_core.contracts.ocr import (
     PixelPolygon,
+    PixelPolyline,
     TextRegion,
     TiffRecognizedRegion,
     TiffRecognizedText,
     TiffTextRegions,
 )
+from grafy_core.raster.polygons import (
+    BBox,
+    Point,
+    polygon_bbox,
+    polygon_overlap,
+    sanitize_polygon,
+)
+from shapely import Polygon
 
 from grafy_api.features.artifacts.errors import RegionLimitExceededError
 from grafy_api.features.artifacts.regions.contracts import (
@@ -34,13 +43,6 @@ from grafy_api.features.artifacts.regions.contracts import (
     DiffModifiedRegion,
     TiffRegionDiffResponse,
     TiffRegionDiffSummary,
-)
-from grafy_api.features.artifacts.regions.geometry import (
-    BBox,
-    Point,
-    convex_hull,
-    polygon_area,
-    polygon_bbox,
 )
 
 type RegionPayload = TiffTextRegions | TiffRecognizedText
@@ -84,8 +86,8 @@ class _Shape:
 
     index: int
     bbox: BBox
-    hull: list[Point]
-    area: float
+    polygon: Polygon | None
+    vertex_count: int
 
 
 def _displayed_text(region: TextRegion) -> str | None:
@@ -101,13 +103,25 @@ def _reading_text(region: TextRegion) -> str | None:
     return None
 
 
-def _geometry_changed(base: PixelPolygon, target: PixelPolygon) -> bool:
+def _points_changed(
+    base: PixelPolygon | PixelPolyline, target: PixelPolygon | PixelPolyline
+) -> bool:
     if len(base) != len(target):
         return True
     for (bx, by), (tx, ty) in zip(base, target, strict=True):
         if abs(bx - tx) > _COORDINATE_TOLERANCE or abs(by - ty) > _COORDINATE_TOLERANCE:
             return True
     return False
+
+
+def _geometry_changed(base: TextRegion, target: TextRegion) -> bool:
+    if _points_changed(base.polygon, target.polygon):
+        return True
+    if base.centerline is None and target.centerline is None:
+        return False
+    if base.centerline is None or target.centerline is None:
+        return True
+    return _points_changed(base.centerline, target.centerline)
 
 
 def _classify(
@@ -130,7 +144,7 @@ def _classify(
     for base_index, target_index in correspondence.pairs:
         base_region = base_regions[base_index]
         target_region = target_regions[target_index]
-        geometry_changed = _geometry_changed(base_region.polygon, target_region.polygon)
+        geometry_changed = _geometry_changed(base_region, target_region)
         text_changed = _displayed_text(base_region) != _displayed_text(target_region)
         if not geometry_changed and not text_changed:
             unchanged += 1
@@ -143,6 +157,8 @@ def _classify(
                 text_changed=text_changed,
                 base_polygon=base_region.polygon,
                 target_polygon=target_region.polygon,
+                base_centerline=base_region.centerline,
+                target_centerline=target_region.centerline,
                 base_text=base_region.text,
                 target_text=target_region.text,
                 base_reading_text=_reading_text(base_region),
@@ -527,10 +543,10 @@ def _matched_correspondence(
         ],
     )
 
-    # Step 3+4: IoU per candidate pair, then greedy one-to-one matching.
+    # Step 3+4: true polygon IoU per candidate pair, then greedy one-to-one matching.
     scored: list[tuple[float, bool, int, int]] = []
     for base_shape, target_shape in candidates:
-        iou = _hull_iou(base_shape, target_shape)
+        iou = _polygon_iou(base_shape, target_shape)
         if iou < MIN_MATCH_IOU:
             continue
         text_differs = _displayed_text(
@@ -560,12 +576,12 @@ def _polygon_key(polygon: PixelPolygon) -> tuple[Point, ...]:
 
 
 def _shape(index: int, region: TextRegion) -> _Shape:
-    hull = convex_hull([(float(x), float(y)) for x, y in region.polygon])
+    polygon = sanitize_polygon(region.polygon)
     return _Shape(
         index=index,
         bbox=polygon_bbox(region.polygon),
-        hull=hull,
-        area=polygon_area(hull),
+        polygon=polygon,
+        vertex_count=len(region.polygon),
     )
 
 
@@ -597,7 +613,7 @@ def _overlapping_candidates(
                 continue
             pair = (shape, other) if side == 0 else (other, shape)
             candidates.append(pair)
-            clip_work += len(shape.hull) * len(other.hull)
+            clip_work += shape.vertex_count * other.vertex_count
             if len(candidates) > MAX_CANDIDATE_PAIRS:
                 raise _matching_too_large(f"{MAX_CANDIDATE_PAIRS} overlap checks")
             if clip_work > MAX_CLIP_WORK:
@@ -613,77 +629,12 @@ def _matching_too_large(limit: str) -> RegionLimitExceededError:
     )
 
 
-def _hull_iou(base: _Shape, target: _Shape) -> float:
-    """Intersection over union of the convex hulls of two regions."""
-    if len(base.hull) < 3 or len(target.hull) < 3:
+def _polygon_iou(base: _Shape, target: _Shape) -> float:
+    """Intersection over union of the true sanitized polygons of two regions."""
+    if base.polygon is None or target.polygon is None:
         return 0.0
-    # Clip the larger hull by the smaller one so Sutherland-Hodgman stays O(n * m)
-    # rather than growing a small subject by O(m) clip edges into O(m^2) work.
-    if len(base.hull) <= len(target.hull):
-        subject, clip = target.hull, base.hull
-    else:
-        subject, clip = base.hull, target.hull
-    intersection = convex_clip(subject, clip)
-    if len(intersection) < 3:
-        return 0.0
-    inter_area = polygon_area(intersection)
-    if inter_area <= 0.0:
-        return 0.0
-    union = base.area + target.area - inter_area
-    if union <= 0.0:
-        return 0.0
-    return inter_area / union
-
-
-def convex_clip(subject: list[Point], clip: list[Point]) -> list[Point]:
-    """Sutherland-Hodgman: clip ``subject`` against the CCW convex ``clip``."""
-    output: list[Point] = list(subject)
-    for i in range(len(clip)):
-        edge_start = clip[i]
-        edge_end = clip[(i + 1) % len(clip)]
-        input_list = output
-        output = []
-        if not input_list:
-            break
-        for j in range(len(input_list)):
-            current = input_list[j]
-            previous = input_list[j - 1]
-            current_inside = _cross(edge_start, edge_end, current) >= 0.0
-            previous_inside = _cross(edge_start, edge_end, previous) >= 0.0
-            if current_inside:
-                if not previous_inside:
-                    output.append(
-                        _line_intersection(previous, current, edge_start, edge_end)
-                    )
-                output.append(current)
-            elif previous_inside:
-                output.append(
-                    _line_intersection(previous, current, edge_start, edge_end)
-                )
-    return output
-
-
-def _cross(origin: Point, a: Point, b: Point) -> float:
-    return (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (
-        b[0] - origin[0]
-    )
-
-
-def _line_intersection(p1: Point, p2: Point, p3: Point, p4: Point) -> Point:
-    """The point where line p1-p2 crosses line p3-p4."""
-    x1, y1 = p1
-    x2, y2 = p2
-    x3, y3 = p3
-    x4, y4 = p4
-    denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
-    if abs(denom) < 1e-12:
-        return p2
-    det1 = x1 * y2 - y1 * x2
-    det2 = x3 * y4 - y3 * x4
-    return (
-        (det1 * (x3 - x4) - (x1 - x2) * det2) / denom,
-        (det1 * (y3 - y4) - (y1 - y2) * det2) / denom,
-    )
+    iou, _, _ = polygon_overlap(base.polygon, target.polygon)
+    return iou
 
 
 __all__ = [

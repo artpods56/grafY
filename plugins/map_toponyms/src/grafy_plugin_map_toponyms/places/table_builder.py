@@ -2,17 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from math import isfinite
 
 from grafy_core.contracts.ocr import TiffRecognizedRegion, TiffRecognizedText
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
-from shapely import Polygon
-
-from grafy_plugin_map_toponyms.span_geometry import (
-    polygon_shape,
-    rotated_corners,
-    side_lengths,
-)
+from grafy_core.raster.polygons import measure_polygon
 
 _SETTLEMENT_PREFIX = re.compile(
     r"^(?:(?:сел|с|дер|д)[.:]\s*|(?:село|деревня)\s+)", re.IGNORECASE
@@ -54,21 +47,6 @@ class _Place:
         }
 
 
-def _centroid(shape: Polygon) -> tuple[float, float]:
-    point = shape.centroid
-    x, y = float(point.x), float(point.y)
-    if isfinite(x) and isfinite(y):
-        return x, y
-    left, bottom, right, top = shape.bounds
-    return (left + right) / 2, (bottom + top) / 2
-
-
-def _bounds_sides(shape: Polygon) -> tuple[float, float]:
-    left, bottom, right, top = shape.bounds
-    x, y = right - left, top - bottom
-    return max(x, y), min(x, y)
-
-
 def _place(region: TiffRecognizedRegion, page: int) -> _Place | None:
     reading = region.reading
     if reading is None:
@@ -79,23 +57,18 @@ def _place(region: TiffRecognizedRegion, page: int) -> _Place | None:
     name = _SETTLEMENT_PREFIX.sub("", name, count=1).strip()
     if not name:
         return None
-    shape = polygon_shape(region.polygon)
-    if shape is None:
+    metrics = measure_polygon(region.polygon, centerline=region.centerline)
+    if metrics is None:
         return None
-    x, y = _centroid(shape)
-    corners = rotated_corners(shape)
-    if corners is None:
-        width, height = _bounds_sides(shape)
-    else:
-        width, height = side_lengths(corners)
+    x, y = metrics.interior_point
     return _Place(
         name=name,
         confidence=reading.confidence,
         page=page,
         x=x,
         y=y,
-        width=width,
-        height=height,
+        width=metrics.arc_length,
+        height=metrics.ribbon_thickness,
     )
 
 

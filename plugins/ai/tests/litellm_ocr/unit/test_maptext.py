@@ -89,3 +89,75 @@ def test_maptext_cache_identity_tracks_only_inference_settings() -> None:
         MapTextConfig(autocontrast=False),
     ):
         assert _detector(config).cache_identity() != identity
+
+
+async def test_maptext_accepts_dense_tiles_with_over_300_polygons() -> None:
+    count = 350
+    polygons = [[[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]] for _ in range(count)]
+    scores = [0.75] * count
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_answer(polygons=polygons, scores=scores))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with serve_client(client):
+            regions = await _detector(MapTextConfig()).detect(
+                b"tile", width=13, height=7
+            )
+    assert len(regions) == count
+
+
+async def test_maptext_rejects_nan_or_infinity_scores() -> None:
+    raw = (
+        '{"width": 13, "height": 7, "model": "'
+        + MAPTEXT_MODEL
+        + '", "polygons": [[[0, 0], [4, 0], [4, 3]]], "scores": [NaN]}'
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=raw.encode("utf-8"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with serve_client(client), pytest.raises(UserFacingNodeError, match="MapText"):
+            await _detector(MapTextConfig()).detect(b"tile", width=13, height=7)
+
+
+async def test_maptext_repairs_self_intersecting_polygon_and_skips_zero_area() -> None:
+    bowtie = [[0.0, 0.0], [10.0, 6.0], [10.0, 0.0], [0.0, 6.0]]
+    collinear = [[0.0, 0.0], [4.0, 0.0], [8.0, 0.0]]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=_answer(polygons=[bowtie, collinear], scores=[0.9, 0.5])
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with serve_client(client):
+            regions = await _detector(MapTextConfig()).detect(
+                b"tile", width=13, height=7
+            )
+    assert len(regions) == 1
+    assert regions[0].score == 0.9
+    from shapely import Polygon
+
+    assert Polygon(regions[0].polygon).is_valid
+    assert Polygon(regions[0].polygon).area > 0.0
+
+
+async def test_maptext_recovers_paired_axis_only_for_ordered_rails() -> None:
+    rail = [[i / 2, 1.0] for i in range(25)]
+    bottom = [[i / 2, 5.0] for i in reversed(range(25))]
+    bad = rail.copy()
+    bad[7] = [1.0, 2.0]
+    polygons = [rail + bottom, bad + bottom]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_answer(polygons=polygons, scores=[0.9, 0.8]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with serve_client(client):
+            clean, backtracking = await _detector(MapTextConfig()).detect(
+                b"tile", width=13, height=7
+            )
+    assert clean.centerline == [(i / 2, 3.0) for i in range(25)]
+    assert backtracking.centerline is None

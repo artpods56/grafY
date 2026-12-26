@@ -8,6 +8,7 @@ from weakref import WeakValueDictionary
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import (
     PixelPolygon,
+    PixelPolyline,
     ServiceCacheIdentity,
     TextBoxDetector,
     TextRegion,
@@ -20,9 +21,16 @@ from grafy_core.nodes import (
     active_node_context,
     emit_node_progress,
 )
+from grafy_core.nodes.config_ui import field_ui, validate_config_ui_schema
 from grafy_core.plugins import NodeHttpEgressContract
 from grafy_core.providers.http import ProviderRequest, post_json
+from grafy_core.raster.polygons import (
+    polygon_exterior,
+    sanitize_polygon,
+    valid_centerline,
+)
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from shapely import Polygon
 
 from grafy_plugin_ai.litellm_ocr.auth import API_KEY, LITELLM_ORIGIN
 from grafy_plugin_ai.litellm_ocr.declaration import LITELLM_OCR
@@ -53,36 +61,77 @@ class MapTextConfig(NodeConfig):
         default=1536,
         title="Inference resolution",
         description="Long edge in pixels. The detector preserves the aspect ratio.",
+        json_schema_extra=field_ui(
+            widget="segmented",
+            enum_labels={
+                "736": "736 px",
+                "1024": "1024 px",
+                "1280": "1280 px",
+                "1536": "1536 px",
+            },
+        ),
     )
     autocontrast: bool = Field(
         default=True,
         title="Auto contrast (2%)",
         description="Stretch the tile histogram before detection. Disable for preprocessed maps. OCR still uses the input raster.",
+        json_schema_extra=field_ui(widget="switch"),
     )
     timeout_ms: int = Field(
         default=120_000,
         ge=1_000,
         le=900_000,
         title="Time limit (ms)",
-        json_schema_extra={"x-grafy-advanced": True},
+        json_schema_extra=field_ui(advanced=True),
     )
     max_retries: int = Field(
         default=2,
         ge=0,
         le=5,
         title="Max retries",
-        json_schema_extra={"x-grafy-advanced": True},
+        json_schema_extra=field_ui(advanced=True),
     )
 
 
+_MAPTEXT_UI_ERRORS = validate_config_ui_schema(
+    MapTextConfig.model_json_schema(), input_ports=set()
+)
+if _MAPTEXT_UI_ERRORS:
+    _rendered = "; ".join(_MAPTEXT_UI_ERRORS)
+    raise RuntimeError(f"MapTextConfig UI schema is invalid: {_rendered}")
+
+
 class MapTextResponse(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     model: str
-    polygons: list[PixelPolygon] = Field(max_length=300)
-    scores: list[Annotated[float, Field(ge=0, le=1)]] = Field(max_length=300)
+    polygons: list[PixelPolygon]
+    scores: list[Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]]
+
+
+def _maptext_centerline(polygon: PixelPolygon) -> PixelPolyline | None:
+    # The pinned Rumsey boundary head returns 25 top stations followed by
+    # the bottom stations in reverse order. Repair can destroy this pairing.
+    if len(polygon) != 50:
+        return None
+    points = [
+        ((x + u) / 2, (y + v) / 2)
+        for (x, y), (u, v) in zip(polygon[:25], reversed(polygon[25:]), strict=True)
+    ]
+    return points if valid_centerline(Polygon(polygon), points) else None
+
+
+def _clean_polygon(polygon: PixelPolygon) -> PixelPolygon | None:
+    """Keep valid positive-area polygons verbatim and repair self-intersections."""
+    raw = Polygon(polygon)
+    if raw.is_valid and raw.area > 0.0:
+        return polygon
+    repaired = sanitize_polygon(polygon)
+    if repaired is None:
+        return None
+    return polygon_exterior(repaired)
 
 
 @final
@@ -99,7 +148,7 @@ class MapTextDetector(TextBoxDetector):
 
     def cache_identity(self) -> ServiceCacheIdentity:
         return ServiceCacheIdentity(
-            "maptext.ai-test-ihpan", MAPTEXT_MODEL, dict(self._options)
+            "maptext.ai-test-ihpan", MAPTEXT_MODEL + ";geometry@2", dict(self._options)
         )
 
     async def detect(self, png: bytes, *, width: int, height: int) -> list[TextRegion]:
@@ -137,13 +186,24 @@ class MapTextDetector(TextBoxDetector):
             raise UserFacingNodeError("MapText returned different image dimensions")
         if len(result.polygons) != len(result.scores):
             raise UserFacingNodeError("MapText returned mismatched scores")
+        # A dense response must fit both the wire budget and the geometry budget.
+        if sum(map(len, result.polygons)) > 51200 or any(
+            len(p) > 512 for p in result.polygons
+        ):
+            raise UserFacingNodeError(
+                "MapText returned too many vertices. Use a smaller window."
+            )
         regions: list[TextRegion] = []
         for polygon, score in zip(result.polygons, result.scores, strict=True):
             if any(x > width or y > height for x, y in polygon):
                 raise UserFacingNodeError(
                     "MapText returned coordinates outside the window"
                 )
-            regions.append(TextRegion(polygon=polygon, score=score))
+            cleaned = _clean_polygon(polygon)
+            if cleaned is None:
+                continue
+            axis = _maptext_centerline(polygon) if cleaned is polygon else None
+            regions.append(TextRegion(polygon=cleaned, centerline=axis, score=score))
         return regions
 
 

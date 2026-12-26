@@ -21,7 +21,7 @@ type RectCorners = tuple[
 
 @dataclass(frozen=True, slots=True)
 class RegionBox:
-    """A sanitized text region together with its oriented geometry measurements."""
+    """A sanitized text region together with its shape-aware measurements."""
 
     region: TextRegion
     polygon: Polygon
@@ -32,7 +32,16 @@ class RegionBox:
     center: tuple[float, float]
     area: float
     aspect: float
+    ribbon_thickness: float
+    arc_length: float
+    is_curved: bool = False
     was_merged: bool = False
+
+    @property
+    def effective_aspect(self) -> float:
+        if self.ribbon_thickness <= 0.0:
+            return self.aspect
+        return self.arc_length / self.ribbon_thickness
 
 
 @dataclass(frozen=True, slots=True)

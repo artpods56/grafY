@@ -9,6 +9,7 @@
  * plain data, and the viewer translates pointer events into actions.
  */
 
+import { mergeContours } from "./merge-contours";
 import {
   MIN_POLYGON_VERTICES,
   newEditableRegion,
@@ -144,7 +145,7 @@ export type TiffTextRegionsEditorAction =
     }
   | {
       readonly type: "replace_regions_in_window";
-      /** Page pixels. A region whose centroid lies in this box is replaced. */
+      /** Page pixels. A region whose bounding-box center lies in this box is replaced. */
       readonly window: {
         readonly col: number;
         readonly row: number;
@@ -235,10 +236,15 @@ function regionToInsert(
 ): EditableTextRegion | null {
   if (region.polygon.length < MIN_POLYGON_VERTICES) return null;
   if (!state.pageSize) return region;
-  return {
-    ...region,
-    polygon: region.polygon.map(([x, y]) => clampPoint(state, x, y)),
-  };
+  const polygon = region.polygon.map(([x, y]) => clampPoint(state, x, y));
+  if (
+    polygon.every(
+      ([x, y], i) =>
+        x === region.polygon[i]?.[0] && y === region.polygon[i]?.[1],
+    )
+  )
+    return region;
+  return { ...region, polygon, centerline: undefined };
 }
 
 function regionsToInsert(
@@ -253,19 +259,8 @@ function regionsToInsert(
   return incoming;
 }
 
-/** Mean of the vertices. The bounding box is a different point, and not this one. */
-function polygonCentroid(polygon: readonly PixelPoint[]): PixelPoint | null {
-  if (polygon.length === 0) return null;
-  let x = 0;
-  let y = 0;
-  for (const [px, py] of polygon) {
-    x += px;
-    y += py;
-  }
-  return [x / polygon.length, y / polygon.length];
-}
-
-function centroidInsideWindow(
+/** Match the detector’s bounding-box center and half-open window. */
+function centerInsideWindow(
   polygon: readonly PixelPoint[],
   window: {
     readonly col: number;
@@ -274,14 +269,14 @@ function centroidInsideWindow(
     readonly height: number;
   },
 ): boolean {
-  const center = polygonCentroid(polygon);
-  if (!center) return false;
-  const [x, y] = center;
+  const { left, right, top, bottom } = polygonBounds(polygon);
+  const x = (left + right) / 2,
+    y = (top + bottom) / 2;
   return (
     x >= window.col &&
-    x <= window.col + window.width &&
+    x < window.col + window.width &&
     y >= window.row &&
-    y <= window.row + window.height
+    y < window.row + window.height
   );
 }
 
@@ -500,33 +495,6 @@ function selectionAfterDelete(
   };
 }
 
-function convexHull(points: readonly PixelPoint[]): readonly PixelPoint[] {
-  const sorted = withoutRepeats(
-    [...points].sort(([ax, ay], [bx, by]) => ax - bx || ay - by),
-  );
-  if (sorted.length < MIN_POLYGON_VERTICES) return sorted;
-
-  // Andrew's monotone chain discards collinear points along each hull edge.
-  function half(vertices: readonly PixelPoint[]) {
-    const hull: PixelPoint[] = [];
-    for (const point of vertices) {
-      while (hull.length >= 2) {
-        const a = hull[hull.length - 2];
-        const b = hull[hull.length - 1];
-        if (!a || !b) break;
-        const turn =
-          (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
-        if (turn > 0) break;
-        hull.pop();
-      }
-      hull.push(point);
-    }
-    return hull.slice(0, -1);
-  }
-
-  return [...half(sorted), ...half([...sorted].reverse())];
-}
-
 function mergedReading(
   regions: readonly EditableTextRegion[],
 ): RegionReading | null {
@@ -683,7 +651,11 @@ export function tiffTextRegionsEditorReducer(
       if (vertex[0] === x && vertex[1] === y) return state;
       const polygon = region.polygon.slice();
       polygon[action.vertex] = [x, y];
-      const next = replaceRegion(state, action.region, { ...region, polygon });
+      const next = replaceRegion(state, action.region, {
+        ...region,
+        polygon,
+        centerline: undefined,
+      });
       const selection = state.selection;
       const keepsSelection =
         selection !== null && selection.region === action.region;
@@ -709,7 +681,11 @@ export function tiffTextRegionsEditorReducer(
       const polygon = region.polygon.slice();
       const at = action.edge + 1;
       polygon.splice(at, 0, [x, y]);
-      const next = replaceRegion(state, action.region, { ...region, polygon });
+      const next = replaceRegion(state, action.region, {
+        ...region,
+        polygon,
+        centerline: undefined,
+      });
       return commit(
         { ...state, coalesce: null },
         next,
@@ -725,7 +701,11 @@ export function tiffTextRegionsEditorReducer(
       if (!region.polygon[action.vertex]) return state;
       const polygon = region.polygon.slice();
       polygon.splice(action.vertex, 1);
-      const next = replaceRegion(state, action.region, { ...region, polygon });
+      const next = replaceRegion(state, action.region, {
+        ...region,
+        polygon,
+        centerline: undefined,
+      });
       return commit(
         state,
         next,
@@ -747,7 +727,15 @@ export function tiffTextRegionsEditorReducer(
       const polygon = region.polygon.map(
         ([x, y]) => [x + dx, y + dy] as PixelPoint,
       );
-      const next = replaceRegion(state, action.region, { ...region, polygon });
+      const centerline =
+        region.centerline && region.centerline.length >= 2
+          ? region.centerline.map(([x, y]) => clampPoint(state, x + dx, y + dy))
+          : region.centerline;
+      const next = replaceRegion(state, action.region, {
+        ...region,
+        polygon,
+        ...(centerline !== undefined ? { centerline } : {}),
+      });
       return commit(state, next, `translate:${action.region}`);
     }
 
@@ -862,11 +850,12 @@ export function tiffTextRegionsEditorReducer(
       );
       const base = inputs[0];
       if (!base) return state;
-      const polygon = convexHull(inputs.flatMap((region) => region.polygon));
-      if (polygon.length < MIN_POLYGON_VERTICES) return state;
+      const polygon = mergeContours(inputs.map((region) => region.polygon));
+      if (!polygon) return state;
       const merged: EditableTextRegion = {
         ...base,
         polygon,
+        centerline: undefined,
         reading: mergedReading(inputs),
         readingExtra: {
           ...base.readingExtra,
@@ -899,7 +888,7 @@ export function tiffTextRegionsEditorReducer(
     case "replace_regions_in_window": {
       const incoming = regionsToInsert(state, action.regions);
       const kept = state.payload.regions.filter(
-        (region) => !centroidInsideWindow(region.polygon, action.window),
+        (region) => !centerInsideWindow(region.polygon, action.window),
       );
       const next = [...kept, ...incoming];
       if (sameTiffRegions(state.payload.regions, next)) return state;

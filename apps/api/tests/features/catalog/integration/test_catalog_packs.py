@@ -330,7 +330,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     assert find.assembly == [
         "image.select_tiff_window",
         "ocr.detect_tiff_text",
-        "ocr.prepare_tiff_labels",
+        "ocr.postprocess_tiff_regions",
     ]
     assert [(link.source_port, link.target_port) for link in find.links] == [
         ("window", "window"),

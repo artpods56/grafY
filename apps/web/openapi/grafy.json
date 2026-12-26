@@ -3476,6 +3476,16 @@
       "DiffModifiedRegion": {
         "additionalProperties": false,
         "properties": {
+          "base_centerline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PixelPolyline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "base_index": {
             "title": "Base Index",
             "type": "integer"
@@ -3508,6 +3518,16 @@
           "geometry_changed": {
             "title": "Geometry Changed",
             "type": "boolean"
+          },
+          "target_centerline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PixelPolyline"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target_index": {
             "title": "Target Index",
@@ -8994,6 +9014,14 @@
           "$ref": "#/components/schemas/PixelPoint"
         },
         "minItems": 3,
+        "type": "array"
+      },
+      "PixelPolyline": {
+        "items": {
+          "$ref": "#/components/schemas/PixelPoint"
+        },
+        "maxItems": 512,
+        "minItems": 2,
         "type": "array"
       },
       "PluginSpecResponse": {
@@ -15683,6 +15711,16 @@
             ],
             "title": "Bbox",
             "type": "array"
+          },
+          "centerline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PixelPolyline"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "clipped": {
             "title": "Clipped",

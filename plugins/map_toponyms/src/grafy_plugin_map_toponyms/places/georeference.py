@@ -14,13 +14,16 @@ from grafy_core.contracts.ocr import (
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.raster.polygons import (
+    interior_point,
+    polygon_bbox,
+    polygon_exterior,
+    sanitize_polygon,
+)
 from pydantic import Field
 from pyproj import CRS, Transformer
 from pyproj.exceptions import CRSError
-from shapely import (
-    Polygon,
-    make_valid,  # pyright: ignore[reportUnknownVariableType]
-)
+from shapely import Polygon
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 
@@ -86,13 +89,16 @@ class _PageToWgs84:
         return longitude, latitude
 
 
-def _center(polygon: list[PixelPoint]) -> tuple[float, float]:
-    shape = make_valid(Polygon(polygon))
-    if shape.area > 0:
-        return shape.centroid.x, shape.centroid.y
-    # A degenerate detection still sits somewhere: use the middle of its points.
-    left, top, right, bottom = Polygon(polygon).bounds
-    return (left + right) / 2, (top + bottom) / 2
+def _center_and_ring(
+    polygon: list[PixelPoint],
+) -> tuple[tuple[float, float], list[tuple[float, float]]]:
+    """Return an interior anchor point and a sanitized ring in page pixels."""
+    shape = sanitize_polygon(polygon)
+    if shape is not None:
+        return interior_point(shape), polygon_exterior(shape)
+    # A degenerate detection still sits somewhere: use the middle of its bounds.
+    left, top, right, bottom = polygon_bbox(polygon)
+    return ((left + right) / 2.0, (top + bottom) / 2.0), list(polygon)
 
 
 class GeoreferencePlacesInput(NodeInput):
@@ -154,9 +160,9 @@ class GeoreferencePlacesNode(
         rows: list[dict[str, TableValue]] = []
         region_pairs: list[tuple[int, int]] = []
         for index, region in enumerate(recognized.regions):
-            col, row = _center(region.polygon)
+            (col, row), ring = _center_and_ring(region.polygon)
             longitude, latitude = to_wgs84(col, row)
-            outline = Polygon([to_wgs84(x, y) for x, y in region.polygon])
+            outline = Polygon([to_wgs84(x, y) for x, y in ring])
             reading = region.reading
             region_pairs.append((len(rows), index))
             rows.append(

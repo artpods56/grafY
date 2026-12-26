@@ -1,16 +1,30 @@
-"""Read the pixels for one TIFF polygon and prepare a single OCR line."""
+"""Read the pixels for one TIFF polygon and prepare a single OCR line.
+
+Straight polygons use a fast rigid deskew rotation. Curved text ribbons (low
+solidity or a bent centerline) are rectified into a straight horizontal strip
+via piecewise quadrilateral mesh warping along their medial rails so line-OCR
+recognizers receive readable horizontal text.
+"""
 
 from io import BytesIO
-from math import atan2, ceil, degrees, floor, hypot
+from math import ceil, dist, floor
+from typing import cast
 
-from grafy_core.contracts.ocr import PixelPolygon, TiffPage
+from grafy_core.contracts.ocr import PixelPolygon, PixelPolyline, TiffPage
 from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.raster.polygons import (
+    Point,
+    RibbonRails,
+    extract_ribbon_rails,
+    measure_polygon,
+    polygon_exterior,
+)
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
-from shapely import Polygon
 
 CROP_MARGIN = 4
 NATIVE_CROP_PIXEL_LIMIT = 1_000_000
 _MAX_STITCH_READS = 64
+_CURVE_RAIL_PAD = 2.0
 
 
 def crop_pixels(polygon: PixelPolygon, *, margin: int = CROP_MARGIN) -> int:
@@ -25,18 +39,6 @@ def crop_pixels(polygon: PixelPolygon, *, margin: int = CROP_MARGIN) -> int:
     width = ceil(max(xs)) - floor(min(xs)) + 2 * margin
     height = ceil(max(ys)) - floor(min(ys)) + 2 * margin
     return width * height
-
-
-def _deskew_angle(points: PixelPolygon) -> float | None:
-    envelope = Polygon(points).minimum_rotated_rectangle
-    if not isinstance(envelope, Polygon) or envelope.is_empty:
-        return None
-    coordinates = list(envelope.exterior.coords)
-    edges = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(coordinates, coordinates[1:])]
-    dx, dy = max(edges, key=lambda edge: hypot(*edge))
-    if dx < 0 or (dx == 0 and dy < 0):
-        dx, dy = -dx, -dy
-    return degrees(atan2(dy, dx))
 
 
 async def _read_window(
@@ -82,9 +84,96 @@ async def _read_rect(
     return canvas
 
 
-async def read_label_crop(page: TiffPage, polygon: PixelPolygon) -> bytes | None:
-    angle = _deskew_angle(polygon)
-    if angle is None:
+def _expand_rail_pair(
+    top: Point, bottom: Point, *, col: int, row: int, pad: float
+) -> tuple[Point, Point]:
+    """Shift a top/bottom rail pair into crop pixels and pad slightly outward."""
+    tx, ty = top[0] - col, top[1] - row
+    bx, by = bottom[0] - col, bottom[1] - row
+    dx, dy = bx - tx, by - ty
+    span = dist((tx, ty), (bx, by))
+    if span <= 1e-6 or pad <= 0.0:
+        return (tx, ty), (bx, by)
+    nx, ny = dx / span, dy / span
+    return (tx - nx * pad, ty - ny * pad), (bx + nx * pad, by + ny * pad)
+
+
+def _unwarp_curved_strip(
+    masked: Image.Image, rails: RibbonRails, *, col: int, row: int
+) -> Image.Image | None:
+    """Rectify a curved text ribbon into a straight horizontal strip via PIL MESH."""
+    if len(rails.centerline) < 2 or rails.arc_length < 1.0 or rails.thickness < 1.0:
+        return None
+    cumulative: list[float] = [0.0]
+    for a, b in zip(rails.centerline, rails.centerline[1:], strict=False):
+        cumulative.append(cumulative[-1] + dist(a, b))
+    total_arc = cumulative[-1]
+    if total_arc < 1.0:
+        return None
+
+    out_width = max(2, ceil(total_arc))
+    out_height = max(2, ceil(rails.thickness + 2.0 * _CURVE_RAIL_PAD))
+
+    # Bound the allocation before PIL creates the output, including pathological
+    # inferred axes. Fall back to the masked rotation if the strip is unsafe.
+    if out_width * out_height > 3200 * 640 or out_width > 12800 or out_height > 2560:
+        return None
+    local_top: list[Point] = []
+    local_bottom: list[Point] = []
+    for top, bottom in zip(rails.top_rail, rails.bottom_rail, strict=True):
+        pt_t, pt_b = _expand_rail_pair(
+            top, bottom, col=col, row=row, pad=_CURVE_RAIL_PAD
+        )
+        local_top.append(pt_t)
+        local_bottom.append(pt_b)
+
+    mesh: list[
+        tuple[
+            tuple[int, int, int, int],
+            tuple[float, float, float, float, float, float, float, float],
+        ]
+    ] = []
+    last_segment = len(rails.centerline) - 2
+    for idx in range(len(rails.centerline) - 1):
+        x0 = round(cumulative[idx] * out_width / total_arc)
+        x1 = (
+            out_width
+            if idx == last_segment
+            else round(cumulative[idx + 1] * out_width / total_arc)
+        )
+        if x1 <= x0:
+            continue
+        tl = local_top[idx]
+        bl = local_bottom[idx]
+        br = local_bottom[idx + 1]
+        tr = local_top[idx + 1]
+        # PIL MESH source quad order: upper-left, lower-left, lower-right, upper-right.
+        mesh.append(
+            (
+                (x0, 0, x1, out_height),
+                (tl[0], tl[1], bl[0], bl[1], br[0], br[1], tr[0], tr[1]),
+            )
+        )
+    if not mesh:
+        return None
+    return masked.transform(
+        (out_width, out_height),
+        Image.Transform.MESH,
+        cast(list[tuple[tuple[int, int, int, int], tuple[float, ...]]], mesh),
+        resample=Image.Resampling.BICUBIC,
+        fillcolor="white",
+    )
+
+
+async def read_label_crop(
+    page: TiffPage,
+    polygon: PixelPolygon,
+    *,
+    centerline: PixelPolyline | None = None,
+    straighten_curves: bool = False,
+) -> bytes | None:
+    metrics = measure_polygon(polygon, centerline=centerline)
+    if metrics is None:
         return None
     xs, ys = zip(*polygon)
     left, top, right, bottom = (
@@ -107,24 +196,34 @@ async def read_label_crop(page: TiffPage, polygon: PixelPolygon) -> bytes | None
         height=height,
         where=f"A single label at x {left}-{right}, y {top}-{bottom}",
     )
+    ring = polygon_exterior(metrics.shape)
     mask = Image.new("L", (width, height))
-    ImageDraw.Draw(mask).polygon([(x - col, y - row) for x, y in polygon], fill=255)
+    ImageDraw.Draw(mask).polygon([(x - col, y - row) for x, y in ring], fill=255)
     mask = mask.filter(ImageFilter.MaxFilter(5))
     background = Image.new("RGBA", rgba.size, "white")
     pixels = Image.alpha_composite(background, rgba).convert("RGB")
     masked = Image.new("RGB", pixels.size, "white")
     masked.paste(pixels, mask=mask)
 
-    if abs(angle) >= 0.5:
-        masked = masked.rotate(
-            angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white"
-        )
-        mask = mask.rotate(angle, Image.Resampling.BICUBIC, expand=True)
-    box = mask.getbbox()
-    if box is None:
-        return None
+    crop_body: Image.Image | None = None
+    if straighten_curves and metrics.is_curved:
+        rails = extract_ribbon_rails(metrics.shape, centerline=centerline)
+        if rails is not None:
+            crop_body = _unwarp_curved_strip(masked, rails, col=col, row=row)
 
-    crop = ImageOps.expand(masked.crop(box), border=CROP_MARGIN, fill="white")
+    if crop_body is None:
+        angle = metrics.box.angle_deg
+        if abs(angle) >= 0.5:
+            masked = masked.rotate(
+                angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white"
+            )
+            mask = mask.rotate(angle, Image.Resampling.BICUBIC, expand=True)
+        box = mask.getbbox()
+        if box is None:
+            return None
+        crop_body = masked.crop(box)
+
+    crop = ImageOps.expand(crop_body, border=CROP_MARGIN, fill="white")
     crop.thumbnail((3200, 640), Image.Resampling.LANCZOS)
     result = BytesIO()
     crop.save(result, format="PNG")

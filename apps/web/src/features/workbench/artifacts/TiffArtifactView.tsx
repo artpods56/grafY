@@ -59,6 +59,7 @@ import {
   readingLabel,
   svgNamespace,
   type PixelPolygon,
+  type PixelPolyline,
 } from "./tiff-reading-label";
 import {
   deletedRegionText,
@@ -342,6 +343,7 @@ type TiffOverlay = {
   page: number;
   polygons: readonly PixelPolygon[];
   readings?: readonly (string | null)[];
+  centerlines?: readonly (PixelPolyline | null | undefined)[];
   bounds: { col: number; row: number; width: number; height: number };
   /** Set while the person is comparing these regions with their origin. */
   diff?: TiffRegionChanges;
@@ -457,6 +459,7 @@ export function createTiffOverlay(
   polygons: readonly PixelPolygon[],
   inspection?: {
     readings: readonly (string | null)[];
+    centerlines?: TiffOverlay["centerlines"];
     onSelect: (text: string) => void;
   },
   diff?: {
@@ -512,7 +515,11 @@ export function createTiffOverlay(
     }
     svg.append(polygon);
     if (inspection) {
-      const label = readingLabel(points, inspection.readings[index]);
+      const label = readingLabel(
+        points,
+        inspection.readings[index],
+        inspection.centerlines?.[index],
+      );
       if (label) svg.append(label);
     }
   }
@@ -1109,7 +1116,11 @@ function TiffPage({
       info.height,
       overlay.polygons,
       overlay.readings
-        ? { readings: overlay.readings, onSelect: select }
+        ? {
+            readings: overlay.readings,
+            centerlines: overlay.centerlines,
+            onSelect: select,
+          }
         : undefined,
       overlay.diff ? { changes: overlay.diff, onSelect: select } : undefined,
     );

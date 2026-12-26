@@ -69,6 +69,9 @@ def join_baselines(
 def _can_join(
     first: RegionBox, second: RegionBox, options: PostprocessOptions
 ) -> tuple[float, tuple[float, float]] | None:
+    # Linear baseline joining assumes straight text runs; leave curved ribbons intact.
+    if first.is_curved or second.is_curved:
+        return None
     first_square = is_square_box(first, options.square_aspect_threshold)
     second_square = is_square_box(second, options.square_aspect_threshold)
     if not options.allow_short_fragment_joining and (first_square or second_square):

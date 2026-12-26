@@ -69,6 +69,33 @@ describe("tiffRegionChanges", () => {
     });
   });
 
+  it("explains an axis-only edit when the outline is unchanged", () => {
+    const changes = tiffRegionChanges({
+      ...EMPTY,
+      modified: [
+        {
+          base_index: 0,
+          target_index: 0,
+          geometry_changed: true,
+          text_changed: false,
+          base_polygon: BOX,
+          target_polygon: BOX,
+          base_text: null,
+          target_text: null,
+          base_reading_text: null,
+          target_reading_text: null,
+          base_centerline: [
+            [20, 12],
+            [50, 15],
+          ],
+          target_centerline: null,
+        },
+      ],
+    });
+    const change = changes.modified.get(0);
+    expect(change && modifiedRegionText(change)).toBe("Reading axis changed");
+  });
+
   it("shows a removed region by its reading over the detected text", () => {
     const diff: TiffRegionDiff = {
       ...EMPTY,

@@ -15,14 +15,15 @@ from grafy_core.contracts.ocr import (
 )
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.providers.cache import CacheSpec, ProviderCache
+from grafy_core.raster.polygons import (
+    polygon_exterior,
+    polygon_overlap,
+    sanitize_polygon,
+    valid_centerline,
+)
 from PIL import Image
 from pydantic import JsonValue, TypeAdapter
-from shapely import (
-    Polygon,
-    STRtree,
-    make_valid,  # pyright: ignore[reportUnknownVariableType]
-)
-from shapely.geometry.base import BaseGeometry
+from shapely import Polygon, STRtree
 
 from grafy_plugin_map_toponyms.detection.window_types import (
     CORE_EDGE,
@@ -167,9 +168,22 @@ async def _detect(
             raise UserFacingNodeError(
                 "Text detector returned a polygon outside the window"
             )
+        if region.centerline and any(
+            x > window.width or y > window.height for x, y in region.centerline
+        ):
+            raise UserFacingNodeError(
+                "Text detector returned a centerline outside the window"
+            )
+        shifted_centerline = (
+            [(x + window.col, y + window.row) for x, y in region.centerline]
+            if region.centerline is not None
+            and valid_centerline(Polygon(region.polygon), region.centerline)
+            else None
+        )
         regions.append(
             TextRegion(
                 polygon=[(x + window.col, y + window.row) for x, y in region.polygon],
+                centerline=shifted_centerline,
                 text=region.text,
                 score=region.score,
             )
@@ -229,7 +243,7 @@ async def _detect_many(
 class _Candidate:
     region: TextRegion
     window: Window
-    polygon: BaseGeometry
+    polygon: Polygon
     center: tuple[float, float]
     clearance: float
 
@@ -244,10 +258,18 @@ def _candidates(
     candidates: list[_Candidate] = []
     for window, regions in detections.items():
         for region in regions:
-            polygon = Polygon(region.polygon)
-            shape = polygon if polygon.is_valid else make_valid(polygon)
-            if shape.area <= 0:
-                continue
+            raw = Polygon(region.polygon)
+            if raw.is_valid and raw.area > 0.0:
+                shape = raw
+                clean_region = region
+            else:
+                repaired = sanitize_polygon(region.polygon)
+                if repaired is None:
+                    continue
+                shape = repaired
+                clean_region = region.model_copy(
+                    update={"polygon": polygon_exterior(repaired), "centerline": None}
+                )
             left, top, right, bottom = shape.bounds
             # Actual page edges cannot be repaired by another read.
             clearance = min(
@@ -258,7 +280,7 @@ def _candidates(
             )
             candidates.append(
                 _Candidate(
-                    region,
+                    clean_region,
                     window,
                     shape,
                     ((left + right) / 2, (top + bottom) / 2),
@@ -292,12 +314,9 @@ def _deduplicate(candidates: list[_Candidate]) -> list[_Candidate]:
             other = ranked[other_index]
             if item.window == other.window:
                 continue
-            area = item.polygon.intersection(other.polygon).area
-            union = item.polygon.area + other.polygon.area - area
+            iou, _, other_cov = polygon_overlap(item.polygon, other.polygon)
             # A seam fragment can be mostly contained while having very low IoU.
-            if area / union >= 0.65 or (
-                other.clipped and not item.clipped and area / other.polygon.area >= 0.8
-            ):
+            if iou >= 0.65 or (other.clipped and not item.clipped and other_cov >= 0.8):
                 suppressed.add(other_index)
     return kept
 

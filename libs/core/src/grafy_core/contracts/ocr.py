@@ -7,7 +7,11 @@ from enum import StrEnum
 from typing import Annotated, ClassVar, Protocol, cast, runtime_checkable
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+)
 
 from grafy_core.artifacts import (
     ArtifactPreviewKind,
@@ -61,12 +65,16 @@ class DocumentOcr(Protocol):
 type PixelCoordinate = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
 type PixelPoint = tuple[PixelCoordinate, PixelCoordinate]
 type PixelPolygon = Annotated[list[PixelPoint], Field(min_length=3)]
+type PixelPolyline = Annotated[list[PixelPoint], Field(min_length=2, max_length=512)]
 
 
 class TextRegion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     polygon: PixelPolygon
+    centerline: PixelPolyline | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     text: str | None = None
     score: float | None = Field(default=None, allow_inf_nan=False)
 

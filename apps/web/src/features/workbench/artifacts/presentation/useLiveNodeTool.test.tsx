@@ -437,6 +437,29 @@ describe("extractPrimaryArtifactRef", () => {
 });
 
 describe("parseDetectedRegionsPayload", () => {
+  it("separates the editable axis from unmodelled metadata", () => {
+    const centerline = [
+      [1, 4],
+      [5, 4],
+      [9, 4],
+    ];
+    const [region] = parseDetectedRegionsPayload({
+      regions: [
+        {
+          polygon: [
+            [0, 0],
+            [10, 0],
+            [10, 8],
+            [0, 8],
+          ],
+          centerline,
+          custom: 42,
+        },
+      ],
+    });
+    expect(region?.centerline).toEqual(centerline);
+    expect(region?.extra).toEqual({ custom: 42 });
+  });
   it("reads a detection and keeps the keys the editor does not own", () => {
     const regions = parseDetectedRegionsPayload({
       regions: [

@@ -249,6 +249,54 @@ describe("serializeTiffTextRegionsPayload", () => {
       { polygon: BOX, reading: null },
     ]);
   });
+
+  it("translates centerline with the polygon and clears it on vertex reshape", () => {
+    const centerline = [
+      [10, 25],
+      [35, 20],
+      [60, 25],
+    ];
+    let state = stateWith({ polygon: BOX, centerline, text: "curve" });
+    state = reduce(state, {
+      type: "translate_polygon",
+      region: 0,
+      dx: 10,
+      dy: 5,
+    });
+    expect(regionAt(state, 0).centerline).toEqual([
+      [20, 30],
+      [45, 25],
+      [70, 30],
+    ]);
+    state = reduce(state, {
+      type: "move_vertex",
+      region: 0,
+      vertex: 0,
+      x: 25,
+      y: 15,
+    });
+    expect(regionAt(state, 0).centerline).toBeUndefined();
+  });
+
+  it("uses the bounding-box center independently of sampling density", () => {
+    // 100x20 rectangle from x=0..100 (true centroid x=50) with 20 extra vertices
+    // packed near x=0..2 (vertex mean would be ~9, inside [0, 25]).
+    const denseLeft = [
+      [0, 10],
+      ...Array.from({ length: 20 }, (_, i) => [0.1 * (i + 1), 10]),
+      [100, 10],
+      [100, 30],
+      [0, 30],
+    ];
+    let state = stateWith({ polygon: denseLeft, text: "wide" });
+    state = reduce(state, {
+      type: "replace_regions_in_window",
+      window: { col: 0, row: 0, width: 25, height: 40 },
+      regions: [],
+    });
+    // True area centroid is at x=50, outside [0, 25], so the region is kept.
+    expect(state.payload.regions).toHaveLength(1);
+  });
 });
 
 describe("selection", () => {
@@ -754,6 +802,30 @@ describe("multi-selection", () => {
 });
 
 describe("merging selected regions", () => {
+  it("bridges curved ribbons and keeps the hollow of the arch empty", () => {
+    const arc = (start: number, end: number) => {
+      const rail = (r: number) =>
+        Array.from({ length: 17 }, (_, i) => {
+          const angle = ((start + ((end - start) * i) / 16) * Math.PI) / 180;
+          return [300 + r * Math.cos(angle), 300 - r * Math.sin(angle)];
+        });
+      return { polygon: [...rail(114), ...rail(86).reverse()] };
+    };
+    let state = stateWith(arc(180, 105), arc(75, 0));
+    const before = state.payload;
+    state = reduce(state, { type: "select_region", index: 0 });
+    state = reduce(state, { type: "toggle_select_region", index: 1 });
+    state = reduce(state, { type: "merge_selected_regions" });
+    expect(state.payload.regions).toHaveLength(1);
+    const points = state.payload.regions[0]?.polygon ?? [];
+    expect(points.some(([x]) => x < 190)).toBe(true);
+    expect(points.some(([x]) => x > 410)).toBe(true);
+    expect(points.some(([x, y]) => Math.abs(x - 300) < 50 && y > 208)).toBe(
+      true,
+    );
+    expect(reduce(state, { type: "undo" }).payload).toBe(before);
+  });
+
   it("keeps only the convex hull, merges OCR in reading order, and restores selection on undo", () => {
     const bottomLeft = {
       polygon: [
@@ -1265,7 +1337,7 @@ describe("replace_regions_in_window", () => {
     text: "right",
   };
 
-  it("drops regions whose centroid is inside the window, appends the new ones, and undoes both", () => {
+  it("drops regions whose bounding-box center is inside the window, appends the new ones, and undoes both", () => {
     let state = stateWith(left, middle, right);
     state = reduce(state, { type: "select_region", index: 2 });
     const before = state.payload;
@@ -1296,7 +1368,7 @@ describe("replace_regions_in_window", () => {
     );
   });
 
-  it("uses the vertex average, and the window edge is inside", () => {
+  it("assigns an edge center to the next half-open window", () => {
     const onEdge = {
       polygon: [
         [0, 0],
@@ -1314,7 +1386,7 @@ describe("replace_regions_in_window", () => {
       ],
       text: "overlap",
     };
-    let state = stateWith(onEdge, outside);
+    let state = stateWith(onEdge, outside, left);
     const before = state.payload;
     state = reduce(state, {
       type: "replace_regions_in_window",
@@ -1322,7 +1394,7 @@ describe("replace_regions_in_window", () => {
       regions: [],
     });
     expect(state.payload.regions.map((region) => region.reading?.text)).toEqual(
-      ["overlap"],
+      ["edge", "overlap"],
     );
     expect(state.selectedRegions).toEqual([]);
     expect(state.selection).toBeNull();

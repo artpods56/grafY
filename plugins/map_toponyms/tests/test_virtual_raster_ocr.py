@@ -52,11 +52,6 @@ from grafy_plugin_map_toponyms.regions.jev_filter import (
     FilterTiffJevNode,
     _JevVerdict,  # pyright: ignore[reportPrivateUsage]
 )
-from grafy_plugin_map_toponyms.regions.prepare_labels import (
-    PrepareLabelsConfig,
-    PrepareLabelsInput,
-    PrepareMapLabelsNode,
-)
 from grafy_plugin_map_toponyms.transliteration import (
     TransliterateCyrillicTextNode,
     TransliterateTextInput,
@@ -303,14 +298,6 @@ async def test_downstream_nodes_propagate_the_raster_reference() -> None:
         score=0.1,
     )
     context = _context()
-    prepared = await PrepareMapLabelsNode().run(
-        context,
-        PrepareLabelsConfig(),
-        PrepareLabelsInput(regions=_regions(raster=raster, regions=[kept])),
-    )
-    assert prepared.regions.raster == raster
-    assert prepared.regions.source.artifact_id == ROOT_ID
-
     post = await PostprocessTiffRegionsNode(None).run(
         context,
         PostprocessRegionsConfig(

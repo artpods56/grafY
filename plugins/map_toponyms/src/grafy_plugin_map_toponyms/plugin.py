@@ -6,7 +6,7 @@ from grafy_plugin_map_toponyms.evaluation import (
     tiff_ocr,
 )
 from grafy_plugin_map_toponyms.places import georeference
-from grafy_plugin_map_toponyms.regions import jev_filter, prepare_labels
+from grafy_plugin_map_toponyms.regions import jev_filter
 from grafy_plugin_map_toponyms.recognition import filter_readings
 from grafy_plugin_map_toponyms.places import places_table, collect_places, match_places
 from grafy_plugin_map_toponyms.region_postprocess import node
@@ -21,7 +21,6 @@ MAP_TOPONYMS = DECLARED.with_operators(
     tiff_ocr,
     georeference,
     jev_filter,
-    prepare_labels,
     filter_readings,
     places_table,
     collect_places,

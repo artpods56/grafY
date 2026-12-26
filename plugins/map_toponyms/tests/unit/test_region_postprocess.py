@@ -755,3 +755,111 @@ def test_postprocess_does_not_join_tall_two_line_box_with_off_center_neighbor() 
 
     assert len(result.regions) == 2
     assert result.stats.spans_joined == 0
+
+
+def _curved_arch(
+    *,
+    center: tuple[float, float] = (500.0, 500.0),
+    radius: float = 100.0,
+    thickness: float = 22.0,
+    start_deg: float = 180.0,
+    end_deg: float = 0.0,
+    steps: int = 16,
+) -> Box:
+    r_outer = radius + thickness / 2.0
+    r_inner = radius - thickness / 2.0
+    angles = [
+        radians(start_deg + (end_deg - start_deg) * i / steps) for i in range(steps + 1)
+    ]
+    outer = [
+        (center[0] + r_outer * cos(a), center[1] - r_outer * sin(a)) for a in angles
+    ]
+    inner = [
+        (center[0] + r_inner * cos(a), center[1] - r_inner * sin(a))
+        for a in reversed(angles)
+    ]
+    return outer + inner
+
+
+def test_postprocess_keeps_curved_river_label_instead_of_dropping_it_as_watermark() -> (
+    None
+):
+    words = [
+        _region(
+            _rectangle(40 + index * 140, 40, 120 + index * 140, 60), f"w{index}", 0.85
+        )
+        for index in range(6)
+    ]
+    river = _region(_curved_arch(radius=100.0, thickness=22.0), "река Волга", 0.9)
+    measured = measure_region(river)
+    assert measured is not None
+    assert measured.is_curved is True
+    # Its OBB height (~111px) exceeds 2.3x the 20px letter height, while its
+    # ribbon thickness (~22px) matches normal text.
+    assert measured.height > 100.0
+    assert measured.ribbon_thickness < 28.0
+
+    result = postprocess_regions([*words, river])
+
+    assert "река Волга" in _texts(result.regions)
+    assert result.stats.outliers_dropped == 0
+
+
+def test_postprocess_keep_original_preserves_merged_curved_contour() -> None:
+    # Two curved detections overlapping along the top of the arch (IoU ~0.44 >= 0.25).
+    left_arc = _region(
+        _curved_arch(radius=100.0, thickness=24.0, start_deg=180.0, end_deg=50.0),
+        "река",
+        0.8,
+    )
+    right_arc = _region(
+        _curved_arch(radius=100.0, thickness=24.0, start_deg=130.0, end_deg=0.0),
+        "Волга",
+        0.9,
+    )
+
+    result = postprocess_regions(
+        [left_arc, right_arc],
+        PostprocessOptions(
+            drop_large_outliers=False,
+            drop_small_noise=False,
+            polygon_shape="keep_original",
+        ),
+    )
+
+    assert len(result.regions) == 1
+    merged = result.regions[0]
+    # Must stay a multi-vertex curved contour, not be flattened to a 4-corner OBB.
+    assert len(merged.polygon) > 8
+    from shapely import Point as ShapelyPoint
+
+    assert not Polygon(merged.polygon).contains(ShapelyPoint(500.0, 490.0))
+
+
+def test_crossing_a_river_does_not_merge_or_suppress_the_label() -> None:
+    river = _region(_curved_arch(), "river", 0.9)
+    crossing = _region(_rectangle(490, 370, 510, 430), "vertical", 0.8)
+    for mode in ("smart", "keep_best", "merge"):
+        result = postprocess_regions(
+            [river, crossing],
+            PostprocessOptions(
+                overlap_mode=mode,
+                merge_iou_threshold=0.01,
+                containment_threshold=0.1,
+                partial_containment_merge_threshold=0.1,
+            ),
+        )
+        assert set(_texts(result.regions)) == {"river", "vertical"}
+
+
+def test_postprocess_discards_axis_when_clipped_and_handles_dense_tiles() -> None:
+    item = TextRegion(
+        polygon=_rectangle(0, 0, 100, 20),
+        centerline=[(0, 10), (50, 10), (100, 10)],
+        score=0.9,
+    )
+    result = postprocess_regions([item] * 350, max_x=40, max_y=30)
+    assert len(result.regions) == 1
+    assert result.regions[0].centerline is None
+    assert max(x for x, _ in result.regions[0].polygon) == 40
+    assert postprocess_regions([item]).regions[0].centerline == item.centerline

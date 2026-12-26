@@ -523,3 +523,14 @@ def test_minimum_rotated_rectangle_ignores_near_duplicate_hull_corners() -> None
         [(100.0, 200.0), (300.0, 260.0), (285.0, 310.0), (85.0, 250.0)]
     )
     assert area == near(expected_area)
+
+
+def test_merge_refuses_an_output_that_cannot_be_edited_again() -> None:
+    def zigzag(x: int) -> Points:
+        return [(x + float(i), 10.0 + 2.0 * (i % 2)) for i in range(301)] + [
+            (x + 300.0, 50.0),
+            (float(x), 50.0),
+        ]
+
+    with pytest.raises(RegionGeometryError, match="at most 512 vertices"):
+        merge_polygons([zigzag(10), zigzag(310)], page_width=1000, page_height=1000)

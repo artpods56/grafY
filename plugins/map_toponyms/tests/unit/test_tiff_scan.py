@@ -343,3 +343,28 @@ async def test_detector_moving_revision_bypasses_cache():
     await _cached_scan(source, detector, Window(0, 0, 100, 100), cache, uuid4())
     assert detector.calls == 1
     cache.get_or_compute.assert_not_called()
+
+
+async def test_single_window_offsets_axis_and_rejects_off_window_points() -> None:
+    class AxisDetector(Labels):
+        end: float = 80
+
+        async def detect(
+            self, png: bytes, *, width: int, height: int
+        ) -> list[TextRegion]:
+            return [
+                TextRegion(
+                    polygon=[(5, 5), (80, 5), (80, 20), (5, 20)],
+                    centerline=[(5, 10), (self.end, 10)],
+                )
+            ]
+
+    detector = AxisDetector()
+    ctx = NodeExecutionContext(workspace_id=uuid4(), node_id="detect")
+    page = PageReads(500, 500).page
+    area = Window(100, 200, 100, 100)
+    output = await detect_area(ctx, page, detector, area, single=True)
+    assert output[0].centerline == [(105, 210), (180, 210)]
+    detector.end = 101
+    with pytest.raises(UserFacingNodeError, match="centerline outside"):
+        await detect_area(ctx, page, detector, area, single=True)

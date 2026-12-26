@@ -1,9 +1,10 @@
 from grafy_core.contracts.ocr import TextRegion
-from shapely import (
-    Polygon,
-    STRtree,
-    make_valid,  # pyright: ignore[reportUnknownVariableType]
+from grafy_core.raster.polygons import (
+    oriented_box,
+    polygon_overlap,
+    sanitize_polygon,
 )
+from shapely import Polygon, STRtree
 from shapely.geometry.base import BaseGeometry
 
 
@@ -100,18 +101,16 @@ def greedy_assignment(
 
 
 def polygon(region: TextRegion, oriented: bool) -> BaseGeometry:
-    poly = make_valid(Polygon(region.polygon))
-    return poly.minimum_rotated_rectangle if oriented and poly.area > 0 else poly
+    poly = sanitize_polygon(region.polygon)
+    if poly is None:
+        return Polygon()
+    if oriented:
+        return Polygon(oriented_box(poly).corners())
+    return poly
 
 
 def overlap(pred: BaseGeometry, gold: BaseGeometry) -> tuple[float, float, float]:
-    inter = min(pred.intersection(gold).area, pred.area, gold.area)
-    union = pred.area + gold.area - inter
-    return (
-        inter / union if union else 0.0,
-        inter / pred.area if pred.area else 0.0,
-        inter / gold.area if gold.area else 0.0,
-    )
+    return polygon_overlap(pred, gold)
 
 
 def overlap_matrix(

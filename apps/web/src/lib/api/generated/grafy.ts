@@ -3626,6 +3626,7 @@ export interface components {
         };
         /** DiffModifiedRegion */
         readonly DiffModifiedRegion: {
+            readonly base_centerline?: components["schemas"]["PixelPolyline"] | null;
             /** Base Index */
             readonly base_index: number;
             readonly base_polygon: components["schemas"]["PixelPolygon"];
@@ -3635,6 +3636,7 @@ export interface components {
             readonly base_text: string | null;
             /** Geometry Changed */
             readonly geometry_changed: boolean;
+            readonly target_centerline?: components["schemas"]["PixelPolyline"] | null;
             /** Target Index */
             readonly target_index: number;
             readonly target_polygon: components["schemas"]["PixelPolygon"];
@@ -5513,6 +5515,7 @@ export interface components {
             components["schemas"]["PixelCoordinate"]
         ];
         readonly PixelPolygon: readonly components["schemas"]["PixelPoint"][];
+        readonly PixelPolyline: readonly components["schemas"]["PixelPoint"][];
         /** PluginSpecResponse */
         readonly PluginSpecResponse: {
             /**
@@ -7938,6 +7941,7 @@ export interface components {
                 number,
                 number
             ];
+            readonly centerline?: components["schemas"]["PixelPolyline"] | null;
             /** Clipped */
             readonly clipped: boolean;
             /** Index */

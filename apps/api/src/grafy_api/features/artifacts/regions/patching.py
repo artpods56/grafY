@@ -13,6 +13,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol, override
 
+from grafy_core.raster.polygons import valid_centerline
+from shapely import Polygon
 from grafy_core.contracts.ocr import (
     PixelPolygon,
     TextReading,
@@ -35,6 +37,7 @@ from grafy_api.features.artifacts.regions.contracts import (
 )
 from grafy_api.features.artifacts.regions.geometry import (
     RegionGeometryError,
+    adjust_centerline,
     adjust_polygon,
     box_to_polygon,
     clamp_polygon,
@@ -274,9 +277,9 @@ def _apply[R: TextRegion](
                     edited[op.index] = text_rules.with_text(edited[op.index], op.text)
                     modified_base.add(op.index)
                 case AdjustRegionBoxOp() | SetRegionPolygonOp():
-                    polygon = _reshaped(base[op.index].polygon, op, _known(page))
+                    polygon, centerline = _reshaped(base[op.index], op, _known(page))
                     edited[op.index] = edited[op.index].model_copy(
-                        update={"polygon": polygon}
+                        update={"polygon": polygon, "centerline": centerline}
                     )
                     modified_base.add(op.index)
                 case MergeRegionsOp():
@@ -343,12 +346,15 @@ def _known(page: _Page | None) -> _Page:
 
 
 def _reshaped(
-    polygon: PixelPolygon, op: AdjustRegionBoxOp | SetRegionPolygonOp, page: _Page
-) -> PixelPolygon:
+    region: TextRegion, op: AdjustRegionBoxOp | SetRegionPolygonOp, page: _Page
+) -> tuple[PixelPolygon, list[tuple[float, float]] | None]:
     if isinstance(op, SetRegionPolygonOp):
-        return clamp_polygon(op.polygon, page_width=page.width, page_height=page.height)
-    return adjust_polygon(
-        polygon,
+        return (
+            clamp_polygon(op.polygon, page_width=page.width, page_height=page.height),
+            None,
+        )
+    polygon = adjust_polygon(
+        region.polygon,
         dx=op.dx,
         dy=op.dy,
         expand_left=op.expand_left,
@@ -359,6 +365,26 @@ def _reshaped(
         page_width=page.width,
         page_height=page.height,
     )
+    centerline = (
+        adjust_centerline(
+            region.polygon,
+            region.centerline,
+            dx=op.dx,
+            dy=op.dy,
+            expand_left=op.expand_left,
+            expand_right=op.expand_right,
+            expand_top=op.expand_top,
+            expand_bottom=op.expand_bottom,
+            rotate_deg=op.rotate_deg,
+            page_width=page.width,
+            page_height=page.height,
+        )
+        if region.centerline is not None
+        else None
+    )
+    if centerline is not None and not valid_centerline(Polygon(polygon), centerline):
+        centerline = None
+    return polygon, centerline
 
 
 def _merge[R: TextRegion](
@@ -379,6 +405,7 @@ def _split[R: TextRegion](
         region.polygon,
         axis=op.axis,
         ratio=op.ratio,
+        centerline=region.centerline,
         page_width=page.width,
         page_height=page.height,
     )

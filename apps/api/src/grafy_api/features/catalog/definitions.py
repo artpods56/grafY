@@ -148,7 +148,6 @@ TASKS = (
             "image.select_tiff_window",
             "ocr.split_tiff_windows",
             "ocr.detect_tiff_text",
-            "ocr.prepare_tiff_labels",
             "ocr.postprocess_tiff_regions",
             "ocr.filter_tiff_jev",
         ),
@@ -156,14 +155,17 @@ TASKS = (
         assembly=(
             "image.select_tiff_window",
             "ocr.detect_tiff_text",
-            "ocr.prepare_tiff_labels",
+            "ocr.postprocess_tiff_regions",
         ),
         links=(
             TaskLink(
                 "image.select_tiff_window", "window", "ocr.detect_tiff_text", "window"
             ),
             TaskLink(
-                "ocr.detect_tiff_text", "regions", "ocr.prepare_tiff_labels", "regions"
+                "ocr.detect_tiff_text",
+                "regions",
+                "ocr.postprocess_tiff_regions",
+                "regions",
             ),
         ),
     ),

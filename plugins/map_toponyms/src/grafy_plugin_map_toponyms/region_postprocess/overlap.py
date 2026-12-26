@@ -5,6 +5,13 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from grafy_core.contracts.ocr import TextRegion
+from grafy_core.raster.polygons import (
+    polygon_overlap,
+    oriented_box,
+    PolygonGeometryError,
+)
+from grafy_core.nodes.context import UserFacingNodeError
+from shapely import Point, Polygon
 from shapely import STRtree
 
 from grafy_plugin_map_toponyms.region_postprocess.geometry import (
@@ -42,14 +49,15 @@ def resolve_overlaps(
     if not options.resolve_overlaps or len(boxes) <= 1:
         return OverlapResult(kept=list(boxes), dropped=[], overlaps_resolved=0)
 
+    budget = _PairBudget()
     mode = options.overlap_mode
     if mode == "keep_best":
-        kept, dropped = _keep_best(boxes, options)
+        kept, dropped = _keep_best(boxes, options, budget)
     elif mode == "merge":
-        kept = _merge_until_stable(boxes, options, mode="merge")
+        kept = _merge_until_stable(boxes, options, budget, mode="merge")
         dropped: list[TextRegion] = []
     elif mode == "smart":
-        kept, dropped = _resolve_smart(boxes, options)
+        kept, dropped = _resolve_smart(boxes, options, budget)
     else:
         assert_never(mode)
 
@@ -60,18 +68,36 @@ def resolve_overlaps(
     )
 
 
-def _angles_compatible(a: RegionBox, b: RegionBox, options: PostprocessOptions) -> bool:
-    """True when the boxes may belong to one label.
+def _local_angle(box: RegionBox, anchor: Point) -> float | None:
+    if not box.is_curved:
+        return box.angle
+    # Fit the nearby band, not the chord spanning both arms of an arch.
+    band = box.polygon.intersection(anchor.buffer(2 * box.ribbon_thickness))
+    if not isinstance(band, Polygon) or band.is_empty:
+        return None
+    try:
+        return oriented_box(band).angle_deg
+    except PolygonGeometryError:
+        return None
 
-    A near-square fragment has no reliable reading direction, so it may join a
-    word at any angle. Two elongated labels must lie along nearly the same
-    direction. A river name crossing a settlement name stays untouched.
-    """
+
+def _angles_compatible(a: RegionBox, b: RegionBox, options: PostprocessOptions) -> bool:
     if is_square_box(a, options.square_aspect_threshold) or is_square_box(
         b, options.square_aspect_threshold
     ):
         return True
-    return angle_difference(a.angle, b.angle) <= options.overlap_max_angle_degrees
+    if not (a.is_curved or b.is_curved):
+        return angle_difference(a.angle, b.angle) <= options.overlap_max_angle_degrees
+    overlap = a.polygon.intersection(b.polygon)
+    if overlap.area <= 0:
+        return False
+    anchor = overlap.representative_point()
+    first, second = _local_angle(a, anchor), _local_angle(b, anchor)
+    return (
+        first is not None
+        and second is not None
+        and angle_difference(first, second) <= options.overlap_max_angle_degrees
+    )
 
 
 def _detection_score(box: RegionBox) -> float:
@@ -82,29 +108,37 @@ def _detection_score(box: RegionBox) -> float:
 
 def _iou_and_containment(a: RegionBox, b: RegionBox) -> tuple[float, float] | None:
     """Return IoU and intersection / min(area) when the polygons actually overlap."""
-    intersection_area = a.polygon.intersection(b.polygon).area
-    smaller = min(a.area, b.area)
-    if intersection_area <= 0 or smaller <= 0:
+    iou, cov_a, cov_b = polygon_overlap(a.polygon, b.polygon)
+    if iou <= 0.0 and cov_a <= 0.0 and cov_b <= 0.0:
         return None
-    union = a.area + b.area - intersection_area
-    iou = intersection_area / union if union > 0 else 0.0
-    return iou, intersection_area / smaller
+    return iou, max(cov_a, cov_b)
 
 
-def _later_indices(
-    tree: STRtree, box: RegionBox, index: int, skipped: set[int]
-) -> list[int]:
-    found: list[int] = []
-    for hit in tree.query(box.polygon):
-        other_index = int(hit)
-        if other_index <= index or other_index in skipped:
-            continue
-        found.append(other_index)
-    return found
+class _PairBudget:
+    """Bound expensive overlap work across suppression and all merge passes."""
+
+    def __init__(self) -> None:
+        self.remaining = 100_000
+
+    def later_indices(
+        self, tree: STRtree, box: RegionBox, index: int, skipped: set[int]
+    ) -> list[int]:
+        found: list[int] = []
+        for hit in tree.query(box.polygon):
+            other_index = int(hit)
+            if other_index <= index or other_index in skipped:
+                continue
+            if self.remaining == 0:
+                raise UserFacingNodeError(
+                    "Too many overlapping text regions. Use a smaller window or raise the detection threshold."
+                )
+            self.remaining -= 1
+            found.append(other_index)
+        return found
 
 
 def _keep_best(
-    boxes: Sequence[RegionBox], options: PostprocessOptions
+    boxes: Sequence[RegionBox], options: PostprocessOptions, budget: _PairBudget
 ) -> tuple[list[RegionBox], list[TextRegion]]:
     """Non-maximum suppression. The higher score wins, then the larger area."""
     ranked = sorted(
@@ -120,7 +154,7 @@ def _keep_best(
         if index in suppressed:
             continue
         kept.append(item)
-        for other_index in _later_indices(tree, item, index, suppressed):
+        for other_index in budget.later_indices(tree, item, index, suppressed):
             other = ranked[other_index]
             if not _nms_suppresses(item, other, options):
                 continue
@@ -145,15 +179,15 @@ def _nms_suppresses(
 
 
 def _resolve_smart(
-    boxes: Sequence[RegionBox], options: PostprocessOptions
+    boxes: Sequence[RegionBox], options: PostprocessOptions, budget: _PairBudget
 ) -> tuple[list[RegionBox], list[TextRegion]]:
     """Drop nested copies, then merge partial overlaps that pass the height guard."""
-    remaining, dropped = _suppress_nested(boxes, options)
-    return _merge_until_stable(remaining, options, mode="partial"), dropped
+    remaining, dropped = _suppress_nested(boxes, options, budget)
+    return _merge_until_stable(remaining, options, budget, mode="partial"), dropped
 
 
 def _suppress_nested(
-    boxes: Sequence[RegionBox], options: PostprocessOptions
+    boxes: Sequence[RegionBox], options: PostprocessOptions, budget: _PairBudget
 ) -> tuple[list[RegionBox], list[TextRegion]]:
     """Drop a box wholly inside a larger box of the same label.
 
@@ -173,7 +207,7 @@ def _suppress_nested(
         if index in suppressed:
             continue
         kept.append(item)
-        for other_index in _later_indices(tree, item, index, suppressed):
+        for other_index in budget.later_indices(tree, item, index, suppressed):
             other = ranked[other_index]
             if not _is_contained_inner(item, other, options):
                 continue
@@ -196,18 +230,20 @@ def _is_contained_inner(
 
 
 def _is_redundant_inner(item: RegionBox, other: RegionBox) -> bool:
-    if other.width > item.width * 1.05:
+    if other.arc_length > item.arc_length * 1.05:
         return False
     if other.area < item.area:
         return True
     if other.area > item.area:
         return False
-    return _detection_score(other) < _detection_score(item)
+    # Stable ranking puts the earlier detection first on ties.
+    return _detection_score(other) <= _detection_score(item)
 
 
 def _merge_until_stable(
     boxes: Sequence[RegionBox],
     options: PostprocessOptions,
+    budget: _PairBudget,
     *,
     mode: _PairMode,
 ) -> list[RegionBox]:
@@ -219,7 +255,7 @@ def _merge_until_stable(
     """
     active = list(boxes)
     for _ in range(max(1, len(active))):
-        merged_pass = _merge_pass(active, options, mode=mode)
+        merged_pass = _merge_pass(active, options, budget, mode=mode)
         if merged_pass is None:
             return active
         active = merged_pass
@@ -229,32 +265,39 @@ def _merge_until_stable(
 def _merge_pass(
     boxes: Sequence[RegionBox],
     options: PostprocessOptions,
+    budget: _PairBudget,
     *,
     mode: _PairMode,
 ) -> list[RegionBox] | None:
     if len(boxes) < 2:
         return None
     tree = STRtree([box.polygon for box in boxes])
-    candidates: list[tuple[tuple[float, float], int, int, RegionBox]] = []
+    candidates: list[tuple[tuple[float, float], int, int]] = []
     skipped: set[int] = set()
     for index, item in enumerate(boxes):
-        for other_index in _later_indices(tree, item, index, skipped):
-            merged = _try_merge(item, boxes[other_index], options, mode=mode)
-            if merged is None:
+        for other_index in budget.later_indices(tree, item, index, skipped):
+            measured = _iou_and_containment(item, boxes[other_index])
+            if measured is None or not _overlap_qualifies(
+                *measured, options, mode=mode
+            ):
                 continue
-            rank, combined = merged
-            candidates.append((rank, index, other_index, combined))
+            candidates.append((_pair_rank(*measured, mode), index, other_index))
     if not candidates:
         return None
     candidates.sort(key=lambda entry: (entry[0], -entry[1], -entry[2]), reverse=True)
     consumed: set[int] = set()
     replacements: dict[int, RegionBox] = {}
-    for _, left, right, combined in candidates:
+    for _, left, right in candidates:
         if left in consumed or right in consumed:
+            continue
+        combined = _try_merge(boxes[left], boxes[right], options)
+        if combined is None:
             continue
         consumed.add(left)
         consumed.add(right)
         replacements[left] = combined
+    if not replacements:
+        return None
     rebuilt: list[RegionBox] = []
     for index, box in enumerate(boxes):
         replacement = replacements.get(index)
@@ -271,16 +314,8 @@ def _try_merge(
     a: RegionBox,
     b: RegionBox,
     options: PostprocessOptions,
-    *,
-    mode: _PairMode,
-) -> tuple[tuple[float, float], RegionBox] | None:
+) -> RegionBox | None:
     if not _angles_compatible(a, b, options):
-        return None
-    measured = _iou_and_containment(a, b)
-    if measured is None:
-        return None
-    iou, containment = measured
-    if not _overlap_qualifies(iou, containment, options, mode=mode):
         return None
     merged = merge_boxes(
         [a, b],
@@ -290,9 +325,11 @@ def _try_merge(
     if merged is None:
         return None
     # Touching descenders of two stacked lines must not fuse them vertically.
-    if merged.height > options.overlap_max_height_growth * max(a.height, b.height):
+    if merged.ribbon_thickness > options.overlap_max_height_growth * max(
+        a.ribbon_thickness, b.ribbon_thickness
+    ):
         return None
-    return _pair_rank(iou, containment, mode), merged
+    return merged
 
 
 def _overlap_qualifies(
