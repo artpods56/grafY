@@ -318,6 +318,36 @@ class ExtractMarkdownTablesNode(
         first_header_signature: tuple[str, ...] | None = None
         extracted: list[tuple[str | None, list[str]]] = []
 
+        def collect_rows(rows: list[_ParsedGridRow]) -> None:
+            nonlocal current_section, first_header_rows, first_header_signature
+            if not rows:
+                return
+            cutoff = _detect_header_cutoff(rows) if config.skip_table_headers else 0
+            if cutoff > 0 and not first_header_rows:
+                first_header_rows = [
+                    row for row in rows[:cutoff] if not _is_column_index_row(row.cells)
+                ]
+                if first_header_rows:
+                    first_header_signature = tuple(first_header_rows[0].cells)
+            for row in rows[cutoff:]:
+                if row.is_banner:
+                    banner_text = row.cells[0].strip() if row.cells else ""
+                    if banner_text:
+                        current_section = banner_text
+                    continue
+                if config.skip_table_headers and (
+                    row.all_th
+                    or _is_column_index_row(row.cells)
+                    or (
+                        first_header_signature is not None
+                        and tuple(row.cells) == first_header_signature
+                    )
+                ):
+                    continue
+                if len(row.cells) < config.min_columns:
+                    continue
+                extracted.append((current_section, row.cells))
+
         if has_html_tables:
             for kind, chunk in segments:
                 if kind == "text":
@@ -334,38 +364,9 @@ class ExtractMarkdownTablesNode(
                 parser.feed(chunk)
                 parser.close()
                 for raw_table in parser.tables:
-                    rows = _expand_html_rows(raw_table, min_columns=config.min_columns)
-                    if not rows:
-                        continue
-                    cutoff = (
-                        _detect_header_cutoff(rows) if config.skip_table_headers else 0
+                    collect_rows(
+                        _expand_html_rows(raw_table, min_columns=config.min_columns)
                     )
-                    if cutoff > 0 and not first_header_rows:
-                        first_header_rows = [
-                            row
-                            for row in rows[:cutoff]
-                            if not _is_column_index_row(row.cells)
-                        ]
-                        if first_header_rows:
-                            first_header_signature = tuple(first_header_rows[0].cells)
-                    for row in rows[cutoff:]:
-                        if row.is_banner:
-                            banner_text = row.cells[0].strip() if row.cells else ""
-                            if banner_text:
-                                current_section = banner_text
-                            continue
-                        if config.skip_table_headers and (
-                            row.all_th
-                            or _is_column_index_row(row.cells)
-                            or (
-                                first_header_signature is not None
-                                and tuple(row.cells) == first_header_signature
-                            )
-                        ):
-                            continue
-                        if len(row.cells) < config.min_columns:
-                            continue
-                        extracted.append((current_section, row.cells))
         else:
             lines = markdown.splitlines()
             idx = 0
@@ -377,23 +378,20 @@ class ExtractMarkdownTablesNode(
                     and _PIPE_SEPARATOR_RE.match(lines[idx + 1]) is not None
                 ):
                     header_cells = _parse_pipe_row(line)
-                    if not first_header_rows and header_cells:
-                        first_header_rows = [
-                            _ParsedGridRow(
-                                cells=header_cells, all_th=True, is_banner=False
-                            )
-                        ]
-                    if (
-                        not config.skip_table_headers
-                        and len(header_cells) >= config.min_columns
-                    ):
-                        extracted.append((current_section, header_cells))
+                    table_rows = [
+                        _ParsedGridRow(cells=header_cells, all_th=True, is_banner=False)
+                    ]
                     idx += 2
                     while idx < len(lines) and "|" in lines[idx] and lines[idx].strip():
-                        row_cells = _parse_pipe_row(lines[idx])
-                        if len(row_cells) >= config.min_columns:
-                            extracted.append((current_section, row_cells))
+                        table_rows.append(
+                            _ParsedGridRow(
+                                cells=_parse_pipe_row(lines[idx]),
+                                all_th=False,
+                                is_banner=False,
+                            )
+                        )
                         idx += 1
+                    collect_rows(table_rows)
                     continue
                 md_match = _MD_HEADING_RE.match(line)
                 if md_match is not None:

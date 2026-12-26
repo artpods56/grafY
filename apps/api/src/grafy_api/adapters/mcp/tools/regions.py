@@ -197,7 +197,9 @@ async def patch_tiff_regions(
     ``0..N-1`` against ``artifact_id`` as ``inspect_tiff_regions`` returned them.
     The receipt's ``index_map[i]`` says where base region ``i`` went in the new
     artifact (null when deleted); chain further patches on the receipt's
-    ``artifact_id``, since indices shift.
+    ``artifact_id``, since indices shift. Call ``save_artifact_to_library`` on
+    the returned ``artifact_id`` to promote a curated result into the Workspace
+    Library.
 
     Each op is an object with an ``op`` discriminator:
 

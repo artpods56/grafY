@@ -78,3 +78,52 @@ async def test_client_saves_exact_instance_result_with_server_selected_artifact(
     assert item.artifact.artifact_id == artifact
     assert item.provenance.call_path == ("call",)
     assert item.provenance.result_fingerprint == "a" * 64
+
+
+async def test_client_saves_an_existing_artifact_to_the_library(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    workspace = UUID(int=510)
+    artifact = UUID(int=511)
+    transport.replies.append(
+        httpx.Response(
+            200,
+            json={
+                "artifact": {
+                    "artifact_id": str(artifact),
+                    "artifact_type": "ocr.tiff_text_regions",
+                    "schema_version": 1,
+                    "content_type": "application/json",
+                    "sha256": "b" * 64,
+                    "metadata": {},
+                },
+                "name": "Silver GT",
+                "folder_id": None,
+                "provenance": {
+                    "source": "authored",
+                    "saved_at": datetime.now(UTC).isoformat(),
+                    "name": "Silver GT",
+                },
+            },
+        )
+    )
+
+    item = await client.library.save_artifact(
+        workspace,
+        artifact_id=artifact,
+        name="Silver GT",
+    )
+
+    (request,) = transport.calls
+    assert request.method == "POST"
+    assert (
+        request.url.path
+        == f"/v1/workspaces/{workspace}/library/artifacts/from-artifact"
+    )
+    assert json.loads(request.content) == {
+        "artifact_id": str(artifact),
+        "name": "Silver GT",
+    }
+    assert item.artifact.artifact_id == artifact
+    assert item.name == "Silver GT"
+    assert item.ref.content_hash == "b" * 64

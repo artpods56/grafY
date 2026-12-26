@@ -615,8 +615,9 @@ async def test_sdk_reads_contact_sheets_reports_progress_and_accepts_fenced_json
     assert _image_data_url(first_payload).startswith("data:image/png;base64,")
 
 
+@pytest.mark.parametrize("status_code", [400, 422, 500])
 async def test_sdk_falls_back_when_endpoint_rejects_json_schema_response_format(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, status_code: int
 ) -> None:
     seen_response_formats: list[bool] = []
 
@@ -625,7 +626,7 @@ async def test_sdk_falls_back_when_endpoint_rejects_json_schema_response_format(
         has_format = "response_format" in payload
         seen_response_formats.append(has_format)
         if has_format:
-            return httpx.Response(400, text="json_schema unsupported")
+            return httpx.Response(status_code, text="json_schema unsupported")
         return completion_response(
             content=json.dumps({"readings": [{"id": 1, "text": "Alpha"}]})
         )
@@ -643,7 +644,7 @@ async def test_sdk_falls_back_when_endpoint_rejects_json_schema_response_format(
     )
 
     assert [item.text for item in readings] == ["Alpha", "Alpha"]
-    # First sheet probed json_schema -> 400 -> retried without; second skipped json_schema.
+    # First sheet probed json_schema -> rejected -> retried without; second skipped json_schema.
     assert seen_response_formats == [True, False, False]
 
 

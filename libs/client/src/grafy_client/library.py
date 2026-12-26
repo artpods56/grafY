@@ -85,6 +85,25 @@ class LibraryClient:
         )
         return LibraryItem.model_validate(payload)
 
+    async def save_artifact(
+        self,
+        workspace_id: UUID,
+        *,
+        artifact_id: UUID,
+        name: str,
+    ) -> LibraryItem:
+        """Keep an existing Workspace artifact in the Library under a name."""
+        payload = await self._transport.request_json(
+            operation="save artifact to Library",
+            method="POST",
+            path=f"/v1/workspaces/{workspace_id}/library/artifacts/from-artifact",
+            json_payload={
+                "artifact_id": str(artifact_id),
+                "name": name,
+            },
+        )
+        return LibraryItem.model_validate(payload)
+
     async def save_from_instance(
         self,
         workspace_id: UUID,

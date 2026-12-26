@@ -77,6 +77,10 @@ async def save_result_to_library(
         int | None,
         Field(ge=0, description="Save one item of a list output instead of all"),
     ] = None,
+    folder_id: Annotated[
+        UUID | None,
+        Field(description="Optional Library folder to file the saved item in"),
+    ] = None,
 ) -> dict[str, Any]:
     """Keep a node's current result in the Library, so other Projects can use it
     and it survives the Project's next Run."""
@@ -99,6 +103,43 @@ async def save_result_to_library(
             call_path=tuple(call_path or []),
             item_index=item_index,
         )
+        if folder_id is not None:
+            await client.library.move_artifacts(
+                workspace_id,
+                artifact_ids=[item.artifact.artifact_id],
+                folder_id=folder_id,
+            )
+            item = item.model_copy(update={"folder_id": folder_id})
+    return dump(item)
+
+
+async def save_artifact_to_library(
+    artifact_id: UUID,
+    name: str,
+    folder_id: Annotated[
+        UUID | None,
+        Field(description="Optional Library folder to file the saved item in"),
+    ] = None,
+) -> dict[str, Any]:
+    """Keep an existing Workspace artifact in the Library under a name.
+
+    Use this after patch_tiff_regions, patch_table, patch_geo_features or
+    create_artifact so the curated artifact appears in the Library, can be filed
+    in folders, and can be placed on graphs without passing content_hash.
+    """
+    async with grafy() as (client, workspace_id):
+        item = await client.library.save_artifact(
+            workspace_id,
+            artifact_id=artifact_id,
+            name=name,
+        )
+        if folder_id is not None:
+            await client.library.move_artifacts(
+                workspace_id,
+                artifact_ids=[item.artifact.artifact_id],
+                folder_id=folder_id,
+            )
+            item = item.model_copy(update={"folder_id": folder_id})
     return dump(item)
 
 
@@ -172,6 +213,7 @@ TOOLS: Final = (
     tool(list_library, READ, tags={"library"}),
     tool(upload_file, EDIT, tags={"library"}),
     tool(save_result_to_library, EDIT, tags={"library"}),
+    tool(save_artifact_to_library, EDIT, tags={"library"}),
     tool(delete_library_item, DESTRUCTIVE, tags={"library"}),
     tool(list_library_folders, READ, tags={"library", "folders"}),
     tool(create_library_folder, EDIT, tags={"library", "folders"}),
