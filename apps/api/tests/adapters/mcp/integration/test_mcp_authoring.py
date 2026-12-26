@@ -146,6 +146,30 @@ def test_an_agent_extends_a_mapped_chain_wire_by_wire(tmp_path: Path) -> None:
     }
 
 
+def test_an_agent_wires_a_type_the_input_also_accepts(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-also-accepts.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _project(stage, token)
+
+        _ = stage.ok(
+            "author_graph",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "nodes": [
+                    {"id": "first", "operator_id": "image.select_tiff_window"},
+                    {"id": "second", "operator_id": "image.select_tiff_window"},
+                ],
+                "connections": [_wire("first.window", "second.tiff")],
+                "open_inputs": True,
+            },
+            token=token,
+        )
+        head = stage.ok("get_project", {"project_id": project_id}, token=token)
+
+    assert _edges(head) == {("first.window", "second.tiff", "direct")}
+
+
 def test_an_engine_of_another_kind_is_refused(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-wrong-engine.sqlite3") as stage:
         token = stage.editor_token

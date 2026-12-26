@@ -591,14 +591,24 @@ describe("saved collection modes", () => {
       expectedMode: "direct",
     },
   ])(
-    "rejects $collectionMode for $sourceShape → $targetShape when new connections require $expectedMode",
+    "opens and marks a saved $collectionMode edge for $sourceShape → $targetShape when new connections require $expectedMode",
     ({ collectionMode, sourceShape, targetShape, targetAcceptedShapes }) => {
-      expect(() =>
-        hydrateSavedGraph(
-          graphWithCollectionMode(collectionMode),
-          registry(sourceShape, targetShape, targetAcceptedShapes),
-        ),
-      ).toThrow("A connection uses a list mode this input does not accept.");
+      const graph = graphWithCollectionMode(collectionMode);
+      const testRegistry = registry(
+        sourceShape,
+        targetShape,
+        targetAcceptedShapes,
+      );
+
+      const hydrated = hydrateSavedGraph(graph, testRegistry);
+
+      expect(hydrated.nodes).toHaveLength(2);
+      expect(hydrated.edges[0]?.data).toMatchObject({
+        collectionMode,
+        compatibilityIssues: [
+          "A connection uses a list mode this input does not accept.",
+        ],
+      });
     },
   );
 

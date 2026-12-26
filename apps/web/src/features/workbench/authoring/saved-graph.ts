@@ -401,8 +401,12 @@ export function hydrateSavedGraph(
         targetPort,
         targetShape,
       );
+      // A retired upstream operator can turn a list into a single item under a
+      // saved wire. The Project has to open for that wire to be removed.
       if (!expectedCollectionModes.includes(savedEdge.collection_mode)) {
-        refuse("A connection uses a list mode this input does not accept.");
+        compatibilityIssues.push(
+          "A connection uses a list mode this input does not accept.",
+        );
       }
 
       if (
