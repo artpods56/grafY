@@ -271,8 +271,6 @@ describe("execution subgraphs", () => {
         ...reader,
         operator_id: "inner",
         operator_version: 1,
-        operator_family: "graph",
-        implementation_id: "graph.call",
       };
       const nested = [
         inGraph("call_inner", "outer", callSpec),
