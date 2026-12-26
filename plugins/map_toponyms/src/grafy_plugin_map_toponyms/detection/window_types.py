@@ -15,6 +15,16 @@ MAX_READS = 1152
 
 
 @dataclass(frozen=True, slots=True)
+class DetectorGrid:
+    size: int = READ_EDGE
+    margin: int = READ_CONTEXT
+
+    @property
+    def step(self) -> int:
+        return self.size - 2 * self.margin
+
+
+@dataclass(frozen=True, slots=True)
 class Window:
     col: int
     row: int
@@ -29,14 +39,14 @@ class Window:
     def bottom(self) -> int:
         return self.row + self.height
 
-    def with_context(self, page: TiffPage) -> Window:
-        col = max(0, self.col - READ_CONTEXT)
-        row = max(0, self.row - READ_CONTEXT)
+    def with_context(self, page: TiffPage, margin: int) -> Window:
+        col = max(0, self.col - margin)
+        row = max(0, self.row - margin)
         return Window(
             col,
             row,
-            min(page.width, self.right + READ_CONTEXT) - col,
-            min(page.height, self.bottom + READ_CONTEXT) - row,
+            min(page.width, self.right + margin) - col,
+            min(page.height, self.bottom + margin) - row,
         )
 
     def contains(self, x: float, y: float) -> bool:

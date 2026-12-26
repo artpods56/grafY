@@ -11,6 +11,7 @@ from grafy_core.contracts.ocr import (
     TiffPage,
 )
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.raster.windows import TiffPixelWindow
@@ -209,3 +210,44 @@ async def test_direct_detection_reads_page_zero(
     assert result.regions.window.model_dump() == dict(
         page=0, col=0, row=0, width=900, height=600
     )
+
+
+def test_detector_settings_are_advanced_and_only_visible_for_automatic() -> None:
+    config = DetectInWindowsConfig()
+    assert (config.window_size, config.context_margin) == (1000, 200)
+    schema = DetectInWindowsConfig.model_json_schema()
+    assert not validate_config_ui_schema(schema, input_ports={"window", "detector"})
+    for key in ("window_size", "context_margin"):
+        field = schema["properties"][key]
+        assert field["x-grafy-advanced"]
+        assert field["x-grafy-visible-when"] == {"field": "strategy", "eq": "Automatic"}
+
+
+@pytest.mark.parametrize(
+    ("size", "margin"), [(768, 384), (768, 400), (1000, -1), (2049, 0), (255, 0)]
+)
+def test_invalid_automatic_grid(size: int, margin: int) -> None:
+    with pytest.raises(ValidationError):
+        DetectInWindowsConfig(window_size=size, context_margin=margin)
+
+
+async def test_custom_detector_window_uses_page_grid_and_clips_at_edges() -> None:
+    read = AsyncMock(return_value=b"tile")
+    page = TiffPage(3000, 1080, read, "a" * 64, 0)
+
+    class Detector(UnusedDetector):
+        async def detect(
+            self, png: bytes, *, width: int, height: int
+        ) -> list[TextRegion]:
+            return []
+
+    await DetectWindowNode(AsyncMock(return_value=page)).run(
+        NodeExecutionContext(workspace_id=UUID(int=3)),
+        DetectInWindowsConfig(window_size=1536, context_margin=128),
+        DetectWindowInput(window=SOURCE, detector=Detector()),
+    )
+    assert [c.kwargs for c in read.await_args_list] == [
+        dict(col=0, row=0, width=1408, height=1080),
+        dict(col=1152, row=0, width=1536, height=1080),
+        dict(col=2432, row=0, width=568, height=1080),
+    ]

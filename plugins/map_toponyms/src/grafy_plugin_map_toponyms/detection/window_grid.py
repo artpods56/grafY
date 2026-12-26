@@ -76,8 +76,8 @@ class WindowGridConfig(NodeConfig):
         le=30_000,
         title="Window width in pixels",
         description=(
-            "Snapped down to a multiple of 600 px so adjacent windows share "
-            "detector seam context without duplicate labels."
+            "Rounded down to a multiple of 600 px for the default detector grid. "
+            "Smaller detector steps may require smaller split windows."
         ),
     )
     tile_height: int = Field(
@@ -86,8 +86,8 @@ class WindowGridConfig(NodeConfig):
         le=30_000,
         title="Window height in pixels",
         description=(
-            "Snapped down to a multiple of 600 px so adjacent windows share "
-            "detector seam context without duplicate labels."
+            "Rounded down to a multiple of 600 px for the default detector grid. "
+            "Smaller detector steps may require smaller split windows."
         ),
     )
     skip_empty: bool = Field(

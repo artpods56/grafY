@@ -7,6 +7,20 @@ It also provides Cyrillic transliteration, table matching, and Visual Jev filter
 The detection and recognition nodes accept the builtin OCR service contracts.
 Connect a text detector and a crop text reader to run those steps.
 
+In **Detect text → Automatic**, advanced **Window size** sets the detector's
+source edge (256–2048 px, default 1000). **Context margin** adds context
+inside that edge on each side (default 200 px, less than half the edge).
+The page-aligned grid advances by the edge minus twice the margin. A zero
+margin keeps edge repair enabled. **Single crop** still takes at most
+1,000,000 pixels. Detector inference resolution is independent of these settings.
+
+Large windows may exceed a provider's PNG limit. For MapText, reduce the
+edge or enable only **Convert to grayscale** under **Preprocess image → Custom**
+on the detector branch. Disable **Normalize local background** and **Contrast
+stretch** for grayscale alone. **Split TIFF into windows** partitions larger jobs on the
+default 600 px grid. If a custom step exceeds 1152 reads per job, reduce the
+split dimensions or the context margin.
+
 OCR crops preserve letter shapes by default. Enable **Straighten curved labels**
 in the recognizer’s advanced settings to try strip rectification for line OCR.
 It uses a validated reading axis when available and estimates one for curved

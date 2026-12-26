@@ -26,10 +26,9 @@ from pydantic import JsonValue, TypeAdapter
 from shapely import Polygon, STRtree
 
 from grafy_plugin_map_toponyms.detection.window_types import (
-    CORE_EDGE,
     MAX_READS,
-    READ_CONTEXT,
     READ_EDGE,
+    DetectorGrid,
     Window,
 )
 from grafy_plugin_map_toponyms.progress import cached_progress
@@ -43,7 +42,9 @@ _PNG_VERSION = "window-png@1"
 _REGION_CODEC: TypeAdapter[list[TextRegion]] = TypeAdapter(list[TextRegion])
 
 
-def _plan(area: Window, page: TiffPage, single: bool) -> list[Window]:
+def _plan(
+    area: Window, page: TiffPage, single: bool, grid: DetectorGrid
+) -> list[Window]:
     if area.right > page.width or area.bottom > page.height:
         raise UserFacingNodeError("The selection extends beyond the TIFF page")
     if single:
@@ -55,24 +56,27 @@ def _plan(area: Window, page: TiffPage, single: bool) -> list[Window]:
 
     # Tiles start on the page grid. A selection that moves inside the same tiles
     # keeps the same windows, so the cache key does not move with the pointer.
-    first_col = (area.col // CORE_EDGE) * CORE_EDGE
-    first_row = (area.row // CORE_EDGE) * CORE_EDGE
-    cols = ceil((area.right - first_col) / CORE_EDGE)
-    rows = ceil((area.bottom - first_row) / CORE_EDGE)
+    step = grid.step
+    first_col = (area.col // step) * step
+    first_row = (area.row // step) * step
+    cols = ceil((area.right - first_col) / step)
+    rows = ceil((area.bottom - first_row) / step)
     if cols * rows > MAX_READS:
         raise UserFacingNodeError(
-            f"This scan requires more than {MAX_READS} reads. Select a smaller area."
+            f"This scan requires more than {MAX_READS} reads. Select a smaller area, increase the window size or reduce the margin."
         )
-    return [
+    windows = [
         Window(
             col,
             row,
-            min(CORE_EDGE, page.width - col),
-            min(CORE_EDGE, page.height - row),
-        ).with_context(page)
-        for row in range(first_row, area.bottom, CORE_EDGE)
-        for col in range(first_col, area.right, CORE_EDGE)
+            min(step, page.width - col),
+            min(step, page.height - row),
+        ).with_context(page, grid.margin)
+        for row in range(first_row, area.bottom, step)
+        for col in range(first_col, area.right, step)
     ]
+    # Near page edges multiple cores can expand to the same clipped window.
+    return list(dict.fromkeys(windows))
 
 
 def _detector_spec(
@@ -89,7 +93,7 @@ def _detector_spec(
 
 
 def _detector_request(
-    page: TiffPage, window: Window, identity: ServiceCacheIdentity
+    page: TiffPage, window: Window, identity: ServiceCacheIdentity, grid: DetectorGrid
 ) -> JsonValue:
     return cast(
         JsonValue,
@@ -98,7 +102,7 @@ def _detector_request(
             "page": page.page,
             "window": [window.col, window.row, window.width, window.height],
             "png": _PNG_VERSION,
-            "detect": {"core_edge": CORE_EDGE, "context": READ_CONTEXT},
+            "detect": {"core_edge": grid.step, "context": grid.margin},
             "options": identity.options_payload(),
         },
     )
@@ -125,6 +129,7 @@ async def _detect(
     detector: TextBoxDetector,
     window: Window,
     *,
+    grid: DetectorGrid,
     cache: ProviderCache | None,
     cache_ttl_seconds: int,
     hits: list[bool],
@@ -157,7 +162,7 @@ async def _detect(
         local_regions, hit = await cache.get_or_compute(
             context.workspace_id,
             _detector_spec(cache_ttl_seconds, identity.deployment, identity.revision),
-            _detector_request(page, window, identity),
+            _detector_request(page, window, identity, grid),
             compute,
         )
         hits.append(hit)
@@ -198,6 +203,7 @@ async def _detect_many(
     windows: Sequence[Window],
     message: str,
     *,
+    grid: DetectorGrid,
     cache: ProviderCache | None,
     cache_ttl_seconds: int,
     hits: list[bool],
@@ -215,6 +221,7 @@ async def _detect_many(
                 page,
                 detector,
                 window,
+                grid=grid,
                 cache=cache,
                 cache_ttl_seconds=cache_ttl_seconds,
                 hits=hits,
@@ -225,9 +232,10 @@ async def _detect_many(
                 total=len(windows),
             )
 
-    tasks = [
-        asyncio.create_task(worker()) for _ in range(min(_PARALLEL_READS, len(windows)))
-    ]
+    # Larger detector windows fan out into several 1 MP tiler reads each.
+    strips = ceil(max(w.width * w.height for w in windows) / READ_EDGE**2)
+    workers = min(len(windows), max(1, _PARALLEL_READS // strips))
+    tasks = [asyncio.create_task(worker()) for _ in range(workers)]
     try:
         await asyncio.gather(*tasks)
     finally:
@@ -322,7 +330,11 @@ def _deduplicate(candidates: list[_Candidate]) -> list[_Candidate]:
 
 
 def _repair_windows(
-    page: TiffPage, area: Window, candidates: list[_Candidate], seen: set[Window]
+    page: TiffPage,
+    area: Window,
+    candidates: list[_Candidate],
+    seen: set[Window],
+    grid: DetectorGrid,
 ) -> list[Window]:
     repairs: list[Window] = []
     for candidate in candidates:
@@ -330,9 +342,9 @@ def _repair_windows(
         if not candidate.clipped or not area.contains(x, y):
             continue
         # Snap nearby fragments to the same repair read to avoid repeating work.
-        step = READ_CONTEXT // 2
-        width = min(page.width, READ_EDGE)
-        height = min(page.height, READ_EDGE)
+        step = max(1, grid.margin // 2)
+        width = min(page.width, grid.size)
+        height = min(page.height, grid.size)
         col = min(max(0, floor(x / step) * step - width // 2), page.width - width)
         row = min(max(0, floor(y / step) * step - height // 2), page.height - height)
         window = Window(col, row, width, height)
@@ -352,17 +364,21 @@ async def detect_area(
     area: Window,
     *,
     single: bool,
+    grid: DetectorGrid = DetectorGrid(),
     cache: ProviderCache | None = None,
     cache_ttl_seconds: int = _CACHE_TTL_SECONDS,
 ) -> list[TextRegion]:
     hits: list[bool] = []
-    windows = _plan(area, page, single)
+    if single:
+        grid = DetectorGrid()
+    windows = _plan(area, page, single, grid)
     detections = await _detect_many(
         context,
         page,
         detector,
         windows,
         "Detecting text in TIFF windows",
+        grid=grid,
         cache=cache,
         cache_ttl_seconds=cache_ttl_seconds,
         hits=hits,
@@ -374,7 +390,7 @@ async def detect_area(
 
     candidates = _candidates(page, detections)
     merged = _deduplicate(candidates)
-    repairs = _repair_windows(page, area, merged, set(windows))
+    repairs = _repair_windows(page, area, merged, set(windows), grid)
     if repairs:
         retry = await _detect_many(
             context,
@@ -382,6 +398,7 @@ async def detect_area(
             detector,
             repairs,
             "Checking labels at window edges",
+            grid=grid,
             cache=cache,
             cache_ttl_seconds=cache_ttl_seconds,
             hits=hits,

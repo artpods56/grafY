@@ -1,6 +1,6 @@
 """Polygon detection on historical maps via the IHPAN MapText service."""
 
-from asyncio import AbstractEventLoop, Semaphore, get_running_loop
+from asyncio import AbstractEventLoop, Semaphore, get_running_loop, to_thread
 from base64 import b64encode
 from typing import Annotated, Literal, final, override
 from weakref import WeakValueDictionary
@@ -24,11 +24,13 @@ from grafy_core.nodes import (
 from grafy_core.nodes.config_ui import field_ui, validate_config_ui_schema
 from grafy_core.plugins import NodeHttpEgressContract
 from grafy_core.providers.http import ProviderRequest, post_json
+from grafy_core.raster.codec import decode_transform_png, encode_transform_png
 from grafy_core.raster.polygons import (
     polygon_exterior,
     sanitize_polygon,
     valid_centerline,
 )
+from PIL import ImageChops
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from shapely import Polygon
 
@@ -134,6 +136,29 @@ def _clean_polygon(polygon: PixelPolygon) -> PixelPolygon | None:
     return polygon_exterior(repaired)
 
 
+_PNG_LIMIT = 4 * 1024**2
+
+
+def _compact_tile(png: bytes, width: int, height: int) -> bytes:
+    # MapText composites alpha over white. A grayscale virtual raster can
+    # still arrive as RGBA, costing four channels for a single intensity.
+    image = decode_transform_png(png, width=width, height=height)
+    if image.mode == "RGB":
+        red, green, blue = image.split()
+        if (
+            ImageChops.difference(red, green).getbbox() is None
+            and ImageChops.difference(red, blue).getbbox() is None
+        ):
+            image = red
+    compact = encode_transform_png(image, width=width, height=height)
+    if len(compact) > _PNG_LIMIT:
+        raise UserFacingNodeError(
+            "MapText accepts PNGs up to 4 MiB. Reduce Window size in Detect text "
+            "or convert the detector input to grayscale with Preprocess image."
+        )
+    return compact
+
+
 @final
 class MapTextDetector(TextBoxDetector):
     def __init__(self, api_key: SecretStr, config: MapTextConfig) -> None:
@@ -152,14 +177,12 @@ class MapTextDetector(TextBoxDetector):
         )
 
     async def detect(self, png: bytes, *, width: int, height: int) -> list[TextRegion]:
-        if (
-            len(png) > 4 * 1024**2
-            or max(width, height) > 4096
-            or width * height > 2048**2
-        ):
+        if max(width, height) > 4096 or width * height > 2048**2:
             raise UserFacingNodeError(
                 "The TIFF window exceeds MapText's image limits. Use Automatic scanning."
             )
+        if len(png) > _PNG_LIMIT:
+            png = await to_thread(_compact_tile, png, width, height)
         await emit_node_progress(active_node_context(), "Calling MapText…")
         body = await post_json(
             ProviderRequest(

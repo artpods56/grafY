@@ -10,7 +10,7 @@ from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_plugin_ai.litellm_ocr.craft import CRAFT_URL, CraftDetector
 from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
-from grafy_plugin_map_toponyms.detection.window_types import Window
+from grafy_plugin_map_toponyms.detection.window_types import DetectorGrid, Window
 from pydantic import SecretStr
 
 
@@ -368,3 +368,69 @@ async def test_single_window_offsets_axis_and_rejects_off_window_points() -> Non
     detector.end = 101
     with pytest.raises(UserFacingNodeError, match="centerline outside"):
         await detect_area(ctx, page, detector, area, single=True)
+
+
+@pytest.mark.parametrize("margin", [0, 1, 64])
+async def test_repair_uses_custom_size_even_for_zero_or_tiny_margins(
+    margin: int,
+) -> None:
+    source = PageReads(3000, 3000)
+    ctx = NodeExecutionContext(workspace_id=uuid4(), node_id="detect")
+    grid = DetectorGrid(768, margin)
+    seam = grid.step + margin
+
+    class Fragment(Labels):
+        labels = [("cut", seam - 200, 320, seam + 80, 340)]
+
+    result = await detect_area(
+        ctx,
+        source.page,
+        Fragment(),
+        Window(seam - 110, 310, 20, 40),
+        single=False,
+        grid=grid,
+    )
+    assert ctx.output_metadata["tiff_seam_reads"] == 1
+    assert (source.windows[-1].width, source.windows[-1].height) == (768, 768)
+    # The complete label is centered outside the requested area.
+    assert not result
+
+
+async def test_custom_grid_limits_are_checked_before_reading() -> None:
+    source = PageReads(10000, 10000)
+    ctx = NodeExecutionContext(workspace_id=uuid4(), node_id="detect")
+    with pytest.raises(UserFacingNodeError, match="1152"):
+        await detect_area(
+            ctx,
+            source.page,
+            CountingDetector(),
+            Window(0, 0, 5000, 5000),
+            single=False,
+            grid=DetectorGrid(512, 200),
+        )
+    assert not source.windows
+
+
+async def test_resizing_grid_recomputes_tiles_and_reuses_original_grid_on_return() -> (
+    None
+):
+    source = PageReads(6000, 6000)
+    detector = CountingDetector()
+    ctx = NodeExecutionContext(workspace_id=uuid4(), node_id="detect")
+    cache = ProviderCache(InMemoryCacheStore())
+    area = Window(2000, 2000, 10, 10)
+    for grid in (
+        DetectorGrid(),
+        DetectorGrid(1536, 200),
+        DetectorGrid(1536, 100),
+        DetectorGrid(),
+    ):
+        await detect_area(
+            ctx, source.page, detector, area, single=False, grid=grid, cache=cache
+        )
+    assert source.windows == [
+        Window(1600, 1600, 1000, 1000),
+        Window(936, 936, 1536, 1536),
+        Window(1236, 1236, 1536, 1536),
+    ]
+    assert ctx.output_metadata["tiff_cache_hits"] == 1

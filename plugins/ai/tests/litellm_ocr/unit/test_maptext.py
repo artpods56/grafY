@@ -1,5 +1,6 @@
 import json
-from base64 import b64encode
+from base64 import b64decode, b64encode
+from io import BytesIO
 
 import httpx
 import pytest
@@ -11,6 +12,7 @@ from grafy_plugin_ai.litellm_ocr.maptext import (
     MapTextConfig,
     MapTextDetector,
 )
+from PIL import Image, ImageChops
 from pydantic import SecretStr
 
 
@@ -161,3 +163,32 @@ async def test_maptext_recovers_paired_axis_only_for_ordered_rails() -> None:
             )
     assert clean.centerline == [(i / 2, 3.0) for i in range(25)]
     assert backtracking.centerline is None
+
+
+@pytest.mark.parametrize("color", [(80, 80, 80, 220), (20, 110, 190, 255)])
+async def test_maptext_compacts_large_png_without_changing_visible_pixels(
+    color: tuple[int, int, int, int],
+) -> None:
+    image = Image.new("RGBA", (1100, 1000), color)
+    buf = BytesIO()
+    image.save(buf, format="PNG", compress_level=0)
+    assert len(buf.getvalue()) > 4 * 1024**2
+    expected = Image.alpha_composite(
+        Image.new("RGBA", image.size, "white"), image
+    ).convert("RGB")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        png = b64decode(json.loads(request.content)["image_base64"])
+        assert len(png) <= 4 * 1024**2
+        with Image.open(BytesIO(png)) as opened:
+            assert opened.mode == ("L" if color[0] == color[1] else "RGB")
+            assert (
+                ImageChops.difference(opened.convert("RGB"), expected).getbbox() is None
+            )
+        return httpx.Response(200, json=_answer(width=1100, height=1000))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with serve_client(client):
+            await _detector(MapTextConfig()).detect(
+                buf.getvalue(), width=1100, height=1000
+            )

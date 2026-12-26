@@ -1,19 +1,26 @@
-from typing import Literal, final, override
+from typing import Literal, Self, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.ocr import TextBoxDetector, TiffPageOpener, TiffTextRegions
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.nodes.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.detection.tiff_scan import detect_area
 from grafy_plugin_map_toponyms.detection.window_input import resolve_window_input
+from grafy_plugin_map_toponyms.detection.window_types import (
+    READ_CONTEXT,
+    READ_EDGE,
+    DetectorGrid,
+)
+
+_AUTOMATIC = when_field_eq("strategy", "Automatic")
 
 
 class DetectInWindowsConfig(NodeConfig):
@@ -22,6 +29,28 @@ class DetectInWindowsConfig(NodeConfig):
         title="Window strategy",
         json_schema_extra=field_ui(widget="segmented"),
     )
+    window_size: int = Field(
+        default=READ_EDGE,
+        ge=256,
+        le=2048,
+        title="Window size (px)",
+        description="Side of each source window, including both margins. Larger windows cover more of the map at the same inference resolution.",
+        json_schema_extra=field_ui(advanced=True, visible_when=_AUTOMATIC),
+    )
+    context_margin: int = Field(
+        default=READ_CONTEXT,
+        ge=0,
+        le=1023,
+        title="Context margin (px)",
+        description="Extra context on each side. Adjacent windows overlap by twice this margin. The step is the window size minus that overlap.",
+        json_schema_extra=field_ui(advanced=True, visible_when=_AUTOMATIC),
+    )
+
+    @model_validator(mode="after")
+    def _check_overlap(self) -> Self:
+        if self.strategy == "Automatic" and 2 * self.context_margin >= self.window_size:
+            raise ValueError("Context margin must be less than half the window size.")
+        return self
 
 
 class DetectTextOutput(NodeOutput):
@@ -80,6 +109,7 @@ class DetectWindowNode(
             inputs.detector,
             area,
             single=config.strategy == "Single crop",
+            grid=DetectorGrid(config.window_size, config.context_margin),
             cache=self._cache,
             cache_ttl_seconds=self._cache_ttl_seconds,
         )

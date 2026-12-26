@@ -247,3 +247,19 @@ async def test_rotated_affine_shifts_cross_terms_accurately() -> None:
         isclose(got, want, abs_tol=1e-9)
         for got, want in zip(window.placement.affine, expected_affine, strict=True)
     )
+
+
+async def test_run_reads_large_raw_detector_window_as_lossless_strips() -> None:
+    grad = Image.linear_gradient("L").resize((2100, 2100))
+    image = Image.merge("RGB", (grad, grad.transpose(Image.Transpose.ROTATE_90), grad))
+    harness = await make(image, [], max_level=2)
+    page = await harness.images.open_run_tiff_page(WS, harness.tiff.id, page=0)
+    harness.tiler.windows.clear()
+    png = await page.read(col=17, row=19, width=2048, height=2048)
+    assert len(harness.tiler.windows) == 5
+    assert all(w * h <= 1_000_000 for _, _, w, h, _ in harness.tiler.windows)
+    expected = image.crop((17, 19, 2065, 2067))
+    assert (
+        ImageChops.difference(open_image(png).convert("RGB"), expected).getbbox()
+        is None
+    )

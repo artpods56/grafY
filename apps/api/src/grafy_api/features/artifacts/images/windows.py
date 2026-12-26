@@ -185,12 +185,12 @@ class TiffWindowReader:
                         crs=mask_entry.crs,
                     ),
                 )
-            if relation == "inside" and not target.steps:
-                return await self._tiler.read_window(
-                    target.source, col=col, row=row, width=width, height=height
+        if not target.steps and relation in (None, "inside"):
+            if width * height > 2048**2:
+                raise ImageProxyError(
+                    422, "TIFF detector window exceeds 4,194,304 pixels"
                 )
-        elif not target.steps:
-            return await self._tiler.read_window(
+            return await self.read_padded_source_window(
                 target.source, col=col, row=row, width=width, height=height
             )
 
