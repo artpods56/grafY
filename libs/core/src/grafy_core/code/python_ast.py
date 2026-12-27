@@ -54,6 +54,12 @@ class PythonDiagnostic:
 
 
 @dataclass(frozen=True, slots=True)
+class PythonParameter:
+    annotation_hint: str
+    has_default: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PythonAnalysisResult:
     valid: bool
     code_sha256: str
@@ -61,6 +67,7 @@ class PythonAnalysisResult:
     diagnostics: tuple[PythonDiagnostic, ...]
     return_mode: Literal["single", "namedtuple"] | None = None
     return_type_name: str | None = None
+    parameters: tuple[PythonParameter, ...] = ()
 
 
 class _Analyzer:
@@ -71,6 +78,7 @@ class _Analyzer:
         self.aliases = import_aliases(module)
         self.available = available
         self.errors: list[PythonDiagnostic] = []
+        self.parameters: list[PythonParameter] = []
 
     def error(
         self, node: ast.expr | ast.stmt | ast.arg, code: str, message: str
@@ -117,7 +125,7 @@ class _Analyzer:
             )
             return
         try:
-            key, shape, required = port_type(annotation, self.aliases)
+            key, shape, required, hint = port_type(annotation, self.aliases)
         except (ValueError, RecursionError) as exc:
             self.error(annotation, "unsupported_annotation", str(exc))
             return
@@ -133,6 +141,8 @@ class _Analyzer:
                 f"{key.id}@{key.schema_version} is unavailable in this deployment.",
             )
             return
+        if isinstance(node, ast.arg):
+            self.parameters.append(PythonParameter(hint, default))
         ports.append(
             DynamicPortDeclaration(
                 name=name,
@@ -342,6 +352,7 @@ def _analyze_module(
                 (),
                 "namedtuple" if class_name else "single",
                 class_name,
+                tuple(check.parameters),
             )
     return PythonAnalysisResult(False, digest, None, tuple(check.errors))
 

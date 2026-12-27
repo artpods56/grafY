@@ -20,6 +20,9 @@ prune_obsolete_grafy_images() {
 			grafy-*|"${image_registry}/grafy-"*) ;;
 			*) continue ;;
 		esac
+		if [[ "$repo" == grafy-python-* && "$tag" == local ]]; then
+			continue
+		fi
 		if [[ "$tag" == "$revision" ]]; then
 			continue
 		fi
@@ -39,6 +42,7 @@ prune_obsolete_grafy_images() {
 }
 
 build_repo_dir="${GRAFY_BUILD_REPO_DIR:-}"
+built_python_runtime="false"
 revision=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -130,6 +134,12 @@ if [[ -n "$build_repo_dir" ]]; then
 		--file "${build_dir}/infra/docker/web.Dockerfile" \
 		--tag "grafy-web:${revision}" \
 		"$build_dir"
+	if [[ -f "${build_dir}/runtimes/python/Dockerfile" && "${GRAFY_BUILD_PYTHON_RUNTIME:-}" != false ]]; then
+		docker build \
+			--tag "grafy-python-data-science:${revision}" \
+			"${build_dir}/runtimes/python"
+		built_python_runtime="true"
+	fi
 	export GRAFY_API_IMAGE="grafy-api:${revision}"
 	export GRAFY_WEB_IMAGE="grafy-web:${revision}"
 	export GRAFY_GATEWAY_IMAGE="grafy-gateway:${revision}"
@@ -199,6 +209,10 @@ chmod 600 "$backup_file"
 
 gateway_binding="$("${compose[@]}" port gateway 8080)"
 curl --fail --silent --show-error "http://${gateway_binding}/api/ready" >/dev/null
+
+if [[ "$built_python_runtime" == true ]]; then
+	docker tag "grafy-python-data-science:${revision}" grafy-python-data-science:local
+fi
 
 printf '%s\n' "$previous_revision" >"${state_dir}/previous-revision"
 printf '%s\n' "$revision" >"${state_dir}/current-revision"

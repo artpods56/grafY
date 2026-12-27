@@ -11,7 +11,7 @@ dependencies = [
     "grafy-telemetry",
     "grafy-core",
     "grafy-persistence",
-    "grafy-workbench[image,table]",
+    "grafy-workbench[code,image,table]",
     "grafy-storage",
     "grafy-shared",
     "grafy-plugin-ai[litellm-ocr,llm,mistral,reducto]",

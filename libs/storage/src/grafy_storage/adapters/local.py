@@ -1,9 +1,11 @@
+import asyncio
 import os
 import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from threading import Event
 from typing import IO, final, override
 
 from grafy_core.domain.errors import ObjectAlreadyExistsError
@@ -15,6 +17,9 @@ from grafy_core.ports.storage import (
     StoredFile,
     StoredObjectInfo,
 )
+from grafy_core.workers import await_completion
+
+from grafy_storage.adapters.save import check_cancelled, save_chunks
 
 _TEMP_NAME_PREFIX = "."
 _TEMP_NAME_MARKER = ".tmp-"
@@ -27,6 +32,12 @@ class LocalFileObjectStore(FileStoragePort):
 
     @override
     async def save(self, command: SaveFileCommand) -> StoredFile:
+        cancel = Event()
+        return await await_completion(
+            asyncio.to_thread(self._save_sync, command, cancel), cancel_event=cancel
+        )
+
+    def _save_sync(self, command: SaveFileCommand, cancel: Event) -> StoredFile:
         path = self._path_for(command.bucket, command.path)
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = path.with_name(
@@ -38,21 +49,22 @@ class LocalFileObjectStore(FileStoragePort):
 
         try:
             with temp_path.open("wb") as target:
-                while chunk := command.stream.read(1024 * 1024):
+                for chunk in save_chunks(command.stream, cancel):
                     digest.update(chunk)
                     byte_size += len(chunk)
                     _ = target.write(chunk)
                 target.flush()
                 os.fsync(target.fileno())
 
+            check_cancelled(cancel)
             if command.allow_overwrite:
                 os.replace(temp_path, path)
             else:
-                _publish_create_only(temp_path, path, command.bucket, command.path)
-                temp_path.unlink(missing_ok=True)
-        except Exception:
+                _publish_create_only(
+                    temp_path, path, command.bucket, command.path, cancel
+                )
+        finally:
             temp_path.unlink(missing_ok=True)
-            raise
 
         return StoredFile(
             bucket=command.bucket,
@@ -193,6 +205,7 @@ def _publish_create_only(
     destination: Path,
     bucket: str,
     object_path: str,
+    cancel: Event,
 ) -> None:
     """Atomically publish ``temp_path`` only when ``destination`` is absent.
 
@@ -218,10 +231,11 @@ def _publish_create_only(
         ) from exc
     try:
         with os.fdopen(fd, "wb") as destination_file, temp_path.open("rb") as source:
-            shutil.copyfileobj(source, destination_file)
+            for chunk in save_chunks(source, cancel):
+                _ = destination_file.write(chunk)
             destination_file.flush()
             os.fsync(destination_file.fileno())
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         destination.unlink(missing_ok=True)
         raise
 

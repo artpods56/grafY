@@ -37,6 +37,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
+from grafy_core.contracts.code_execution import CodeExecutionPolicy
 from grafy_core.contracts.ocr import TiffPageOpener
 from grafy_core.contracts.services import (
     ServiceContract,
@@ -106,6 +107,7 @@ class PluginRuntimeContext:
     open_tiff_page: TiffPageOpener | None = None
     provider_cache: ProviderCache | None = None
     provider_cache_ttl_seconds: int = 30 * 24 * 60 * 60
+    code_execution: CodeExecutionPolicy | None = None
 
 
 type CredentialVerifier = Callable[
@@ -297,7 +299,7 @@ class NodeRegistration:
         any value arrives.
         """
 
-        excluded: set[str] = set()
+        excluded = set(self.node_class.planning_config_fields)
         if self.dynamic_ports_config_field is not None:
             excluded.add(self.dynamic_ports_config_field)
         for secret in self.secret_inputs:

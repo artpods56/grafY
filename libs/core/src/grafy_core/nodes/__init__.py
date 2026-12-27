@@ -83,6 +83,7 @@ class Node[
     plugin_slug: ClassVar[str]
     title: ClassVar[str]
     description: ClassVar[str]
+    planning_config_fields: ClassVar[tuple[str, ...]] = ()
     dynamic_ports_config_field: ClassVar[str | None] = None
     dynamic_ports_preserve_refs: ClassVar[bool] = False
     config_contract: ClassVar[ConfigContract[Any]]

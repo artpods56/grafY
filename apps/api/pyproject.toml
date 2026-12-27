@@ -19,7 +19,7 @@ dependencies = [
     "grafy-plugin-ai[litellm-ocr,llm,mistral,reducto]",
     "grafy-plugin-gis",
     "grafy-plugin-map-toponyms",
-    "grafy-workbench[image,table]",
+    "grafy-workbench[code,image,table]",
     "grafy-storage",
     "grafy-shared",
     "grafy-telemetry",

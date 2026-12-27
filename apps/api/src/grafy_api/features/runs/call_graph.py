@@ -17,6 +17,7 @@ from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.scheduler import RunPlan
 from grafy_core.kernel.tool_calls import with_port_arguments
 
+from grafy_api.features.runs.facts import pin_service_revisions
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     describe_key,
@@ -118,6 +119,7 @@ class CallGraph:
             project_id=project_id,
             document=document,
         )
+        called = pin_service_revisions(called, facts)
         fingerprints = compute_fingerprints(called, facts)
         runtime = self.projects.for_project(workspace_id, project_id)
         plan = _conceal_call(

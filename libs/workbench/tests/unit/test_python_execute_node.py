@@ -52,7 +52,7 @@ def test_registration() -> None:
     assert registration.dynamic_ports_config_field == "ports"
     assert registration.node_class.dynamic_ports_preserve_refs
     assert PythonExecuteConfig().ports == DEFAULT_PYTHON_PORTS
-    assert "deterministic_cache" not in PythonExecuteConfig.model_fields
+    assert PythonExecuteConfig().deterministic_cache is False
 
 
 async def test_dynamic_refs_reach_environment_and_results_return_through_dynamic_model() -> (

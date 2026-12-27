@@ -133,6 +133,42 @@ To keep S3 or other site-specific Compose settings, put them in a separate
 root-owned file. Set `GRAFY_STORAGE_COMPOSE_OVERRIDE` to its absolute path when
 you run the deployment script.
 
+## Enable Python execution in Compose
+
+Python execution defaults to off. Access to the Docker socket gives the API
+control of the host Docker daemon, effectively root access on a standard
+Docker installation. Enable it only on a host where the API can have that
+privilege. The Python containers receive only the individual read-only input
+mounts and run offline.
+
+Create a private staging directory on the daemon host with
+`install -d -m 700 /var/lib/grafy/python-runs`. Add these mounts to the
+site override selected by `GRAFY_STORAGE_COMPOSE_OVERRIDE`.
+
+```yaml
+services:
+  api:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/grafy/python-runs:/run/grafy-python
+```
+
+Set the matching paths in the Compose environment file.
+
+```dotenv
+GRAFY_CODE_EXECUTION_ENABLED=true
+GRAFY_CODE_EXECUTION_STAGING_DIR=/run/grafy-python
+GRAFY_CODE_EXECUTION_STAGING_HOST_DIR=/var/lib/grafy/python-runs
+```
+
+The API writes into the first path. The daemon must see the same files at
+the second path. Both paths must be absolute and free of commas. Before
+enabling execution in pull mode, install `grafy-python-data-science:local`
+on the daemon host or configure a locally available image through
+`GRAFY_CODE_EXECUTION_ENVIRONMENTS`. The runner never pulls images.
+To disable execution, remove the three settings and both mounts, then
+recreate the API service.
+
 ## Keep sign-in working through DNS and IdP outages
 
 The API caches OIDC discovery metadata and signing keys for five minutes, then
@@ -197,12 +233,12 @@ runs Alembic once before it starts the API, waits for every long-lived
 service, and requests `/api/ready` through the configured loopback gateway
 port. A migration failure leaves the gateway stopped.
 
-When `/api/ready` succeeds, the script deletes unused Grafy images tagged with
-anything other than this SHA and the previous SHA. That includes `grafy-*` and
-images under `GRAFY_IMAGE_REGISTRY` (default `ghcr.io/artpods56`). It does not
-delete other images, including `postgres`, `minio`, `mape2`, and `registry`.
-An image that is still in use is left in place, and that does not fail the
-deploy.
+When `/api/ready` succeeds, the script prunes unused `grafy-*` images locally
+and under `GRAFY_IMAGE_REGISTRY` (default `ghcr.io/artpods56`). It keeps the
+current and previous SHA tags and local Python runtime tags matching
+`grafy-python-*:local`. It leaves other repositories such as `postgres`,
+`minio`, `mape2`, and `registry` alone. Images still in use are skipped
+without failing the deploy.
 
 To build on the host instead of pulling, pass the checkout that contains the
 commit:
@@ -215,7 +251,11 @@ commit:
 The script extracts `git archive` of that SHA into a temporary directory,
 removes the directory when it exits, and builds `grafy-gateway:<sha>`,
 `grafy-api:<sha>` (target `api-release`), `grafy-tiler:<sha>` (target `tiler`),
-and `grafy-web:<sha>`. `GRAFY_BUILD_DIGEST` is the SHA-256 of that archive, and
+and `grafy-web:<sha>`. When the archive includes `runtimes/python/Dockerfile`,
+the script also builds `grafy-python-data-science:<sha>` and tags it as
+`grafy-python-data-science:local` once `/api/ready` succeeds.
+Set `GRAFY_BUILD_PYTHON_RUNTIME=false` in the deployment script's environment
+to skip that build. `GRAFY_BUILD_DIGEST` is the SHA-256 of that archive, and
 the API image receives it as a build argument. Compose files are copied from
 the archive. This mode does not fetch them from GitHub and does not pull
 registry images. It never drops the database. Resetting production data stays
@@ -255,9 +295,10 @@ Use the deployment's existing wrapper. On `ai-ihpan`,
 `/opt/graphy/.deployment/current-deployment` identifies the directory containing
 `deploy.sh`. That wrapper supplies the production environment and combined site
 override. Before the ADR 0017 cutover, remove the retired Plugin runtime and
-egress-broker services from that override, including the API Docker socket
-mount and runtime environment variables. Keep the storage, network, and secret
-configuration. Do not replace the environment with an example file.
+egress-broker services and their runtime environment variables from that
+override. Remove the API Docker socket mount unless the site explicitly
+[enables Python execution](#enable-python-execution-in-compose).
+Keep the storage, network, and secret configuration. Do not replace the environment with an example file.
 
 Run the pinned release and capture the complete output:
 

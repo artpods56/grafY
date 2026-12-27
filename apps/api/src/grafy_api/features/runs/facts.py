@@ -4,7 +4,7 @@ The fingerprint function needs three things the document cannot say: what the
 node's implementation is, whether its output may be reused, and which secret
 state it runs under. This module answers all three for one document at one
 moment: :meth:`ApplicationFactsFactory.for_project` does the asynchronous part
-(reading secret revisions) once and hands back a frozen, synchronous
+(reading secret revisions and resolving approved image IDs) once and hands back a frozen, synchronous
 ``FingerprintFacts`` the kernel can call for every instance.
 
 One rule from ADR 0020 shapes the answers: **a node this build cannot describe is
@@ -18,17 +18,20 @@ a secret belongs to the node, and a Graph called twice runs under one
 credential, so both calls must fingerprint the same way.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from types import MappingProxyType
 from typing import Protocol
 from uuid import UUID
 
+from grafy_core.contracts.code_execution import CodeExecutionPolicy
+from grafy_core.nodes import UserFacingNodeError
 from grafy_core.domain.graph_documents import CanvasNode
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.kernel.facts import FingerprintFacts
 from grafy_core.kernel.implementation_digests import ImplementationDigests
-from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.project import CanvasDocument, is_call_node
 from grafy_core.plugins import (
     NodeCachePolicy,
@@ -143,10 +146,24 @@ class ApplicationFacts:
     registry: PluginRegistry
     digests: ImplementationDigests
     secrets: Mapping[str, Mapping[str, str]]
+    service_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
+    code_execution: CodeExecutionPolicy | None = None
 
     def implementation_digest(self, node: CanvasNode) -> str:
         try:
-            return self.digests.implementation_digest(node)
+            digest = self.digests.implementation_digest(node)
+            if (node.operator_id, node.operator_version) != ("code.docker", 1):
+                return digest
+            revision = self.service_revisions.get(node.id, "unavailable")
+            policy = self.code_execution
+            slug = node.config_dict().get("environment", "data-science")
+            spec = (
+                policy.environments.get(slug)
+                if policy and isinstance(slug, str)
+                else None
+            )
+            # A ceiling change must also invalidate results admitted under the old policy.
+            return sha256(f"{digest}:{revision}:{spec!r}".encode()).hexdigest()
         except KeyError:
             raise RunRejectedError(
                 "unknown_operator",
@@ -155,18 +172,40 @@ class ApplicationFacts:
             ) from None
 
     def cache_policy(self, node: CanvasNode) -> NodeCachePolicy:
-        return _catalog_registration(self.registry, node).cache_policy
+        registration = _catalog_registration(self.registry, node)
+        if (
+            registration.key == ("python.execute", 1)
+            and node.config_dict().get("deterministic_cache") is True
+        ):
+            return NodeCachePolicy.EXACT
+        return registration.cache_policy
 
     def secret_revisions(self, key: InstanceKey) -> Mapping[str, str]:
         return self.secrets.get(key.node_id, _NO_SECRETS)
+
+
+def pin_service_revisions(
+    graph: ExpandedGraph, facts: FingerprintFacts
+) -> ExpandedGraph:
+    """Pass the exact snapshot used to fingerprint a provider to its live factory."""
+    if not isinstance(facts, ApplicationFacts) or not facts.service_revisions:
+        return graph
+    return replace(
+        graph,
+        instances={
+            key: replace(
+                instance, service_revision=facts.service_revisions.get(key.node_id)
+            )
+            for key, instance in graph.instances.items()
+        },
+    )
 
 
 class ApplicationFactsFactory:
     """Builds :class:`ApplicationFacts` for one Project document.
 
     The catalog and its implementation digests are deployment-wide and built at
-    startup; secret revisions are the only per-document reading, and they are
-    taken once per node here rather than once per fingerprint.
+    startup. Secret revisions and Docker image IDs are snapshotted for each document.
     """
 
     def __init__(
@@ -175,10 +214,14 @@ class ApplicationFactsFactory:
         registry: PluginRegistry,
         digests: ImplementationDigests,
         secrets: SecretRevisionResolver,
+        code_execution: CodeExecutionPolicy | None = None,
+        resolve_image: Callable[[str, str], Awaitable[str]] | None = None,
     ) -> None:
         self._registry = registry
         self._digests = digests
         self._secrets = secrets
+        self._code_execution = code_execution
+        self._resolve_image = resolve_image
 
     async def for_project(
         self,
@@ -196,7 +239,32 @@ class ApplicationFactsFactory:
             registry=self._registry,
             digests=self._digests,
             secrets=secrets,
+            code_execution=self._code_execution,
+            service_revisions=await self._service_revisions(document),
         )
+
+    async def _service_revisions(self, document: CanvasDocument) -> Mapping[str, str]:
+        policy = self._code_execution
+        resolve = self._resolve_image
+        if not policy or not policy.enabled or resolve is None:
+            return {}
+        images: dict[str, str] = {}
+        revisions: dict[str, str] = {}
+        for node in document.nodes:
+            if (node.operator_id, node.operator_version) != ("code.docker", 1):
+                continue
+            slug = node.config_dict().get("environment", "data-science")
+            if not isinstance(slug, str) or slug not in policy.environments:
+                continue
+            image = policy.environments[slug].image
+            if image not in images:
+                try:
+                    images[image] = await resolve(policy.docker_binary, image)
+                except UserFacingNodeError:
+                    # An unavailable provider fails only consumers that actually run.
+                    images[image] = "unavailable"
+            revisions[node.id] = images[image]
+        return MappingProxyType(revisions)
 
     async def _secret_revisions(
         self,
@@ -279,5 +347,6 @@ __all__ = [
     "UNAVAILABLE_SECRET_REVISION",
     "ApplicationFacts",
     "ApplicationFactsFactory",
+    "pin_service_revisions",
     "SecretRevisionResolver",
 ]

@@ -37,6 +37,9 @@ if [[ "$1" == "build" ]]; then
 	fi
 	exit 0
 fi
+if [[ "$1" == "tag" ]]; then
+	exit 0
+fi
 if [[ "$1" == "image" && "$2" == "ls" ]]; then
 	cat "${DOCKER_IMAGES:?}"
 	exit 0
@@ -66,7 +69,12 @@ if [[ "$1" == "compose" ]]; then
 			;;
 		port) printf '127.0.0.1:9\\n' ;;
 		exec) printf 'PGDMP' ;;
-		pull|up|stop|rm) ;;
+		up)
+			if [[ "${DOCKER_UP_FAIL:-}" == "1" ]]; then
+				exit 1
+			fi
+			;;
+		pull|stop|rm) ;;
 		*)
 			printf 'unexpected compose command: %s\\n' "$*" >&2
 			exit 1
@@ -95,7 +103,11 @@ case "$previous" in
 		[[ -n "$output" ]]
 		printf 'name: grafy\\nservices: {}\\n' > "$output"
 		;;
-	*/api/ready) ;;
+	*/api/ready)
+		if [[ "${CURL_READY_FAIL:-}" == "1" ]]; then
+			exit 22
+		fi
+		;;
 	*)
 		printf 'unexpected curl url: %s\\n' "$previous" >&2
 		exit 1
@@ -140,6 +152,23 @@ def test_gateway_keeps_an_upstream_forwarded_proto() -> None:
     assert 'proxy_set_header Authorization "";' in storage
     assert "access_log off;" in storage
     assert '"~^/storage(?<grafy_storage_rest>/workbench-artifacts/[^?]+\\?.+)$"' in text
+
+
+def test_python_execution_requires_a_site_override_for_socket_access() -> None:
+    compose = _load("infra/docker/compose.yaml")
+    services = cast(dict[str, dict[str, object]], compose["services"])
+    api = cast(dict[str, object], services["api"]["environment"])
+
+    assert (
+        api["GRAFY_CODE_EXECUTION_ENABLED"] == "${GRAFY_CODE_EXECUTION_ENABLED:-false}"
+    )
+    assert (
+        api["GRAFY_CODE_EXECUTION_DOCKER_BINARY"]
+        == "${GRAFY_CODE_EXECUTION_DOCKER_BINARY:-docker}"
+    )
+    for name in ("ENVIRONMENTS", "STAGING_DIR", "STAGING_HOST_DIR"):
+        assert api[f"GRAFY_CODE_EXECUTION_{name}"] is None
+    assert "docker.sock" not in str(services)
 
 
 def test_tracing_is_off_until_the_host_enables_it_for_both_services() -> None:
@@ -256,6 +285,8 @@ def _fake_tool_env(tmp: Path, images: str) -> dict[str, str]:
     env = os.environ.copy()
     env.pop("GRAFY_BUILD_REPO_DIR", None)
     env.pop("DOCKER_BUILD_FAIL", None)
+    env.pop("DOCKER_UP_FAIL", None)
+    env.pop("CURL_READY_FAIL", None)
     env.update(
         {
             "PATH": os.pathsep.join((str(bin_dir), os.environ["PATH"])),
@@ -302,6 +333,8 @@ def test_pull_mode_still_fetches_compose_and_prunes_old_grafy_images(
             f"ghcr.io/artpods56/grafy-web {revision} idcurrentweb",
             f"ghcr.io/artpods56/grafy-api {previous} idprev",
             f"grafy-tiler {older} idold",
+            "grafy-python-data-science local idpython",
+            f"grafy-python-data-science {older} idoldpython",
             "postgres 17 idpg",
             "minio latest idminio",
             "mape2 1 idmape",
@@ -329,6 +362,8 @@ def test_pull_mode_still_fetches_compose_and_prunes_old_grafy_images(
         f"ghcr.io/artpods56/grafy-tiler:{revision}",
     ]
     assert f"grafy-tiler:{older}" in removed
+    assert "grafy-python-data-science:local" not in removed
+    assert f"grafy-python-data-science:{older}" in removed
     assert "iddangling" in removed
     assert "grafy-api:in-use-tag" in removed
     assert f"grafy-api:{revision}" not in removed
@@ -453,3 +488,71 @@ def test_a_failed_build_removes_its_archive_and_leaves_the_release(
     assert not (state / "previous-revision").exists()
     assert (tmp_path / "curl.log").read_text() == ""
     assert "raw.githubusercontent.com" not in (tmp_path / "docker.log").read_text()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_local_runtime_build_tags_the_archived_image_unless_disabled(
+    tmp_path: Path, enabled: bool
+) -> None:
+    repo = tmp_path / "repo"
+    runtime = repo / "runtimes" / "python"
+    runtime.mkdir(parents=True)
+    (runtime / "Dockerfile").write_text("FROM scratch\n")
+    revision = _commit_checkout(repo)
+    env = _fake_tool_env(tmp_path, "")
+    env.pop("GRAFY_BUILD_PYTHON_RUNTIME", None)
+    if not enabled:
+        env["GRAFY_BUILD_PYTHON_RUNTIME"] = "false"
+
+    result = _run_deploy(tmp_path, ["--build", str(repo), revision], env)
+
+    assert result.returncode == 0, result.stderr
+    docker_lines = (tmp_path / "docker.log").read_text().splitlines()
+    builds = [
+        line
+        for line in docker_lines
+        if line.startswith("build ") and "grafy-python-" in line
+    ]
+    tags = [
+        line
+        for line in docker_lines
+        if line
+        == f"tag grafy-python-data-science:{revision} grafy-python-data-science:local"
+    ]
+    if enabled:
+        (build,) = builds
+        assert "--tag grafy-python-data-science:local" not in build
+        assert f"--tag grafy-python-data-science:{revision}" in build
+        assert build.endswith("/runtimes/python")
+        assert len(tags) == 1
+        up_index = max(i for i, line in enumerate(docker_lines) if " up " in line)
+        tag_index = docker_lines.index(tags[0])
+        assert tag_index > up_index
+    else:
+        assert not builds
+        assert not tags
+
+
+def test_failed_readiness_leaves_local_python_runtime_tag_untouched(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    runtime = repo / "runtimes" / "python"
+    runtime.mkdir(parents=True)
+    (runtime / "Dockerfile").write_text("FROM scratch\n")
+    revision = _commit_checkout(repo)
+    env = _fake_tool_env(tmp_path, "")
+    env.pop("GRAFY_BUILD_PYTHON_RUNTIME", None)
+    env["CURL_READY_FAIL"] = "1"
+
+    result = _run_deploy(tmp_path, ["--build", str(repo), revision], env)
+
+    assert result.returncode != 0
+    docker_lines = (tmp_path / "docker.log").read_text().splitlines()
+    assert any(
+        line.startswith("build ")
+        and f"--tag grafy-python-data-science:{revision}" in line
+        for line in docker_lines
+    )
+    assert not any(line.startswith("tag ") for line in docker_lines)
+    assert not any("grafy-python-data-science:local" in line for line in docker_lines)

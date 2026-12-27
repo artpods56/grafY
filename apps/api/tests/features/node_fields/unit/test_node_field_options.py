@@ -34,6 +34,8 @@ from grafy_core.plugins import PluginRegistry
 from grafy_plugin_ai.llm.plugin import LLM
 from grafy_shared.config import ProviderSecretsConfig
 from grafy_testkit.fakes.node_secrets import NodeSecretsUnitOfWork
+from grafy_testkit.kernel.builders import make_node
+from grafy_workbench.code.plugin import CODE
 from pydantic import SecretStr
 
 WORKSPACE = UUID(int=401)
@@ -401,3 +403,38 @@ async def test_unsupported_field_does_not_spend_verify_rate_budget() -> None:
         workspace_id=WORKSPACE, project_id=PROJECT, **ask("model")
     )
     assert ok.status == FieldOptionsStatus.OK
+
+
+async def test_python_environment_picker_uses_deployment_slugs_and_titles() -> None:
+    uow = FieldOptionsUow()
+    uow.head.document = CanvasDocument(
+        nodes=(make_node("runtime", operator_id="code.docker"),)
+    )
+    registry = PluginRegistry()
+    registry.install(CODE)
+    credentials = CredentialService(
+        unit_of_work_factory=lambda: uow, plugin_registry=registry, encryption_key=None
+    )
+    secrets = NodeSecretService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        credentials=credentials,
+        provider_secrets=ProviderSecretsConfig(),
+    )
+    options = (
+        FieldOption("research", "Research Python"),
+        FieldOption("small", "Small"),
+    )
+    service = NodeFieldOptionsService(
+        node_secrets=secrets, credentials=credentials, python_environments=options
+    )
+
+    result = await service.resolve_field_options(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        **ask("environment", node_id="runtime"),
+    )
+
+    assert result.status == FieldOptionsStatus.OK
+    assert result.options == options
+    assert result.total_count == 2

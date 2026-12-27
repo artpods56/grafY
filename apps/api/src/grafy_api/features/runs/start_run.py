@@ -20,6 +20,7 @@ from grafy_core.kernel.planning import (
 from grafy_core.kernel.project import CanvasDocument, UnknownGraphError
 from grafy_core.kernel.results import SuccessContext
 
+from grafy_api.features.runs.facts import pin_service_revisions
 from grafy_api.features.runs._engine.planning import (
     RunPlanning,
     document_rejection,
@@ -74,6 +75,7 @@ class StartRun:
             project_id=project_id,
             document=document,
         )
+        expanded = pin_service_revisions(expanded, facts)
         fingerprints = compute_fingerprints(expanded, facts)
         # Only here are the facts at hand: a mapped step's items are remembered
         # under a base derived from the same facts as its fingerprint.

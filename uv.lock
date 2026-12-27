@@ -607,7 +607,7 @@ dependencies = [
     { name = "grafy-shared" },
     { name = "grafy-storage" },
     { name = "grafy-telemetry" },
-    { name = "grafy-workbench", extra = ["image", "table"] },
+    { name = "grafy-workbench", extra = ["code", "image", "table"] },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "ijson" },
@@ -645,7 +645,7 @@ requires-dist = [
     { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-storage", editable = "libs/storage" },
     { name = "grafy-telemetry", editable = "libs/telemetry" },
-    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["code", "image", "table"], editable = "libs/workbench" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "httpx2", specifier = ">=2.0" },
     { name = "ijson", specifier = ">=3.5.1" },
@@ -916,7 +916,7 @@ dependencies = [
     { name = "grafy-core" },
     { name = "grafy-persistence" },
     { name = "grafy-shared" },
-    { name = "grafy-workbench", extra = ["image", "table"] },
+    { name = "grafy-workbench", extra = ["code", "image", "table"] },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "opentelemetry-sdk" },
@@ -937,7 +937,7 @@ requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-persistence", editable = "libs/persistence" },
     { name = "grafy-shared", editable = "libs/shared" },
-    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["code", "image", "table"], editable = "libs/workbench" },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
@@ -959,6 +959,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+code = [
+    { name = "ijson" },
+]
 image = [
     { name = "pillow" },
 ]
@@ -969,11 +972,12 @@ table = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
+    { name = "ijson", marker = "extra == 'code'", specifier = ">=3.5.1" },
     { name = "openpyxl", marker = "extra == 'table'", specifier = ">=3.1.5" },
     { name = "pillow", marker = "extra == 'image'" },
     { name = "pydantic" },
 ]
-provides-extras = ["image", "table"]
+provides-extras = ["code", "image", "table"]
 
 [[package]]
 name = "grafy-workspace"
@@ -992,7 +996,7 @@ dependencies = [
     { name = "grafy-shared" },
     { name = "grafy-storage" },
     { name = "grafy-telemetry" },
-    { name = "grafy-workbench", extra = ["image", "table"] },
+    { name = "grafy-workbench", extra = ["code", "image", "table"] },
 ]
 
 [package.dev-dependencies]
@@ -1026,7 +1030,7 @@ requires-dist = [
     { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-storage", editable = "libs/storage" },
     { name = "grafy-telemetry", editable = "libs/telemetry" },
-    { name = "grafy-workbench", extras = ["image", "table"], editable = "libs/workbench" },
+    { name = "grafy-workbench", extras = ["code", "image", "table"], editable = "libs/workbench" },
 ]
 
 [package.metadata.requires-dev]

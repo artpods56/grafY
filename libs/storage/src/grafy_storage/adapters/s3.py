@@ -5,14 +5,12 @@ from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from tempfile import SpooledTemporaryFile
+from threading import Event
 from typing import TYPE_CHECKING, Protocol, cast, final, override
 from urllib.parse import urlsplit, urlunsplit
 
 import botocore.session
 from botocore.client import BaseClient, Config
-from obstore.exceptions import AlreadyExistsError
-from obstore.store import S3Store
-
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.ports.storage import (
     ChunkReader,
@@ -23,6 +21,11 @@ from grafy_core.ports.storage import (
     StoredFile,
     StoredObjectInfo,
 )
+from grafy_core.workers import await_completion
+from obstore.exceptions import AlreadyExistsError
+from obstore.store import S3Store
+
+from grafy_storage.adapters.save import check_cancelled, save_chunks
 
 if TYPE_CHECKING:
     from obstore import GetResult
@@ -84,7 +87,10 @@ class S3ObjectStore(FileStoragePort):
 
     @override
     async def save(self, command: SaveFileCommand) -> StoredFile:
-        return await asyncio.to_thread(self._save_sync, command)
+        cancel = Event()
+        return await await_completion(
+            asyncio.to_thread(self._save_sync, command, cancel), cancel_event=cancel
+        )
 
     @override
     async def move(self, bucket: str, source_path: str, destination_path: str) -> None:
@@ -238,7 +244,7 @@ class S3ObjectStore(FileStoragePort):
         )
         return self._signer_client
 
-    def _save_sync(self, command: SaveFileCommand) -> StoredFile:
+    def _save_sync(self, command: SaveFileCommand, cancel: Event) -> StoredFile:
         digest = sha256()
         byte_size = 0
         attributes: dict[str, str] = {}
@@ -248,13 +254,15 @@ class S3ObjectStore(FileStoragePort):
         attributes["Content-Type"] = command.content_type
 
         with SpooledTemporaryFile(max_size=32 * 1024 * 1024) as temp:
-            while chunk := command.stream.read(1024 * 1024):
+            for chunk in save_chunks(command.stream, cancel):
                 digest.update(chunk)
                 byte_size += len(chunk)
                 _ = temp.write(chunk)
             _ = temp.seek(0)
             try:
-                result = self._store_for(command.bucket).put(
+                store = self._store_for(command.bucket)
+                check_cancelled(cancel)
+                result = store.put(
                     command.path,
                     temp,
                     attributes=attributes,

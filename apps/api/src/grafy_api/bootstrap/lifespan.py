@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI
+from grafy_workbench.code.docker_runner import cleanup_orphaned_containers
 from grafy_core.plugins import PluginRegistry
 from grafy_persistence.database import Database
 from starlette.types import Lifespan
@@ -42,6 +43,14 @@ def create_lifespan(
             required=settings.app.require_single_api_owner,
         )
         try:
+            if (
+                owner_lease is not None
+                and settings.code_execution.code_execution_enabled
+            ):
+                await cleanup_orphaned_containers(
+                    settings.code_execution.code_execution_docker_binary,
+                    settings.app.workspace,
+                )
             resources = await build_app_resources(
                 settings=settings,
                 database=database,

@@ -8,6 +8,7 @@ from grafy_shared.config import (
     AppConfig,
     AuthConfig,
     CatalogConfig,
+    CodeExecutionConfig,
     EgressConfig,
     ExecutionConfig,
     FeedbackConfig,
@@ -29,6 +30,7 @@ CONFIG_SECTIONS: tuple[
         AppConfig
         | AuthConfig
         | CatalogConfig
+        | CodeExecutionConfig
         | KeysConfig
         | ExecutionConfig
         | ProviderCacheConfig
@@ -46,6 +48,7 @@ CONFIG_SECTIONS: tuple[
     AppConfig,
     AuthConfig,
     CatalogConfig,
+    CodeExecutionConfig,
     KeysConfig,
     ExecutionConfig,
     ProviderCacheConfig,
@@ -375,3 +378,57 @@ def test_tracing_settings_can_be_constructed_by_field_name() -> None:
     assert config.otel_enabled is True
     assert config.otel_exporter_otlp_endpoint == "http://collector:4318"
     assert config.logfire_token == SecretStr("pylf_v1_us_x")
+
+
+def test_python_environments_replace_the_deployment_allowlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRAFY_CODE_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv(
+        "GRAFY_CODE_EXECUTION_ENVIRONMENTS",
+        '{"research":{"title":"Research","image":"approved:1","max_cpus":0.5}}',
+    )
+
+    section = CodeExecutionConfig()
+
+    assert section.code_execution_enabled
+    assert list(section.code_execution_environments) == ["research"]
+    assert section.code_execution_environments["research"].max_cpus == 0.5
+
+
+@pytest.mark.parametrize(
+    ("local", "host", "message"),
+    [
+        (
+            None,
+            "/srv/runs",
+            "GRAFY_CODE_EXECUTION_STAGING_HOST_DIR requires GRAFY_CODE_EXECUTION_STAGING_DIR",
+        ),
+        ("relative", None, "absolute"),
+        ("/runs", "relative", "absolute"),
+        ("/runs,unsafe", None, "commas"),
+        ("/runs", "/srv/runs,unsafe", "commas"),
+    ],
+)
+def test_invalid_python_staging_directories_are_rejected(
+    local: str | None, host: str | None, message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        CodeExecutionConfig(
+            code_execution_staging_dir=Path(local) if local else None,
+            code_execution_staging_host_dir=Path(host) if host else None,
+        )
+
+
+def test_python_staging_paths_bind_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRAFY_CODE_EXECUTION_STAGING_DIR", "/runs")
+    monkeypatch.setenv("GRAFY_CODE_EXECUTION_STAGING_HOST_DIR", "/srv/runs")
+    monkeypatch.delenv("GRAFY_CODE_EXECUTION_ENVIRONMENTS", raising=False)
+
+    section = CodeExecutionConfig()
+
+    assert section.code_execution_staging_dir == Path("/runs")
+    assert section.code_execution_staging_host_dir == Path("/srv/runs")
+    assert "matplotlib" in section.code_execution_environments["data-science"].packages

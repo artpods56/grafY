@@ -7,12 +7,93 @@ result back, so every plugin transform shares one interpretation of the
 pixels instead of reimplementing it.
 """
 
+import zlib
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageMath
 
 from grafy_core.nodes.context import UserFacingNodeError
+
+
+MAX_STAGED_PNG_PIXELS = 100_000_000
+
+
+_PNG_BLOCK = 64 * 1024
+
+
+def _verify_idat(path: Path, width: int, height: int, *, interlaced: bool) -> None:
+    # At most 16 bits per RGBA channel, plus one filter byte per scanline.
+    filters = height
+    if interlaced:
+        # Adam7 splits rows across passes at successive horizontal resolutions.
+        for spacing in (2, 4, 8):
+            if width > spacing // 2:
+                filters += (height + spacing - 1) // spacing
+    remaining = width * height * 8 + filters
+    decoder = zlib.decompressobj()
+    seen_idat = False
+    finished_idat = False
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        stream.seek(8)  # Pillow checked the signature and IHDR.
+        while True:
+            header = stream.read(8)
+            if len(header) != 8:
+                raise ValueError
+            length = int.from_bytes(header[:4], "big")
+            kind = header[4:]
+            if length > 0x7FFFFFFF or stream.tell() + length + 4 > size:
+                raise ValueError
+            if kind == b"IEND":
+                if (
+                    length
+                    or not decoder.eof
+                    or stream.read(5) != zlib.crc32(kind).to_bytes(4, "big")
+                ):
+                    raise ValueError
+                return
+            if kind != b"IDAT":
+                finished_idat = seen_idat
+                stream.seek(length + 4, 1)
+                continue
+            if finished_idat:
+                raise ValueError
+            seen_idat = True
+            while length:
+                data = stream.read(min(_PNG_BLOCK, length))
+                if not data:
+                    raise ValueError
+                length -= len(data)
+                while data:
+                    decoded = decoder.decompress(data, min(_PNG_BLOCK, remaining + 1))
+                    remaining -= len(decoded)
+                    if remaining < 0 or decoder.unused_data:
+                        raise ValueError
+                    data = decoder.unconsumed_tail
+            stream.seek(4, 1)  # Pillow verifies the CRC.
+
+
+def verify_staged_png(path: Path) -> None:
+    """Check a single, bounded PNG before accepting it as a raster artifact."""
+    try:
+        with Image.open(path, formats=("PNG",)) as image:
+            if getattr(image, "is_animated", False):
+                raise UserFacingNodeError("Expected a single PNG image.")
+            if image.width * image.height > MAX_STAGED_PNG_PIXELS:
+                raise UserFacingNodeError("The PNG image is too large.")
+            _verify_idat(
+                path,
+                image.width,
+                image.height,
+                interlaced=bool(image.info.get("interlace")),
+            )
+            image.verify()
+        with Image.open(path, formats=("PNG",)) as image:
+            image.load()  # pyright: ignore[reportUnknownMemberType]
+    except (OSError, SyntaxError, ValueError, zlib.error, Image.DecompressionBombError):
+        raise UserFacingNodeError("The PNG image is malformed or too large.") from None
 
 
 def _scale_16bit_to_8bit(value: Any) -> Any:
@@ -76,4 +157,5 @@ def encode_transform_png(image: Image.Image, *, width: int, height: int) -> byte
 __all__ = [
     "decode_transform_png",
     "encode_transform_png",
+    "verify_staged_png",
 ]

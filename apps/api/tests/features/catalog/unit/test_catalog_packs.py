@@ -24,7 +24,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("essentials", 15, 0),
         ("document_ocr", 3, 3),
         ("ai", 7, 1),
-        ("code", 1, 0),
+        ("code", 1, 1),
         ("maps", 14, 0),
         ("map_toponyms", 14, 5),
         ("subgraphs", 2, 0),

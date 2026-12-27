@@ -32,6 +32,11 @@ from grafy_persistence.adapters.repositories.provider_operations import (
 from grafy_persistence.database import Database, create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AuthConfig, EgressConfig, ProviderCacheConfig
+from grafy_core.nodes.field_options import FieldOption
+from grafy_workbench.code.docker_runner import (
+    resolve_image_digest,
+    retry_pending_removals,
+)
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
@@ -40,7 +45,11 @@ from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.bootstrap.resources import AppResources
 from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.bootstrap.storage import configured_file_storage
-from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
+from grafy_api.bootstrap.workbench import (
+    ComputationLimits,
+    build_workbench_components,
+    code_execution_policy,
+)
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.feedback.service import FeedbackService
@@ -235,7 +244,13 @@ async def build_app_resources(
     )
     # A field's choices are the node family's call, made with the node's own
     # secrets and the vault's egress-pinned client.
+    policy = code_execution_policy(settings.code_execution)
     node_field_options = NodeFieldOptionsService(
+        python_environments=tuple(
+            FieldOption(slug, spec.title) for slug, spec in policy.environments.items()
+        )
+        if policy.enabled
+        else (),
         node_secrets=node_secrets,
         credentials=credentials,
     )
@@ -256,6 +271,7 @@ async def build_app_resources(
         issue_tracker=issue_tracker,
     )
     workbench = build_workbench_components(
+        code_execution=policy,
         plugin_registry=registry,
         workspace=app.workspace,
         limits=ComputationLimits.from_config(settings.execution),
@@ -284,7 +300,11 @@ async def build_app_resources(
             workspace_id=workspace_id, uow_factory=new_unit_of_work
         ),
         facts=ApplicationFactsFactory(
-            registry=registry, digests=digests, secrets=node_secrets
+            registry=registry,
+            digests=digests,
+            secrets=node_secrets,
+            code_execution=policy,
+            resolve_image=resolve_image_digest,
         ),
         runners=workbench.runner_factory,
         events=ProjectRunEvents(hub=project_room_hub, uow_factory=new_unit_of_work),
@@ -347,6 +367,10 @@ async def run_periodic_cleanup(
     )
     while True:
         await asyncio.sleep(settings.auth.auth_cleanup_interval_seconds)
+        if settings.code_execution.code_execution_enabled:
+            await retry_pending_removals(
+                settings.code_execution.code_execution_docker_binary
+            )
         for event, operation, cleanup in cleanups:
             try:
                 _ = await cleanup()

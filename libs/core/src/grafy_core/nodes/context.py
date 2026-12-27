@@ -21,6 +21,7 @@ from grafy_core.ports.node_secrets import (
 
 if TYPE_CHECKING:
     from grafy_core.plugins import NodeSecretInput
+    from grafy_core.runtime.materialization import MaterializationProvenance
 
 
 MAX_NODE_PROGRESS_MESSAGE_LENGTH: Final = 1_000
@@ -302,6 +303,15 @@ class NodeExecutionContext:
     )
 
     actor_user_id: UUID | None = None
+    service_revision: str | None = None
+    # Staged outputs written inside run() need the same inputs and run metadata
+    # as values written later by the output persister.
+    input_provenance: "MaterializationProvenance | None" = dataclass_field(
+        default=None, repr=False, compare=False
+    )
+    artifact_metadata: Mapping[str, object] = dataclass_field(
+        default_factory=dict[str, object], repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "call_path", tuple(self.call_path))

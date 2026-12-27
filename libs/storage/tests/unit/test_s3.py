@@ -1,6 +1,8 @@
+import asyncio
 from collections.abc import Iterator
 from hashlib import sha256
 from io import BytesIO
+from threading import Event
 from typing import BinaryIO
 
 import pytest
@@ -239,3 +241,35 @@ def _command(content: bytes, *, allow_overwrite: bool = False) -> SaveFileComman
         metadata={"source": "unit-test", "original_filename": None},
         allow_overwrite=allow_overwrite,
     )
+
+
+async def test_cancelled_save_stops_reading_before_s3_put(
+    fake_s3: type[_FakeS3Store],
+) -> None:
+    loop = asyncio.get_running_loop()
+    reading = asyncio.Event()
+    release = Event()
+
+    class Reader(BytesIO):
+        reads = 0
+
+        def read(self, size: int | None = -1, /) -> bytes:
+            self.reads += 1
+            chunk = super().read(size)
+            loop.call_soon_threadsafe(reading.set)
+            release.wait()
+            return chunk
+
+    storage = _storage()
+    stream = Reader(b"x" * (1024 * 1024 + 1))
+    command = SaveFileCommand("files", "file.csv", stream, "text/csv", {})
+    task = asyncio.create_task(storage.save(command))
+    await reading.wait()
+
+    task.cancel()
+    loop.call_soon(release.set)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert stream.reads == 1
+    assert all(not store.put_modes for store in fake_s3.instances)
