@@ -35,6 +35,8 @@ def test_mcp_admits_only_a_bearer_personal_access_token(tmp_path: Path) -> None:
     assert admitted.status_code == 200, admitted.text
     names = {tool["name"] for tool in admitted.json()["result"]["tools"]}
     assert {
+        "reserve_upload",
+        "complete_upload",
         "get_workspace",
         "list_projects",
         "list_nodes",

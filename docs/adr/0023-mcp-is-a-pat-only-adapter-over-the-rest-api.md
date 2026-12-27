@@ -124,12 +124,16 @@ content route refuses an expired target before reading the body. The gateway's
 - Each tool call costs one extra PAT resolution per inner request. That is the
   per-request re-authorization ADR 0003 asks for.
 - MCP is single-Workspace per token. An agent that needs two Workspaces holds two tokens.
-- Tool arguments are bounded at 4 MiB per request; files larger than 2 MiB go through the
-  staged upload API, which `grafy_client.UploadClient.upload` streams from a path.
-- The adapter reaches only this API process, so `upload_file` serves the deployments
-  whose API receives upload bytes. Where the API hands out signed object-storage URLs,
-  no in-process client can PUT them and the tool refuses with that instruction; the
-  bytes go to the bucket from a client outside the process.
+- The JSON-RPC gate stays at 4 MiB. Only deployments that accept bytes at the API
+  support inline `upload_file`, up to 2 MiB decoded. Larger files and all uploads
+  on signed-URL deployments use `reserve_upload` and `complete_upload`. Both tools
+  call Workspace REST routes as the PAT holder. The deployment's staged limit
+  applies to the file.
+- The client streams the intervening PUT outside MCP. An API target requires
+  bearer authentication at the Grafy origin. A storage target is a short-lived,
+  create-only credential. The client sends the required headers without Grafy
+  credentials and keeps the URL out of logs. The adapter never contacts storage
+  or forwards the PAT to the bucket.
 
 ## Alternatives considered
 

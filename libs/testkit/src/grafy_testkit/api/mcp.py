@@ -21,6 +21,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
+from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import SecretStr
 
 from grafy_testkit.api.app import (
@@ -124,7 +125,9 @@ class Stage:
 
 
 @contextmanager
-def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
+def stage_for(
+    tmp_path: Path, name: str, *, span_exporter: SpanExporter | None = None
+) -> Generator[Stage]:
     database_url = create_db_url(tmp_path, name)
     settings = with_setting_values(
         Settings(
@@ -182,7 +185,9 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
             )
 
     workspace, other, editor, reader, blind, cookie, csrf_value = asyncio.run(prepare())
-    with client_with_overrides(settings=settings) as client:
+    with client_with_overrides(
+        settings=settings, span_exporter=span_exporter
+    ) as client:
         yield Stage(
             client=client,
             workspace=workspace,
