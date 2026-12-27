@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { LocateFixed } from "lucide-react";
+import { LocateFixed, Plus, Trash2 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { ColorWell } from "@/components/ui/color-field";
@@ -26,10 +26,16 @@ import type {
   CellSecretInputSpec,
   ServicePortPrompt,
 } from "../../cell-canvas/cell-contracts";
+import { createUuid } from "../../authoring/uuid";
 import {
+  buildDefaultForField,
+  evaluateVisibleWhen,
   fieldDisplayTitle,
   visibleSchemaFields,
   type ConnectedInputPortMap,
+  type ObjectListSchemaField,
+  type ObjectSchemaField,
+  type PrimitiveListSchemaField,
   type ScalarSchemaField,
   type SchemaField,
   type StringListSchemaField,
@@ -399,6 +405,55 @@ const s = stylex.create({
     margin: 0,
     fontSize: tokens.fontSizeXs,
     color: tokens.colorSubtle,
+  },
+  // --- Object list (array of objects, e.g. table.filter's conditions) ---
+  objectList: {
+    display: "grid",
+    gap: tokens.space3,
+    minWidth: 0,
+  },
+  objectListItem: {
+    display: "grid",
+    gap: tokens.space3,
+    minWidth: 0,
+    boxSizing: "border-box",
+    padding: tokens.space3,
+    borderRadius: tokens.radiusMd,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorDivider,
+    backgroundColor: tokens.colorSurfaceRaised,
+  },
+  objectListItemHead: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.space2,
+    minWidth: 0,
+  },
+  objectListItemTitle: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
+  },
+  objectListFields: {
+    display: "grid",
+    gap: tokens.space3,
+    minWidth: 0,
+  },
+  objectListAdd: {
+    display: "flex",
+    alignItems: "center",
+  },
+  primitiveListRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)",
+    gap: tokens.space2,
+    minWidth: 0,
   },
 });
 
@@ -773,6 +828,629 @@ function PortSchemaRepeatableSettingRow({
   );
 }
 
+// --- Object list (array of objects) -------------------------------------------
+
+function record(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+/** The items of an object-list field, each a record; a missing value builds the schema default. */
+function objectListItems(
+  field: ObjectListSchemaField,
+  value: unknown,
+): Record<string, unknown>[] {
+  const source = Array.isArray(value)
+    ? value
+    : buildDefaultForField(field, { generateId: createUuid });
+  return (Array.isArray(source) ? source : []).map(
+    (item) => record(item) ?? {},
+  );
+}
+
+/** "GeoPointCategory" → "Category": the noun a list adds one of. */
+function objectListItemNoun(field: ObjectListSchemaField): string {
+  if (!/^(?:[A-Z][a-z0-9]+){2,}$/.test(field.itemTitle)) return field.itemTitle;
+  return field.itemTitle.match(/[A-Z][a-z0-9]+$/)?.[0] ?? field.itemTitle;
+}
+
+type PrimitiveValue = string | number | boolean;
+type PrimitiveKind = "number" | "text" | "boolean";
+
+const PRIMITIVE_KIND_LABEL: Record<PrimitiveKind, string> = {
+  number: "Numbers",
+  text: "Text",
+  boolean: "Booleans",
+};
+
+function primitiveKinds(field: PrimitiveListSchemaField): PrimitiveKind[] {
+  const allowed = new Set(field.allowedTypes);
+  const kinds: PrimitiveKind[] = [];
+  if (allowed.has("number") || allowed.has("integer")) kinds.push("number");
+  if (allowed.has("string")) kinds.push("text");
+  if (allowed.has("boolean")) kinds.push("boolean");
+  return kinds;
+}
+
+function primitiveKindOf(
+  values: readonly PrimitiveValue[],
+  kinds: readonly PrimitiveKind[],
+): PrimitiveKind {
+  const fallback = kinds[0] ?? "text";
+  if (!values.length) return fallback;
+  if (values.every((value) => typeof value === "number")) return "number";
+  if (values.every((value) => typeof value === "boolean")) return "boolean";
+  return kinds.includes("text") ? "text" : fallback;
+}
+
+function parsePrimitiveDraft(
+  draft: string,
+  kind: PrimitiveKind,
+  field: PrimitiveListSchemaField,
+): PrimitiveValue[] | null {
+  const parts = draft
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const values: PrimitiveValue[] = [];
+  for (const part of parts) {
+    if (kind === "text") {
+      values.push(part);
+      continue;
+    }
+    if (kind === "boolean") {
+      const normalized = part.toLowerCase();
+      if (normalized !== "true" && normalized !== "false") return null;
+      values.push(normalized === "true");
+      continue;
+    }
+    const num = Number(part);
+    if (!Number.isFinite(num)) return null;
+    if (!field.allowedTypes.includes("number") && !Number.isInteger(num)) {
+      return null;
+    }
+    values.push(num);
+  }
+  if (values.length < (field.minItems ?? 0)) return null;
+  if (field.maxItems !== undefined && values.length > field.maxItems) {
+    return null;
+  }
+  return values;
+}
+
+function primitiveValues(value: unknown): PrimitiveValue[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is PrimitiveValue =>
+      typeof item === "string" ||
+      typeof item === "boolean" ||
+      (typeof item === "number" && Number.isFinite(item)),
+  );
+}
+
+/**
+ * Typed values as one comma-separated line at the pane's reading scale: the
+ * draft stays local while the person types, and only a list of the chosen
+ * kind is committed. Committing requires a real edit since the last sync or
+ * commit — focusing and blurring an untouched input never re-parses the
+ * draft, so comma-containing or mixed-type values are not rewritten — and a
+ * read-only input never commits at all.
+ */
+function PrimitiveListControl({
+  field,
+  value,
+  disabled,
+  onChange,
+}: {
+  field: PrimitiveListSchemaField;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: unknown) => void;
+}) {
+  const title = fieldDisplayTitle(field);
+  const kinds = primitiveKinds(field);
+  const values = primitiveValues(
+    Array.isArray(value) ? value : buildDefaultForField(field),
+  );
+  const signature = JSON.stringify(values);
+  const [synced, setSynced] = React.useState(signature);
+  const [draft, setDraft] = React.useState(() => values.join(", "));
+  const [kind, setKind] = React.useState(() => primitiveKindOf(values, kinds));
+  const [invalid, setInvalid] = React.useState(false);
+  const [dirty, setDirty] = React.useState(false);
+  if (synced !== signature) {
+    setSynced(signature);
+    setDraft(values.join(", "));
+    setKind(primitiveKindOf(values, kinds));
+    setInvalid(false);
+    setDirty(false);
+  }
+  const commit = (
+    nextDraft: string,
+    nextKind: PrimitiveKind,
+    force = false,
+  ) => {
+    if (disabled) return;
+    if (!force && !dirty) return;
+    const parsed = parsePrimitiveDraft(nextDraft, nextKind, field);
+    if (!parsed) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setDirty(false);
+    if (JSON.stringify(parsed) !== signature) onChange(parsed);
+  };
+  const input = (
+    <TextInput
+      value={draft}
+      readOnly={disabled}
+      aria-invalid={invalid || undefined}
+      aria-label={title}
+      placeholder={
+        kind === "number" ? "1, 2, 3" : kind === "boolean" ? "true" : "a, b"
+      }
+      onChange={(event) => {
+        setDraft(event.currentTarget.value);
+        setDirty(true);
+        setInvalid(false);
+      }}
+      onBlur={() => commit(draft, kind)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit(draft, kind);
+        }
+      }}
+    />
+  );
+  return (
+    <div {...stylex.props(s.settingRow)}>
+      <div {...stylex.props(s.settingHead)}>
+        <span {...stylex.props(s.settingLabel)}>{title}</span>
+      </div>
+      {kinds.length > 1 ? (
+        <div {...stylex.props(s.primitiveListRow)}>
+          <Select
+            size="md"
+            aria-label={`${title} value type`}
+            value={kind}
+            options={kinds.map((option) => ({
+              value: option,
+              label: PRIMITIVE_KIND_LABEL[option],
+            }))}
+            disabled={disabled}
+            onValueChange={(next) => {
+              const nextKind = next as PrimitiveKind;
+              setKind(nextKind);
+              // Reinterpreting the draft as another type is an explicit edit.
+              commit(draft, nextKind, true);
+            }}
+          />
+          {input}
+        </div>
+      ) : (
+        input
+      )}
+      {invalid ? (
+        <p {...stylex.props(s.settingError)}>
+          Enter comma-separated values of the selected type.
+        </p>
+      ) : null}
+      {field.description ? (
+        <p {...stylex.props(s.settingNote)}>{field.description}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A column picker inside an object-list item. Like `PortColumnSettingRow` but
+ * without its own `data-config-field` wrapper: the parent `NestedFieldRow`
+ * already marks the item path.
+ */
+function NestedColumnPickerRow({
+  field,
+  value,
+  disabled,
+  source,
+  scope,
+  onChange,
+}: {
+  field: ScalarSchemaField | StringListSchemaField;
+  value: unknown;
+  disabled: boolean;
+  source: PortTableSource | undefined;
+  scope: TableColumnFetchScope | null;
+  onChange: (value: unknown) => void;
+}) {
+  const columnFromPort = field.columnFromPort!;
+  const state = usePortTableColumns(source, scope);
+  const title = fieldDisplayTitle(field);
+  if (field.type === "string-list") {
+    return (
+      <PortMultiPickerField
+        size="md"
+        title={title}
+        label={title}
+        description={field.description ?? undefined}
+        value={value}
+        readOnly={disabled}
+        state={state}
+        onChange={onChange}
+      />
+    );
+  }
+  return (
+    <ColumnPickerField
+      size="md"
+      title={title}
+      label={title}
+      description={field.description ?? undefined}
+      value={value}
+      nullable={field.nullable}
+      placeholder={
+        typeof field.examples?.[0] === "string"
+          ? field.examples[0]
+          : typeof field.defaultValue === "string"
+            ? field.defaultValue
+            : undefined
+      }
+      minLength={field.minLength}
+      maxLength={field.maxLength}
+      readOnly={disabled}
+      valueTypes={columnFromPort.valueTypes}
+      state={state}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * One field inside an object-list item, at the pane's reading scale. Unlike
+ * the top-level `SettingRow`, `visibleWhen` reads the item's own sibling
+ * values, and the data attribute carries the item path (`conditions.0.column`).
+ */
+function NestedFieldRow({
+  field,
+  value,
+  path,
+  disabled,
+  portTableSources,
+  tableColumnScope,
+  onChange,
+}: {
+  field: SchemaField;
+  value: unknown;
+  path: string;
+  disabled: boolean;
+  portTableSources?: Readonly<Record<string, PortTableSource>>;
+  tableColumnScope?: TableColumnFetchScope | null;
+  onChange: (value: unknown) => void;
+}) {
+  const labelId = React.useId();
+  const title = fieldDisplayTitle(field);
+  const description = field.description ?? undefined;
+  const marker = { "data-config-field": path };
+
+  // Column picker: the field names a column of the table on an input port.
+  if (
+    (field.type === "string" || field.type === "string-list") &&
+    field.columnFromPort !== undefined &&
+    !field.enumValues?.length
+  ) {
+    const columnFromPort = field.columnFromPort;
+    const source = portTableSources?.[columnFromPort.port];
+    return (
+      <div {...marker}>
+        <NestedColumnPickerRow
+          field={field}
+          value={value}
+          disabled={disabled}
+          source={source}
+          scope={tableColumnScope ?? null}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
+
+  // Switch: its own label, the note under it.
+  if (field.type === "boolean") {
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <Switch
+            size="sm"
+            label={title}
+            checked={value === true}
+            disabled={disabled}
+            onCheckedChange={(checked) => onChange(checked)}
+          />
+        </div>
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  // Segmented enum.
+  if (field.enumValues?.length && field.widget === "segmented") {
+    const options = enumOptions(field).map((option) => ({
+      value: option.value,
+      label: option.label,
+    }));
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <span id={labelId} {...stylex.props(s.settingLabel)}>
+            {title}
+          </span>
+        </div>
+        <SegmentedControl
+          aria-label={title}
+          size="sm"
+          value={value == null ? "" : String(value)}
+          options={options}
+          disabled={disabled}
+          onValueChange={(next) => onChange(enumValueFor(field, next))}
+        />
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  // Primitive list (comma-separated typed values).
+  if (field.type === "primitive-list") {
+    return (
+      <div {...marker}>
+        <PrimitiveListControl
+          field={field}
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
+
+  // Everything else is a labelled field.
+  let control: React.ReactNode;
+  switch (field.type) {
+    case "string":
+    case "number":
+    case "integer": {
+      if (field.enumValues?.length) {
+        control = (
+          <Select
+            size="md"
+            block
+            value={value == null ? (field.nullable ? "" : null) : String(value)}
+            options={enumOptions(field)}
+            placeholder="Choose…"
+            disabled={disabled}
+            onValueChange={(next) => onChange(enumValueFor(field, next))}
+          />
+        );
+      } else if (field.type === "string") {
+        const multiline =
+          field.widget === "textarea" || field.format === "textarea";
+        const text = typeof value === "string" ? value : "";
+        control = multiline ? (
+          <TextArea
+            value={text}
+            rows={3}
+            readOnly={disabled}
+            placeholder={
+              typeof field.examples?.[0] === "string"
+                ? field.examples[0]
+                : undefined
+            }
+            onChange={(event) => onChange(event.currentTarget.value)}
+          />
+        ) : (
+          <TextInput
+            value={text}
+            readOnly={disabled}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onChange(event.currentTarget.value)
+            }
+          />
+        );
+      } else {
+        control = (
+          <NumberInput
+            value={value}
+            integer={field.type === "integer"}
+            offset={field.widget === "one-based-integer" ? 1 : 0}
+            nullable={field.nullable}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        );
+      }
+      break;
+    }
+    case "string-list":
+      control = (
+        <StringListControl
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
+      break;
+    default:
+      control = (
+        <JsonControl
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          onInvalid={() => {}}
+        />
+      );
+  }
+
+  return (
+    <div {...marker}>
+      <Field label={title} description={description}>
+        {control}
+      </Field>
+    </div>
+  );
+}
+
+/**
+ * An array of objects (e.g. `table.filter@1`'s `conditions`), each item drawn
+ * as a card with its own header, remove button, and nested fields. New items
+ * start from the item fields' defaults plus any const and auto-id fields.
+ */
+function ObjectListControl({
+  field,
+  value,
+  disabled,
+  portTableSources,
+  tableColumnScope,
+  connectedConfigPorts,
+  onChange,
+}: {
+  field: ObjectListSchemaField;
+  value: unknown;
+  disabled: boolean;
+  portTableSources?: Readonly<Record<string, PortTableSource>>;
+  tableColumnScope?: TableColumnFetchScope | null;
+  connectedConfigPorts?: ConnectedInputPortMap;
+  onChange: (value: unknown) => void;
+}) {
+  const title = fieldDisplayTitle(field);
+  const noun = objectListItemNoun(field);
+  const items = objectListItems(field, value);
+  const canAdd =
+    !disabled &&
+    (field.maxItems === undefined || items.length < field.maxItems);
+  const canRemove = !disabled && items.length > (field.minItems ?? 0);
+
+  const commitItem = (index: number, name: string, next: unknown) =>
+    onChange(
+      items.map((item, itemIndex) =>
+        itemIndex === index
+          ? { ...field.itemConstFields, ...item, [name]: next }
+          : item,
+      ),
+    );
+
+  const addItem = () => {
+    const shape: ObjectSchemaField = {
+      type: "object",
+      name: field.name,
+      title: noun,
+      required: true,
+      nullable: false,
+      fields: field.itemFields,
+      ...(field.itemConstFields ? { constFields: field.itemConstFields } : {}),
+      ...(field.itemAutoIdFields
+        ? { autoIdFields: field.itemAutoIdFields }
+        : {}),
+    };
+    const next =
+      record(
+        buildDefaultForField(shape, {
+          index: items.length,
+          generateId: createUuid,
+        }),
+      ) ?? {};
+    onChange([...items, next]);
+  };
+
+  const removeItem = (index: number) =>
+    onChange(items.filter((_, itemIndex) => itemIndex !== index));
+
+  return (
+    <div data-config-field={field.name} {...stylex.props(s.settingRow)}>
+      <div {...stylex.props(s.settingHead)}>
+        <span {...stylex.props(s.settingLabel)}>{title}</span>
+        <span {...stylex.props(s.sectionCount)}>{items.length}</span>
+      </div>
+      {field.description ? (
+        <p {...stylex.props(s.settingNote)}>{field.description}</p>
+      ) : null}
+      <div {...stylex.props(s.objectList)}>
+        {items.map((item, index) => {
+          const itemName = `${noun} ${index + 1}`;
+          const itemPath = `${field.name}.${index}`;
+          const defaults = Object.fromEntries(
+            field.itemFields.map((child) => [child.name, child.defaultValue]),
+          );
+          const visibleFields = field.itemFields.filter(
+            (child) =>
+              !child.visibleWhen ||
+              evaluateVisibleWhen(
+                child.visibleWhen,
+                {
+                  config: item,
+                  connectedPorts: connectedConfigPorts,
+                },
+                defaults,
+              ),
+          );
+          return (
+            <div
+              key={typeof item.id === "string" ? item.id : index}
+              role="group"
+              aria-label={itemName}
+              data-config-item={itemPath}
+              {...stylex.props(s.objectListItem)}
+            >
+              <div {...stylex.props(s.objectListItemHead)}>
+                <span {...stylex.props(s.objectListItemTitle)}>{itemName}</span>
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  label={`Remove ${itemName.toLowerCase()}`}
+                  disabled={!canRemove}
+                  onClick={() => removeItem(index)}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                </IconButton>
+              </div>
+              <div {...stylex.props(s.objectListFields)}>
+                {visibleFields.map((child) => (
+                  <NestedFieldRow
+                    key={child.name}
+                    field={child}
+                    value={item[child.name] ?? child.defaultValue}
+                    path={`${itemPath}.${child.name}`}
+                    disabled={disabled}
+                    portTableSources={portTableSources}
+                    tableColumnScope={tableColumnScope}
+                    onChange={(next) => commitItem(index, child.name, next)}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        <div {...stylex.props(s.objectListAdd)}>
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={!canAdd}
+            onClick={addItem}
+          >
+            <Plus size={13} aria-hidden="true" />
+            Add {noun.toLowerCase()}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 1-click Auto-fill button for `table.apply_decisions` settings when the wired
  * `items` table schema is ready and at least one column field is still blank.
@@ -824,12 +1502,14 @@ function SettingRow({
   driven,
   portTableSources,
   tableColumnScope,
+  connectedConfigPorts,
   onChange,
 }: SettingControlProps & {
   builder?: BuilderEditorProps;
   driven: boolean;
   portTableSources?: Readonly<Record<string, PortTableSource>>;
   tableColumnScope?: TableColumnFetchScope | null;
+  connectedConfigPorts?: ConnectedInputPortMap;
 }) {
   const labelId = React.useId();
   const [jsonInvalid, setJsonInvalid] = React.useState(false);
@@ -891,6 +1571,21 @@ function SettingRow({
         aside={aside}
         source={portTableSources?.[field.schemaFieldFromPort.port]}
         scope={tableColumnScope ?? null}
+        onChange={onChange}
+      />
+    );
+  }
+
+  // Object list: an array of objects, each drawn as a card of nested fields.
+  if (field.type === "object-list" && field.widget !== "schema-fields") {
+    return (
+      <ObjectListControl
+        field={field}
+        value={value}
+        disabled={disabled}
+        portTableSources={portTableSources}
+        tableColumnScope={tableColumnScope}
+        connectedConfigPorts={connectedConfigPorts}
         onChange={onChange}
       />
     );
@@ -1580,6 +2275,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
           disabled={!canEdit || driven}
           portTableSources={portTableSources}
           tableColumnScope={tableColumnScope}
+          connectedConfigPorts={connectedConfigPorts}
           onChange={(value) => onConfigChange(field.name, value)}
         />
       );
@@ -1598,6 +2294,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
             disabled={!canEdit || driven}
             portTableSources={portTableSources}
             tableColumnScope={tableColumnScope}
+            connectedConfigPorts={connectedConfigPorts}
             onChange={change}
           />
         )}

@@ -123,10 +123,13 @@ visibility. Removing a map from the lookup's targets stops sending it pins.
 In Stage, panes whose artifacts share backend record lineage
 (`POST /artifacts/lineage/resolve`) link automatically across any number of
 intermediate steps (`table.match_places`, `table.apply_decisions`,
-`table.concat`, `gis.spatial_join`, `gis.table.to_features`, `gis.features.to_table`,
+`table.concat`, `table.filter`, `table.join`, `table.aggregate`,
+`gis.spatial_join`, `gis.table.to_features`, `gis.features.to_table`,
 `ocr.places_table`, `ocr.collect_map_places`, `ocr.georeference_places`,
 `ocr.filter_tiff_readings`, `table.transliterate_cyrillic`,
 `extract.from_table`) without drawing dashed selection links on Canvas.
+(`table.aggregate` produces grouped summary rows whose lineage maps each
+summary row back to all source rows in its group.)
 
 - **Bidirectional exact indices:** table clicks publish 0-based `row` indices;
   map clicks publish 0-based `feature` indices via `/geo/features.geojson?include_indices=1`

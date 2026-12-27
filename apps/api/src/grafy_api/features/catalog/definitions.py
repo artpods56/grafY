@@ -218,6 +218,9 @@ TASKS = (
         operators=(
             "table.import",
             "table.concat",
+            "table.filter",
+            "table.join",
+            "table.aggregate",
             "table.from_structured",
             "table.apply_decisions",
             "table.merge_by_key",
