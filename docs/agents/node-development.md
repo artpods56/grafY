@@ -3,7 +3,7 @@
 Tactical rules for adding or editing operators, builtin families, and plugins.
 For architecture rationale and ADR history, read
 [plugin-development.md](../design/plugin-development.md) and
-[ADR 0020](../adr/0020-projects-and-execution.md).
+[ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md).
 
 ## 1. Where a new node belongs
 
@@ -12,7 +12,7 @@ packages. Put the node in the package that owns its dependencies and domain:
 
 | Target | Put here when | Dependencies |
 | --- | --- | --- |
-| `libs/workbench/src/grafy_workbench/<family>/` | Broadly reusable, vendor-neutral builtin or consumer (`value`, `text`, `schema`, `table`, `image`, `extract`, `ocr`, `eval`, `sequence`, `file`) | `grafy-core` + `pydantic`, or a light family extra (`[image]` -> `pillow`, `[table]` -> `openpyxl`) |
+| `libs/workbench/src/grafy_workbench/<family>/` | Broadly reusable, vendor-neutral builtin or consumer (`value`, `text`, `schema`, `table`, `image`, `extract`, `ocr`, `eval`, `sequence`, `file`, `code`) | `grafy-core` + `pydantic`, or a light family extra (`[image]` -> `pillow`, `[table]` -> `openpyxl`) |
 | `plugins/ai/src/grafy_plugin_ai/<provider>/` | Vendor or model-gateway Service provider (`llm`, `mistral`, `reducto`, `litellm_ocr`, or a new provider subpackage) | Declared in `[project.optional-dependencies]` under the provider's extra (`_` -> `-`) |
 | `plugins/gis/src/grafy_plugin_gis/` | General-purpose GIS (vectors, maps, layers, masks, joins, WFS, gazetteers, geo eval) | `pyproj`, `shapely`, `pillow`, `httpx` |
 | `plugins/map_toponyms/src/grafy_plugin_map_toponyms/` | Historical map OCR and toponymy vertical pipeline | `pyproj`, `shapely`, `pillow`, `httpx` |
@@ -99,6 +99,10 @@ Hard rules enforced by `tests/architecture/test_import_boundaries.py`:
   `visible_when`, `when_port_artifact_type`, `dynamic_options`). Remember
   `tests/architecture/test_config_ui_contracts.py` validates hints against
   actual ports and `TableValueType`s.
+- **Instance-defined ports:** set `dynamic_ports_config_field` to the config
+  field holding the `DynamicPortManifest`. Keep fixed ports on the operator.
+  Cover changes to Graph interface derivation in the shared
+  `graph_interfaces.json` fixture ([ADR 0042](../adr/0042-instance-defined-ports-and-isolated-python-execution.md)).
 - **Variadic ports (`Plugs`):** when using
   `Plugs(variadic=True, instance=True, spare=True)`, pair every `Ref[T]` in
   the union with `RefSequence[T]`, require `.ordered` on sequences, and store

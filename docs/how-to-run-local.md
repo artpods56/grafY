@@ -23,6 +23,20 @@
 
 Ctrl-C or SIGTERM stops the supervised processes.
 
+## Run Python steps locally (optional)
+
+Python execution is disabled by default. With Docker running, build the
+default Data Science image from the repository root:
+
+```sh
+docker build -t grafy-python-data-science:local runtimes/python
+```
+
+Set `GRAFY_CODE_EXECUTION_ENABLED=true` in the local `.env` and restart
+`just dev`. Connect **Docker Python environment** to **Run Python code**.
+The API needs access to the Docker daemon. Remove the setting and restart
+to disable execution again.
+
 ## See traces
 
 `just traces` starts Jaeger in Docker, listening on loopback only. In `.env`, set:
