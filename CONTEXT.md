@@ -698,7 +698,11 @@ versioned, published, or executed in another process; the import name is still
 never catalog identity, and the slug is.
 See [ADR 0017](docs/adr/0017-plugins-are-application-code-in-process.md).
 
-Python execution and its presets are retired, and there is no SQL family.
+The legacy `external.python` Plugin and its presets remain retired. The builtin
+`code` family pairs `python.execute@1` with the deployment-controlled
+`code.docker@1` Provider for isolated Python execution
+([ADR 0042](docs/adr/0042-instance-defined-ports-and-isolated-python-execution.md)).
+There is no SQL family.
 Every registered node, builtin or Plugin, is identified by its operator id and
 version, the source it imports within its family package, and the locked
 third-party versions that source uses (ADR 0020). A deploy that changes none of
@@ -771,7 +775,7 @@ subscriptions (`catalog_visible: false`), so existing saved Projects hydrate
 and run cleanly. An operator id absent from the deployment registry is a
 compile error.
 
-Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
+Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, OCR, Eval, and Code. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior; deterministic builtins use exact caching, while user-authored `python.execute@1` defaults to `NEVER` with opt-in `deterministic_cache` (ADR 0042).
 Image owns the producer-neutral `image.raster@1`, `image.virtual_raster@1` and
 `image.regions@1` artifacts, the raster storage writer, and the deterministic decode that turns a
 `file.png@1` or `file.tiff@1` artifact into a raster. It also owns the pixel
@@ -827,6 +831,13 @@ runner builds in-process. The planner never schedules it, but walks through its
 settings, and key enter the consumer's fingerprint through
 `upstream_fingerprints`.
 _Avoid_: capability node, OCR vendor node as a synonym for every provider
+
+### Isolated Python execution
+
+Execution of a Graph author's Python function through the `PythonExecution`
+Service contract. The deployment controls which environments and resource
+limits are available. Only the submitted program runs in a disposable
+container. Authoring and signature checks work with execution disabled.
 
 ### Config input port
 
@@ -912,6 +923,13 @@ node shares one concrete binding owned by that node instance. Ports may
 carry one artifact, an ordered artifact sequence, or variadic incoming edges when
 explicitly declared. Port cardinality describes the value seen by one operator
 invocation; it does not decide how many times the operator runs.
+
+### Instance-defined port
+
+An artifact input or output declared by a node instance's configuration
+alongside the operator's fixed ports. It participates in wiring, binding and
+Graph interface derivation like any other artifact port. For `python.execute`,
+the applied function signature supplies these ports.
 
 ### Optional input and connection state
 
