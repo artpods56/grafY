@@ -17,6 +17,7 @@ import {
   type OpenSequenceSpreadLayout,
   type SpreadInsertTarget,
 } from "./cell-artifact-stacking";
+import { targetPortId } from "./cell-adapter-shared";
 import { plugRowOffset } from "./cell-card-geometry";
 import type {
   CellCardSurfaceData,
@@ -702,14 +703,19 @@ export function allCardPorts(
   if (surface?.kind !== "operator" || !surface.instancePlugGroups?.length) {
     return card.ports;
   }
-  const listed = new Set(card.ports.map((port) => port.id));
+  const listed = new Set(
+    card.ports
+      .filter((port) => port.direction === "input")
+      .map((port) => port.id),
+  );
   const extra: CellPort[] = [];
   for (const group of surface.instancePlugGroups) {
     group.plugs.forEach((plug, index) => {
-      const compositeId = `${group.portName}::${plug.plugId}`;
-      if (listed.has(plug.plugId) || listed.has(compositeId)) return;
+      const compositeId = targetPortId(group.portName, plug.plugId);
+      if (listed.has(compositeId)) return;
       extra.push({
         id: compositeId,
+        plug: { port: group.portName, id: plug.plugId },
         name: plug.label,
         direction: "input",
         rowOffset: plugRowOffset(group, index),

@@ -21,11 +21,11 @@ import type {
 import {
   collectionModesForShapes,
   declaredArtifactTypeVariables,
-  defaultNodeConfig,
   originCollectionModes,
   outputRunsPerItem,
   portHasInstancePlugs,
-  resolveInstancePortShapes,
+  resolveInstancePorts,
+  supportsMappedOutputs,
   type WorkflowArtifactTypeBindingInput,
   type WorkflowArtifactTypeBindings,
   type CallNodeSpec,
@@ -49,7 +49,7 @@ import {
 export interface ResolvedNodeSemantics {
   readonly nodeId: string;
   readonly node: AuthoredGraphNode;
-  /** Exact-version catalog spec with `shape_field` overrides applied, or null if unavailable. */
+  /** Exact-version spec with instance ports and shapes, or null if unavailable. */
   readonly spec: NodeSpec | null;
   /** Spec for display when rendering a card whose exact version moved (`spec` or operator-id fallback). */
   readonly displaySpec: NodeSpec | null;
@@ -115,15 +115,12 @@ export function operatorSpecKey(
   return `${operatorId}@${operatorVersion}`;
 }
 
-/** Resolve instance-specific `shape_field` overrides on a node's catalog spec. */
+/** Resolve the ports of a placed node from its catalog spec and saved config. */
 export function resolveSpecForNode(
   node: Pick<AuthoredGraphNode, "config">,
   spec: NodeSpec,
 ): NodeSpec {
-  return resolveInstancePortShapes(spec, {
-    ...defaultNodeConfig(spec),
-    ...(node.config ?? {}),
-  });
+  return resolveInstancePorts(spec, node.config ?? {});
 }
 
 function compatibilityEndpoints(
@@ -238,6 +235,23 @@ function readArtifactTypeBindings(
   return bindings;
 }
 
+function dynamicPortIssue(
+  catalog: NodeSpec,
+  spec: NodeSpec,
+  registry: ReadonlySet<string>,
+): string | null {
+  if (catalog.dynamic_ports_config_field == null) return null;
+  for (const direction of ["inputs", "outputs"] as const) {
+    for (const port of spec[direction].slice(catalog[direction].length)) {
+      if (!port.artifact_type) continue;
+      const key = artifactTypeKey(port.artifact_type);
+      if (!registry.has(key))
+        return `Artifact type ${key} on ${port.direction} “${port.name}” is unavailable.`;
+    }
+  }
+  return null;
+}
+
 function validateArtifactTypeBindings(
   node: AuthoredGraphNode,
   spec: NodeSpec,
@@ -327,11 +341,11 @@ export function resolveGraphSemantics(
   for (const node of document.nodes) {
     const identity = operatorSpecKey(node.operator_id, node.operator_version);
     const exactRaw = specsByKey.get(identity);
-    const fallbackRaw = exactRaw ?? specsByOperatorId.get(node.operator_id);
     const resolvedExact = exactRaw ? resolveSpecForNode(node, exactRaw) : null;
-    const displaySpec = fallbackRaw
-      ? resolveSpecForNode(node, fallbackRaw)
-      : null;
+    const fallbackRaw = specsByOperatorId.get(node.operator_id);
+    const displaySpec =
+      resolvedExact ??
+      (fallbackRaw ? resolveSpecForNode(node, fallbackRaw) : null);
 
     let compatibility: WorkflowNodeCompatibility;
     let artifactTypeBindings: WorkflowArtifactTypeBindings;
@@ -346,7 +360,7 @@ export function resolveGraphSemantics(
         persistedNode: structuredClone(node),
       };
       artifactTypeBindings = readArtifactTypeBindings(node);
-    } else if (!resolvedExact) {
+    } else if (!exactRaw || !resolvedExact) {
       compatibility = {
         status: "unsupported",
         issues: [
@@ -368,18 +382,20 @@ export function resolveGraphSemantics(
       };
       artifactTypeBindings = readArtifactTypeBindings(node);
     } else {
-      const plugIssue = validateInputPlugs(node, resolvedExact);
-      const bindingCheck = plugIssue
+      const contractIssue =
+        validateInputPlugs(node, resolvedExact) ??
+        dynamicPortIssue(exactRaw, resolvedExact, registryArtifactTypes);
+      const bindingCheck = contractIssue
         ? null
         : validateArtifactTypeBindings(
             node,
             resolvedExact,
             registryArtifactTypes,
           );
-      if (plugIssue) {
+      if (contractIssue) {
         compatibility = {
           status: "invalid",
-          issues: [plugIssue],
+          issues: [contractIssue],
           ...compatibilityEndpoints(node, document.edges),
           persistedNode: structuredClone(node),
         };
@@ -444,6 +460,24 @@ export function resolveGraphSemantics(
     }
   }
 
+  for (const origin of document.origins) {
+    const target = drafts.get(origin.to_node);
+    if (
+      target?.compatibility.status === "supported" &&
+      target.spec &&
+      !hasInputPort(target.spec, origin.to_port)
+    ) {
+      target.compatibility = {
+        status: "invalid",
+        issues: [
+          `A saved value points at input “${origin.to_port}”, which this step no longer has.`,
+        ],
+        ...compatibilityEndpoints(target.node, document.edges),
+        persistedNode: structuredClone(target.node),
+      };
+    }
+  }
+
   const resolveStep: CollectionStepResolver = (nodeId) => {
     const draft = drafts.get(nodeId);
     if (!draft || draft.compatibility.status !== "supported" || !draft.spec) {
@@ -453,6 +487,7 @@ export function resolveGraphSemantics(
     return {
       inputs: bindableInputPorts(spec),
       outputs: spec.outputs,
+      output_schema: spec.output_schema,
       port_steps: spec.port_steps,
     };
   };
@@ -472,6 +507,28 @@ export function resolveGraphSemantics(
     driverId: string,
     active: boolean,
   ) => {
+    const target = drafts.get(nodeId);
+    if (
+      !target?.spec ||
+      target.compatibility.status !== "supported" ||
+      !hasInputPort(target.spec, portName)
+    )
+      return;
+    if (!supportsMappedOutputs(target.spec, portName)) {
+      if (active) {
+        target.compatibility = {
+          status: "invalid",
+          issues: [
+            target.node.kind === "call"
+              ? `Input “${portName}” cannot run per item. Check the step’s outputs and connections inside the Graph.`
+              : `Input “${portName}” cannot run per item. Each output field must be an artifact port that produces one item.`,
+          ],
+          ...compatibilityEndpoints(target.node, document.edges),
+          persistedNode: structuredClone(target.node),
+        };
+      }
+      return;
+    }
     authoringMappedNodeIds.add(nodeId);
     const allPorts = allMappedPortsByNode.get(nodeId) ?? [];
     allPorts.push(portName);
@@ -585,9 +642,12 @@ export function resolveGraphSemantics(
     );
     const mode = edgeModeRepairs.get(edge.id) ?? edge.collection_mode;
     if (
-      collectionModesForShapes(sourceShape, targetPort, targetShape).includes(
-        mode,
-      )
+      collectionModesForShapes(
+        sourceShape,
+        targetPort,
+        targetShape,
+        target.spec,
+      ).includes(mode)
     )
       continue;
     for (const { end, side, port } of calls) {
@@ -633,8 +693,13 @@ export function resolveGraphSemantics(
     );
 
     const allowedCollectionModes =
-      sourcePort && targetPort
-        ? collectionModesForShapes(sourceShape, targetPort, targetShape)
+      sourcePort && targetPort && targetNode?.spec
+        ? collectionModesForShapes(
+            sourceShape,
+            targetPort,
+            targetShape,
+            targetNode.spec,
+          )
         : [];
 
     edges.set(edge.id, {
@@ -662,9 +727,10 @@ export function resolveGraphSemantics(
       : null;
     const valueShape: Port["shape"] =
       "item_refs" in origin.value ? "many" : "one";
-    const allowedCollectionModes = targetPort
-      ? originCollectionModes(targetPort, valueShape)
-      : [];
+    const allowedCollectionModes =
+      targetPort && targetNode?.spec
+        ? originCollectionModes(targetPort, valueShape, targetNode.spec)
+        : [];
     origins.set(origin.id, {
       originId: origin.id,
       origin,

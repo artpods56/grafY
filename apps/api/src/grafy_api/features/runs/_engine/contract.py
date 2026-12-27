@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.nodes.config_ports import config_input_port_map, is_config_port_name
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import CanvasNode
@@ -108,9 +109,17 @@ class NodeContractBinder:
         except NodeContractResolutionError as exc:
             raise NodeComputationError(
                 f"Node {graph_node.id!r} ({node.operator_id}@"
-                f"{node.operator_version}) has invalid artifact type "
-                f"bindings: {exc}"
+                f"{node.operator_version}) has an invalid contract: {exc}"
             ) from exc
+        if registration.dynamic_ports_config_field is not None:
+            for name, port in resolved_contracts.input_contract.ports.items():
+                if name not in node.input_contract.ports:
+                    self._check_dynamic_type(graph_node.id, "input", name, port.accepts)
+            for name, port in resolved_contracts.output_contract.ports.items():
+                if name not in node.output_contract.ports:
+                    self._check_dynamic_type(
+                        graph_node.id, "output", name, port.produces
+                    )
         view = ResolvedNodeContractView.of(node.operator_id, resolved_contracts)
         providers: Mapping[InstanceKey, ExpandedInstance] = (
             {} if service_sources is None else service_sources
@@ -144,7 +153,9 @@ class NodeContractBinder:
             item for item in all_incoming if not is_config_port_name(item.to_port)
         )
         invocation = derive_invocation(view, graph_node.id, incoming)
-        validate_input_plugs(node, graph_node, incoming)
+        validate_input_plugs(
+            resolved_contracts.input_contract.ports, graph_node, incoming
+        )
         slots, connections_by_port = resolve_input_slots(
             node_id=graph_node.id,
             incoming=incoming,
@@ -192,6 +203,15 @@ class NodeContractBinder:
             service_feeds=service_feeds,
             config_slots=config_slots,
         )
+
+    def _check_dynamic_type(
+        self, node_id: str, direction: str, name: str, key: object
+    ) -> None:
+        if isinstance(key, ArtifactTypeKey) and key not in self._artifact_types:
+            raise NodeComputationError(
+                f"Node {node_id!r} dynamic {direction} port {name!r} references "
+                f"unavailable artifact type {key.id}@{key.schema_version}"
+            )
 
     def bind_service_config(
         self,

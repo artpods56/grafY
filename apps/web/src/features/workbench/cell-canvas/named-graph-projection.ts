@@ -1,6 +1,5 @@
 import { t } from "@/lib/i18n";
 
-import { PLUG_SEPARATOR } from "./cell-adapter-shared";
 import type {
   CellCardSurfaceData,
   CellExecutionAppendixOutput,
@@ -115,12 +114,6 @@ function boundaryId(
   portId: string,
 ): string {
   return JSON.stringify([cardId, direction, portId]);
-}
-
-/** A plug belongs to the one port a call shows for all of its plugs. */
-function withoutPlug(portId: string): string {
-  const separator = portId.indexOf(PLUG_SEPARATOR);
-  return separator < 0 ? portId : portId.slice(0, separator);
 }
 
 /**
@@ -268,7 +261,11 @@ export function projectNamedGraphs(
     if (frameId === undefined || !capsule)
       return { cardId: card.id, portId: port.id };
     const publicPort = capsule.publicPorts.get(
-      boundaryId(card.id, port.direction, withoutPlug(port.id)),
+      boundaryId(
+        card.id,
+        port.direction,
+        port.plug?.port ?? port.portName ?? port.id,
+      ),
     );
     if (publicPort !== undefined)
       return { cardId: frameId, portId: publicPort };

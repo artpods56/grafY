@@ -58,7 +58,7 @@ const STEPS: Record<string, CollectionModeStep> = {
   },
   viewer: {
     inputs: [port("input", "image", "one")],
-    outputs: [],
+    outputs: [port("output", "preview", "one")],
   },
 };
 

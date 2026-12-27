@@ -11,6 +11,9 @@ import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { resolveArtifactDrop } from "../../artifacts/artifact-drop";
 import {
   acceptedPortShapes,
+  defaultNodeConfig,
+  resolveInstancePorts,
+  type MapTarget,
   portHasInstancePlugs,
 } from "../../authoring/types";
 
@@ -24,7 +27,7 @@ import {
 /** A list longer than this is split by hand (§14 R8). */
 export const MAX_LIST_REFS = 500;
 
-export interface UseInStepStep {
+export interface UseInStepStep extends MapTarget {
   readonly id: string;
   readonly title: string;
   readonly inputs: readonly Port[];
@@ -131,6 +134,7 @@ function listPayload(refs: readonly ArtifactRef[]) {
 
 /** How a port reads a list: one item at a time, or all together. */
 function portMode(
+  target: MapTarget,
   port: Port,
   bindings: Readonly<Record<string, ArtifactTypeKey>>,
   refs: readonly ArtifactRef[],
@@ -140,7 +144,13 @@ function portMode(
   if (portHasInstancePlugs(port)) return null;
   const payload = listPayload(refs);
   if (!payload) return null;
-  const resolution = resolveArtifactDrop(payload, port, bindings, conversions);
+  const resolution = resolveArtifactDrop(
+    payload,
+    port,
+    bindings,
+    conversions,
+    target,
+  );
   if (!resolution) return null;
   return resolution.collectionMode === "map" ? "map" : "direct";
 }
@@ -156,7 +166,13 @@ export function inStepTargets(ctx: UseInStepContext): {
   const targets: UseInStepTarget[] = [];
   for (const step of ctx.steps) {
     for (const port of step.inputs) {
-      const mode = portMode(port, step.bindings, ctx.refs, ctx.conversions);
+      const mode = portMode(
+        step,
+        port,
+        step.bindings,
+        ctx.refs,
+        ctx.conversions,
+      );
       if (!mode) continue;
       const origin = ctx.origins.find(
         (candidate) =>
@@ -186,19 +202,23 @@ export function inStepTargets(ctx: UseInStepContext): {
     }
   }
   const newSteps: UseInStepTarget[] = [];
-  for (const spec of ctx.catalog) {
+  for (const catalogSpec of ctx.catalog) {
+    const spec = resolveInstancePorts(
+      catalogSpec,
+      defaultNodeConfig(catalogSpec),
+    );
     const port = spec.inputs.find(
       (candidate) =>
-        portMode(candidate, {}, ctx.refs, ctx.conversions) !== null,
+        portMode(spec, candidate, {}, ctx.refs, ctx.conversions) !== null,
     );
     if (!port) continue;
-    const mode = portMode(port, {}, ctx.refs, ctx.conversions);
+    const mode = portMode(spec, port, {}, ctx.refs, ctx.conversions);
     if (!mode) continue;
     newSteps.push({
       key: `new:${spec.operator_id}@${spec.operator_version}:${port.name}`,
       kind: "new",
       nodeId: null,
-      spec,
+      spec: catalogSpec,
       portName: port.name,
       stepTitle: spec.title,
       portTitle: portTitle(port),

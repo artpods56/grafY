@@ -115,6 +115,7 @@ def _catalog_ports() -> FakePorts:
                     if "default" in schema
                 },
                 version=node["operator_version"],
+                dynamic_ports_config_field=node.get("dynamic_ports_config_field"),
             )
             for node in _FIXTURE["catalog"]
         }
@@ -631,3 +632,33 @@ def test_a_graph_that_borrows_an_engine_from_its_own_caller_is_not_callable() ->
     issues = callability_issues(canvas, "g", ports)
 
     assert [issue.kind for issue in issues] == ["external_service_cycle"]
+
+
+def test_calls_qualify_colliding_dynamic_ports_by_the_call_that_exposes_them() -> None:
+    canvas = _CANVAS.with_changes(
+        graphs=(*_CANVAS.graphs, make_graph("outer")),
+        nodes=(
+            *_CANVAS.nodes,
+            *in_graph(
+                "outer",
+                make_call("dynamic-first", "dynamic"),
+                make_call("dynamic-second", "dynamic"),
+            ),
+        ),
+    )
+
+    interface = graph_interface(canvas, "outer", _catalog_ports())
+
+    assert [port.name for port in interface.inputs] == [
+        "engine@dynamic-first",
+        "query@dynamic-first",
+        "engine@dynamic-second",
+        "query@dynamic-second",
+    ]
+    assert [port.name for port in interface.outputs] == [
+        "results@dynamic-first",
+        "results@dynamic-second",
+    ]
+    assert interface.outputs[1].source == PortSource(
+        ("dynamic-second",), "dynamic.step", "results"
+    )

@@ -6,7 +6,9 @@ from uuid import UUID
 
 from fastmcp.exceptions import ToolError
 from grafy_client import NodeCatalog, callability_issues, graph_interface
+from grafy_client.graph_ports import resolve_catalog_ports
 from grafy_core.domain.graph_documents import (
+    CanvasNode,
     ProjectView,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceLiveTool,
@@ -38,17 +40,18 @@ def resolve_target(source: GraphPresentationViewPaneSourceLiveTool) -> ToolTarge
 
 
 def _catalog_outputs(
-    catalog: NodeCatalog, operator_id: str, operator_version: int
+    catalog: NodeCatalog, instance: CanvasNode
 ) -> tuple[list[str], bool, list[str], list[str]] | None:
     for node in catalog.nodes:
         if (node.operator_id, node.operator_version) == (
-            operator_id,
-            operator_version,
+            instance.operator_id,
+            instance.operator_version,
         ):
+            ports = resolve_catalog_ports(instance, node)
             return (
-                [port.name for port in node.outputs],
+                [port.name for port in ports.outputs],
                 node.has_http_egress,
-                [f"{port.name}{'' if port.required else '?'}" for port in node.inputs],
+                [f"{port.name}{'' if port.required else '?'}" for port in ports.inputs],
                 [port.config_field or port.name for port in node.config_input_ports],
             )
     return None
@@ -108,7 +111,7 @@ def _describe_target(
     if node is None:
         problems.append(f"The canvas has no node {target.node_id!r}")
         return described, problems
-    listed = _catalog_outputs(catalog, node.operator_id, node.operator_version)
+    listed = _catalog_outputs(catalog, node)
     if listed is None:
         return described, problems
     outputs, egress, inputs, config_inputs = listed
@@ -148,7 +151,7 @@ def _pane_problems(
         if node is None:
             return [f"{label}: no node {source.node_id!r} on this canvas"]
         if source.kind == "output":
-            listed = _catalog_outputs(catalog, node.operator_id, node.operator_version)
+            listed = _catalog_outputs(catalog, node)
             if listed is not None and source.port not in listed[0]:
                 return [
                     f"{label}: node {node.id!r} has no output {source.port!r}; "

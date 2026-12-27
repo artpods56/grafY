@@ -54,6 +54,7 @@ from grafy_core.nodes import (
     ArtifactTypeVariable,
     ConfigContract,
     Node,
+    NodeContractError,
     NodeExecutionContext,
     derive_input_contract,
     derive_output_contract,
@@ -223,6 +224,41 @@ class NodeRegistration:
     field_options: Mapping[str, NodeFieldOptionsProvider] = field(
         default_factory=dict[str, NodeFieldOptionsProvider], repr=False, compare=False
     )
+    dynamic_ports_config_field: str | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        field_name = self.node_class.dynamic_ports_config_field
+        if field_name is None:
+            return
+        if field_name not in self.node_class.config_contract.model.model_fields:
+            raise NodeContractError(
+                f"Node {self.node_class.operator_id!r} dynamic ports config field "
+                f"{field_name!r} does not exist"
+            )
+        if self.role == "provider":
+            raise NodeContractError(
+                "A service provider cannot have dynamic artifact ports"
+            )
+        # Catalog clients must be able to reserve every static model key from
+        # the listed ports, even when a model has no usable JSON schema.
+        for direction, contract in (
+            ("input", self.node_class.input_contract),
+            ("output", self.node_class.output_contract),
+        ):
+            for name, info in contract.model.model_fields.items():
+                if name not in contract.ports:
+                    raise NodeContractError(
+                        f"Node {self.node_class.operator_id!r} with dynamic ports "
+                        f"declares {direction} model non-port field {name!r}"
+                    )
+                aliases = (info.alias, info.validation_alias, info.serialization_alias)
+                if any(alias is not None and alias != name for alias in aliases):
+                    raise NodeContractError(
+                        f"Node {self.node_class.operator_id!r} with dynamic ports "
+                        f"has {direction} field {name!r} with an alias that differs "
+                        "from its port name"
+                    )
+        object.__setattr__(self, "dynamic_ports_config_field", field_name)
 
     @property
     def plugin_slug(self) -> str:
@@ -256,12 +292,14 @@ class NodeRegistration:
     def config_input_ports(self) -> tuple[ConfigInputPort, ...]:
         """The config settings an edge or an origin may set (``config.<field>``).
 
-        A field a credential lookup, an egress origin or a port shape reads stays
+        A field that chooses credentials, egress, port shapes or instance ports stays
         typed in: each decides what the node may reach or how it is wired before
         any value arrives.
         """
 
         excluded: set[str] = set()
+        if self.dynamic_ports_config_field is not None:
+            excluded.add(self.dynamic_ports_config_field)
         for secret in self.secret_inputs:
             excluded.update(secret.config_dependencies)
         if self.http_egress is not None:

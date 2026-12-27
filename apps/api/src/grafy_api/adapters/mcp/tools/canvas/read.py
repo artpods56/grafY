@@ -4,12 +4,61 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from grafy_client import CatalogPortResolver, NodeCatalog, ProjectHead
-from grafy_core.domain.graph_documents import CanvasGraph
-from grafy_core.kernel.interface import CanvasInterfaces
+from grafy_client.graph_ports import resolve_catalog_ports
+from grafy_core.domain.graph_documents import CanvasGraph, CanvasNode
+from grafy_core.kernel.interface import CanvasInterfaces, InterfacePort, PortContract
 
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import grafy, graph_of, type_label
+
+
+def placed_port(
+    port: InterfacePort | PortContract, *, mapped: bool = False
+) -> dict[str, Any]:
+    """A port on the canvas. A generic port's type is the variable to bind."""
+    contract = port.contract if isinstance(port, InterfacePort) else port
+    if contract.kind == "service":
+        type_name = " | ".join(
+            f"{key.id}@{key.version}" for key in contract.service_contracts
+        )
+    elif contract.artifact_type is None:
+        type_name = contract.artifact_type_variable
+    else:
+        type_name = type_label(contract.artifact_type)
+    listed = mapped and contract.kind == "artifact"
+    return {
+        "name": port.name,
+        "title": port.title,
+        "kind": contract.kind,
+        "type": type_name,
+        "required": contract.required,
+        "shape": "many" if listed else contract.shape.value,
+        "accepted_shapes": ["many"]
+        if listed
+        else [shape.value for shape in contract.accepted_shapes],
+        "instance_plugs": contract.instance_plugs,
+        "exclusive_group": contract.exclusive_group,
+    }
+
+
+def _instance_ports(
+    node: CanvasNode, resolver: CatalogPortResolver, mapped: bool
+) -> dict[str, Any]:
+    listed = resolver.listed_node(node)
+    if (
+        node.kind != "builtin"
+        or listed is None
+        or listed.dynamic_ports_config_field is None
+    ):
+        return {}
+    ports = resolve_catalog_ports(node, listed)
+    return {
+        "ports": {
+            "inputs": [placed_port(port) for port in ports.inputs],
+            "outputs": [placed_port(port, mapped=mapped) for port in ports.outputs],
+        }
+    }
 
 
 def _port_label(node: str, port: str, plug: str | None = None) -> str:
@@ -34,7 +83,16 @@ def canvas_view(
 ) -> dict[str, Any]:
     """The canvas, or one Graph of it with the wires that cross its frame."""
     canvas = head.document
-    interfaces = CanvasInterfaces(canvas, CatalogPortResolver(catalog))
+    resolver = CatalogPortResolver(catalog)
+    interfaces = CanvasInterfaces(canvas, resolver)
+    mapped = {
+        edge.to_node
+        for edge in canvas.edges
+        if edge.enabled and edge.collection_mode == "map"
+    }
+    mapped.update(
+        origin.to_node for origin in canvas.origins if origin.collection_mode == "map"
+    )
     graphs = canvas.graphs if graph_id is None else (graph_of(canvas, graph_id),)
     nodes, cards, notes = canvas.nodes, canvas.cards, canvas.notes
     if graph_id is not None:
@@ -55,6 +113,7 @@ def canvas_view(
                 "y": node.position.y,
                 **({} if node.layout is None else {"layout": node.layout.model_dump()}),
                 "config": node.config_dict(),
+                **_instance_ports(node, resolver, node.id in mapped),
                 **(
                     {}
                     if not node.artifact_type_bindings
@@ -107,6 +166,11 @@ def canvas_view(
                 "id": origin.id,
                 "to": _port_label(origin.to_node, origin.to_port, origin.to_plug),
                 "value": origin.value.model_dump(mode="json"),
+                **(
+                    {}
+                    if origin.collection_mode == "direct"
+                    else {"collection_mode": origin.collection_mode}
+                ),
                 **(
                     {}
                     if origin.source_card_ids is None
@@ -172,11 +236,11 @@ async def get_canvas(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """The Project's canvas: its Graphs (named frames), nodes with positions and
-    config, wires (`node.port` -> `node.port`), placed artifacts, cards, card bindings
-    and notes. `graph_id` on an item names the Graph it is in, null when it stands
-    loose. `cannot_run_as_step` says why no call node may run a Graph. Use the ids it
-    lists with every other canvas tool."""
+    """Read the Project's Graphs, nodes, wires, placed artifacts, cards and notes.
+    Nodes show their position and config. Operators with instance-defined ports
+    also show their resolved `ports`. Wires use `node.port` at each end.
+    An item's `graph_id` is null when it stands loose. `cannot_run_as_step` says
+    why no call node may run a Graph. Use these ids with other canvas tools."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, project_id)
         catalog = await client.catalog.get(workspace_id)

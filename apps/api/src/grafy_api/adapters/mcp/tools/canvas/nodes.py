@@ -3,13 +3,17 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from grafy_client import GraphBuilder, graph_interface, place_new_items
+from grafy_client import (
+    CatalogPortResolver,
+    GraphBuilder,
+    graph_interface,
+    place_new_items,
+)
 from grafy_core.domain.graph_documents import (
     CanvasNode,
     GraphArtifactTypeBinding,
     GraphPoint,
 )
-from grafy_core.kernel.interface import InterfacePort
 from grafy_core.kernel.project import (
     CALL_NODE_KIND,
     CALL_NODE_OPERATOR_VERSION,
@@ -17,16 +21,16 @@ from grafy_core.kernel.project import (
 )
 from pydantic import Field
 
-from grafy_api.adapters.mcp.context import grafy, graph_of, type_key, type_label
+from grafy_api.adapters.mcp.context import grafy, graph_of, type_key
 from grafy_api.adapters.mcp.tools.authoring import NodeSpec, point
 
 from grafy_api.adapters.mcp.tools.canvas.editing import (
     commit,
     edit,
     node_or_raise,
-    validate_config,
     validated,
 )
+from grafy_api.adapters.mcp.tools.canvas.read import placed_port
 
 
 async def add_nodes(
@@ -135,8 +139,8 @@ async def add_call_node(
     in it feeds and every output nothing in it reads. `ports` in the result lists
     what wiring needs: names, titles, types, whether each is required, and shapes. A
     port with `instance_plugs` takes one plug per connection. Of the inputs that
-    share an `exclusive_group`, wire at most one. Wire them by those names with
-    `apply_project_commands` (an `add_edge`). Refused, with the reason, when the
+    share an `exclusive_group`, wire at most one. Use the exposed names with
+    `connect` or `place_artifacts`. Refused, with the reason, when the
     Graph cannot run as one step or would run itself."""
     call = CanvasNode(
         kind=CALL_NODE_KIND,
@@ -162,34 +166,10 @@ async def add_call_node(
     # that cannot run as one step.
     face = graph_interface(head.document, callee_graph_id, catalog)
     ports = {
-        "inputs": [_placed_port(port) for port in face.inputs],
-        "outputs": [_placed_port(port) for port in face.outputs],
+        "inputs": [placed_port(port) for port in face.inputs],
+        "outputs": [placed_port(port) for port in face.outputs],
     }
     return {**result, "ports": ports}
-
-
-def _placed_port(port: InterfacePort) -> dict[str, Any]:
-    """One port of a call node. A generic port's type is the variable to bind."""
-    contract = port.contract
-    if contract.kind == "service":
-        type_name = " | ".join(
-            f"{key.id}@{key.version}" for key in contract.service_contracts
-        )
-    elif contract.artifact_type is None:
-        type_name = contract.artifact_type_variable
-    else:
-        type_name = type_label(contract.artifact_type)
-    return {
-        "name": port.name,
-        "title": port.title,
-        "kind": contract.kind,
-        "type": type_name,
-        "required": contract.required,
-        "shape": contract.shape.value,
-        "accepted_shapes": [shape.value for shape in contract.accepted_shapes],
-        "instance_plugs": contract.instance_plugs,
-        "exclusive_group": contract.exclusive_group,
-    }
 
 
 async def configure_node(
@@ -214,8 +194,17 @@ async def configure_node(
         merged = {**node.config_dict(), **config}
         for field in unset or []:
             merged.pop(field, None)
-        validate_config(catalog, node, merged)
-        after = head.document.replace_node(node.model_copy(update={"config": merged}))
+        if (
+            node.kind == "builtin"
+            and CatalogPortResolver(catalog).listed_node(node) is not None
+        ):
+            builder = GraphBuilder.from_document(catalog, head.document)
+            builder.configure_node(builder.node(node_id), merged)
+            after = builder.build(require_complete=False)
+        else:
+            after = head.document.replace_node(
+                node.model_copy(update={"config": merged})
+            )
         return await commit(client, workspace_id, project_id, head, after)
 
 

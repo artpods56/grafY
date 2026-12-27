@@ -199,6 +199,26 @@
       ],
       "outputs": [],
       "config_input_ports": []
+    },
+    {
+      "origin": "builtin",
+      "role": "operator",
+      "operator_id": "demo.dynamic",
+      "operator_version": 1,
+      "plugin_slug": "demo",
+      "pack_slugs": ["demo"],
+      "task_slugs": [],
+      "title": "Dynamic",
+      "description": "Choose the artifact ports for this step.",
+      "dynamic_ports_config_field": "ports",
+      "config_schema": {"type": "object", "properties": {"ports": {"type": "object"}}},
+      "input_schema": {"type": "object"},
+      "output_schema": {"type": "object"},
+      "inputs": [
+        {"name": "engine", "title": "Engine", "description": null, "direction": "input", "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null, "shape_field": null}
+      ],
+      "outputs": [],
+      "config_input_ports": []
     }
   ],
   "project": {
@@ -263,7 +283,10 @@
       {"id": "lost-list", "name": "A list that exists only through a wire from outside cannot be relied on in a call"},
       {"id": "engine-with-wired-setting", "name": "A borrowed engine with a connected setting cannot be shared by calls"},
       {"id": "engine-shop", "name": "A Graph that hands out an engine but cannot be called"},
-      {"id": "engine-from-uncallable", "name": "An engine borrowed from a call that cannot run cannot be shared"}
+      {"id": "engine-from-uncallable", "name": "An engine borrowed from a call that cannot run cannot be shared"},
+      {"id": "dynamic", "name": "Instance ports alongside an engine"},
+      {"id": "dynamic-map", "name": "Mapping an instance input widens the output"},
+      {"id": "dynamic-empty", "name": "Without a manifest only the engine remains"}
     ],
     "nodes": [
       {"kind": "builtin", "id": "unfed.lookup", "graph_id": "unfed", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
@@ -357,7 +380,10 @@
       {"kind": "builtin", "id": "engine-shop.engine", "graph_id": "engine-shop", "operator_id": "demo.engine", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
       {"kind": "builtin", "id": "engine-shop.lookup", "graph_id": "engine-shop", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
       {"kind": "call", "id": "loose.shop", "graph_id": null, "operator_id": "engine-shop", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
-      {"kind": "builtin", "id": "engine-from-uncallable.lookup", "graph_id": "engine-from-uncallable", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
+      {"kind": "builtin", "id": "engine-from-uncallable.lookup", "graph_id": "engine-from-uncallable", "operator_id": "demo.lookup", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+      {"kind": "builtin", "id": "dynamic.step", "graph_id": "dynamic", "operator_id": "demo.dynamic", "operator_version": 1, "config": {"ports": {"inputs": [{"name": "query", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "title": "Query", "description": "The place to find."}], "outputs": [{"name": "results", "artifact_type": {"id": "table.data", "schema_version": 1}, "title": "Results", "required": false}]}}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+      {"kind": "builtin", "id": "dynamic-map.step", "graph_id": "dynamic-map", "operator_id": "demo.dynamic", "operator_version": 1, "config": {"ports": {"inputs": [{"name": "query", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "title": "Query", "description": "The place to find."}], "outputs": [{"name": "results", "artifact_type": {"id": "table.data", "schema_version": 1}, "title": "Results", "required": false}]}}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []},
+      {"kind": "builtin", "id": "dynamic-empty.step", "graph_id": "dynamic-empty", "operator_id": "demo.dynamic", "operator_version": 1, "config": {}, "position": {"x": 0, "y": 0}, "input_plugs": [], "artifact_type_bindings": []}
     ],
     "edges": [
       {"id": "edge-1", "enabled": true, "from_node": "fed.load", "from_port": "table", "to_node": "fed.clean", "to_port": "table", "to_plug": null},
@@ -405,7 +431,8 @@
       {"id": "origin-24", "to_node": "mapped-call-twice.find", "to_port": "name", "to_plug": null, "value": {"sequence_id": "00000000-0000-0000-0000-000000000501", "artifact_type": "scalar.text", "schema_version": 1, "item_refs": [{"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}]}, "collection_mode": "map"},
       {"id": "origin-30", "to_node": "example.lookup", "to_port": "name", "to_plug": null, "role": "example", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}},
       {"id": "origin-31", "to_node": "example-group.choose", "to_port": "text", "to_plug": null, "role": "example", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}},
-      {"id": "origin-38", "to_node": "setting-from-example.lookup", "to_port": "config.language", "to_plug": null, "role": "example", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}}
+      {"id": "origin-38", "to_node": "setting-from-example.lookup", "to_port": "config.language", "to_plug": null, "role": "example", "value": {"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}},
+      {"id": "origin-dynamic-map", "to_node": "dynamic-map.step", "to_port": "query", "to_plug": null, "value": {"sequence_id": "00000000-0000-0000-0000-000000000501", "artifact_type": "scalar.text", "schema_version": 1, "item_refs": [{"artifact_id": "00000000-0000-0000-0000-000000000401", "artifact_type": "scalar.text", "schema_version": 1}]}, "collection_mode": "map"}
     ],
     "cards": [
       {"id": "card-table", "graph_id": "shown-on-card", "position": {"x": 0, "y": 0}, "title": "Table", "source": {"kind": "output", "node_id": "shown-on-card.load", "port": "table"}}
@@ -907,6 +934,29 @@
       "outputs": [
         {"name": "candidates", "title": "Candidates", "node_id": "engine-from-uncallable.lookup", "source": {"call_path": [], "node_id": "engine-from-uncallable.lookup", "port": "candidates"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
       ]
+    },
+    "dynamic": {
+      "inputs": [
+        {"name": "engine", "title": "Engine", "node_id": "dynamic.step", "source": {"call_path": [], "node_id": "dynamic.step", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null},
+        {"name": "query", "title": "Query", "node_id": "dynamic.step", "source": {"call_path": [], "node_id": "dynamic.step", "port": "query"}, "description": "The place to find.", "kind": "artifact", "artifact_type": {"id": "scalar.text", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "results", "title": "Results", "node_id": "dynamic.step", "source": {"call_path": [], "node_id": "dynamic.step", "port": "results"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "one", "accepted_shapes": ["one"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "dynamic-map": {
+      "inputs": [
+        {"name": "engine", "title": "Engine", "node_id": "dynamic-map.step", "source": {"call_path": [], "node_id": "dynamic-map.step", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": [
+        {"name": "results", "title": "Results", "node_id": "dynamic-map.step", "source": {"call_path": [], "node_id": "dynamic-map.step", "port": "results"}, "description": null, "kind": "artifact", "artifact_type": {"id": "table.data", "schema_version": 1}, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [], "shape": "many", "accepted_shapes": ["many"], "required": false, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ]
+    },
+    "dynamic-empty": {
+      "inputs": [
+        {"name": "engine", "title": "Engine", "node_id": "dynamic-empty.step", "source": {"call_path": [], "node_id": "dynamic-empty.step", "port": "engine"}, "description": null, "kind": "service", "artifact_type": null, "artifact_type_variable": null, "also_accepts": [], "service_contracts": [{"id": "demo.geocoder", "version": 1}], "shape": "one", "accepted_shapes": ["one"], "required": true, "variadic": false, "instance_plugs": false, "exclusive_group": null}
+      ],
+      "outputs": []
     }
   },
   "callability": {

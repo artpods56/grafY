@@ -237,41 +237,47 @@ describe("projectNamedGraphs", () => {
     expect(reversed.cards).toEqual(collapse(steps.pipes).cards);
   });
 
-  it("follows a public name and a plug back to the member's own port", () => {
-    const member = card("step", 24, {
-      ports: [{ ...input, id: "text::plug-1" }, output],
-    });
-    const surfaces = framed({ graphId: "g", memberIds: ["step"] });
-    surfaces["graph:g"] = {
-      ...surfaces["graph:g"]!,
-      ports: [
-        {
-          memberId: "step",
-          memberPort: "text",
-          port: { ...input, id: "text@step" },
-        },
-      ],
-    };
-
-    const { graph } = projectNamedGraphs(
-      {
-        cards: [frame("g", 20), member, card("document", 0)],
-        pipes: [
-          wire("document", "document", "step", {
-            targetPortId: "text::plug-1",
-          }),
+  it.each([
+    { memberPort: "text", plug: { port: "text", id: "plug-1" } },
+    { memberPort: "text::plug-1", plug: undefined },
+  ])(
+    "follows a fixed port or plug back to $memberPort",
+    ({ memberPort, plug }) => {
+      const member = card("step", 24, {
+        ports: [{ ...input, id: "text::plug-1", plug }, output],
+      });
+      const surfaces = framed({ graphId: "g", memberIds: ["step"] });
+      surfaces["graph:g"] = {
+        ...surfaces["graph:g"]!,
+        ports: [
+          {
+            memberId: "step",
+            memberPort,
+            port: { ...input, id: "text@step" },
+          },
         ],
-      },
-      surfaces,
-      new Set(["g"]),
-    );
+      };
 
-    expect(graph.pipes[0]).toMatchObject({
-      targetCardId: "graph:g",
-      targetPortId: "text@step",
-    });
-    expect(graph.cards[0]?.ports).toHaveLength(1);
-  });
+      const { graph } = projectNamedGraphs(
+        {
+          cards: [frame("g", 20), member, card("document", 0)],
+          pipes: [
+            wire("document", "document", "step", {
+              targetPortId: "text::plug-1",
+            }),
+          ],
+        },
+        surfaces,
+        new Set(["g"]),
+      );
+
+      expect(graph.pipes[0]).toMatchObject({
+        targetCardId: "graph:g",
+        targetPortId: "text@step",
+      });
+      expect(graph.cards[0]?.ports).toHaveLength(1);
+    },
+  );
 
   it("routes between two capsules and removes internal and dangling pipes without phantom ports", () => {
     const graph = {

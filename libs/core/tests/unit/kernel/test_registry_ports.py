@@ -3,6 +3,8 @@
 from typing import Literal
 
 import pytest
+from pydantic import AliasChoices, AliasPath, Field
+
 from grafy_core.artifacts import ArtifactTypeKey, NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.kernel.interface import ResolvedPorts
@@ -12,10 +14,12 @@ from grafy_core.nodes import (
     InputContract,
     InputPortSpec,
     Node,
+    NodeContractResolutionError,
     NodeExecutionContext,
     OutputContract,
     OutputPortSpec,
     PortShape,
+    resolve_node_contracts,
 )
 from grafy_core.plugins import Plugin, PluginRegistry, PluginRuntimeContext
 from grafy_testkit.kernel.builders import make_node
@@ -169,6 +173,26 @@ def test_a_shape_field_resolves_from_the_config(
         assert port.accepted_shapes == (shape,)
 
 
+def test_omitted_shape_uses_the_same_config_default_for_display_and_execution(
+    ports: RegistryPortResolver,
+) -> None:
+    bindings = (("T", INTEGER.id, INTEGER.schema_version),)
+
+    displayed = _resolve(ports, bindings=bindings)
+    resolved = resolve_node_contracts(_ReadPages(), {"T": INTEGER}, {})
+
+    assert (
+        resolved.input_contract.ports["scan"].shape
+        == displayed.inputs[0].shape
+        == PortShape.MANY
+    )
+    assert (
+        resolved.output_contract.ports["values"].shape
+        == displayed.outputs[0].shape
+        == PortShape.MANY
+    )
+
+
 @pytest.mark.parametrize(
     ("operator_id", "version"), [("reading.gone", 2), ("reading.pages", 1)]
 )
@@ -180,3 +204,116 @@ def test_an_unknown_operator_or_version_has_no_ports(
     resolved = ports.ports_of(node)
 
     assert resolved is None
+
+
+class _DynamicConfig(NodeConfig):
+    ports: object = None
+
+
+class _DynamicInput(NodeInput):
+    query: str = Field(alias="query")
+
+
+class _AliasedInput(NodeInput):
+    query: str = Field(alias="prompt")
+    metadata: object = None
+
+
+class _DynamicOutput(NodeOutput):
+    metadata: object = Field(
+        default=None,
+        alias="result",
+        validation_alias=AliasChoices("raw", AliasPath("nested", "value")),
+        serialization_alias="serialized",
+    )
+
+
+class _DynamicNode(Node[_DynamicConfig, _DynamicInput, NodeOutput]):
+    """Read a query with instance-defined ports."""
+
+    dynamic_ports_config_field = "ports"
+
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: _DynamicConfig,
+        inputs: _DynamicInput,
+        /,
+    ) -> NodeOutput:
+        raise AssertionError("a port reader never runs a node")
+
+
+class _UnregisteredNode(Node[_DynamicConfig, _AliasedInput, _DynamicOutput]):
+    dynamic_ports_config_field = "ports"
+
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: _DynamicConfig,
+        inputs: _AliasedInput,
+        /,
+    ) -> _DynamicOutput:
+        raise AssertionError("contract resolution never runs a node")
+
+
+@pytest.fixture
+def dynamic_resolver() -> RegistryPortResolver:
+    plugin = Plugin(slug="dynamic", title="Dynamic")
+    plugin.node(operator_id="dynamic.read", version=1, title="Read")(_DynamicNode)
+    registry = PluginRegistry()
+    registry.install(plugin)
+    return RegistryPortResolver(registry)
+
+
+@pytest.mark.parametrize(
+    ("direction", "name"),
+    [
+        ("inputs", "prompt"),
+        ("inputs", "metadata"),
+        ("outputs", "metadata"),
+        ("outputs", "result"),
+        ("outputs", "raw"),
+        ("outputs", "nested"),
+        ("outputs", "serialized"),
+    ],
+)
+def test_unregistered_models_still_reserve_fields_and_aliases_at_execution(
+    direction: str, name: str
+) -> None:
+    key = {"id": INTEGER.id, "schema_version": INTEGER.schema_version}
+    config = {"ports": {direction: [{"name": name, "artifact_type": key}]}}
+
+    with pytest.raises(NodeContractResolutionError, match=f"{name}.*collides"):
+        resolve_node_contracts(_UnregisteredNode(), {}, config)
+
+
+def test_registry_keeps_valid_instance_ports_in_declaration_order(
+    dynamic_resolver: RegistryPortResolver,
+) -> None:
+    key = {"id": INTEGER.id, "schema_version": INTEGER.schema_version}
+    item = {"name": "count", "artifact_type": key, "shape": "many", "required": False}
+    node = make_node(
+        "read",
+        operator_id="dynamic.read",
+        config={
+            "ports": {
+                "inputs": [
+                    None,
+                    {"name": "query", "artifact_type": key},
+                    item,
+                    {**item, "shape": "one"},
+                ],
+                "outputs": [{"name": "query", "artifact_type": key}, item],
+            }
+        },
+    )
+
+    resolved = dynamic_resolver.ports_of(node)
+
+    assert resolved is not None
+    assert [port.name for port in resolved.inputs] == ["query", "count"]
+    assert resolved.inputs[0].artifact_type == TEXT
+    assert resolved.inputs[1].accepted_shapes == (PortShape.MANY,)
+    assert not resolved.inputs[1].required
+    assert [port.name for port in resolved.outputs] == ["query", "count"]
+    assert resolved.outputs[0].artifact_type == INTEGER

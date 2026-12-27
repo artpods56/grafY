@@ -72,9 +72,11 @@ from grafy_core.kernel.project import (
 from grafy_core.kernel.registry_ports import RegistryPortResolver
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import (
+    DynamicPortManifest,
     Node,
     NodeExecutionContext,
     RefSequence,
+    resolve_node_contracts,
 )
 from grafy_core.plugins import (
     NodeSecretInput,
@@ -124,6 +126,34 @@ RASTER_SEQUENCES: list[RefSequence[RasterImage]] = []
 ECHO = Plugin(slug="test.runs", title="Runner fixtures")
 ECHO.register_artifact_type_dependency(TEXT_VALUE)
 ECHO.register_artifact_type_dependency(RASTER_IMAGE)
+
+
+class DynamicConfig(NodeConfig):
+    ports: DynamicPortManifest
+
+
+@ECHO.node(operator_id="test.dynamic", version=1, title="Dynamic text")
+class DynamicText(Node[DynamicConfig, NodeInput, NodeOutput]):
+    """Uppercase the supplied text or pass through an existing reference."""
+
+    dynamic_ports_config_field = "ports"
+
+    @override
+    async def run(
+        self, context: NodeExecutionContext, config: DynamicConfig, inputs: NodeInput, /
+    ) -> NodeOutput:
+        value: object = getattr(inputs, "source")
+        if isinstance(value, str):
+            value = value.upper()
+        contracts = resolve_node_contracts(self, {}, config.model_dump(mode="json"))
+        return contracts.output_contract.model.model_validate({"result": value})
+
+
+@ECHO.node(operator_id="test.dynamic_refs", version=1, title="Dynamic refs")
+class DynamicRefs(DynamicText):
+    """Pass through the stored reference for the configured input."""
+
+    dynamic_ports_preserve_refs = True
 
 
 class EchoConfig(NodeConfig):
@@ -1583,3 +1613,117 @@ async def test_computation_flushes_reporters_unless_cancelled(
     expected = ["first"] if outcome == "cancel" else ["first", "latest"]
     assert [frame.message for frame in frames] == expected
     assert [image.label for image in images] == expected
+
+
+_DYNAMIC_TEXT = {
+    "id": TEXT_VALUE.key.id,
+    "schema_version": TEXT_VALUE.key.schema_version,
+}
+_DYNAMIC_CONFIG = {
+    "ports": {
+        "inputs": [{"name": "source", "artifact_type": _DYNAMIC_TEXT}],
+        "outputs": [
+            {"name": "result", "artifact_type": _DYNAMIC_TEXT},
+            {"name": "optional", "artifact_type": _DYNAMIC_TEXT, "required": False},
+        ],
+    }
+}
+
+
+@pytest.mark.parametrize("operator", ["test.dynamic", "test.dynamic_refs"])
+async def test_dynamic_ports_run_once_through_a_graph_call(
+    harness: Harness, operator: str
+) -> None:
+    source = await harness.write(TEXT_VALUE.key, "first")
+    graph = _expand_call(
+        harness.ports,
+        _node("echo", operator, config=_DYNAMIC_CONFIG),
+        origins=(_origin("place", "source", source),),
+    )
+
+    outputs = await harness.compute_node(graph, "echo")
+
+    assert list(outputs) == ["result"]
+    result = outputs["result"]
+    assert isinstance(result, ArtifactRef)
+    if operator == "test.dynamic_refs":
+        assert result == source
+    else:
+        text = await harness.text_of(result)
+        assert text == "FIRST"
+
+
+@pytest.mark.parametrize("operator", ["test.dynamic", "test.dynamic_refs"])
+async def test_map_widens_dynamic_outputs_in_item_order(
+    harness: Harness, operator: str
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand_call(
+        harness.ports,
+        _node("echo", operator, config=_DYNAMIC_CONFIG),
+        origins=(_origin("place", "source", sequence, collection_mode="map"),),
+    )
+
+    outputs = await harness.compute_node(graph, "echo")
+
+    assert list(outputs) == ["result"]
+    result = outputs["result"]
+    assert isinstance(result, ArtifactRefSequence)
+    assert result.metadata["map_input"] == "source"
+    if operator == "test.dynamic_refs":
+        assert result.item_refs == sequence.item_refs
+    else:
+        texts = [await harness.text_of(ref) for ref in result.item_refs]
+        assert texts == ["FIRST", "SECOND"]
+
+
+@pytest.mark.parametrize("direction", ["input", "output"])
+async def test_binder_rejects_an_unavailable_dynamic_artifact_type(
+    harness: Harness, direction: str
+) -> None:
+    port = {
+        "name": "missing",
+        "required": False,
+        "artifact_type": {"id": "test.unknown", "schema_version": 7},
+    }
+    config = {"ports": {direction + "s": [port]}}
+    graph = _expand(_node("echo", "test.dynamic", config=config))
+
+    with pytest.raises(
+        NodeComputationError,
+        match=f"echo.*{direction} port 'missing'.*unavailable artifact type test.unknown@7",
+    ):
+        await harness.compute_node(graph, "echo")
+
+
+async def test_binder_reports_the_manifest_error_without_mislabeling_it(
+    harness: Harness,
+) -> None:
+    config = {
+        "ports": {"inputs": [{"name": "bad@name", "artifact_type": _DYNAMIC_TEXT}]}
+    }
+    graph = _expand(_node("echo", "test.dynamic", config=config))
+
+    with pytest.raises(
+        NodeComputationError, match="echo.*dynamic ports.*inputs.0.name"
+    ) as error:
+        await harness.compute_node(graph, "echo")
+
+    assert "artifact type bindings" not in str(error.value)
+
+
+async def test_binder_recognizes_a_dynamic_input_and_rejects_a_slot_on_it(
+    harness: Harness,
+) -> None:
+    graph = _expand(
+        _node(
+            "echo", "test.dynamic", config=_DYNAMIC_CONFIG, plugs=[("plug", "source")]
+        )
+    )
+
+    with pytest.raises(
+        NodeComputationError, match="cannot take more than one connection"
+    ) as error:
+        await harness.compute_node(graph, "echo")
+
+    assert error.value.code == "step_reported"

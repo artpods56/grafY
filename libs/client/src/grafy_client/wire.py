@@ -1665,6 +1665,7 @@ class NodeSpecResponse(BaseModel):
     config_input_ports: list[PortResponse] = Field(default_factory=list)
     config_schema: dict[str, JsonValue]
     description: str
+    dynamic_ports_config_field: str | None = None
     has_http_egress: Annotated[bool | None, BeforeValidator(_non_null)] = None
     input_schema: dict[str, JsonValue]
     inputs: list[PortResponse]

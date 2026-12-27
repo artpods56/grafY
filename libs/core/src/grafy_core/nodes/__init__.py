@@ -3,6 +3,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, ClassVar, cast, get_args, get_origin
 
+from pydantic_core import PydanticUndefined
+
 from grafy_core.artifacts import ArtifactTypeKey, NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.context import (
     ALLOWED_NODE_PREVIEW_CONTENT_TYPES as ALLOWED_NODE_PREVIEW_CONTENT_TYPES,
@@ -28,6 +30,13 @@ from grafy_core.nodes.derivation import (
     derive_input_contract as derive_input_contract,
     derive_output_contract as derive_output_contract,
     validate_service_node as validate_service_node,
+)
+from grafy_core.nodes.dynamic_ports import (
+    DynamicPortDeclaration as DynamicPortDeclaration,
+    DynamicPortManifest as DynamicPortManifest,
+    dynamic_model,
+    parse_dynamic_ports,
+    reserved_field_names,
 )
 from grafy_core.nodes.ports import (
     ArtifactTypeContract as ArtifactTypeContract,
@@ -74,6 +83,8 @@ class Node[
     plugin_slug: ClassVar[str]
     title: ClassVar[str]
     description: ClassVar[str]
+    dynamic_ports_config_field: ClassVar[str | None] = None
+    dynamic_ports_preserve_refs: ClassVar[bool] = False
     config_contract: ClassVar[ConfigContract[Any]]
     input_contract: ClassVar[InputContract[Any]]
     output_contract: ClassVar[OutputContract[Any]]
@@ -135,6 +146,22 @@ class Node[
         overrides this hook so an impossible binding never reaches a saved
         graph. Raise :class:`NodeContractResolutionError` with the reason.
         """
+
+
+def shape_defaults(node_class: type[Node[Any, Any, Any]]) -> dict[str, object]:
+    """Defaults of the config fields that choose a port's shape."""
+    fields = node_class.config_contract.model.model_fields
+    defaults: dict[str, object] = {}
+    for port in (
+        *node_class.input_contract.ports.values(),
+        *node_class.output_contract.ports.values(),
+    ):
+        if port.shape_field is None or port.shape_field not in fields:
+            continue
+        default = cast(object, fields[port.shape_field].default)
+        if default is not PydanticUndefined:
+            defaults[port.shape_field] = default
+    return defaults
 
 
 def _configured_shape(
@@ -203,10 +230,10 @@ def resolve_node_contracts(
     bindings: Mapping[str, ArtifactTypeKey],
     config: Mapping[str, object] | None = None,
 ) -> ResolvedNodeContracts:
-    """Resolve the artifact type variables and config-chosen shapes of one node.
+    """Resolve one instance's artifact type variables, shapes and dynamic ports.
 
     A port that names a ``shape_field`` takes its shape from that config field;
-    an absent field leaves the shape the port declares.
+    an omitted field uses its config default, then the shape the port declares.
     """
 
     variables: set[str] = set()
@@ -266,7 +293,9 @@ def resolve_node_contracts(
             )
 
     node.validate_artifact_type_bindings(bindings)
-    settings: Mapping[str, object] = {} if config is None else config
+    settings = shape_defaults(type(node))
+    if config is not None:
+        settings.update(config)
     for port in (
         *node.input_contract.ports.values(),
         *node.output_contract.ports.values(),
@@ -280,19 +309,36 @@ def resolve_node_contracts(
             f"{port.shape_field!r} must be 'one' or 'many', "
             f"got {settings[port.shape_field]!r}"
         )
+    inputs = {
+        name: resolve_input_port(port, bindings, settings)
+        for name, port in node.input_contract.ports.items()
+    }
+    outputs = {
+        name: resolve_output_port(port, bindings, settings)
+        for name, port in node.output_contract.ports.items()
+    }
+    input_model = node.input_contract.model
+    output_model = node.output_contract.model
+    if node.dynamic_ports_config_field is not None:
+        manifest = parse_dynamic_ports(
+            settings.get(node.dynamic_ports_config_field),
+            inputs.keys() | reserved_field_names(input_model),
+            outputs.keys() | reserved_field_names(output_model),
+        )
+        preserve_refs = node.dynamic_ports_preserve_refs
+        dynamic_inputs = tuple(
+            port.input_spec(preserve_refs=preserve_refs) for port in manifest.inputs
+        )
+        dynamic_outputs = tuple(port.output_spec() for port in manifest.outputs)
+        inputs.update((port.name, port) for port in dynamic_inputs)
+        outputs.update((port.name, port) for port in dynamic_outputs)
+        input_model = dynamic_model(input_model, preserve_refs, dynamic_inputs)
+        output_model = dynamic_model(output_model, preserve_refs, dynamic_outputs)
     return ResolvedNodeContracts(
-        input_contract=replace(
-            node.input_contract,
-            ports={
-                name: resolve_input_port(port, bindings, settings)
-                for name, port in node.input_contract.ports.items()
-            },
-        ),
-        output_contract=replace(
-            node.output_contract,
-            ports={
-                name: resolve_output_port(port, bindings, settings)
-                for name, port in node.output_contract.ports.items()
-            },
+        input_contract=InputContract(model=input_model, ports=inputs),
+        output_contract=OutputContract(
+            model=output_model,
+            ports=outputs,
+            has_dynamic_ports=output_model is not node.output_contract.model,
         ),
     )

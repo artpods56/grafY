@@ -265,3 +265,50 @@ it("gives a Graph the Project does not hold no ports", () => {
 
   expect(face).toEqual({ inputs: [], outputs: [] });
 });
+
+it("exposes dynamic ports through a nested call with their original source", () => {
+  const placed = canvas(
+    ["inner", "outer"],
+    [
+      {
+        ...node("lookup", "inner", "demo.dynamic"),
+        config: {
+          ports: {
+            inputs: [
+              {
+                name: "query",
+                artifact_type: { id: "scalar.text", schema_version: 1 },
+              },
+            ],
+            outputs: [
+              {
+                name: "matches",
+                artifact_type: { id: "table.data", schema_version: 2 },
+                shape: "many",
+                required: false,
+              },
+            ],
+          },
+        },
+      },
+      node("call", "outer", "inner", "call"),
+    ],
+  );
+
+  const face = graphInterface(placed, "outer", REGISTRY);
+
+  expect(face.inputs.map(({ port }) => port.name)).toEqual(["engine", "query"]);
+  expect(face.outputs).toMatchObject([
+    {
+      nodeId: "call",
+      source: { callPath: ["call"], nodeId: "lookup", port: "matches" },
+      port: {
+        name: "matches",
+        artifact_type: { id: "table.data", schema_version: 2 },
+        shape: "many",
+        accepted_shapes: ["many"],
+        required: false,
+      },
+    },
+  ]);
+});

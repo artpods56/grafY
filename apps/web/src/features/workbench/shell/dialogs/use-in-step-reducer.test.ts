@@ -34,7 +34,13 @@ function context(overrides: Partial<UseInStepContext> = {}): UseInStepContext {
   return {
     refs: refs(200),
     steps: [
-      { id: "read", title: "Read document", inputs: [port()], bindings: {} },
+      {
+        id: "read",
+        title: "Read document",
+        inputs: [port()],
+        outputs: [port({ direction: "output" })],
+        bindings: {},
+      },
     ],
     catalog: [],
     origins: [],
@@ -60,6 +66,7 @@ describe("use in a step", () => {
         {
           id: "read",
           title: "Read document",
+          outputs: [],
           inputs: [port({ shape: "many", accepted_shapes: ["many"] })],
           bindings: {},
         },
@@ -117,6 +124,7 @@ describe("use in a step", () => {
       operator_version: "1",
       title: "Read document",
       inputs: [port()],
+      outputs: [port({ direction: "output" })],
     } as unknown as NodeSpec;
     const ctx = context({ steps: [], catalog: [spec] });
     const view = inStepView(ctx, initialUseInStepState(ctx));

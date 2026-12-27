@@ -69,6 +69,10 @@ import type {
   CellSelectionSnapshot,
 } from "../cell-canvas/cell-contracts";
 import { artifactTypeColor } from "../config-ui/nodes.css";
+import {
+  targetPortId,
+  targetPortParts,
+} from "../cell-canvas/cell-adapter-shared";
 import { appendixExpandedHeightCells } from "../cell-canvas/cell-operator-adapter";
 import { correctionCounts } from "./review/corrections-commands";
 import {
@@ -1135,9 +1139,7 @@ export function buildWorkbenchCellScene({
             originId: edge.data.originId,
             sourceCardId: edge.source,
             targetCardId: edge.target,
-            targetPortId: edge.targetPlug
-              ? `${edge.targetPort}::${edge.targetPlug}`
-              : edge.targetPort,
+            targetPortId: targetPortId(edge.targetPort, edge.targetPlug),
             collectionMode:
               semantics?.origins.get(edge.data.originId)?.collectionMode ??
               edge.data.collectionMode ??
@@ -1285,15 +1287,24 @@ export function resolveCellPortEndpoint(
   portId: string,
   direction: "input" | "output",
 ) {
-  const separator = direction === "input" ? portId.indexOf("::") : -1;
-  const portName = separator < 0 ? portId : portId.slice(0, separator);
-  const plugId = separator < 0 ? undefined : portId.slice(separator + 2);
   const ports =
     direction === "input"
       ? bindableInputPorts(node.data.spec)
       : node.data.spec.outputs;
+  const { portName, plugId } =
+    direction === "input"
+      ? targetPortParts(portId)
+      : { portName: portId, plugId: undefined };
   const port = ports.find((candidate) => candidate.name === portName);
   if (!port || port.direction !== direction) return null;
+  if (
+    plugId !== undefined &&
+    (!port.instance_plugs ||
+      !node.data.inputPlugs.some(
+        (plug) => plug.portName === portName && plug.id === plugId,
+      ))
+  )
+    return null;
   const meta = portMetaForPort(
     port,
     direction === "input" ? port.shape : effectivePortShape(node.data, port),

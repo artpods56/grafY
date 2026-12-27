@@ -14,7 +14,7 @@ import { connectionRouteForPortSelection } from "./connection-routes";
 import { hydrateNodeLayout } from "./node-layout";
 import {
   collectionModesForShapes,
-  createWorkflowNodeData,
+  workflowNodeDataFromResolvedSpec,
   defaultNodeLayout,
   portHasInstancePlugs,
   portMetaForPort,
@@ -246,12 +246,15 @@ export function hydrateSavedGraph(
     (savedNode: CanvasNode) => {
       const resolved = semantics.nodes.get(savedNode.id);
       const spec = resolved?.spec ?? unavailableNodeSpec(savedNode);
-      const data = createWorkflowNodeData(spec, savedNode.input_plugs);
+      const data = workflowNodeDataFromResolvedSpec(
+        spec,
+        structuredClone(savedNode.config ?? {}),
+        savedNode.input_plugs,
+      );
       data.compatibility = resolved?.compatibility ?? { status: "supported" };
       data.artifactTypeBindings = resolved
         ? { ...resolved.artifactTypeBindings }
         : {};
-      data.config = structuredClone(savedNode.config ?? {});
       data.layout =
         resolved?.compatibility.status === "supported"
           ? (hydrateNodeLayout(savedNode.layout) ?? defaultNodeLayout(spec))
@@ -400,6 +403,7 @@ export function hydrateSavedGraph(
         sourceShape,
         targetPort,
         targetShape,
+        targetNode.data.spec,
       );
       // A retired upstream operator can turn a list into a single item under a
       // saved wire. The Project has to open for that wire to be removed.

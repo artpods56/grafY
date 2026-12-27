@@ -321,9 +321,12 @@ function nodePorts(
   const outputs = spec?.outputs ?? [];
   const firstRow = isCollection ? STRIP_FIRST_PORT_ROW : FIRST_PORT_ROW;
   const fixedPort = (port: Port, index: number): CellPort => {
+    const id =
+      port.direction === "input" ? targetPortId(port.name, null) : port.name;
+    const identity = id === port.name ? { id } : { id, portName: port.name };
     if (port.kind === "service") {
       return {
-        id: port.name,
+        ...identity,
         name: port.title || port.name,
         direction: port.direction,
         rowOffset: firstRow + index * PORT_ROW_PITCH,
@@ -337,7 +340,7 @@ function nodePorts(
     const config =
       port.direction === "input" ? configPortByName.get(port.name) : undefined;
     return {
-      id: port.name,
+      ...identity,
       name: config?.label ?? (port.title || port.name),
       direction: port.direction,
       rowOffset: firstRow + index * PORT_ROW_PITCH,
@@ -403,6 +406,7 @@ function nodePorts(
       const label = labels.get(plug) ?? `${title} #${index + 1}`;
       ports.push({
         id,
+        plug,
         name: label,
         direction: "input",
         rowOffset: nextRow,
@@ -1061,7 +1065,7 @@ export function placeOperatorAtPort({
   punched: boolean;
 }) {
   const { card, surface } = freshOperatorCard(data, registry);
-  const id = targetPortId(portName, plugId);
+  const id = direction === "input" ? targetPortId(portName, plugId) : portName;
   const port = card?.ports.find(
     (port) => port.id === id && port.direction === direction,
   );
@@ -1173,11 +1177,12 @@ function mutedPortCaption(
     const gated = gatedOutputForPort(sourcePort, currentNode, edges, origins);
     return gated ? gatedOutputLabel(gated) : undefined;
   }
+  const name = port.portName ?? port.plug?.port ?? port.id;
   const upstreamReason = inputReasons.find(
-    (reason) => reason.portName === port.id,
+    (reason) => reason.portName === name,
   )?.message;
   if (upstreamReason) return upstreamReason;
-  const targetPort = findInputPort(spec, port.id);
+  const targetPort = findInputPort(spec, name);
   if (!targetPort) return undefined;
   const blocked = exclusiveInputReason(targetPort, currentNode, edges, origins);
   if (blocked) return exclusiveInputLabel(blocked);

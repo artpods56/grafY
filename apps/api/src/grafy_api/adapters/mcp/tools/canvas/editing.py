@@ -1,6 +1,5 @@
 """Validate canvas transforms, commit their commands, and remove selections."""
 
-import json
 from collections.abc import Callable, Sequence
 from typing import Annotated, Any
 from uuid import UUID
@@ -8,7 +7,6 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 from grafy_client import (
     GrafyClient,
-    NodeCatalog,
     ProjectHead,
     canvas_commands,
     place_new_items,
@@ -20,7 +18,6 @@ from grafy_core.kernel.project import (
     ProjectDocumentError,
     UnknownNodeError,
 )
-from grafy_core.contracts.schema import validate_json_schema_value
 from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.context import grafy
@@ -100,28 +97,6 @@ def node_or_raise(canvas: CanvasDocument, node_id: str) -> CanvasNode:
         return canvas.get_node(node_id)
     except UnknownNodeError as exc:
         raise ToolError(f"No node {node_id!r} on this canvas; see get_canvas") from exc
-
-
-def validate_config(
-    catalog: NodeCatalog, node: CanvasNode, config: dict[str, Any]
-) -> None:
-    if node.kind != "builtin":
-        return
-    for candidate in catalog.nodes:
-        if (
-            candidate.operator_id == node.operator_id
-            and candidate.operator_version == node.operator_version
-        ):
-            try:
-                validate_json_schema_value(
-                    json.dumps(candidate.config_schema, ensure_ascii=False), config
-                )
-            except ValueError as exc:
-                raise ToolError(
-                    f"Invalid configuration for {node.operator_id}@"
-                    f"{node.operator_version}: {exc}"
-                ) from exc
-            return
 
 
 async def remove_items(

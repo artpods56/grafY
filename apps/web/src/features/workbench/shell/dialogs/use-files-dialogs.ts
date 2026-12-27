@@ -60,6 +60,9 @@ export function useFilesDialogs(input: {
           id: node.id,
           title: node.data.spec.title,
           inputs: node.data.spec.inputs,
+          outputs: node.data.spec.outputs,
+          output_schema: node.data.spec.output_schema,
+          port_steps: node.data.spec.port_steps,
           bindings: node.data.artifactTypeBindings,
         })),
       feeds: edges

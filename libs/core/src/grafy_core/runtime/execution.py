@@ -197,7 +197,7 @@ class NodeRuntime:
                 failure_code=PluginFailureCode.OPERATOR_FAILURE,
             ) from exc
         output_contract = resolved_contracts.output_contract
-        validated_output = output_contract.model.model_validate(run_output)
+        validated_output = output_contract.validate_output(run_output)
         unsupported = _unsupported_outputs(
             output_contract, validated_output, bound_services or {}
         )

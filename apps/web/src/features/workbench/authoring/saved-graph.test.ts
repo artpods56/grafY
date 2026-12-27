@@ -85,7 +85,10 @@ function registry(
     ],
     nodes: [
       nodeSpec("source", "output", "x", sourceShape),
-      nodeSpec("target", "input", "z", targetShape, targetAcceptedShapes),
+      {
+        ...nodeSpec("target", "input", "z", targetShape, targetAcceptedShapes),
+        outputs: nodeSpec("target", "output", "z").outputs,
+      },
     ],
   };
 }

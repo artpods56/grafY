@@ -21,7 +21,7 @@ import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
 
 import type { CellPipeModel } from "./cell-model";
 import {
-  PLUG_SEPARATOR,
+  targetPortParts,
   cardArtifactValue,
   targetPortId,
 } from "./cell-adapter-shared";
@@ -246,11 +246,7 @@ export function buildCellPipes(
   ];
 }
 
-/**
- * The edge a port drop adds. A plug's port id carries its plug after
- * {@link PLUG_SEPARATOR}, which is how the canvas names one drop target per
- * plug; the document keeps the two halves apart.
- */
+/** A drop supplies either a cell handle or an explicit document endpoint. */
 export function graphCommandsFromCellConnect(params: {
   edgeId: string;
   sourceCardId: string;
@@ -259,14 +255,10 @@ export function graphCommandsFromCellConnect(params: {
   targetPortName: string;
   targetPlugId?: string | null;
 }): GraphCommand[] {
-  const separator = params.targetPortName.indexOf(PLUG_SEPARATOR);
-  const split = params.targetPlugId === undefined && separator >= 0;
-  const toPort = split
-    ? params.targetPortName.slice(0, separator)
-    : params.targetPortName;
-  const toPlug = split
-    ? params.targetPortName.slice(separator + PLUG_SEPARATOR.length)
-    : (params.targetPlugId ?? null);
+  const { portName, plugId } =
+    params.targetPlugId === undefined
+      ? targetPortParts(params.targetPortName)
+      : { portName: params.targetPortName, plugId: params.targetPlugId };
   return [
     {
       kind: "add_edge",
@@ -275,8 +267,8 @@ export function graphCommandsFromCellConnect(params: {
         from_node: params.sourceCardId,
         from_port: params.sourcePortName,
         to_node: params.targetCardId,
-        to_port: toPort,
-        to_plug: toPlug,
+        to_port: portName,
+        to_plug: plugId ?? null,
         enabled: true,
         collection_mode: "direct",
         projection: null,

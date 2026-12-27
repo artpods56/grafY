@@ -891,3 +891,35 @@ it("gives spare height to the picture and keeps errors", () => {
     appendix: { kind: "error" },
   });
 });
+
+it("draws only the dynamic ports declared on each placed instance", () => {
+  const spec = { ...schemaSourceSpec, dynamic_ports_config_field: "ports" };
+  const registry = { ...richRegistry, nodes: [spec] };
+  const artifact_type = { id: "scalar.text", schema_version: 2 };
+  const document = fixtureDocument([
+    fixtureNode("configured", spec, {
+      ports: {
+        inputs: [{ name: "question", artifact_type, title: "Question" }],
+        outputs: [
+          { name: "answers", artifact_type, shape: "many", required: false },
+        ],
+      },
+    }),
+    fixtureNode("empty", spec),
+  ]);
+
+  const { cards } = buildOperatorCardsAndSurfaces(document, registry);
+
+  expect(cards[0]?.ports).toMatchObject([
+    {
+      id: "question",
+      direction: "input",
+      name: "Question",
+      artifactTypeId: "scalar.text",
+      artifactSchemaVersion: 2,
+    },
+    { id: "schema", direction: "output" },
+    { id: "answers", direction: "output", shape: "many", required: false },
+  ]);
+  expect(cards[1]?.ports.map((port) => port.id)).toEqual(["schema"]);
+});

@@ -6,9 +6,6 @@ node, which may need secrets and runtime services.
 """
 
 from collections.abc import Iterable, Mapping
-from typing import cast
-
-from pydantic_core import PydanticUndefined
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.graph_documents import CanvasNode
@@ -20,8 +17,10 @@ from grafy_core.nodes import (
     OutputPortSpec,
     resolve_input_port,
     resolve_output_port,
+    shape_defaults,
 )
-from grafy_core.plugins import NodeRegistration, PluginRegistry, UnknownOperatorError
+from grafy_core.nodes.dynamic_ports import read_dynamic_ports
+from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
 
 class RegistryPortResolver:
@@ -45,7 +44,10 @@ class RegistryPortResolver:
             title=registration.title,
             inputs=node_class.input_contract.ports.values(),
             outputs=node_class.output_contract.ports.values(),
-            config_defaults=_shape_defaults(registration),
+            config_defaults=shape_defaults(node_class),
+            dynamic_ports_config_field=registration.dynamic_ports_config_field,
+            input_fields=node_class.input_contract.model.model_fields,
+            output_fields=node_class.output_contract.model.model_fields,
         )
 
 
@@ -56,10 +58,25 @@ def resolve_ports(
     inputs: Iterable[InputPortSpec],
     outputs: Iterable[OutputPortSpec],
     config_defaults: Mapping[str, object],
+    dynamic_ports_config_field: str | None = None,
+    input_fields: Iterable[str] = (),
+    output_fields: Iterable[str] = (),
 ) -> ResolvedPorts:
     """The declared ports as ``node``'s own config and type bindings leave them."""
     bindings = node.artifact_type_binding_map()
-    config = {**config_defaults, **node.config}
+    # CanvasNode freezes JSON arrays as tuples. Read manifests in their wire shape.
+    settings = node.config if dynamic_ports_config_field is None else node.config_dict()
+    config = {**config_defaults, **settings}
+    if dynamic_ports_config_field is not None:
+        inputs = tuple(inputs)
+        outputs = tuple(outputs)
+        manifest = read_dynamic_ports(
+            settings.get(dynamic_ports_config_field),
+            {port.name for port in inputs}.union(input_fields),
+            {port.name for port in outputs}.union(output_fields),
+        )
+        inputs = (*inputs, *(port.input_spec() for port in manifest.inputs))
+        outputs = (*outputs, *(port.output_spec() for port in manifest.outputs))
     return ResolvedPorts(
         title=title,
         inputs=tuple(
@@ -71,23 +88,6 @@ def resolve_ports(
             for port in outputs
         ),
     )
-
-
-def _shape_defaults(registration: NodeRegistration) -> dict[str, object]:
-    """Defaults of the config fields that choose a port's shape."""
-    node_class = registration.node_class
-    fields = node_class.config_contract.model.model_fields
-    defaults: dict[str, object] = {}
-    for port in (
-        *node_class.input_contract.ports.values(),
-        *node_class.output_contract.ports.values(),
-    ):
-        if port.shape_field is None or port.shape_field not in fields:
-            continue
-        default = cast(object, fields[port.shape_field].default)
-        if default is not PydanticUndefined:
-            defaults[port.shape_field] = default
-    return defaults
 
 
 def _type_facts(

@@ -459,6 +459,7 @@ describe("cell document adapter", () => {
         },
         {
           id: "incoming::plug-a",
+          plug: { port: "incoming", id: "plug-a" },
           name: "Incoming #1",
           direction: "input",
           rowOffset: 3,
@@ -469,6 +470,7 @@ describe("cell document adapter", () => {
         },
         {
           id: "incoming::plug-b",
+          plug: { port: "incoming", id: "plug-b" },
           name: "Incoming #2",
           direction: "input",
           rowOffset: 4,
@@ -479,6 +481,7 @@ describe("cell document adapter", () => {
         },
         {
           id: "more::more-a",
+          plug: { port: "more", id: "more-a" },
           name: "more #1",
           direction: "input",
           rowOffset: 7,
@@ -1021,6 +1024,7 @@ describe("cell document adapter", () => {
     const serviceRegistry: NodeRegistry = {
       ...registry,
       nodes: [baseSpec, providerSpec, consumerSpec],
+      artifact_types: [{ ...pictureType(textType.id, "text"), key: textType }],
       service_contracts: [
         {
           id: "llm.chat",
@@ -1032,11 +1036,19 @@ describe("cell document adapter", () => {
     const origin: AuthoredGraphOrigin = {
       id: "origin-1",
       to_node: "source",
-      to_port: "incoming",
-      to_plug: "plug-a",
+      to_port: "trigger",
+      to_plug: null,
       source_card_ids: ["card-src"],
       value: {
-        artifact_id: "a1",
+        item_refs: [
+          {
+            artifact_id: "a1",
+            artifact_type: textType.id,
+            schema_version: textType.schema_version,
+          },
+        ],
+        ordered: true,
+        index_key: "index",
         artifact_type: textType.id,
         schema_version: textType.schema_version,
       },
@@ -1165,7 +1177,7 @@ describe("cell document adapter", () => {
       sourceCardId: "card-src",
       sourcePortId: "artifact-card-output",
       targetCardId: "source",
-      targetPortId: "incoming::plug-a",
+      targetPortId: "trigger",
       enabled: true,
       collectionMode: "map",
       sourcePortLabel: "artifact",

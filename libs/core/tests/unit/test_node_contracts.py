@@ -31,20 +31,8 @@ from grafy_core.nodes import (
     derive_input_contract,
     resolve_node_contracts,
 )
-from grafy_core.artifacts.declared_values import note_declaration
+from grafy_core.artifacts.documents import RasterImage
 from pydantic import Field, ValidationError
-
-
-class ExampleImage:
-    pass
-
-
-class ExampleText:
-    pass
-
-
-note_declaration(ExampleImage, RASTER_IMAGE.key)
-note_declaration(ExampleText, TEXT_VALUE.key)
 
 
 class ExampleConfig(NodeConfig):
@@ -53,13 +41,13 @@ class ExampleConfig(NodeConfig):
 
 class ExampleInput(NodeInput):
     pages: Annotated[
-        list[ExampleImage],
+        list[RasterImage],
         Field(title="Source pages", description="Images to process in order."),
     ]
 
 
 class ExampleOutput(NodeOutput):
-    pages: list[ExampleImage]
+    pages: list[RasterImage]
 
 
 class ExampleNode(Node[ExampleConfig, ExampleInput, ExampleOutput]):
@@ -78,47 +66,42 @@ class ExampleNode(Node[ExampleConfig, ExampleInput, ExampleOutput]):
 
 
 class AnnotationShapesInput(NodeInput):
-    optional_page: ExampleImage | None = None
+    optional_page: RasterImage | None = None
     page_batches: Annotated[
-        list[list[ExampleImage]],
+        list[list[RasterImage]],
         Plugs(variadic=True),
     ]
-    page_refs: RefSequence[ExampleImage]
+    page_refs: RefSequence[RasterImage]
 
 
 class InstancePlugInput(NodeInput):
     items: Annotated[
-        list[Ref[ExampleImage] | RefSequence[ExampleImage]],
+        list[Ref[RasterImage] | RefSequence[RasterImage]],
         Plugs(variadic=True, instance=True),
     ]
 
 
 class MultiTypeInput(NodeInput):
-    source: ExampleImage | ExampleText
+    source: RasterImage | str
 
 
 class MultiTypeInstancePlugInput(NodeInput):
     items: Annotated[
-        list[
-            Ref[ExampleText]
-            | Ref[ExampleImage]
-            | RefSequence[ExampleText]
-            | RefSequence[ExampleImage]
-        ],
+        list[Ref[str] | Ref[RasterImage] | RefSequence[str] | RefSequence[RasterImage]],
         Plugs(variadic=True, instance=True),
     ]
 
 
 class UnpairedInstancePlugInput(NodeInput):
     items: Annotated[
-        list[Ref[ExampleImage] | RefSequence[ExampleText]],
+        list[Ref[RasterImage] | RefSequence[str]],
         Plugs(variadic=True, instance=True),
     ]
 
 
 class NonVariadicInstancePlugInput(NodeInput):
     items: Annotated[
-        list[Ref[ExampleImage] | RefSequence[ExampleImage]],
+        list[Ref[RasterImage] | RefSequence[RasterImage]],
         Plugs(instance=True),
     ]
 
@@ -131,7 +114,7 @@ class BroadInstancePlugInput(NodeInput):
 
 
 class ConcreteBindsInput(NodeInput):
-    page: Annotated[Ref[ExampleImage], Binds("T")]
+    page: Annotated[Ref[RasterImage], Binds("T")]
 
 
 class GenericWithoutBindsInput(NodeInput):
@@ -192,7 +175,7 @@ def test_node_contracts_derive_shape_and_resolver_target_from_annotations() -> N
     assert ExampleNode.input_contract.ports["pages"].accepted_shapes == (
         PortShape.MANY,
     )
-    assert ExampleNode.input_contract.ports["pages"].value_types == (ExampleImage,)
+    assert ExampleNode.input_contract.ports["pages"].value_types == (RasterImage,)
     assert ExampleNode.input_contract.ports["pages"].title == "Source pages"
     assert (
         ExampleNode.input_contract.ports["pages"].description
@@ -223,13 +206,13 @@ def test_input_contract_supports_optional_variadic_and_structural_types() -> Non
 
     optional_page = contract.ports["optional_page"]
     assert optional_page.shape is PortShape.ONE
-    assert optional_page.value_types == (ExampleImage,)
+    assert optional_page.value_types == (RasterImage,)
     assert optional_page.allows_none is True
 
     page_batches = contract.ports["page_batches"]
     assert page_batches.shape is PortShape.MANY
     assert page_batches.variadic is True
-    assert page_batches.value_types == (ExampleImage,)
+    assert page_batches.value_types == (RasterImage,)
 
     page_refs = contract.ports["page_refs"]
     assert page_refs.shape is PortShape.MANY

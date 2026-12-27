@@ -4,7 +4,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, model_validator
 
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
+from grafy_core.artifacts import (
+    ArtifactRef,
+    ArtifactRefSequence,
+    ArtifactTypeKey,
+    NodeOutput,
+)
 from grafy_core.contracts.services import ServiceContractKey
 
 
@@ -317,6 +322,36 @@ class InputContract[T: BaseModel]:
 class OutputContract[T: BaseModel]:
     model: type[T]
     ports: dict[str, OutputPortSpec]
+    has_dynamic_ports: bool = False
+
+    def validate_output(self, output: object) -> T:
+        if (
+            self.has_dynamic_ports
+            and isinstance(output, NodeOutput)
+            and not isinstance(output, self.model)
+        ):
+            # An in-flight Run may outlive the generated model's cache entry.
+            # Compare aliases too: different graph ports can both use dynamic_0.
+            expected = self.model.model_fields
+            actual = type(output).model_fields
+            if expected.keys() == actual.keys() and all(
+                field.validation_alias == expected[name].validation_alias
+                for name, field in actual.items()
+            ):
+                # Shallow conversion keeps refs and service objects intact.
+                return self.model.model_validate(
+                    dict(output), by_name=True, by_alias=False
+                )
+        return self.model.model_validate(output)
+
+    def field_names(self) -> dict[str, str]:
+        """Map model fields to graph names, including aliased dynamic ports."""
+        return {
+            name: field.alias
+            if name not in self.ports and field.alias in self.ports
+            else name
+            for name, field in self.model.model_fields.items()
+        }
 
 
 @dataclass(frozen=True, slots=True)

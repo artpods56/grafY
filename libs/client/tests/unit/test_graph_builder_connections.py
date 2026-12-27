@@ -288,20 +288,16 @@ def test_a_mapped_step_no_longer_delivers_a_single_value() -> None:
         builder.connect(read.output("markdown"), extract.input("markdown"))
 
 
-def test_a_mapped_provider_still_delivers_one_service() -> None:
+def test_a_service_only_provider_cannot_be_mapped() -> None:
     builder = GraphBuilder(_catalog())
     provider = builder.add_catalog_node("provider.with_input", {}, node_id="provider")
-    read = builder.add_catalog_node("ocr.read", {}, node_id="read")
-    table = ArtifactRef.from_key(
-        artifact_id=SCAN.artifact_id, key=TABLE, content_hash="b" * 64
-    )
-    tables = ArtifactRefSequence.from_key(key=TABLE, item_refs=[table])
-    builder.place(provider.input("table"), tables, collection_mode="map")
+    tables = ArtifactRefSequence.from_key(key=TABLE, item_refs=[])
 
-    builder.connect(provider.output("engine"), read.input("engine"))
+    with pytest.raises(GraphBuilderError, match="at least one artifact output"):
+        builder.place(provider.input("table"), tables, collection_mode="map")
 
     document = builder.build(open_inputs=True)
-    assert _wires(document) == [("provider.engine", "read.engine", "direct")]
+    assert document.origins == ()
 
 
 def _mapped_document(*, enabled: bool = True) -> CanvasDocument:
@@ -357,6 +353,32 @@ def test_a_disabled_mapped_connection_maps_nothing() -> None:
             builder.node("extract").output("table"),
             builder.node("concat").input("tables"),
         )
+
+
+def test_a_disabled_map_edge_still_reserves_the_map_slot() -> None:
+    before = _mapped_document(enabled=False)
+    builder = GraphBuilder.from_document(_catalog(), before)
+
+    with pytest.raises(GraphBuilderError, match="at most one MAP edge"):
+        builder.connect(
+            builder.node("read").output("markdown"),
+            builder.node("extract").input("markdown"),
+            collection_mode="map",
+        )
+
+    after = builder.build(require_complete=False)
+    assert after == before
+
+
+def test_build_rejects_duplicate_map_edges_in_a_loaded_document() -> None:
+    canvas = _mapped_document(enabled=False)
+    duplicate = canvas.edges[0].model_copy(update={"id": "duplicate"})
+    builder = GraphBuilder.from_document(
+        _catalog(), canvas.with_changes(edges=(*canvas.edges, duplicate))
+    )
+
+    with pytest.raises(GraphBuilderError, match="at most one MAP edge"):
+        builder.build(require_complete=False)
 
 
 def test_an_input_connects_to_an_output_of_a_type_it_also_accepts() -> None:

@@ -129,7 +129,8 @@ const OPERATOR_PORTS: readonly CellPort[] = [
   },
   // A plug the model already lists; the second plug is synthesized by the card.
   {
-    id: "images:0",
+    id: "images::images:0",
+    plug: { port: "images", id: "images:0" },
     name: "images",
     direction: "input",
     rowOffset: 4,
@@ -527,13 +528,19 @@ describe("CellOperatorCard", () => {
     expect(html).toContain("Add image");
 
     // The listed plug keeps its own port; the unlisted one gets a stem and button.
-    expect(card.ports.some((port) => port.id === "images:1")).toBe(false);
-    expect(portTag(html, "images:1")).toContain('data-port-card-id="merge"');
-    expect(portTag(html, "images:1")).toContain('data-port-direction="input"');
+    expect(card.ports.some((port) => port.id === "images::images:1")).toBe(
+      false,
+    );
+    expect(portTag(html, "images::images:1")).toContain(
+      'data-port-card-id="merge"',
+    );
+    expect(portTag(html, "images::images:1")).toContain(
+      'data-port-direction="input"',
+    );
     expectPortPinned(
       html,
       {
-        id: "images:1",
+        id: "images::images:1",
         name: "Inset",
         direction: "input",
         rowOffset: 5,
@@ -542,10 +549,12 @@ describe("CellOperatorCard", () => {
       },
       12,
     );
-    expect(stemTag(html, "images:1")).toContain("width:11.5px");
+    expect(stemTag(html, "images::images:1")).toContain("width:11.5px");
     // A plug the surface reports connected stops at the well rim.
-    expect(portTag(html, "images:0")).toContain('data-port-connected="true"');
-    expect(stemTag(html, "images:0")).toContain("width:5.5px");
+    expect(portTag(html, "images::images:0")).toContain(
+      'data-port-connected="true"',
+    );
+    expect(stemTag(html, "images::images:0")).toContain("width:5.5px");
   });
 
   it("renders every config field kind in the dense shelf band", () => {
@@ -761,7 +770,10 @@ describe("CellOperatorCard", () => {
         appendix: { ...operatorSurface().appendix!, collapsed: false },
       }),
     ).html;
-    const portIds = [...OPERATOR_PORTS.map((port) => port.id), "images:1"];
+    const portIds = [
+      ...OPERATOR_PORTS.map((port) => port.id),
+      "images::images:1",
+    ];
     for (const id of portIds) {
       expect(portTag(collapsed, id)).toBe(portTag(bare, id));
       expect(portTag(expanded, id)).toBe(portTag(bare, id));
@@ -834,7 +846,17 @@ describe("CellOperatorCard", () => {
         OPERATOR_PORTS[0]!,
         servicePort,
         {
+          id: "incoming%3A%3Aplug-a",
+          portName: "incoming::plug-a",
+          name: "Fixed",
+          direction: "input",
+          rowOffset: 4,
+          artifactTypeId: "image.raster",
+          shape: "one",
+        },
+        {
           id: "incoming::plug-a",
+          plug: { port: "incoming", id: "plug-a" },
           name: "Plug 1",
           direction: "input",
           rowOffset: 5,
@@ -882,6 +904,12 @@ describe("CellOperatorCard", () => {
 
     expect(count(html, /data-port-id="incoming::plug-a"/)).toBe(1);
     expect(count(html, /data-port-id="plug-a"/)).toBe(0);
+    const fixed = portTag(html, "incoming%3A%3Aplug-a");
+    expect(fixed).toContain('data-input-port-name="incoming::plug-a"');
+    expect(fixed).not.toContain("data-input-plug-id");
+    const plug = portTag(html, "incoming::plug-a");
+    expect(plug).toContain('data-input-plug-port="incoming"');
+    expect(plug).toContain('data-input-plug-id="plug-a"');
     const plugRow = tagWith(html, "data-instance-plug-row", "plug-a");
     expect(plugRow).toContain('data-input-node-id="merge"');
     expect(plugRow).toContain('data-input-plug-port="incoming"');
@@ -2481,7 +2509,9 @@ describe("punched wells", () => {
     for (const port of OPERATOR_PORTS) expectPortPunched(html, port, 12);
     expect(html).not.toContain("data-port-stem");
     // Synthesized plugs are punched too.
-    expect(portTag(html, "images:1")).toContain('data-port-well="punched"');
+    expect(portTag(html, "images::images:1")).toContain(
+      'data-port-well="punched"',
+    );
     // The plate is masked as a whole: each hole cuts its fill and everything
     // on it, so the canvas and the pipe under the card show through.
     const plate = /<article[^>]*>/.exec(html)?.[0] ?? "";

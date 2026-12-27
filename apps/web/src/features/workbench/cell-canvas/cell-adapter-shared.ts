@@ -85,11 +85,23 @@ export function cellOriginFromWorld(pos: { x: number; y: number }): CellCoord {
   return { col: snapPixelsToCell(pos.x), row: snapPixelsToCell(pos.y) };
 }
 
+/** Escape the name only. The first separator always starts the raw plug id. */
 export function targetPortId(
   port: string,
   plug: string | null | undefined,
 ): string {
-  return plug ? `${port}${PLUG_SEPARATOR}${plug}` : port;
+  const name = port.replaceAll("%", "%25").replaceAll(":", "%3A");
+  return plug ? `${name}${PLUG_SEPARATOR}${plug}` : name;
+}
+
+export function targetPortParts(id: string) {
+  const separator = id.indexOf(PLUG_SEPARATOR);
+  const name = separator < 0 ? id : id.slice(0, separator);
+  return {
+    portName: name.replaceAll("%3A", ":").replaceAll("%25", "%"),
+    plugId:
+      separator < 0 ? undefined : id.slice(separator + PLUG_SEPARATOR.length),
+  };
 }
 
 /** The artifact type a port carries once the node's variable bindings resolve. */

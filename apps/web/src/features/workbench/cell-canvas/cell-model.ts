@@ -117,6 +117,9 @@ export interface CellConfigBindingSource {
 
 export interface CellPort {
   id: string;
+  /** Original input name when the handle id needed escaping. */
+  portName?: string;
+  plug?: { readonly port: string; readonly id: string };
   name: string;
   direction: "input" | "output";
   /** Cell rows below the card's top row. */

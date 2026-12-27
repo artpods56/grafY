@@ -452,6 +452,7 @@ class FakeOperator:
     outputs: tuple[OutputPortSpec, ...] = ()
     config_defaults: Mapping[str, object] = MappingProxyType({})
     version: int = 1
+    dynamic_ports_config_field: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -474,6 +475,7 @@ class FakePorts:
             inputs=operator.inputs,
             outputs=operator.outputs,
             config_defaults=operator.config_defaults,
+            dynamic_ports_config_field=operator.dynamic_ports_config_field,
         )
 
 

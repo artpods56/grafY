@@ -181,7 +181,11 @@ describe("connection collection policy", () => {
       [port("mapped", "input", "one")],
       [port("result", "output", "one")],
     );
-    const target = node("target", [port("input", "input", "one")], []);
+    const target = node(
+      "target",
+      [port("input", "input", "one")],
+      [port("result", "output", "one")],
+    );
     const disabledMapEdge = edge({
       id: "driver-source",
       source: "driver",
@@ -234,11 +238,15 @@ describe("connection collection policy", () => {
 
   it("lets a sequence feeding a sequence input pass whole or map each item", () => {
     const source = node("source", [], [port("output", "output", "many")]);
-    const target = node("target", [port("items", "input", "many")], []);
+    const target = node(
+      "target",
+      [port("items", "input", "many")],
+      [port("result", "output", "one")],
+    );
     const variadicTarget = node(
       "variadic_target",
       [port("items", "input", "many", { variadic: true })],
-      [],
+      [port("result", "output", "one")],
     );
     const link = (targetId: string) =>
       connection({
@@ -269,7 +277,11 @@ describe("connection collection policy", () => {
       [port("input", "input", "one")],
       [port("output", "output", "one")],
     );
-    const target = node("target", [port("input", "input", "one")], []);
+    const target = node(
+      "target",
+      [port("input", "input", "one")],
+      [port("result", "output", "one")],
+    );
     const origin: CanvasOrigin = {
       id: "origin",
       to_node: mapped.id,
@@ -479,7 +491,7 @@ describe("connection acceptance policy", () => {
     const target = node(
       "target",
       [port("driver", "input", "one"), port("candidate", "input", "one")],
-      [],
+      [port("result", "output", "one")],
     );
     const existingMapDriver = edge({
       id: "existing-map",

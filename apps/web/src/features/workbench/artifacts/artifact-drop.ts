@@ -11,6 +11,7 @@ import {
   acceptedPortShapes,
   originCollectionModes,
   resolvedPortArtifactType,
+  type MapTarget,
   type WorkflowEdge,
 } from "../authoring/types";
 
@@ -51,6 +52,7 @@ export interface ArtifactDropResolution {
 }
 
 export interface ArtifactDropGraphState {
+  readonly targetSpec?: MapTarget;
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly CanvasOrigin[];
   readonly conversions: readonly ArtifactConversionSpec[];
@@ -173,9 +175,14 @@ export function resolveArtifactDrop(
   port: Port,
   bindings: Readonly<Record<string, ArtifactTypeKey>>,
   conversions: readonly ArtifactConversionSpec[],
+  targetSpec?: MapTarget,
 ): ArtifactDropResolution | null {
   if (port.direction !== "input") return null;
-  const collectionMode = dropCollectionMode(port, payload.shape);
+  const collectionMode = originCollectionModes(
+    port,
+    payload.shape,
+    targetSpec,
+  )[0];
   if (!collectionMode) return null;
   const source = artifactTypeForValue(payload.value);
   const accepted = [
@@ -201,13 +208,6 @@ export function resolveArtifactDrop(
     })),
     collectionMode,
   };
-}
-
-function dropCollectionMode(
-  port: Port,
-  shape: ArtifactDropPayload["shape"],
-): CanvasOrigin["collection_mode"] | null {
-  return originCollectionModes(port, shape)[0] ?? null;
 }
 
 function portAcceptsOnlySequences(port: Port): boolean {
@@ -296,6 +296,7 @@ export function artifactDropCommands(
     port,
     bindings,
     state.conversions,
+    state.targetSpec,
   );
   if (!resolution) return null;
 
@@ -335,7 +336,10 @@ export function artifactDropCommands(
   // A sequence replacing a mapped sequence keeps being mapped.
   const collectionMode =
     resolution.collectionMode === "map" ||
-    (existing?.collection_mode === "map" && payload.shape === "many")
+    (existing?.collection_mode === "map" &&
+      originCollectionModes(port, payload.shape, state.targetSpec).includes(
+        "map",
+      ))
       ? "map"
       : "direct";
   // An origin and an enabled edge never satisfy one input, so a deliberate

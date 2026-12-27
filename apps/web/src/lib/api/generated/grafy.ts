@@ -5267,6 +5267,8 @@ export interface components {
             };
             /** Description */
             readonly description: string;
+            /** Dynamic Ports Config Field */
+            readonly dynamic_ports_config_field?: string | null;
             /** Has Http Egress */
             readonly has_http_egress?: boolean;
             /** Input Schema */

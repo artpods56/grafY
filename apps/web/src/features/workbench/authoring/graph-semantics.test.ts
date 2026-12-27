@@ -7,6 +7,10 @@ import {
   nodeSpecFixture,
   servicePortFixture,
 } from "../test-fixtures";
+import {
+  collectionModesForConnection,
+  isConnectionAccepted,
+} from "./graph-authoring";
 import { collectionModeRepairCommands } from "./edge-collection-modes";
 import {
   emptyCanvasDocument,
@@ -17,6 +21,7 @@ import {
   resolveGraphSemantics,
 } from "./graph-semantics";
 import { registryWithProjectGraphs } from "./project-graphs";
+import { hydrateAuthoredGraphDocument } from "./saved-graph";
 
 function registryWith(nodes: NodeRegistry["nodes"]): NodeRegistry {
   return {
@@ -544,7 +549,7 @@ describe("a call node whose callee changed", () => {
   });
 });
 
-describe("a call node whose callee has two independent steps", () => {
+describe("mapping a call node", () => {
   const text = { id: "scalar.text", schema_version: 1 };
   const source = nodeSpecFixture({
     operator_id: "source",
@@ -559,6 +564,7 @@ describe("a call node whose callee has two independent steps", () => {
   });
   const echo = nodeSpecFixture({
     operator_id: "echo",
+    output_schema: { properties: { result: {} } },
     inputs: [
       artifactPortFixture({
         name: "text",
@@ -644,6 +650,156 @@ describe("a call node whose callee has two independent steps", () => {
     expect(semantics.edgeModeRepairs.size).toBe(0);
   });
 
+  it.each([
+    { shape: "one", accepts: ["one"], allowed: [], status: "invalid" },
+    {
+      shape: "one",
+      accepts: ["one", "many"],
+      allowed: ["map"],
+      status: "supported",
+    },
+    { shape: "many", accepts: ["one"], allowed: [], status: "invalid" },
+  ] as const)(
+    "checks the owning step's $shape output and its internal consumer accepting $accepts",
+    ({ shape, accepts, allowed, status }) => {
+      const inner = {
+        ...echo,
+        operator_id: "inner",
+        outputs: [
+          artifactPortFixture({ name: "result", direction: "output", shape }),
+        ],
+      };
+      const consumer = {
+        ...echo,
+        inputs: [
+          artifactPortFixture({
+            name: "text",
+            direction: "input",
+            accepted_shapes: accepts,
+          }),
+        ],
+      };
+      const placed = {
+        ...document,
+        nodes: [
+          node("a", "inner", "builtin", "callee"),
+          node("b", "echo", "builtin", "callee"),
+          node("feed", "source"),
+          node("call", "callee", "call"),
+        ],
+        edges: [
+          edge(
+            "inside",
+            ["a", "result"],
+            ["b", "text"],
+            shape === "one" ? "direct" : "map",
+          ),
+          edge("in", ["feed", "items"], ["call", "text"], "map"),
+        ],
+      };
+      const catalog = registryWithProjectGraphs(
+        registryWith([source, inner, consumer]),
+        placed,
+      );
+
+      const semantics = resolveGraphSemantics(placed, catalog);
+
+      expect(semantics.edges.get("in")?.allowedCollectionModes).toEqual(
+        allowed,
+      );
+      expect(semantics.nodes.get("call")?.compatibility.status).toBe(status);
+      expect(semantics.mappedNodeIds.has("call")).toBe(status === "supported");
+    },
+  );
+
+  it.each([true, false])(
+    "checks a nested call's direct consumer when enabled is %s",
+    (enabled) => {
+      const placed = {
+        ...document,
+        graphs: [
+          ...document.graphs,
+          { ...document.graphs[0]!, id: "leaf", name: "Leaf" },
+        ],
+        nodes: [
+          node("inner", "echo", "builtin", "leaf"),
+          node("a", "leaf", "call", "callee"),
+          node("b", "echo", "builtin", "callee"),
+          node("feed", "source"),
+          node("call", "callee", "call"),
+        ],
+        edges: [
+          {
+            ...edge("inside", ["a", "result"], ["b", "text"], "direct"),
+            enabled,
+          },
+          edge(
+            "in",
+            ["feed", "items"],
+            ["call", enabled ? "text" : "text@a"],
+            "map",
+          ),
+        ],
+      };
+      const catalog = registryWithProjectGraphs(
+        registryWith([source, echo]),
+        placed,
+      );
+
+      const semantics = resolveGraphSemantics(placed, catalog);
+
+      expect(semantics.edges.get("in")?.allowedCollectionModes).toEqual(
+        enabled ? [] : ["map"],
+      );
+      expect(semantics.nodes.get("call")?.compatibility.status).toBe(
+        enabled ? "invalid" : "supported",
+      );
+    },
+  );
+
+  it("follows an internal map edge to a scalar-only direct consumer", () => {
+    const placed = {
+      ...document,
+      nodes: [
+        node("a", "echo", "builtin", "callee"),
+        node("b", "echo", "builtin", "callee"),
+        node("c", "echo", "builtin", "callee"),
+        node("feed", "source"),
+        node("call", "callee", "call"),
+      ],
+      edges: [
+        edge("repeat", ["a", "result"], ["b", "text"], "map"),
+        edge("single", ["b", "result"], ["c", "text"], "direct"),
+        edge("in", ["feed", "items"], ["call", "text"], "map"),
+      ],
+    };
+    const catalog = registryWithProjectGraphs(
+      registryWith([source, echo]),
+      placed,
+    );
+
+    const semantics = resolveGraphSemantics(placed, catalog);
+
+    expect(semantics.edges.get("in")?.allowedCollectionModes).toEqual([]);
+    expect(semantics.nodes.get("call")?.compatibility.status).toBe("invalid");
+  });
+
+  it("refuses a mapped call when the inner step has a non-port output field", () => {
+    const inner = {
+      ...echo,
+      output_schema: { properties: { result: {}, metadata: {} } },
+    };
+    const catalog = registryWithProjectGraphs(
+      registryWith([source, inner]),
+      document,
+    );
+
+    const semantics = resolveGraphSemantics(document, catalog);
+
+    expect(semantics.nodes.get("call")?.compatibility.status).toBe("invalid");
+    expect(semantics.mappedNodeIds.has("call")).toBe(false);
+  });
+
   it("asks for no repair of a connection from the step that runs once", () => {
     const commands = collectionModeRepairCommands(document, registry);
 
@@ -664,5 +820,317 @@ describe("a call node whose callee has two independent steps", () => {
     const semantics = resolveGraphSemantics(stale, registry);
 
     expect(semantics.nodes.get("call")?.compatibility.status).toBe("supported");
+  });
+});
+
+describe("connections between instances of a dynamic operator", () => {
+  const spec = nodeSpecFixture({
+    operator_id: "demo.dynamic",
+    dynamic_ports_config_field: "ports",
+  });
+  const registry = registryWith([spec]);
+  const text = { id: "scalar.text", schema_version: 1 };
+  const first: CanvasNode = {
+    id: "first",
+    kind: "builtin",
+    operator_id: spec.operator_id,
+    operator_version: 1,
+    position: { x: 0, y: 0 },
+    refresh_generation: 0,
+    artifact_type_bindings: [],
+    input_plugs: [],
+    config: {
+      ports: {
+        inputs: [{ name: "query", artifact_type: text }],
+        outputs: [{ name: "result", artifact_type: text }],
+      },
+    },
+  };
+  const document: AuthoredGraphDocument = {
+    ...emptyCanvasDocument(),
+    name: "Lookup",
+    nodes: [
+      first,
+      {
+        ...first,
+        id: "second",
+        config: {
+          ports: {
+            inputs: [{ name: "value", artifact_type: text }],
+            outputs: [{ name: "answer", artifact_type: text }],
+          },
+        },
+      },
+    ],
+    origins: [
+      {
+        id: "list",
+        to_node: "first",
+        to_port: "query",
+        role: "constant",
+        collection_mode: "direct",
+        conversion_path: [],
+        value: {
+          artifact_type: text.id,
+          schema_version: 1,
+          sequence_id: "queries",
+          index_key: "index",
+          ordered: true,
+          item_refs: [
+            { artifact_id: "a", artifact_type: text.id, schema_version: 1 },
+          ],
+        },
+      },
+    ],
+    edges: [
+      {
+        id: "wire",
+        from_node: "first",
+        from_port: "result",
+        to_node: "second",
+        to_port: "value",
+        enabled: true,
+        collection_mode: "direct",
+        conversion_path: [],
+      },
+    ],
+  };
+
+  const outputContracts = [
+    { label: "no artifact outputs", outputs: [] },
+    {
+      label: "a many output",
+      outputs: [
+        { name: "answer", artifact_type: text },
+        { name: "batch", shape: "many", artifact_type: text },
+      ],
+    },
+  ];
+
+  it.each(outputContracts)(
+    "refuses to map a connection into a step with $label",
+    ({ outputs }) => {
+      const target = {
+        ...first,
+        id: "second",
+        config: {
+          ports: { inputs: [{ name: "value", artifact_type: text }], outputs },
+        },
+      };
+      const edited = { ...document, nodes: [first, target] };
+      const connection = {
+        source: "first",
+        sourcePort: "result",
+        target: "second",
+        targetPort: "value",
+      };
+      const { nodes } = hydrateAuthoredGraphDocument(edited, registry);
+      const origins = [
+        { ...document.origins[0]!, collection_mode: "map" as const },
+      ];
+
+      const modes = collectionModesForConnection(
+        connection,
+        nodes,
+        [],
+        origins,
+      );
+      const accepted = isConnectionAccepted(
+        connection,
+        nodes,
+        [],
+        registry.artifact_types,
+        [],
+        null,
+        origins,
+      );
+      const semantics = resolveGraphSemantics(edited, registry);
+      const saved = resolveGraphSemantics(
+        {
+          ...edited,
+          edges: [{ ...document.edges[0]!, collection_mode: "map" }],
+        },
+        registry,
+      );
+
+      expect(modes).toEqual([]);
+      expect(accepted).toBe(false);
+      expect(semantics.edgeModeRepairs.size).toBe(0);
+      expect(semantics.edges.get("wire")?.allowedCollectionModes).toEqual([]);
+      expect(saved.nodes.get("second")?.compatibility.status).toBe("invalid");
+      expect(saved.authoringMappedNodeIds.has("second")).toBe(false);
+      expect(
+        saved.nodes.get("second")?.effectiveOutputShapes.get("answer"),
+      ).not.toBe("many");
+    },
+  );
+
+  it.each(outputContracts)(
+    "refuses to map an origin into a step with $label",
+    ({ outputs }) => {
+      const target = {
+        ...first,
+        config: {
+          ports: { inputs: [{ name: "query", artifact_type: text }], outputs },
+        },
+      };
+      const edited = { nodes: [target], origins: document.origins, edges: [] };
+
+      const semantics = resolveGraphSemantics(edited, registry);
+      const saved = resolveGraphSemantics(
+        {
+          ...edited,
+          origins: [{ ...document.origins[0]!, collection_mode: "map" }],
+        },
+        registry,
+      );
+
+      expect(semantics.originModeRepairs.size).toBe(0);
+      expect(semantics.origins.get("list")?.allowedCollectionModes).toEqual([]);
+      expect(saved.nodes.get("first")?.compatibility.status).toBe("invalid");
+      expect(saved.authoringMappedNodeIds.size).toBe(0);
+    },
+  );
+
+  it("does not map or repair a list origin when a schema field is not an output port", () => {
+    const catalog = registryWith([
+      { ...spec, output_schema: { properties: { metadata: {} } } },
+    ]);
+
+    const semantics = resolveGraphSemantics(document, catalog);
+    const repairs = collectionModeRepairCommands(document, catalog);
+
+    expect(semantics.origins.get("list")?.allowedCollectionModes).toEqual([]);
+    expect(semantics.originModeRepairs.size).toBe(0);
+    expect(semantics.edgeModeRepairs.size).toBe(0);
+    expect(repairs).toEqual([]);
+  });
+
+  it("keeps a removed origin input from driving the node or repairing downstream edges", () => {
+    const edited = {
+      ...document,
+      origins: [
+        {
+          ...document.origins[0]!,
+          to_port: "removed",
+          collection_mode: "map" as const,
+        },
+      ],
+    };
+
+    const semantics = resolveGraphSemantics(edited, registry);
+    const repairs = collectionModeRepairCommands(edited, registry);
+
+    const node = semantics.nodes.get("first");
+    expect(node?.compatibility.status).toBe("invalid");
+    expect(node?.mappedInputPorts).toEqual([]);
+    expect(node?.allMappedInputPorts).toEqual([]);
+    expect(node?.effectiveOutputShapes.get("result")).toBe("one");
+    expect(node?.authoringOutputShapes.get("result")).toBe("one");
+    expect(semantics.mappedNodeIds.size).toBe(0);
+    expect(repairs).toEqual([]);
+  });
+
+  it.each(["inputs", "outputs"])(
+    "flags an unavailable dynamic artifact type on %s",
+    (direction) => {
+      const node = {
+        ...first,
+        config: {
+          ports: {
+            [direction]: [
+              {
+                name: "missing",
+                artifact_type: { ...text, schema_version: 2 },
+              },
+            ],
+          },
+        },
+      };
+
+      const semantics = resolveGraphSemantics(
+        emptyDocument({ nodes: [node] }),
+        registry,
+      );
+
+      expect(semantics.nodes.get("first")?.compatibility).toMatchObject({
+        status: "invalid",
+        issues: [expect.stringContaining("scalar.text@2")],
+      });
+    },
+  );
+
+  it("widens the mapped instance's output without changing its declaration", () => {
+    const semantics = resolveGraphSemantics(document, registry);
+
+    const source = semantics.nodes.get("first");
+    expect(source?.mappedInputPorts).toEqual(["query"]);
+    expect(source?.spec?.outputs[0]?.shape).toBe("one");
+    expect(source?.effectiveOutputShapes.get("result")).toBe("many");
+    expect(semantics.nodes.get("second")?.mappedInputPorts).toEqual(["value"]);
+  });
+
+  it("repairs both the sequence origin and the downstream wire", () => {
+    const commands = collectionModeRepairCommands(document, registry);
+
+    expect(commands).toEqual([
+      {
+        kind: "update_origin",
+        origin_id: "list",
+        update: { collection_mode: "map" },
+      },
+      {
+        kind: "update_edge",
+        edge_id: "wire",
+        update: { collection_mode: "map" },
+      },
+    ]);
+  });
+
+  it("restores direct mode when the map driver disappears", () => {
+    const unmapped = {
+      ...document,
+      origins: [],
+      edges: document.edges.map((edge) => ({
+        ...edge,
+        collection_mode: "map" as const,
+      })),
+    };
+
+    const commands = collectionModeRepairCommands(unmapped, registry);
+
+    expect(commands).toEqual([
+      {
+        kind: "update_edge",
+        edge_id: "wire",
+        update: { collection_mode: "direct" },
+      },
+    ]);
+  });
+
+  it("hydrates a wire with distinct declarations at the two ends", () => {
+    const hydrated = hydrateAuthoredGraphDocument(document, registry);
+
+    expect(hydrated.edges[0]?.data?.collectionMode).toBe("map");
+    expect(hydrated.edges[0]?.data?.compatibilityIssues).toBeUndefined();
+    expect(hydrated.nodes[1]?.data.spec.outputs).toMatchObject([
+      { name: "answer" },
+    ]);
+  });
+
+  it("flags a saved wire after the output declaration is removed", () => {
+    const edited = {
+      ...document,
+      nodes: document.nodes.map((node) =>
+        node.id === "first" ? { ...node, config: {} } : node,
+      ),
+    };
+
+    const semantics = resolveGraphSemantics(edited, registry);
+
+    expect(semantics.nodes.get("first")?.compatibility.status).toBe("invalid");
+    expect(semantics.nodes.get("second")?.compatibility.status).toBe(
+      "supported",
+    );
   });
 });

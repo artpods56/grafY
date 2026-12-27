@@ -17,6 +17,9 @@ import { artifactTypeKey } from "../artifacts/artifact-type-key";
 import { schemaFields } from "../config-ui/config-schema";
 import {
   acceptedPortShapes,
+  collectionModesForShapes,
+  defaultNodeConfig,
+  resolveInstancePorts,
   portArtifactType,
   portArtifactTypeVariable,
   portHasInstancePlugs,
@@ -568,32 +571,6 @@ export function catalogNodeProviderLabel(
   return plugin.title || "Plugin";
 }
 
-function shapesAreCompatible(source: Port, target: Port): boolean {
-  const acceptedShapes = acceptedPortShapes(target);
-  return (
-    acceptedShapes.includes(source.shape) ||
-    (!portHasInstancePlugs(target) &&
-      source.shape === "many" &&
-      acceptedShapes.includes("one"))
-  );
-}
-
-function collectionModeForPorts(
-  source: Port,
-  target: Port,
-): "direct" | "map" | null {
-  const acceptedShapes = acceptedPortShapes(target);
-  if (acceptedShapes.includes(source.shape)) return "direct";
-  if (
-    !portHasInstancePlugs(target) &&
-    source.shape === "many" &&
-    acceptedShapes.includes("one")
-  ) {
-    return "map";
-  }
-  return null;
-}
-
 const DISCOVERY_INSTANCE_PLUG_ID = "discovery-instance-plug";
 
 /**
@@ -624,11 +601,15 @@ export function downstreamCandidatesFromOutput(options: {
   for (const spec of sortCatalogNodes(nodes.filter(isCatalogNode))) {
     const choices: ContextualRouteChoice[] = [];
 
-    for (const input of spec.inputs) {
+    const target = resolveInstancePorts(spec, defaultNodeConfig(spec));
+    for (const input of target.inputs) {
       if (input.direction !== "input") continue;
-      if (!shapesAreCompatible(sourcePort, input)) continue;
-
-      const collectionMode = collectionModeForPorts(sourcePort, input);
+      const collectionMode = collectionModesForShapes(
+        sourcePort.shape,
+        input,
+        input.shape,
+        target,
+      )[0];
       if (!collectionMode) continue;
 
       const usesInstancePlug = portHasInstancePlugs(input);
@@ -673,6 +654,7 @@ export function downstreamCandidatesFromOutput(options: {
 export function upstreamCandidatesFromInput(options: {
   targetPort: Port & { readonly direction: "input" };
   targetMeta: PortMeta;
+  targetSpec?: NodeSpec;
   registry: NodeRegistry;
   nodes: readonly NodeSpec[];
 }): ContextualCandidate[] {
@@ -684,11 +666,15 @@ export function upstreamCandidatesFromInput(options: {
   for (const spec of sortCatalogNodes(nodes.filter(isCatalogNode))) {
     const choices: ContextualRouteChoice[] = [];
 
-    for (const output of spec.outputs) {
+    const source = resolveInstancePorts(spec, defaultNodeConfig(spec));
+    for (const output of source.outputs) {
       if (output.direction !== "output") continue;
-      if (!shapesAreCompatible(output, targetPort)) continue;
-
-      const collectionMode = collectionModeForPorts(output, targetPort);
+      const collectionMode = collectionModesForShapes(
+        output.shape,
+        targetPort,
+        targetPort.shape,
+        options.targetSpec,
+      )[0];
       if (!collectionMode) continue;
 
       const allRoutes = connectionRoutesForPorts(
@@ -729,8 +715,9 @@ export function nodesCompatibleWithPort(
         portsCanConnect(output, compatibility.port, registry),
       );
     }
-    return spec.inputs.some((input) =>
-      portsCanConnect(compatibility.port, input, registry),
+    const target = resolveInstancePorts(spec, defaultNodeConfig(spec));
+    return target.inputs.some((input) =>
+      portsCanConnect(compatibility.port, input, registry, target),
     );
   });
 }
@@ -739,8 +726,13 @@ function portsCanConnect(
   source: Port,
   target: Port,
   registry: NodeRegistry,
+  targetSpec?: NodeSpec,
 ): boolean {
-  if (!shapesAreCompatible(source, target)) return false;
+  if (
+    !collectionModesForShapes(source.shape, target, target.shape, targetSpec)
+      .length
+  )
+    return false;
   if (portHasInstancePlugs(target) && !target.required) return false;
   const plugId = portHasInstancePlugs(target) ? "discovery-plug" : undefined;
   return (

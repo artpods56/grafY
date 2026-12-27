@@ -12,6 +12,7 @@ import type {
   ServiceContractKey,
 } from "@/lib/api";
 import { isConfigInputPort } from "./config-input-ports";
+import { appendDynamicPorts, schemaFieldNames } from "./dynamic-ports";
 import { initialInputPlugs, type WorkflowInputPlug } from "./input-plugs";
 import type { WorkflowNodeLayout } from "./node-layout";
 import type { CollectionMember } from "./collection-member";
@@ -229,7 +230,7 @@ export type WorkflowNodeCompatibility =
     };
 
 export interface WorkflowNodeData {
-  spec: NodeSpec;
+  spec: CallNodeSpec;
   compatibility: WorkflowNodeCompatibility;
   /** Persisted concrete choices for artifact type variables declared by ports. */
   artifactTypeBindings: WorkflowArtifactTypeBindings;
@@ -254,14 +255,25 @@ export function workflowNodeIsSupported(data: WorkflowNodeData): boolean {
   return data.compatibility.status === "supported";
 }
 
-export function resolveInstancePortShapes(
+/** Shape fields use schema defaults. Only the instance can declare extra ports. */
+export function resolveInstancePorts(
+  spec: NodeSpec,
+  config: WorkflowNodeConfig,
+): NodeSpec {
+  const resolved = resolveInstancePortShapes(spec, config);
+  const field = spec.dynamic_ports_config_field;
+  return field == null ? resolved : appendDynamicPorts(resolved, config[field]);
+}
+
+function resolveInstancePortShapes(
   spec: NodeSpec,
   config: WorkflowNodeConfig,
 ): NodeSpec {
   if (![...spec.inputs, ...spec.outputs].some((port) => port.shape_field))
     return spec;
+  const settings = { ...defaultNodeConfig(spec), ...config };
   const resolve = (port: Port): Port => {
-    const shape = port.shape_field ? config[port.shape_field] : undefined;
+    const shape = port.shape_field ? settings[port.shape_field] : undefined;
     return shape === "one" || shape === "many"
       ? { ...port, shape, accepted_shapes: [shape] }
       : port;
@@ -309,13 +321,26 @@ export function createWorkflowNodeData(
   spec: NodeSpec,
   savedInputPlugs?: readonly GraphInputPlug[],
 ): WorkflowNodeData {
+  const config = defaultNodeConfig(spec);
+  return workflowNodeDataFromResolvedSpec(
+    resolveInstancePorts(spec, config),
+    config,
+    savedInputPlugs,
+  );
+}
+
+/** Hydration already resolved the saved manifest, including its per-direction limit. */
+export function workflowNodeDataFromResolvedSpec(
+  spec: NodeSpec,
+  config: WorkflowNodeConfig,
+  savedInputPlugs?: readonly GraphInputPlug[],
+): WorkflowNodeData {
   const inputPlugs = savedInputPlugs
     ? savedInputPlugs.map((plug) => ({
         id: plug.id,
         portName: plug.port,
       }))
     : initialInputPlugs(spec);
-  const config = defaultNodeConfig(spec);
   return {
     spec,
     compatibility: { status: "supported" },
@@ -396,7 +421,14 @@ export function effectivePortShape(
 ): Port["shape"] {
   if (!data.mappedInputPorts.length) return port.shape;
   if (port.direction === "output") {
-    return port.kind === "service" ? port.shape : "many";
+    const mapped = data.mappedInputPorts.filter(
+      (input) =>
+        data.spec.inputs.some((candidate) => candidate.name === input) &&
+        supportsMappedOutputs(data.spec, input),
+    );
+    return outputRunsPerItem(data.spec, port, new Set(mapped))
+      ? "many"
+      : port.shape;
   }
   return data.mappedInputPorts.includes(port.name) ? "many" : port.shape;
 }
@@ -487,6 +519,8 @@ export function acceptedPortShapes(port: Port): readonly Port["shape"][] {
 export interface CallPortSteps {
   readonly inputs: Readonly<Record<string, string>>;
   readonly outputs: Readonly<Record<string, string>>;
+  /** Accounts for hidden outputs and the consumers of each inner step. */
+  readonly supportsMap?: Readonly<Record<string, boolean>>;
 }
 
 /** The catalog entry of a sibling Graph, built in the Web and never on wire. */
@@ -496,6 +530,44 @@ export type CallNodeSpec = NodeSpec & {
   readonly uncallable_reason?: string | null;
 };
 
+export type MapTarget = Pick<CallNodeSpec, "outputs" | "port_steps"> &
+  Partial<Pick<NodeSpec, "output_schema">>;
+
+/** A mapped invocation collects one artifact per output and per item. */
+export function hasMappableOutputs({
+  outputs,
+  output_schema,
+}: MapTarget): boolean {
+  for (const field of schemaFieldNames(output_schema)) {
+    if (!outputs.some((port) => port.name === field)) return false;
+  }
+  let found = false;
+  for (const output of outputs) {
+    if (output.kind !== "artifact") continue;
+    if (output.shape !== "one") return false;
+    found = true;
+  }
+  return found;
+}
+
+export function supportsMappedOutputs(
+  target: MapTarget,
+  input: string,
+): boolean {
+  const steps = target.port_steps;
+  if (!steps) return hasMappableOutputs(target);
+  const owner = steps.inputs[input];
+  if (owner === undefined) return false;
+  return (
+    steps.supportsMap?.[owner] ??
+    hasMappableOutputs({
+      outputs: target.outputs.filter(
+        (output) => steps.outputs[output.name] === owner,
+      ),
+    })
+  );
+}
+
 /**
  * Whether `output` is a list because its step runs once per item, given the
  * node's mapped inputs. An operator is one step. A call node holds its callee's
@@ -503,7 +575,7 @@ export type CallNodeSpec = NodeSpec & {
  * never a list.
  */
 export function outputRunsPerItem(
-  spec: Pick<CallNodeSpec, "port_steps">,
+  spec: MapTarget,
   output: Pick<Port, "name" | "kind">,
   mappedInputs: ReadonlySet<string> | undefined,
 ): boolean {
@@ -528,6 +600,7 @@ export function portHasInstancePlugs(port: Port): boolean {
 export function originCollectionModes(
   port: Port,
   shape: Port["shape"],
+  target?: MapTarget,
 ): EdgeCollectionMode[] {
   const accepted = acceptedPortShapes(port);
   const modes: EdgeCollectionMode[] = [];
@@ -541,7 +614,8 @@ export function originCollectionModes(
     !port.variadic &&
     !portHasInstancePlugs(port) &&
     !isConfigInputPort(port) &&
-    (port.shape === "many" || !accepted.includes("many"))
+    (port.shape === "many" || !accepted.includes("many")) &&
+    (!target || supportsMappedOutputs(target, port.name))
   )
     modes.push("map");
   return modes;
@@ -557,6 +631,7 @@ export function collectionModesForShapes(
   sourceShape: Port["shape"],
   targetPort: Port,
   targetShape: Port["shape"],
+  target?: MapTarget,
 ): EdgeCollectionMode[] {
   const modes: EdgeCollectionMode[] = [];
   const instancePlugs = portHasInstancePlugs(targetPort);
@@ -570,9 +645,11 @@ export function collectionModesForShapes(
     sourceShape === "many" &&
     !instancePlugs &&
     !isConfigInputPort(targetPort) &&
+    !targetPort.variadic &&
+    (!target || supportsMappedOutputs(target, targetPort.name)) &&
     ((targetShape === "one" &&
       !acceptedPortShapes(targetPort).includes("many")) ||
-      (targetPort.shape === "many" && !targetPort.variadic))
+      targetPort.shape === "many")
   ) {
     modes.push("map");
   }
