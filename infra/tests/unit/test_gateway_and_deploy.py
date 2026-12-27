@@ -142,7 +142,12 @@ def test_gateway_keeps_an_upstream_forwarded_proto() -> None:
     assert text.index("map $http_x_forwarded_proto") < text.index("\n    server {")
     assert text.count("proxy_set_header X-Forwarded-Proto $grafy_forwarded_proto;") == 3
     assert "proxy_set_header X-Forwarded-Proto $scheme;" not in text
-    assert "client_max_body_size 64m;" in storage
+    assert "include /etc/nginx/grafy-limits/http.conf;" in text
+    assert "include /etc/nginx/grafy-limits/storage.conf;" in storage
+    assert (
+        "include /etc/nginx/grafy-limits/storage.conf;"
+        in NGINX.with_name("minio-upload.conf").read_text()
+    )
     assert "client_body_timeout 600s;" in storage
     assert "proxy_send_timeout 600s;" in storage
     assert "proxy_read_timeout 600s;" in storage
@@ -152,6 +157,93 @@ def test_gateway_keeps_an_upstream_forwarded_proto() -> None:
     assert 'proxy_set_header Authorization "";' in storage
     assert "access_log off;" in storage
     assert '"~^/storage(?<grafy_storage_rest>/workbench-artifacts/[^?]+\\?.+)$"' in text
+
+
+def test_gateway_and_api_share_upload_limit() -> None:
+    compose = _load("infra/docker/compose.yaml")
+    services = cast(dict[str, dict[str, object]], compose["services"])
+
+    for service in ("api", "gateway"):
+        environment = cast(dict[str, object], services[service]["environment"])
+        assert (
+            environment["GRAFY_STAGED_UPLOAD_MAX_BYTES"]
+            == "${GRAFY_STAGED_UPLOAD_MAX_BYTES:-67108864}"
+        )
+
+    test_compose = _load("infra/docker/compose.storage-gateway-test.yaml")
+    test_services = cast(dict[str, dict[str, object]], test_compose["services"])
+    test_gateway = test_services["gateway"]
+    build = cast(dict[str, object], test_gateway["build"])
+    test_env = cast(dict[str, object], test_gateway["environment"])
+    assert build["dockerfile"] == "infra/docker/gateway.Dockerfile"
+    assert (
+        test_env["GRAFY_STAGED_UPLOAD_MAX_BYTES"]
+        == "${GRAFY_STAGED_UPLOAD_MAX_BYTES:-67108864}"
+    )
+
+
+def _render_limits(
+    directory: Path, limit: str | None
+) -> subprocess.CompletedProcess[str]:
+    script = NGINX.with_name("15-grafy-upload-limit.sh").read_text()
+    env = {} if limit is None else {"GRAFY_STAGED_UPLOAD_MAX_BYTES": limit}
+    return subprocess.run(
+        ["/bin/sh"],
+        input=script.replace("/etc/nginx/grafy-limits", "."),
+        cwd=directory,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (None, 67108864),
+        ("1048576", 1048576),
+        ("001048576", 1048576),
+        ("536870912", 536870912),
+        ("2147483648", 2147483648),
+    ],
+)
+def test_gateway_renders_upload_limits(
+    tmp_path: Path, limit: str | None, expected: int
+) -> None:
+    result = _render_limits(tmp_path, limit)
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        tmp_path / "storage.conf"
+    ).read_text() == f"client_max_body_size {expected};\n"
+    assert (
+        tmp_path / "http.conf"
+    ).read_text() == f"client_max_body_size {expected + 1048576};\n"
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "",
+        "0",
+        "-1",
+        "1",
+        "1048575",
+        "abc",
+        "64m; evil",
+        "1048576\n",
+        "2147483649",
+        "9" * 100,
+    ],
+)
+def test_gateway_rejects_invalid_limit_before_writing(
+    tmp_path: Path, limit: str
+) -> None:
+    result = _render_limits(tmp_path, limit)
+
+    assert result.returncode != 0
+    assert "GRAFY_STAGED_UPLOAD_MAX_BYTES" in result.stderr
+    assert not list(tmp_path.iterdir())
 
 
 def test_python_execution_requires_a_site_override_for_socket_access() -> None:

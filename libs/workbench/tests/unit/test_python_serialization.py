@@ -26,7 +26,13 @@ from grafy_core.contracts.code_execution import (
     PythonInputSpec,
     PythonOutputSpec,
 )
-from grafy_core.contracts.files import CSV_FILE, GEOJSON_FILE, JSON_FILE, PNG_FILE
+from grafy_core.contracts.files import (
+    BLOB_FILE,
+    CSV_FILE,
+    GEOJSON_FILE,
+    JSON_FILE,
+    PNG_FILE,
+)
 from grafy_core.contracts.table import TABLE_DATA, Table
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
@@ -294,15 +300,21 @@ def test_png_pixel_budget_precedes_load(
         codec.verify_staged_png(path)
 
 
-async def test_repeated_csv_staged_and_charged_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("spec", "media_type"), [(CSV_FILE, "text/csv"), (BLOB_FILE, "application/gzip")]
+)
+async def test_repeated_file_staged_and_charged_once(
+    tmp_path: Path,
+    spec: ArtifactTypeSpec,
+    media_type: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = b"abc"
     row = ArtifactObject(
         uuid4(),
-        "file.csv",
+        spec.key.id,
         1,
-        "text/csv",
+        media_type,
         bucket="files",
         object_key="stored",
         byte_size=len(data),
@@ -313,10 +325,8 @@ async def test_repeated_csv_staged_and_charged_once(
     storage.open_chunks = AsyncMock(return_value=BoundedReader(data))
     values = Mock(spec=ArtifactValues)
     values.open = AsyncMock(return_value=StoredArtifact(row, storage))
-    sequence = ArtifactRefSequence.from_key(
-        key=CSV_FILE.key, item_refs=[row.ref()] * 100
-    )
-    port = PythonInputSpec("source", CSV_FILE.key, PortShape.MANY, sequence)
+    sequence = ArtifactRefSequence.from_key(key=spec.key, item_refs=[row.ref()] * 100)
+    port = PythonInputSpec("source", spec.key, PortShape.MANY, sequence)
     request = PythonExecutionRequest("", "", (port,), (), tmp_path)
 
     staged = await stage_inputs(request, values, row.workspace_id)
@@ -365,14 +375,17 @@ async def test_staged_input_budget_checks_recorded_and_streamed_bytes(
 
 
 @pytest.mark.parametrize(("data", "message"), [(b"ab", "size"), (b"abd", "digest")])
+@pytest.mark.parametrize(
+    ("spec", "media_type"), [(CSV_FILE, "text/csv"), (BLOB_FILE, "application/gzip")]
+)
 async def test_corrupt_input_rejected_and_closed(
-    tmp_path: Path, data: bytes, message: str
+    tmp_path: Path, spec: ArtifactTypeSpec, media_type: str, data: bytes, message: str
 ) -> None:
     row = ArtifactObject(
         uuid4(),
-        "file.csv",
+        spec.key.id,
         1,
-        "text/csv",
+        media_type,
         bucket="files",
         object_key="stored",
         byte_size=3,
@@ -383,7 +396,7 @@ async def test_corrupt_input_rejected_and_closed(
     storage.open_chunks = AsyncMock(return_value=stream)
     values = Mock(spec=ArtifactValues)
     values.open = AsyncMock(return_value=StoredArtifact(row, storage))
-    port = PythonInputSpec("source", CSV_FILE.key, PortShape.ONE, row.ref())
+    port = PythonInputSpec("source", spec.key, PortShape.ONE, row.ref())
     request = PythonExecutionRequest("", "", (port,), (), tmp_path)
 
     with pytest.raises(UserFacingNodeError, match=message):

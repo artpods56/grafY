@@ -32,9 +32,11 @@ services:
       retries: 30
 
   gateway:
-    image: nginx:1.28-alpine
-    volumes:
-      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    build:
+      context: ../..
+      dockerfile: infra/docker/gateway.Dockerfile
+    environment:
+      GRAFY_STAGED_UPLOAD_MAX_BYTES: ${GRAFY_STAGED_UPLOAD_MAX_BYTES:-67108864}
     # Web and API are not under test; the upstream names only need to resolve.
     extra_hosts:
       - "web:127.0.0.1"

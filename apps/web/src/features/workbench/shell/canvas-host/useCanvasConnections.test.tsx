@@ -453,7 +453,7 @@ describe("Python + Add input", () => {
     );
   });
 
-  it.each(["table.data", "file.csv"])(
+  it.each(["table.data", "file.csv", "file.blob"])(
     "attaches %s in the same request as the new parameter",
     async (id) => {
       const addPythonInput = vi.fn();
@@ -487,55 +487,51 @@ describe("Python + Add input", () => {
     },
   );
 
-  it.each([
-    "service",
-    "file.blob",
-    "file.unknown",
-    "unbound",
-    "cycle",
-    "wrong-version",
-  ])("refuses a %s source", async (reason) => {
-    const addPythonInput = vi.fn();
-    const port = artifactPortFixture({
-      name: "out",
-      direction: "output",
-      artifact_type:
-        reason === "unbound"
-          ? null
-          : {
-              id: reason.startsWith("file.") ? reason : "scalar.text",
-              schema_version: reason === "wrong-version" ? 2 : 1,
-            },
-      artifact_type_variable: reason === "unbound" ? "T" : null,
-    });
-    const source = workflowNode("a", {
-      ...sourceSpec,
-      outputs: [reason === "service" ? { ...port, kind: "service" } : port],
-    });
-    const h = makeProps({
-      nodes: [source, python],
-      addPythonInput,
-      edges:
-        reason === "cycle"
-          ? [
-              {
-                id: "return",
-                source: "python",
-                sourcePort: "result",
-                target: "a",
-                targetPort: "in",
+  it.each(["service", "file.unknown", "unbound", "cycle", "wrong-version"])(
+    "refuses a %s source",
+    async (reason) => {
+      const addPythonInput = vi.fn();
+      const port = artifactPortFixture({
+        name: "out",
+        direction: "output",
+        artifact_type:
+          reason === "unbound"
+            ? null
+            : {
+                id: reason.startsWith("file.") ? reason : "scalar.text",
+                schema_version: reason === "wrong-version" ? 2 : 1,
               },
-            ]
-          : [],
-    });
-    const hook = await renderHook(useCanvasConnections, h.props);
+        artifact_type_variable: reason === "unbound" ? "T" : null,
+      });
+      const source = workflowNode("a", {
+        ...sourceSpec,
+        outputs: [reason === "service" ? { ...port, kind: "service" } : port],
+      });
+      const h = makeProps({
+        nodes: [source, python],
+        addPythonInput,
+        edges:
+          reason === "cycle"
+            ? [
+                {
+                  id: "return",
+                  source: "python",
+                  sourcePort: "result",
+                  target: "a",
+                  targetPort: "in",
+                },
+              ]
+            : [],
+      });
+      const hook = await renderHook(useCanvasConnections, h.props);
 
-    const valid = hook.result.current.isValidConnection(candidate);
-    hook.result.current.onConnect(candidate);
+      const valid = hook.result.current.isValidConnection(candidate);
+      hook.result.current.onConnect(candidate);
 
-    expect(valid).toBe(false);
-    expect(addPythonInput).not.toHaveBeenCalled();
-  });
+      expect(valid).toBe(false);
+      expect(addPythonInput).not.toHaveBeenCalled();
+    },
+  );
 
   const cardCandidate = {
     ...candidate,

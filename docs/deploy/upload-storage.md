@@ -21,14 +21,11 @@ Presigned MinIO/S3 uploads must enforce the same bound at the storage proxy:
 
 `GRAFY_STAGED_UPLOAD_MAX_BYTES` defaults to 64 MiB and accepts up to 2 GiB
 (`2147483648`) for large scans such as GeoTIFFs. The API enforces it at reserve,
-receive and complete. The gateway's body limits are a second ceiling, so raise
-them in the same change, or larger uploads get `413` from nginx:
-
-- `client_max_body_size` at the top of `infra/docker/gateway/nginx.conf`
-  (local storage: bytes go through `/api/`), set slightly above the limit;
-- `client_max_body_size` in `location ^~ /storage/` (S3 through the gateway);
-- `client_max_body_size` in `infra/docker/gateway/minio-upload.conf` when the
-  direct route is enabled.
+receive and complete. Compose passes the same setting to the gateway.
+Recreate both services after changing it. At startup the gateway applies the
+exact limit to `/storage/` and the optional direct MinIO route. It allows
+1 MiB more for other requests, including local storage uploads via `/api/`.
+Set any front proxy's body limit at least that high.
 
 A PUT must start within `GRAFY_UPLOAD_TARGET_TTL_SECONDS`; the body may then take
 up to `GRAFY_UPLOAD_RECEIVE_TIMEOUT_SECONDS`, so size that timeout for the
@@ -74,7 +71,7 @@ the gateway that sets `Host $host` is fine on the default HTTPS port.
 - only `/storage/workbench-artifacts/<key>?<query>`; every other bucket, the
   bucket root, MinIO admin/health paths and query-less requests get `404`. A
   non-default `GRAFY_STORAGE_BUCKET` must be changed in the `map` as well;
-- `client_max_body_size 64m`, the default `GRAFY_STAGED_UPLOAD_MAX_BYTES`.
+- `client_max_body_size` equal to `GRAFY_STAGED_UPLOAD_MAX_BYTES` (default 64 MiB).
   Oversized bodies get `413` before MinIO stores anything, because a signed
   PUT does not bind its length. An edge proxy in front of the gateway needs a
   limit of at least the configured value;

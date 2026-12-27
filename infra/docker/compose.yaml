@@ -158,6 +158,8 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/gateway.Dockerfile
+    environment:
+      GRAFY_STAGED_UPLOAD_MAX_BYTES: ${GRAFY_STAGED_UPLOAD_MAX_BYTES:-67108864}
     logging: *default-logging
     restart: unless-stopped
     security_opt:

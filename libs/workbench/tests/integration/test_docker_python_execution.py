@@ -1,6 +1,7 @@
 """Exercise the actual CLI, sandbox and binary tar protocol."""
 
 import asyncio
+import gzip
 import json
 import shutil
 import subprocess
@@ -13,26 +14,37 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
-from grafy_core.artifacts import ArtifactTypeKey
+from grafy_core.artifacts import ArtifactTypeKey, NodeInput
 from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
-from grafy_core.artifacts.documents import FILE_ARTIFACTS, PngFile
+from grafy_core.artifacts.documents import FILE_ARTIFACTS, BlobFile, PngFile
 from grafy_core.code.python_ast import analyze_python_source
 from grafy_core.contracts.code_execution import (
-    CodeExecutionPolicy,
     CodeExecutionEnvironmentSpec,
+    CodeExecutionPolicy,
     PythonExecutionRequest,
     PythonInputSpec,
     PythonOutputSpec,
 )
-from grafy_core.contracts.files import PNG_FILE
+from grafy_core.contracts.files import BLOB_FILE, PNG_FILE
 from grafy_core.contracts.table import Table
-from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
+from grafy_core.nodes import (
+    NodeExecutionContext,
+    PortShape,
+    UserFacingNodeError,
+    resolve_node_contracts,
+)
 from grafy_core.plugins import PluginRuntimeContext
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.runtime.materialization import MaterializationProvenance
+from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.fakes.transactions import GuardedStorage
 from grafy_workbench.code import docker_runner
+from grafy_workbench.code.docker_environment import (
+    DockerEnvironmentConfig,
+    DockerEnvironmentNode,
+)
 from grafy_workbench.code.docker_runner import DockerPythonExecution
 from grafy_workbench.code.python_execute import (
     PythonExecuteConfig,
@@ -454,3 +466,74 @@ def run() -> Annotated[Path, "file.png"]:
     assert PNG_FILE_TO_RASTER.target.spec.key == ArtifactTypeKey("image.raster", 1)
     assert raster.content_type == "image/png"
     assert converted == content
+
+
+async def test_gzip_blob_round_trips_through_docker_and_python(root: Path) -> None:
+    code = """
+def run(source: BlobFile) -> Annotated[Path, "file.blob"]:
+    target = BlobFile("copy.gz")
+    target.write_bytes(source.read_bytes())
+    return target
+"""
+    analysis = analyze_python_source(code)
+    assert analysis.manifest
+    config = PythonExecuteConfig(
+        code=code, code_sha256=analysis.code_sha256, ports=analysis.manifest
+    )
+    uow = InMemoryUnitOfWork()
+    storage = GuardedStorage(LocalFileObjectStore(root / "objects"))
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="files",
+        storage_backend="local",
+    )
+    staging = root / "shared" / "runs"
+    policy = CodeExecutionPolicy(True, "docker", {"test": SPEC}, staging, staging)
+    node = PythonExecuteNode(
+        PluginRuntimeContext(
+            root, storage, uow, "files", values=values, code_execution=policy
+        )
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+    data = gzip.compress(b"\xff\x00\xfe" * 100)
+    source = await values.write(
+        BLOB_FILE.key,
+        BlobFile.from_content(
+            data, content_type="application/gzip", filename="source.gz"
+        ),
+        ArtifactWriteContext(context, MaterializationProvenance({})),
+    )
+    docker = await DockerEnvironmentNode(policy).run(
+        context, DockerEnvironmentConfig(environment="test"), NodeInput()
+    )
+    contracts = resolve_node_contracts(node, {}, config.model_dump(mode="json"))
+    inputs = contracts.input_contract.model.model_validate(
+        {"environment": docker.environment, "source": source}
+    )
+
+    output = await node.run(context, config, inputs)
+
+    assert not list(staging.iterdir())
+    async with uow:
+        rows = await uow.artifacts.list_by_type(context.workspace_id, BLOB_FILE.key)
+    (result,) = [row for row in rows if row.id != source.artifact_id]
+    assert output.model_dump() == {"result": result.ref().model_dump()}
+    blob = await values.resolve(result.ref(), context.workspace_id)
+    assert isinstance(blob, BlobFile)
+    assert blob.content_type == "application/octet-stream"
+    content = await blob.read(max_bytes=len(data))
+    assert content == data
+
+
+@pytest.mark.parametrize("filename", ["", "/etc/passwd"])
+async def test_blob_output_requires_a_file_in_the_sandbox(
+    root: Path, filename: str
+) -> None:
+    code = f"def run() -> BlobFile: return Path({filename!r})"
+    port = PythonOutputSpec("result", BLOB_FILE.key, PortShape.ONE, True, "file")
+    request = PythonExecutionRequest(code, "", (), (port,), root)
+
+    with pytest.raises(UserFacingNodeError, match="ValueError"):
+        await SERVICE.execute(request, context=CONTEXT)

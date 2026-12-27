@@ -274,6 +274,7 @@ def invoke(manifest):
     ):
         namespace[name] = getattr(typing, name)
     for name in (
+        "BlobFile",
         "CsvFile",
         "TextFile",
         "JsonFile",
