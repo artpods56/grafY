@@ -100,5 +100,7 @@ class DockerEnvironmentNode(
                 config.timeout_seconds,
                 context.service_revision,
                 self.deployment,
+                staging_dir=policy.staging_dir,
+                staging_host_dir=policy.staging_host_dir,
             )
         )

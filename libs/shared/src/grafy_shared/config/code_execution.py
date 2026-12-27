@@ -1,8 +1,9 @@
 """Operator-owned allowlist for isolated Python execution."""
 
-from typing import Annotated, ClassVar
+from pathlib import Path
+from typing import Annotated, ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from grafy_shared.config.base import SECTION_SETTINGS
@@ -29,6 +30,8 @@ class CodeExecutionConfig(BaseSettings):
 
     code_execution_enabled: bool = False
     code_execution_docker_binary: str = Field(default="docker", min_length=1)
+    code_execution_staging_dir: Path | None = None
+    code_execution_staging_host_dir: Path | None = None
     code_execution_environments: dict[
         Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")],
         CodeExecutionEnvironmentConfig,
@@ -36,6 +39,34 @@ class CodeExecutionConfig(BaseSettings):
         "data-science": CodeExecutionEnvironmentConfig(
             image="grafy-python-data-science:local",
             title="Data Science (Python 3.12)",
-            packages=("polars", "pandas", "pyarrow", "rapidfuzz", "pillow", "duckdb"),
+            packages=(
+                "polars",
+                "pandas",
+                "pyarrow",
+                "rapidfuzz",
+                "pillow",
+                "duckdb",
+                "matplotlib",
+            ),
         )
     }
+
+    @model_validator(mode="after")
+    def validate_staging_dirs(self) -> Self:
+        if (
+            self.code_execution_staging_host_dir is not None
+            and self.code_execution_staging_dir is None
+        ):
+            raise ValueError(
+                "GRAFY_CODE_EXECUTION_STAGING_HOST_DIR requires GRAFY_CODE_EXECUTION_STAGING_DIR"
+            )
+        for name, path in (
+            ("GRAFY_CODE_EXECUTION_STAGING_DIR", self.code_execution_staging_dir),
+            (
+                "GRAFY_CODE_EXECUTION_STAGING_HOST_DIR",
+                self.code_execution_staging_host_dir,
+            ),
+        ):
+            if path is not None and (not path.is_absolute() or "," in str(path)):
+                raise ValueError(f"{name} must be an absolute path without commas")
+        return self

@@ -7,23 +7,40 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
 from grafy_core.artifacts import ArtifactTypeKey
+from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
+from grafy_core.artifacts.documents import FILE_ARTIFACTS, PngFile
+from grafy_core.code.python_ast import analyze_python_source
 from grafy_core.contracts.code_execution import (
+    CodeExecutionPolicy,
     CodeExecutionEnvironmentSpec,
     PythonExecutionRequest,
     PythonInputSpec,
     PythonOutputSpec,
 )
+from grafy_core.contracts.files import PNG_FILE
 from grafy_core.contracts.table import Table
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
+from grafy_core.plugins import PluginRuntimeContext
+from grafy_core.runtime.artifact_values import ArtifactValues
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_storage import LocalFileObjectStore
+from grafy_testkit.fakes.transactions import GuardedStorage
 from grafy_workbench.code import docker_runner
 from grafy_workbench.code.docker_runner import DockerPythonExecution
+from grafy_workbench.code.python_execute import (
+    PythonExecuteConfig,
+    PythonExecuteInput,
+    PythonExecuteNode,
+)
 from grafy_workbench.code.serialization import read_value
+from PIL import Image
 
 IMAGE = "grafy-python-data-science:local"
 SPEC = CodeExecutionEnvironmentSpec(IMAGE, "Test", max_log_bytes=32)
@@ -369,3 +386,71 @@ def run() -> Results:
         assert empty.rows == []
         assert missing.columns[0].value_type == "number"
         assert missing.rows == [{"n": None}]
+
+
+async def test_matplotlib_chart_persists_as_png_and_converts_to_raster(
+    root: Path,
+) -> None:
+    code = """
+from pathlib import Path
+from typing import Annotated
+import matplotlib.pyplot as plt
+
+def run() -> Annotated[Path, "file.png"]:
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.bar(["Łódź", "Śląsk", "Żywiec"], [3, 5, 2])
+    ax.set_title("Różnice")
+    path = Path("chart.png")
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+"""
+    analysis = analyze_python_source(code)
+    assert analysis.manifest
+    config = PythonExecuteConfig(
+        code=code, code_sha256=analysis.code_sha256, ports=analysis.manifest
+    )
+    uow = InMemoryUnitOfWork()
+    storage = GuardedStorage(LocalFileObjectStore(root / "objects"))
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="files",
+        storage_backend="local",
+    )
+    staging = root / "shared" / "runs"
+    policy = CodeExecutionPolicy(True, "docker", {"test": SPEC}, staging, staging)
+    node = PythonExecuteNode(
+        PluginRuntimeContext(
+            root, storage, uow, "files", values=values, code_execution=policy
+        )
+    )
+    environment = replace(SERVICE, staging_dir=staging, staging_host_dir=staging)
+    context = NodeExecutionContext(workspace_id=uuid4())
+
+    await node.run(context, config, PythonExecuteInput(environment=environment))
+
+    assert not list(staging.iterdir())
+    async with uow:
+        rows = await uow.artifacts.list_by_type(context.workspace_id, PNG_FILE.key)
+    (row,) = rows
+    assert row.ref().key() == ArtifactTypeKey("file.png", 1)
+    chart = await values.resolve(row.ref(), context.workspace_id)
+    assert isinstance(chart, PngFile)
+    content = await chart.read(max_bytes=1024 * 1024)
+    with Image.open(BytesIO(content)) as image:
+        assert image.format == "PNG"
+        assert image.size == (900, 600)
+        # PNG stores integer pixels per metre, so 150 dpi rounds to 5906 px/m.
+        expected_dpi = 5906 * 0.0254
+        assert image.info["dpi"] == (expected_dpi, expected_dpi)
+        image.verify()
+
+    raster = await PNG_FILE_TO_RASTER.convert(chart)
+    converted = await raster.read(max_bytes=len(content))
+
+    assert PNG_FILE_TO_RASTER.id == "builtin.file.png_to_raster"
+    assert PNG_FILE_TO_RASTER.target.spec.key == ArtifactTypeKey("image.raster", 1)
+    assert raster.content_type == "image/png"
+    assert converted == content

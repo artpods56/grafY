@@ -34,8 +34,17 @@ class CodeExecutionPolicy:
     enabled: bool
     docker_binary: str
     environments: Mapping[str, CodeExecutionEnvironmentSpec]
+    staging_dir: Path | None = None
+    staging_host_dir: Path | None = None
 
     def __post_init__(self) -> None:
+        if self.staging_host_dir is not None and self.staging_dir is None:
+            raise ValueError("staging_host_dir requires staging_dir")
+        for path in (self.staging_dir, self.staging_host_dir):
+            if path is not None and (not path.is_absolute() or "," in str(path)):
+                raise ValueError(
+                    "Staging directories must be absolute paths without commas"
+                )
         object.__setattr__(
             self, "environments", MappingProxyType(dict(self.environments))
         )

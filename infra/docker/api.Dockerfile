@@ -28,7 +28,7 @@ CMD [".venv/bin/uvicorn", "grafy_api.main:app", "--host", "0.0.0.0", "--port", "
 FROM source AS api
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y ca-certificates fonts-dejavu-core \
+    && apt-get install --no-install-recommends -y ca-certificates fonts-dejavu-core docker-cli \
     && rm -rf /var/lib/apt/lists/*
 RUN uv sync --locked --no-dev
 

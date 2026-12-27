@@ -82,6 +82,8 @@ class PythonExecuteNode(
 
     def __init__(self, runtime_context: PluginRuntimeContext | None = None):
         self._values = runtime_context.values if runtime_context else None
+        policy = runtime_context.code_execution if runtime_context else None
+        self._staging_dir = policy.staging_dir if policy else None
 
     @classmethod
     def from_runtime_context(
@@ -128,11 +130,20 @@ class PythonExecuteNode(
             field.alias or name: getattr(inputs, name)
             for name, field in type(inputs).model_fields.items()
         }
-        # Colima shares the home directory, but not macOS's /var/folders.
-        directory = TemporaryDirectory(
-            prefix="grafy-python-",
-            dir=Path.home() if sys.platform == "darwin" else None,
-        )
+        staging_dir = self._staging_dir
+        try:
+            if staging_dir is not None:
+                await asyncio.to_thread(
+                    staging_dir.mkdir, mode=0o700, parents=True, exist_ok=True
+                )
+            elif sys.platform == "darwin":
+                # Colima shares the home directory, but not macOS's /var/folders.
+                staging_dir = Path.home()
+            directory = TemporaryDirectory(prefix="grafy-python-", dir=staging_dir)
+        except OSError:
+            raise UserFacingNodeError(
+                "Could not create the Python staging directory."
+            ) from None
         try:
             request = PythonExecutionRequest(
                 code=config.code,

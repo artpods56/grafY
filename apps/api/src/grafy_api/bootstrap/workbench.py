@@ -110,6 +110,8 @@ def code_execution_policy(config: CodeExecutionConfig) -> CodeExecutionPolicy:
     return CodeExecutionPolicy(
         enabled=config.code_execution_enabled,
         docker_binary=config.code_execution_docker_binary,
+        staging_dir=config.code_execution_staging_dir,
+        staging_host_dir=config.code_execution_staging_host_dir,
         environments={
             name: CodeExecutionEnvironmentSpec(**spec.model_dump())
             for name, spec in config.code_execution_environments.items()

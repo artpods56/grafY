@@ -323,7 +323,7 @@ async def test_repeated_csv_staged_and_charged_once(
 
     paths = staged.inputs[0].staged_paths
     assert paths == (paths[0],) * 100
-    assert list(tmp_path.iterdir()) == [paths[0]]
+    assert list((tmp_path / "input" / "data").iterdir()) == [paths[0]]
     storage.open_chunks.assert_awaited_once()
 
 
@@ -361,7 +361,7 @@ async def test_staged_input_budget_checks_recorded_and_streamed_bytes(
         await stage_inputs(request, values, workspace)
 
     assert storage.open_chunks.await_count == (0 if size else 2)
-    assert sum(p.stat().st_size for p in tmp_path.iterdir()) <= 5
+    assert sum(p.stat().st_size for p in (tmp_path / "input" / "data").iterdir()) <= 5
 
 
 @pytest.mark.parametrize(("data", "message"), [(b"ab", "size"), (b"abd", "digest")])

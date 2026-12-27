@@ -122,6 +122,8 @@ def _refs(spec: PythonInputSpec) -> tuple[ArtifactRef, ...]:
 async def stage_inputs(
     request: PythonExecutionRequest, values: ArtifactValues, workspace_id: UUID
 ) -> PythonExecutionRequest:
+    data = request.workdir / "input" / "data"
+    await await_completion(asyncio.to_thread(data.mkdir, parents=True))
     staged: list[PythonInputSpec] = []
     unique: dict[tuple[UUID, ArtifactTypeKey], tuple[Path, StoredArtifact]] = {}
     available = MAX_STAGED_INPUT_BYTES
@@ -136,7 +138,7 @@ async def stage_inputs(
             if key not in unique:
                 stored = await values.open(ref, workspace_id)
                 available = _remaining(available, stored.row.byte_size or 0)
-                unique[key] = (request.workdir / f"input-{len(unique)}", stored)
+                unique[key] = (data / str(len(unique)), stored)
             path, stored = unique[key]
             if stored.row.sha256 != ref.content_hash:
                 raise UserFacingNodeError("Inconsistent Python input digest.")

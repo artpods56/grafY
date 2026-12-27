@@ -1,4 +1,6 @@
 import asyncio
+import os
+import stat
 import tarfile
 from dataclasses import replace
 from io import BytesIO
@@ -10,8 +12,10 @@ import pytest
 from grafy_core.contracts.code_execution import (
     CodeExecutionEnvironmentSpec,
     PythonExecutionRequest,
+    PythonInputSpec,
 )
-from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
+from grafy_core.contracts.files import CSV_FILE
+from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_workbench.code import docker_runner
 from grafy_workbench.code.docker_runner import (
     DockerPythonExecution,
@@ -329,3 +333,82 @@ async def test_permanent_cleanup_failure_is_evicted_at_attempt_limit(
     assert len(errors) == 1
     assert errors[0].__dict__["container"] == CID
     assert errors[0].__dict__["attempts"] == docker_runner.MAX_REAP_ATTEMPTS
+
+
+async def test_mounts_translate_all_inputs_to_the_daemon_host(
+    docker: Docker, tmp_path: Path
+) -> None:
+    root = tmp_path / "run"
+    data = root / "input" / "data" / "0"
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b"n\n1\n")
+    port = PythonInputSpec("source", CSV_FILE.key, PortShape.ONE, staged_paths=(data,))
+    request = PythonExecutionRequest("pass", "", (port,), (), root)
+    service = replace(
+        SERVICE, staging_dir=tmp_path, staging_host_dir=Path("/srv/staging")
+    )
+
+    await service.execute(request, context=CONTEXT)
+
+    create = docker.calls[0]
+    assert [arg for arg in create if arg.startswith("type=bind")] == [
+        "type=bind,src=/srv/staging/run/input/data/0,dst=/input/data/0_0,readonly",
+        "type=bind,src=/srv/staging/run/input/manifest.json,dst=/input/manifest.json,readonly",
+        "type=bind,src=/srv/staging/run/input/user_code.py,dst=/input/user_code.py,readonly",
+    ]
+
+
+@pytest.mark.parametrize("escape", ["run", "file", "symlink"])
+@pytest.mark.parametrize("host_dir", [Path("/srv/staging"), None])
+async def test_translated_mounts_reject_paths_outside_staging(
+    docker: Docker, tmp_path: Path, escape: str, host_dir: Path | None
+) -> None:
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = outside if escape == "run" else staging / "run"
+    root.mkdir(exist_ok=True)
+    path = outside / "source"
+    path.write_text("data")
+    if escape == "symlink":
+        (root / "link").symlink_to(outside, target_is_directory=True)
+        path = root / "link" / "source"
+    port = PythonInputSpec("source", CSV_FILE.key, PortShape.ONE, staged_paths=(path,))
+    request = PythonExecutionRequest("pass", "", (port,), (), root)
+    service = replace(SERVICE, staging_dir=staging, staging_host_dir=host_dir)
+
+    with pytest.raises(UserFacingNodeError, match="outside"):
+        await service.execute(request, context=CONTEXT)
+
+    assert not docker.calls
+
+
+@pytest.mark.parametrize("mask", [0o022, 0o077])
+async def test_container_can_read_inputs_but_outputs_stay_private(
+    docker: Docker, tmp_path: Path, mask: int
+) -> None:
+    root = tmp_path / "run"
+    inputs = root / "input"
+    data = inputs / "data"
+    source = data / "0"
+    port = PythonInputSpec(
+        "source", CSV_FILE.key, PortShape.ONE, staged_paths=(source,)
+    )
+    request = PythonExecutionRequest("pass", "", (port,), (), root)
+    previous = os.umask(mask)
+    try:
+        root.mkdir(mode=0o700)
+        data.mkdir(parents=True)
+        source.write_text("data")
+
+        await SERVICE.execute(request, context=CONTEXT)
+    finally:
+        os.umask(previous)
+
+    for directory in (root, inputs, data):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    for path in (source, inputs / "user_code.py", inputs / "manifest.json"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    assert stat.S_IMODE((root / "output.tar").stat().st_mode) == 0o600
+    assert stat.S_IMODE((root / "outputs").stat().st_mode) == 0o700

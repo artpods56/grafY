@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import shutil
 import sys
@@ -156,8 +157,32 @@ async def cleanup_orphaned_containers(
             await await_completion(_remove(docker_binary, cid))
 
 
-def _prepare_mounts(request: PythonExecutionRequest) -> list[str]:
+def _prepare_mounts(
+    request: PythonExecutionRequest,
+    staging_dir: Path | None = None,
+    staging_host_dir: Path | None = None,
+) -> list[str]:
     root = request.workdir.resolve(strict=True)
+    staging = staging_dir.resolve(strict=True) if staging_dir is not None else None
+    if staging is not None and staging not in root.parents:
+        raise UserFacingNodeError(
+            "Python run is outside the configured staging directory."
+        )
+    if staging_host_dir is not None and staging is None:
+        raise UserFacingNodeError(
+            "Python run is outside the configured staging directory."
+        )
+
+    # Keep the run directory private (0700) so other local users on a shared
+    # /tmp cannot traverse it; individual files are bind-mounted read-only by
+    # inode and marked 0644 so UID 65534 inside the container can read them.
+    input_dir = root / "input"
+    root.chmod(0o700)
+    for directory in (input_dir, input_dir / "data"):
+        if directory.is_symlink():
+            raise UserFacingNodeError("Python requires regular staging directories.")
+        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.chmod(0o700)
     inputs: list[dict[str, object]] = []
     mounts: list[str] = []
 
@@ -167,14 +192,16 @@ def _prepare_mounts(request: PythonExecutionRequest) -> list[str]:
         source = path.resolve(strict=True)
         if not source.is_relative_to(root):
             raise UserFacingNodeError("Python input is outside the staging directory.")
-        if not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(source)):
-            source = root / f"staged-{uuid4().hex}"
+        if not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(source.relative_to(root))):
+            source = input_dir / f"staged-{uuid4().hex}"
             shutil.copyfile(path, source)
-        if not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(source)):
+        source.chmod(0o644)
+        if staging_host_dir is not None and staging is not None:
+            source = staging_host_dir / source.relative_to(staging)
+        if not re.fullmatch(r"[a-zA-Z0-9_./ -]+", str(source)):
             raise UserFacingNodeError(
                 "The Python staging directory cannot be mounted safely."
             )
-        source.chmod(0o444)
         mounts.extend(["--mount", f"type=bind,src={source},dst=/input/{name},readonly"])
 
     mounted: dict[Path, str] = {}
@@ -216,7 +243,7 @@ def _prepare_mounts(request: PythonExecutionRequest) -> list[str]:
         ("manifest.json", json.dumps(manifest)),
         ("user_code.py", request.code),
     ):
-        path = root / name
+        path = input_dir / name
         with path.open("x", encoding="utf-8") as stream:
             stream.write(content)
         mount(path, name)
@@ -231,7 +258,9 @@ async def _logs(stream: asyncio.StreamReader, limit: int) -> str:
 
 
 async def _archive(stream: asyncio.StreamReader, path: Path, limit: int) -> None:
-    with path.open("xb") as target:
+    with open(
+        path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)
+    ) as target:
         while chunk := await stream.read(min(_CHUNK, limit + 1)):
             limit -= len(chunk)
             if limit < 0:
@@ -273,7 +302,7 @@ def extract_archive(
 ) -> dict[str, Path]:
     """Accept only flat USTAR records. Never interpret links, PAX, sparse or GNU headers."""
     cancel = cancel_event or Event()
-    directory.mkdir()
+    directory.mkdir(mode=0o700)
     files: dict[str, Path] = {}
     with path.open("rb") as stream:
         while True:
@@ -403,6 +432,8 @@ class DockerPythonExecution(PythonExecution):
     timeout_seconds: int
     image_digest: str | None = None
     deployment: str | None = None
+    staging_dir: Path | None = None
+    staging_host_dir: Path | None = None
 
     def environment_metadata(self) -> PythonEnvironmentMetadata:
         return PythonEnvironmentMetadata(
@@ -460,7 +491,11 @@ class DockerPythonExecution(PythonExecution):
     async def _run(
         self, request: PythonExecutionRequest, digest: str
     ) -> tuple[int, str]:
-        mounts = await await_completion(asyncio.to_thread(_prepare_mounts, request))
+        mounts = await await_completion(
+            asyncio.to_thread(
+                _prepare_mounts, request, self.staging_dir, self.staging_host_dir
+            )
+        )
         name = f"grafy-python-{uuid4().hex}"
         args = self.create_args(name, digest, mounts)
         target = name
