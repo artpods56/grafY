@@ -834,3 +834,825 @@ describe("NodeConfigPane sections", () => {
     });
   });
 });
+
+// --- Object-list fields (table.filter@1, table.aggregate@1) -------------------
+
+const FILTER_OPERATOR_LABELS: Record<string, string> = {
+  eq: "Equals",
+  neq: "Does not equal",
+  in: "Is in list",
+  not_in: "Is not in list",
+  contains: "Contains",
+  not_contains: "Does not contain",
+  starts_with: "Starts with",
+  ends_with: "Ends with",
+  is_empty: "Is empty",
+  is_not_empty: "Is not empty",
+  gt: "Greater than",
+  gte: "Greater or equal",
+  lt: "Less than",
+  lte: "Less or equal",
+};
+
+const SINGLE_VALUE_OPERATORS = [
+  "eq",
+  "neq",
+  "contains",
+  "not_contains",
+  "starts_with",
+  "ends_with",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+];
+const LIST_VALUE_OPERATORS = ["in", "not_in"];
+const CASE_INSENSITIVE_OPERATORS = [
+  "eq",
+  "neq",
+  "in",
+  "not_in",
+  "contains",
+  "not_contains",
+  "starts_with",
+  "ends_with",
+];
+
+/** The `table.filter@1` config schema, as the Python model emits it. */
+const filterSpec: NodeSpec = {
+  ...spec,
+  operator_id: "table.filter",
+  title: "Filter rows",
+  inputs: [
+    port({
+      name: "table",
+      title: "Table",
+      required: true,
+      artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+  ],
+  outputs: [],
+  config_input_ports: [],
+  config_schema: {
+    type: "object",
+    properties: {
+      match: {
+        type: "string",
+        title: "Match mode",
+        enum: ["all", "any"],
+        default: "all",
+        "x-grafy-widget": "segmented",
+        "x-grafy-enum-labels": {
+          all: "All conditions (AND)",
+          any: "Any condition (OR)",
+        },
+      },
+      conditions: {
+        type: "array",
+        title: "Conditions",
+        minItems: 1,
+        maxItems: 64,
+        items: {
+          type: "object",
+          title: "Condition",
+          properties: {
+            column: {
+              type: "string",
+              title: "Column",
+              "x-grafy-column-from-port": { port: "table" },
+            },
+            operator: {
+              type: "string",
+              title: "Operator",
+              enum: Object.keys(FILTER_OPERATOR_LABELS),
+              "x-grafy-enum-labels": FILTER_OPERATOR_LABELS,
+            },
+            value: {
+              anyOf: [{ type: "string" }, { type: "null" }],
+              title: "Value",
+              default: null,
+              "x-grafy-visible-when": {
+                field: "operator",
+                in: SINGLE_VALUE_OPERATORS,
+              },
+            },
+            values: {
+              type: "array",
+              title: "Values",
+              items: { type: "string" },
+              default: [],
+              maxItems: 500,
+              "x-grafy-visible-when": {
+                field: "operator",
+                in: LIST_VALUE_OPERATORS,
+              },
+            },
+            case_insensitive: {
+              type: "boolean",
+              title: "Case insensitive",
+              default: false,
+              "x-grafy-widget": "switch",
+              "x-grafy-visible-when": {
+                field: "operator",
+                in: CASE_INSENSITIVE_OPERATORS,
+              },
+            },
+          },
+          required: ["column", "operator"],
+        },
+      },
+    },
+  },
+};
+
+const AGGREGATION_OPERATION_LABELS: Record<string, string> = {
+  count: "Count rows",
+  count_non_empty: "Count non-empty",
+  distinct_count: "Distinct count",
+  sum: "Sum",
+  mean: "Mean",
+  min: "Minimum",
+  max: "Maximum",
+  first: "First value",
+};
+
+/** The `table.aggregate@1` config schema, as the Python model emits it. */
+const aggregateSpec: NodeSpec = {
+  ...spec,
+  operator_id: "table.aggregate",
+  title: "Group and aggregate",
+  inputs: [
+    port({
+      name: "table",
+      title: "Table",
+      required: true,
+      artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+  ],
+  outputs: [],
+  config_input_ports: [],
+  config_schema: {
+    type: "object",
+    properties: {
+      group_by: {
+        type: "array",
+        title: "Group by columns",
+        items: { type: "string" },
+        default: [],
+        maxItems: 32,
+        "x-grafy-column-from-port": { port: "table" },
+      },
+      aggregations: {
+        type: "array",
+        title: "Aggregations",
+        minItems: 1,
+        maxItems: 64,
+        items: {
+          type: "object",
+          title: "Aggregation",
+          properties: {
+            operation: {
+              type: "string",
+              title: "Operation",
+              enum: Object.keys(AGGREGATION_OPERATION_LABELS),
+              "x-grafy-enum-labels": AGGREGATION_OPERATION_LABELS,
+            },
+            column: {
+              anyOf: [{ type: "string" }, { type: "null" }],
+              title: "Column",
+              default: null,
+              "x-grafy-column-from-port": { port: "table" },
+              "x-grafy-visible-when": {
+                field: "operation",
+                neq: "count",
+              },
+            },
+            output_column: {
+              type: "string",
+              title: "Output column ID",
+            },
+            output_title: {
+              anyOf: [{ type: "string" }, { type: "null" }],
+              title: "Output column title",
+              default: null,
+            },
+          },
+          required: ["operation", "output_column"],
+        },
+      },
+    },
+  },
+};
+
+function filterPaneProps(
+  overrides: Partial<NodeConfigPaneProps> = {},
+): NodeConfigPaneProps {
+  return paneProps({
+    spec: filterSpec,
+    title: "Filter rows",
+    config: {
+      match: "all",
+      conditions: [
+        {
+          column: "seat_name",
+          operator: "eq",
+          value: "Alice",
+          values: [],
+          case_insensitive: false,
+        },
+      ],
+    },
+    inputSources: { table: { kind: "step", title: "Match places" } },
+    outputStates: {},
+    ...overrides,
+  });
+}
+
+describe("NodeConfigPane object-list: table.filter@1 conditions", () => {
+  it("renders each condition as a card with nested native controls, never JsonControl", () => {
+    const html = renderToStaticMarkup(
+      <NodeConfigPane {...filterPaneProps()} />,
+    );
+    // The object-list field and its item card are drawn.
+    expect(html).toContain('data-config-field="conditions"');
+    expect(html).toContain('data-config-item="conditions.0"');
+    expect(html).toContain("Condition 1");
+    // Nested fields carry path-based markers.
+    expect(html).toContain('data-config-field="conditions.0.column"');
+    expect(html).toContain('data-config-field="conditions.0.operator"');
+    // The column picker is a combobox, not a raw JSON textarea.
+    expect(html).toContain('role="combobox"');
+    // No JsonControl fallback: no mono JSON textarea for the conditions field.
+    const conditionsField = html.slice(
+      html.indexOf('data-config-field="conditions"'),
+    );
+    expect(conditionsField).not.toContain("Not valid JSON");
+  });
+
+  it("evaluates sibling visibleWhen: value shown for eq, values hidden", () => {
+    const container = mount(<NodeConfigPane {...filterPaneProps()} />);
+    const item = container.querySelector('[data-config-item="conditions.0"]')!;
+    // operator=eq: value is visible, values is hidden, case_insensitive shown.
+    expect(
+      item.querySelector('[data-config-field="conditions.0.value"]'),
+    ).not.toBeNull();
+    expect(
+      item.querySelector('[data-config-field="conditions.0.values"]'),
+    ).toBeNull();
+    expect(
+      item.querySelector('[data-config-field="conditions.0.case_insensitive"]'),
+    ).not.toBeNull();
+  });
+
+  it("toggles value/values/case_insensitive when the operator changes", () => {
+    // Switch operator to "in": value hides, values shows.
+    const nextConditions = [
+      {
+        column: "seat_name",
+        operator: "in",
+        value: null,
+        values: ["Alice"],
+        case_insensitive: true,
+      },
+    ];
+    const withIn = mount(
+      <NodeConfigPane
+        {...filterPaneProps({
+          config: { match: "all", conditions: nextConditions },
+        })}
+      />,
+    );
+    const item = withIn.querySelector('[data-config-item="conditions.0"]')!;
+    expect(
+      item.querySelector('[data-config-field="conditions.0.value"]'),
+    ).toBeNull();
+    expect(
+      item.querySelector('[data-config-field="conditions.0.values"]'),
+    ).not.toBeNull();
+    expect(
+      item.querySelector('[data-config-field="conditions.0.case_insensitive"]'),
+    ).not.toBeNull();
+
+    // Switch operator to "is_empty": both value and values and case_insensitive hide.
+    const withEmpty = mount(
+      <NodeConfigPane
+        {...filterPaneProps({
+          config: {
+            match: "all",
+            conditions: [
+              {
+                column: "seat_name",
+                operator: "is_empty",
+                value: null,
+                values: [],
+                case_insensitive: false,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    const emptyItem = withEmpty.querySelector(
+      '[data-config-item="conditions.0"]',
+    )!;
+    expect(
+      emptyItem.querySelector('[data-config-field="conditions.0.value"]'),
+    ).toBeNull();
+    expect(
+      emptyItem.querySelector('[data-config-field="conditions.0.values"]'),
+    ).toBeNull();
+    expect(
+      emptyItem.querySelector(
+        '[data-config-field="conditions.0.case_insensitive"]',
+      ),
+    ).toBeNull();
+  });
+
+  it("adds a new condition item with defaults, respecting maxItems", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...filterPaneProps({ onConfigChange })} />,
+    );
+    const addButton = buttonNamed(container, "Add condition");
+    expect(addButton.disabled).toBe(false);
+    click(addButton);
+    expect(onConfigChange).toHaveBeenCalledWith("conditions", [
+      {
+        column: "seat_name",
+        operator: "eq",
+        value: "Alice",
+        values: [],
+        case_insensitive: false,
+      },
+      expect.objectContaining({
+        column: expect.any(String),
+        operator: expect.any(String),
+      }),
+    ]);
+  });
+
+  it("removes a condition item, respecting minItems", () => {
+    const onConfigChange = vi.fn();
+    // Two items: removal allowed.
+    const twoItems = mount(
+      <NodeConfigPane
+        {...filterPaneProps({
+          onConfigChange,
+          config: {
+            match: "all",
+            conditions: [
+              {
+                column: "a",
+                operator: "eq",
+                value: "1",
+                values: [],
+                case_insensitive: false,
+              },
+              {
+                column: "b",
+                operator: "neq",
+                value: "2",
+                values: [],
+                case_insensitive: false,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    const removeButtons = [
+      ...twoItems.querySelectorAll<HTMLButtonElement>(
+        '[data-config-item] button[aria-label^="Remove condition"]',
+      ),
+    ];
+    expect(removeButtons.length).toBe(2);
+    expect(removeButtons[0]!.disabled).toBe(false);
+    click(removeButtons[1]!);
+    expect(onConfigChange).toHaveBeenCalledWith("conditions", [
+      {
+        column: "a",
+        operator: "eq",
+        value: "1",
+        values: [],
+        case_insensitive: false,
+      },
+    ]);
+
+    // One item (minItems=1): removal disabled.
+    const oneItem = mount(<NodeConfigPane {...filterPaneProps()} />);
+    const removeButton = oneItem.querySelector<HTMLButtonElement>(
+      '[data-config-item] button[aria-label^="Remove condition"]',
+    )!;
+    expect(removeButton.disabled).toBe(true);
+  });
+
+  it("edits a nested text field and commits through onConfigChange", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...filterPaneProps({ onConfigChange })} />,
+    );
+    const valueInput = container.querySelector<HTMLInputElement>(
+      '[data-config-field="conditions.0.value"] input',
+    )!;
+    expect(valueInput.value).toBe("Alice");
+    type(valueInput, "Bob");
+    // CommitOnBlur holds text drafts until blur; blur commits.
+    React.act(() => {
+      valueInput.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    });
+    expect(onConfigChange).toHaveBeenCalledWith("conditions", [
+      {
+        column: "seat_name",
+        operator: "eq",
+        value: "Bob",
+        values: [],
+        case_insensitive: false,
+      },
+    ]);
+  });
+
+  it("toggles the case_insensitive switch inside an item", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...filterPaneProps({ onConfigChange })} />,
+    );
+    const switchEl = container.querySelector(
+      '[data-config-field="conditions.0.case_insensitive"] [role="switch"]',
+    )!;
+    click(switchEl);
+    expect(onConfigChange).toHaveBeenCalledWith("conditions", [
+      {
+        column: "seat_name",
+        operator: "eq",
+        value: "Alice",
+        values: [],
+        case_insensitive: true,
+      },
+    ]);
+  });
+
+  it("is fully read-only when canEdit is false", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane
+        {...filterPaneProps({ canEdit: false, onConfigChange })}
+      />,
+    );
+    // Add button disabled.
+    const addButton = buttonNamed(container, "Add condition");
+    expect(addButton.disabled).toBe(true);
+    // Remove button disabled.
+    const removeButton = container.querySelector<HTMLButtonElement>(
+      '[data-config-item] button[aria-label^="Remove condition"]',
+    )!;
+    expect(removeButton.disabled).toBe(true);
+    // Nested text input read-only.
+    const valueInput = container.querySelector<HTMLInputElement>(
+      '[data-config-field="conditions.0.value"] input',
+    )!;
+    expect(valueInput.readOnly).toBe(true);
+    // Clicking the switch does nothing.
+    const switchEl = container.querySelector(
+      '[data-config-field="conditions.0.case_insensitive"] [role="switch"]',
+    )!;
+    click(switchEl);
+    expect(onConfigChange).not.toHaveBeenCalled();
+  });
+
+  it("renders the column picker with upstream table columns", async () => {
+    const schema: TableSchema = {
+      columns: [
+        { id: "seat_id", title: "Seat ID", value_type: "text" },
+        { id: "seat_name", title: "Seat name", value_type: "text" },
+      ],
+      total_rows: 145,
+    };
+    tableApi.getArtifactTableSchema.mockResolvedValue(schema);
+    const container = mount(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <NodeConfigPane
+          {...filterPaneProps({
+            portTableSources: {
+              table: {
+                kind: "origin",
+                artifactId: "tbl-1",
+                sourceLabel: "Matched places",
+              },
+            },
+            tableColumnScope: {
+              workspaceId: "ws-1",
+              projectId: "proj-1",
+              refreshToken: 0,
+            },
+          })}
+        />
+      </SWRConfig>,
+    );
+    await React.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(tableApi.getArtifactTableSchema).toHaveBeenCalledWith(
+      "ws-1",
+      "tbl-1",
+    );
+    const columnField = container.querySelector(
+      '[data-config-field="conditions.0.column"]',
+    )!;
+    expect(columnField.querySelector('[role="combobox"]')).not.toBeNull();
+  });
+});
+
+describe("NodeConfigPane object-list: table.aggregate@1 aggregations", () => {
+  function aggregatePaneProps(
+    overrides: Partial<NodeConfigPaneProps> = {},
+  ): NodeConfigPaneProps {
+    return paneProps({
+      spec: aggregateSpec,
+      title: "Group and aggregate",
+      config: {
+        group_by: [],
+        aggregations: [
+          {
+            operation: "sum",
+            column: "amount",
+            output_column: "total_amount",
+            output_title: "Total amount",
+          },
+        ],
+      },
+      inputSources: { table: { kind: "step", title: "Match places" } },
+      outputStates: {},
+      ...overrides,
+    });
+  }
+
+  it("renders each aggregation as a card with nested native controls", () => {
+    const html = renderToStaticMarkup(
+      <NodeConfigPane {...aggregatePaneProps()} />,
+    );
+    expect(html).toContain('data-config-field="aggregations"');
+    expect(html).toContain('data-config-item="aggregations.0"');
+    expect(html).toContain("Aggregation 1");
+    expect(html).toContain('data-config-field="aggregations.0.operation"');
+    expect(html).toContain('data-config-field="aggregations.0.output_column"');
+    expect(html).toContain('data-config-field="aggregations.0.output_title"');
+  });
+
+  it("hides the column picker when operation is count (sibling visibleWhen)", () => {
+    const withSum = mount(<NodeConfigPane {...aggregatePaneProps()} />);
+    const sumItem = withSum.querySelector(
+      '[data-config-item="aggregations.0"]',
+    )!;
+    // operation=sum: column is visible.
+    expect(
+      sumItem.querySelector('[data-config-field="aggregations.0.column"]'),
+    ).not.toBeNull();
+
+    const withCount = mount(
+      <NodeConfigPane
+        {...aggregatePaneProps({
+          config: {
+            group_by: [],
+            aggregations: [
+              {
+                operation: "count",
+                column: null,
+                output_column: "row_count",
+                output_title: null,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    const countItem = withCount.querySelector(
+      '[data-config-item="aggregations.0"]',
+    )!;
+    // operation=count: column is hidden.
+    expect(
+      countItem.querySelector('[data-config-field="aggregations.0.column"]'),
+    ).toBeNull();
+    // output_column and output_title are still visible.
+    expect(
+      countItem.querySelector(
+        '[data-config-field="aggregations.0.output_column"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      countItem.querySelector(
+        '[data-config-field="aggregations.0.output_title"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it("adds and removes aggregation items respecting minItems/maxItems", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...aggregatePaneProps({ onConfigChange })} />,
+    );
+    // Add: minItems=1, currently 1 item, maxItems=64 → can add.
+    const addButton = buttonNamed(container, "Add aggregation");
+    expect(addButton.disabled).toBe(false);
+    click(addButton);
+    expect(onConfigChange).toHaveBeenCalledWith(
+      "aggregations",
+      expect.arrayContaining([
+        expect.objectContaining({ output_column: "total_amount" }),
+        expect.any(Object),
+      ]),
+    );
+    // Remove: at minItems=1 with one item → disabled.
+    const removeButton = container.querySelector<HTMLButtonElement>(
+      '[data-config-item] button[aria-label^="Remove aggregation"]',
+    )!;
+    expect(removeButton.disabled).toBe(true);
+  });
+
+  it("edits output_column text field inside an item", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...aggregatePaneProps({ onConfigChange })} />,
+    );
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-config-field="aggregations.0.output_column"] input',
+    )!;
+    expect(input.value).toBe("total_amount");
+    type(input, "grand_total");
+    React.act(() => {
+      input.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    });
+    expect(onConfigChange).toHaveBeenCalledWith("aggregations", [
+      {
+        operation: "sum",
+        column: "amount",
+        output_column: "grand_total",
+        output_title: "Total amount",
+      },
+    ]);
+  });
+
+  it("is read-only when canEdit is false", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane
+        {...aggregatePaneProps({ canEdit: false, onConfigChange })}
+      />,
+    );
+    expect(buttonNamed(container, "Add aggregation").disabled).toBe(true);
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-config-field="aggregations.0.output_column"] input',
+    )!;
+    expect(input.readOnly).toBe(true);
+  });
+});
+
+// --- Primitive-list nested field: blur/Enter commit guards --------------------
+
+/** A spec whose object-list item carries a `primitive-list` field. */
+const primitiveListSpec: NodeSpec = {
+  ...spec,
+  operator_id: "test.primitive_list",
+  title: "Primitive list test",
+  inputs: [],
+  outputs: [],
+  config_input_ports: [],
+  config_schema: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        title: "Items",
+        items: {
+          type: "object",
+          title: "Item",
+          properties: {
+            name: { type: "string", title: "Name" },
+            tags: {
+              type: "array",
+              title: "Tags",
+              items: {
+                anyOf: [
+                  { type: "string" },
+                  { type: "integer" },
+                  { type: "number" },
+                  { type: "boolean" },
+                ],
+              },
+            },
+          },
+          required: ["name"],
+        },
+      },
+    },
+  },
+};
+
+function primitiveListPaneProps(
+  overrides: Partial<NodeConfigPaneProps> = {},
+): NodeConfigPaneProps {
+  return paneProps({
+    spec: primitiveListSpec,
+    title: "Primitive list test",
+    config: {
+      items: [{ name: "first", tags: ["a, b", 1, true] }],
+    },
+    inputSources: {},
+    outputStates: {},
+    ...overrides,
+  });
+}
+
+function tagsInput(container: ParentNode): HTMLInputElement {
+  const found = container.querySelector<HTMLInputElement>(
+    '[data-config-field="items.0.tags"] input[aria-label="Tags"]',
+  );
+  if (!found) throw new Error("No tags input");
+  return found;
+}
+
+/**
+ * Focus, press Enter, then leave — the two commit triggers. Real
+ * `focus()`/`blur()` are used because React delegates `onBlur` through the
+ * native `focusout` event, which a dispatched `blur` event never reaches.
+ */
+function focusEnterAndBlur(input: HTMLInputElement) {
+  React.act(() => {
+    input.focus();
+  });
+  React.act(() => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  React.act(() => {
+    input.blur();
+  });
+}
+
+describe("NodeConfigPane PrimitiveListControl commit guards", () => {
+  it("does not commit on blur or Enter while read-only", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane
+        {...primitiveListPaneProps({ canEdit: false, onConfigChange })}
+      />,
+    );
+    const input = tagsInput(container);
+    expect(input.readOnly).toBe(true);
+    focusEnterAndBlur(input);
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(input.value).toBe("a, b, 1, true");
+  });
+
+  it("does not rewrite untouched mixed-type or comma-containing values on blur or Enter", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...primitiveListPaneProps({ onConfigChange })} />,
+    );
+    const input = tagsInput(container);
+    // The draft joins values that would not round-trip through a re-parse:
+    // "a, b" would split at its comma and 1/true would become strings.
+    expect(input.value).toBe("a, b, 1, true");
+    focusEnterAndBlur(input);
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(input.value).toBe("a, b, 1, true");
+  });
+
+  it("commits an actual edit on blur", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...primitiveListPaneProps({ onConfigChange })} />,
+    );
+    const input = tagsInput(container);
+    React.act(() => {
+      input.focus();
+    });
+    type(input, "x, y");
+    React.act(() => {
+      input.blur();
+    });
+    expect(onConfigChange).toHaveBeenCalledWith("items", [
+      { name: "first", tags: ["x", "y"] },
+    ]);
+  });
+
+  it("commits an actual edit on Enter", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...primitiveListPaneProps({ onConfigChange })} />,
+    );
+    const input = tagsInput(container);
+    React.act(() => {
+      input.focus();
+    });
+    type(input, "x, y");
+    React.act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(onConfigChange).toHaveBeenCalledWith("items", [
+      { name: "first", tags: ["x", "y"] },
+    ]);
+  });
+});

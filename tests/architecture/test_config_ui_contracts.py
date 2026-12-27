@@ -19,6 +19,9 @@ from grafy_workbench.table.expand_abbreviations import ExpandAbbreviationsConfig
 from grafy_workbench.table.from_structured import MakeTableConfig
 from grafy_workbench.table.merge_by_key import MergeByKeyConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
+from grafy_workbench.table.filter_rows import FilterTableConfig
+from grafy_workbench.table.join_tables import JoinTablesConfig
+from grafy_workbench.table.aggregate_rows import AggregateTableConfig
 from grafy_plugin_map_toponyms.places.match_places import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
 
@@ -428,6 +431,77 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                         "vector": "Uniform",
                         "categorized_points": "Categories",
                     },
+                },
+            },
+        ),
+        (
+            FilterTableConfig,
+            {
+                "match": {
+                    "x-grafy-widget": "segmented",
+                    "x-grafy-enum-labels": {
+                        "all": "All conditions (AND)",
+                        "any": "Any condition (OR)",
+                    },
+                },
+            },
+        ),
+        (
+            JoinTablesConfig,
+            {
+                "how": {
+                    "x-grafy-enum-labels": {
+                        "inner": "Inner",
+                        "left": "Left",
+                        "right": "Right",
+                        "full": "Full outer",
+                        "left_anti": "Left anti (unmatched)",
+                        "left_semi": "Left semi (matched)",
+                    },
+                },
+                "left_key": {
+                    "x-grafy-column-from-port": {"port": "left"},
+                },
+                "right_key": {
+                    "x-grafy-column-from-port": {"port": "right"},
+                },
+                "trim_whitespace": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                },
+                "case_insensitive": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                },
+                "match_empty_keys": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                },
+                "right_prefix": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-visible-when": {
+                        "field": "how",
+                        "in": ["inner", "left", "right", "full"],
+                    },
+                },
+                "keep_right_key": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                    "x-grafy-visible-when": {
+                        "field": "how",
+                        "in": ["inner", "left", "right", "full"],
+                    },
+                },
+            },
+        ),
+        (
+            AggregateTableConfig,
+            {
+                "sort_by": {"x-grafy-advanced": True},
+                "sort_descending": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                    "x-grafy-visible-when": {"field": "sort_by", "truthy": True},
                 },
             },
         ),
