@@ -8,6 +8,7 @@ from grafy_client.models import (
     InstanceResult,
     InstanceState,
     Run,
+    RunDetail,
     RunTarget,
     StartedRun,
     ToolCallArgument,
@@ -50,13 +51,15 @@ class RunClient:
         )
         return StartedRun.model_validate(payload)
 
-    async def get(self, workspace_id: UUID, project_id: UUID, run_id: UUID) -> Run:
+    async def get(
+        self, workspace_id: UUID, project_id: UUID, run_id: UUID
+    ) -> RunDetail:
         payload = await self._transport.request_json(
             operation=f"get run {run_id}",
             method="GET",
             path=self._path(workspace_id, project_id, f"/runs/{run_id}"),
         )
-        return Run.model_validate(payload)
+        return RunDetail.model_validate(payload)
 
     async def list(
         self,
@@ -106,7 +109,7 @@ class RunClient:
         *,
         timeout: float,
         poll_interval: float = 0.1,
-    ) -> Run:
+    ) -> RunDetail:
         if timeout <= 0:
             raise ValueError("Run wait timeout must be positive")
         loop = asyncio.get_running_loop()

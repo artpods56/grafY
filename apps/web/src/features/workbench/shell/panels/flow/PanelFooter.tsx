@@ -19,6 +19,7 @@ const s = stylex.create({
     borderTopStyle: "solid",
     borderTopColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
+    boxShadow: tokens.shadowNode,
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
     fontVariantNumeric: "tabular-nums",

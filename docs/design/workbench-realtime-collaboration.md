@@ -437,7 +437,16 @@ until that decision is taken. Over the wire the client keys its instance map wit
 The composed text deliberately omits `project_id`, which every frame still carries: the
 map belongs to one room for one Project, so the Project is already implied.
 
-State is looked up **by instance and never by Run**. The canvas asks for the instance of
+The Runs panel reads historical intervals from the scoped Run detail endpoint.
+It refreshes an expanded active Run once a second and fetches its final snapshot
+when the room moves it into history. A shared computation has a separate interval
+for each Run that demanded it. These intervals never determine canvas freshness.
+The panel reads source names captured at Run start from the Run list. It never
+reconstructs them from the current canvas or Library. A rename affects future
+Runs, including those that reuse results. The names require `view_artifacts`
+and stay out of room frames.
+
+Canvas state is looked up **by instance and never by Run**. The canvas asks for the instance of
 the node it is drawing — `(project, [], node id, null)` — and paints what
 that instance's fingerprint holds
 ([`Workbench.tsx:1425-1441`](../../apps/web/src/features/workbench/shell/Workbench.tsx)).

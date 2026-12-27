@@ -8,6 +8,7 @@ import type {
   InstanceResult,
   InstanceResultsRequest,
   InstanceStateList,
+  RunDetail,
   Run,
   RunList,
   StartedRun,
@@ -124,7 +125,7 @@ export function getRun(
   runId: string,
   signal?: AbortSignal,
 ) {
-  return request<Run>(
+  return request<RunDetail>(
     "GET",
     projectPath(workspaceId, projectId, `/runs/${encodeURIComponent(runId)}`),
     { signal },

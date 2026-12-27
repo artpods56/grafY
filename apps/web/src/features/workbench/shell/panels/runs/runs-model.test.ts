@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Run } from "@/lib/api";
 
-import {
-  changedSteps,
-  runDuration,
-  runsModel,
-  runWhat,
-  timelineTicks,
-} from "./runs-model";
+import { changedSteps, runDuration, runsModel, runWhat } from "./runs-model";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 
@@ -148,7 +142,7 @@ describe("runsModel", () => {
     ).toEqual(["internal", "interrupted", null]);
   });
 
-  it("shows each working mapped step's pages and the time so far", () => {
+  it("shows each working mapped step's item count", () => {
     const model = runsModel({
       ...base,
       runs: [
@@ -174,7 +168,7 @@ describe("runsModel", () => {
         step: "Read document",
         done: 57,
         total: 200,
-        label: "57 of 200 pages · 3m",
+        label: "57 of 200 items",
       },
     ]);
     // A finished Run shows no live count.
@@ -229,7 +223,7 @@ describe("row parts", () => {
           finished_at: "2026-12-04T11:58:00.765Z",
         }),
       ),
-    ).toBe("765ms");
+    ).toBe("< 1s");
     expect(
       runDuration(
         run({
@@ -238,16 +232,25 @@ describe("row parts", () => {
         }),
       ),
     ).toBe("3.5s");
-    expect(timelineTicks(12_400)).toEqual([
-      { label: "0s", pct: 0 },
-      { label: "6.2s", pct: 50 },
-      { label: "12s", pct: 100 },
-    ]);
   });
 });
 
 describe("changedSteps", () => {
-  it("lists the steps whose output this Run recorded, in step order", () => {
+  const snapshot = {
+    recorded_at: "2026-12-04T11:58:02.100Z",
+    settings: null,
+    started_by: null,
+    fingerprint: "old",
+    outputs: {
+      text: {
+        artifact_type: "scalar.text",
+        artifact_id: "a",
+        schema_version: 1,
+      },
+    },
+  };
+
+  it("only offers comparison for a saved output with a current counterpart", () => {
     const steps = [
       { nodeId: "read", reviewPort: "text" },
       { nodeId: "tables", reviewPort: null },
@@ -255,38 +258,68 @@ describe("changedSteps", () => {
     ];
     const history = {
       read: [
-        { id: "h2", run_id: "later", current: true },
         {
-          id: "h1",
-          run_id: "run-1",
-          current: false,
-          recorded_at: "2026-12-04T11:58:02.100Z",
+          ...snapshot,
+          id: "h2",
+          run_id: "later",
+          current: true,
+          fingerprint: "now",
         },
+        { ...snapshot, id: "h1", run_id: "run-1", current: false },
       ],
-      tables: [{ id: "t1", run_id: "run-1", current: true }],
-      untouched: [{ id: "u1", run_id: null, current: true }],
+      tables: [{ ...snapshot, id: "t1", run_id: "run-1", current: true }],
+      untouched: [{ ...snapshot, id: "u1", run_id: null, current: true }],
     };
-    expect(
-      changedSteps("run-1", steps, history, {
-        read: "Read document",
-        tables: "Extract tables",
-      }),
-    ).toEqual([
+
+    const outputs = changedSteps("run-1", steps, history, {
+      read: "Read document",
+      tables: "Extract tables",
+    });
+
+    expect(outputs).toMatchObject([
       {
-        nodeId: "read",
         title: "Read document",
         entryId: "h1",
         current: false,
         port: "text",
-        recordedAtMs: Date.parse("2026-12-04T11:58:02.100Z"),
+        canCompare: true,
       },
       {
-        nodeId: "tables",
         title: "Extract tables",
         entryId: "t1",
         current: true,
         port: null,
-        recordedAtMs: null,
+        canCompare: false,
+      },
+    ]);
+  });
+
+  it("keeps a removed output identifiable without a broken link", () => {
+    const history = {
+      read: [
+        {
+          ...snapshot,
+          id: "h",
+          run_id: "run-1",
+          current: false,
+          outputs: null,
+        },
+      ],
+    };
+
+    const result = changedSteps(
+      "run-1",
+      [{ nodeId: "read", reviewPort: "text" }],
+      history,
+      base.nodeTitles,
+    );
+
+    expect(result).toMatchObject([
+      {
+        title: "Read document",
+        available: false,
+        port: null,
+        canCompare: false,
       },
     ]);
   });

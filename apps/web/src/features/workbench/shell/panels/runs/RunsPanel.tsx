@@ -1,30 +1,28 @@
 "use client";
 
 import * as React from "react";
-import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import * as stylex from "@stylexjs/stylex";
-import useSWR from "swr";
+import { Collapsible } from "@base-ui/react/collapsible";
 import useSWRInfinite from "swr/infinite";
 import {
-  ChevronRight,
+  Minus,
+  Plus,
   Copy,
-  MoreHorizontal,
+  Check,
   RefreshCw,
   RotateCcw,
   Square,
-  X,
 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { type RunList } from "@/lib/api";
-import { getInstanceHistory } from "@/lib/api/runs";
 import { formatDuration, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useItemsOf } from "../../../cell-canvas/use-node-progress";
 import {
   loadProjectRuns,
   projectRunsPageKey,
@@ -32,17 +30,17 @@ import {
 } from "../../../execution/execution-history-query";
 import type { FailureAction } from "../../run/failure-copy";
 import { PanelFooter } from "../flow/PanelFooter";
-import { PanelHeader, PanelHeaderTab, PanelHeaderTabs } from "../panel-header";
+import {
+  PanelHeader,
+  PanelHeaderTab,
+  PanelHeaderTabs,
+  PanelHeaderTitle,
+} from "../panel-header";
 import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 
-import {
-  changedSteps,
-  runsModel,
-  timelineTicks,
-  type RunRow,
-  type RunsScope,
-} from "./runs-model";
+import { RunTimeline } from "./RunTimeline";
+import { runsModel, type RunRow, type RunsScope } from "./runs-model";
 
 /** The no-room fallback poll while a Run is still active (§7.3 Data). */
 const ACTIVE_RUN_REFRESH_MS = 4000;
@@ -75,6 +73,7 @@ const s = stylex.create({
     top: 0,
     zIndex: 1,
     margin: 0,
+    paddingInline: tokens.space4,
     paddingBlock: tokens.space2,
     fontSize: tokens.fontSizeXs,
     fontWeight: 500,
@@ -93,6 +92,15 @@ const s = stylex.create({
   },
   row: {
     alignItems: "start",
+    marginInline: tokens.space2,
+    marginBlock: tokens.space1,
+    borderRadius: tokens.radiusLg,
+    backgroundImage: `linear-gradient(165deg, ${tokens.colorSurface}, color-mix(in srgb,${tokens.colorSurface} 68%, transparent))`,
+    boxShadow: {
+      default: `inset 0 1px 0 light-dark(white,rgb(255 255 255 / 0.14)), ${tokens.shadowNode}`,
+      ":hover": tokens.shadowNodeRaised,
+      ":focus-within": tokens.shadowNodeRaised,
+    },
     paddingBlock: tokens.space1,
     ":hover": { backgroundColor: tokens.colorHover },
   },
@@ -104,31 +112,13 @@ const s = stylex.create({
     alignItems: "center",
     minWidth: 0,
     minHeight: "44px",
-    margin: 0,
-    paddingBlock: tokens.space1,
     paddingInline: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: tokens.colorText,
-    fontFamily: "inherit",
     fontSize: tokens.fontSizeSm,
+    fontWeight: 400,
     textAlign: "start",
-    cursor: "pointer",
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
-    borderRadius: tokens.radiusSm,
+    whiteSpace: "normal",
   },
-  chevron: {
-    color: tokens.colorMuted,
-    transitionProperty: "transform",
-    transitionDuration: {
-      default: "120ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-  },
-  chevronOpen: { transform: "rotate(90deg)" },
+  toggleIcon: { color: tokens.colorMuted },
   what: {
     minWidth: 0,
     overflow: "hidden",
@@ -144,7 +134,7 @@ const s = stylex.create({
     display: "flex",
     alignItems: "baseline",
     flexWrap: "wrap",
-    columnGap: tokens.space2,
+    columnGap: tokens.space1,
     rowGap: "2px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
@@ -168,6 +158,31 @@ const s = stylex.create({
     whiteSpace: "nowrap",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
+  },
+  sources: {
+    gridColumn: "2 / -1",
+    display: "flex",
+    alignItems: "baseline",
+    gap: tokens.space1,
+    minWidth: 0,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: "16px",
+  },
+  sourceName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: tokens.colorText,
+  },
+  sourceList: {
+    margin: 0,
+    paddingInlineStart: "20px",
+    maxHeight: "10em",
+    overflowY: "auto",
+    overflowWrap: "anywhere",
+    color: tokens.colorText,
   },
   durationCell: {
     position: "relative",
@@ -202,9 +217,10 @@ const s = stylex.create({
   body: {
     gridColumn: "1 / -1",
     minWidth: 0,
+    gridTemplateColumns: "minmax(0,1fr)",
     display: "grid",
     gap: tokens.space2,
-    paddingInline: "20px 4px",
+    paddingInline: tokens.space1,
     paddingBlock: "2px 6px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
@@ -218,145 +234,32 @@ const s = stylex.create({
     fontFamily: tokens.fontMono,
     color: tokens.colorText,
   },
-  timeline: {
-    display: "grid",
-    gap: tokens.space1,
+  itemTitle: {
     minWidth: 0,
-    paddingBlock: tokens.space1,
-  },
-  timelineColumns: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr) minmax(62px, 1.2fr) 54px 20px",
-      "@media (max-width: 620px)":
-        "minmax(0, 1fr) minmax(62px, 1.2fr) 54px 44px",
-    },
-    alignItems: "center",
-    columnGap: "6px",
-  },
-  timelineAxisRow: {
-    paddingBottom: "3px",
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
-    fontSize: "10px",
-    color: tokens.colorSubtle,
-    fontVariantNumeric: "tabular-nums",
-  },
-  axisTrack: {
-    containerType: "inline-size",
-    position: "relative",
-    height: "12px",
-    fontFamily: tokens.fontMono,
-  },
-  axisTick: {
-    position: "absolute",
-    top: 0,
-    whiteSpace: "nowrap",
-  },
-  axisTickStart: { left: 0 },
-  axisTickMid: {
-    display: { default: "block", "@container (max-width: 116px)": "none" },
-    left: "50%",
-    transform: "translateX(-50%)",
-  },
-  axisTickEnd: { right: 0 },
-  timelineList: {
-    display: "grid",
-    gap: "2px",
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  timelineRow: {
-    minHeight: "22px",
-  },
-  timelineStep: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    fontSize: tokens.fontSizeXs,
+    overflowWrap: "anywhere",
     color: tokens.colorText,
   },
-  timelineStepFailed: {
-    color: tokens.colorDanger,
-  },
-  trackCell: {
-    position: "relative",
-    height: "16px",
-    display: "flex",
-    alignItems: "center",
-  },
-  trackGuide: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: "8px",
-    height: "1px",
-    backgroundColor: tokens.colorDivider,
-  },
-  trackEndRule: {
-    position: "absolute",
-    right: "-0.5px",
-    top: "1px",
-    bottom: "1px",
-    width: "1px",
-    borderInlineEndWidth: 1,
-    borderInlineEndStyle: "dashed",
-    borderInlineEndColor: tokens.colorBorderStrong,
-  },
-  trackLead: {
-    position: "absolute",
-    left: 0,
-    top: "8px",
-    height: "1px",
-    backgroundColor: tokens.colorBorderStrong,
-    opacity: 0.55,
-  },
-  trackFinish: {
-    position: "absolute",
-    top: "8.5px",
-    width: "2px",
-    height: "10px",
-    transform: "translate(-50%, -50%)",
-    backgroundColor: tokens.colorMuted,
-  },
-  trackFailed: {
-    position: "absolute",
-    right: "-5.5px",
-    top: "8.5px",
-    transform: "translateY(-50%)",
-    color: tokens.colorDanger,
-    display: "inline-flex",
-  },
-  timelineOffset: {
-    textAlign: "end",
-    fontFamily: tokens.fontMono,
-    fontSize: "10px",
-    color: tokens.colorMuted,
-    fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
-  },
-  timelineOffsetFailed: {
-    color: tokens.colorDanger,
-    fontFamily: "inherit",
-    fontWeight: 500,
-  },
-  id: {
-    display: "flex",
-    alignItems: "center",
-    gap: tokens.space1,
-    paddingTop: tokens.space1,
+  diagnostic: {
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.colorDivider,
-    fontFamily: tokens.fontMono,
-    fontSize: "11px",
-    color: tokens.colorSubtle,
-    overflowWrap: "anywhere",
-    justifyContent: "space-between",
+    paddingTop: tokens.space1,
   },
+  diagnosticToggle: {
+    color: tokens.colorMuted,
+    fontWeight: 400,
+    paddingInline: 0,
+  },
+  diagnosticBody: {
+    display: "grid",
+    minWidth: 0,
+    gap: tokens.space2,
+    paddingBlock: tokens.space1,
+    paddingInlineStart: "17px",
+    overflowWrap: "anywhere",
+    justifyItems: "start",
+  },
+  copied: { color: tokens.colorSuccess },
   footer: {
     display: "grid",
     justifyItems: "start",
@@ -373,6 +276,7 @@ const s = stylex.create({
     overflowWrap: "anywhere",
   },
   note: { color: tokens.colorMuted },
+  recovery: { maxWidth: "100%", whiteSpace: "normal" },
   items: {
     display: "grid",
     gap: tokens.space1,
@@ -385,13 +289,6 @@ const s = stylex.create({
     justifyContent: "space-between",
     gap: tokens.space2,
     minWidth: 0,
-  },
-  historyError: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: tokens.space2,
-    color: tokens.colorDanger,
   },
   empty: {
     display: "grid",
@@ -406,298 +303,16 @@ const s = stylex.create({
   },
 });
 
-/**
- * Step completion timeline for a finished Run (§7.3 Expand, B7 `run_id`).
- * Marks each step's `recorded_at - run.created_at` (never a bar from 0,
- * since `recorded_at` is completion time and we have no per-step start time).
- * Note: `created_at` includes queue time, history retains at most 20 entries per
- * step, and steps that were already up to date record no entry.
- */
-function ChangedStepsTimeline({
-  row,
-  ctx,
-  workspaceId,
-  projectId,
-  nodeTitles,
-}: {
-  row: RunRow;
-  ctx: NonNullable<PanelContext["runs"]>;
-  workspaceId: string;
-  projectId: string;
-  nodeTitles: Readonly<Record<string, string>>;
-}) {
-  const steps = ctx.historySteps ?? [];
-  const ids = steps.map((step) => step.nodeId).join(",");
-  const { data, error, mutate, isValidating } = useSWR(
-    ["run-changed-steps", workspaceId, projectId, row.id, ids] as const,
-    async () => {
-      const lists = await Promise.allSettled(
-        steps.map(async (step) => {
-          const history = await getInstanceHistory(workspaceId, projectId, {
-            nodeId: step.nodeId,
-          });
-          return [step.nodeId, history.entries] as const;
-        }),
-      );
-      return {
-        incomplete: lists.some((list) => list.status === "rejected"),
-        histories: Object.fromEntries(
-          lists.flatMap((list) =>
-            list.status === "fulfilled" ? [list.value] : [],
-          ),
-        ),
-      };
-    },
-  );
-  const warning =
-    error || data?.incomplete ? (
-      <div role="status" {...stylex.props(s.historyError)}>
-        {t("runs.changed.error")}
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={isValidating}
-          xstyle={phoneTouch.on}
-          onClick={() => void mutate()}
-        >
-          {t("runs.retry")}
-        </Button>
-      </div>
-    ) : null;
-  if (!data)
-    return warning ?? <span role="status">{t("runs.changed.loading")}</span>;
-
-  const changed = changedSteps(row.id, steps, data.histories, nodeTitles);
-  const showFailedEnd =
-    row.tone === "failed" &&
-    row.failedNodeId !== null &&
-    !changed.some((step) => step.nodeId === row.failedNodeId);
-
-  if (changed.length === 0 && !showFailedEnd) {
-    return warning ?? <span role="status">{t("runs.changed.none")}</span>;
-  }
-
-  const maxStepOffset = changed.reduce((max, step) => {
-    if (step.recordedAtMs === null) return max;
-    const delta = step.recordedAtMs - row.startedAtMs;
-    return delta > max ? delta : max;
-  }, 0);
-  const rawSpanMs =
-    row.durationMs !== null && row.durationMs > 0
-      ? row.durationMs
-      : maxStepOffset > 0
-        ? maxStepOffset
-        : null;
-  const ticks = rawSpanMs !== null ? timelineTicks(rawSpanMs) : [];
-
-  return (
-    <div {...stylex.props(s.timeline)}>
-      {warning}
-      {rawSpanMs !== null ? (
-        <div
-          aria-hidden="true"
-          {...stylex.props(s.timelineColumns, s.timelineAxisRow)}
-        >
-          <span>{t("runs.timeline.finishedAt")}</span>
-          <span {...stylex.props(s.axisTrack)}>
-            {ticks.map((tick, idx) => (
-              <span
-                key={tick.pct}
-                {...stylex.props(
-                  s.axisTick,
-                  idx === 0
-                    ? s.axisTickStart
-                    : idx === ticks.length - 1
-                      ? s.axisTickEnd
-                      : s.axisTickMid,
-                )}
-              >
-                {tick.label}
-              </span>
-            ))}
-          </span>
-          <span />
-          <span />
-        </div>
-      ) : null}
-
-      <ul
-        aria-label={t("runs.changed.label")}
-        {...stylex.props(s.timelineList)}
-      >
-        {changed.map((step) => {
-          const rawOffset =
-            rawSpanMs !== null && step.recordedAtMs !== null
-              ? step.recordedAtMs - row.startedAtMs
-              : null;
-          const clampedMs =
-            rawOffset !== null && rawSpanMs !== null
-              ? Math.min(rawSpanMs, Math.max(0, rawOffset))
-              : null;
-          const pct =
-            clampedMs !== null && rawSpanMs !== null
-              ? (clampedMs / rawSpanMs) * 100
-              : null;
-          const hasMenu = Boolean(
-            ctx.onShowStep ||
-            (step.port && ctx.onOpenOutput) ||
-            (step.port && !step.current && ctx.onCompareWithNow),
-          );
-          return (
-            <li
-              key={step.nodeId}
-              data-run-changed-step=""
-              {...stylex.props(s.timelineColumns, s.timelineRow)}
-            >
-              <span
-                title={
-                  step.current
-                    ? t("runs.changed.current", { step: step.title })
-                    : step.title
-                }
-                {...stylex.props(s.timelineStep)}
-              >
-                {step.title}
-              </span>
-              <span aria-hidden="true" {...stylex.props(s.trackCell)}>
-                <span {...stylex.props(s.trackGuide)} />
-                <span {...stylex.props(s.trackEndRule)} />
-                {pct !== null ? (
-                  <>
-                    <span
-                      style={{ width: `${pct}%` }}
-                      {...stylex.props(s.trackLead)}
-                    />
-                    <span
-                      style={{ left: `${pct}%` }}
-                      {...stylex.props(s.trackFinish)}
-                    />
-                  </>
-                ) : null}
-              </span>
-              <span {...stylex.props(s.timelineOffset)}>
-                {clampedMs !== null ? `+${formatDuration(clampedMs)}` : "—"}
-              </span>
-              <span>
-                {hasMenu ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <IconButton
-                          label={t("runs.timeline.stepMenu", {
-                            step: step.title,
-                          })}
-                          size="2xs"
-                          xstyle={phoneTouch.square}
-                        />
-                      }
-                    >
-                      <MoreHorizontal size={12} />
-                    </MenuTrigger>
-                    <MenuContent align="end">
-                      {ctx.onShowStep ? (
-                        <MenuItem onClick={() => ctx.onShowStep?.(step.nodeId)}>
-                          {t("runs.action.showStep")}
-                        </MenuItem>
-                      ) : null}
-                      {step.port && ctx.onOpenOutput ? (
-                        <MenuItem
-                          onClick={() =>
-                            step.port &&
-                            ctx.onOpenOutput?.(
-                              step.nodeId,
-                              step.port,
-                              step.entryId,
-                            )
-                          }
-                        >
-                          {t("runs.action.openOutput")}
-                        </MenuItem>
-                      ) : null}
-                      {step.port && !step.current && ctx.onCompareWithNow ? (
-                        <MenuItem
-                          onClick={() =>
-                            step.port &&
-                            ctx.onCompareWithNow?.(
-                              step.nodeId,
-                              step.port,
-                              step.entryId,
-                            )
-                          }
-                        >
-                          {t("runs.action.compareWithNow")}
-                        </MenuItem>
-                      ) : null}
-                    </MenuContent>
-                  </Menu>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
-        {showFailedEnd && row.failedNodeId ? (
-          <li
-            data-run-failed-step=""
-            {...stylex.props(s.timelineColumns, s.timelineRow)}
-          >
-            <span {...stylex.props(s.timelineStep, s.timelineStepFailed)}>
-              {nodeTitles[row.failedNodeId] ?? t("runs.what.unknown")}
-            </span>
-            <span aria-hidden="true" {...stylex.props(s.trackCell)}>
-              <span {...stylex.props(s.trackGuide)} />
-              <span {...stylex.props(s.trackEndRule)} />
-              <span style={{ width: "100%" }} {...stylex.props(s.trackLead)} />
-              <span {...stylex.props(s.trackFailed)}>
-                <X size={11} strokeWidth={2.5} />
-              </span>
-            </span>
-            <span {...stylex.props(s.timelineOffset, s.timelineOffsetFailed)}>
-              {t("status.failed")}
-            </span>
-            <span>
-              {ctx.onShowStep ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <IconButton
-                        label={t("runs.timeline.stepMenu", {
-                          step:
-                            nodeTitles[row.failedNodeId] ??
-                            t("runs.what.unknown"),
-                        })}
-                        size="2xs"
-                        xstyle={phoneTouch.square}
-                      />
-                    }
-                  >
-                    <MoreHorizontal size={12} />
-                  </MenuTrigger>
-                  <MenuContent align="end">
-                    <MenuItem
-                      onClick={() =>
-                        row.failedNodeId && ctx.onShowStep?.(row.failedNodeId)
-                      }
-                    >
-                      {t("runs.action.showStep")}
-                    </MenuItem>
-                  </MenuContent>
-                </Menu>
-              ) : null}
-            </span>
-          </li>
-        ) : null}
-      </ul>
-    </div>
-  );
-}
-
-/**
- * Runs (§7.3): Running now, then Earlier by day, in This graph | All graphs.
- * Real timing only: precision durations, per-day linear duration bars, live 1s
- * elapsed ticker while running, and an expanded step-completion timeline.
- */
+/** Running now, then earlier Runs by day, scoped to this Graph or the Project. */
 export function RunsPanel(context: PanelContext) {
   const { workspaceId, projectId, graphId, nodeTitles, runs: ctx } = context;
+  const operatorTitles = React.useMemo(
+    () =>
+      new Map(
+        context.registry?.nodes.map((spec) => [spec.operator_id, spec.title]),
+      ),
+    [context.registry],
+  );
   const itemsOf = useItemsOf(Boolean(ctx?.getItemsByRun));
   const [chosenScope, setScope] = React.useState<RunsScope>("all");
   // With no Graph active on the canvas there is no "this graph" to list.
@@ -772,8 +387,8 @@ export function RunsPanel(context: PanelContext) {
 
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
-    const intervalMs = anyActive ? 1000 : 30_000;
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    if (!anyActive) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [anyActive]);
 
@@ -796,6 +411,7 @@ export function RunsPanel(context: PanelContext) {
 
   const rowProps = {
     toggleRun,
+    operatorTitles,
     focusAfterMove,
     ctx,
     workspaceId,
@@ -806,20 +422,22 @@ export function RunsPanel(context: PanelContext) {
   return (
     <div {...stylex.props(s.root)}>
       <PanelHeader>
-        <PanelHeaderTabs label={t("runs.scope.label")}>
-          <PanelHeaderTab
-            selected={scope === "all"}
-            onSelect={() => setScope("all")}
-            label={t("runs.scope.all")}
-          />
-          {graphId !== null ? (
+        {graphId === null ? (
+          <PanelHeaderTitle>{t("panel.runs")}</PanelHeaderTitle>
+        ) : (
+          <PanelHeaderTabs label={t("runs.scope.label")}>
+            <PanelHeaderTab
+              selected={scope === "all"}
+              onSelect={() => setScope("all")}
+              label={t("runs.scope.all")}
+            />
             <PanelHeaderTab
               selected={scope === "graph"}
               onSelect={() => setScope("graph")}
               label={t("runs.scope.graph")}
             />
-          ) : null}
-        </PanelHeaderTabs>
+          </PanelHeaderTabs>
+        )}
         <IconButton
           label={t("runs.refresh")}
           size="xs"
@@ -960,6 +578,7 @@ function RunGroupHeading({ title }: { title: string }) {
 /** The failure actions a Runs row can take on the canvas. */
 const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
   "step.addKey",
+  "step.checkKey",
   "run.retryFailed",
   "step.pickEngine",
   "step.show",
@@ -969,6 +588,7 @@ function RunRowView({
   row,
   expanded,
   toggleRun,
+  operatorTitles,
   focusAfterMove,
   maxDurationMs,
   ctx,
@@ -979,6 +599,7 @@ function RunRowView({
   row: RunRow;
   expanded: boolean;
   toggleRun: (id: string) => void;
+  operatorTitles: ReadonlyMap<string, string>;
   focusAfterMove: React.RefObject<string | null>;
   maxDurationMs: number;
   ctx: PanelContext["runs"];
@@ -986,8 +607,7 @@ function RunRowView({
   projectId: string;
   nodeTitles: Readonly<Record<string, string>>;
 }) {
-  const canShowChanged =
-    !row.active && ctx !== undefined && (ctx.historySteps?.length ?? 0) > 0;
+  const ToggleIcon = expanded ? Minus : Plus;
   const detailsId = React.useId();
   const disclosureRef = React.useCallback(
     (button: HTMLButtonElement | null) => {
@@ -1018,11 +638,13 @@ function RunRowView({
     row.failure?.action === "run.again" ||
     row.failure?.action === "run.tryAgain";
   const barPct =
-    !row.active && row.durationMs !== null && maxDurationMs > 0
+    !row.active && row.durationMs !== null && maxDurationMs >= 1000
       ? Math.max(2, Math.min(100, (row.durationMs / maxDurationMs) * 100))
       : null;
-  const single = row.items.length === 1 ? row.items[0] : null;
-  const when = row.active ? row.by : `${row.when} ${row.by}`;
+  const when = `${row.when} · ${row.by}`;
+  const [firstSource] = row.sourceNames;
+  const sourceCount = row.sourceNames.length;
+  const showSourceList = expanded && sourceCount > 1;
 
   return (
     <div
@@ -1031,20 +653,21 @@ function RunRowView({
       data-run-tone={row.tone}
       {...stylex.props(s.rowGrid, s.row)}
     >
-      <button
-        type="button"
+      <Button
+        size="text"
+        variant="ghost"
         ref={disclosureRef}
         title={`${t("runs.action.details")} · ${row.what}`}
         aria-expanded={expanded}
         aria-controls={expanded ? detailsId : undefined}
-        data-run-changed={canShowChanged ? "" : undefined}
-        {...stylex.props(s.expand)}
+        data-run-toggle=""
+        xstyle={s.expand}
         onClick={() => toggleRun(row.id)}
       >
-        <ChevronRight
-          size={14}
+        <ToggleIcon
+          size={13}
           aria-hidden="true"
-          {...stylex.props(s.chevron, expanded && s.chevronOpen)}
+          {...stylex.props(s.toggleIcon)}
         />
         <span {...stylex.props(s.what, expanded && s.expandedTitle)}>
           {row.what}
@@ -1065,6 +688,20 @@ function RunRowView({
             {row.graphName}
           </span>
         ) : null}
+        {firstSource && !showSourceList ? (
+          <span {...stylex.props(s.sources)}>
+            <span>{t("runs.sources.from")}</span>
+            <bdi
+              title={firstSource}
+              {...stylex.props(s.sourceName, expanded && s.expandedTitle)}
+            >
+              {firstSource}
+            </bdi>
+            {sourceCount > 1 ? (
+              <span>{t("runs.sources.more", { count: sourceCount - 1 })}</span>
+            ) : null}
+          </span>
+        ) : null}
         <span {...stylex.props(s.meta)}>
           <span
             {...stylex.props(
@@ -1074,10 +711,8 @@ function RunRowView({
             )}
           >
             {stopping ? t("run.stopping") : row.statusWord}
-            {single && single.total > 0
-              ? ` ${single.done}/${single.total}`
-              : null}
           </span>
+          <span aria-hidden="true">·</span>
           <span
             title={when}
             {...stylex.props(s.who, expanded && s.expandedTitle)}
@@ -1085,7 +720,7 @@ function RunRowView({
             {when}
           </span>
         </span>
-      </button>
+      </Button>
       <div {...stylex.props(s.rowActions)}>
         {canStop ? (
           <IconButton
@@ -1131,43 +766,106 @@ function RunRowView({
       ) : null}
       {expanded ? (
         <div id={detailsId} {...stylex.props(s.body)}>
-          {canShowChanged && ctx ? (
-            <ChangedStepsTimeline
-              row={row}
-              ctx={ctx}
-              workspaceId={workspaceId}
-              projectId={projectId}
-              nodeTitles={nodeTitles}
-            />
-          ) : null}
-          {row.error ? (
+          {showSourceList ? (
             <div>
-              {t("failure.action.details")}
-              <pre {...stylex.props(s.technical)}>{row.error}</pre>
+              {t("runs.sources")}
+              <ul
+                aria-label={t("runs.sources")}
+                {...stylex.props(s.sourceList)}
+              >
+                {row.sourceNames.map((name) => (
+                  <li key={name}>
+                    <bdi>{name}</bdi>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
-          <div {...stylex.props(s.id)}>
-            <span>
-              {t("runs.runId")} {row.id}
-            </span>
-            <IconButton
-              label={t("runs.copyId")}
-              size="2xs"
-              xstyle={phoneTouch.square}
-              onClick={() => void navigator.clipboard?.writeText(row.id)}
-            >
-              <Copy size={11} />
-            </IconButton>
-          </div>
+          <RunTimeline
+            row={row}
+            workspaceId={workspaceId}
+            projectId={projectId}
+            nodeTitles={nodeTitles}
+            ctx={ctx}
+            operatorTitles={operatorTitles}
+          />
+          <RunDiagnostics row={row} />
         </div>
       ) : null}
     </div>
   );
 }
 
-/** Separate concurrent steps so pages from unrelated operations never share a total. */
+function RunDiagnostics({ row }: { row: RunRow }) {
+  const [copied, setCopied] = React.useState<boolean | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const ToggleIcon = open ? Minus : Plus;
+  async function copyId() {
+    try {
+      await navigator.clipboard.writeText(row.id);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+        setCopied(null);
+      }}
+      {...stylex.props(s.diagnostic)}
+    >
+      <Collapsible.Trigger
+        render={
+          <Button
+            size="xs"
+            variant="ghost"
+            xstyle={[s.diagnosticToggle, phoneTouch.on]}
+          />
+        }
+      >
+        <ToggleIcon size={12} aria-hidden="true" />
+        {t("failure.action.details")}
+      </Collapsible.Trigger>
+      <Collapsible.Panel>
+        <div {...stylex.props(s.diagnosticBody)}>
+          {row.durationMs !== null && (
+            <span>
+              {t("runs.col.duration")} · {formatDuration(row.durationMs)}
+            </span>
+          )}
+          {row.error && <pre {...stylex.props(s.technical)}>{row.error}</pre>}
+          <Button
+            size="xs"
+            variant="secondary"
+            xstyle={phoneTouch.on}
+            aria-label={copied ? t("runs.copied") : t("runs.copyId")}
+            onClick={() => void copyId()}
+          >
+            {copied ? (
+              <Check size={12} aria-hidden="true" {...stylex.props(s.copied)} />
+            ) : (
+              <Copy size={12} aria-hidden="true" />
+            )}
+            <span aria-live="polite">
+              {copied ? t("runs.copied") : t("runs.copyId")}
+            </span>
+          </Button>
+          {copied === false && (
+            <span role="status">
+              {t("runs.copyManual")} <code>{row.id}</code>
+            </span>
+          )}
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+/** Separate concurrent steps so unrelated operations never share a total. */
 function RunProgress({ row }: { row: RunRow }) {
-  const multiple = row.items.length > 1;
   return (
     <div {...stylex.props(s.body)}>
       {!row.items.length ? (
@@ -1175,18 +873,12 @@ function RunProgress({ row }: { row: RunRow }) {
       ) : null}
       {row.items.map((item) => (
         <div key={item.nodeId} data-run-items="" {...stylex.props(s.items)}>
-          {multiple || item.step !== row.what ? (
-            <span {...stylex.props(s.itemLabel)}>
-              <span title={item.step} {...stylex.props(s.timelineStep)}>
-                {item.step}
-              </span>
-              {multiple && item.total > 0 ? (
-                <span>
-                  {item.done}/{item.total}
-                </span>
-              ) : null}
-            </span>
-          ) : null}
+          <span {...stylex.props(s.itemLabel)}>
+            <span {...stylex.props(s.itemTitle)}>{item.step}</span>
+            {item.total > 0 && (
+              <span {...stylex.props(s.status)}>{item.label}</span>
+            )}
+          </span>
           <Progress
             value={item.total > 0 ? item.done : null}
             max={Math.max(1, item.total)}
@@ -1223,6 +915,18 @@ function failureButton(
 ): React.ReactNode {
   const failure = row.failure;
   if (!failure?.action || !failure.actionLabel || !ctx) return null;
+  if (failure.action === "app.feedback") {
+    return ctx.onFeedback ? (
+      <Button
+        size="xs"
+        variant="secondary"
+        xstyle={phoneTouch.on}
+        onClick={ctx.onFeedback}
+      >
+        {failure.actionLabel}
+      </Button>
+    ) : null;
+  }
   if (row.failedNodeId !== null && !(row.failedNodeId in nodeTitles)) {
     return null;
   }
@@ -1239,6 +943,7 @@ function failureButton(
   if (
     !run &&
     row.failedNodeId === null &&
+    failure.action !== "step.checkKey" &&
     !(failure.action === "step.addKey" && failure.engineNodeId)
   ) {
     return null;
@@ -1247,7 +952,7 @@ function failureButton(
     <Button
       size="xs"
       variant="secondary"
-      xstyle={phoneTouch.on}
+      xstyle={[s.recovery, phoneTouch.on]}
       onClick={() => {
         if (run) {
           onRunAgain?.();
@@ -1260,7 +965,7 @@ function failureButton(
         });
       }}
     >
-      {failure.actionLabel}
+      {run ? t("runs.action.runAgain") : failure.actionLabel}
     </Button>
   );
 }

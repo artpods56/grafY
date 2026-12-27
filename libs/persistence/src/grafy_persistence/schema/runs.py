@@ -1,6 +1,6 @@
 """Run and result-store SQL schema (ADR 0020, issue #195).
 
-Five tables, three lifetimes. ``node_results`` is append-only and belongs to the
+Six tables, three lifetimes. ``node_results`` is append-only and belongs to the
 Workspace, not to any Project: a stored result stays reusable until the Workspace
 itself goes away. ``map_item_results`` is the same kind of table for the finished
 items of mapped steps (ADR 0027), keyed by item key rather than fingerprint.
@@ -9,7 +9,7 @@ bookkeeping about Projects and cascade with them, so deleting a Project drops it
 Run history, its instance pointers and its output history while the results those
 Runs produced remain addressable by fingerprint.
 
-Every table is keyed by ``workspace_id``, and everything that belongs to a Project
+Step timings inherit scope through the globally unique Run id. Every other table is keyed by ``workspace_id``, and everything that belongs to a Project
 joins through the ``(workspace_id, project_id)`` pair on ``projects``, so a row of
 another Workspace is a foreign key miss rather than a row to filter out. Results
 are never shared across Workspaces: the same fingerprint in two Workspaces is two
@@ -183,6 +183,7 @@ project_runs = Table(
     Column("scope_graph_id", String(255), nullable=True),
     # The JSON array of RunTarget objects; empty means the whole Graph or canvas.
     Column("targets", JSON, nullable=False),
+    Column("source_names", JSON(none_as_null=True), nullable=True),
     Column(
         "started_by_user_id",
         SaUuid(as_uuid=True),
@@ -217,4 +218,23 @@ project_runs = Table(
         "created_at",
     ),
     Index("ix_project_runs_status", "status"),
+)
+
+project_run_steps = Table(
+    "project_run_steps",
+    metadata,
+    Column(
+        "run_id",
+        SaUuid(as_uuid=True),
+        ForeignKey("project_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("ordinal", Integer, primary_key=True),
+    Column("node_id", Text, nullable=False),
+    Column("call_path", JSON, nullable=False),
+    Column("operator_id", Text, nullable=False),
+    Column("needs", JSON, nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("started_at", UTCDateTime(), nullable=True),
+    Column("finished_at", UTCDateTime(), nullable=True),
 )

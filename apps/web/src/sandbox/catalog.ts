@@ -49,6 +49,12 @@ export const SPIKES = [
     question:
       "Does Review read a long output page by page, beside its source, on a desk and on a phone?",
   },
+  {
+    id: "run-swimlane",
+    title: "Run timeline",
+    question:
+      "Does a Run read better in the Runs panel as parallel lanes or as one row per step?",
+  },
 ] as const;
 
 export type SpikeId = (typeof SPIKES)[number]["id"];

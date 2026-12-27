@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from uuid import UUID
 
@@ -15,6 +15,7 @@ from grafy_core.ports.runs import RunUnitOfWorkPort
 from grafy_api.features.runs._engine.publishing import InstancePublisher
 from grafy_api.features.runs._engine.runtime import ProjectRuntime, ProjectRuntimes
 from grafy_api.features.runs._engine.scheduling import RunScheduling, run_error
+from grafy_api.features.runs._engine.timeline import RunTimeline
 from grafy_api.features.runs.contracts import RunEvents, RunRejectedError
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,8 @@ class RunWatchers:
     async def _admit_and_watch(
         self, run: Run, runtime: ProjectRuntime, plan: RunPlan, admitted: asyncio.Event
     ) -> None:
+        timeline = RunTimeline(plan)
+        run.steps = tuple(timeline.steps)
         await self._record(run)
         if not plan.computations:
             await self.events.run_started(run)
@@ -88,17 +91,24 @@ class RunWatchers:
 
         scheduler = self.scheduling.scheduler_for(runtime)
         try:
-            await scheduler.submit(str(run.id), plan)
+            await scheduler.submit(
+                str(run.id), replace(plan, on_change=timeline.observe)
+            )
             await self.events.run_started(run)
         except BaseException:
             # Even a partially submitted plan may already own demand.
             await scheduler.cancel(str(run.id))
             raise
         admitted.set()
-        await self._watch(run.id, runtime, run, plan)
+        await self._watch(run.id, runtime, run, plan, timeline)
 
     async def _watch(
-        self, run_id: UUID, runtime: ProjectRuntime, run: Run, plan: RunPlan
+        self,
+        run_id: UUID,
+        runtime: ProjectRuntime,
+        run: Run,
+        plan: RunPlan,
+        timeline: RunTimeline,
     ) -> None:
         """Wait this Run out, then be the one that writes its finish.
 
@@ -114,11 +124,25 @@ class RunWatchers:
             self.scheduling.scheduler_for(runtime).wait(str(run_id))
         )
         stopping = asyncio.ensure_future(runtime.stopping.wait())
+        changed = asyncio.create_task(timeline.changed.wait())
         try:
-            done, _ = await asyncio.wait(
-                {waiting, stopping}, return_when=asyncio.FIRST_COMPLETED
-            )
+            while True:
+                done, _ = await asyncio.wait(
+                    {waiting, stopping, changed}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if waiting in done or stopping in done:
+                    break
+                batch = timeline.drain()
+                try:
+                    async with self.uow_factory() as uow:
+                        await uow.runs.save_steps(run, batch)
+                        await uow.commit()
+                except Exception:
+                    # The final transaction rewrites the complete snapshot.
+                    logger.exception("run_step_flush_failed run_id=%s", run_id)
+                changed = asyncio.create_task(timeline.changed.wait())
             if waiting in done:
+                run.steps = tuple(timeline.steps)
                 result = waiting.result()
                 code, detail = _run_failure(result, plan)
                 await self.finish(
@@ -130,10 +154,10 @@ class RunWatchers:
                     error_detail=detail,
                 )
         finally:
-            for task in (waiting, stopping):
+            for task in (waiting, stopping, changed):
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(waiting, stopping, return_exceptions=True)
+            await asyncio.gather(waiting, stopping, changed, return_exceptions=True)
 
     async def finish(
         self,
@@ -161,6 +185,8 @@ class RunWatchers:
     async def _save(self, run: Run) -> None:
         async with self.uow_factory() as uow:
             await uow.runs.save(run)
+            if run.steps:
+                await uow.runs.save_steps(run, run.steps)
             await uow.commit()
 
     async def close(self) -> None:

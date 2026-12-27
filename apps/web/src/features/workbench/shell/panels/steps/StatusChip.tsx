@@ -7,7 +7,16 @@ import { FlowMark } from "../flow/FlowMark";
 import type { StepChip } from "./steps-model";
 
 const s = stylex.create({
+  working: {
+    backgroundColor: tokens.colorInfoSoft,
+    outlineColor: tokens.colorInfoSoft,
+  },
   chip: {
+    backgroundColor: tokens.colorBg,
+    borderRadius: "999px",
+    outline: `3px solid ${tokens.colorBg}`,
+    boxShadow: `inset 0 1px 2px ${tokens.colorDivider},0 1px 0 ${tokens.colorSurface}`,
+
     flexShrink: 0,
     display: "inline-flex",
     alignItems: "center",
@@ -34,7 +43,7 @@ const LABEL = {
 } as const satisfies Record<StepChip, () => string>;
 
 /**
- * Pill-free step status readout: optional `FlowMark` plus plain high-contrast
+ * Compact step status readout: optional `FlowMark` plus plain high-contrast
  * text. When the row's spine gutter already renders the `FlowMark`, pass
  * `showMark={false}` so the status column aligns cleanly without doubling marks.
  */
@@ -51,7 +60,10 @@ export function StatusChip({
   const toneStyle =
     chip === "notRun" ? s.muted : chip === "loading" ? s.subtle : null;
   return (
-    <span data-status-chip={chip} {...stylex.props(s.chip, toneStyle)}>
+    <span
+      data-status-chip={chip}
+      {...stylex.props(s.chip, toneStyle, chip === "working" && s.working)}
+    >
       {showMark ? <FlowMark state={chip} /> : null}
       {label ?? LABEL[chip]()}
     </span>

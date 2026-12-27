@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from grafy_core.domain.runs import Run
@@ -35,6 +35,37 @@ from grafy_api.features.runs.contracts import (
 )
 
 
+async def _estimate_steps(uow: RunUnitOfWorkPort, run: Run) -> None:
+    """Bound the read to one preceding plan. Never borrow another call's time."""
+    earlier = await uow.runs.list_for_project(
+        run.workspace_id,
+        run.project_id,
+        before=run,
+        scope_graph_id=run.scope_graph_id,
+        limit=1,
+    )
+    if not earlier or earlier[0].is_active:
+        return
+    prior = await uow.runs.get(run.workspace_id, run.project_id, earlier[0].id)
+    if prior is None:
+        return
+    durations: dict[tuple[str, tuple[str, ...], str], int] = {}
+    for step in prior.steps:
+        if step.status != "succeeded" or not step.started_at or not step.finished_at:
+            continue
+        elapsed = step.finished_at - step.started_at
+        durations[step.node_id, step.call_path, step.operator_id] = max(
+            1, round(elapsed.total_seconds() * 1000)
+        )
+    run.steps = tuple(
+        replace(
+            step,
+            expected_ms=durations.get((step.node_id, step.call_path, step.operator_id)),
+        )
+        for step in run.steps
+    )
+
+
 class _NoComputationInFlight:
     """The in-flight view of a Project this process is not scheduling."""
 
@@ -58,9 +89,12 @@ class RunQueries:
         workspace_id: UUID,
         project_id: UUID,
         run_id: UUID,
+        estimates: bool = False,
     ) -> Run:
         async with self.uow_factory() as uow:
             run = await uow.runs.get(workspace_id, project_id, run_id)
+            if estimates and run and run.is_active and run.steps:
+                await _estimate_steps(uow, run)
         if run is None:
             raise RunNotFoundError(
                 f"Project {project_id} of workspace {workspace_id} has no run {run_id}"

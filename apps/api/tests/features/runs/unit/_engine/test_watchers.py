@@ -157,6 +157,15 @@ async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_e
 
     assert finished.status is RunStatus.FAILED
     assert "no upstream value" in (finished.error or "")
+    by_node = {step.node_id: step for step in finished.steps}
+    failed = by_node["value"]
+    skipped = by_node["sink"]
+    assert failed.status == "failed"
+    assert failed.started_at is not None
+    assert failed.finished_at is not None
+    assert skipped.needs == (failed.ordinal,)
+    assert skipped.status == "skipped"
+    assert skipped.started_at is None
     assert service.runner.calls == ["value"]
     states = await service.states()
     # The downstream computation was skipped rather than run against a missing

@@ -21,6 +21,8 @@ export const projectBarStyles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
+    backgroundImage: `linear-gradient(${tokens.colorSurface}, ${tokens.colorBg})`,
+    boxShadow: tokens.shadowNode,
     color: tokens.colorText,
     minWidth: 0,
   },

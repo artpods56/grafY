@@ -4,6 +4,7 @@ from uuid import UUID
 
 from grafy_client.wire import (
     ImageFrame,
+    RunStep,
     TiffRegionInspection,
     TiffRegionPatchReceipt,
 )
@@ -416,6 +417,7 @@ class Run(ClientModel):
     project_id: UUID
     scope_graph_id: str | None
     targets: tuple[RunTarget, ...]
+    source_names: tuple[str, ...] | None = None
     started_by_user_id: UUID | None
     started_by: RunStarter | None
     status: Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
@@ -429,6 +431,12 @@ class Run(ClientModel):
     @property
     def terminal(self) -> bool:
         return self.status != "running"
+
+
+class RunDetail(Run):
+    """Execution intervals are returned only for an individual Run."""
+
+    steps: tuple[RunStep, ...]
 
 
 class StartedRun(Run):
@@ -718,6 +726,7 @@ __all__ = [
     "ProjectOrganization",
     "ProjectSummary",
     "Run",
+    "RunDetail",
     "RunStarter",
     "RunTarget",
     "ServiceContract",

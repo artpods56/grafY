@@ -1,9 +1,11 @@
 from collections.abc import Collection
 from datetime import datetime
+from itertools import batched
 from typing import cast, override
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey
+from grafy_core.artifacts.names import artifact_source_name
 from grafy_core.domain.uploads import Upload, UploadStatus
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.uploads import UploadRepositoryPort
@@ -89,6 +91,28 @@ class SqlArtifactRepository(ArtifactRepositoryPort):
             )
         )
         return {artifact.id: artifact for artifact in result}
+
+    @override
+    async def get_source_names(
+        self, workspace_id: UUID, artifact_ids: Collection[UUID]
+    ) -> dict[UUID, str]:
+        table = schema.artifact_objects
+        names: dict[UUID, str] = {}
+        # A mapped input can exceed the driver's bind parameter limit.
+        for batch in batched(artifact_ids, 1000):
+            rows = await self._session.execute(
+                select(
+                    table.c.id,
+                    table.c.library_name,
+                    table.c.library_provenance,
+                    table.c.metadata,
+                ).where(table.c.workspace_id == workspace_id, table.c.id.in_(batch))
+            )
+            for artifact_id, library_name, provenance, metadata in rows:
+                name = artifact_source_name(library_name, provenance, metadata)
+                if name:
+                    names[artifact_id] = name
+        return names
 
     @override
     async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool:

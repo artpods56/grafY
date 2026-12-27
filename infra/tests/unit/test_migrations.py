@@ -104,6 +104,7 @@ HEAD_TABLES = (
         "map_item_results",
         "output_checks",
         "instance_result_history",
+        "project_run_steps",
     }
 )
 
@@ -159,12 +160,16 @@ def test_revisions_form_one_chain() -> None:
         "0014_presentation_cards.py",
         "0015_derived_graph_ports.py",
         "0016_single_project_canvas.py",
+        "0017_run_steps.py",
+        "0018_run_source_names.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0016_single_project_canvas"]
+    assert script.get_heads() == ["0018_run_source_names"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0018_run_source_names",
+        "0017_run_steps",
         "0016_single_project_canvas",
         "0015_derived_graph_ports",
         "0014_presentation_cards",
@@ -185,6 +190,69 @@ def test_revisions_form_one_chain() -> None:
     for current, previous in zip(revisions[:-1], revisions[1:], strict=True):
         assert current.down_revision == previous.revision
     assert revisions[-1].down_revision is None
+
+
+def test_source_names_remain_unknown_for_existing_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "source-names.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    workspace_id, project_id, run_id = uuid4(), uuid4(), uuid4()
+    now = datetime.now(UTC)
+    try:
+        command.upgrade(config, "0017_run_steps")
+        with engine.begin() as connection:
+            connection.execute(
+                schema.workspaces.insert().values(
+                    id=workspace_id,
+                    slug="maps",
+                    name="Maps",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            connection.execute(
+                schema.projects.insert().values(
+                    workspace_id=workspace_id,
+                    id=project_id,
+                    name="Atlas",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            connection.execute(
+                schema.project_runs.insert().values(
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    id=run_id,
+                    targets=[],
+                    status="succeeded",
+                    created_at=now,
+                    finished_at=now,
+                )
+            )
+
+        command.upgrade(config, "0018_run_source_names")
+        with engine.connect() as connection:
+            row = connection.execute(select(schema.project_runs)).one()
+
+        assert row.id == run_id
+        assert row.source_names is None
+
+        command.downgrade(config, "0017_run_steps")
+        with engine.connect() as connection:
+            columns = inspect(connection).get_columns("project_runs")
+            preserved = connection.scalar(select(schema.project_runs.c.id))
+
+        assert "source_names" not in {column["name"] for column in columns}
+        assert preserved == run_id
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
 
 
 def test_existing_viewers_receive_no_review_grant_on_upgrade(

@@ -6866,6 +6866,64 @@ export interface components {
             /** Target Start */
             readonly target_start: number;
         };
+        /** RunDetailResponse */
+        readonly RunDetailResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * Error
+             * @description The failing steps' own messages, for logs and old clients.
+             */
+            readonly error: string | null;
+            /** @description Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /**
+             * Error Detail
+             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`node_id`, `call_path` of the first one).
+             */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** Finished At */
+            readonly finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            readonly project_id: string;
+            /**
+             * Scope Graph Id
+             * @description The Graph the Run was started for, if it was started for one.
+             */
+            readonly scope_graph_id: string | null;
+            /**
+             * Source Names
+             * @description Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.
+             */
+            readonly source_names?: readonly string[] | null;
+            /** @description Who started the Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
+            /** Started By User Id */
+            readonly started_by_user_id: string | null;
+            readonly status: components["schemas"]["RunStatus"];
+            /** Steps */
+            readonly steps: readonly components["schemas"]["RunStep"][];
+            /** Targets */
+            readonly targets: readonly components["schemas"]["RunTargetRequest"][];
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            readonly workspace_id: string;
+        };
         /**
          * RunListResponse
          * @description The Runs of one Project newest first: active ones, one Graph's, or a page.
@@ -6912,6 +6970,11 @@ export interface components {
              * @description The Graph the Run was started for, if it was started for one.
              */
             readonly scope_graph_id: string | null;
+            /**
+             * Source Names
+             * @description Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.
+             */
+            readonly source_names?: readonly string[] | null;
             /** @description Who started the Run; null when nobody is recorded. */
             readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
@@ -6946,6 +7009,34 @@ export interface components {
          * @enum {string}
          */
         readonly RunStatus: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+        /**
+         * RunStep
+         * @description One planned instance. Ordinals and dependencies are local to this Run.
+         */
+        readonly RunStep: {
+            /** Call Path */
+            readonly call_path: readonly string[];
+            /** Expected Ms */
+            readonly expected_ms?: number | null;
+            /** Finished At */
+            readonly finished_at?: string | null;
+            /** Needs */
+            readonly needs: readonly number[];
+            /** Node Id */
+            readonly node_id: string;
+            /** Operator Id */
+            readonly operator_id: string;
+            /** Ordinal */
+            readonly ordinal: number;
+            /** Started At */
+            readonly started_at?: string | null;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "interrupted" | "cached";
+        };
         /** RunTargetRequest */
         readonly RunTargetRequest: {
             /**
@@ -7284,6 +7375,11 @@ export interface components {
              * @description Steps a Run of the whole canvas left out: they belong to a Graph and miss an input only a caller supplies, or read such a step there.
              */
             readonly skipped_node_ids: readonly string[];
+            /**
+             * Source Names
+             * @description Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.
+             */
+            readonly source_names?: readonly string[] | null;
             /** @description Who started the Run; null when nobody is recorded. */
             readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
@@ -14286,7 +14382,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunResponse"];
+                    readonly "application/json": components["schemas"]["RunDetailResponse"];
                 };
             };
             /** @description Validation Error */

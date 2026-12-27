@@ -26,8 +26,13 @@ Project at once, and a Run neither holds the document nor locks anyone else out.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
-from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
+from fastapi import APIRouter, Depends, Query, status
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceAccess,
+    WorkspaceCapability,
+    WorkspacePatPrincipal,
+)
 
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_api.features.runs.dependencies import (
@@ -35,6 +40,7 @@ from grafy_api.features.runs.dependencies import (
 )
 from grafy_api.features.runs.http import run_response, run_responses
 from grafy_api.features.runs.schemas import (
+    RunDetailResponse,
     RunListResponse,
     RunResponse,
     StartedRunResponse,
@@ -43,6 +49,7 @@ from grafy_api.features.runs.schemas import (
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
+    workspace_actor,
 )
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
@@ -50,6 +57,15 @@ from grafy_api.features.runs import calls, instances
 from grafy_api.features.runs.http import rejected
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["runs"])
+RunPrincipal = Annotated[ActorContext | WorkspacePatPrincipal, Depends(workspace_actor)]
+
+
+def _can_view_sources(access: WorkspaceAccess, principal: RunPrincipal) -> bool:
+    """Run access alone does not grant access to Library names."""
+    capability = WorkspaceCapability.VIEW_ARTIFACTS
+    if capability not in access.capabilities:
+        return False
+    return isinstance(principal, ActorContext) or capability in principal.capabilities
 
 
 @router.post("/projects/{project_id}/runs", status_code=status.HTTP_201_CREATED)
@@ -59,6 +75,7 @@ async def start_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
+    principal: RunPrincipal,
     access: Annotated[
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
@@ -77,7 +94,10 @@ async def start_run(
     except RunRejectedError as exc:
         raise rejected(exc) from exc
     return StartedRunResponse.from_started(
-        await run_response(identity, started.run), started.skipped_node_ids
+        await run_response(
+            identity, started.run, include_sources=_can_view_sources(access, principal)
+        ),
+        started.skipped_node_ids,
     )
 
 
@@ -87,6 +107,7 @@ async def list_runs(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
+    principal: RunPrincipal,
     access: Annotated[
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
@@ -117,7 +138,10 @@ async def list_runs(
     )
     return RunListResponse(
         runs=await run_responses(
-            identity, workspace_id=project.workspace_id, runs=listed
+            identity,
+            workspace_id=project.workspace_id,
+            runs=listed,
+            include_sources=_can_view_sources(access, principal),
         )
     )
 
@@ -129,17 +153,21 @@ async def get_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
+    principal: RunPrincipal,
     access: Annotated[
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
     ],
-) -> RunResponse:
+) -> RunDetailResponse:
     run = await runs.get_run(
         workspace_id=project.workspace_id,
         project_id=project.id,
         run_id=run_id,
     )
-    return await run_response(identity, run)
+    response = await run_response(
+        identity, run, include_sources=_can_view_sources(access, principal)
+    )
+    return RunDetailResponse(**response.model_dump(), steps=run.steps)
 
 
 @router.post("/projects/{project_id}/runs/{run_id}/cancel")
@@ -149,6 +177,7 @@ async def cancel_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
+    principal: RunPrincipal,
     access: Annotated[
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.CANCEL_RUN),
@@ -161,7 +190,9 @@ async def cancel_run(
         project_id=project.id,
         run_id=run_id,
     )
-    return await run_response(identity, run)
+    return await run_response(
+        identity, run, include_sources=_can_view_sources(access, principal)
+    )
 
 
 router.include_router(instances.router)

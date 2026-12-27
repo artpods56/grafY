@@ -12,7 +12,7 @@ from uuid import UUID
 
 from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.runs import Run
+from grafy_core.domain.runs import Run, RunStep
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
@@ -21,6 +21,7 @@ from grafy_core.kernel.results import (
     StoredItemResult,
     StoredResult,
 )
+from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.transactions import TransactionPort
 
 
@@ -33,6 +34,8 @@ class RunRepositoryPort(Protocol):
         project_id: UUID,
         run_id: UUID,
     ) -> Run | None: ...
+
+    async def save_steps(self, run: Run, steps: tuple[RunStep, ...]) -> None: ...
 
     async def save(self, run: Run) -> None:
         """Persist status, ``finished_at`` and the error fields of an existing Run."""
@@ -174,6 +177,9 @@ class ResultStoreRepositoryPort(Protocol):
 
 
 class RunUnitOfWorkPort(TransactionPort, Protocol):
+    @property
+    def artifacts(self) -> ArtifactRepositoryPort: ...
+
     @property
     def runs(self) -> RunRepositoryPort: ...
 

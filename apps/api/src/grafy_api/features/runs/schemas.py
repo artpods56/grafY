@@ -7,7 +7,7 @@ from grafy_core.artifacts.conversion_types import MAX_ARTIFACT_CONVERSION_HOPS
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphConversion, GraphIdentifier
 from grafy_core.domain.run_failures import FailureCode
-from grafy_core.domain.runs import Run, RunStatus, RunTarget
+from grafy_core.domain.runs import Run, RunStatus, RunStep, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import InstanceHistoryEntry, StoredResult
 from grafy_core.kernel.state import InstanceState
@@ -66,6 +66,14 @@ class RunResponse(RunApiModel):
         description="The Graph the Run was started for, if it was started for one."
     )
     targets: tuple[RunTargetRequest, ...]
+    source_names: tuple[str, ...] | None = Field(
+        default=None,
+        description=(
+            "Distinct source names captured when this Run started, including inputs "
+            "of cached steps. Empty when none were named. Null for older Runs or "
+            "without view_artifacts."
+        ),
+    )
     started_by_user_id: UUID | None
     started_by: RunStarterResponse | None = Field(
         description="Who started the Run; null when nobody is recorded."
@@ -92,13 +100,18 @@ class RunResponse(RunApiModel):
 
     @classmethod
     def from_run(
-        cls, run: Run, *, started_by: RunStarterResponse | None = None
+        cls,
+        run: Run,
+        *,
+        include_sources: bool,
+        started_by: RunStarterResponse | None = None,
     ) -> "RunResponse":
         return cls(
             id=run.id,
             workspace_id=run.workspace_id,
             project_id=run.project_id,
             scope_graph_id=run.scope_graph_id,
+            source_names=run.source_names if include_sources else None,
             targets=tuple(
                 RunTargetRequest(node_id=target.node_id, call_path=target.call_path)
                 for target in run.targets
@@ -112,6 +125,10 @@ class RunResponse(RunApiModel):
             error_code=run.error_code,
             error_detail=run.error_detail,
         )
+
+
+class RunDetailResponse(RunResponse):
+    steps: tuple[RunStep, ...]
 
 
 class StartedRunResponse(RunResponse):

@@ -2500,6 +2500,25 @@ class RowRun(BaseModel):
     target_start: Annotated[int, Field(ge=0.0)]
 
 
+class RunDetailResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    error: str | None
+    error_code: FailureCode | None
+    error_detail: dict[str, JsonValue] | None
+    finished_at: datetime | None
+    id: UUID
+    project_id: UUID
+    scope_graph_id: str | None
+    source_names: list[str] | None = None
+    started_by: RunStarterResponse | None
+    started_by_user_id: UUID | None
+    status: RunStatus
+    steps: list[RunStep]
+    targets: list[RunTargetRequest]
+    workspace_id: UUID
+
+
 class RunListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     runs: list[RunResponse]
@@ -2515,6 +2534,7 @@ class RunResponse(BaseModel):
     id: UUID
     project_id: UUID
     scope_graph_id: str | None
+    source_names: list[str] | None = None
     started_by: RunStarterResponse | None
     started_by_user_id: UUID | None
     status: RunStatus
@@ -2529,6 +2549,27 @@ class RunStarterResponse(BaseModel):
 
 
 type RunStatus = Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
+
+
+class RunStep(BaseModel):
+    call_path: list[str]
+    expected_ms: int | None = None
+    finished_at: datetime | None = None
+    needs: list[int]
+    node_id: str
+    operator_id: str
+    ordinal: int
+    started_at: datetime | None = None
+    status: Literal[
+        "pending",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "skipped",
+        "interrupted",
+        "cached",
+    ] = "pending"
 
 
 class RunTargetRequest(BaseModel):
@@ -2709,6 +2750,7 @@ class StartedRunResponse(BaseModel):
     project_id: UUID
     scope_graph_id: str | None
     skipped_node_ids: list[str]
+    source_names: list[str] | None = None
     started_by: RunStarterResponse | None
     started_by_user_id: UUID | None
     status: RunStatus

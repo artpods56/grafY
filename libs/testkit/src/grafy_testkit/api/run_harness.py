@@ -41,7 +41,7 @@ from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import CanvasEdge, CanvasNode, CanvasOrigin
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.domain.runs import Run, RunStatus, RunTarget
+from grafy_core.domain.runs import Run, RunStatus, RunStep, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import CanvasDocument
@@ -72,8 +72,9 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
+from grafy_core.runtime.in_memory.artifacts import InMemoryArtifactRepository
 from grafy_core.runtime.in_memory.runs import listed_after
-from grafy_core.runtime.in_memory.store import newest_first
+from grafy_core.runtime.in_memory.store import InMemoryDataStore, newest_first
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import Field
 
@@ -615,6 +616,15 @@ class FakeRunRepository:
                 return copy(row)
         return None
 
+    async def save_steps(self, run: Run, steps: tuple[RunStep, ...]) -> None:
+        for stored in self.rows:
+            if stored.id == run.id:
+                updated = list(stored.steps)
+                for step in steps:
+                    updated[step.ordinal] = step
+                stored.steps = tuple(updated)
+                return
+
     async def save(self, run: Run) -> None:
         for index, row in enumerate(self.rows):
             if row.id == run.id:
@@ -835,9 +845,11 @@ class FakeRunUnitOfWork:
         self,
         runs: FakeRunRepository,
         results: FakeResultStoreRepository,
+        artifacts: InMemoryArtifactRepository,
     ) -> None:
         self._runs = runs
         self._results = results
+        self.artifacts = artifacts
         self.commits = 0
         self.rollbacks = 0
 
@@ -868,17 +880,18 @@ class FakeRunUnitOfWork:
 
 
 class FakeUnitOfWorkFactory:
-    """Unit of works over one pair of in-memory repositories."""
+    """Units of work over shared in-memory repositories."""
 
     def __init__(self) -> None:
         self.runs = FakeRunRepository()
         self.results = FakeResultStoreRepository()
+        self.artifacts = InMemoryArtifactRepository(InMemoryDataStore())
         self.opened = 0
         self._current: FakeRunUnitOfWork | None = None
 
     def __call__(self) -> FakeRunUnitOfWork:
         self.opened += 1
-        self._current = FakeRunUnitOfWork(self.runs, self.results)
+        self._current = FakeRunUnitOfWork(self.runs, self.results, self.artifacts)
         return self._current
 
 

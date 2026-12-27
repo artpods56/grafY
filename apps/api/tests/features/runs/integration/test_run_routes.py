@@ -83,6 +83,7 @@ def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
     assert run.project_id == project_id
     assert run.workspace_id == project_room.workspace_id
     assert run.started_by_user_id == project_room.cast.owner.id
+    assert run.source_names == []
     assert started.response.json()["targets"] == [{"node_id": FIRST, "call_path": []}]
     assert run.finished_at is None
 
@@ -130,6 +131,17 @@ def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
     )
     assert done.data.status == "succeeded"
     assert done.data.finished_at is not None
+    (step,) = done.data.steps
+    assert step.node_id == FIRST
+    assert step.status == "succeeded"
+    assert step.started_at is not None and step.finished_at is not None
+    assert (
+        done.data.created_at
+        <= step.started_at
+        <= step.finished_at
+        <= done.data.finished_at
+    )
+    assert "steps" not in listed.response.json()["runs"][0]
     active_response = api.runs.list_runs(
         workspace_id=project_room.workspace_id, project_id=project_id, active=True
     )
@@ -288,6 +300,20 @@ def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
 
     assert project_room.runner.cancelled == []
     assert project_room.runner.released == [FIRST]
+
+    withdrawn = api.runs.get_run(
+        workspace_id=project_room.workspace_id, project_id=project_id, run_id=first.id
+    )
+    survivor = api.runs.get_run(
+        workspace_id=project_room.workspace_id, project_id=project_id, run_id=second.id
+    )
+
+    assert withdrawn.data.steps[0].status == "cancelled"
+    assert survivor.data.steps[0].status == "succeeded"
+    assert withdrawn.data.steps[0].finished_at is not None
+    assert survivor.data.steps[0].finished_at is not None
+    assert withdrawn.data.steps[0].finished_at <= survivor.data.steps[0].finished_at
+
     instances_response = api.runs.list_instances(
         workspace_id=project_room.workspace_id, project_id=project_id, headers=None
     )

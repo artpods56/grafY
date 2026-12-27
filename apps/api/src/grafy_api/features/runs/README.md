@@ -68,6 +68,22 @@ arguments must belong to that Workspace.
 - A mapped step remembers each finished item in `map_item_results` (ADR 0027), keyed by
   its item base and the item's artifact ids; a re-run reads only the items it has no
   row for. `GRAFY_MAP_ITEM_MEMO=false` turns that off.
+- Each Run captures distinct input names in the order of the expanded steps and
+  their origins, including cached dependencies. An explicit card title takes
+  precedence over the Library name and original filename. Names survive edits
+  and deletion, do not affect fingerprints, and stay out of room messages.
+  REST returns `source_names` only with `view_artifacts`. A null value means
+  the names are unavailable or predate recording. An empty list means no named
+  inputs were found.
+- Run detail reads `project_run_steps` under the same Project and `view_runs`
+  scope as its parent. The plan records each instance, including its call path.
+  An interval begins when the scheduler dispatches the work or when this Run
+  joins work already in progress. Withdrawal ends only this Run's interval.
+  Unstarted instances have no start time. The watcher batches transitions and
+  commits the final snapshot with the Run. Restart recovery marks unfinished
+  intervals interrupted at recovery time. Old Runs have no reconstructed times.
+  Estimates use matching successful instances in the preceding Run and are
+  never written as actual times.
 - Each instance keeps an output history (`instance_result_history`, spec B7): a row is
   added when a computation, or a Run finding a stored result, moves the pointer to a
   result the instance's history does not hold, with the creating Run, its starter and

@@ -5,9 +5,10 @@ live in the result store, so a Run record carries no outputs. Any number of Runs
 may be active in one Project.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID, uuid4
 
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
@@ -47,6 +48,31 @@ class RunTarget:
     call_path: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class RunStep:
+    """One planned instance. Ordinals and dependencies are local to this Run."""
+
+    ordinal: int
+    node_id: str
+    call_path: tuple[str, ...]
+    operator_id: str
+    needs: tuple[int, ...]
+    status: Literal[
+        "pending",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "skipped",
+        "interrupted",
+        "cached",
+    ] = "pending"
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    # Read-time estimate, never a stored execution interval.
+    expected_ms: int | None = None
+
+
 @dataclass
 class Run:
     workspace_id: UUID
@@ -65,6 +91,10 @@ class Run:
     error_code: FailureCode | None = None
     """Why the Run did not succeed: the code of its first failure in plan order."""
     error_detail: FailureDetail | None = None
+
+    steps: tuple[RunStep, ...] = ()
+    source_names: tuple[str, ...] | None = None
+    """Names of the demand's inputs at start. None predates source snapshots."""
 
     def __post_init__(self) -> None:
         if self.created_at.tzinfo is None:
@@ -94,6 +124,13 @@ class Run:
         stamp = at or _utc_now()
         if stamp.tzinfo is None:
             raise ValueError("Run timestamps must be timezone-aware")
+        if status in (RunStatus.INTERRUPTED, RunStatus.CANCELLED):
+            self.steps = tuple(
+                replace(step, status=status.value, finished_at=stamp)
+                if step.status in ("pending", "running")
+                else step
+                for step in self.steps
+            )
         self.status = status
         self.finished_at = stamp
         self.error = error
@@ -102,6 +139,7 @@ class Run:
 
 
 __all__ = [
+    "RunStep",
     "ACTIVE_RUN_STATUSES",
     "FINISHED_RUN_STATUSES",
     "Run",

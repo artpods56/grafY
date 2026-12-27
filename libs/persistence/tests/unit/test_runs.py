@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.domain.runs import Run, RunStatus, RunTarget
+from grafy_core.domain.runs import Run, RunStatus, RunStep, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import FailureRecord
 from grafy_persistence import schema
@@ -657,3 +657,40 @@ async def test_metadata_text_naming_an_artifact_is_not_a_reference(
         # is what refuses to call it a reference.
         assert not await results.artifact_is_referenced(WORKSPACE_ONE, unrelated)
         assert await results.artifact_is_referenced(WORKSPACE_ONE, ARTIFACT_TWO)
+
+
+@pytest.mark.asyncio
+async def test_recovery_closes_only_unfinished_step_intervals(
+    database: Database,
+) -> None:
+    await _seed_project(database, WORKSPACE_ONE, PROJECT_ID)
+    run = _run()
+    run.steps = (
+        RunStep(0, "read", ("call",), "ocr", ()),
+        RunStep(1, "save", (), "table", (0,)),
+    )
+    async with database.sessions.begin() as session:
+        runs = SqlRunRepository(session)
+        await runs.add(run)
+        await runs.save_steps(
+            run,
+            (
+                RunStep(0, "read", ("call",), "ocr", (), "succeeded", T1, T2),
+                RunStep(1, "save", (), "table", (0,), "running", T2),
+            ),
+        )
+
+    async with database.sessions.begin() as session:
+        await SqlRunRepository(session).interrupt_unfinished(at=T3, error="interrupted")
+    async with database.sessions() as session:
+        stored = await SqlRunRepository(session).get(WORKSPACE_ONE, PROJECT_ID, run.id)
+
+    assert stored is not None
+    first, second = stored.steps
+    assert first.call_path == ("call",)
+    assert first.status == "succeeded"
+    assert first.finished_at == T2
+    assert second.needs == (0,)
+    assert second.status == "interrupted"
+    assert second.started_at == T2
+    assert second.finished_at == T3

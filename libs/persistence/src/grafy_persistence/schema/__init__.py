@@ -113,6 +113,7 @@ from grafy_persistence.schema.runs import (
 )
 from grafy_persistence.schema.runs import (
     project_runs as project_runs,
+    project_run_steps as project_run_steps,
 )
 from grafy_persistence.schema.credentials import (
     credentials as credentials,

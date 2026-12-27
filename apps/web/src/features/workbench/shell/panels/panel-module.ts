@@ -166,7 +166,7 @@ export interface RunsPanelContext {
   readonly cancellingRunIds: ReadonlySet<string>;
   /**
    * The working mapped steps of each active Run on the canvas, with their
-   * items (§7.2: "57 of 200 pages · 3 min"). Absent where nothing counts.
+   * items (§7.2: "57 of 200 items"). Absent where nothing counts.
    */
   readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
   readonly getItemsByRun?: (
@@ -183,6 +183,7 @@ export interface RunsPanelContext {
     graphId: string | null,
     nodeIds: readonly string[],
   ) => void;
+  readonly onFeedback?: () => void;
   /**
    * A failed Run's action on the canvas (§7.4): Add key, Pick an engine,
    * Show step. Absent where the panel cannot act (tests, sandbox).
@@ -194,6 +195,7 @@ export interface RunsPanelContext {
    * history about (B7). Absent where the panel cannot open Review.
    */
   readonly historySteps?: readonly {
+    readonly typeId?: string;
     readonly nodeId: string;
     readonly reviewPort: string | null;
   }[];

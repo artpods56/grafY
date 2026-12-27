@@ -1,6 +1,6 @@
 """Plan a demand for fresh targets and hand it to the Project scheduler."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from grafy_core.kernel.planning import (
 )
 from grafy_core.kernel.project import CanvasDocument, UnknownGraphError
 from grafy_core.kernel.results import SuccessContext
+from grafy_core.ports.runs import RunUnitOfWorkPort
 
 from grafy_api.features.runs.facts import pin_service_revisions
 from grafy_api.features.runs._engine.planning import (
@@ -31,6 +32,7 @@ from grafy_api.features.runs._engine.public_config import step_settings
 from grafy_api.features.runs._engine.runtime import ProjectRuntimes
 from grafy_api.features.runs._engine.watchers import RunWatchers
 from grafy_api.features.runs.contracts import RunRejectedError, StartedRun
+from grafy_api.features.runs.source_names import snapshot_source_names
 
 
 class _NoPorts(PortResolver):
@@ -46,6 +48,7 @@ class StartRun:
     planning: RunPlanning
     projects: ProjectRuntimes
     watchers: RunWatchers
+    uow_factory: Callable[[], RunUnitOfWorkPort]
 
     async def run(
         self,
@@ -109,6 +112,9 @@ class StartRun:
             scope_graph_id=scope_graph_id,
             targets=tuple(targets),
             started_by_user_id=started_by_user_id,
+            source_names=await snapshot_source_names(
+                self.uow_factory, workspace_id, document, expanded, keys
+            ),
         )
         for key in keys:
             target_fingerprint = fingerprints[key]

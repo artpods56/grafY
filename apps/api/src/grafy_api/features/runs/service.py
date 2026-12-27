@@ -94,7 +94,7 @@ class RunService:
         self._watchers = RunWatchers(
             uow_factory, self._projects, scheduling, self._publisher, events
         )
-        self._start = StartRun(planning, self._projects, self._watchers)
+        self._start = StartRun(planning, self._projects, self._watchers, uow_factory)
         self._cancel = CancelRun(self._projects, self._queries, self._watchers)
         self._call_graph = CallGraph(planning, self._projects, scheduling)
         self._call_tool = CallTool(
@@ -187,7 +187,10 @@ class RunService:
         run_id: UUID,
     ) -> Run:
         return await self._queries.get_run(
-            workspace_id=workspace_id, project_id=project_id, run_id=run_id
+            workspace_id=workspace_id,
+            project_id=project_id,
+            run_id=run_id,
+            estimates=True,
         )
 
     async def list_runs(

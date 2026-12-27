@@ -32,6 +32,12 @@ class ArtifactRepositoryPort(Protocol):
         artifact_ids: Collection[UUID],
     ) -> dict[UUID, ArtifactObject]: ...
 
+    async def get_source_names(
+        self, workspace_id: UUID, artifact_ids: Collection[UUID]
+    ) -> dict[UUID, str]:
+        """Named inputs in this Workspace, without loading their payloads."""
+        ...
+
     async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool: ...
 
     async def list_by_type(

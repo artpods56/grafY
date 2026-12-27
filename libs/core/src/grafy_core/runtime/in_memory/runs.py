@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 from grafy_core.artifacts import ArtifactRefSequence, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
-from grafy_core.domain.runs import Run, RunStatus
+from grafy_core.domain.runs import Run, RunStatus, RunStep
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
@@ -50,6 +50,20 @@ class InMemoryRunRepository(RunRepositoryPort):
         ):
             return None
         return replace(run)
+
+    @override
+    async def save_steps(self, run: Run, steps: tuple[RunStep, ...]) -> None:
+        for stored in self._store.runs.values():
+            if (stored.workspace_id, stored.project_id, stored.id) == (
+                run.workspace_id,
+                run.project_id,
+                run.id,
+            ):
+                updated = list(stored.steps)
+                for step in steps:
+                    updated[step.ordinal] = step
+                stored.steps = tuple(updated)
+                return
 
     @override
     async def save(self, run: Run) -> None:
@@ -99,11 +113,9 @@ class InMemoryRunRepository(RunRepositoryPort):
             run for run in self._store.runs.values() if run.status is RunStatus.RUNNING
         ]
         for run in unfinished:
-            run.status = RunStatus.INTERRUPTED
-            run.finished_at = at
-            run.error = error
-            run.error_code = "interrupted"
-            run.error_detail = None
+            run.finish(
+                RunStatus.INTERRUPTED, error=error, error_code="interrupted", at=at
+            )
         return [replace(run) for run in unfinished]
 
 

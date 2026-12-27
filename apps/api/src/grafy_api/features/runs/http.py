@@ -39,6 +39,7 @@ async def run_responses(
     *,
     workspace_id: UUID,
     runs: list[Run],
+    include_sources: bool,
 ) -> list[RunResponse]:
     """``runs`` as responses, each naming who started it."""
 
@@ -46,6 +47,7 @@ async def run_responses(
     return [
         RunResponse.from_run(
             run,
+            include_sources=include_sources,
             started_by=(
                 None
                 if run.started_by_user_id is None
@@ -59,11 +61,16 @@ async def run_responses(
 async def run_response(
     uow_factory: Callable[[], IdentityUnitOfWorkPort],
     run: Run,
+    *,
+    include_sources: bool,
 ) -> RunResponse:
     """One Run as a response, naming who started it."""
 
     (response,) = await run_responses(
-        uow_factory, workspace_id=run.workspace_id, runs=[run]
+        uow_factory,
+        workspace_id=run.workspace_id,
+        runs=[run],
+        include_sources=include_sources,
     )
     return response
 

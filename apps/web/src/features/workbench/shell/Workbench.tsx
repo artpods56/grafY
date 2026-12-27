@@ -91,6 +91,7 @@ import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
 import { isProjectGraphCallSpec } from "../authoring/project-graphs";
 import type { CanvasFitViewOptions } from "../authoring/types";
 import { workspaceFeedbackReportsPath, workspaceProjectsPath } from "../routes";
+import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
 import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import {
@@ -419,6 +420,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   const router = useRouter();
   const settingsRoute = useSettingsRouteActions();
+  const feedback = useFeedback();
   const stageChrome = useStageChromeStore(initialStageOpen);
   const stageOpen = useStageChromeSelector(stageChrome, selectStageOpen);
   const reviewEditing = useStageChromeSelector(
@@ -659,6 +661,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     () =>
       reviewableSteps(nodes, edges).map((step) => ({
         nodeId: step.id,
+        typeId: step.outputs[0]?.type?.id,
         reviewPort:
           reviewOutputs.find((output) => output.nodeId === step.id)?.port ??
           null,
@@ -1586,7 +1589,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             else if (graphId === null) runLaunch.startRunAll();
             else runNamedGraph(graphId);
           },
+          onFeedback: feedback ? () => feedback.start() : undefined,
           onFailureAction: ({ action, nodeId, engineNodeId }) => {
+            if (action === "step.checkKey") {
+              settingsRoute.open("keys");
+              return;
+            }
             const engineId =
               engineNodeId ??
               (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);

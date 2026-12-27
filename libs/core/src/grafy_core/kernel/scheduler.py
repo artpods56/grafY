@@ -78,6 +78,8 @@ class RunPlan:
 
     targets: tuple[InstanceKey, ...]
     computations: Mapping[str, ComputationPlan]  # by fingerprint
+    # Synchronous and non-blocking, like SchedulerListener, but scoped to demand.
+    on_change: Callable[[str, ComputationState], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +171,7 @@ class _Run:
 
     run_id: RunId
     remaining: int
+    on_change: Callable[[str, ComputationState], None] | None = None
     joined: list[_Computation] = field(default_factory=list)
     withdrawn: bool = False
     done: asyncio.Event = field(default_factory=asyncio.Event)
@@ -263,13 +266,15 @@ class _Scheduler:
                     "plan must be closed under its dependencies"
                 )
 
-        run = _Run(run_id=run_id, remaining=len(computations))
+        run = _Run(run_id=run_id, remaining=len(computations), on_change=plan.on_change)
         self._runs[run_id] = run
         joined: dict[str, _Computation] = {}
         for fingerprint, computation in computations.items():
             joined[fingerprint] = await self._join(run_id, computation)
             record = joined[fingerprint]
             run.joined.append(record)
+            if run.on_change is not None:
+                run.on_change(fingerprint, record.state)
             if record.state in TERMINAL_STATES:
                 run.remaining -= 1
         if not run.remaining:
@@ -332,6 +337,8 @@ class _Scheduler:
 
         tasks: list[asyncio.Task[None]] = []
         for record in run.joined:
+            if record.state not in TERMINAL_STATES and run.on_change is not None:
+                run.on_change(record.plan.fingerprint, ComputationState.CANCELLED)
             record.demanders.discard(run_id)
             if record.state in TERMINAL_STATES or record.demanders:
                 # Another Run still needs it: its outcome is that Run's business.
@@ -482,6 +489,10 @@ class _Scheduler:
     def _apply(self, record: _Computation, event: ComputationEvent) -> None:
         state = transition(record.state, event)
         record.state = state
+        for run_id in record.demanders:
+            notify = self._runs[run_id].on_change
+            if notify is not None:
+                notify(record.plan.fingerprint, state)
         if self._listener is not None:
             # Only ``_apply`` announces: it is the one place a state is written,
             # so every transition is reported exactly once and nothing else is.

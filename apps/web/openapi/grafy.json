@@ -12454,6 +12454,164 @@
         "title": "RowRun",
         "type": "object"
       },
+      "RunDetailResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The failing steps' own messages, for logs and old clients.",
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded."
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`node_id`, `call_path` of the first one).",
+            "title": "Error Detail"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "scope_graph_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Graph the Run was started for, if it was started for one.",
+            "title": "Scope Graph Id"
+          },
+          "source_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.",
+            "title": "Source Names"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunStarterResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started the Run; null when nobody is recorded."
+          },
+          "started_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started By User Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/RunTargetRequest"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "scope_graph_id",
+          "targets",
+          "started_by_user_id",
+          "started_by",
+          "status",
+          "created_at",
+          "finished_at",
+          "error",
+          "error_code",
+          "error_detail",
+          "steps"
+        ],
+        "title": "RunDetailResponse",
+        "type": "object"
+      },
       "RunListResponse": {
         "additionalProperties": false,
         "description": "The Runs of one Project newest first: active ones, one Graph's, or a page.",
@@ -12549,6 +12707,21 @@
             ],
             "description": "The Graph the Run was started for, if it was started for one.",
             "title": "Scope Graph Id"
+          },
+          "source_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.",
+            "title": "Source Names"
           },
           "started_by": {
             "anyOf": [
@@ -12646,6 +12819,96 @@
         ],
         "title": "RunStatus",
         "type": "string"
+      },
+      "RunStep": {
+        "description": "One planned instance. Ordinals and dependencies are local to this Run.",
+        "properties": {
+          "call_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Call Path",
+            "type": "array"
+          },
+          "expected_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Ms"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "needs": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "operator_id": {
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "skipped",
+              "interrupted",
+              "cached"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "node_id",
+          "call_path",
+          "operator_id",
+          "needs"
+        ],
+        "title": "RunStep",
+        "type": "object"
       },
       "RunTargetRequest": {
         "additionalProperties": false,
@@ -13513,6 +13776,21 @@
             },
             "title": "Skipped Node Ids",
             "type": "array"
+          },
+          "source_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Distinct source names captured when this Run started, including inputs of cached steps. Empty when none were named. Null for older Runs or without view_artifacts.",
+            "title": "Source Names"
           },
           "started_by": {
             "anyOf": [
@@ -27011,7 +27289,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunResponse"
+                  "$ref": "#/components/schemas/RunDetailResponse"
                 }
               }
             },

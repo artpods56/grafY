@@ -66,8 +66,23 @@ export function providerIconForEngine(
 const s = stylex.create({
   group: {
     display: "grid",
+    marginBlock: "5px",
+    marginInlineEnd: tokens.space2,
+    borderRadius: tokens.radiusLg,
+    backgroundImage: `linear-gradient(165deg, ${tokens.colorSurface}, color-mix(in srgb,${tokens.colorSurface} 68%, transparent))`,
+    boxShadow: {
+      default: `inset 0 1px 0 light-dark(white,rgb(255 255 255 / 0.14)), ${tokens.shadowNode}`,
+      ":hover": tokens.shadowNodeRaised,
+      ":focus-within": tokens.shadowNodeRaised,
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": tokens.colorSurface,
+      ":focus-within": tokens.colorSurface,
+    },
   },
   row: {
+    borderRadius: "inherit",
     display: "grid",
     gridTemplateColumns: "20px minmax(0, 1fr) 72px 24px",
     "--rail-anchor": { default: "16px", "@media (max-width: 620px)": "22px" },

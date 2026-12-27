@@ -34,7 +34,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.domain.runs import Run, RunStatus
+from grafy_core.domain.runs import Run, RunStatus, RunStep
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     WORKSPACE_ID,
@@ -194,7 +194,9 @@ def _seed(
 RUNS = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/runs"
 
 
-def _starter(run: wire.RunResponse) -> dict[str, str | None] | None:
+def _starter(
+    run: wire.RunResponse | wire.RunDetailResponse,
+) -> dict[str, str | None] | None:
     starter = run.started_by
     if starter is None:
         return None
@@ -288,3 +290,51 @@ async def test_paging_from_a_run_this_project_does_not_hold_is_404(
     response = await client.raw.get(RUNS, params={"before": str(UUID(int=0xDEAD))})
 
     assert response.status_code == 404
+
+
+async def test_active_run_estimates_only_the_same_instance(setup: RouteSetup) -> None:
+    client, service, _ = setup
+    prior = Run(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        (),
+        MEMBER,
+        created_at=NOON,
+        status=RunStatus.SUCCEEDED,
+        finished_at=NOON + timedelta(seconds=5),
+        steps=(
+            RunStep(
+                0,
+                "read",
+                ("a",),
+                "ocr",
+                (),
+                "succeeded",
+                NOON,
+                NOON + timedelta(seconds=3),
+            ),
+        ),
+    )
+    active = Run(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        (),
+        MEMBER,
+        created_at=NOON + timedelta(minutes=1),
+        steps=(
+            RunStep(0, "read", ("a",), "ocr", ()),
+            RunStep(1, "read", ("b",), "ocr", (0,)),
+        ),
+    )
+    service.rows.insert(prior)
+    service.rows.insert(active)
+
+    result = await client.endpoints.runs.get_run(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, run_id=active.id
+    )
+
+    first, second = result.data.steps
+    assert first.expected_ms == 3000
+    assert second.expected_ms is None
+    assert second.needs == [0]
+    assert first.started_at is None

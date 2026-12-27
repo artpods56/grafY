@@ -9,10 +9,10 @@ from grafy_core.domain.run_failures import (
     FailureDetail,
     known_failure_code,
 )
-from grafy_core.domain.runs import Run, RunStatus, RunTarget
+from grafy_core.domain.runs import Run, RunStatus, RunStep, RunTarget
 from grafy_core.ports.runs import RunRepositoryPort
 from pydantic import BaseModel, ConfigDict, TypeAdapter
-from sqlalchemy import RowMapping, and_, insert, or_, select, update
+from sqlalchemy import RowMapping, and_, bindparam, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_persistence import schema
@@ -32,6 +32,7 @@ class _StoredRunTarget(BaseModel):
 
 
 _RUN_TARGETS = TypeAdapter(list[_StoredRunTarget])
+_SOURCE_NAMES = TypeAdapter(list[str])
 
 
 def _targets_from_storage(value: object) -> tuple[RunTarget, ...]:
@@ -57,11 +58,17 @@ def stored_failure_detail(value: object) -> FailureDetail | None:
 
 
 def _run_from_row(row: RowMapping) -> Run:
+    names = row["source_names"]
     return Run(
         workspace_id=cast(UUID, row["workspace_id"]),
         project_id=cast(UUID, row["project_id"]),
         scope_graph_id=cast(str | None, row["scope_graph_id"]),
         targets=_targets_from_storage(row["targets"]),
+        source_names=(
+            None
+            if names is None
+            else tuple(_SOURCE_NAMES.validate_python(names, strict=True))
+        ),
         started_by_user_id=row["started_by_user_id"],
         id=cast(UUID, row["id"]),
         status=RunStatus(cast(str, row["status"])),
@@ -86,6 +93,7 @@ class SqlRunRepository(RunRepositoryPort):
                 project_id=run.project_id,
                 scope_graph_id=run.scope_graph_id,
                 targets=_targets_to_storage(run.targets),
+                source_names=run.source_names,
                 started_by_user_id=run.started_by_user_id,
                 status=run.status.value,
                 created_at=run.created_at,
@@ -94,6 +102,57 @@ class SqlRunRepository(RunRepositoryPort):
                 error_code=run.error_code,
                 error_detail=run.error_detail,
             )
+        )
+
+        if run.steps:
+            await self._session.execute(
+                insert(schema.project_run_steps),
+                [
+                    dict(
+                        run_id=run.id,
+                        ordinal=step.ordinal,
+                        node_id=step.node_id,
+                        call_path=step.call_path,
+                        operator_id=step.operator_id,
+                        needs=step.needs,
+                        status=step.status,
+                        started_at=step.started_at,
+                        finished_at=step.finished_at,
+                    )
+                    for step in run.steps
+                ],
+            )
+
+    @override
+    async def save_steps(self, run: Run, steps: tuple[RunStep, ...]) -> None:
+        if not steps:
+            return
+        table = schema.project_run_steps
+        parent = schema.project_runs
+        scope = select(parent.c.id).where(
+            parent.c.id == run.id,
+            parent.c.workspace_id == run.workspace_id,
+            parent.c.project_id == run.project_id,
+        )
+        await self._session.execute(
+            update(table)
+            .where(
+                table.c.run_id.in_(scope), table.c.ordinal == bindparam("step_index")
+            )
+            .values(
+                status=bindparam("state"),
+                started_at=bindparam("start_time"),
+                finished_at=bindparam("end_time"),
+            ),
+            [
+                dict(
+                    step_index=step.ordinal,
+                    state=step.status,
+                    start_time=step.started_at,
+                    end_time=step.finished_at,
+                )
+                for step in steps
+            ],
         )
 
     @override
@@ -117,7 +176,29 @@ class SqlRunRepository(RunRepositoryPort):
             .mappings()
             .one_or_none()
         )
-        return None if row is None else _run_from_row(row)
+        if row is None:
+            return None
+        run = _run_from_row(row)
+        steps = schema.project_run_steps
+        records = (
+            await self._session.execute(
+                select(steps).where(steps.c.run_id == run.id).order_by(steps.c.ordinal)
+            )
+        ).mappings()
+        run.steps = tuple(
+            RunStep(
+                ordinal=item["ordinal"],
+                node_id=item["node_id"],
+                call_path=tuple(item["call_path"]),
+                operator_id=item["operator_id"],
+                needs=tuple(item["needs"]),
+                status=item["status"],
+                started_at=item["started_at"],
+                finished_at=item["finished_at"],
+            )
+            for item in records
+        )
+        return run
 
     @override
     async def save(self, run: Run) -> None:
@@ -205,6 +286,15 @@ class SqlRunRepository(RunRepositoryPort):
                 error_code="interrupted",
                 error_detail=None,
             )
+        )
+        steps = schema.project_run_steps
+        await self._session.execute(
+            update(steps)
+            .where(
+                steps.c.run_id.in_([run.id for run in runs]),
+                steps.c.status.in_(("pending", "running")),
+            )
+            .values(status="interrupted", finished_at=at)
         )
         for run in runs:
             run.status = RunStatus.INTERRUPTED

@@ -2,11 +2,12 @@ import {
   formatDate,
   formatDuration,
   formatElapsed,
-  formatRelative,
+  LOCALE,
   t,
   type MessageKey,
 } from "@/lib/i18n";
 import type { Run, RunStatus } from "@/lib/api";
+import type { InstanceHistoryEntry } from "@/lib/api/contract";
 
 import { failureCopy, type FailureCopy } from "../../run/failure-copy";
 import type { RunItemsProgress } from "../panel-module";
@@ -46,6 +47,8 @@ export interface RunRow {
   readonly what: string;
   /** The Graph this Run was asked of, named in All-graphs scope only. */
   readonly graphName: string | null;
+  /** Captured at Run start. Never resolve against today's Library. */
+  readonly sourceNames: readonly string[];
   readonly by: string;
   readonly when: string;
   readonly duration: string | null;
@@ -53,8 +56,6 @@ export interface RunRow {
   readonly durationMs: number | null;
   /** Live elapsed duration string while active, null once finished. */
   readonly elapsed: string | null;
-  readonly startedAtMs: number;
-  readonly finishedAtMs: number | null;
   /** The day an Earlier row is grouped under. */
   readonly day: string;
   /** Empty = everything in the Run's scope. Null when a target is inside a call. */
@@ -67,7 +68,7 @@ export interface RunRow {
   readonly failure: FailureCopy | null;
   /** The first failed step (`error_detail.step.node_id`), when named. */
   readonly failedNodeId: string | null;
-  /** While working: each mapped step's items, "57 of 200 pages · 3 min". */
+  /** While working: each mapped step's items, "57 of 200 items". */
   readonly items: readonly RunRowItems[];
 }
 
@@ -181,12 +182,22 @@ export function runDurationMs(
   return ms;
 }
 
-/** "765ms", "3.5s", "12s", "2m 14s", "1h 3m"; null while still running. */
+const localTime = new Intl.DateTimeFormat(LOCALE, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+export function briefDuration(ms: number): string {
+  return ms < 1000 ? t("runs.lessThanSecond") : formatDuration(ms);
+}
+
 export function runDuration(
   run: Pick<Run, "created_at" | "finished_at">,
 ): string | null {
   const ms = runDurationMs(run);
-  return ms === null ? null : formatDuration(ms);
+  return ms === null ? null : briefDuration(ms);
 }
 
 /** How long an active Run has been going in whole seconds: "0s", "12s", "3m". */
@@ -195,18 +206,17 @@ export function runElapsed(run: Pick<Run, "created_at">, now: number): string {
   return formatElapsed(Number.isFinite(ms) && ms > 0 ? ms : 0);
 }
 
-/** "57 of 200 pages · 3 min" for each working mapped step of an active Run. */
+/** "57 of 200 items" for each working mapped step of an active Run. */
 export function runItems(
   run: Run,
-  input: Pick<RunsModelInput, "itemsByRun" | "now">,
+  input: Pick<RunsModelInput, "itemsByRun">,
 ): RunRowItems[] {
   if (!isActiveRun(run)) return [];
   const steps = input.itemsByRun?.get(run.id) ?? [];
   if (steps.length === 0) return [];
-  const elapsed = runElapsed(run, input.now);
   return steps.map((step) => ({
     ...step,
-    label: t("runs.progress", { done: step.done, count: step.total, elapsed }),
+    label: t("runs.progress", { done: step.done, count: step.total }),
   }));
 }
 
@@ -214,7 +224,6 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
   const status = STATUS[run.status as RunStatusName] ?? STATUS.failed;
   const active = isActiveRun(run);
   const startedAtMs = Date.parse(run.created_at);
-  const finishedAtMs = run.finished_at ? Date.parse(run.finished_at) : null;
   const durationMs = runDurationMs(run);
   const { nodeTitles } = input;
   const graphId = run.scope_graph_id;
@@ -224,20 +233,18 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
     tone: status.tone,
     statusWord: t(status.key),
     what: runWhat(run, nodeTitles),
+    sourceNames: run.source_names ?? [],
     graphName:
       input.scope === "all" && graphId !== null
         ? (input.graphNames[graphId] ?? t("runs.graph.other"))
         : null,
     by: runBy(run, input.currentUserId),
-    when: formatRelative(run.created_at, input.now),
-    duration: durationMs === null ? null : formatDuration(durationMs),
+    when: localTime.format(
+      Number.isFinite(startedAtMs) ? startedAtMs : input.now,
+    ),
+    duration: durationMs === null ? null : briefDuration(durationMs),
     durationMs,
     elapsed: active ? runElapsed(run, input.now) : null,
-    startedAtMs: Number.isFinite(startedAtMs) ? startedAtMs : input.now,
-    finishedAtMs:
-      finishedAtMs !== null && Number.isFinite(finishedAtMs)
-        ? finishedAtMs
-        : null,
     day: formatDate(run.created_at),
     targetIds: run.targets.every((target) => target.call_path.length === 0)
       ? run.targets.map((target) => target.node_id)
@@ -277,25 +284,8 @@ export function runsModel(input: RunsModelInput): RunsModel {
   return { now, earlier, empty: rows.length === 0 };
 }
 
-/** A step whose output this Run changed (B7 `run_id`), and how to reach it. */
-export interface ChangedStep {
-  readonly nodeId: string;
-  readonly title: string;
-  /** The history entry this Run recorded. */
-  readonly entryId: string;
-  /** It is still the output the step shows (no Compare with now). */
-  readonly current: boolean;
-  /** The output Review opens; null when it has no reviewable output. */
-  readonly port: string | null;
-  /** Completion timestamp in ms (`recorded_at`), when returned by history. */
-  readonly recordedAtMs: number | null;
-}
-
-/**
- * The steps whose output a Run changed (§7.3 Expand): each step's newest
- * history entry recorded by that Run, in the order the steps are given.
- * Note: `created_at` includes queue time, history keeps at most 20 entries per
- * step, and already up-to-date steps record no entry.
+/** Only a recorded history entry can identify a Run's output. A missing
+ * match might have aged out of the bounded history, or never been recorded.
  */
 export function changedSteps(
   runId: string,
@@ -303,50 +293,30 @@ export function changedSteps(
     readonly nodeId: string;
     readonly reviewPort: string | null;
   }[],
-  historyByNode: Readonly<
-    Record<
-      string,
-      readonly {
-        readonly id: string;
-        readonly run_id: string | null;
-        readonly current: boolean;
-        readonly recorded_at?: string;
-      }[]
-    >
-  >,
+  historyByNode: Readonly<Record<string, readonly InstanceHistoryEntry[]>>,
   nodeTitles: Readonly<Record<string, string>>,
-): ChangedStep[] {
-  return steps.flatMap((step) => {
-    const entry = historyByNode[step.nodeId]?.find(
-      (candidate) => candidate.run_id === runId,
-    );
+) {
+  return steps.flatMap(({ nodeId, reviewPort }) => {
+    const entries = historyByNode[nodeId] ?? [];
+    const entry = entries.find((candidate) => candidate.run_id === runId);
     if (!entry) return [];
-    const parsed = entry.recorded_at
-      ? Date.parse(entry.recorded_at)
-      : Number.NaN;
+    const port = reviewPort && entry.outputs?.[reviewPort] ? reviewPort : null;
     return [
       {
-        nodeId: step.nodeId,
-        title: nodeTitles[step.nodeId] ?? t("runs.what.unknown"),
+        nodeId,
+        title: nodeTitles[nodeId] ?? t("runs.what.unknown"),
         entryId: entry.id,
         current: entry.current,
-        port: step.reviewPort,
-        recordedAtMs: Number.isFinite(parsed) ? parsed : null,
+        available: entry.outputs !== null,
+        settings: entry.settings,
+        port,
+        canCompare:
+          !!port &&
+          !entry.current &&
+          entries.some(
+            (candidate) => candidate.current && candidate.outputs?.[port],
+          ),
       },
     ];
   });
-}
-
-/** Three crisp axis ticks for a run's completion timeline (0s, mid, end). */
-export function timelineTicks(
-  spanMs: number,
-): readonly { readonly label: string; readonly pct: number }[] {
-  if (!Number.isFinite(spanMs) || spanMs <= 0) {
-    return [{ label: "0s", pct: 0 }];
-  }
-  return [
-    { label: "0s", pct: 0 },
-    { label: formatDuration(spanMs / 2), pct: 50 },
-    { label: formatDuration(spanMs), pct: 100 },
-  ];
 }

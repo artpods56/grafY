@@ -5,6 +5,7 @@ from typing import final, override
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey
+from grafy_core.artifacts.names import artifact_source_name
 from grafy_core.domain.errors import (
     LibraryFolderNameConflictError,
     ObjectAlreadyExistsError,
@@ -59,6 +60,20 @@ class InMemoryArtifactRepository(ArtifactRepositoryPort):
             if (artifact := self._store.artifacts.get(artifact_id)) is not None
             and artifact.workspace_id == workspace_id
         }
+
+    @override
+    async def get_source_names(
+        self, workspace_id: UUID, artifact_ids: Collection[UUID]
+    ) -> dict[UUID, str]:
+        artifacts = await self.get_many(workspace_id, artifact_ids)
+        names: dict[UUID, str] = {}
+        for artifact in artifacts.values():
+            name = artifact_source_name(
+                artifact.library_name, artifact.library_provenance, artifact.metadata
+            )
+            if name:
+                names[artifact.id] = name
+        return names
 
     @override
     async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool:

@@ -850,8 +850,8 @@ async def test_run_start_wait_and_cancel(
             httpx.Response(
                 201, json={**_run_payload("running"), "skipped_node_ids": ["spare"]}
             ),
-            httpx.Response(200, json=_run_payload("running")),
-            httpx.Response(200, json=_run_payload("succeeded")),
+            httpx.Response(200, json={**_run_payload("running"), "steps": []}),
+            httpx.Response(200, json={**_run_payload("succeeded"), "steps": []}),
         ]
     )
 
@@ -884,7 +884,9 @@ async def test_run_wait_reports_id_and_last_status_on_timeout(
 ) -> None:
     loop = asyncio.get_running_loop()
     start = loop.time()
-    transport.replies.append(httpx.Response(200, json=_run_payload("running")))
+    transport.replies.append(
+        httpx.Response(200, json={**_run_payload("running"), "steps": []})
+    )
 
     with monkeypatch.context() as clock:
         clock.setattr(loop, "time", lambda: start + len(transport.calls))
@@ -1009,6 +1011,7 @@ async def test_runs_page_back_through_one_graph_and_name_their_starter(
                 "runs": [
                     {
                         **_run_payload("succeeded"),
+                        "source_names": ["Kraków 1934.tif", "Gazetteer"],
                         "started_by_user_id": str(starter),
                         "started_by": {"id": str(starter), "display_name": None},
                     }
@@ -1028,6 +1031,7 @@ async def test_runs_page_back_through_one_graph_and_name_their_starter(
     assert run.started_by is not None
     assert run.started_by.id == starter
     assert run.started_by.display_name is None
+    assert run.source_names == ("Kraków 1934.tif", "Gazetteer")
 
 
 async def test_an_in_process_client_refuses_a_signed_url_it_cannot_reach() -> None:

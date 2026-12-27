@@ -190,6 +190,7 @@ export type RunStatus = Schemas["RunStatus"];
 export type Run = Schemas["RunResponse"];
 /** The Run just started, with the steps a Run of the whole canvas left out. */
 export type StartedRun = Schemas["StartedRunResponse"];
+export type RunDetail = Schemas["RunDetailResponse"];
 export type RunList = Schemas["RunListResponse"];
 export type RunTargetInput = Schemas["RunTargetRequest"];
 export type StartRunRequest = Schemas["StartRunRequest"];

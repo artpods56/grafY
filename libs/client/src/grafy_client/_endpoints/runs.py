@@ -122,12 +122,12 @@ class RunsEndpoints(BaseEndpoints):
         run_id: UUID | str,
         workspace_id: UUID | str,
         headers: Mapping[str, str] | None = None,
-    ) -> ApiResponse[wire.RunResponse]:
+    ) -> ApiResponse[wire.RunDetailResponse]:
         return await self._request(
             "get_run",
             "GET",
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/runs/{segment(run_id)}",
-            wire.RunResponse,
+            wire.RunDetailResponse,
             headers=headers,
         )
 

@@ -9,6 +9,7 @@ import { GraphFramesSpike } from "./spikes/graph-frames/GraphFramesSpike";
 import { PortTypesSpike } from "./spikes/port-types/PortTypesSpike";
 import { PresenceSpike } from "./spikes/presence/PresenceSpike";
 import { ReviewSpike } from "./spikes/review/ReviewSpike";
+import { RunSwimlaneSpike } from "./spikes/run-swimlane/RunSwimlaneSpike";
 import { SheetsSpike } from "./spikes/sheets/SheetsSpike";
 import { StudioThemeSpike } from "./spikes/studio-theme/StudioThemeSpike";
 import { UiKitSpike } from "./spikes/ui-kit/UiKitSpike";
@@ -23,6 +24,7 @@ const HOSTS: Record<SpikeId, () => ReactElement> = {
   sheets: SheetsSpike,
   presence: PresenceSpike,
   review: ReviewSpike,
+  "run-swimlane": RunSwimlaneSpike,
 };
 
 export function SpikeHost({ spikeId }: { spikeId: SpikeId }) {
