@@ -53,6 +53,8 @@ from grafy_core.nodes import PortShape
         ("GeoFeatureCollection", "geo.feature_collection"),
         ('Annotated[Path, "file.csv"]', "file.csv"),
         ('typing.Annotated[pathlib.Path, "file.csv@1"]', "file.csv"),
+        ('Annotated[Path, "file.blob"]', "file.blob"),
+        ("BlobFile", "file.blob"),
         ("CsvFile", "file.csv"),
         ("TextFile", "file.txt"),
         ("JsonFile", "file.json"),
@@ -151,13 +153,15 @@ def test_optional_many_input(annotation: str) -> None:
         ("def run(n: int, /) -> int: pass", "positional_only"),
         ("def run(a) -> int: pass", "missing_annotation"),
         ("def run(a: int): pass", "missing_return"),
+        ("def run(a: Path) -> int: pass", "unsupported_annotation"),
+        ("def run() -> pathlib.Path: pass", "unsupported_annotation"),
         ("def run() -> None: pass", "unsupported_annotation"),
         ("def run() -> Optional[int]: pass", "optional_return"),
         ("def run(a: list[list[int]]) -> int: pass", "unsupported_annotation"),
         ("def run(a: int | str) -> int: pass", "unsupported_annotation"),
         ("def run(a: tuple[int]) -> int: pass", "unsupported_annotation"),
         (
-            "def run(a: Annotated[Path,'file.blob']) -> int: pass",
+            "def run(a: Annotated[Path,'file.unknown']) -> int: pass",
             "unsupported_annotation",
         ),
         ("def run(environment: int) -> int: pass", "invalid_port_name"),
@@ -201,7 +205,7 @@ def test_static_outputs_are_reserved() -> None:
 
 
 def test_default_signature_and_formats() -> None:
-    formats = {spec.key for spec in BUILTIN_FILE_FORMATS if spec.key.id != "file.blob"}
+    formats = {spec.key for spec in BUILTIN_FILE_FORMATS}
 
     supported = supported_python_artifact_types()
 
@@ -263,7 +267,7 @@ def run(
     [
         ("pass", "scalar.text"),
         ("def run(", "table.data"),
-        (DEFAULT_PYTHON_CODE, "file.blob"),
+        (DEFAULT_PYTHON_CODE, "file.unknown"),
     ],
 )
 def test_bad_splice_is_unchanged(source: str, key: str) -> None:
@@ -781,3 +785,19 @@ def run(x: str) -> Out:
 
     assert edit.source == code
     assert edit.diagnostics[0].code == "unsafe_rename"
+
+
+def test_rename_optional_blob_sequence_preserves_explicit_type() -> None:
+    code = 'def run(data: list[BlobFile] | None = None) -> list[Annotated[Path, "file.blob"]]: return data or []'
+
+    edit = rename_python_port(
+        code, direction="input", old_name="data", new_name="files"
+    )
+    analysis = analyze_python_source(edit.source)
+
+    assert edit.source == code.replace("data", "files")
+    assert analysis.manifest
+    source = analysis.manifest.inputs[0]
+    assert not source.required and source.shape == PortShape.MANY
+    assert source.artifact_type == ArtifactTypeKey("file.blob", 1)
+    assert analysis.manifest.outputs[0].artifact_type == source.artifact_type

@@ -42,8 +42,16 @@ The gateway image bakes in `infra/docker/gateway/nginx.conf`. If a request
 already has `X-Forwarded-Proto`, the gateway keeps it, so a TLS terminator in
 front of the loopback listener uses the published image. Do not bind-mount a
 host copy of `nginx.conf`. When the header is absent, the gateway reports its
-own scheme. The `/storage/` route still allows only a 64 MiB `PUT` to the
-artifact bucket, and it waits up to 600 seconds while that body is transferred.
+own scheme. The `/storage/` route allows only `PUT` to the artifact bucket and
+waits up to 600 seconds between reads of the request body.
+
+Set `GRAFY_STAGED_UPLOAD_MAX_BYTES` once for both `api` and `gateway` (default
+64 MiB, maximum 2 GiB). Recreate both services after changing it. At startup
+the gateway sets the storage limit to that exact byte count and allows 1 MiB
+extra for other requests. Raise the body limit at any TLS reverse proxy in
+front of the gateway too. For example, for 512 MiB set
+`GRAFY_STAGED_UPLOAD_MAX_BYTES=536870912` and use `client_max_body_size 515m;`
+at the front nginx proxy.
 
 Because images are pushed only after green CI on `main`, a SHA that has images
 is an approved commit.

@@ -112,9 +112,7 @@ class PythonNodes:
         self._resolver = RegistryPortResolver(registry)
         self._recent = recent
         self._available = frozenset(
-            spec.key
-            for spec in (*BUILTIN_FILE_FORMATS, *registry.artifact_types)
-            if spec.key.id != "file.blob"
+            spec.key for spec in (*BUILTIN_FILE_FORMATS, *registry.artifact_types)
         )
         self._hub = hub
         self._runs = runs

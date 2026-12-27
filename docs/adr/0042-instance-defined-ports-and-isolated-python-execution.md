@@ -31,7 +31,9 @@ The builtin `code` family reads a top-level annotated `def run(...)` from the
 Python AST. Parameters declare inputs. A return annotation of a supported
 type `T` gives one `result`, and a named `NamedTuple` declares one output per
 field. Ordinary Python and library types such as `str`, `Annotated[Path, "file.csv"]`
-and `polars.DataFrame` need no grafY imports. Analysis neither imports the
+and `polars.DataFrame` need no grafY imports. Bare `Path` is ambiguous and rejected.
+Use `Annotated[Path, "file.blob"]` or `BlobFile` for opaque binary inputs and
+outputs. Analysis neither imports the
 author's modules nor evaluates annotations. Apply saves the source, its SHA-256
 and the derived signature together. Binding and execution both reject drift
 between them, including edits made outside the Python editor.

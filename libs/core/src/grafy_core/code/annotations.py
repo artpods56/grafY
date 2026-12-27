@@ -16,6 +16,7 @@ class PythonTypeRendering:
 
 
 _FILES = {
+    "BlobFile": "file.blob",
     "CsvFile": "file.csv",
     "TextFile": "file.txt",
     "JsonFile": "file.json",
@@ -162,7 +163,7 @@ def _element_type(node: ast.expr, aliases: Mapping[str, str]) -> str:
                 if identifier in _FILES.values():
                     return identifier
                 raise ValueError(
-                    "Use a supported concrete file format, such as file.csv."
+                    "Use a supported file type, such as file.csv or file.blob."
                 )
     raise ValueError("Unsupported Python port annotation.")
 

@@ -35,6 +35,7 @@ const types = new Set([
   "html.page",
   "image.raster",
   "geo.feature_collection",
+  "file.blob",
   "file.csv",
   "file.txt",
   "file.json",

@@ -15,6 +15,7 @@ import {
   readArtifactDrop,
   readArtifactDropGroups,
   originCollectionModes,
+  pythonOriginInput,
   resolveArtifactDrop,
   writeArtifactDropGroups,
   writeArtifactDrop,
@@ -945,3 +946,17 @@ describe("grouped artifact drops", () => {
     ]);
   });
 });
+
+it.each([undefined, "card-id"])(
+  "adds a blob from the library or canvas as a Python input (card %s)",
+  (cardId) => {
+    const value = ref("file.blob");
+
+    const input = pythonOriginInput({ value, shape: "one" }, cardId);
+
+    expect(input).toMatchObject({
+      artifact_type: { id: "file.blob", schema_version: 1 },
+      origin: { value, source_card_ids: [cardId ?? null] },
+    });
+  },
+);

@@ -1458,3 +1458,57 @@ def test_add_input_map_refuses_downstream_config_port_consumer(
     assert rejected.json()["diagnostics"][0]["code"] == "incompatible_shape"
     assert "config.text" in rejected.json()["diagnostics"][0]["message"]
     assert after == before
+
+
+def test_add_uploaded_blob_and_apply_blob_return(project: Project) -> None:
+    api = project.api
+    workspace = project.workspace_id
+    content = b"\x00\xff\xfe"
+    target = api.uploads.create_upload(
+        workspace_id=workspace,
+        body=wire.CreateUploadRequest(
+            filename="data.bin",
+            byte_size=len(content),
+            content_type="application/octet-stream",
+        ),
+    ).data
+    sent = api.raw.request(
+        target.method, target.url, content=content, headers=target.headers or None
+    )
+    sent.raise_for_status()
+    uploaded = api.uploads.complete_upload(
+        workspace_id=workspace, upload_id=target.upload_id
+    ).data
+    key = wire.ArtifactTypeKeyResponse(id="file.blob", schema_version=1)
+    assert uploaded.artifact_id and uploaded.artifact_type == "file.blob@1"
+    ref = wire.ArtifactRef(
+        artifact_id=uploaded.artifact_id, artifact_type=key.id, schema_version=1
+    )
+
+    added = api.catalog.add_python_input(
+        workspace_id=workspace,
+        project_id=project.head.project_id,
+        node_id="script",
+        body=wire.PythonAddInputRequest(
+            name_hint="blob",
+            artifact_type=key,
+            origin=wire.PythonAddInputOrigin(value=ref),
+        ),
+    ).data
+
+    assert added.origin_id
+    assert 'blob: Annotated[Path, "file.blob"]' in added.code
+
+    applied = api.catalog.apply_python_code(
+        workspace_id=workspace,
+        project_id=project.head.project_id,
+        node_id="script",
+        body=wire.PythonApplyRequest(
+            code="def run(blob: BlobFile) -> BlobFile: return blob"
+        ),
+    ).data
+
+    assert (
+        applied.ports.inputs[0].artifact_type == applied.ports.outputs[0].artifact_type
+    )
+    assert applied.ports.outputs[0].artifact_type.id == "file.blob"
