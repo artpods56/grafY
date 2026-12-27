@@ -59,7 +59,9 @@ For python.execute, use preview_python_node then update_python_node to change co
 and ports together. Use add_python_input to extend the signature and rename_python_port
 to keep existing connections, cards and views when a name changes.
 Run and read: start_run -> wait_for_run -> get_instance_result -> read_table_page /
-get_geo_render / read_artifact_text. Files: upload_file, list_library.
+get_geo_render / read_artifact_text. Files: list_library, upload_file (API targets up
+to 2 MiB), or reserve_upload -> PUT -> complete_upload. Never send Authorization
+to a signed storage URL.
 Saved split layouts (Named views): list_views, describe_view, then save_view or
 revise_view to build one, delete_view to remove it; call_view_tool computes a view's
 bound live tool (a node or a whole Graph) on temporary arguments, with no Run.

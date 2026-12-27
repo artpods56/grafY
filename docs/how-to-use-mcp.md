@@ -88,7 +88,7 @@ Workbench never authorizes MCP.
 | graphs | `create_graph`, `rename_graph`, `assign_to_graph`, `dissolve_graph`, `remove_graph` |
 | views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
-| library | `list_library`, `upload_file`, `save_result_to_library`, `save_artifact_to_library`, `create_library_folder` |
+| library | `list_library`, `upload_file`, `reserve_upload`, `complete_upload`, `save_result_to_library`, `save_artifact_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `patch_table`, `diff_table`, `get_geo_render`, `query_geo_features`, `patch_geo_features`, `get_image_info` |
 | independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
 | rendered layouts | `render_canvas`, `render_view`, `render_pane` (with `label_features` for map labels) |
@@ -112,6 +112,32 @@ The server also offers a `build-graph` prompt that plans a Graph for a goal, and
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and
 `grafy://projects/{project_id}/canvas`. Artifacts are referenced as
 `id@version`, for example `file.csv@1`.
+
+## Upload a file
+
+Use `upload_file` for up to 2 MiB of decoded data on deployments that accept
+bytes at the API. For larger files or any file on S3/MinIO, use a client that
+can stream a raw HTTP PUT between two MCP calls. Both calls require `edit_project`.
+
+1. Call `reserve_upload(filename="rows.csv", byte_size=4)` for the four bytes
+   `x\n1\n`. Use the exact file length. The extension selects the format, and
+   the API infers the MIME type unless you pass `content_type`.
+2. Before `expires_at`, PUT the raw bytes to `url` with the returned `headers`.
+   Avoid base64 and multipart encoding.
+   - For `kind="storage"`, use the signed URL unchanged in a client without
+     cookies or an Authorization header. Preserve `If-None-Match: *`. The URL
+     grants temporary create-only access. Keep it out of logs and shell history.
+   - For `kind="api"`, resolve the relative path against your Grafy API origin.
+     Use a client with bearer authentication configured in its credential store.
+     Keep the PAT out of tool arguments and shell commands.
+3. After the PUT succeeds, call `complete_upload(upload_id=...)` with the ID
+   from the reservation. It saves to the Library by default. Pass `folder_id`
+   to file the item. Use the returned `artifact_id` and `artifact_type` with
+   `place_artifacts`, which can look up the hash in the Library.
+
+With `save_to_library=false`, omit `folder_id`. The result has a null
+`content_hash`. Pass the SHA-256 hex digest of the original bytes as
+`content_hash` to `place_artifacts`, or call `save_artifact_to_library` first.
 
 ## Build a Named view and call its tool
 
@@ -370,6 +396,9 @@ recorded location even after the session closes.
   rectangle.
 - **A 422 on a source view.** The rectangle is not inside the page, or the file is
   unreadable; `get_source_info` gives the page size.
-- **A 413.** The request body is over the 4 MiB the gate reads. Large files go through
-  the staged upload API instead — `upload_file` is inline only and refuses anything
-  over 2 MiB.
+- **A 413 on MCP or an inline upload error.** JSON-RPC requests are capped at
+  4 MiB and inline files at 2 MiB. [Stage the file](#upload-a-file) instead.
+  A 413 from `reserve_upload` means the file exceeds the deployment's upload limit.
+- **A signed PUT fails.** Check the exact URL, required headers and expiry.
+  Reserve again if it expired before sending. If the PUT already succeeded,
+  complete the existing upload instead of overwriting the object.

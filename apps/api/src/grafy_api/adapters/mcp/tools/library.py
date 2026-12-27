@@ -6,6 +6,7 @@ from typing import Annotated, Any, Final
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
+from grafy_client import GrafyClient, UploadItem
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import (
@@ -36,11 +37,8 @@ async def upload_file(
 ) -> dict[str, Any]:
     """Upload a small file (up to 2 MiB) and get its typed artifact reference.
 
-    Only a deployment whose API receives upload bytes serves this tool. Where the
-    API hands out signed object-storage URLs instead, the bytes cannot be sent from
-    inside the API process and the tool reports that; use the staged upload API over
-    HTTP. Larger files go through that API in every deployment (`grafy_client`
-    uploads stream a file of any size the deployment accepts).
+    Use reserve_upload, PUT and complete_upload for larger files or whenever
+    the deployment uses signed object-storage URLs.
     """
     try:
         content = base64.b64decode(content_base64, validate=True)
@@ -50,21 +48,115 @@ async def upload_file(
         raise ToolError("Inline uploads are limited to 2 MiB")
     async with grafy() as (client, workspace_id):
         upload = await client.uploads.upload(workspace_id, content, filename=filename)
-        content_hash: str | None = None
-        saved = False
-        if save_to_library and upload.artifact_id is not None:
-            item = await client.library.save_from_upload(
+        result, _ = await _upload_result(client, workspace_id, upload, save_to_library)
+        return result
+
+
+async def reserve_upload(
+    filename: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=255,
+            description="The extension decides the file format",
+        ),
+    ],
+    byte_size: Annotated[
+        int, Field(ge=0, description="Exact byte length of the file to upload")
+    ],
+    content_type: Annotated[
+        str | None,
+        Field(
+            default=None,
+            max_length=255,
+            description="Optional MIME type, e.g. text/csv",
+        ),
+    ] = None,
+) -> dict[str, Any]:
+    """Reserve a file, then PUT exactly byte_size raw bytes before expires_at.
+
+    For kind "storage" (S3/MinIO), stream directly to the short-lived, create-only
+    signed url with the returned headers and NO Authorization header. Keep the URL
+    secret. For kind "api", use a bearer-authenticated client on the Grafy API
+    origin for the relative url (or use upload_file instead for up to 2 MiB).
+    After a successful PUT, call complete_upload with upload_id.
+    """
+    if filename.strip() == "":
+        raise ToolError("filename must not be blank")
+    async with grafy() as (client, workspace_id):
+        target = await client.uploads.reserve(
+            workspace_id,
+            filename=filename,
+            byte_size=byte_size,
+            content_type=content_type,
+        )
+        return dump(target)
+
+
+async def complete_upload(
+    upload_id: UUID,
+    save_to_library: bool = True,
+    folder_id: Annotated[
+        UUID | None,
+        Field(
+            description="Optional Library folder to file the saved item in (requires save_to_library=true)"
+        ),
+    ] = None,
+) -> dict[str, Any]:
+    """Finish a successful PUT and return the typed artifact, saved by default.
+
+    Without saving, content_hash is null. Supply the file's SHA-256 hex digest
+    to place_artifacts or save the artifact with save_artifact_to_library first.
+    """
+    if folder_id is not None and not save_to_library:
+        raise ToolError("folder_id requires save_to_library=true")
+    async with grafy() as (client, workspace_id):
+        upload = await client.uploads.complete(workspace_id, str(upload_id))
+        result, resolved_folder_id = await _upload_result(
+            client, workspace_id, upload, save_to_library, folder_id
+        )
+        return {
+            **result,
+            "folder_id": str(resolved_folder_id)
+            if resolved_folder_id is not None
+            else None,
+        }
+
+
+async def _upload_result(
+    client: GrafyClient,
+    workspace_id: UUID,
+    upload: UploadItem,
+    save_to_library: bool,
+    folder_id: UUID | None = None,
+) -> tuple[dict[str, Any], UUID | None]:
+    content_hash: str | None = None
+    saved = False
+    resolved_folder_id: UUID | None = None
+    if save_to_library and upload.artifact_id is not None:
+        item = await client.library.save_from_upload(
+            workspace_id,
+            artifact_id=upload.artifact_id,
+            original_filename=upload.filename,
+        )
+        content_hash = item.artifact.sha256
+        saved = True
+        resolved_folder_id = item.folder_id
+        if folder_id is not None:
+            await client.library.move_artifacts(
                 workspace_id,
-                artifact_id=upload.artifact_id,
-                original_filename=upload.filename,
+                artifact_ids=[item.artifact.artifact_id],
+                folder_id=folder_id,
             )
-            content_hash = item.artifact.sha256
-            saved = True
-    return {
-        **dump(upload),
-        "content_hash": content_hash,
-        "saved_to_library": saved,
-    }
+            resolved_folder_id = folder_id
+    return (
+        {
+            **dump(upload),
+            "content_hash": content_hash,
+            "saved_to_library": saved,
+        },
+        resolved_folder_id,
+    )
 
 
 async def save_result_to_library(
@@ -212,6 +304,8 @@ async def file_library_items(
 TOOLS: Final = (
     tool(list_library, READ, tags={"library"}),
     tool(upload_file, EDIT, tags={"library"}),
+    tool(reserve_upload, EDIT, tags={"library"}),
+    tool(complete_upload, EDIT, tags={"library"}),
     tool(save_result_to_library, EDIT, tags={"library"}),
     tool(save_artifact_to_library, EDIT, tags={"library"}),
     tool(delete_library_item, DESTRUCTIVE, tags={"library"}),
