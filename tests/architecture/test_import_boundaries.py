@@ -20,6 +20,7 @@ REPO_ROOT = next(
 PUBLISHED_PLUGIN_FAMILIES = ("ai", "gis", "map_toponyms")
 INSTALLED_PLUGIN_FAMILIES = PUBLISHED_PLUGIN_FAMILIES
 WORKBENCH_FAMILIES = (
+    "code",
     "image",
     "value",
     "text",

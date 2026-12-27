@@ -65,4 +65,6 @@ def test_same_catalog_in_every_environment_without_releases(
             nodes["llm.structured_extractor.provider"].secret_inputs[0].name
             == "api_key"
         )
-        assert not any(operator.startswith(("python.", "sql.")) for operator in nodes)
+        assert {
+            operator for operator in nodes if operator.startswith(("python.", "sql."))
+        } == {"python.execute"}

@@ -134,6 +134,10 @@ class Node[
         ...
 
     @classmethod
+    def validate_resolved_config(cls, config: Mapping[str, object]) -> None:
+        """Validate cross-field config invariants before a node binds or runs."""
+
+    @classmethod
     def validate_artifact_type_bindings(
         cls,
         bindings: Mapping[str, ArtifactTypeKey],
@@ -149,9 +153,14 @@ class Node[
 
 
 def shape_defaults(node_class: type[Node[Any, Any, Any]]) -> dict[str, object]:
-    """Defaults of the config fields that choose a port's shape."""
+    """Defaults that choose a port shape or declare an initial set of ports."""
     fields = node_class.config_contract.model.model_fields
     defaults: dict[str, object] = {}
+    manifest_field = node_class.dynamic_ports_config_field
+    if manifest_field and manifest_field in fields:
+        manifest = cast(object, fields[manifest_field].default)
+        if isinstance(manifest, DynamicPortManifest):
+            defaults[manifest_field] = manifest.model_dump(mode="json")
     for port in (
         *node_class.input_contract.ports.values(),
         *node_class.output_contract.ports.values(),
@@ -293,9 +302,14 @@ def resolve_node_contracts(
             )
 
     node.validate_artifact_type_bindings(bindings)
-    settings = shape_defaults(type(node))
+    settings = {
+        name: cast(object, field.default)
+        for name, field in node.config_contract.model.model_fields.items()
+        if field.default is not PydanticUndefined
+    }
     if config is not None:
         settings.update(config)
+    node.validate_resolved_config(settings)
     for port in (
         *node.input_contract.ports.values(),
         *node.output_contract.ports.values(),

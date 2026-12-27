@@ -9,6 +9,7 @@ from grafy_core.contracts.artifacts import (
     RASTER_IMAGE,
     TEXT_VALUE,
 )
+from grafy_core.contracts.code_execution import PythonExecution
 from grafy_core.contracts.eval import (
     GeoPointScorer,
     RegionDetectionScorer,
@@ -24,6 +25,7 @@ from grafy_core.contracts.table import TABLE_DATA
 from grafy_workbench.catalog import build_builtin_registry
 
 EXPECTED_BUILTIN_OPERATORS = {
+    ("python.execute", 1),
     ("image.select_tiff_window", 1),
     ("image.draw_regions", 1),
     ("image.crop_regions", 1),
@@ -124,6 +126,17 @@ def test_every_schema_port_is_called_answer_format() -> None:
 
     assert ("extract.structured", "json_schema") in titles
     assert set(titles.values()) == {"Answer format"}, titles
+
+
+def test_builtin_code_family_owns_python_execution() -> None:
+    owners = [
+        plugin.slug
+        for plugin in APPLICATION_FAMILIES
+        for contract in plugin.service_contracts
+        if contract.protocol is PythonExecution
+    ]
+
+    assert owners == ["code"]
 
 
 def test_builtin_ocr_family_owns_the_shared_service_contracts() -> None:

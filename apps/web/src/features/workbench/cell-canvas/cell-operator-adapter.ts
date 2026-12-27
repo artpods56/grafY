@@ -7,7 +7,12 @@
  * command this module emits is clamped through the shared layout serializer
  * before it reaches the wire.
  */
-import { AREA_BAND_MIN_CELLS } from "./cell-card-geometry";
+import { canonicalManifest } from "../authoring/python-editor/editor-reducer";
+import {
+  ADD_PYTHON_INPUT,
+  PYTHON_OPERATOR,
+} from "../authoring/python-editor/python-input";
+import { AREA_BAND_MIN_CELLS, PYTHON_EDITOR_CELLS } from "./cell-card-geometry";
 import type { AreaStepSurface } from "./cell-contracts";
 import { isSelectArea } from "../authoring/tiff-window-commands";
 import { readTiffWindow } from "../artifacts/tiff-window";
@@ -24,6 +29,7 @@ import {
 } from "../authoring/node-layout";
 import {
   createWorkflowNodeData,
+  defaultNodeConfig,
   isServiceProviderNode,
   type WorkflowNodeData,
 } from "../authoring/types";
@@ -360,10 +366,21 @@ function nodePorts(
     };
   };
   const ports = [...fixedInputs.map(fixedPort), ...outputs.map(fixedPort)];
+  const python = spec?.operator_id === PYTHON_OPERATOR;
+  if (python)
+    ports.push({
+      id: ADD_PYTHON_INPUT,
+      name: "+ Add input",
+      direction: "input",
+      rowOffset: firstRow + fixedInputs.length * PORT_ROW_PITCH,
+      artifactTypeId: "artifact",
+      shape: "one",
+      required: false,
+    });
   const groups: CellInstancePlugGroup[] = [];
   const fixedPortRows = isCollection
     ? fixedInputs.length
-    : Math.max(fixedInputs.length, outputs.length);
+    : Math.max(fixedInputs.length + Number(python), outputs.length);
   let nextRow =
     fixedPortRows === 0
       ? firstRow
@@ -879,7 +896,26 @@ export function buildOperatorCardsAndSurfaces(
     // row is one of those shelves in both states and the fields it discloses
     // are counted with it, so opening the section grows the card by whole
     // cells and the ports above the band never shift.
-    const configCells = countConfigShelfCells(configFields);
+    const pythonConfig =
+      spec?.operator_id === PYTHON_OPERATOR
+        ? { ...defaultNodeConfig(spec), ...config }
+        : null;
+    const python =
+      pythonConfig && spec
+        ? {
+            code:
+              typeof pythonConfig.code === "string" ? pythonConfig.code : "",
+            manifest: canonicalManifest(pythonConfig.ports),
+            sha256:
+              typeof pythonConfig.code_sha256 === "string"
+                ? pythonConfig.code_sha256
+                : "",
+            inputs: spec.inputs.filter((port) => port.kind === "artifact"),
+            outputs: spec.outputs,
+          }
+        : undefined;
+    const configCells =
+      countConfigShelfCells(configFields) + (python ? PYTHON_EDITOR_CELLS : 0);
     // Config shelves end on an empty row so the plate's bottom inset never
     // clips their last control; an appendix closes the card itself.
     const tailCells =
@@ -895,7 +931,10 @@ export function buildOperatorCardsAndSurfaces(
       : nextRow + areaCells + configCells + tailCells;
     const minHeightCells = collection
       ? collectionHeightCells(1)
-      : Math.max(MIN_OPERATOR_HEIGHT_CELLS, areaCells ? bandCells : nextRow);
+      : Math.max(
+          MIN_OPERATOR_HEIGHT_CELLS,
+          areaCells || python ? bandCells : nextRow,
+        );
     const heightCells = Math.max(
       minHeightCells,
       bandCells,
@@ -945,6 +984,7 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
+        ...(python ? { python } : {}),
         ...(areaCells
           ? {
               areaPreview: {

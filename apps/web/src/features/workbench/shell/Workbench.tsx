@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import {
+  PythonContext,
+  usePythonAuthoring,
+} from "../authoring/python-editor/use-python-authoring";
 import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
@@ -822,7 +826,17 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   const graphTitleName = graphMenu.openGraph?.name ?? t("mode.canvas");
 
+  const python = usePythonAuthoring(
+    workspaceId,
+    projectId,
+    projectRoom,
+    !useMode && canEditProject && localAuthoringEnabled,
+    registry,
+    sync.refreshProjectHead,
+    setRunError,
+  );
   const canvas = useCanvasController({
+    addPythonInput: python?.editable ? python.addInput : undefined,
     workspaceId,
     projectId,
     projectName,
@@ -2013,7 +2027,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         <RecognitionHistoryScope.Provider value={historyScope}>
           <CropErrorsContext.Provider value={cropChecks}>
             <TiffWindowContext.Provider value={tiffActions}>
-              {canvasRegion}
+              <PythonContext.Provider value={python}>
+                {canvasRegion}
+              </PythonContext.Provider>
             </TiffWindowContext.Provider>
           </CropErrorsContext.Provider>
         </RecognitionHistoryScope.Provider>

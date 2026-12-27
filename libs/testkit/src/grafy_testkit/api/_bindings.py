@@ -90,11 +90,15 @@ class AuthCalls:
 
 class CatalogCalls:
     def __init__(self, resources: Resources, portal: Portal) -> None:
+        self.add_python_input = portal.bind(resources.catalog.add_python_input)
+        self.apply_python_code = portal.bind(resources.catalog.apply_python_code)
         self.list_node_field_options = portal.bind(
             resources.catalog.list_node_field_options
         )
         self.list_nodes = portal.bind(resources.catalog.list_nodes)
         self.list_packs = portal.bind(resources.catalog.list_packs)
+        self.preview_python_code = portal.bind(resources.catalog.preview_python_code)
+        self.rename_python_port = portal.bind(resources.catalog.rename_python_port)
         self.set_pack_subscription = portal.bind(
             resources.catalog.set_pack_subscription
         )

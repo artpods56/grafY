@@ -1,3 +1,8 @@
+import {
+  PYTHON_OPERATOR,
+  pythonEdgeInput,
+  type AddPythonInput,
+} from "../../authoring/python-editor/python-input";
 import * as React from "react";
 import type { NodeRegistry, EdgeCollectionMode } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
@@ -10,7 +15,11 @@ import {
   type ArtifactCardEdge,
 } from "../../artifacts/card-presentation";
 import { resolveArtifactCardConnection } from "../../artifacts/artifact-connections";
-import { artifactDropCommands } from "../../artifacts/artifact-drop";
+import {
+  artifactDropCommands,
+  artifactDropPayload,
+  pythonOriginInput,
+} from "../../artifacts/artifact-drop";
 import {
   orderFeedRoutes,
   preferredWholeFeedRoute,
@@ -35,6 +44,7 @@ import type {
 } from "../../authoring/graph-document";
 import type { PendingConnectionRoute } from "../../authoring/ConnectionRouteDialog";
 import {
+  workflowNodeIsSupported,
   portArtifactTypeVariable,
   type GraphConnection,
   type WorkflowEdge,
@@ -58,6 +68,7 @@ type CommitCardLayer = ReturnType<
  * setters the shell owns.
  */
 export interface UseCanvasConnectionsInput {
+  addPythonInput?: AddPythonInput;
   /** The workflow nodes of the open graph, as the canvas draws them. */
   nodes: WorkflowNode[];
   /** The workflow edges of the open graph, as the canvas draws them. */
@@ -98,6 +109,7 @@ export interface CanvasConnections {
  * first with the whole output before offering the route picker.
  */
 export function useCanvasConnections({
+  addPythonInput,
   nodes,
   edges,
   registry,
@@ -220,8 +232,56 @@ export function useCanvasConnections({
     [applyAuthoringCommands, clearRunError, nodes],
   );
 
+  const resolvePythonInput = React.useCallback(
+    (candidate: Extract<CellResolvedConnection, { kind: "python-input" }>) => {
+      const target = nodes.find((node) => node.id === candidate.target);
+      if (
+        !addPythonInput ||
+        target?.data.spec.operator_id !== PYTHON_OPERATOR ||
+        !workflowNodeIsSupported(target.data)
+      )
+        return null;
+      let { source, sourcePort } = candidate;
+      if (sourcePort === null) {
+        const card = cardLayer.nodes.find((node) => node.id === source);
+        if (!card) return null;
+        const feed = cardLayer.edges.find((edge) => edge.target === card.id);
+        if (!feed) {
+          const value = card.data.artifactRef;
+          return value
+            ? pythonOriginInput(artifactDropPayload(value), card.id)
+            : null;
+        }
+        // A projected card cannot be connected as the producer's whole output.
+        if (!feed.data || feed.data.projection?.path.length) return null;
+        source = feed.source;
+        sourcePort = feed.data.sourcePortName;
+      }
+      const producer = nodes.find((node) => node.id === source);
+      return producer
+        ? pythonEdgeInput(
+            producer,
+            sourcePort,
+            target.id,
+            edges,
+            authoredDocument.origins,
+          )
+        : null;
+    },
+    [
+      addPythonInput,
+      nodes,
+      edges,
+      authoredDocument.origins,
+      cardLayer.nodes,
+      cardLayer.edges,
+    ],
+  );
+
   const isValidConnection = React.useCallback(
     (candidate: CellResolvedConnection) => {
+      if (candidate.kind === "python-input")
+        return !!resolvePythonInput(candidate);
       if (candidate.kind === "artifact-card") {
         const resolved = resolveArtifactCardConnection(
           candidate,
@@ -254,6 +314,7 @@ export function useCanvasConnections({
       );
     },
     [
+      resolvePythonInput,
       cardLayer.edges,
       cardLayer.nodes,
       authoredDocument.origins,
@@ -266,6 +327,14 @@ export function useCanvasConnections({
 
   const onConnect = React.useCallback(
     (connection: CellResolvedConnection) => {
+      if (connection.kind === "python-input") {
+        const input = resolvePythonInput(connection);
+        if (input) {
+          setPendingConnectionRoute(null);
+          addPythonInput?.(connection.target, input);
+        }
+        return;
+      }
       if (!isValidConnection(connection)) return;
       if (connection.kind === "artifact-card") {
         const resolved = resolveArtifactCardConnection(
@@ -404,6 +473,8 @@ export function useCanvasConnections({
     },
     [
       addWorkflowEdge,
+      addPythonInput,
+      resolvePythonInput,
       applyAuthoringCommands,
       cardLayer.edges,
       cardLayer.nodes,

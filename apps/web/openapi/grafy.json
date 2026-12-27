@@ -3635,6 +3635,82 @@
         "title": "DuplicateNodesCommand",
         "type": "object"
       },
+      "DynamicPortDeclaration": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_type": {
+            "$ref": "#/components/schemas/ArtifactTypeKey"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/PortShape",
+            "default": "one"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "name",
+          "artifact_type"
+        ],
+        "title": "DynamicPortDeclaration",
+        "type": "object"
+      },
+      "DynamicPortManifest": {
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DynamicPortDeclaration"
+            },
+            "maxItems": 256,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DynamicPortDeclaration"
+            },
+            "maxItems": 256,
+            "title": "Outputs",
+            "type": "array"
+          }
+        },
+        "title": "DynamicPortManifest",
+        "type": "object"
+      },
       "EvidenceSource": {
         "additionalProperties": false,
         "properties": {
@@ -10263,6 +10339,801 @@
           "items"
         ],
         "title": "PutOutputChecksRequest",
+        "type": "object"
+      },
+      "PythonAddInputEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "collection_mode": {
+            "default": "direct",
+            "enum": [
+              "direct",
+              "map"
+            ],
+            "title": "Collection Mode",
+            "type": "string"
+          },
+          "conversion_path": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphConversion"
+            },
+            "maxItems": 8,
+            "title": "Conversion Path",
+            "type": "array"
+          },
+          "from_node": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "From Node",
+            "type": "string"
+          },
+          "from_port": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "From Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_node",
+          "from_port"
+        ],
+        "title": "PythonAddInputEdge",
+        "type": "object"
+      },
+      "PythonAddInputOrigin": {
+        "additionalProperties": false,
+        "properties": {
+          "collection_mode": {
+            "default": "direct",
+            "enum": [
+              "direct",
+              "map"
+            ],
+            "title": "Collection Mode",
+            "type": "string"
+          },
+          "conversion_path": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphConversion"
+            },
+            "maxItems": 8,
+            "title": "Conversion Path",
+            "type": "array"
+          },
+          "role": {
+            "default": "constant",
+            "enum": [
+              "constant",
+              "example"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_card_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Card Ids"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactRef"
+              },
+              {
+                "$ref": "#/components/schemas/ArtifactRefSequence"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "PythonAddInputOrigin",
+        "type": "object"
+      },
+      "PythonAddInputRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_type": {
+            "$ref": "#/components/schemas/ArtifactTypeKeyResponse"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "connect_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PythonAddInputEdge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name_hint": {
+            "title": "Name Hint",
+            "type": "string"
+          },
+          "observed_room_epoch": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Room Epoch"
+          },
+          "observed_sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Sequence"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PythonAddInputOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/PortShape",
+            "default": "one"
+          }
+        },
+        "required": [
+          "name_hint",
+          "artifact_type"
+        ],
+        "title": "PythonAddInputRequest",
+        "type": "object"
+      },
+      "PythonAddInputResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "code_sha256": {
+            "title": "Code Sha256",
+            "type": "string"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/PythonPortDiff"
+          },
+          "edge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Id"
+          },
+          "input_name": {
+            "title": "Input Name",
+            "type": "string"
+          },
+          "origin_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Id"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/DynamicPortManifest"
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "code_sha256",
+          "ports",
+          "sequence",
+          "room_epoch",
+          "diff",
+          "input_name",
+          "edge_id",
+          "origin_id"
+        ],
+        "title": "PythonAddInputResponse",
+        "type": "object"
+      },
+      "PythonApplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 262144,
+            "title": "Code",
+            "type": "string"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "observed_room_epoch": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Room Epoch"
+          },
+          "observed_sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Sequence"
+          },
+          "renames": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PythonPortRenames"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PythonApplyRequest",
+        "type": "object"
+      },
+      "PythonApplyResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "code_sha256": {
+            "title": "Code Sha256",
+            "type": "string"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/PythonPortDiff"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/DynamicPortManifest"
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "code_sha256",
+          "ports",
+          "sequence",
+          "room_epoch",
+          "diff"
+        ],
+        "title": "PythonApplyResponse",
+        "type": "object"
+      },
+      "PythonDiagnostic": {
+        "description": "One-based character positions, with an exclusive end.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "end_column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Column"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Line"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PythonDiagnostic",
+        "type": "object"
+      },
+      "PythonPortDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "added_inputs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Inputs",
+            "type": "array"
+          },
+          "added_outputs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Outputs",
+            "type": "array"
+          },
+          "affected_cards": {
+            "items": {
+              "$ref": "#/components/schemas/PythonPortImpact"
+            },
+            "title": "Affected Cards",
+            "type": "array"
+          },
+          "affected_edges": {
+            "items": {
+              "$ref": "#/components/schemas/PythonPortImpact"
+            },
+            "title": "Affected Edges",
+            "type": "array"
+          },
+          "affected_origins": {
+            "items": {
+              "$ref": "#/components/schemas/PythonPortImpact"
+            },
+            "title": "Affected Origins",
+            "type": "array"
+          },
+          "affected_views": {
+            "items": {
+              "$ref": "#/components/schemas/PythonPortImpact"
+            },
+            "title": "Affected Views",
+            "type": "array"
+          },
+          "removed_inputs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Inputs",
+            "type": "array"
+          },
+          "removed_outputs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Outputs",
+            "type": "array"
+          },
+          "renamed_inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Renamed Inputs",
+            "type": "object"
+          },
+          "renamed_outputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Renamed Outputs",
+            "type": "object"
+          }
+        },
+        "title": "PythonPortDiff",
+        "type": "object"
+      },
+      "PythonPortImpact": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "rewritten",
+              "broken"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "input",
+              "output"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "new_port": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Port"
+          },
+          "pane_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pane Id"
+          },
+          "port": {
+            "title": "Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "direction",
+          "port",
+          "new_port",
+          "action"
+        ],
+        "title": "PythonPortImpact",
+        "type": "object"
+      },
+      "PythonPortRenames": {
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "outputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "title": "PythonPortRenames",
+        "type": "object"
+      },
+      "PythonPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "code_sha256": {
+            "title": "Code Sha256",
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/PythonDiagnostic"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/PythonPortDiff"
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DynamicPortManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "code_sha256",
+          "ports",
+          "diagnostics",
+          "diff",
+          "sequence",
+          "room_epoch"
+        ],
+        "title": "PythonPreview",
+        "type": "object"
+      },
+      "PythonPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 262144,
+            "title": "Code",
+            "type": "string"
+          },
+          "renames": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PythonPortRenames"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PythonPreviewRequest",
+        "type": "object"
+      },
+      "PythonRenamePortRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "command_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "direction": {
+            "enum": [
+              "input",
+              "output"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "new_name": {
+            "title": "New Name",
+            "type": "string"
+          },
+          "observed_room_epoch": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Room Epoch"
+          },
+          "observed_sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Sequence"
+          },
+          "old_name": {
+            "title": "Old Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "old_name",
+          "new_name"
+        ],
+        "title": "PythonRenamePortRequest",
+        "type": "object"
+      },
+      "PythonRenamePortResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "code_sha256": {
+            "title": "Code Sha256",
+            "type": "string"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/PythonPortDiff"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/DynamicPortManifest"
+          },
+          "rewritten_cards": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rewritten Cards",
+            "type": "array"
+          },
+          "rewritten_edges": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rewritten Edges",
+            "type": "array"
+          },
+          "rewritten_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rewritten Origins",
+            "type": "array"
+          },
+          "rewritten_views": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rewritten Views",
+            "type": "array"
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "code_sha256",
+          "ports",
+          "sequence",
+          "room_epoch",
+          "diff",
+          "rewritten_edges",
+          "rewritten_origins",
+          "rewritten_cards",
+          "rewritten_views"
+        ],
+        "title": "PythonRenamePortResponse",
         "type": "object"
       },
       "RefreshNodeCommand": {
@@ -24661,6 +25532,326 @@
         "summary": "Stream Node Preview",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/add-input": {
+      "post": {
+        "operationId": "add_python_input_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_add_input_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PythonAddInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PythonAddInputResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Python Input",
+        "tags": [
+          "python nodes"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/apply": {
+      "post": {
+        "operationId": "apply_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PythonApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PythonApplyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Python Code",
+        "tags": [
+          "python nodes"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/preview": {
+      "post": {
+        "operationId": "preview_python_code_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PythonPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PythonPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Python Code",
+        "tags": [
+          "python nodes"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/nodes/{node_id}/python/rename-port": {
+      "post": {
+        "operationId": "rename_python_port_v1_workspaces__workspace_id__projects__project_id__nodes__node_id__python_rename_port_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PythonRenamePortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PythonRenamePortResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Python Port",
+        "tags": [
+          "python nodes"
         ]
       }
     },

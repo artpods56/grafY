@@ -434,6 +434,10 @@ export function useWorkbenchSyncReducer({
   const callPath = liveCallPath(document.nodes, state.callPath);
   if (callPath !== state.callPath) dispatch({ kind: "setCallPath", callPath });
 
+  const refreshProjectHead = React.useCallback(() => {
+    dispatch({ kind: "requestHeadRefresh" });
+  }, [dispatch]);
+
   const projectRoom = useProjectRoomSession({
     workspaceId,
     projectId,
@@ -901,6 +905,7 @@ export function useWorkbenchSyncReducer({
     triggerManualSave: autosave.triggerManualSave,
     setAutosaveHold: autosave.setHold,
     projectRoom,
+    refreshProjectHead,
     projectCatalog,
     projectReadiness,
     projectEditsTrusted,

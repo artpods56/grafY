@@ -2858,7 +2858,7 @@ export function CellCanvas({
           const surface = surfaceById[card.id];
           return (
             surface?.kind === "operator" &&
-            (surface.configFields?.length ?? 0) > 0
+            (surface.python || (surface.configFields?.length ?? 0) > 0)
           );
         })
         .map((card) => ({

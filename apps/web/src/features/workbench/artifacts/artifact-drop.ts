@@ -1,3 +1,5 @@
+import type { PythonAddInputRequest } from "@/lib/api/contract";
+import { supportsPythonType } from "../authoring/python-editor/python-input";
 import type {
   ArtifactConversionSpec,
   ArtifactTypeKey,
@@ -40,6 +42,7 @@ export interface ArtifactDropPayload {
 }
 
 export interface ArtifactDropTarget {
+  readonly addPythonInput?: true;
   readonly nodeId: string;
   readonly portName: string;
   readonly plugId: string | null;
@@ -160,7 +163,34 @@ export function artifactDropTargetFromRow(
   const nodeId = row.dataset.inputNodeId;
   const portName = row.dataset.inputPortName ?? row.dataset.inputPlugPort;
   if (!nodeId || !portName) return null;
-  return { nodeId, portName, plugId: row.dataset.inputPlugId ?? null };
+  return {
+    nodeId,
+    portName,
+    plugId: row.dataset.inputPlugId ?? null,
+    ...(row.dataset.addPythonInput === "true" ? { addPythonInput: true } : {}),
+  };
+}
+
+export function pythonOriginInput(
+  payload: ArtifactDropPayload,
+  sourceCardId?: string,
+): PythonAddInputRequest | null {
+  const type = artifactTypeForValue(payload.value);
+  const refs = cardArtifactRefs(payload.value);
+  if (!supportsPythonType(type) || !refs.length) return null;
+  return {
+    name_hint: type.id.split(".").at(-1) || "value",
+    artifact_type: type,
+    shape: payload.shape,
+    required: true,
+    origin: {
+      value: payload.value,
+      role: "constant",
+      collection_mode: "direct",
+      conversion_path: [],
+      source_card_ids: refs.map(() => sourceCardId ?? null),
+    },
+  };
 }
 
 function artifactTypeForValue(value: ArtifactDropValue): ArtifactTypeKey {

@@ -546,3 +546,44 @@ describe("useCanvasFilePlacement file drops", () => {
     Reflect.deleteProperty(document, "elementsFromPoint");
   });
 });
+
+it("drops a Library file onto a new Python input as one origin request", async () => {
+  const addPythonInput = vi.fn();
+  const python = {
+    ...consumerNode("scalar.text"),
+    data: createWorkflowNodeData(
+      nodeSpecFixture({ operator_id: "python.execute" }),
+    ),
+  };
+  const { input, spies } = harness({
+    addPythonInput,
+    nodesRef: { current: [python] },
+  });
+  const hook = await renderHook(useCanvasFilePlacement, input);
+  const value = { ...textValue("csv"), artifact_type: "file.csv" };
+
+  hook.result.current.placeArtifactOnInput(
+    { value, shape: "one" },
+    {
+      nodeId: "n1",
+      portName: ":python-add-input",
+      addPythonInput: true,
+      plugId: null,
+    },
+  );
+
+  expect(addPythonInput).toHaveBeenCalledExactlyOnceWith("n1", {
+    name_hint: "csv",
+    artifact_type: { id: "file.csv", schema_version: 1 },
+    shape: "one",
+    required: true,
+    origin: {
+      value,
+      role: "constant",
+      collection_mode: "direct",
+      conversion_path: [],
+      source_card_ids: [null],
+    },
+  });
+  expect(spies.applyAuthoringCommands).not.toHaveBeenCalled();
+});

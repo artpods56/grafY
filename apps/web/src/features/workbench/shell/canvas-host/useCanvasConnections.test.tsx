@@ -402,3 +402,256 @@ describe("useCanvasConnections", () => {
     expect(h.setPendingConnectionRoute).not.toHaveBeenCalled();
   });
 });
+
+describe("Python + Add input", () => {
+  const python = workflowNode(
+    "python",
+    nodeSpecFixture({ operator_id: "python.execute" }),
+  );
+  const candidate = {
+    kind: "python-input",
+    source: "a",
+    sourcePort: "out",
+    target: "python",
+  } as const;
+  it("uses the effective sequence shape and the bound type of a mapped output", async () => {
+    const addPythonInput = vi.fn();
+    const source = workflowNode("a", {
+      ...sourceSpec,
+      inputs: [textPort("in", "input")],
+      outputs: [
+        artifactPortFixture({
+          name: "out",
+          direction: "output",
+          artifact_type: null,
+          artifact_type_variable: "T",
+        }),
+      ],
+    });
+    source.data.artifactTypeBindings = { T: TEXT_TYPE };
+    const h = makeProps({
+      nodes: [source, python],
+      addPythonInput,
+      edges: [
+        {
+          id: "map",
+          source: "previous",
+          sourcePort: "items",
+          target: "a",
+          targetPort: "in",
+          data: { enabled: true, collectionMode: "map" },
+        },
+      ],
+    });
+    const hook = await renderHook(useCanvasConnections, h.props);
+
+    hook.result.current.onConnect(candidate);
+
+    expect(addPythonInput).toHaveBeenCalledExactlyOnceWith(
+      "python",
+      expect.objectContaining({ shape: "many", artifact_type: TEXT_TYPE }),
+    );
+  });
+
+  it.each(["table.data", "file.csv"])(
+    "attaches %s in the same request as the new parameter",
+    async (id) => {
+      const addPythonInput = vi.fn();
+      const port = artifactPortFixture({
+        name: "out",
+        direction: "output",
+        shape: "many",
+        artifact_type: { id, schema_version: 1 },
+      });
+      const source = workflowNode("a", { ...sourceSpec, outputs: [port] });
+      const h = makeProps({ nodes: [source, python], addPythonInput });
+      const hook = await renderHook(useCanvasConnections, h.props);
+
+      const valid = hook.result.current.isValidConnection(candidate);
+      hook.result.current.onConnect(candidate);
+
+      expect(valid).toBe(true);
+      expect(addPythonInput).toHaveBeenCalledExactlyOnceWith("python", {
+        name_hint: "out",
+        shape: "many",
+        required: true,
+        artifact_type: port.artifact_type,
+        connect_from: {
+          from_node: "a",
+          from_port: "out",
+          collection_mode: "direct",
+          conversion_path: [],
+        },
+      });
+      expect(h.applyAuthoringCommands).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "service",
+    "file.blob",
+    "file.unknown",
+    "unbound",
+    "cycle",
+    "wrong-version",
+  ])("refuses a %s source", async (reason) => {
+    const addPythonInput = vi.fn();
+    const port = artifactPortFixture({
+      name: "out",
+      direction: "output",
+      artifact_type:
+        reason === "unbound"
+          ? null
+          : {
+              id: reason.startsWith("file.") ? reason : "scalar.text",
+              schema_version: reason === "wrong-version" ? 2 : 1,
+            },
+      artifact_type_variable: reason === "unbound" ? "T" : null,
+    });
+    const source = workflowNode("a", {
+      ...sourceSpec,
+      outputs: [reason === "service" ? { ...port, kind: "service" } : port],
+    });
+    const h = makeProps({
+      nodes: [source, python],
+      addPythonInput,
+      edges:
+        reason === "cycle"
+          ? [
+              {
+                id: "return",
+                source: "python",
+                sourcePort: "result",
+                target: "a",
+                targetPort: "in",
+              },
+            ]
+          : [],
+    });
+    const hook = await renderHook(useCanvasConnections, h.props);
+
+    const valid = hook.result.current.isValidConnection(candidate);
+    hook.result.current.onConnect(candidate);
+
+    expect(valid).toBe(false);
+    expect(addPythonInput).not.toHaveBeenCalled();
+  });
+
+  const cardCandidate = {
+    ...candidate,
+    source: "card-1",
+    sourcePort: null,
+  };
+
+  function materializedOutput(producerId: string, spec: NodeSpec) {
+    const producer = workflowNode(producerId, {
+      ...spec,
+      outputs: [textPort("out", "output")],
+    });
+    const value = {
+      artifact_id: "produced",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+    };
+    producer.data.run = {
+      node_id: producer.id,
+      status: "succeeded",
+      error: null,
+      created_at: null,
+      result_fingerprint: "result",
+      outputs: [
+        {
+          port: "out",
+          kind: "single",
+          value,
+          artifacts: [{ ...value, content_hash: null }],
+        },
+      ],
+    };
+    const card = artifactCard(cardCandidate.source);
+    card.data.artifactRef = null;
+    const cardLayer = {
+      ...emptyCards(),
+      nodes: [card],
+      edges: [
+        {
+          id: "card-link-1",
+          source: producer.id,
+          target: card.id,
+          data: { sourcePortName: "out" },
+        },
+      ],
+    };
+    return { producer, cardLayer };
+  }
+
+  it("connects an output card through its producer instead of saving the displayed value", async () => {
+    const addPythonInput = vi.fn();
+    const { producer, cardLayer } = materializedOutput("a", sourceSpec);
+    const h = makeProps({
+      nodes: [producer, python],
+      cardLayer,
+      addPythonInput,
+    });
+    const hook = await renderHook(useCanvasConnections, h.props);
+
+    const valid = hook.result.current.isValidConnection(cardCandidate);
+    hook.result.current.onConnect(cardCandidate);
+
+    expect(valid).toBe(true);
+    expect(addPythonInput).toHaveBeenCalledExactlyOnceWith("python", {
+      name_hint: "out",
+      shape: "one",
+      artifact_type: TEXT_TYPE,
+      required: true,
+      connect_from: {
+        from_node: "a",
+        from_port: "out",
+        collection_mode: "direct",
+        conversion_path: [],
+      },
+    });
+  });
+
+  it("rejects a Python node's own output card as an input", async () => {
+    const addPythonInput = vi.fn();
+    const { producer, cardLayer } = materializedOutput(
+      "python",
+      python.data.spec,
+    );
+    const h = makeProps({ nodes: [producer], cardLayer, addPythonInput });
+    const hook = await renderHook(useCanvasConnections, h.props);
+
+    const valid = hook.result.current.isValidConnection(cardCandidate);
+    hook.result.current.onConnect(cardCandidate);
+
+    expect(valid).toBe(false);
+    expect(addPythonInput).not.toHaveBeenCalled();
+  });
+
+  it("uses a standalone artifact card as an origin with its card ID", async () => {
+    const addPythonInput = vi.fn();
+    const card = artifactCard("card-1");
+    const h = makeProps({
+      nodes: [python],
+      addPythonInput,
+      cardLayer: { ...emptyCards(), nodes: [card] },
+    });
+    const hook = await renderHook(useCanvasConnections, h.props);
+
+    const valid = hook.result.current.isValidConnection(cardCandidate);
+    hook.result.current.onConnect(cardCandidate);
+
+    expect(valid).toBe(true);
+    expect(addPythonInput).toHaveBeenCalledExactlyOnceWith(
+      "python",
+      expect.objectContaining({
+        origin: expect.objectContaining({
+          value: card.data.artifactRef,
+          source_card_ids: ["card-1"],
+        }),
+      }),
+    );
+    expect(h.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+});

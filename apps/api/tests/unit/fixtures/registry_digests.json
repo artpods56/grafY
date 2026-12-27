@@ -52,6 +52,7 @@
   "ocr.recognize_tiff_text@1": "8888da56809837bdc33df6ad0a2d906dfc50b064469598fd9698a2b4ad52c955",
   "ocr.split_tiff_windows@2": "6494156ef7c607c21c73079e5d1f7c5d0ac2a34b04aeb9d0a879e3e149c029d6",
   "ocr.yolo26_text_provider@1": "85630d89070778129824e4aca17de5af27ac2c39a2a2861facc01692d14749f6",
+  "python.execute@1": "d2cc556486ee4964bd23dc0ea5320f06cb33c1d9b793a749eaf4b71e87f399d6",
   "reducto.ocr.provider@1": "025eed49fa0bfeb5298a9835a44695c52c0c9502dfa792ee0d7351124e559916",
   "schema.builder@1": "67e688949ffa0aac69b8792521f6edc6d74fe87913bcd90800fa678f59956f50",
   "schema.import@1": "3f4e5112d2f9298eba225cbe17ce608b47cd51ac964a5e4d84fc0d694fd7116f",

@@ -358,3 +358,13 @@ export interface FeedbackReportSubmission {
   readonly element: FeedbackElement | null;
   readonly client: FeedbackClient;
 }
+
+export type PythonPreviewRequest = Schemas["PythonPreviewRequest"];
+export type PythonPreview = Schemas["PythonPreview"];
+export type PythonApplyRequest = Schemas["PythonApplyRequest"];
+export type PythonApplyResponse = Schemas["PythonApplyResponse"];
+export type PythonAddInputRequest = Schemas["PythonAddInputRequest"];
+export type PythonAddInputResponse = Schemas["PythonAddInputResponse"];
+export type PythonRenamePortRequest = Schemas["PythonRenamePortRequest"];
+export type PythonRenamePortResponse = Schemas["PythonRenamePortResponse"];
+export type PythonDiagnostic = Schemas["PythonDiagnostic"];

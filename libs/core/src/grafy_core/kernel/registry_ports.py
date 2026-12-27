@@ -71,7 +71,7 @@ def resolve_ports(
         inputs = tuple(inputs)
         outputs = tuple(outputs)
         manifest = read_dynamic_ports(
-            settings.get(dynamic_ports_config_field),
+            config.get(dynamic_ports_config_field),
             {port.name for port in inputs}.union(input_fields),
             {port.name for port in outputs}.union(output_fields),
         )

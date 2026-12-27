@@ -739,6 +739,22 @@ class DuplicateNodesCommand(BaseModel):
     kind: Literal["duplicate_nodes"] = "duplicate_nodes"
 
 
+class DynamicPortDeclaration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type: ArtifactTypeKey
+    description: str | None = None
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    required: bool = True
+    shape: PortShape = "one"
+    title: str | None = None
+
+
+class DynamicPortManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inputs: Annotated[list[DynamicPortDeclaration], Field(max_length=256)] = []
+    outputs: Annotated[list[DynamicPortDeclaration], Field(max_length=256)] = []
+
+
 class EvidenceSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
     artifact_id: UUID | None = None
@@ -2087,6 +2103,147 @@ class PutOutputChecksRequest(BaseModel):
     items: Annotated[list[OutputCheckWriteItem], Field(min_length=1, max_length=500)]
     node_id: Annotated[str, Field(min_length=1, max_length=255)]
     port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class PythonAddInputEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    from_node: Annotated[str, Field(min_length=1, max_length=255)]
+    from_port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class PythonAddInputOrigin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    role: Literal["constant", "example"] = "constant"
+    source_card_ids: (
+        list[Annotated[str, Field(min_length=1, max_length=255)] | None] | None
+    ) = None
+    value: ArtifactRef | ArtifactRefSequence
+
+
+class PythonAddInputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type: ArtifactTypeKeyResponse
+    command_id: UUID | None = None
+    connect_from: PythonAddInputEdge | None = None
+    name_hint: str
+    observed_room_epoch: UUID | None = None
+    observed_sequence: Annotated[int, Field(ge=0.0)] | None = None
+    origin: PythonAddInputOrigin | None = None
+    required: bool = True
+    shape: PortShape = "one"
+
+
+class PythonAddInputResponse(BaseModel):
+    code: str
+    code_sha256: str
+    diff: PythonPortDiff
+    edge_id: str | None
+    input_name: str
+    origin_id: str | None
+    ports: DynamicPortManifest
+    room_epoch: UUID
+    sequence: int
+
+
+class PythonApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Annotated[str, Field(max_length=262144)]
+    command_id: UUID | None = None
+    observed_room_epoch: UUID | None = None
+    observed_sequence: Annotated[int, Field(ge=0.0)] | None = None
+    renames: PythonPortRenames | None = None
+
+
+class PythonApplyResponse(BaseModel):
+    code: str
+    code_sha256: str
+    diff: PythonPortDiff
+    ports: DynamicPortManifest
+    room_epoch: UUID
+    sequence: int
+
+
+class PythonDiagnostic(BaseModel):
+    code: str
+    column: int | None = None
+    end_column: int | None = None
+    end_line: int | None = None
+    line: int | None = None
+    message: str
+
+
+class PythonPortDiff(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    added_inputs: list[str] = []
+    added_outputs: list[str] = []
+    affected_cards: list[PythonPortImpact] = Field(default_factory=list)
+    affected_edges: list[PythonPortImpact] = Field(default_factory=list)
+    affected_origins: list[PythonPortImpact] = Field(default_factory=list)
+    affected_views: list[PythonPortImpact] = Field(default_factory=list)
+    removed_inputs: list[str] = []
+    removed_outputs: list[str] = []
+    renamed_inputs: dict[str, str] = Field(default_factory=dict)
+    renamed_outputs: dict[str, str] = Field(default_factory=dict)
+
+
+class PythonPortImpact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["rewritten", "broken"]
+    direction: Literal["input", "output"]
+    id: str
+    new_port: str | None
+    pane_id: str | None = None
+    port: str
+
+
+class PythonPortRenames(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inputs: dict[str, str] = Field(default_factory=dict)
+    outputs: dict[str, str] = Field(default_factory=dict)
+
+
+class PythonPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code_sha256: str
+    diagnostics: list[PythonDiagnostic]
+    diff: PythonPortDiff
+    ports: DynamicPortManifest | None
+    room_epoch: UUID
+    sequence: int
+    valid: bool
+
+
+class PythonPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Annotated[str, Field(max_length=262144)]
+    renames: PythonPortRenames | None = None
+
+
+class PythonRenamePortRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: UUID | None = None
+    direction: Literal["input", "output"]
+    new_name: str
+    observed_room_epoch: UUID | None = None
+    observed_sequence: Annotated[int, Field(ge=0.0)] | None = None
+    old_name: str
+
+
+class PythonRenamePortResponse(BaseModel):
+    code: str
+    code_sha256: str
+    diff: PythonPortDiff
+    ports: DynamicPortManifest
+    rewritten_cards: list[str]
+    rewritten_edges: list[str]
+    rewritten_origins: list[str]
+    rewritten_views: list[str]
+    room_epoch: UUID
+    sequence: int
 
 
 class RefreshNodeCommand(BaseModel):

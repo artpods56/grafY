@@ -1,3 +1,4 @@
+import { ADD_PYTHON_INPUT } from "../authoring/python-editor/python-input";
 import {
   nearestFreeRect,
   skeletonFitsOnCanvas,
@@ -2143,7 +2144,13 @@ function nextWireGhost(
     cards: readonly CellCardModel[];
     surfaces: Readonly<Record<string, CellCardSurfaceData>>;
   },
-): WireGhost {
+): WireGhost | null {
+  // A synthetic input has no declared type for upstream node discovery.
+  if (
+    wire.fromPort.direction === "input" &&
+    wire.fromPort.id === ADD_PYTHON_INPUT
+  )
+    return null;
   const direction = wireDirection(wire.fromPort);
   const landingFor = (slot: CellRect) =>
     nearestFreeRect(
@@ -2237,6 +2244,12 @@ function onConnectEnd(
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "setStoreActivePortKey", key: null });
   if (action.isCancel) return { ...state, phase: IDLE_PHASE };
+  if (
+    !phase.target &&
+    phase.fromPort.direction === "input" &&
+    phase.fromPort.id === ADD_PYTHON_INPUT
+  )
+    return { ...state, phase: IDLE_PHASE };
   // A port is a few pixels wide under a fingertip, and a tap on it draws no
   // pipe: it opens the port chooser on that port.
   const start = phase.touchStartClient;

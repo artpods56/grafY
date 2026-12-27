@@ -7,6 +7,7 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 
+from grafy_workbench.code.plugin import CODE
 from grafy_workbench.eval.plugin import EVAL
 from grafy_workbench.extract.plugin import EXTRACT
 from grafy_workbench.file.plugin import FILES
@@ -30,6 +31,7 @@ BUILTIN_FAMILIES: tuple[Plugin, ...] = (
     FILES,
     OCR,
     EVAL,
+    CODE,
 )
 
 

@@ -1,3 +1,7 @@
+import {
+  ADD_PYTHON_INPUT,
+  PYTHON_OPERATOR,
+} from "../authoring/python-editor/python-input";
 import { areaStepInput } from "./area-step-model";
 import { isSelectArea } from "../authoring/tiff-window-commands";
 import {
@@ -1273,6 +1277,12 @@ export function cellRemotePeersFromParticipants(
 }
 
 export type CellResolvedConnection =
+  | {
+      readonly kind: "python-input";
+      readonly target: string;
+      readonly source: string;
+      readonly sourcePort: string | null;
+    }
   | ({ readonly kind: "workflow" } & GraphConnection)
   | ({ readonly kind: "artifact-card" } & ArtifactCardConnection)
   | {
@@ -1329,6 +1339,22 @@ export function cellConnectionToWorkbenchConnection(
   const sourceEndpoint = sourceNode
     ? resolveCellPortEndpoint(sourceNode, sourcePortId, "output")
     : null;
+  if (
+    targetPortId === ADD_PYTHON_INPUT &&
+    targetNode?.data.spec.operator_id === PYTHON_OPERATOR
+  ) {
+    const fromCard =
+      !sourceNode &&
+      sourcePortId === ARTIFACT_CARD_OUTPUT_HANDLE &&
+      cards.some((card) => card.id === sourceCardId);
+    if (!sourceEndpoint && !fromCard) return null;
+    return {
+      kind: "python-input",
+      target: targetCardId,
+      source: sourceCardId,
+      sourcePort: sourceEndpoint?.portName ?? null,
+    };
+  }
   const targetEndpoint = targetNode
     ? resolveCellPortEndpoint(targetNode, targetPortId, "input")
     : null;

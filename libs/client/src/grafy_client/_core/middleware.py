@@ -67,6 +67,12 @@ class ExceptionMiddleware:
         self._operation = operation
         self._sensitive = sensitive
 
+    def _redact(self, text: str) -> str:
+        for value in self._sensitive:
+            if value:
+                text = text.replace(value, "<redacted>")
+        return text
+
     async def send(self, request: httpx.Request) -> httpx.Response:
         try:
             response = await self._next.send(request)
@@ -76,20 +82,17 @@ class ExceptionMiddleware:
             ) from exc
         if not response.is_error:
             return response
-        detail = _detail(response)
         request_id = response.headers.get("X-Request-ID")
-        for value in self._sensitive:
-            if value:
-                detail = detail.replace(value, "<redacted>")
-                if request_id:
-                    request_id = request_id.replace(value, "<redacted>")
         error = _ERRORS.get(
             response.status_code,
             ServerError if response.is_server_error else GrafyClientError,
         )
-        raise error(
+        failure = error(
             operation=self._operation,
-            detail=detail[:4000],
+            detail=self._redact(_detail(response))[:4000],
             status_code=response.status_code,
-            request_id=request_id,
+            request_id=self._redact(request_id) if request_id else request_id,
         )
+        if isinstance(failure, RequestValidationError):
+            failure.read_problem(response, self._redact)
+        raise failure

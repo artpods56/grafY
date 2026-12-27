@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  AddInputButton,
+  PythonEditor,
+  PythonSummary,
+} from "../../authoring/python-editor/PythonEditor";
+import { ADD_PYTHON_INPUT } from "../../authoring/python-editor/python-input";
 import { targetPortId } from "../cell-adapter-shared";
 import { AreaStepPreview } from "./AreaStepPreview";
 import type { CardPreviewMode } from "../cell-card-geometry";
@@ -1423,6 +1429,8 @@ function CellCardPort({
         : {
             "data-input-node-id": card.id,
             "data-input-port-name": port.portName ?? port.id,
+            "data-add-python-input":
+              port.id === ADD_PYTHON_INPUT ? "true" : undefined,
           }
       : undefined;
   // The stem runs from the plate's outer edge to the well's or ring's rim.
@@ -1823,8 +1831,12 @@ function OperatorConfig({
   hovered = false,
   dragging = false,
   cardTitle,
+  python,
+  pythonStyle,
   ...band
 }: CellConfigBandProps & {
+  python?: OperatorCardSurfaceData["python"];
+  pythonStyle?: React.CSSProperties;
   lodStore?: OperatorLodStore;
   configMode?: OperatorConfigLodMode;
   passive?: boolean;
@@ -1964,18 +1976,41 @@ function OperatorConfig({
     >
       {showFullConfig ? (
         <ConfigDraftTrackerContext value={reportDraft}>
-          <FullConfigBand {...band} className={fullClassName} />
+          {python && (
+            <div className={fullClassName} style={pythonStyle}>
+              <PythonEditor nodeId={band.cardId} source={python} />
+            </div>
+          )}
+          {band.fields.length > 0 && (
+            <FullConfigBand {...band} className={fullClassName} />
+          )}
         </ConfigDraftTrackerContext>
       ) : (
-        <CellConfigSummary
-          fields={band.fields}
-          cardTitle={cardTitle}
-          cardId={band.cardId}
-          className={band.className}
-          style={band.style}
-          onWarm={!passive && lodStore ? handleWarm : undefined}
-          onRequestEdit={() => dispatch({ type: "request-edit" })}
-        />
+        <>
+          {python && (
+            <div
+              className={band.className}
+              style={pythonStyle}
+              onPointerEnter={handleWarm}
+              onPointerDown={() => {
+                if (!passive) dispatch({ type: "request-edit" });
+              }}
+            >
+              <PythonSummary source={python} />
+            </div>
+          )}
+          {band.fields.length > 0 && (
+            <CellConfigSummary
+              fields={band.fields}
+              cardTitle={cardTitle}
+              cardId={band.cardId}
+              className={band.className}
+              style={band.style}
+              onWarm={!passive && lodStore ? handleWarm : undefined}
+              onRequestEdit={() => dispatch({ type: "request-edit" })}
+            />
+          )}
+        </>
       )}
     </div>
   );
@@ -2294,6 +2329,9 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
         >
           {input ? (
             <span
+              data-add-python-input={
+                input.id === ADD_PYTHON_INPUT ? "true" : undefined
+              }
               data-input-node-id={
                 input.kind !== "service" ? card.id : undefined
               }
@@ -2309,7 +2347,9 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 input.kind !== "service" && s.portSlotInputDrop,
               )}
             >
-              {input.configField ? (
+              {input.id === ADD_PYTHON_INPUT ? (
+                <AddInputButton nodeId={card.id} />
+              ) : input.configField ? (
                 <ConfigPortContents
                   port={input}
                   punched={punched}
@@ -2450,8 +2490,17 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           />
         </div>
       )}
-      {configBandStyle && configFields.length > 0 ? (
+      {surface.python || (configBandStyle && configFields.length > 0) ? (
         <OperatorConfig
+          python={surface.python}
+          pythonStyle={
+            layout.pythonBand
+              ? bandStyle(
+                  layout.pythonBand.startRow,
+                  layout.pythonBand.heightCells,
+                )
+              : undefined
+          }
           cardTitle={card.title}
           lodStore={props.configLodStore}
           configMode={
@@ -2473,7 +2522,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           onAutoFillColumns={surface.onAutoFillColumns}
           cardId={card.id}
           onPromote={handlePromoteConfigField}
-          style={configBandStyle}
+          style={configBandStyle ?? {}}
           className={stylex.props(s.band).className}
           onPointerDown={stopMouseCardDrag}
           onChange={handleConfigChange}
