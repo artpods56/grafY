@@ -9,6 +9,7 @@ import {
   CopyPlus,
   Download,
   FileText,
+  GripVertical,
   Hand,
   Layers,
   Link,
@@ -165,6 +166,7 @@ import {
   type CellCardBaseProps,
   type CellCardMenuItem,
 } from "./CellOperatorCard";
+import { useCollectionDrag } from "./use-collection-drag";
 import { InlineJsonArtifact } from "./InlineJsonArtifact";
 import { InlineScalarArtifact } from "./InlineScalarArtifact";
 import { InlineTableArtifact } from "./InlineTableArtifact";
@@ -779,7 +781,26 @@ const s = stylex.create({
     borderBottomColor: RULE,
     fontSize: tokens.fontSizeXs,
   },
+  memberHandle: {
+    height: "100%",
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    minWidth: 0,
+    flexGrow: 1,
+    flexBasis: 0,
+  },
+  draggableMember: {
+    cursor: "grab",
+    userSelect: "none",
+    ":active": { cursor: "grabbing" },
+  },
+  memberGrip: { flexShrink: 0, color: tokens.colorSubtle },
+  draggingMember: { opacity: 0.45 },
+  insertAbove: { boxShadow: `inset 0 2px 0 ${tokens.colorAccent}` },
+  insertBelow: { boxShadow: `inset 0 -2px 0 ${tokens.colorAccent}` },
   memberText: {
+    lineHeight: 1,
     minWidth: 0,
     flexGrow: 1,
     flexBasis: 0,
@@ -3182,6 +3203,7 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
   const count = surface.members.length;
   const plugMove = usePlugMoveStatus();
   const reorder = !props.passive && count > 1 ? props.onReorderPlug : undefined;
+  const drag = useCollectionDrag(surface.members, !!reorder);
   // Each member row matches the port row pitch, starting cleanly under the
   // 23px strip on its port's row. Punched, it runs between the member's hole
   // and the output's, so every row keeps one column.
@@ -3213,58 +3235,83 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
       }
     >
       {reorder ? plugMove.status : null}
-      {surface.members.map((member, index) => (
-        <div
-          key={member.id}
-          data-collection-member={member.id}
-          data-input-node-id={card.id}
-          data-input-plug-port={COLLECTION_PORT}
-          data-input-plug-id={member.id}
-          {...styled(rowBand(index), m.band, s.memberRow)}
-        >
-          <span {...stylex.props(m.indexBadge, zoomInk.micro)}>
-            {index + 1}
-          </span>
-          <TypeDot artifactTypeId={member.artifactTypeId} />
-          <span {...stylex.props(s.memberText, zoomInk.micro)}>
-            <span {...stylex.props(s.memberLabel, m.ellipsis)}>
-              {member.label}
+      {surface.members.map((member, index) => {
+        const source = drag.active?.id === member.id;
+        const target = drag.active?.target;
+        const side = target?.index === index ? target.side : undefined;
+        return (
+          <div
+            key={member.id}
+            data-collection-member={member.id}
+            data-input-node-id={card.id}
+            data-input-plug-port={COLLECTION_PORT}
+            data-input-plug-id={member.id}
+            data-collection-insert={side}
+            {...drag.rowProps(index)}
+            {...styled(
+              rowBand(index),
+              m.band,
+              s.memberRow,
+              source && s.draggingMember,
+              side === "above" && s.insertAbove,
+              side === "below" && s.insertBelow,
+            )}
+          >
+            <span {...stylex.props(m.indexBadge, zoomInk.micro)}>
+              {index + 1}
             </span>
-            <span {...stylex.props(s.memberType, m.ellipsis)}>
-              {member.typeLabel}
+            <TypeDot artifactTypeId={member.artifactTypeId} />
+            <span
+              {...drag.handleProps(member, index)}
+              {...stylex.props(s.memberHandle, !!reorder && s.draggableMember)}
+            >
+              {reorder ? (
+                <span aria-hidden="true" {...stylex.props(s.memberGrip)}>
+                  <GripVertical size={13} />
+                </span>
+              ) : null}
+              <span {...stylex.props(s.memberText, zoomInk.micro)}>
+                <span {...stylex.props(s.memberLabel, m.ellipsis)}>
+                  {member.label}
+                </span>
+                <span {...stylex.props(s.memberType, m.ellipsis)}>
+                  {member.typeLabel}
+                </span>
+              </span>
             </span>
-          </span>
-          {member.meta ? (
-            <span {...stylex.props(s.memberMeta, zoomInk.micro)}>
-              {member.meta}
-            </span>
-          ) : null}
-          {!props.passive && (reorder || onRemoveMember) ? (
-            <PlugActions
-              label={`${member.label} #${index + 1}`}
-              index={index}
-              count={count}
-              announce={plugMove.announce}
-              onRemove={
-                onRemoveMember && (() => onRemoveMember(card.id, member.id))
-              }
-              onMove={
-                reorder &&
-                ((to) => {
-                  const neighbour = surface.members[to];
-                  if (!neighbour) return false;
-                  return reorder(
-                    card.id,
-                    COLLECTION_PORT,
-                    member.id,
-                    neighbour.portIndex,
-                  );
-                })
-              }
-            />
-          ) : null}
-        </div>
-      ))}
+            {member.meta ? (
+              <span {...stylex.props(s.memberMeta, zoomInk.micro)}>
+                {member.meta}
+              </span>
+            ) : null}
+            {!props.passive && (reorder || onRemoveMember) ? (
+              <PlugActions
+                moveRef={source ? drag.moveSource : undefined}
+                label={`${member.label} #${index + 1}`}
+                index={index}
+                count={count}
+                announce={plugMove.announce}
+                onRemove={
+                  onRemoveMember && (() => onRemoveMember(card.id, member.id))
+                }
+                onMove={
+                  reorder &&
+                  ((to) => {
+                    const neighbour = surface.members[to];
+                    if (!neighbour) return false;
+                    return reorder(
+                      card.id,
+                      COLLECTION_PORT,
+                      member.id,
+                      neighbour.portIndex,
+                    );
+                  })
+                }
+              />
+            ) : null}
+          </div>
+        );
+      })}
       {surface.showSparePlug ? (
         <div
           data-collection-spare-plug="true"

@@ -2053,6 +2053,7 @@ export function usePlugMoveStatus() {
 
 /** Positions here are visible rows. Each card resolves them to its own port. */
 export function PlugActions({
+  moveRef,
   label,
   index,
   count,
@@ -2060,6 +2061,7 @@ export function PlugActions({
   onRemove,
   announce,
 }: {
+  moveRef?: React.Ref<(to: number) => void>;
   label: string;
   index: number;
   count: number;
@@ -2089,14 +2091,15 @@ export function PlugActions({
     announce(`Moved ${move.label} to position ${index + 1} of ${count}`);
   }, [index, count, announce]);
 
-  function move(direction: -1 | 1) {
-    const to = index + direction;
-    if (!onMove || to < 0 || to >= count) return;
-    pending.current = { to, label, direction };
+  function moveTo(to: number) {
+    if (!onMove || to < 0 || to >= count || to === index) return;
+    pending.current = { to, label, direction: to < index ? -1 : 1 };
     if (onMove(to) === false) {
       pending.current = null;
     }
   }
+
+  React.useImperativeHandle(moveRef, () => moveTo);
 
   return (
     <span
@@ -2107,7 +2110,7 @@ export function PlugActions({
           return;
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
         event.preventDefault();
-        move(event.key === "ArrowUp" ? -1 : 1);
+        moveTo(index + (event.key === "ArrowUp" ? -1 : 1));
       }}
     >
       {onMove && count > 1 ? (
@@ -2120,7 +2123,7 @@ export function PlugActions({
             title="Move up (Alt+↑)"
             disabled={index === 0}
             onPointerDown={stopCardDrag}
-            onClick={() => move(-1)}
+            onClick={() => moveTo(index - 1)}
           >
             <ChevronUp size={11} />
           </IconButton>
@@ -2132,7 +2135,7 @@ export function PlugActions({
             title="Move down (Alt+↓)"
             disabled={index === count - 1}
             onPointerDown={stopCardDrag}
-            onClick={() => move(1)}
+            onClick={() => moveTo(index + 1)}
           >
             <ChevronDown size={11} />
           </IconButton>

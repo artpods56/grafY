@@ -282,6 +282,213 @@ it.each([
       '[data-collection-member] button[aria-label^="Move "]',
     ),
   ).toBeNull();
+  expect(
+    document.querySelector('[data-collection-member] [draggable="true"]'),
+  ).toBeNull();
   expect(document.querySelector('[aria-live="polite"]')).toBeNull();
   expect(document.querySelector("[data-collection-spare-plug]")).not.toBeNull();
+});
+
+function row(id: string) {
+  const element = document.querySelector<HTMLElement>(
+    `[data-collection-member="${id}"]`,
+  );
+  assert(element);
+  return element;
+}
+
+function handle(id: string) {
+  const element = row(id).querySelector<HTMLElement>('[draggable="true"]');
+  assert(element);
+  return element;
+}
+
+// jsdom has no DragEvent. Supply the native transfer fields the card uses.
+function dragEvent(type: string, clientY = 0) {
+  return Object.assign(
+    new MouseEvent(type, { bubbles: true, cancelable: true, clientY }),
+    { dataTransfer: { setData: vi.fn() } },
+  );
+}
+
+it.each([
+  {
+    from: "a",
+    target: "c",
+    side: "below",
+    y: 120,
+    to: 5,
+    expected: ["first", "gap", "b", "gap2", "c", "a", "tail"],
+    position: 3,
+    focus: "up",
+  },
+  {
+    from: "c",
+    target: "a",
+    side: "above",
+    y: 105,
+    to: 1,
+    expected: ["first", "c", "a", "gap", "b", "gap2", "tail"],
+    position: 1,
+    focus: "down",
+  },
+] as const)(
+  "drags $from $side $target across multiple gaps",
+  ({ from, target, side, y, to, expected, position, focus }) => {
+    const { graph, render, onReorderPlug } = mount([
+      "first",
+      "a",
+      "gap",
+      "b",
+      "gap2",
+      "c",
+      "tail",
+    ]);
+    const source = handle(from);
+    const destination = row(target);
+    vi.spyOn(destination, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 100, 250, 25),
+    );
+    const over = dragEvent("dragover", y);
+
+    React.act(() => {
+      source.dispatchEvent(dragEvent("dragstart"));
+    });
+    React.act(() => {
+      destination.dispatchEvent(over);
+    });
+
+    expect(over.defaultPrevented).toBe(true);
+    expect(destination.dataset.collectionInsert).toBe(side);
+    expect(onReorderPlug).not.toHaveBeenCalled();
+
+    React.act(() => {
+      destination.dispatchEvent(dragEvent("drop", y));
+    });
+    React.act(() => {
+      source.dispatchEvent(dragEvent("dragend"));
+    });
+
+    expect(destination.dataset.collectionInsert).toBeUndefined();
+    expect(onReorderPlug.mock.calls).toEqual([["list", "items", from, to]]);
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      "",
+    );
+
+    const [node_id, port, plug_id, to_index] = onReorderPlug.mock.calls[0]!;
+    const next = applyGraphCommandNormalized(graph, {
+      kind: "reorder_input_plug",
+      node_id,
+      port,
+      plug_id,
+      to_index,
+    });
+    render(next);
+
+    expect(next.nodes[0]?.input_plugs.map((plug) => plug.id)).toEqual(expected);
+    expect(next.edges).toEqual(graph.edges);
+    expect(next.origins).toEqual(graph.origins);
+    expect(document.activeElement).toBe(button(from, focus));
+    expect(
+      document.querySelector('[aria-live="polite"]')?.textContent,
+    ).toContain(`to position ${position} of 3`);
+  },
+);
+
+it("clears insertion on leave and ignores drops on the spare or after cancellation", () => {
+  const { onReorderPlug } = mount(["a", "gap", "b", "c", "tail"]);
+  const source = handle("a");
+  const destination = row("c");
+  const spare = document.querySelector<HTMLElement>(
+    "[data-collection-spare-plug]",
+  )!;
+  const overSpare = dragEvent("dragover");
+  const externalDrop = dragEvent("drop");
+
+  React.act(() => {
+    source.dispatchEvent(dragEvent("dragstart"));
+  });
+  React.act(() => {
+    destination.dispatchEvent(dragEvent("dragover"));
+  });
+  React.act(() => {
+    destination.dispatchEvent(dragEvent("dragleave"));
+  });
+  React.act(() => {
+    spare.dispatchEvent(overSpare);
+    spare.dispatchEvent(dragEvent("drop"));
+  });
+
+  expect(destination.dataset.collectionInsert).toBeUndefined();
+  expect(spare.querySelector('[draggable="true"]')).toBeNull();
+  expect(overSpare.defaultPrevented).toBe(false);
+
+  React.act(() => {
+    destination.dispatchEvent(dragEvent("dragover"));
+  });
+  React.act(() => {
+    source.dispatchEvent(dragEvent("dragend"));
+  });
+  React.act(() => {
+    destination.dispatchEvent(externalDrop);
+  });
+
+  expect(destination.dataset.collectionInsert).toBeUndefined();
+  expect(externalDrop.defaultPrevented).toBe(false);
+  expect(onReorderPlug).not.toHaveBeenCalled();
+});
+
+it("reserves only primary mouse presses on the handle for reordering", () => {
+  const { onPointerDown } = mount(["a", "b", "tail"]);
+  const grip = handle("a");
+
+  // The jsdom PointerEvent shim only reads MouseEvent fields.
+  const mouse = Object.assign(
+    new PointerEvent("pointerdown", { bubbles: true }),
+    { pointerType: "mouse" },
+  );
+  const touch = Object.assign(
+    new PointerEvent("pointerdown", { bubbles: true }),
+    { pointerType: "touch" },
+  );
+
+  grip.dispatchEvent(mouse);
+
+  expect(onPointerDown).not.toHaveBeenCalled();
+
+  grip.dispatchEvent(touch);
+  row("a").dispatchEvent(mouse);
+
+  expect(onPointerDown).toHaveBeenCalledTimes(2);
+});
+
+it("cancels a drag if a remote edit replaces the source row", () => {
+  const { graph, render, onReorderPlug } = mount([
+    "a",
+    "gap",
+    "b",
+    "c",
+    "tail",
+  ]);
+  const source = handle("b");
+  const destination = row("c");
+  const drop = dragEvent("drop");
+
+  React.act(() => {
+    source.dispatchEvent(dragEvent("dragstart"));
+  });
+  React.act(() => {
+    destination.dispatchEvent(dragEvent("dragover"));
+  });
+
+  expect(destination.dataset.collectionInsert).toBe("below");
+
+  render({ ...graph, edges: [] });
+  React.act(() => {
+    destination.dispatchEvent(drop);
+  });
+
+  expect(destination.dataset.collectionInsert).toBeUndefined();
+  expect(drop.defaultPrevented).toBe(false);
+  expect(onReorderPlug).not.toHaveBeenCalled();
 });
