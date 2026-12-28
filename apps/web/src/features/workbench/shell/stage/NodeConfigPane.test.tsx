@@ -957,6 +957,16 @@ const filterSpec: NodeSpec = {
                 in: CASE_INSENSITIVE_OPERATORS,
               },
             },
+            strict_text: {
+              type: "boolean",
+              title: "Strict text matching",
+              default: false,
+              "x-grafy-widget": "switch",
+              "x-grafy-visible-when": {
+                field: "operator",
+                in: ["eq", "neq", "in", "not_in"],
+              },
+            },
           },
           required: ["column", "operator"],
         },
@@ -1038,6 +1048,68 @@ const aggregateSpec: NodeSpec = {
             },
           },
           required: ["operation", "output_column"],
+        },
+      },
+    },
+  },
+};
+
+/** The expanded `table.join@1` config schema, including composite keys. */
+const joinSpec: NodeSpec = {
+  ...spec,
+  operator_id: "table.join",
+  title: "Join tables",
+  inputs: [
+    port({
+      name: "left",
+      title: "Left table",
+      required: true,
+      artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+    port({
+      name: "right",
+      title: "Right table",
+      required: true,
+      artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+  ],
+  outputs: [],
+  config_input_ports: [],
+  config_schema: {
+    type: "object",
+    properties: {
+      how: {
+        type: "string",
+        title: "Join type",
+        enum: ["left", "attach_lineage", "links_only"],
+        default: "left",
+        "x-grafy-enum-labels": {
+          left: "Left",
+          attach_lineage: "Attach lineage",
+          links_only: "Links only",
+        },
+      },
+      keys: {
+        type: "array",
+        title: "Key pairs",
+        default: [],
+        maxItems: 16,
+        items: {
+          type: "object",
+          title: "Key pair",
+          properties: {
+            left: {
+              type: "string",
+              title: "Left key column",
+              "x-grafy-column-from-port": { port: "left" },
+            },
+            right: {
+              type: "string",
+              title: "Right key column",
+              "x-grafy-column-from-port": { port: "right" },
+            },
+          },
+          required: ["left", "right"],
         },
       },
     },
@@ -1268,6 +1340,22 @@ describe("NodeConfigPane object-list: table.filter@1 conditions", () => {
         values: [],
         case_insensitive: false,
       },
+    ]);
+  });
+
+  it("can match text codes strictly in a single filter condition", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...filterPaneProps({ onConfigChange })} />,
+    );
+    const toggle = container.querySelector(
+      '[data-config-field="conditions.0.strict_text"] [role="switch"]',
+    )!;
+
+    click(toggle);
+
+    expect(onConfigChange).toHaveBeenCalledWith("conditions", [
+      expect.objectContaining({ operator: "eq", strict_text: true }),
     ]);
   });
 
@@ -1503,6 +1591,66 @@ describe("NodeConfigPane object-list: table.aggregate@1 aggregations", () => {
       '[data-config-field="aggregations.0.output_column"] input',
     )!;
     expect(input.readOnly).toBe(true);
+  });
+});
+
+describe("NodeConfigPane object-list: table.join@1 composite keys", () => {
+  function joinPaneProps(
+    overrides: Partial<NodeConfigPaneProps> = {},
+  ): NodeConfigPaneProps {
+    return paneProps({
+      spec: joinSpec,
+      title: "Join tables",
+      config: {
+        how: "attach_lineage",
+        keys: [
+          { left: "name", right: "label" },
+          { left: "district", right: "admin_district" },
+        ],
+      },
+      inputSources: {
+        left: { kind: "step", title: "Historical places" },
+        right: { kind: "step", title: "Gazetteer" },
+      },
+      outputStates: {},
+      ...overrides,
+    });
+  }
+
+  it("draws every key as a pair of port-scoped column pickers", () => {
+    const html = renderToStaticMarkup(<NodeConfigPane {...joinPaneProps()} />);
+
+    expect(html).toContain("Attach lineage");
+    expect(html).toContain('data-config-field="keys"');
+    for (const index of [0, 1]) {
+      expect(html).toContain(`data-config-item="keys.${index}"`);
+      expect(html).toContain(`data-config-field="keys.${index}.left"`);
+      expect(html).toContain(`data-config-field="keys.${index}.right"`);
+    }
+    const pairs = html.slice(html.indexOf('data-config-item="keys.0"'));
+    expect(pairs.match(/role="combobox"/g)).toHaveLength(4);
+  });
+
+  it("adds and removes key pairs without falling back to JSON editing", () => {
+    const onConfigChange = vi.fn();
+    const container = mount(
+      <NodeConfigPane {...joinPaneProps({ onConfigChange })} />,
+    );
+
+    click(buttonNamed(container, "Add key pair"));
+    expect(onConfigChange).toHaveBeenCalledWith("keys", [
+      { left: "name", right: "label" },
+      { left: "district", right: "admin_district" },
+      { left: "", right: "" },
+    ]);
+
+    click(buttonNamed(container, "Remove key pair 1"));
+    expect(onConfigChange).toHaveBeenCalledWith("keys", [
+      { left: "district", right: "admin_district" },
+    ]);
+    expect(
+      container.querySelector('[data-config-field="keys"] textarea'),
+    ).toBeNull();
   });
 });
 

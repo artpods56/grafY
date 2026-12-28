@@ -69,6 +69,7 @@ export interface UseStartTableReviewInput {
   readonly openStageDecisionQueue: (
     nodeId: string,
     companionSource?: PaneSource | null,
+    withCandidates?: boolean,
   ) => void;
   /** Clears the empty-review marker (`setEmptyReviewGraph(null)`). */
   readonly clearEmptyReview: () => void;
@@ -215,7 +216,11 @@ export function useStartTableReview(
             type: "info",
           });
           live.clearEmptyReview();
-          live.openStageDecisionQueue(nodeWithConfig.id, plan.companion);
+          live.openStageDecisionQueue(
+            nodeWithConfig.id,
+            plan.companion,
+            plan.withCandidates,
+          );
         } finally {
           if (inFlightOperationIdRef.current === operationId) {
             inFlightOperationIdRef.current = null;

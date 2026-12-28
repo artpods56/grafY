@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
-from typing import BinaryIO, cast
+from typing import BinaryIO, Literal, cast
 from uuid import UUID
 
 import ijson  # pyright: ignore[reportMissingTypeStubs]
@@ -22,6 +22,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
 )
 from grafy_core.artifacts.documents import FILE_ARTIFACTS
+from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.contracts.artifacts import (
     BooleanValuePayload,
     HtmlPage,
@@ -30,13 +31,29 @@ from grafy_core.contracts.artifacts import (
     NumberValuePayload,
 )
 from grafy_core.contracts.code_execution import (
+    MAX_PYTHON_LINEAGE_DECLARATIONS,
+    MAX_PYTHON_LINEAGE_PAIRS,
     PythonExecutionRequest,
     PythonExecutionResult,
+    PythonExplicitLineage,
+    PythonIdentityLineage,
     PythonInputSpec,
+    PythonLineageColumn,
+    PythonLineageDeclaration,
 )
 from grafy_core.contracts.schema import JsonData
-from grafy_core.contracts.table import MAX_TABLE_COLUMNS, Table
-from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
+from grafy_core.contracts.table import (
+    MAX_TABLE_COLUMNS,
+    Table,
+    TableColumnLookupError,
+    resolve_lineage_column,
+)
+from grafy_core.nodes import (
+    MAX_NODE_ERROR_MESSAGE_LENGTH,
+    NodeExecutionContext,
+    PortShape,
+    UserFacingNodeError,
+)
 from grafy_core.ports.storage import ChunkReader
 from grafy_core.raster.codec import verify_staged_png
 from grafy_core.runtime.artifact_values import ArtifactValues, StoredArtifact
@@ -45,6 +62,8 @@ from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.spatial.features import GeoFeatureCollection
 from grafy_core.workers import await_completion
 from pydantic import BaseModel, ValidationError
+
+from grafy_workbench.table.row_matching import match_rows
 
 MAX_STAGED_INPUT_BYTES = 1024 * 1024 * 1024
 MAX_JSON_OUTPUT_MEMBER_BYTES = 32 * 1024 * 1024
@@ -465,6 +484,149 @@ def _validate(
     return validated
 
 
+def _lineage_column_id(
+    table: Table,
+    column: PythonLineageColumn,
+    *,
+    side: Literal["output", "source"],
+    port: str,
+) -> str:
+    try:
+        return resolve_lineage_column(
+            table.columns, column.value, explicit_id=column.kind == "id"
+        )
+    except TableColumnLookupError as exc:
+        message = f"Python lineage {side} port {port!r}. {exc}"
+        raise UserFacingNodeError(message[:MAX_NODE_ERROR_MESSAGE_LENGTH]) from exc
+
+
+def _python_lineage_mappings(
+    request: PythonExecutionRequest,
+    result: PythonExecutionResult,
+    validated: dict[str, list[object]],
+) -> dict[str, list[PortIdentityLineage | PortExplicitLineage]]:
+    """Validate untrusted declarations and resolve them to trusted port mappings."""
+
+    if not result.lineage:
+        return {}
+    if len(result.lineage) > MAX_PYTHON_LINEAGE_DECLARATIONS:
+        raise UserFacingNodeError("Python exceeded the lineage declaration limit.")
+    inputs = {port.name: port for port in request.inputs}
+    outputs = {port.name: port for port in request.outputs}
+    source_tables: dict[Path, Table] = {}
+    mappings: dict[str, list[PortIdentityLineage | PortExplicitLineage]] = {}
+    total_pairs = 0
+
+    def output_table(declaration: PythonLineageDeclaration) -> Table:
+        port = outputs.get(declaration.output)
+        items = validated.get(declaration.output)
+        if (
+            port is None
+            or port.artifact_type.id != "table.data"
+            or port.shape != PortShape.ONE
+            or items is None
+            or len(items) != 1
+            or not isinstance(items[0], Table)
+        ):
+            raise UserFacingNodeError(
+                "Python lineage output must name one returned table."
+            )
+        return items[0]
+
+    def source_table(declaration: PythonLineageDeclaration) -> Table:
+        port = inputs.get(declaration.source)
+        if (
+            port is None
+            or port.artifact_type.id != "table.data"
+            or port.shape != PortShape.ONE
+            or not port.present
+            or len(port.staged_paths) != 1
+        ):
+            raise UserFacingNodeError(
+                "Python lineage source must name one present input table."
+            )
+        path = port.staged_paths[0]
+        cached = source_tables.get(path)
+        if cached is not None:
+            return cached
+        table = read_value("table.data", path)
+        if not isinstance(table, Table):
+            raise UserFacingNodeError("Python lineage source is not a table.")
+        source_tables[path] = table
+        return table
+
+    for declaration in result.lineage:
+        output = output_table(declaration)
+        source = source_table(declaration)
+        mapping: PortIdentityLineage | PortExplicitLineage
+        if isinstance(declaration, PythonIdentityLineage):
+            if len(output.rows) != len(source.rows):
+                raise UserFacingNodeError(
+                    "Python identity lineage requires equal table row counts."
+                )
+            total_pairs += len(output.rows)
+            mapping = PortIdentityLineage(
+                input_port=declaration.source,
+                item_kind="row",
+                count=len(output.rows),
+                role=declaration.role,
+            )
+        elif isinstance(declaration, PythonExplicitLineage):
+            if len(set(declaration.pairs)) != len(declaration.pairs):
+                raise UserFacingNodeError(
+                    "Python explicit lineage contains duplicate row pairs."
+                )
+            for output_index, source_index in declaration.pairs:
+                if output_index >= len(output.rows) or source_index >= len(source.rows):
+                    raise UserFacingNodeError(
+                        "Python explicit lineage references a row outside its table."
+                    )
+            total_pairs += len(declaration.pairs)
+            mapping = PortExplicitLineage(
+                input_port=declaration.source,
+                item_kind="row",
+                pairs=declaration.pairs,
+                role=declaration.role,
+            )
+        else:
+            keys = [
+                (
+                    _lineage_column_id(
+                        output, output_key, side="output", port=declaration.output
+                    ),
+                    _lineage_column_id(
+                        source, source_key, side="source", port=declaration.source
+                    ),
+                )
+                for output_key, source_key in declaration.on
+            ]
+            pairs: list[tuple[int, int]] = []
+            for output_index, source_indices in match_rows(
+                output,
+                source,
+                on=keys,
+                cardinality=declaration.cardinality,
+                strict_text=declaration.strict_text,
+            ):
+                for source_index in source_indices:
+                    total_pairs += 1
+                    if total_pairs > MAX_PYTHON_LINEAGE_PAIRS:
+                        raise UserFacingNodeError(
+                            "Python exceeded the lineage row-pair limit."
+                        )
+                    pairs.append((output_index, source_index))
+            mapping = PortExplicitLineage(
+                input_port=declaration.source,
+                item_kind="row",
+                pairs=tuple(pairs),
+                role=declaration.role,
+            )
+        if total_pairs > MAX_PYTHON_LINEAGE_PAIRS:
+            raise UserFacingNodeError("Python exceeded the lineage row-pair limit.")
+        mappings.setdefault(declaration.output, []).append(mapping)
+    return mappings
+
+
 async def deserialize_outputs(
     request: PythonExecutionRequest,
     result: PythonExecutionResult,
@@ -474,6 +636,9 @@ async def deserialize_outputs(
     cancel = Event()
     validated = await await_completion(
         asyncio.to_thread(_validate, request, result, cancel), cancel_event=cancel
+    )
+    lineage_mappings = await await_completion(
+        asyncio.to_thread(_python_lineage_mappings, request, result, validated)
     )
     sources = [
         source
@@ -492,6 +657,9 @@ async def deserialize_outputs(
                 source.artifact_type, source.schema_version
             ):
                 raise UserFacingNodeError("Invalid Python HTML page source.")
+
+    for output_port, mappings in lineage_mappings.items():
+        context.record_lineage(output_port, output_kind="row", mappings=mappings)
 
     provenance = context.input_provenance or MaterializationProvenance(
         {p.name: _refs(p) for p in request.inputs}

@@ -457,23 +457,47 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                         "full": "Full outer",
                         "left_anti": "Left anti (unmatched)",
                         "left_semi": "Left semi (matched)",
+                        "attach_lineage": "Attach lineage",
+                        "links_only": "Links only",
                     },
                 },
-                "left_key": {
-                    "x-grafy-column-from-port": {"port": "left"},
+                "match_by": {
+                    "x-grafy-widget": "segmented",
+                    "x-grafy-enum-labels": {
+                        "keys": "Key columns",
+                        "position": "Row position",
+                    },
                 },
-                "right_key": {
-                    "x-grafy-column-from-port": {"port": "right"},
+                "keys": {
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
+                },
+                "cardinality": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
+                    "x-grafy-enum-labels": {
+                        "many_to_many": "Many to many",
+                        "one_to_one": "One to one",
+                        "many_to_one": "Many left rows to one right row",
+                        "one_to_many": "One left row to many right rows",
+                    },
                 },
                 "trim_whitespace": {
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "switch",
                 },
                 "case_insensitive": {
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "switch",
                 },
                 "match_empty_keys": {
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "switch",
+                },
+                "strict_text": {
+                    "x-grafy-visible-when": {"field": "match_by", "neq": "position"},
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "switch",
                 },
@@ -488,8 +512,10 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "switch",
                     "x-grafy-visible-when": {
-                        "field": "how",
-                        "in": ["inner", "left", "right", "full"],
+                        "all": [
+                            {"field": "match_by", "neq": "position"},
+                            {"field": "how", "in": ["inner", "left", "right", "full"]},
+                        ],
                     },
                 },
             },
@@ -497,6 +523,7 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
         (
             AggregateTableConfig,
             {
+                "strict_text": {"x-grafy-advanced": True, "x-grafy-widget": "switch"},
                 "sort_by": {"x-grafy-advanced": True},
                 "sort_descending": {
                     "x-grafy-advanced": True,
@@ -524,6 +551,7 @@ def test_config_fields_emit_expected_ui_hints(
     [
         (ExtractSequenceConfig, "match_fields", ["context_field", "record_field"]),
         (MergeByKeyConfig, "column_strategies", ["column", "strategy"]),
+        (JoinTablesConfig, "keys", ["left", "right"]),
         (
             ExpandAbbreviationsConfig,
             "inline_rules",
@@ -543,6 +571,19 @@ def test_mapping_settings_are_editable_lists_of_objects(
     assert setting["default"] == []
     assert item["type"] == "object"
     assert list(item["properties"]) == names
+
+
+def test_filters_offer_strict_text_comparison_for_equality_and_membership() -> None:
+    config = FilterTableConfig.model_json_schema()
+
+    field = config["$defs"]["TableFilterCondition"]["properties"]["strict_text"]
+
+    assert field["default"] is False
+    assert field["x-grafy-widget"] == "switch"
+    assert field["x-grafy-visible-when"] == {
+        "field": "operator",
+        "in": ["eq", "neq", "in", "not_in"],
+    }
 
 
 def test_tiff_artifact_window_has_no_config_visibility_rules() -> None:

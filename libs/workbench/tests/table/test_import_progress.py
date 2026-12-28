@@ -28,7 +28,7 @@ async def test_spreadsheet_import_reports_the_read() -> None:
         TableImportConfig(),
         TableImportInput(file=spreadsheet),
     )
-    assert output.table.rows[0]["column_1"] == "Alpha"
+    assert output.table.rows[0]["name"] == "Alpha"
     assert messages_of(reporter) == ["Reading spreadsheet…"]
 
 

@@ -18,6 +18,7 @@ import { cellConnectionToWorkbenchConnection } from "../../shell/workbench-cell-
 import { ADD_PYTHON_INPUT, PYTHON_OPERATOR } from "./python-input";
 import { PythonContext } from "./use-python-authoring";
 import { CodeArea } from "./CodeArea";
+import { PythonLineageHelp } from "./PythonEditor";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -232,4 +233,34 @@ it("shows a stale signature after preview finds only the saved ports changed", a
 
   expect(host.textContent).toContain("Valid signature");
   expect(host.textContent).toContain("Stale signature");
+});
+
+it("shows shared and differently named keys alongside row lineage examples", () => {
+  const help = mount(<PythonLineageHelp />);
+
+  const examples = help.querySelector("pre")?.textContent;
+
+  expect(examples).toContain("lineage.identity");
+  expect(examples).toContain("lineage.by_key");
+  expect(examples).toContain('output="result", source="records"');
+  expect(examples).toContain('on="id"');
+  expect(examples).toContain('on=["id", "district"]');
+  expect(examples).toContain('output_on=["id", "district"]');
+  expect(examples).toContain('source_on=["number", "district"]');
+  expect(examples).not.toContain("on=[(");
+  expect(examples).toContain("lineage.explicit");
+  expect(examples).toContain("pairs=[(0, 0)]");
+});
+
+it("explains how to disambiguate column names and preserve leading zeros", () => {
+  const help = mount(<PythonLineageHelp />);
+
+  const text = help.textContent;
+
+  expect(text).toContain("Duplicate titles");
+  expect(text).toContain("another column’s title");
+  expect(text).toContain('lineage.column_id("Code__2")');
+  expect(text).toContain("equal-length lists");
+  expect(text).toContain('By default, "001" and "1" are distinct');
+  expect(text).toContain("strict_text=False");
 });

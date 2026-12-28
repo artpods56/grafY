@@ -11,6 +11,7 @@ import {
   type ColumnPickerFieldProps,
   type ColumnPickerState,
 } from "./ColumnPickerField";
+import { CommitOnBlur } from "./CommitOnBlur";
 
 const COLUMNS: readonly ColumnPickerColumn[] = [
   { id: "name", title: "name", value_type: "text" },
@@ -23,6 +24,14 @@ const READY: ColumnPickerState = {
   status: "ready",
   columns: COLUMNS,
   sourceLabel: "Load invoices",
+};
+
+const DUPLICATE_TITLES: ColumnPickerState = {
+  ...READY,
+  columns: [
+    ...COLUMNS,
+    { id: "amount_eur", title: "Amount", value_type: "number" },
+  ],
 };
 
 let container: HTMLDivElement;
@@ -60,6 +69,39 @@ function mount(props: Partial<ColumnPickerFieldProps> = {}) {
     );
   });
   return onChange as ReturnType<typeof vi.fn>;
+}
+
+function ConfigPicker({
+  initial = "",
+  size = "dense",
+  state = READY,
+  onCommit,
+}: {
+  initial?: string;
+  size?: "dense" | "md";
+  state?: ColumnPickerState;
+  onCommit: (next: unknown) => void;
+}) {
+  const [saved, setSaved] = React.useState<unknown>(initial);
+  return (
+    <CommitOnBlur
+      value={saved}
+      onChange={(next) => {
+        setSaved(next);
+        onCommit(next);
+      }}
+    >
+      {(value, change) => (
+        <ColumnPickerField
+          title="Amount column"
+          size={size}
+          value={value}
+          state={state}
+          onChange={change}
+        />
+      )}
+    </CommitOnBlur>
+  );
 }
 
 function input(): HTMLInputElement {
@@ -116,6 +158,223 @@ async function press(target: HTMLElement, key: string) {
 }
 
 describe("ColumnPickerField", () => {
+  it.each(["dense", "md"] as const)(
+    "keeps typing past a complete title and commits the longer title's ID on %s blur",
+    async (size) => {
+      const onCommit = vi.fn();
+      const state: ColumnPickerState = {
+        ...READY,
+        columns: [
+          ...COLUMNS,
+          { id: "gross", title: "Amount due", value_type: "number" },
+        ],
+      };
+      act(() =>
+        root.render(
+          <ConfigPicker size={size} state={state} onCommit={onCommit} />,
+        ),
+      );
+      await act(async () => input().focus());
+
+      for (const character of "Amount due") {
+        await type(input(), input().value + character);
+      }
+
+      expect(input().value).toBe("Amount due");
+      expect(onCommit).not.toHaveBeenCalled();
+
+      await act(async () => input().blur());
+
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith("gross");
+      expect(input().value).toBe("gross");
+    },
+  );
+
+  it("uses the schema available at Enter, with no second write on blur", async () => {
+    const onCommit = vi.fn();
+    const loading: ColumnPickerState = {
+      status: "loading",
+      sourceLabel: "Load invoices",
+    };
+    act(() =>
+      root.render(<ConfigPicker state={loading} onCommit={onCommit} />),
+    );
+    await act(async () => input().focus());
+    await type(input(), "Amount");
+    act(() => root.render(<ConfigPicker state={READY} onCommit={onCommit} />));
+
+    await press(input(), "Enter");
+
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("amount_usd");
+    expect(input().value).toBe("amount_usd");
+
+    await act(async () => input().blur());
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["field", "filter"])(
+    "prefers an exact ID over earlier title matches in the %s",
+    async (target) => {
+      const state: ColumnPickerState = {
+        ...DUPLICATE_TITLES,
+        columns: [
+          ...DUPLICATE_TITLES.columns,
+          { id: "Amount", title: "Total", value_type: "number" },
+        ],
+      };
+      const onChange = mount({ state });
+      if (target === "filter") await openPicker();
+      else await act(async () => input().focus());
+      const field = target === "filter" ? filterInput() : input();
+
+      await type(field, "Amount");
+      await press(field, "Enter");
+
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("Amount");
+    },
+  );
+
+  it.each(["dense", "md"] as const)(
+    "shows the IDs for a duplicate title and waits for an explicit choice on %s",
+    async (size) => {
+      const onCommit = vi.fn();
+      act(() =>
+        root.render(
+          <ConfigPicker
+            size={size}
+            state={DUPLICATE_TITLES}
+            onCommit={onCommit}
+          />,
+        ),
+      );
+      await act(async () => input().focus());
+      await type(input(), "Amount");
+
+      await press(input(), "Enter");
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input().title).toContain("amount_usd, amount_eur");
+      expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+      expect(optionIds()).toEqual(["amount_usd", "amount_eur"]);
+
+      await press(input(), "ArrowUp");
+      await press(input(), "Enter");
+
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith("amount_eur");
+    },
+  );
+
+  it("keeps an unresolved title visible with candidate IDs after blur", async () => {
+    const onCommit = vi.fn();
+    act(() =>
+      root.render(
+        <ConfigPicker size="md" state={DUPLICATE_TITLES} onCommit={onCommit} />,
+      ),
+    );
+    await act(async () => input().focus());
+    await type(input(), "Amount");
+
+    await act(async () => input().blur());
+
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Amount");
+    expect(input().value).toBe("Amount");
+    expect(container.textContent).toContain("amount_usd, amount_eur");
+  });
+
+  it("does not accept an ambiguous title from the popover filter", async () => {
+    const onChange = mount({ state: DUPLICATE_TITLES });
+    await openPicker();
+    await type(filterInput(), "Amount");
+
+    await press(filterInput(), "Enter");
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("amount_usd, amount_eur");
+    expect(optionIds()).toEqual(["amount_usd", "amount_eur"]);
+  });
+
+  it("restores the saved ID on Escape without a pending graph change", async () => {
+    const onCommit = vi.fn();
+    act(() => root.render(<ConfigPicker initial="qty" onCommit={onCommit} />));
+    await act(async () => input().focus());
+    await type(input(), "Amount");
+
+    await press(input(), "Escape");
+    await act(async () => input().blur());
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input().value).toBe("qty");
+  });
+
+  it("skips a write when the typed title resolves back to the saved ID", async () => {
+    const onCommit = vi.fn();
+    act(() =>
+      root.render(<ConfigPicker initial="amount_usd" onCommit={onCommit} />),
+    );
+    await act(async () => input().focus());
+    await type(input(), "Am");
+    await type(input(), "Amount");
+
+    await press(input(), "Enter");
+    await act(async () => input().blur());
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input().value).toBe("amount_usd");
+  });
+
+  it("does not rewrite an untouched title on focus and blur", async () => {
+    const onChange = mount({ value: "Amount" });
+
+    await act(async () => input().focus());
+    await act(async () => input().blur());
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { nullable: true, expected: null },
+    { nullable: false, expected: "" },
+  ])(
+    "keeps the field empty on Enter with nullable=$nullable",
+    async ({ nullable, expected }) => {
+      const onChange = mount({ value: "qty", nullable });
+      await act(async () => input().focus());
+      await type(input(), "");
+
+      await press(input(), "Enter");
+      await act(async () => input().blur());
+
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
+    },
+  );
+
+  it("keeps a name typed before a table has run", async () => {
+    const onCommit = vi.fn();
+    const state: ColumnPickerState = {
+      status: "not_run",
+      sourceLabel: "Load invoices",
+    };
+    act(() => root.render(<ConfigPicker state={state} onCommit={onCommit} />));
+    await act(async () => input().focus());
+    await type(input(), "Amount");
+
+    await press(input(), "Enter");
+
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Amount");
+  });
+
+  it("saves the resolved ID if the pane closes during editing", async () => {
+    const onCommit = vi.fn();
+    act(() => root.render(<ConfigPicker onCommit={onCommit} />));
+    await act(async () => input().focus());
+    await type(input(), "Amount");
+
+    act(() => root.render(null));
+
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("amount_usd");
+  });
+
   it.each(["dense", "md"] as const)(
     "shows titles and types at %s size and stores the column id",
     async (size) => {

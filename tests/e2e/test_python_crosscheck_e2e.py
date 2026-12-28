@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import os
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -35,7 +36,7 @@ from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_workbench.code.docker_runner import deployment_label
 from pydantic import SecretStr
 
-IMAGE = "grafy-python-data-science:local"
+IMAGE = os.environ.get("GRAFY_TEST_PYTHON_IMAGE", "grafy-python-data-science:local")
 ORIGIN = "http://testserver"
 COMPARE = "compare_catalogs"
 FUZZY = "fuzzy_match_descriptions"
@@ -316,38 +317,42 @@ def image_id(tmp_path: Path) -> Iterator[str]:
     assert not remaining.strip()
 
 
-def _upload_catalogs(project: Project) -> None:
+def _place_csv(project: Project, node: str, port: str, source: str) -> None:
     api, workspace = project.api, project.workspace
+    content = source.encode()
+    target = api.uploads.create_upload(
+        workspace_id=workspace,
+        body=wire.CreateUploadRequest(
+            filename=f"{port}.csv", byte_size=len(content), content_type="text/csv"
+        ),
+        headers=project.headers,
+    ).data
+    _ = api.uploads.receive_upload_content(
+        workspace_id=workspace,
+        upload_id=target.upload_id,
+        content=content,
+        headers=project.headers,
+    )
+    uploaded = api.uploads.complete_upload(
+        workspace_id=workspace, upload_id=target.upload_id, headers=project.headers
+    ).data
+    assert uploaded.artifact_type == "file.csv@1" and uploaded.artifact_id
+    project.edit(
+        "place_artifacts",
+        target={"node": node, "port": port},
+        artifacts=[
+            {
+                "artifact_id": str(uploaded.artifact_id),
+                "artifact_type": uploaded.artifact_type,
+                "content_hash": sha256(content).hexdigest(),
+            }
+        ],
+    )
+
+
+def _upload_catalogs(project: Project) -> None:
     for port, source in CATALOGS.items():
-        content = source.encode()
-        target = api.uploads.create_upload(
-            workspace_id=workspace,
-            body=wire.CreateUploadRequest(
-                filename=f"{port}.csv", byte_size=len(content), content_type="text/csv"
-            ),
-            headers=project.headers,
-        ).data
-        _ = api.uploads.receive_upload_content(
-            workspace_id=workspace,
-            upload_id=target.upload_id,
-            content=content,
-            headers=project.headers,
-        )
-        uploaded = api.uploads.complete_upload(
-            workspace_id=workspace, upload_id=target.upload_id, headers=project.headers
-        ).data
-        assert uploaded.artifact_type == "file.csv@1" and uploaded.artifact_id
-        project.edit(
-            "place_artifacts",
-            target={"node": COMPARE, "port": port},
-            artifacts=[
-                {
-                    "artifact_id": str(uploaded.artifact_id),
-                    "artifact_type": uploaded.artifact_type,
-                    "content_hash": sha256(content).hexdigest(),
-                }
-            ],
-        )
+        _place_csv(project, COMPARE, port, source)
 
 
 def _author_steps(project: Project) -> str:
@@ -437,7 +442,12 @@ def _author_steps(project: Project) -> str:
     return renamed.code
 
 
-def _run(project: Project) -> dict[str, wire.InstanceResultResponse]:
+def _run(
+    project: Project,
+    *,
+    steps: tuple[str, ...] = (COMPARE, FUZZY, REPORT),
+    targets: tuple[str, ...] = (),
+) -> dict[str, wire.InstanceResultResponse]:
     api, workspace, project_id = project.api, project.workspace, project.project_id
     path = f"/v1/workspaces/{workspace}/projects/{project_id}/room"
     with api.browser.websocket_connect(path, headers={"Origin": ORIGIN}) as websocket:
@@ -447,7 +457,9 @@ def _run(project: Project) -> dict[str, wire.InstanceResultResponse]:
             started = api.runs.start_run(
                 workspace_id=workspace,
                 project_id=project_id,
-                body=wire.StartRunRequest(targets=[]),
+                body=wire.StartRunRequest(
+                    targets=[wire.RunTargetRequest(node_id=step) for step in targets]
+                ),
                 headers=project.headers,
             ).data
             finished = room.until("run.finished", limit=100, timeout=60)
@@ -461,11 +473,11 @@ def _run(project: Project) -> dict[str, wire.InstanceResultResponse]:
     results = api.runs.get_instance_results(
         workspace_id=workspace,
         project_id=project_id,
-        body=wire.InstanceResultsRequest(node_ids=[COMPARE, FUZZY, REPORT]),
+        body=wire.InstanceResultsRequest(node_ids=list(steps)),
         headers=project.headers,
     ).data
     by_step = {result.instance.key.node_id: result for result in results}
-    assert by_step.keys() == {COMPARE, FUZZY, REPORT}
+    assert by_step.keys() == set(steps)
     for result in results:
         assert result.instance.state == "fresh"
         assert result.result_fingerprint == result.instance.fingerprint
@@ -557,6 +569,124 @@ def _check_outputs(
     ).data
     assert html == f"<h1>{heading}</h1><p>5 verified, 3 exceptions</p>".encode()
     return reports["report_html"]
+
+
+@pytest.mark.parametrize(
+    ("frame", "reverse"),
+    [("pl.DataFrame", "rows.reverse()"), ("pd.DataFrame", "rows.iloc[::-1]")],
+)
+def test_composite_lineage_survives_csv_dataframe_and_map(
+    project: Project, image_id: str, frame: str, reverse: str
+) -> None:
+    project.edit(
+        "add_nodes",
+        nodes=[
+            {"id": "register", "operator_id": "table.import", "operator_version": 1},
+            {"id": "index", "operator_id": "table.import", "operator_version": 1},
+            {
+                "id": "links",
+                "operator_id": "table.join",
+                "operator_version": 1,
+                "config": {
+                    "how": "links_only",
+                    "keys": [
+                        {"left": "nr__2", "right": "number"},
+                        {"left": "district", "right": "area"},
+                    ],
+                    "cardinality": "one_to_one",
+                },
+            },
+            {
+                "id": "points",
+                "operator_id": "gis.table.to_features",
+                "operator_version": 1,
+                "config": {"geometry_mode": "lon_lat"},
+            },
+        ],
+    )
+    code = f"""
+def run(rows: {frame}) -> {frame}:
+    lineage.by_key(
+        output="result", source="rows",
+        on=[lineage.column_id("nr__2"), "district"], cardinality="one_to_one",
+    )
+    return {reverse}
+"""
+    project.api.catalog.apply_python_code(
+        workspace_id=project.workspace,
+        project_id=project.project_id,
+        node_id=COMPARE,
+        body=wire.PythonApplyRequest(code=code),
+        headers=project.headers,
+    )
+    _place_csv(
+        project,
+        "register",
+        "file",
+        "nr,nr,district,longitude,latitude\n"
+        "x,001,A,20,51\nx,1,A,21,52\nx,001,B,22,53\n",
+    )
+    _place_csv(project, "index", "file", "area,number\nA,1\nA,001\nB,001\n")
+    for source, output, target, port in (
+        ("docker", "environment", COMPARE, "environment"),
+        ("register", "table", COMPARE, "rows"),
+        (COMPARE, "result", "links", "left"),
+        ("index", "table", "links", "right"),
+        (COMPARE, "result", "points", "table"),
+    ):
+        project.edit(
+            "connect",
+            source={"node": source, "port": output},
+            target={"node": target, "port": port},
+        )
+
+    results = _run(
+        project,
+        steps=("register", "index", COMPARE, "links", "points"),
+        targets=("links", "points"),
+    )
+
+    refs: dict[str, UUID] = {}
+    for step, result in results.items():
+        assert result.outputs
+        (ref,) = result.outputs.values()
+        assert isinstance(ref, wire.ArtifactRef)
+        refs[step] = ref.artifact_id
+    schema = project.api.artifacts.get_table_artifact_schema(
+        workspace_id=project.workspace, artifact_id=refs[COMPARE]
+    ).data
+    assert [(col.id, col.title) for col in schema.columns] == [
+        ("nr__1", "nr"),
+        ("nr__2", "nr"),
+        ("district", "district"),
+        ("longitude", "longitude"),
+        ("latitude", "latitude"),
+    ]
+
+    point = wire.LineageItemLocatorModel(kind="feature", index=2)
+    original = wire.LineageItemLocatorModel(kind="row", index=0)
+    indexed = wire.LineageItemLocatorModel(kind="row", index=1)
+    for source, selected, target, expected in (
+        ("points", point, "register", original),
+        ("register", original, "points", point),
+        ("index", indexed, "points", point),
+        ("points", point, "index", indexed),
+    ):
+        response = project.api.artifacts.resolve_artifact_lineage(
+            workspace_id=project.workspace,
+            body=wire.ResolveLineageRequest(
+                source_artifact_id=refs[source],
+                items=[selected],
+                target_artifact_ids=[refs[target]],
+                graph_artifact_ids=list(refs.values()),
+            ),
+            headers=project.headers,
+        )
+
+        matches = response.data.targets[str(refs[target])].matches
+        assert [(match.kind, match.index) for match in matches] == [
+            (expected.kind, expected.index)
+        ]
 
 
 def test_catalog_crosscheck_and_report_refresh(

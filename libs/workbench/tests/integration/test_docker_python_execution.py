@@ -3,26 +3,34 @@
 import asyncio
 import gzip
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from collections.abc import Iterator
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from grafy_core.artifacts import ArtifactTypeKey, NodeInput
 from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
 from grafy_core.artifacts.documents import FILE_ARTIFACTS, BlobFile, PngFile
+from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.code.python_ast import analyze_python_source
 from grafy_core.contracts.code_execution import (
     CodeExecutionEnvironmentSpec,
     CodeExecutionPolicy,
     PythonExecutionRequest,
+    PythonExplicitLineage,
+    PythonIdentityLineage,
     PythonInputSpec,
+    PythonKeyLineage,
+    PythonLineageColumn,
     PythonOutputSpec,
 )
 from grafy_core.contracts.files import BLOB_FILE, PNG_FILE
@@ -51,10 +59,10 @@ from grafy_workbench.code.python_execute import (
     PythonExecuteInput,
     PythonExecuteNode,
 )
-from grafy_workbench.code.serialization import read_value
+from grafy_workbench.code.serialization import deserialize_outputs, read_value
 from PIL import Image
 
-IMAGE = "grafy-python-data-science:local"
+IMAGE = os.environ.get("GRAFY_TEST_PYTHON_IMAGE", "grafy-python-data-science:local")
 SPEC = CodeExecutionEnvironmentSpec(IMAGE, "Test", max_log_bytes=32)
 SERVICE = DockerPythonExecution("docker", "test", SPEC, 1024, 1, 20)
 CONTEXT = NodeExecutionContext(workspace_id=uuid4())
@@ -142,6 +150,11 @@ def run() -> int:
 
         assert result.stderr == "x" * 32
         assert result.output_files["result"][0].read_text() == "42"
+    with tarfile.open(root / "1" / "output.tar") as archive:
+        result_stream = archive.extractfile("result.json")
+        assert result_stream is not None
+        protocol = json.load(result_stream)
+    assert "lineage" not in protocol
 
 
 @pytest.mark.parametrize("cancel", [True, False])
@@ -275,6 +288,342 @@ def run(a: pl.DataFrame, b: pd.DataFrame, c: Table, nums: list[int], optional: s
     ]
     assert [path.read_text() for path in result.output_files["values"]] == ["8", "14"]
     assert "absent" not in result.output_files
+
+
+@pytest.mark.parametrize("names", ['["duplicate", "duplicate"]', '[1, "1"]'])
+async def test_pandas_columns_must_be_unique_before_converting_to_records(
+    root: Path, names: str
+) -> None:
+    code = f"""
+def run() -> pd.DataFrame:
+    return pd.DataFrame([[11, 12]], columns={names})
+"""
+    request = PythonExecutionRequest(
+        code,
+        "",
+        (),
+        (PythonOutputSpec("result", TABLE, PortShape.ONE, True, "value"),),
+        root,
+    )
+
+    with pytest.raises(UserFacingNodeError, match="column names must be unique"):
+        await SERVICE.execute(request, context=CONTEXT)
+
+
+async def test_dataframe_titles_follow_the_declared_sources_per_output(
+    root: Path,
+) -> None:
+    code = """
+class Frames(NamedTuple):
+    original: pl.DataFrame
+    mixed: pl.DataFrame
+    unrelated: pl.DataFrame
+
+def run(a: pl.DataFrame, b: pl.DataFrame) -> Frames:
+    lineage.identity(output="mixed", source="a")
+    lineage.identity(output="mixed", source="b")
+    return Frames(a, a + b, pl.DataFrame({"first": [0]}))
+"""
+    sources: list[PythonInputSpec] = []
+    for port, title in (("a", "Population"), ("b", "Area")):
+        source = root / port
+        source.write_text(
+            json.dumps(
+                {
+                    "columns": [
+                        {"id": "first", "title": title},
+                        {"id": "second", "title": "Count"},
+                    ],
+                    "rows": [{"first": 1, "second": 5}],
+                }
+            )
+        )
+        sources.append(
+            PythonInputSpec(
+                port,
+                TABLE,
+                PortShape.ONE,
+                staged_paths=(source,),
+                annotation_hint="polars",
+            )
+        )
+    request = PythonExecutionRequest(
+        code,
+        "",
+        tuple(sources),
+        tuple(
+            PythonOutputSpec(port, TABLE, PortShape.ONE, True, "value")
+            for port in ("original", "mixed", "unrelated")
+        ),
+        root,
+        return_mode="namedtuple",
+    )
+
+    result = await SERVICE.execute(request, context=CONTEXT)
+
+    titles: dict[str, list[str]] = {}
+    for port, paths in result.output_files.items():
+        table = read_value("table.data", paths[0])
+        assert isinstance(table, Table)
+        titles[port] = [column.title for column in table.columns]
+    assert titles == {
+        "original": ["Population", "Count"],
+        "mixed": ["first", "Count"],
+        "unrelated": ["first"],
+    }
+
+
+async def test_lineage_api_round_trips_all_declaration_kinds(root: Path) -> None:
+    code = """
+class Outputs(NamedTuple):
+    matched: Table
+    same: Table
+
+def run(source: Table) -> Outputs:
+    matched = {
+        "columns": source["columns"],
+        "rows": [dict(row) for row in reversed(source["rows"])],
+    }
+    lineage.by_key(
+        output="matched",
+        source="source",
+        on=["District", lineage.column_id("name")],
+        cardinality="one_to_one",
+        role="key",
+    )
+    lineage.explicit(
+        output="matched", source="source", pairs=[(0, 1), (1, 0)], role="exact"
+    )
+    lineage.identity(output="same", source="source", role="copy")
+    source["rows"][0]["name"] = "mutated only inside the sandbox"
+    return Outputs(matched, source)
+"""
+    source = root / "source"
+    source.write_text(
+        json.dumps(
+            {
+                "columns": [
+                    {"id": "district", "title": "District"},
+                    {"id": "name", "title": "Name"},
+                ],
+                "rows": [
+                    {"district": "A", "name": "One"},
+                    {"district": "A", "name": "Two"},
+                ],
+            }
+        )
+    )
+    request = PythonExecutionRequest(
+        code,
+        "",
+        (
+            PythonInputSpec(
+                "source",
+                TABLE,
+                PortShape.ONE,
+                staged_paths=(source,),
+                annotation_hint="table",
+            ),
+        ),
+        (
+            PythonOutputSpec("matched", TABLE, PortShape.ONE, True, "value"),
+            PythonOutputSpec("same", TABLE, PortShape.ONE, True, "value"),
+        ),
+        root,
+        return_mode="namedtuple",
+    )
+
+    result = await SERVICE.execute(request, context=CONTEXT)
+    context = NodeExecutionContext(
+        workspace_id=uuid4(), input_provenance=MaterializationProvenance({})
+    )
+    await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    district = PythonLineageColumn(kind="auto", value="District")
+    name = PythonLineageColumn(kind="id", value="name")
+    assert result.lineage == (
+        PythonKeyLineage(
+            output="matched",
+            source="source",
+            on=((district, district), (name, name)),
+            cardinality="one_to_one",
+            role="key",
+        ),
+        PythonExplicitLineage(
+            output="matched",
+            source="source",
+            pairs=((0, 1), (1, 0)),
+            role="exact",
+        ),
+        PythonIdentityLineage(output="same", source="source", role="copy"),
+    )
+    assert context.output_lineage["matched"].mappings == (
+        PortExplicitLineage(
+            input_port="source",
+            item_kind="row",
+            pairs=((0, 1), (1, 0)),
+            role="key",
+        ),
+        PortExplicitLineage(
+            input_port="source",
+            item_kind="row",
+            pairs=((0, 1), (1, 0)),
+            role="exact",
+        ),
+    )
+    assert context.output_lineage["same"].mappings == (
+        PortIdentityLineage(input_port="source", item_kind="row", count=2, role="copy"),
+    )
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        'on="Code"',
+        'on=["Code", "District"]',
+        'output_on="Code", source_on=lineage.column_id("column_3")',
+        'output_on=[lineage.column_id("code"), "District"], '
+        'source_on=[lineage.column_id("column_3"), "district"]',
+    ],
+)
+async def test_lineage_matches_original_input_and_verified_output(
+    root: Path, keys: str
+) -> None:
+    code = f"""
+def run(rows: Table) -> Table:
+    rows["columns"][0]["title"] = "changed in Python"
+    rows["rows"][0]["column_3"] = "changed in Python"
+    lineage.by_key(output="result", source="rows", {keys}, strict_text=True)
+    return {{
+        "columns": [
+            {{"id": "code", "title": "Code"}},
+            {{"id": "area", "title": "District"}},
+        ],
+        "rows": [{{"code": "01", "area": "A"}}],
+    }}
+"""
+    source = root / "source"
+    source.write_text(
+        json.dumps(
+            {
+                "columns": [
+                    {"id": "column_3", "title": "Code"},
+                    {"id": "district", "title": "District"},
+                    {"id": "other", "title": "column_3"},
+                ],
+                "rows": [
+                    {"column_3": "01", "district": "A", "other": "1"},
+                    {"column_3": "1", "district": "A", "other": "01"},
+                ],
+            }
+        )
+    )
+    request = PythonExecutionRequest(
+        code,
+        "",
+        (
+            PythonInputSpec(
+                "rows",
+                TABLE,
+                PortShape.ONE,
+                staged_paths=(source,),
+                annotation_hint="table",
+            ),
+        ),
+        (PythonOutputSpec("result", TABLE, PortShape.ONE, True, "value"),),
+        root,
+    )
+    context = NodeExecutionContext(
+        workspace_id=uuid4(), input_provenance=MaterializationProvenance({})
+    )
+
+    result = await SERVICE.execute(request, context=context)
+    await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert context.output_lineage["result"].mappings == (
+        PortExplicitLineage(input_port="rows", item_kind="row", pairs=((0, 0),)),
+    )
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        "",
+        'on=[("out", "in")]',
+        'on=[["out", "in"]]',
+        'on=("a", "b")',
+        'on={"kind": "id", "value": "a"}',
+        'on="a", output_on="a", source_on="b"',
+        'output_on="a"',
+        'source_on="a"',
+        'output_on="a", source_on=["b"]',
+        'output_on=["a"], source_on=["b", "c"]',
+        "on=[]",
+        'on=["a"] * 17',
+        'on=lineage.column_id("")',
+        'on=lineage.column_id("x" * 256)',
+        'on="x" * 1025',
+    ],
+)
+async def test_lineage_rejects_invalid_key_syntax(root: Path, keys: str) -> None:
+    code = f"""
+def run() -> int:
+    lineage.by_key(output="result", source="rows", {keys})
+    return 0
+"""
+    request = request_for(root, code)
+
+    with pytest.raises(
+        UserFacingNodeError, match=r"lineage\.by_key.*on=.*output_on=.*source_on="
+    ):
+        await SERVICE.execute(request, context=CONTEXT)
+
+
+@pytest.mark.parametrize("option", ["strict_text=1", 'cardinality="all"'])
+async def test_lineage_rejects_invalid_key_options(root: Path, option: str) -> None:
+    code = f"""
+def run() -> int:
+    lineage.by_key(output="result", source="rows", on="Code", {option})
+    return 0
+"""
+    request = request_for(root, code)
+
+    with pytest.raises(UserFacingNodeError, match="strict_text.*cardinality"):
+        await SERVICE.execute(request, context=CONTEXT)
+
+
+async def test_maximum_explicit_lineage_uses_a_bounded_sidecar(root: Path) -> None:
+    code = """
+def run(source: Table) -> Table:
+    lineage.explicit(
+        output="result", source="source", pairs=[(99999, 99999)] * 100000
+    )
+    return {"columns": [], "rows": []}
+"""
+    source = root / "source"
+    source.write_text('{"columns":[],"rows":[]}')
+    request = PythonExecutionRequest(
+        code,
+        "",
+        (
+            PythonInputSpec(
+                "source",
+                TABLE,
+                PortShape.ONE,
+                staged_paths=(source,),
+                annotation_hint="table",
+            ),
+        ),
+        (PythonOutputSpec("result", TABLE, PortShape.ONE, True, "value"),),
+        root,
+    )
+
+    result = await SERVICE.execute(request, context=CONTEXT)
+
+    (declaration,) = result.lineage
+    assert isinstance(declaration, PythonExplicitLineage)
+    assert len(declaration.pairs) == 100_000
+    assert (root / "output.tar").stat().st_size < SPEC.max_output_bytes
 
 
 async def test_real_output_limit_removes_container(root: Path) -> None:

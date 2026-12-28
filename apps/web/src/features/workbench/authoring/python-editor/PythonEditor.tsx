@@ -67,6 +67,16 @@ const s = stylex.create({
     backgroundColor: tokens.colorSurfaceRaised,
     borderRadius: tokens.radiusSm,
   },
+  helpCode: {
+    margin: 0,
+    padding: "8px",
+    overflowX: "auto",
+    whiteSpace: "pre-wrap",
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.fontSizeXs,
+    backgroundColor: tokens.colorSurfaceRaised,
+    borderRadius: tokens.radiusSm,
+  },
   details: {
     maxHeight: "38%",
     overflow: "auto",
@@ -109,6 +119,53 @@ const s = stylex.create({
   heading: { margin: 0, fontSize: tokens.fontSizeSm, fontWeight: 600 },
   error: { color: tokens.colorDanger },
 });
+
+const PYTHON_LINEAGE_EXAMPLE = `# Shared keys (or on="id" for one)
+lineage.by_key(
+    output="result", source="records",
+    on=["id", "district"],
+)
+
+# Different names, same key order
+lineage.by_key(
+    output="result", source="records",
+    output_on=["id", "district"],
+    source_on=["number", "district"],
+)
+
+# Same rows in the same order
+lineage.identity(output="result", source="records")
+
+# Zero-based (output, input) indices
+lineage.explicit(
+    output="result", source="records",
+    pairs=[(0, 0)],
+)`;
+
+/** Concise sandbox API reference shown beside the expanded Python editor. */
+export function PythonLineageHelp() {
+  const headingId = React.useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <h3 id={headingId} {...stylex.props(s.heading)}>
+        Record lineage
+      </h3>
+      <p {...stylex.props(s.muted)}>
+        Choose one example inside <code>run()</code> and replace the port and
+        column names. Each string must identify one column by ID or title.
+        Duplicate titles and IDs that match another column’s title raise an
+        error. Use <code>{'lineage.column_id("Code__2")'}</code> to specify an
+        ID.
+      </p>
+      <p {...stylex.props(s.muted)}>
+        For different names, use equal-length lists in the same order. By
+        default, <code>{'"001"'}</code> and <code>{'"1"'}</code> are distinct.
+        Set <code>strict_text=False</code> to compare numeric strings by value.
+      </p>
+      <pre {...stylex.props(s.helpCode)}>{PYTHON_LINEAGE_EXAMPLE}</pre>
+    </section>
+  );
+}
 
 export function AddInputButton({ nodeId }: { nodeId: string }) {
   const session = React.useContext(PythonContext);
@@ -269,6 +326,7 @@ function Ports({
           })}
         </React.Fragment>
       ))}
+      <PythonLineageHelp />
     </aside>
   );
 }

@@ -67,6 +67,21 @@ export function sameLiveToolTarget(
   return liveToolSourceKey(a) === liveToolSourceKey(b);
 }
 
+/** The same review supplies the items and their linked candidate table. */
+export type DecisionQueueSource = {
+  readonly kind: "decision-queue";
+  readonly nodeId: string;
+  readonly role?: "candidates";
+};
+
+export function isDecisionTable(
+  source: PaneSource | undefined,
+): source is DecisionQueueSource & { readonly role?: undefined } {
+  return source?.kind === "decision-queue" && !source.role;
+}
+
+export const DECISION_ITEMS_SPLIT_RATIO = 0.6;
+
 /** What a pane shows. Each variant names the record it needs and nothing else. */
 export type PaneSource =
   | {
@@ -83,7 +98,7 @@ export type PaneSource =
     }
   | { readonly kind: "node"; readonly nodeId: string }
   | { readonly kind: "review-slot"; readonly role: "source" | "output" }
-  | { readonly kind: "decision-queue"; readonly nodeId: string }
+  | DecisionQueueSource
   | LiveToolSource
   /** The Graph as an interactive data-flow map that drives the other panes. */
   | { readonly kind: "flow" }

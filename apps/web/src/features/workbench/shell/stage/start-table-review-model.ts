@@ -174,6 +174,7 @@ export interface TableReviewInsertPlan {
   readonly commands: readonly GraphCommand[];
   /** The map the decision queue opens beside, or null for a full-width pane. */
   readonly companion: PaneSource | null;
+  readonly withCandidates: boolean;
 }
 
 /**
@@ -257,5 +258,5 @@ export function buildTableReviewInsertPlan(
       cardEdges,
       registry,
     });
-  return { commands, companion };
+  return { commands, companion, withCandidates: Boolean(candidatesPort) };
 }

@@ -17,12 +17,15 @@ from threading import Event
 from uuid import uuid4
 
 from grafy_core.contracts.code_execution import (
+    MAX_PYTHON_LINEAGE_DECLARATIONS,
     CodeExecutionEnvironmentSpec,
     PythonEnvironmentMetadata,
     PythonExecution,
     PythonExecutionRequest,
     PythonExecutionResult,
+    PythonLineageDeclaration,
 )
+from grafy_core.contracts.table import MAX_TABLE_KEY_PAIRS
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_core.workers import await_completion
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,6 +40,20 @@ _CHUNK = 64 * 1024
 _IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 _MEMBER = re.compile(r"o[0-9]+_[0-9]+\.(?:png|json|bin)")
 _INVALID = "Python returned an invalid output archive."
+_LINEAGE_MEMBER = "lineage.json"
+_MAX_LINEAGE_MEMBER_BYTES = 8 * 1024 * 1024
+_RUNTIME_ERRORS = {
+    "DuplicateDataFrameColumns": "DataFrame column names must be unique as text.",
+    "InvalidLineageKeys": (
+        'In lineage.by_key, use on="Name" or both output_on="Name" and source_on="Code". '
+        f"For composite keys, use equal-length lists of 1 to {MAX_TABLE_KEY_PAIRS} columns. "
+        'Each column must be a name or lineage.column_id("Code__2").'
+    ),
+    "InvalidLineageOptions": (
+        "In lineage.by_key, strict_text must be True or False and cardinality must "
+        "be one_to_one, one_to_many, many_to_one or many_to_many."
+    ),
+}
 
 
 class _ContainerMissing(OSError):
@@ -330,7 +347,11 @@ def extract_archive(
                 or len(files) > 10_000
                 or not 0 <= info.size <= limit
                 or (name == "result.json" and info.size > 1024 * 1024)
-                or (name != "result.json" and not _MEMBER.fullmatch(name))
+                or (name == _LINEAGE_MEMBER and info.size > _MAX_LINEAGE_MEMBER_BYTES)
+                or (
+                    name not in {"result.json", _LINEAGE_MEMBER}
+                    and not _MEMBER.fullmatch(name)
+                )
             ):
                 raise UserFacingNodeError(_INVALID)
             limit -= info.size
@@ -353,10 +374,18 @@ class _Result(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     status: str
     outputs: dict[str, list[str]] = Field(default_factory=dict)
+    lineage: str | None = None
     peak_memory_bytes: int | None = Field(default=None, ge=0, le=2**63 - 1)
     error_type: str = ""
     message: str = ""
     traceback: str = ""
+
+
+class _LineageResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    declarations: list[PythonLineageDeclaration] = Field(
+        max_length=MAX_PYTHON_LINEAGE_DECLARATIONS
+    )
 
 
 def _read_result(
@@ -365,15 +394,29 @@ def _read_result(
     limit: int,
     code: int,
     cancel_event: Event,
-) -> tuple[dict[str, tuple[Path, ...]], int | None]:
+) -> tuple[
+    dict[str, tuple[Path, ...]], int | None, tuple[PythonLineageDeclaration, ...]
+]:
     if code and not path.stat().st_size:
         raise UserFacingNodeError(
             "Python stopped before returning a result. Check the memory and process limits."
         )
     files = extract_archive(path, request.workdir / "outputs", limit, cancel_event)
     result = _Result.model_validate_json(files.pop("result.json").read_bytes())
+    if result.lineage is None:
+        lineage: tuple[PythonLineageDeclaration, ...] = ()
+    else:
+        if result.lineage != _LINEAGE_MEMBER:
+            raise UserFacingNodeError(_INVALID)
+        lineage_path = files.pop(result.lineage, None)
+        if lineage_path is None:
+            raise UserFacingNodeError(_INVALID)
+        parsed = _LineageResult.model_validate_json(lineage_path.read_bytes())
+        lineage = tuple(parsed.declarations)
     if result.status == "error":
         # Neither an arbitrary exception message nor its traceback is safe to publish.
+        if message := _RUNTIME_ERRORS.get(result.error_type):
+            raise UserFacingNodeError(message)
         kind = (
             result.error_type
             if result.error_type
@@ -419,7 +462,7 @@ def _read_result(
         paths[port.name] = tuple(files.pop(name) for name in names)
     if files or result.outputs:
         raise UserFacingNodeError(_INVALID)
-    return paths, result.peak_memory_bytes
+    return paths, result.peak_memory_bytes, lineage
 
 
 @dataclass(frozen=True, slots=True)
@@ -531,7 +574,7 @@ class DockerPythonExecution(PythonExecution):
         try:
             code, logs = await asyncio.wait_for(self._run(request, digest), timeout)
             cancel = Event()
-            files, peak = await await_completion(
+            files, peak, lineage = await await_completion(
                 asyncio.to_thread(
                     _read_result,
                     request,
@@ -553,5 +596,12 @@ class DockerPythonExecution(PythonExecution):
                 "Could not run Python or read its output. Check the Docker runtime and declared outputs."
             ) from None
         return PythonExecutionResult(
-            {}, "", logs, time.monotonic() - start, peak, digest, files
+            {},
+            "",
+            logs,
+            time.monotonic() - start,
+            peak,
+            digest,
+            files,
+            lineage,
         )

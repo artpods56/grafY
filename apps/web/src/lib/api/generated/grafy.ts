@@ -6426,7 +6426,7 @@ export interface components {
              * Relationship
              * @enum {string}
              */
-            readonly relationship: "downstream" | "upstream" | "sibling";
+            readonly relationship: "downstream" | "upstream" | "sibling" | "linked";
             /** Roles */
             readonly roles?: readonly string[];
             /** Via Input Ports */
@@ -6652,7 +6652,7 @@ export interface components {
              * Relationship
              * @enum {string}
              */
-            readonly relationship: "self" | "downstream" | "upstream" | "sibling" | "unrelated";
+            readonly relationship: "self" | "downstream" | "upstream" | "sibling" | "linked" | "unrelated";
             /**
              * Status
              * @enum {string}

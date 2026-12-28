@@ -1,35 +1,49 @@
 """Join two tables on key columns with SQL-style match semantics."""
 
 import asyncio
-from typing import Annotated, Any, Literal, final, override
+from collections.abc import Iterator, Sequence
+from typing import Annotated, Literal, Self, final, override
 
-from pydantic import Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.artifacts.lineage import PortExplicitLineage
+from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.contracts.table import (
     MAX_TABLE_COLUMNS,
+    MAX_TABLE_KEY_PAIRS,
+    RowMatchCardinality,
     Table,
     TableColumn,
-    TableValue,
+    TableValueType,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.nodes.config_ui import field_ui, when_field_in
+from grafy_core.nodes.config_ui import field_ui, when_all, when_field_in, when_field_neq
 from grafy_core.plugins import NodeCachePolicy
 from grafy_workbench.table.declaration import TABLES
-from grafy_workbench.table.record_columns import ColumnId, Row
+from grafy_workbench.table.record_columns import Row
 from grafy_workbench.table.relational_helpers import (
-    canonical_scalar_key,
-    require_columns_bounded,
+    ColumnReference,
+    resolve_column_ids,
     safe_column_id,
 )
+from grafy_workbench.table.row_matching import match_rows
 
 MAX_JOIN_OUTPUT_ROWS = 100_000
 MAX_JOIN_OUTPUT_CELLS = 2_000_000
 
-type JoinHow = Literal["inner", "left", "right", "full", "left_anti", "left_semi"]
+type JoinHow = Literal[
+    "inner",
+    "left",
+    "right",
+    "full",
+    "left_anti",
+    "left_semi",
+    "attach_lineage",
+    "links_only",
+]
 
 _OUTER_MODES: tuple[str, ...] = ("inner", "left", "right", "full")
+_BY_KEY = when_field_neq("match_by", "position")
 
 _HOW_LABELS: dict[str, str] = {
     "inner": "Inner",
@@ -38,38 +52,101 @@ _HOW_LABELS: dict[str, str] = {
     "full": "Full outer",
     "left_anti": "Left anti (unmatched)",
     "left_semi": "Left semi (matched)",
+    "attach_lineage": "Attach lineage",
+    "links_only": "Links only",
 }
+
+_CARDINALITY_LABELS: dict[str, str] = {
+    "many_to_many": "Many to many",
+    "one_to_one": "One to one",
+    "many_to_one": "Many left rows to one right row",
+    "one_to_many": "One left row to many right rows",
+}
+
+
+class JoinKey(BaseModel):
+    """One left/right column pair in a join key."""
+
+    model_config = ConfigDict(extra="forbid", title="Key pair")
+
+    left: ColumnReference = Field(
+        title="Left key column",
+        json_schema_extra=field_ui(column_from_port="left"),
+    )
+    right: ColumnReference = Field(
+        title="Right key column",
+        json_schema_extra=field_ui(column_from_port="right"),
+    )
 
 
 class JoinTablesConfig(NodeConfig):
     how: JoinHow = Field(
         default="left",
         title="Join type",
+        description=(
+            "Attach lineage keeps every left row once with its matching sources. "
+            "Links only creates a table of row pairs for two-way selection in Stage."
+        ),
         json_schema_extra=field_ui(enum_labels=_HOW_LABELS),
     )
-    left_key: ColumnId = Field(
-        title="Left key column",
-        json_schema_extra=field_ui(column_from_port="left"),
+    match_by: Literal["keys", "position"] = Field(
+        default="keys",
+        title="Match by",
+        description="Use row position only when both tables have the same order and row count.",
+        json_schema_extra=field_ui(
+            widget="segmented",
+            enum_labels={"keys": "Key columns", "position": "Row position"},
+        ),
     )
-    right_key: ColumnId = Field(
-        title="Right key column",
-        json_schema_extra=field_ui(column_from_port="right"),
+    keys: tuple[JoinKey, ...] = Field(
+        default=(),
+        max_length=MAX_TABLE_KEY_PAIRS,
+        title="Key pairs",
+        description="Column pairs that must all match.",
+        json_schema_extra=field_ui(visible_when=_BY_KEY),
+    )
+    cardinality: RowMatchCardinality = Field(
+        default="many_to_many",
+        title="Expected cardinality",
+        description="Check the uniqueness of each side's keys before returning a result.",
+        json_schema_extra=field_ui(
+            enum_labels=_CARDINALITY_LABELS,
+            advanced=True,
+            visible_when=_BY_KEY,
+        ),
     )
     trim_whitespace: bool = Field(
         default=True,
         title="Trim whitespace",
-        json_schema_extra=field_ui(widget="switch", advanced=True),
+        json_schema_extra=field_ui(
+            widget="switch", advanced=True, visible_when=_BY_KEY
+        ),
     )
     case_insensitive: bool = Field(
         default=False,
         title="Case insensitive",
-        json_schema_extra=field_ui(widget="switch", advanced=True),
+        json_schema_extra=field_ui(
+            widget="switch", advanced=True, visible_when=_BY_KEY
+        ),
+    )
+    strict_text: bool = Field(
+        default=True,
+        title="Strict text matching",
+        description=(
+            "Keep text keys distinct from numbers and preserve leading zeros. "
+            'For example, "001", "1" and the number 1 are distinct keys.'
+        ),
+        json_schema_extra=field_ui(
+            widget="switch", advanced=True, visible_when=_BY_KEY
+        ),
     )
     match_empty_keys: bool = Field(
         default=False,
         title="Match empty keys",
-        description="If false, empty or null keys never match across tables.",
-        json_schema_extra=field_ui(widget="switch", advanced=True),
+        description="Allow empty strings to match. Null values never match.",
+        json_schema_extra=field_ui(
+            widget="switch", advanced=True, visible_when=_BY_KEY
+        ),
     )
     right_prefix: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
@@ -87,13 +164,24 @@ class JoinTablesConfig(NodeConfig):
     )
     keep_right_key: bool = Field(
         default=False,
-        title="Keep right key column",
+        title="Keep right key columns",
         json_schema_extra=field_ui(
             widget="switch",
             advanced=True,
-            visible_when=when_field_in("how", list(_OUTER_MODES)),
+            visible_when=when_all(_BY_KEY, when_field_in("how", list(_OUTER_MODES))),
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_key_pairs(self) -> Self:
+        if self.match_by == "position":
+            return self
+        if not self.keys:
+            raise ValueError("Choose at least one key column pair.")
+        pairs = [(key.left, key.right) for key in self.keys]
+        if len(set(pairs)) != len(pairs):
+            raise ValueError("Join key column pairs must be unique.")
+        return self
 
 
 class JoinTablesInput(NodeInput):
@@ -105,40 +193,8 @@ class JoinTablesOutput(NodeOutput):
     table: Table = Field(title="Joined table")
 
 
-def _canonical_key(
-    cell: TableValue, config: JoinTablesConfig
-) -> tuple[str, Any] | None:
-    """Canonical join key for a cell; None means the row never matches.
-
-    Delegates to `canonical_scalar_key` for exact Fraction-based numeric
-    equality (`0.1` matches `"0.1"`, `1` matches `1.0` matches `"1"`,
-    `2**53 != 2**53 + 1`, `10**400` never overflows). Bools are distinct
-    from ints. Non-finite floats get a dedicated tag that never matches
-    strings. None never matches (SQL semantics). Empty strings never match
-    unless ``match_empty_keys``. When `trim_whitespace=False`, `" 1 "` does
-    NOT match `"1"`. List/dict cells use recursive structural keys (sorted
-    dict keys, tagged non-finite floats).
-    """
-    if cell is None:
-        return None
-    if isinstance(cell, str):
-        text = cell.strip() if config.trim_whitespace else cell
-        if config.case_insensitive:
-            text = text.casefold()
-        if not config.match_empty_keys and text == "":
-            return None
-    key = canonical_scalar_key(
-        cell,
-        trim_whitespace=config.trim_whitespace,
-        case_insensitive=config.case_insensitive,
-    )
-    if key[0] == "null":
-        return None
-    return key
-
-
 def _build_output_columns(
-    config: JoinTablesConfig, left: Table, right: Table
+    config: JoinTablesConfig, left: Table, right: Table, right_key_ids: set[str]
 ) -> tuple[list[TableColumn], dict[str, str]]:
     """Build output columns and the right-source-to-output-ID mapping.
 
@@ -150,7 +206,7 @@ def _build_output_columns(
     taken = {c.id for c in columns}
     right_id_map: dict[str, str] = {}
     for col in right.columns:
-        if col.id == config.right_key and not config.keep_right_key:
+        if col.id in right_key_ids and not config.keep_right_key:
             continue
         if len(taken) >= MAX_TABLE_COLUMNS:
             raise UserFacingNodeError(
@@ -179,43 +235,67 @@ def _check_cell_budget(num_columns: int, emitted_rows: int) -> None:
         )
 
 
+type _LineageMapping = PortIdentityLineage | PortExplicitLineage
+type _Matches = Iterator[tuple[int, Sequence[int]]]
+
+
 def _join_rows(
     config: JoinTablesConfig, left: Table, right: Table
-) -> tuple[JoinTablesOutput, list[PortExplicitLineage]]:
+) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     """Run in a worker thread; returns the constructed output + lineage.
 
     The full `JoinTablesOutput` (including Pydantic `Table` validation) is
     built here so the asyncio event loop never re-runs validation.
     """
-    require_columns_bounded(left, [config.left_key])
-    require_columns_bounded(right, [config.right_key])
+    if config.match_by == "position":
+        right_key_ids: set[str] = set()
+        if len(left.rows) != len(right.rows):
+            raise UserFacingNodeError(
+                "Matching by row position requires equal row counts."
+            )
+        matches: _Matches = ((i, (i,)) for i in range(len(left.rows)))
+    else:
+        left_ids = resolve_column_ids(
+            left.columns, (key.left for key in config.keys), source="Left table"
+        )
+        right_ids = resolve_column_ids(
+            right.columns, (key.right for key in config.keys), source="Right table"
+        )
+        right_key_ids = set(right_ids.values())
+        matches = match_rows(
+            left,
+            right,
+            on=[(left_ids[key.left], right_ids[key.right]) for key in config.keys],
+            trim_whitespace=config.trim_whitespace,
+            case_insensitive=config.case_insensitive,
+            strict_text=config.strict_text,
+            match_empty_keys=config.match_empty_keys,
+            cardinality=config.cardinality,
+        )
 
     if config.how in ("left_anti", "left_semi"):
-        return _join_semi_anti(config, left, right)
-    return _join_outer(config, left, right)
+        return _join_semi_anti(config, left, matches)
+    if config.how == "attach_lineage":
+        return _attach_lineage(left, None if config.match_by == "position" else matches)
+    if config.how == "links_only":
+        return _links_only(matches)
+    return _join_outer(config, left, right, matches, right_key_ids)
 
 
 def _join_semi_anti(
-    config: JoinTablesConfig, left: Table, right: Table
-) -> tuple[JoinTablesOutput, list[PortExplicitLineage]]:
+    config: JoinTablesConfig, left: Table, matches: _Matches
+) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     """Left semi/anti join: output carries only left columns, each row at most once.
 
     Budget checks run ONLY when a row is actually emitted (after the
     qualification check), so 100,000 qualifying rows followed by excluded
     rows succeed cleanly.
     """
-    right_keys: set[tuple[str, Any]] = set()
-    for row in right.rows:
-        key = _canonical_key(row[config.right_key], config)
-        if key is not None:
-            right_keys.add(key)
-
     columns = list(left.columns)
     rows: list[Row] = []
     left_pairs: list[tuple[int, int]] = []
-    for index, row in enumerate(left.rows):
-        key = _canonical_key(row[config.left_key], config)
-        matched = key is not None and key in right_keys
+    for index, right_indices in matches:
+        matched = bool(right_indices)
         if config.how == "left_semi" and not matched:
             continue
         if config.how == "left_anti" and matched:
@@ -227,11 +307,11 @@ def _join_semi_anti(
             )
         _check_cell_budget(len(columns), len(rows))
         left_pairs.append((len(rows), index))
-        rows.append(row)
+        rows.append(left.rows[index])
 
     table = Table(columns=columns, rows=rows)
     output = JoinTablesOutput(table=table)
-    lineage = [
+    lineage: list[_LineageMapping] = [
         PortExplicitLineage(
             input_port="left",
             item_kind="row",
@@ -243,19 +323,17 @@ def _join_semi_anti(
 
 
 def _join_outer(
-    config: JoinTablesConfig, left: Table, right: Table
-) -> tuple[JoinTablesOutput, list[PortExplicitLineage]]:
-    columns, right_id_map = _build_output_columns(config, left, right)
+    config: JoinTablesConfig,
+    left: Table,
+    right: Table,
+    matches: _Matches,
+    right_key_ids: set[str],
+) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
+    columns, right_id_map = _build_output_columns(config, left, right, right_key_ids)
     left_ids = [c.id for c in left.columns]
     right_source_ids = list(right_id_map.keys())
     right_target_ids = [right_id_map[s] for s in right_source_ids]
     num_columns = len(columns)
-
-    right_index: dict[tuple[str, Any], list[int]] = {}
-    for r_index, row in enumerate(right.rows):
-        key = _canonical_key(row[config.right_key], config)
-        if key is not None:
-            right_index.setdefault(key, []).append(r_index)
 
     rows: list[Row] = []
     left_pairs: list[tuple[int, int]] = []
@@ -286,17 +364,15 @@ def _join_outer(
         rows.append(out)
         return out_index
 
-    for l_index, l_row in enumerate(left.rows):
-        key = _canonical_key(l_row[config.left_key], config)
-        matches = right_index.get(key, []) if key is not None else []
-        if matches:
-            for r_index in matches:
-                out_index = emit(l_row, right.rows[r_index])
+    for l_index, right_indices in matches:
+        if right_indices:
+            for r_index in right_indices:
+                out_index = emit(left.rows[l_index], right.rows[r_index])
                 left_pairs.append((out_index, l_index))
                 right_pairs.append((out_index, r_index))
                 matched_right.add(r_index)
         elif config.how in ("left", "full"):
-            out_index = emit(l_row, None)
+            out_index = emit(left.rows[l_index], None)
             left_pairs.append((out_index, l_index))
 
     if config.how in ("right", "full"):
@@ -308,7 +384,7 @@ def _join_outer(
 
     table = Table(columns=columns, rows=rows)
     output = JoinTablesOutput(table=table)
-    mappings: list[PortExplicitLineage] = []
+    mappings: list[_LineageMapping] = []
     if left_pairs:
         mappings.append(
             PortExplicitLineage(
@@ -330,6 +406,106 @@ def _join_outer(
     return output, mappings
 
 
+def _attach_lineage(
+    left: Table, matches: _Matches | None
+) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
+    """Keep every left row once and attach every matching right row as lineage."""
+
+    if len(left.rows) > MAX_JOIN_OUTPUT_ROWS:
+        raise UserFacingNodeError(
+            f"Join output exceeds the limit of {MAX_JOIN_OUTPUT_ROWS} rows."
+        )
+    if left.columns and len(left.columns) * len(left.rows) > MAX_JOIN_OUTPUT_CELLS:
+        raise UserFacingNodeError(
+            f"Join output exceeds the limit of {MAX_JOIN_OUTPUT_CELLS} cells "
+            f"({len(left.columns)} columns). Reduce the input size or add filters."
+        )
+
+    output = JoinTablesOutput(table=left)
+    mappings: list[_LineageMapping] = [
+        PortIdentityLineage(
+            input_port="left", item_kind="row", count=len(left.rows), role="left"
+        )
+    ]
+    if matches is None:
+        mappings.append(
+            PortIdentityLineage(
+                input_port="right", item_kind="row", count=len(left.rows), role="right"
+            )
+        )
+        return output, mappings
+
+    right_pairs: list[tuple[int, int]] = []
+    for left_index, right_indices in matches:
+        for right_index in right_indices:
+            if len(right_pairs) >= MAX_JOIN_OUTPUT_ROWS:
+                raise UserFacingNodeError(
+                    f"Join lineage exceeds the limit of {MAX_JOIN_OUTPUT_ROWS} "
+                    "matched row pairs. Reduce the input size or add key columns."
+                )
+            right_pairs.append((left_index, right_index))
+    mappings.append(
+        PortExplicitLineage(
+            input_port="right",
+            item_kind="row",
+            pairs=tuple(right_pairs),
+            role="right",
+        )
+    )
+    return output, mappings
+
+
+def _links_only(
+    matches: _Matches,
+) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
+    """Materialize one row per match and mark its lineage as a relation."""
+
+    columns = [
+        TableColumn(
+            id="left_row",
+            title="Left row",
+            value_type=TableValueType.INTEGER,
+        ),
+        TableColumn(
+            id="right_row",
+            title="Right row",
+            value_type=TableValueType.INTEGER,
+        ),
+    ]
+    rows: list[Row] = []
+    left_pairs: list[tuple[int, int]] = []
+    right_pairs: list[tuple[int, int]] = []
+    for left_index, right_indices in matches:
+        for right_index in right_indices:
+            if len(rows) >= MAX_JOIN_OUTPUT_ROWS:
+                raise UserFacingNodeError(
+                    f"Join output exceeds the limit of {MAX_JOIN_OUTPUT_ROWS} rows. "
+                    "Reduce the input size or add filter conditions."
+                )
+            _check_cell_budget(len(columns), len(rows))
+            output_index = len(rows)
+            rows.append({"left_row": left_index, "right_row": right_index})
+            left_pairs.append((output_index, left_index))
+            right_pairs.append((output_index, right_index))
+
+    output = JoinTablesOutput(table=Table(columns=columns, rows=rows))
+    mappings: list[_LineageMapping] = [
+        PortExplicitLineage(
+            input_port="left",
+            item_kind="row",
+            pairs=tuple(left_pairs),
+            role="left",
+        ),
+        PortExplicitLineage(
+            input_port="right",
+            item_kind="row",
+            pairs=tuple(right_pairs),
+            role="right",
+        ),
+    ]
+    return output, mappings
+
+
 @TABLES.node(
     operator_id="table.join",
     version=1,
@@ -338,7 +514,7 @@ def _join_outer(
 )
 @final
 class JoinTablesNode(Node[JoinTablesConfig, JoinTablesInput, JoinTablesOutput]):
-    """Join two tables on key columns with inner, outer, semi, and anti modes."""
+    """Join or link two tables by one or more keys or by row position."""
 
     @override
     async def run(
@@ -352,5 +528,10 @@ class JoinTablesNode(Node[JoinTablesConfig, JoinTablesInput, JoinTablesOutput]):
             _join_rows, config, inputs.left, inputs.right
         )
         if mappings:
-            context.record_lineage("table", output_kind="row", mappings=mappings)
+            context.record_lineage(
+                "table",
+                output_kind="row",
+                mappings=mappings,
+                relation=config.how == "links_only",
+            )
         return output

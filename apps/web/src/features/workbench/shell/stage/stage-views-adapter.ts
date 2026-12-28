@@ -109,10 +109,15 @@ export function presentationToStageView(saved: SavedPresentationView): {
   const panes: Record<string, StagePane> = {};
   const syncModes: Record<string, SavedSyncMode> = {};
   for (const pane of saved.panes) {
+    // Candidate rows are a second display mode of the same review step.
+    // Stage also needs the role in the source for ad hoc URLs and pane moves.
+    const source = stageSource(pane.source);
+    const candidates =
+      source.kind === "decision-queue" && pane.mode === "candidates";
     panes[pane.id] = {
       id: pane.id,
-      source: stageSource(pane.source),
-      ...(pane.mode ? { mode: pane.mode } : {}),
+      source: candidates ? { ...source, role: "candidates" } : source,
+      ...(pane.mode && !candidates ? { mode: pane.mode } : {}),
       ...(pane.visible_columns?.length
         ? { visibleColumns: pane.visible_columns }
         : {}),
@@ -233,6 +238,8 @@ function savedViewId(
 }
 
 function savedMode(pane: StagePane): string | null {
+  if (pane.source.kind === "decision-queue" && pane.source.role)
+    return pane.source.role;
   const mode = pane.mode?.trim();
   if (!mode || mode.length > SAVED_VIEW_MODE_MAX_LENGTH) return null;
   return mode;

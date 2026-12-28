@@ -1,14 +1,18 @@
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
+from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.table.join_tables import (
+    JoinKey,
     JoinTablesConfig,
     JoinTablesInput,
     JoinTablesNode,
 )
+from grafy_workbench.table.row_matching import match_rows
 
 
 def _context() -> NodeExecutionContext:
@@ -53,7 +57,7 @@ def _right_table() -> Table:
 
 
 async def test_join_inner_matches_only_common_keys() -> None:
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -67,7 +71,7 @@ async def test_join_inner_matches_only_common_keys() -> None:
 
 
 async def test_join_inner_duplicate_right_keys_produce_multiple_rows() -> None:
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -85,7 +89,7 @@ async def test_join_inner_duplicate_right_keys_produce_multiple_rows() -> None:
 
 
 async def test_join_left_keeps_unmatched_left_rows() -> None:
-    config = JoinTablesConfig(how="left", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -107,7 +111,7 @@ async def test_join_left_keeps_unmatched_left_rows() -> None:
 
 
 async def test_join_right_keeps_unmatched_right_rows() -> None:
-    config = JoinTablesConfig(how="right", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="right", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -127,7 +131,7 @@ async def test_join_right_keeps_unmatched_right_rows() -> None:
 
 
 async def test_join_full_keeps_all_rows_from_both_sides() -> None:
-    config = JoinTablesConfig(how="full", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="full", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -143,7 +147,7 @@ async def test_join_full_keeps_all_rows_from_both_sides() -> None:
 
 
 async def test_join_left_anti_returns_unmatched_left_rows_only() -> None:
-    config = JoinTablesConfig(how="left_anti", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left_anti", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -160,7 +164,7 @@ async def test_join_left_anti_returns_unmatched_left_rows_only() -> None:
 
 
 async def test_join_left_semi_returns_matched_left_rows_once_each() -> None:
-    config = JoinTablesConfig(how="left_semi", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left_semi", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -187,7 +191,7 @@ async def test_join_none_keys_never_match() -> None:
         [("k", TableValueType.TEXT)],
         [{"k": None}, {"k": "a"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -206,7 +210,7 @@ async def test_join_empty_string_keys_skipped_by_default() -> None:
         [("k", TableValueType.TEXT)],
         [{"k": ""}, {"k": "a"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -226,7 +230,7 @@ async def test_join_match_empty_keys_allows_empty_string_matching() -> None:
         [{"k": ""}, {"k": "a"}],
     )
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", match_empty_keys=True
+        how="inner", keys=(JoinKey(left="k", right="k"),), match_empty_keys=True
     )
 
     result = await JoinTablesNode().run(
@@ -240,7 +244,7 @@ async def test_join_none_still_never_matches_with_match_empty_keys() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": None}])
     right = _table([("k", TableValueType.TEXT)], [{"k": None}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", match_empty_keys=True
+        how="inner", keys=(JoinKey(left="k", right="k"),), match_empty_keys=True
     )
 
     result = await JoinTablesNode().run(
@@ -257,7 +261,7 @@ async def test_join_trim_whitespace_normalizes_keys() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": "  abc  "}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "abc"}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", trim_whitespace=True
+        how="inner", keys=(JoinKey(left="k", right="k"),), trim_whitespace=True
     )
 
     result = await JoinTablesNode().run(
@@ -271,7 +275,7 @@ async def test_join_no_trim_whitespace_keeps_keys_distinct() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": "  abc  "}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "abc"}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", trim_whitespace=False
+        how="inner", keys=(JoinKey(left="k", right="k"),), trim_whitespace=False
     )
 
     result = await JoinTablesNode().run(
@@ -285,7 +289,7 @@ async def test_join_case_insensitive_matches_different_cases() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": "ABC"}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "abc"}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", case_insensitive=True
+        how="inner", keys=(JoinKey(left="k", right="k"),), case_insensitive=True
     )
 
     result = await JoinTablesNode().run(
@@ -298,7 +302,7 @@ async def test_join_case_insensitive_matches_different_cases() -> None:
 async def test_join_case_sensitive_by_default() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": "ABC"}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "abc"}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -319,7 +323,7 @@ async def test_join_bool_key_distinguished_from_int() -> None:
         [("k", TableValueType.MIXED)],
         [{"k": 1}, {"k": True}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -332,7 +336,7 @@ async def test_join_bool_key_distinguished_from_int() -> None:
 async def test_join_int_and_float_keys_match_numerically() -> None:
     left = _table([("k", TableValueType.INTEGER)], [{"k": 1}])
     right = _table([("k", TableValueType.NUMBER)], [{"k": 1.0}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -353,7 +357,7 @@ async def test_join_colliding_right_columns_get_prefixed() -> None:
         [("id", TableValueType.INTEGER), ("value", TableValueType.TEXT)],
         [{"id": 1, "value": "right"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -377,7 +381,7 @@ async def test_join_custom_right_prefix() -> None:
         [{"id": 1, "value": "right"}],
     )
     config = JoinTablesConfig(
-        how="inner", left_key="id", right_key="id", right_prefix="r_"
+        how="inner", keys=(JoinKey(left="id", right="id"),), right_prefix="r_"
     )
 
     result = await JoinTablesNode().run(
@@ -398,7 +402,7 @@ async def test_join_keep_right_key_includes_right_key_column() -> None:
         [{"id": 1, "score": 100}],
     )
     config = JoinTablesConfig(
-        how="inner", left_key="id", right_key="id", keep_right_key=True
+        how="inner", keys=(JoinKey(left="id", right="id"),), keep_right_key=True
     )
 
     result = await JoinTablesNode().run(
@@ -420,7 +424,7 @@ async def test_join_right_key_excluded_by_default() -> None:
         [("id", TableValueType.INTEGER), ("score", TableValueType.INTEGER)],
         [{"id": 1, "score": 100}],
     )
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -434,7 +438,9 @@ async def test_join_right_key_excluded_by_default() -> None:
 
 
 async def test_join_missing_left_key_raises() -> None:
-    config = JoinTablesConfig(how="inner", left_key="nonexistent", right_key="id")
+    config = JoinTablesConfig(
+        how="inner", keys=(JoinKey(left="nonexistent", right="id"),)
+    )
 
     with pytest.raises(UserFacingNodeError, match="Missing columns"):
         await JoinTablesNode().run(
@@ -445,7 +451,9 @@ async def test_join_missing_left_key_raises() -> None:
 
 
 async def test_join_missing_right_key_raises() -> None:
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="nonexistent")
+    config = JoinTablesConfig(
+        how="inner", keys=(JoinKey(left="id", right="nonexistent"),)
+    )
 
     with pytest.raises(UserFacingNodeError, match="Missing columns"):
         await JoinTablesNode().run(
@@ -468,7 +476,7 @@ async def test_join_oom_guard_raises_on_cartesian_explosion() -> None:
         [("k", TableValueType.INTEGER)],
         [{"k": 1} for _ in range(400)],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     with pytest.raises(UserFacingNodeError, match="exceeds the limit"):
         await JoinTablesNode().run(
@@ -485,7 +493,7 @@ async def test_join_under_oom_limit_succeeds() -> None:
         [("k", TableValueType.INTEGER)],
         [{"k": i} for i in range(100)],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -499,7 +507,7 @@ async def test_join_under_oom_limit_succeeds() -> None:
 
 async def test_join_empty_left_table() -> None:
     left = _table([("id", TableValueType.INTEGER)], [])
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -512,7 +520,7 @@ async def test_join_empty_left_table() -> None:
 
 async def test_join_empty_right_table_left_join() -> None:
     right = _table([("id", TableValueType.INTEGER)], [])
-    config = JoinTablesConfig(how="left", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -526,7 +534,7 @@ async def test_join_empty_right_table_left_join() -> None:
 
 async def test_join_empty_right_table_inner_join() -> None:
     right = _table([("id", TableValueType.INTEGER)], [])
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(),
@@ -541,7 +549,7 @@ async def test_join_empty_right_table_inner_join() -> None:
 
 
 async def test_join_records_lineage_for_both_inputs() -> None:
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
     context = _context()
 
     await JoinTablesNode().run(
@@ -559,7 +567,7 @@ async def test_join_records_lineage_for_both_inputs() -> None:
 
 
 async def test_join_left_semi_records_only_left_lineage() -> None:
-    config = JoinTablesConfig(how="left_semi", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left_semi", keys=(JoinKey(left="id", right="id"),))
     context = _context()
 
     await JoinTablesNode().run(
@@ -574,7 +582,7 @@ async def test_join_left_semi_records_only_left_lineage() -> None:
 
 
 async def test_join_left_anti_records_only_left_lineage() -> None:
-    config = JoinTablesConfig(how="left_anti", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="left_anti", keys=(JoinKey(left="id", right="id"),))
     context = _context()
 
     await JoinTablesNode().run(
@@ -588,6 +596,430 @@ async def test_join_left_anti_records_only_left_lineage() -> None:
     assert ports == {"left"}
 
 
+# --- composite keys, attached lineage, and durable links ---
+
+
+@pytest.mark.parametrize("keep_right_key", [False, True])
+async def test_join_resolves_composite_titles_before_selecting_right_columns(
+    keep_right_key: bool,
+) -> None:
+    left = Table(
+        columns=[
+            TableColumn(id="id", title="Name"),
+            TableColumn(id="area", title="Area"),
+        ],
+        rows=[{"id": "Nowa", "area": "B"}],
+    )
+    right = Table(
+        columns=[
+            TableColumn(id="key", title="Place"),
+            TableColumn(id="county", title="County"),
+            TableColumn(id="id", title="Code"),
+        ],
+        rows=[
+            {"key": "Nowa", "county": "A", "id": 1},
+            {"key": "Nowa", "county": "B", "id": 2},
+        ],
+    )
+    config = JoinTablesConfig(
+        keys=(
+            JoinKey(left="Name", right="Place"),
+            JoinKey(left="Area", right="County"),
+        ),
+        keep_right_key=keep_right_key,
+    )
+
+    result = await JoinTablesNode().run(
+        _context(), config, JoinTablesInput(left=left, right=right)
+    )
+
+    right_keys = {"key": "Nowa", "county": "B"} if keep_right_key else {}
+    assert result.table.rows == [
+        {"id": "Nowa", "area": "B", **right_keys, "right_id": 2}
+    ]
+    assert config.keys == (
+        JoinKey(left="Name", right="Place"),
+        JoinKey(left="Area", right="County"),
+    )
+
+
+async def test_join_rejects_repeated_pair_named_by_title_and_id() -> None:
+    table = Table(columns=[TableColumn(id="id", title="Code")], rows=[])
+    config = JoinTablesConfig(
+        keys=(
+            JoinKey(left="Code", right="id"),
+            JoinKey(left="id", right="Code"),
+        )
+    )
+
+    with pytest.raises(UserFacingNodeError, match="distinct"):
+        await JoinTablesNode().run(
+            _context(), config, JoinTablesInput(left=table, right=table)
+        )
+
+
+async def test_join_identifies_which_table_has_an_ambiguous_title() -> None:
+    left = Table(columns=[TableColumn(id="id", title="Code")], rows=[])
+    right = Table(
+        columns=[TableColumn(id="a", title="Code"), TableColumn(id="b", title="Code")],
+        rows=[],
+    )
+    config = JoinTablesConfig(keys=(JoinKey(left="Code", right="Code"),))
+
+    with pytest.raises(UserFacingNodeError, match="Right table.*ambiguous.*'a'.*'b'"):
+        await JoinTablesNode().run(
+            _context(), config, JoinTablesInput(left=left, right=right)
+        )
+
+
+@pytest.mark.parametrize(("strict_text", "expected"), [(False, [0, 1, 2]), (True, [1])])
+async def test_join_strict_text_preserves_leading_zeros_and_text_type(
+    strict_text: bool, expected: list[int]
+) -> None:
+    left = Table(columns=[TableColumn(id="k", title="Code")], rows=[{"k": "001"}])
+    right = Table(
+        columns=left.columns,
+        rows=[{"k": 1}, {"k": "001"}, {"k": "1"}],
+    )
+    config = JoinTablesConfig(
+        how="links_only",
+        keys=(JoinKey(left="Code", right="Code"),),
+        strict_text=strict_text,
+    )
+
+    result = await JoinTablesNode().run(
+        _context(), config, JoinTablesInput(left=left, right=right)
+    )
+
+    assert result.table.rows == [{"left_row": 0, "right_row": i} for i in expected]
+
+
+async def test_join_preserves_leading_zeros_by_default() -> None:
+    left = Table(columns=[TableColumn(id="k", title="Code")], rows=[{"k": "001"}])
+    right = Table(
+        columns=left.columns,
+        rows=[{"k": 1}, {"k": "001"}, {"k": "1"}],
+    )
+    config = JoinTablesConfig(
+        how="links_only",
+        keys=(JoinKey(left="Code", right="Code"),),
+    )
+
+    result = await JoinTablesNode().run(
+        _context(), config, JoinTablesInput(left=left, right=right)
+    )
+
+    assert config.strict_text is True
+    assert result.table.rows == [{"left_row": 0, "right_row": 1}]
+
+
+def test_match_rows_requires_ids_even_when_the_title_is_unique() -> None:
+    table = Table(columns=[TableColumn(id="id", title="Code")], rows=[])
+
+    with pytest.raises(UserFacingNodeError, match="Missing columns.*Code"):
+        list(match_rows(table, table, on=[("id", "Code")]))
+
+
+@pytest.mark.parametrize(
+    ("trim", "ignore_case", "text_matches"),
+    [(True, True, [0]), (True, False, []), (False, True, [])],
+)
+def test_strict_text_respects_normalization_and_cardinality(
+    trim: bool, ignore_case: bool, text_matches: list[int]
+) -> None:
+    left = Table(
+        columns=[TableColumn(id="k", title="Key")],
+        rows=[{"k": " Straße "}, {"k": "1"}, {"k": 1}],
+    )
+    right = Table(
+        columns=left.columns,
+        rows=[{"k": "STRASSE"}, {"k": 1.0}, {"k": "1"}],
+    )
+
+    matches = match_rows(
+        left,
+        right,
+        on=[("k", "k")],
+        strict_text=True,
+        trim_whitespace=trim,
+        case_insensitive=ignore_case,
+        cardinality="one_to_one",
+    )
+    indices = [(index, list(right_indices)) for index, right_indices in matches]
+
+    assert indices == [(0, text_matches), (1, [2]), (2, [1])]
+
+
+async def test_join_matches_all_columns_of_a_composite_key() -> None:
+    left = _table(
+        [
+            ("name", TableValueType.TEXT),
+            ("district", TableValueType.TEXT),
+            ("left_value", TableValueType.TEXT),
+        ],
+        [
+            {"name": "Nowa", "district": "A", "left_value": "left A"},
+            {"name": "Nowa", "district": "B", "left_value": "left B"},
+        ],
+    )
+    right = _table(
+        [
+            ("place", TableValueType.TEXT),
+            ("county", TableValueType.TEXT),
+            ("right_value", TableValueType.TEXT),
+        ],
+        [
+            {"place": "Nowa", "county": "B", "right_value": "matched"},
+            {"place": "Nowa", "county": "C", "right_value": "wrong county"},
+        ],
+    )
+    config = JoinTablesConfig(
+        how="left",
+        keys=(
+            JoinKey(left="name", right="place"),
+            JoinKey(left="district", right="county"),
+        ),
+    )
+
+    result = await JoinTablesNode().run(
+        _context(), config, JoinTablesInput(left=left, right=right)
+    )
+
+    assert result.table.rows == [
+        {
+            "name": "Nowa",
+            "district": "A",
+            "left_value": "left A",
+            "right_value": None,
+        },
+        {
+            "name": "Nowa",
+            "district": "B",
+            "left_value": "left B",
+            "right_value": "matched",
+        },
+    ]
+    assert [column.id for column in result.table.columns] == [
+        "name",
+        "district",
+        "left_value",
+        "right_value",
+    ]
+
+
+def test_join_key_matching_requires_at_least_one_pair() -> None:
+    with pytest.raises(ValidationError, match="Choose at least one key column pair"):
+        JoinTablesConfig()
+
+
+def test_join_parses_canonical_key_list() -> None:
+    config = JoinTablesConfig.model_validate(
+        {"keys": [{"left": "name", "right": "site"}]}
+    )
+
+    assert config.keys == (JoinKey(left="name", right="site"),)
+
+
+def test_join_rejects_more_than_sixteen_key_pairs() -> None:
+    keys = tuple(
+        JoinKey(left=f"left_{index}", right=f"right_{index}") for index in range(17)
+    )
+
+    with pytest.raises(ValidationError, match="at most 16 items"):
+        JoinTablesConfig(keys=keys)
+
+
+def test_join_rejects_legacy_scalar_key_fields() -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        JoinTablesConfig.model_validate({"left_key": "name", "right_key": "site"})
+
+
+async def test_attach_by_position_registers_two_compact_identity_mappings() -> None:
+    config = JoinTablesConfig(how="attach_lineage", match_by="position")
+    context = _context()
+    inputs = JoinTablesInput(left=_left_table(), right=_right_table())
+
+    result = await JoinTablesNode().run(context, config, inputs)
+
+    assert result.table == inputs.left
+    assert context.output_lineage["table"].mappings == (
+        PortIdentityLineage(input_port="left", item_kind="row", count=4, role="left"),
+        PortIdentityLineage(input_port="right", item_kind="row", count=4, role="right"),
+    )
+
+
+@pytest.mark.parametrize(
+    "keys", [(), (JoinKey(left="old", right="id"),)], ids=["no-keys", "hidden-keys"]
+)
+async def test_position_matching_uses_only_row_order(keys: tuple[JoinKey, ...]) -> None:
+    config = JoinTablesConfig(how="left", match_by="position", keys=keys)
+    inputs = JoinTablesInput(left=_left_table(), right=_right_table())
+
+    result = await JoinTablesNode().run(_context(), config, inputs)
+
+    assert [row["right_id"] for row in result.table.rows] == [1, 2, 2, 5]
+    assert [row["score"] for row in result.table.rows] == [100, 200, 250, 500]
+
+
+async def test_position_matching_rejects_an_unequal_row_count() -> None:
+    config = JoinTablesConfig(how="links_only", match_by="position")
+    inputs = JoinTablesInput(left=_left_table(), right=Table(columns=[], rows=[]))
+
+    with pytest.raises(UserFacingNodeError, match="equal row counts"):
+        await JoinTablesNode().run(_context(), config, inputs)
+
+
+def test_join_rejects_duplicate_composite_key_pairs_in_config() -> None:
+    with pytest.raises(ValidationError, match="must be unique"):
+        JoinTablesConfig(
+            how="inner",
+            keys=(
+                JoinKey(left="name", right="place"),
+                JoinKey(left="name", right="place"),
+            ),
+        )
+
+
+async def test_join_attach_lineage_keeps_left_rows_once_and_maps_all_matches() -> None:
+    config = JoinTablesConfig(
+        how="attach_lineage",
+        keys=(JoinKey(left="id", right="id"),),
+    )
+    context = _context()
+
+    result = await JoinTablesNode().run(
+        context,
+        config,
+        JoinTablesInput(left=_left_table(), right=_right_table()),
+    )
+
+    assert result.table == _left_table()
+    registration = context.output_lineage["table"]
+    assert registration.relation is False
+    assert len(registration.mappings) == 2
+    left_mapping, right_mapping = registration.mappings
+    assert isinstance(left_mapping, PortIdentityLineage)
+    assert left_mapping.count == 4
+    assert left_mapping.role == "left"
+    assert isinstance(right_mapping, PortExplicitLineage)
+    assert right_mapping.pairs == ((0, 0), (1, 1), (1, 2))
+    assert right_mapping.role == "right"
+
+
+async def test_join_attach_lineage_bounds_matched_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    left = _table([("id", TableValueType.INTEGER)], [{"id": 1}])
+    right = _table(
+        [("id", TableValueType.INTEGER)],
+        [{"id": 1}, {"id": 1}, {"id": 1}],
+    )
+    monkeypatch.setattr("grafy_workbench.table.join_tables.MAX_JOIN_OUTPUT_ROWS", 2)
+
+    with pytest.raises(UserFacingNodeError, match="lineage exceeds the limit"):
+        await JoinTablesNode().run(
+            _context(),
+            JoinTablesConfig(
+                how="attach_lineage",
+                keys=(JoinKey(left="id", right="id"),),
+            ),
+            JoinTablesInput(left=left, right=right),
+        )
+
+
+async def test_join_links_only_materializes_pairs_and_marks_relation() -> None:
+    config = JoinTablesConfig(how="links_only", keys=(JoinKey(left="id", right="id"),))
+    context = _context()
+
+    result = await JoinTablesNode().run(
+        context,
+        config,
+        JoinTablesInput(left=_left_table(), right=_right_table()),
+    )
+
+    assert [column.id for column in result.table.columns] == [
+        "left_row",
+        "right_row",
+    ]
+    assert result.table.rows == [
+        {"left_row": 0, "right_row": 0},
+        {"left_row": 1, "right_row": 1},
+        {"left_row": 1, "right_row": 2},
+    ]
+    registration = context.output_lineage["table"]
+    assert registration.relation is True
+    mappings = registration.mappings
+    assert all(isinstance(mapping, PortExplicitLineage) for mapping in mappings)
+    assert [
+        mapping.pairs
+        for mapping in mappings
+        if isinstance(mapping, PortExplicitLineage)
+    ] == [
+        ((0, 0), (1, 1), (2, 1)),
+        ((0, 0), (1, 1), (2, 2)),
+    ]
+
+
+async def test_join_links_only_records_empty_relation() -> None:
+    left = _table([("id", TableValueType.INTEGER)], [{"id": 1}])
+    right = _table([("id", TableValueType.INTEGER)], [{"id": 2}])
+    context = _context()
+
+    result = await JoinTablesNode().run(
+        context,
+        JoinTablesConfig(how="links_only", keys=(JoinKey(left="id", right="id"),)),
+        JoinTablesInput(left=left, right=right),
+    )
+
+    assert result.table.rows == []
+    registration = context.output_lineage["table"]
+    assert registration.relation is True
+    assert len(registration.mappings) == 2
+    assert all(
+        isinstance(mapping, PortExplicitLineage) and mapping.pairs == ()
+        for mapping in registration.mappings
+    )
+
+
+@pytest.mark.parametrize("cardinality", ["many_to_one", "one_to_one"])
+async def test_join_rejects_duplicate_right_keys_for_declared_cardinality(
+    cardinality: str,
+) -> None:
+    config = JoinTablesConfig(
+        how="attach_lineage",
+        keys=(JoinKey(left="id", right="id"),),
+        cardinality=cardinality,  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(UserFacingNodeError, match="Duplicate right key"):
+        await JoinTablesNode().run(
+            _context(),
+            config,
+            JoinTablesInput(left=_left_table(), right=_right_table()),
+        )
+
+
+async def test_join_rejects_duplicate_left_keys_for_one_to_many() -> None:
+    left = _table(
+        [("id", TableValueType.INTEGER)],
+        [{"id": 1}, {"id": 1}],
+    )
+    right = _table(
+        [("id", TableValueType.INTEGER)],
+        [{"id": 1}, {"id": 1}],
+    )
+    config = JoinTablesConfig(
+        how="links_only",
+        keys=(JoinKey(left="id", right="id"),),
+        cardinality="one_to_many",
+    )
+
+    with pytest.raises(UserFacingNodeError, match="Duplicate left key"):
+        await JoinTablesNode().run(
+            _context(), config, JoinTablesInput(left=left, right=right)
+        )
+
+
 # --- Regression tests for adversarial review blockers ---
 
 
@@ -596,7 +1028,7 @@ async def test_join_large_int_keys_no_overflow() -> None:
     huge = 10**400
     left = _table([("k", TableValueType.INTEGER)], [{"k": huge}, {"k": 1}])
     right = _table([("k", TableValueType.INTEGER)], [{"k": huge}, {"k": 2}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -610,7 +1042,7 @@ async def test_join_2_53_precision_distinct() -> None:
     base = 2**53
     left = _table([("k", TableValueType.INTEGER)], [{"k": base}, {"k": base + 1}])
     right = _table([("k", TableValueType.INTEGER)], [{"k": base}, {"k": base + 1}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -630,7 +1062,7 @@ async def test_join_json_key_canonical_order_independent() -> None:
         [("k", TableValueType.JSON)],
         [{"k": {"b": 2, "a": 1}}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -649,7 +1081,7 @@ async def test_join_non_finite_float_never_matches_inf_string() -> None:
         [("k", TableValueType.TEXT)],
         [{"k": "inf"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -668,7 +1100,7 @@ async def test_join_non_finite_float_never_matches_nan_string() -> None:
         [("k", TableValueType.TEXT)],
         [{"k": "nan"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -690,8 +1122,7 @@ async def test_join_255_char_colliding_columns_with_keep_right_key() -> None:
     )
     config = JoinTablesConfig(
         how="inner",
-        left_key=long_id,
-        right_key=long_id,
+        keys=(JoinKey(left=long_id, right=long_id),),
         keep_right_key=True,
     )
 
@@ -716,7 +1147,7 @@ async def test_join_255_char_colliding_non_key_columns() -> None:
         [("id", TableValueType.INTEGER), (long_id, TableValueType.TEXT)],
         [{"id": 1, long_id: "right"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="id", right_key="id")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="id", right="id"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -739,7 +1170,7 @@ async def test_join_semi_enforces_max_rows() -> None:
         [("k", TableValueType.INTEGER)],
         [{"k": i} for i in range(MAX_JOIN_OUTPUT_ROWS + 1)],
     )
-    config = JoinTablesConfig(how="left_semi", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="left_semi", keys=(JoinKey(left="k", right="k"),))
 
     with pytest.raises(UserFacingNodeError, match="exceeds the limit"):
         await JoinTablesNode().run(
@@ -756,7 +1187,7 @@ async def test_join_anti_enforces_max_rows() -> None:
         [{"k": i} for i in range(MAX_JOIN_OUTPUT_ROWS + 1)],
     )
     empty_right = _table([("k", TableValueType.INTEGER)], [])
-    config = JoinTablesConfig(how="left_anti", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="left_anti", keys=(JoinKey(left="k", right="k"),))
 
     with pytest.raises(UserFacingNodeError, match="exceeds the limit"):
         await JoinTablesNode().run(
@@ -776,7 +1207,7 @@ async def test_join_cell_budget_enforced() -> None:
     ]
     left = _table([*cols, ("k", TableValueType.INTEGER)], left_rows)
     right = _table([*cols, ("k", TableValueType.INTEGER)], right_rows)
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     # 300 x 300 = 90,000 rows x ~200 columns = 18M cells > 2M limit
     with pytest.raises(UserFacingNodeError, match="cells"):
@@ -790,7 +1221,9 @@ async def test_join_missing_columns_bounded_message() -> None:
     left = _table([("a", TableValueType.TEXT)], [{"a": "x"}])
     right = _table([("b", TableValueType.TEXT)], [{"b": "y"}])
     long_name = "z" * 255
-    config = JoinTablesConfig(how="inner", left_key=long_name, right_key=long_name)
+    config = JoinTablesConfig(
+        how="inner", keys=(JoinKey(left=long_name, right=long_name),)
+    )
 
     with pytest.raises(UserFacingNodeError) as exc_info:
         await JoinTablesNode().run(
@@ -809,7 +1242,7 @@ async def test_join_no_trim_whitespace_space_padded_no_match() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": " 1 "}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "1"}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", trim_whitespace=False
+        how="inner", keys=(JoinKey(left="k", right="k"),), trim_whitespace=False
     )
 
     result = await JoinTablesNode().run(
@@ -824,7 +1257,7 @@ async def test_join_trim_whitespace_space_padded_matches() -> None:
     left = _table([("k", TableValueType.TEXT)], [{"k": " 1 "}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "1"}])
     config = JoinTablesConfig(
-        how="inner", left_key="k", right_key="k", trim_whitespace=True
+        how="inner", keys=(JoinKey(left="k", right="k"),), trim_whitespace=True
     )
 
     result = await JoinTablesNode().run(
@@ -838,7 +1271,11 @@ async def test_join_float_0_1_matches_string_0_1() -> None:
     """Blocker #3: 0.1 (float) matches '0.1' (string) via Decimal(str(x))."""
     left = _table([("k", TableValueType.NUMBER)], [{"k": 0.1}])
     right = _table([("k", TableValueType.TEXT)], [{"k": "0.1"}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(
+        how="inner",
+        keys=(JoinKey(left="k", right="k"),),
+        strict_text=False,
+    )
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -851,7 +1288,11 @@ async def test_join_int_float_string_all_match() -> None:
     """Blocker #3: 1 (int) matches 1.0 (float) matches '1' (string)."""
     left = _table([("k", TableValueType.INTEGER)], [{"k": 1}])
     right = _table([("k", TableValueType.NUMBER)], [{"k": 1.0}])
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(
+        how="inner",
+        keys=(JoinKey(left="k", right="k"),),
+        strict_text=False,
+    )
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -878,7 +1319,7 @@ async def test_join_nested_json_non_finite_keys_match() -> None:
         [("k", TableValueType.JSON)],
         [{"k": {"b": 1, "a": float("nan")}}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -897,7 +1338,7 @@ async def test_join_nested_json_non_finite_never_matches_string() -> None:
         [("k", TableValueType.TEXT)],
         [{"k": "nan"}],
     )
-    config = JoinTablesConfig(how="inner", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="inner", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left, right=right)
@@ -920,7 +1361,7 @@ async def test_join_semi_budget_check_after_qualification() -> None:
         [("k", TableValueType.INTEGER)],
         [{"k": i} for i in range(MAX_JOIN_OUTPUT_ROWS + 100)],
     )
-    config = JoinTablesConfig(how="left_semi", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="left_semi", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=qualifying, right=right_all)
@@ -940,7 +1381,7 @@ async def test_join_anti_budget_check_after_qualification() -> None:
         [{"k": i} for i in range(MAX_JOIN_OUTPUT_ROWS)],
     )
     empty_right = _table([("k", TableValueType.INTEGER)], [])
-    config = JoinTablesConfig(how="left_anti", left_key="k", right_key="k")
+    config = JoinTablesConfig(how="left_anti", keys=(JoinKey(left="k", right="k"),))
 
     result = await JoinTablesNode().run(
         _context(), config, JoinTablesInput(left=left_exact, right=empty_right)
@@ -962,7 +1403,7 @@ async def test_join_safe_column_id_strips_trailing_whitespace() -> None:
         [{"id": 1, base: "right"}],
     )
     config = JoinTablesConfig(
-        how="inner", left_key="id", right_key="id", right_prefix="r_"
+        how="inner", keys=(JoinKey(left="id", right="id"),), right_prefix="r_"
     )
 
     result = await JoinTablesNode().run(

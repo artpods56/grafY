@@ -305,6 +305,46 @@ def test_input_rename_respects_bindings_and_unicode_offsets() -> None:
     )
 
 
+def test_input_rename_updates_only_the_source_of_a_lineage_declaration() -> None:
+    code = """def helper(lineage):
+    lineage.identity(output="result", source="rows")
+
+def run(rows: Table) -> Table:
+    lineage.by_key(output="result", source="rows", on="rows", role="rows")
+    return rows
+"""
+
+    edit = rename_python_port(code, direction="input", old_name="rows", new_name="spis")
+
+    assert not edit.diagnostics
+    assert (
+        'lineage.by_key(output="result", source="spis", on="rows", role="rows")'
+        in edit.source
+    )
+    assert 'lineage.identity(output="result", source="rows")' in edit.source
+
+
+def test_output_rename_updates_the_lineage_target_and_keeps_column_names() -> None:
+    code = """class Tables(NamedTuple):
+    points: Table
+
+def run(rows: Table) -> Tables:
+    lineage.explicit(output='points', source='rows', pairs=[(0, 0)])
+    return Tables(points=rows)
+"""
+
+    edit = rename_python_port(
+        code, direction="output", old_name="points", new_name="features"
+    )
+
+    assert not edit.diagnostics
+    assert (
+        "lineage.explicit(output='features', source='rows', pairs=[(0, 0)])"
+        in edit.source
+    )
+    assert "return Tables(features=rows)" in edit.source
+
+
 def test_output_rename_changes_only_known_constructors_and_instances() -> None:
     code = """class Out(typing.NamedTuple):
     text: str

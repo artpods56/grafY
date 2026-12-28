@@ -8,6 +8,10 @@ from grafy_core.contracts.code_execution import (
     PythonExecution,
     PythonExecutionRequest,
     PythonExecutionResult,
+    PythonIdentityLineage,
+    PythonKeyLineage,
+    PythonLineageColumn,
+    PythonLineageDeclaration,
 )
 from grafy_core.domain.graph_documents import CanvasNode, GraphPoint
 from grafy_core.kernel.registry_ports import RegistryPortResolver
@@ -30,13 +34,14 @@ from grafy_workbench.code.python_execute import (
 class Environment(PythonExecution):
     request: PythonExecutionRequest | None = None
     context: NodeExecutionContext | None = None
+    result: PythonExecutionResult | None = None
 
     async def execute(
         self, request: PythonExecutionRequest, *, context: NodeExecutionContext
     ) -> PythonExecutionResult:
         assert request.workdir.is_dir()
         self.request, self.context = request, context
-        return PythonExecutionResult({"result": "hello"}, "", "", 0.1)
+        return self.result or PythonExecutionResult({"result": "hello"}, "", "", 0.1)
 
     def environment_metadata(self) -> PythonEnvironmentMetadata:
         return PythonEnvironmentMetadata("test", "Test", "3.14", ())
@@ -78,6 +83,42 @@ async def test_dynamic_refs_reach_environment_and_results_return_through_dynamic
     assert environment.request.code == config.code
     assert not environment.request.workdir.exists()
     assert output.model_dump() == {"result": "hello"}
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        PythonIdentityLineage(output="result", source="text"),
+        PythonKeyLineage(
+            output="result",
+            source="text",
+            on=(
+                (
+                    PythonLineageColumn(kind="auto", value="Code"),
+                    PythonLineageColumn(kind="id", value="column_3"),
+                ),
+            ),
+        ),
+    ],
+)
+async def test_inline_environment_cannot_bypass_lineage_validation(
+    declaration: PythonLineageDeclaration,
+) -> None:
+    environment = Environment()
+    environment.result = PythonExecutionResult(
+        {"result": "hello"},
+        "",
+        "",
+        0.1,
+        lineage=(declaration,),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+    inputs = PythonExecuteInput(environment=environment)
+
+    with pytest.raises(UserFacingNodeError, match="requires staged table"):
+        await PythonExecuteNode().run(context, PythonExecuteConfig(), inputs)
+
+    assert not context.output_lineage
 
 
 @pytest.mark.parametrize(

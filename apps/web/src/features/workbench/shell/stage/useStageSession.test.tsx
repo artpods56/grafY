@@ -209,6 +209,40 @@ describe("useStageSession", () => {
     );
   });
 
+  it("opens linked candidates below the queue and closes them with the queue even after moving them", () => {
+    render({
+      knownNodeIds: new Set(["review"]),
+      knownCardIds: new Set(["map"]),
+    });
+
+    React.act(() => session.openDecisionQueue("review", card("map"), true));
+
+    const view = session.view!;
+    const [mapId, itemsId, candidatesId] = listLeafPaneIds(view.root);
+    expect(view.activePaneId).toBe(itemsId);
+    expect(sourcesOf(view)).toEqual([
+      card("map"),
+      { kind: "decision-queue", nodeId: "review" },
+      { kind: "decision-queue", nodeId: "review", role: "candidates" },
+    ]);
+    expect(view.root).toMatchObject({ axis: "row", second: { axis: "col" } });
+    expect(new URLSearchParams(window.location.search).get("pane")).toBe(
+      "card:map,decision-queue:review,decision-queue:review:candidates",
+    );
+
+    React.act(() =>
+      session.movePane(candidatesId!, { kind: "root", side: "left" }),
+    );
+
+    expect(listLeafPaneIds(session.view!.root)[0]).toBe(candidatesId);
+
+    React.act(() => session.closePane(itemsId!));
+
+    expect(session.view?.root).toEqual({ kind: "leaf", paneId: mapId });
+    expect(session.view?.activePaneId).toBe(mapId);
+    expect(session.view?.coordinator).toBeNull();
+  });
+
   it("splits up to eight panes and ignores a ninth", () => {
     const nine = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
     render({ knownCardIds: new Set(nine) });

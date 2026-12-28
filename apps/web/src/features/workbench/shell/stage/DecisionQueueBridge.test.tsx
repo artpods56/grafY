@@ -23,6 +23,10 @@ import {
   lookupSpec,
 } from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
+import {
+  presentationToStageView,
+  stageViewToPresentation,
+} from "./stage-views-adapter";
 import type {
   GeoMapCandidatePin,
   GeoMapEditOverlay,
@@ -3608,6 +3612,127 @@ describe("DecisionQueueBridge related candidates", () => {
     ].map((row) => row.getAttribute("data-candidate-row") ?? "");
   }
 
+  it("moves the same candidates into a Stage pane and keeps the pending choice when it closes", async () => {
+    mockWithCandidates();
+    const { container, onSplitPane, rerender } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+      mapPaneIds: ["p0"],
+    });
+    await settle(() => candidateRows(container).length === 3);
+    const table = tableRows(container)[0]!;
+    const reads = api.fetchArtifactJsonPayload.mock.calls.length;
+
+    await click(section(container), "Open match candidates in a separate pane");
+
+    const candidates = {
+      kind: "decision-queue",
+      nodeId: "step-1",
+      role: "candidates",
+    } as const;
+    expect(onSplitPane).toHaveBeenCalledWith("p0", "col", candidates, 0.6);
+    const split = reduceStage(
+      { view: queueView(), lastView: null },
+      {
+        kind: "split_pane",
+        targetPaneId: "p0",
+        newPaneId: "matches",
+        newSource: candidates,
+        splitId: "s0",
+        axis: "col",
+      },
+      () => {},
+    );
+
+    rerender({ stageView: split.view! });
+    await settle(() => candidateRows(container).length === 3);
+
+    expect(section(container).getAttribute("data-pane-id")).toBe("matches");
+    expect(section(container).closest("[data-decision-queue-pane]")).toBeNull();
+    expect(
+      section(container).querySelector("[data-live-tool-embedded]"),
+    ).toBeNull();
+    expect(
+      container.querySelectorAll("[data-related-candidates]"),
+    ).toHaveLength(1);
+    expect(tableRows(container)[0]).toBe(table);
+    expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
+
+    await click(section(container), "Choose Alpha Prime");
+    rerender({ stageView: queueView() });
+
+    expect(
+      section(container).querySelector("[data-live-tool-embedded=collapsed]"),
+    ).not.toBeNull();
+    expect(text(tableRows(container)[0]!)).toContain("Alpha Prime");
+    expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+
+    await click(section(container), "Match candidates");
+
+    expect(
+      section(container).querySelector(
+        "[data-candidate-row=c1][data-chosen=true]",
+      ),
+    ).not.toBeNull();
+    expect(bridge.overlays.get("p0")?.activePin).toMatchObject({
+      lon: 5,
+      lat: 6,
+    });
+  });
+
+  it("keeps a saved candidates-first layout attached to the items selection", async () => {
+    mockWithCandidates();
+    const queue = queueView();
+    const saved = stageViewToPresentation(
+      {
+        ...queue,
+        root: {
+          kind: "split",
+          id: "split",
+          axis: "row",
+          ratio: 0.4,
+          first: { kind: "leaf", paneId: "matches" },
+          second: queue.root,
+        },
+        panes: {
+          matches: {
+            id: "matches",
+            source: {
+              kind: "decision-queue",
+              nodeId: "step-1",
+              role: "candidates",
+            },
+            visibleColumns: ["name"],
+          },
+          ...queue.panes,
+        },
+      },
+      "Review",
+    )!;
+
+    const { container, onPublishLineageSelection } = mount({
+      stageView: presentationToStageView(saved).view,
+      candidatesArtifactRef: artifact("cands-1"),
+      mapPaneIds: ["p0"],
+    });
+    await settle(() => candidateRows(container).length === 3);
+
+    expect(text(section(container))).toContain("Match candidates · Alpha");
+    expect(
+      section(container).querySelector("[data-candidate-column='match_score']"),
+    ).toBeNull();
+    expect(bridge.overlays.get("p0")?.reviewPaneId).toBe("p0");
+
+    await press(document.body, { key: "j" });
+    await settle(() => candidateRows(container).length === 1);
+
+    expect(text(section(container))).toContain("Match candidates · Beta");
+    expect(text(section(container))).toContain("Beta Prime");
+    expect(onPublishLineageSelection).toHaveBeenLastCalledWith("p0", {
+      artifactId: "items-1",
+      items: [{ kind: "row", index: 1 }],
+    });
+  });
+
   it("follows the record in hand without asking for more", async () => {
     mockWithCandidates();
     const { container } = mount({
@@ -3785,13 +3910,25 @@ describe("DecisionQueueBridge related candidates", () => {
       mapPaneIds: ["p0"],
     });
     await settle(() => candidateRows(container).length === 3);
+    expect(bridge.overlays.get("p0")).toMatchObject({
+      reviewPaneId: "p0",
+      preferNearbyCandidates: true,
+      showAllCandidates: false,
+    });
+
     await click(section(container), "Preview Alpha Prime on map");
     const overlay = bridge.overlays.get("p0");
     expect(overlay?.previewLookupPinId).toBe(overlay?.lookupPins?.[0]?.id);
     expect(section(container).querySelector("[data-chosen='true']")).toBeNull();
     await click(section(container), "Show all candidates");
     expect(bridge.overlays.get("p0")?.previewLookupPinId).toBeUndefined();
+    expect(bridge.overlays.get("p0")?.showAllCandidates).toBe(true);
     expect(api.createArtifact).not.toHaveBeenCalled();
+
+    await press(document.body, { key: "j" });
+    await settle(() => candidateRows(container).length === 1);
+
+    expect(bridge.overlays.get("p0")?.showAllCandidates).toBe(false);
   });
 
   it("puts the candidates on the map, numbered, and chooses from a pin", async () => {

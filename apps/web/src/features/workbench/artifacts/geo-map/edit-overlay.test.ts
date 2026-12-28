@@ -253,6 +253,91 @@ describe("computeEditOverlayCameraTarget", () => {
     });
   });
 
+  it("keeps a related-candidate frame near the record and leaves distant namesakes drawn", () => {
+    const target = computeEditOverlayCameraTarget(
+      overlay({
+        activePin: pin,
+        originalPin: { lon: 30.5, lat: 53.9 },
+        candidates: [
+          {
+            id: "near",
+            label: "Near",
+            source: "register",
+            lon: 30.65,
+            lat: 53.95,
+          },
+          {
+            id: "namesake",
+            label: "Far namesake",
+            source: "register",
+            lon: 32,
+            lat: 52.5,
+          },
+        ],
+        radiusKm: null,
+        preferNearbyCandidates: true,
+      }),
+    );
+
+    expect(target).toEqual({
+      kind: "bounds",
+      bounds: [
+        [30.5, 53.9],
+        [30.65, 53.9507],
+      ],
+      maxZoom: 12.5,
+    });
+  });
+
+  it("frames every related candidate when explicitly requested", () => {
+    const base = overlay({
+      activePin: pin,
+      originalPin: pin,
+      candidates: [
+        {
+          id: "namesake",
+          label: "Far namesake",
+          source: "register",
+          lon: 32,
+          lat: 52.5,
+        },
+      ],
+      radiusKm: null,
+      preferNearbyCandidates: true,
+    });
+
+    expect(computeEditOverlayCameraTarget(base)).toMatchObject({
+      kind: "point",
+      center: [pin.lon, pin.lat],
+    });
+    expect(
+      computeEditOverlayCameraTarget({ ...base, showAllCandidates: true }),
+    ).toEqual({
+      kind: "bounds",
+      bounds: [
+        [pin.lon, 52.5],
+        [32, pin.lat],
+      ],
+      maxZoom: 12.5,
+    });
+    expect(editOverlayFocusKey(base)).not.toBe(
+      editOverlayFocusKey({ ...base, showAllCandidates: true }),
+    );
+  });
+
+  it("frames all candidates when a record has no usable point", () => {
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({
+          activePin: null,
+          originalPin: null,
+          radiusKm: null,
+          preferNearbyCandidates: true,
+        }),
+      ),
+    ).toMatchObject({ kind: "point", center: [30.35, 53.92] });
+  });
+
   it("frames the radius ring around the active pin", () => {
     const target = computeEditOverlayCameraTarget(
       overlay({ activePin: pin, candidates: [], radiusKm: 15 }),
@@ -444,8 +529,15 @@ describe("lookup pins", () => {
     const hovered = overlay({
       lookupPins: lookupPins.map((pin) => ({ ...pin, hovered: !pin.hovered })),
     });
+    const picked = overlay({
+      lookupPins: lookupPins.map((pin, index) => ({
+        ...pin,
+        selected: index === 1,
+      })),
+    });
     expect(editOverlayFocusKey(base)).not.toBe(editOverlayFocusKey(answered));
     expect(editOverlayFocusKey(hovered)).toBe(editOverlayFocusKey(answered));
+    expect(editOverlayFocusKey(picked)).toBe(editOverlayFocusKey(answered));
     expect(editOverlayFocusKey(overlay({ activeKey: null }))).toBeNull();
   });
 

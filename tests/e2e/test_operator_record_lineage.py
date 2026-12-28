@@ -116,6 +116,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsNode,
     ReviewEvidence,
 )
+from grafy_workbench.table.join_tables import JoinTablesNode
 from grafy_workbench.table.plugin import TABLES
 
 WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000aa1")
@@ -574,6 +575,81 @@ def _ref(output: PersistedNodeOutput, port: str) -> ArtifactRef:
     value = output[port]
     assert isinstance(value, ArtifactRef)
     return value
+
+
+@pytest.mark.asyncio
+async def test_curated_crosswalk_connects_only_the_declared_pairs(
+    tmp_path: Path,
+) -> None:
+    harness = _Harness(tmp_path)
+    register = await harness.seed(
+        TABLE_DATA.key,
+        Table(
+            columns=[_col("district"), _col("name")],
+            rows=[
+                {"district": "E", "name": "Mill"},
+                {"district": "W", "name": "Mill"},
+            ],
+        ),
+        "register",
+    )
+    crosswalk = await harness.seed(
+        TABLE_DATA.key,
+        Table(
+            columns=[_col("area"), _col("place"), _col("ref")],
+            rows=[
+                {"area": "W", "place": "Mill", "ref": "b"},
+                {"area": "E", "place": "Mill", "ref": "a"},
+                {"area": "E", "place": "Mill", "ref": "c"},
+            ],
+        ),
+        "curated",
+    )
+    gazetteer = await harness.seed(
+        TABLE_DATA.key,
+        Table(columns=[_col("id")], rows=[{"id": "c"}, {"id": "b"}, {"id": "a"}]),
+        "gazetteer",
+    )
+
+    left = await harness.run(
+        JoinTablesNode(),
+        "register-links",
+        {"left": register, "right": crosswalk},
+        {
+            "how": "links_only",
+            "keys": [
+                {"left": "name", "right": "place"},
+                {"left": "district", "right": "area"},
+            ],
+        },
+    )
+    right = await harness.run(
+        JoinTablesNode(),
+        "gazetteer-links",
+        {"left": crosswalk, "right": gazetteer},
+        {"how": "links_only", "keys": [{"left": "ref", "right": "id"}]},
+    )
+    refs = (register, crosswalk, gazetteer, _ref(left, "table"), _ref(right, "table"))
+    nodes = {ref.artifact_id: await harness.graph_node(ref) for ref in refs}
+    forward = resolve_lineage(
+        nodes,
+        source_artifact_id=register.artifact_id,
+        items=[ItemLocator(kind="row", index=0)],
+        target_artifact_ids=[gazetteer.artifact_id],
+    )[gazetteer.artifact_id]
+
+    assert forward.relationship == "linked"
+    assert {item.locator.index for item in forward.matches} == {0, 2}
+
+    reverse = resolve_lineage(
+        nodes,
+        source_artifact_id=gazetteer.artifact_id,
+        items=[ItemLocator(kind="row", index=1)],
+        target_artifact_ids=[register.artifact_id],
+    )[register.artifact_id]
+
+    assert reverse.relationship == "linked"
+    assert [item.locator.index for item in reverse.matches] == [1]
 
 
 @pytest.mark.asyncio

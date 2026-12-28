@@ -16,7 +16,7 @@ from pydantic import (
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
-from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.config_ui import (
     field_ui,
     when_field_neq,
@@ -26,13 +26,14 @@ from grafy_core.plugins import NodeCachePolicy
 from grafy_workbench.table.declaration import TABLES
 from grafy_workbench.table.record_columns import ColumnId, Row
 from grafy_workbench.table.relational_helpers import (
+    ColumnReference,
     canonical_json_dumps,
     canonical_scalar_key,
     cell_to_decimal,
     cell_to_fraction,
     decimal_to_float_checked,
     fraction_to_float_checked,
-    require_columns_bounded,
+    resolve_column_ids,
 )
 
 type AggregationOperation = Literal[
@@ -67,7 +68,7 @@ class TableAggregationSpec(BaseModel):
         title="Operation",
         json_schema_extra=field_ui(enum_labels=_OPERATION_LABELS),
     )
-    column: ColumnId | None = Field(
+    column: ColumnReference | None = Field(
         default=None,
         title="Column",
         json_schema_extra=field_ui(
@@ -89,7 +90,7 @@ class TableAggregationSpec(BaseModel):
 
 
 class AggregateTableConfig(NodeConfig):
-    group_by: list[ColumnId] = Field(
+    group_by: list[ColumnReference] = Field(
         default_factory=list,
         max_length=32,
         title="Group by columns",
@@ -97,13 +98,23 @@ class AggregateTableConfig(NodeConfig):
             "Columns to group rows by. Leave empty to aggregate the entire "
             "table into one row."
         ),
+        json_schema_extra=field_ui(column_from_port="table"),
     )
     aggregations: list[TableAggregationSpec] = Field(
         min_length=1,
         max_length=64,
         title="Aggregations",
     )
-    sort_by: ColumnId | None = Field(
+    strict_text: bool = Field(
+        default=True,
+        title="Strict text matching",
+        description=(
+            'Treat "001", "1" and the number 1 as separate values when grouping '
+            "rows and counting distinct values. Numeric calculations stay the same."
+        ),
+        json_schema_extra=field_ui(widget="switch", advanced=True),
+    )
+    sort_by: ColumnReference | None = Field(
         default=None,
         title="Sort by output column",
         json_schema_extra=field_ui(advanced=True),
@@ -122,15 +133,14 @@ class AggregateTableConfig(NodeConfig):
     def validate_output_columns(self) -> Self:
         if len(set(self.group_by)) != len(self.group_by):
             raise ValueError("Group-by columns must be distinct.")
-        output_ids = list(self.group_by) + [
-            agg.output_column for agg in self.aggregations
-        ]
+        # A group reference may be a title that matches an unrelated output ID.
+        output_ids = [agg.output_column for agg in self.aggregations]
         if len(set(output_ids)) != len(output_ids):
             raise ValueError("Output column IDs must be unique.")
-        if self.sort_by is not None and self.sort_by not in output_ids:
-            raise ValueError(
-                f"Sort column {self.sort_by!r} is not one of the output columns."
-            )
+        if self.sort_by is not None and not self.group_by:
+            titles = {agg.output_title for agg in self.aggregations}
+            if self.sort_by not in output_ids and self.sort_by not in titles:
+                raise ValueError("Sort column is not one of the output columns.")
         return self
 
 
@@ -148,11 +158,6 @@ def _is_empty_value(cell: TableValue) -> bool:
 
 def _is_non_finite_float(cell: TableValue) -> bool:
     return isinstance(cell, float) and not math.isfinite(cell)
-
-
-def _distinct_key(cell: TableValue) -> tuple[str, Any]:
-    """Canonical form for distinct-value counting and group-by keys."""
-    return canonical_scalar_key(cell)
 
 
 def _compute_sum(values: list[TableValue]) -> TableValue:
@@ -236,7 +241,7 @@ def _compute_min_max(values: list[TableValue], *, is_min: bool) -> TableValue:
 
 
 def _compute_aggregation(
-    spec: TableAggregationSpec, table: Table, indices: list[int]
+    spec: TableAggregationSpec, table: Table, indices: list[int], *, strict_text: bool
 ) -> TableValue:
     op = spec.operation
     if op == "count":
@@ -254,7 +259,7 @@ def _compute_aggregation(
         for v in values:
             if _is_empty_value(v):
                 continue
-            seen.add(_distinct_key(v))
+            seen.add(canonical_scalar_key(v, strict_text=strict_text))
         return len(seen)
 
     if op == "sum":
@@ -306,6 +311,33 @@ def _sort_value_key(value: TableValue) -> tuple[int, Any]:
     return (3, canonical_json_dumps(value))
 
 
+def _resolve_sources(
+    config: AggregateTableConfig, table: Table
+) -> tuple[list[str], list[TableAggregationSpec]]:
+    # A hidden source left on a count operation has no effect.
+    references = list(config.group_by)
+    for spec in config.aggregations:
+        if spec.operation != "count" and spec.column is not None:
+            references.append(spec.column)
+    ids = resolve_column_ids(table.columns, references)
+    group_by = [ids[reference] for reference in config.group_by]
+    if len(set(group_by)) != len(group_by):
+        raise UserFacingNodeError("Group-by columns must be distinct.")
+    for spec in config.aggregations:
+        if spec.output_column in group_by:
+            raise UserFacingNodeError(
+                f"Output column {spec.output_column!r:.260} conflicts with a group-by column. "
+                "Choose a unique output column ID."
+            )
+    aggregations = [
+        spec.model_copy(update={"column": ids[spec.column]})
+        if spec.operation != "count" and spec.column is not None
+        else spec
+        for spec in config.aggregations
+    ]
+    return group_by, aggregations
+
+
 def _aggregate_rows(
     config: AggregateTableConfig, table: Table
 ) -> tuple[AggregateTableOutput, list[PortExplicitLineage]]:
@@ -314,49 +346,53 @@ def _aggregate_rows(
     The full `AggregateTableOutput` (including Pydantic `Table` validation)
     is built here so the asyncio event loop never re-runs validation.
     """
-    # Ignore stale hidden `column` on `count` — do NOT validate it.
-    required = set(config.group_by)
-    for agg in config.aggregations:
-        if agg.column is not None and agg.operation != "count":
-            required.add(agg.column)
-    require_columns_bounded(table, required)
-
+    group_by, aggregations = _resolve_sources(config, table)
     source_columns = {c.id: c for c in table.columns}
+    aggregate_columns = [
+        TableColumn(id=agg.output_column, title=agg.output_title or agg.output_column)
+        for agg in aggregations
+    ]
+    output_columns = [source_columns[key] for key in group_by] + aggregate_columns
+    sort_col = config.sort_by
+    if sort_col is not None:
+        sort_col = resolve_column_ids(
+            output_columns, [sort_col], source="Output table"
+        )[sort_col]
 
     # Group rows by their group-by key tuple, preserving first-seen order.
     groups: dict[tuple[tuple[str, Any], ...], list[int]] = {}
     group_order: list[tuple[tuple[str, Any], ...]] = []
-    if not config.group_by:
+    if not group_by:
         groups[()] = list(range(len(table.rows)))
         group_order.append(())
     else:
         for index, row in enumerate(table.rows):
-            key = tuple(_distinct_key(row[col]) for col in config.group_by)
+            key = tuple(
+                canonical_scalar_key(row[col], strict_text=config.strict_text)
+                for col in group_by
+            )
             if key not in groups:
                 groups[key] = []
                 group_order.append(key)
             groups[key].append(index)
-
-    # When grouping by columns and the input is empty, produce zero rows.
-    if config.group_by and not table.rows:
-        group_order = []
 
     # Compute aggregation values per group.
     group_results: list[tuple[tuple[tuple[str, Any], ...], list[int], Row]] = []
     for key in group_order:
         indices = groups[key]
         out_row: Row = {}
-        if config.group_by:
+        if group_by:
             first_row = table.rows[indices[0]]
-            for col_id in config.group_by:
+            for col_id in group_by:
                 out_row[col_id] = first_row[col_id]
-        for agg in config.aggregations:
-            out_row[agg.output_column] = _compute_aggregation(agg, table, indices)
+        for agg in aggregations:
+            out_row[agg.output_column] = _compute_aggregation(
+                agg, table, indices, strict_text=config.strict_text
+            )
         group_results.append((key, indices, out_row))
 
     # Sort if requested; None values always place last.
-    if config.sort_by is not None:
-        sort_col = config.sort_by
+    if sort_col is not None:
         with_value = [gr for gr in group_results if gr[2][sort_col] is not None]
         without_value = [gr for gr in group_results if gr[2][sort_col] is None]
         with_value.sort(
@@ -365,31 +401,12 @@ def _aggregate_rows(
         )
         group_results = with_value + without_value
 
-    # Build output columns with inferred types.
-    output_columns: list[TableColumn] = []
-    for col_id in config.group_by:
-        src = source_columns[col_id]
-        output_columns.append(
-            TableColumn(
-                id=col_id,
-                title=src.title,
-                value_type=src.value_type,
-                identity_hint=src.identity_hint,
-            )
-        )
-    for agg in config.aggregations:
+    for agg, column in zip(aggregations, aggregate_columns, strict=True):
         if agg.operation in _COUNT_OPERATIONS:
-            value_type = TableValueType.INTEGER
+            column.value_type = TableValueType.INTEGER
         else:
             col_values = [gr[2][agg.output_column] for gr in group_results]
-            value_type = _infer_value_type(col_values)
-        output_columns.append(
-            TableColumn(
-                id=agg.output_column,
-                title=agg.output_title or agg.output_column,
-                value_type=value_type,
-            )
-        )
+            column.value_type = _infer_value_type(col_values)
 
     rows = [gr[2] for gr in group_results]
     lineage_pairs: list[tuple[int, int]] = []

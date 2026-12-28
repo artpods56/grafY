@@ -162,14 +162,14 @@ async def test_table_import_dispatches_on_the_declared_format_not_the_filename(
         "population",
     ]
     assert csv_output.table.rows == [
-        {"column_1": "Belynichi", "column_2": "10"},
+        {"name": "Belynichi", "population": "10"},
     ]
     assert [column.title for column in xlsx_output.table.columns] == [
         "name",
         "population",
     ]
     assert xlsx_output.table.rows == [
-        {"column_1": "Belynichi", "column_2": 10},
+        {"name": "Belynichi", "population": 10},
     ]
 
 
@@ -221,11 +221,11 @@ async def test_table_import_applies_delimiter_header_and_empty_row_parameters(
         "population",
     ]
     assert configured_output.table.rows == [
-        {"column_1": "Belynichi", "column_2": "10"},
+        {"name": "Belynichi", "population": "10"},
     ]
     assert kept_output.table.rows == [
-        {"column_1": "Belynichi", "column_2": "10"},
-        {"column_1": "", "column_2": ""},
+        {"name": "Belynichi", "population": "10"},
+        {"name": "", "population": ""},
     ]
 
 
@@ -282,8 +282,8 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
         TableImportInput(file=document),
     )
     assert [column.title for column in active.table.columns] == ["ignored_header"]
-    assert active.table.rows == [{"column_1": "ignored_row"}]
-    assert selected.table.rows == [{"column_1": "Belynichi", "column_2": 10}]
+    assert active.table.rows == [{"ignored_header": "ignored_row"}]
+    assert selected.table.rows == [{"name": "Belynichi", "population": 10}]
 
     with pytest.raises(
         TableFileImportError, match="no worksheet with the requested name"

@@ -209,10 +209,14 @@ describe("useStartTableReview", () => {
     });
     expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
     expect(harness.openStageDecisionQueue).toHaveBeenCalledTimes(1);
-    expect(harness.openStageDecisionQueue).toHaveBeenCalledWith("decide-new", {
-      kind: "card",
-      cardId: "card-map",
-    });
+    expect(harness.openStageDecisionQueue).toHaveBeenCalledWith(
+      "decide-new",
+      {
+        kind: "card",
+        cardId: "card-map",
+      },
+      false,
+    );
   });
 
   it("reads ordinal hints independently on the two paired outputs", async () => {
@@ -291,6 +295,11 @@ describe("useStartTableReview", () => {
         }),
       }),
     ]);
+    expect(harness.openStageDecisionQueue).toHaveBeenCalledWith(
+      "decide-new",
+      { kind: "card", cardId: "card-map" },
+      true,
+    );
   });
 
   it("still inserts the step when the schema lookup fails", async () => {
@@ -317,6 +326,7 @@ describe("useStartTableReview", () => {
     expect(harness.openStageDecisionQueue).toHaveBeenCalledWith(
       "decide-new",
       null,
+      false,
     );
     expect(harness.toastAdd).toHaveBeenCalledTimes(1);
     expect(rendered.result.current.starting).toBe(false);

@@ -10,6 +10,7 @@ import {
   LocateFixed,
   Map as MapIcon,
   Rows3,
+  SquareSplitVertical,
 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
@@ -111,6 +112,9 @@ import { StageModeContext, useStageMode } from "./stage-mode";
 import { UseTableChrome } from "./UseTableChrome";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
+  DECISION_ITEMS_SPLIT_RATIO,
+  MAX_STAGE_PANES,
+  isDecisionTable,
   liveToolSourceKey,
   sameLiveToolTarget,
   type LiveToolPatch,
@@ -1153,7 +1157,7 @@ function DecisionQueue({
   const openSources = Object.values(stageView.panes).map((pane) => pane.source);
   const queuePaneId =
     Object.values(stageView.panes).find(
-      (pane) => pane.source.kind === "decision-queue",
+      (pane) => isDecisionTable(pane.source) && pane.source.nodeId === nodeId,
     )?.id ?? stageView.activePaneId;
   const openMapBeside =
     companionMapSource && !hasOpenMapPane
@@ -1372,7 +1376,7 @@ function DecisionQueue({
   const [preview, setPreview] = React.useState<{
     key: string;
     pane: string;
-    id: string;
+    id: string | null;
   } | null>(null);
   const recordKey = activeItem?.key;
   if (preview && preview.key !== recordKey) setPreview(null);
@@ -1383,7 +1387,7 @@ function DecisionQueue({
           ? preview.id
           : null,
       onPreview: (id: string | null) =>
-        setPreview(recordKey && id ? { key: recordKey, pane, id } : null),
+        setPreview(recordKey ? { key: recordKey, pane, id } : null),
     };
   }
   const models = new Map<string, LiveToolPaneModel>();
@@ -1496,7 +1500,23 @@ function DecisionQueue({
   // request. A choice keeps the raw candidate ID and its related source.
   const related = session.related;
   const { pickRelatedCandidate } = session;
-  const [relatedOpen, setRelatedOpen] = React.useState(true);
+  const relatedPane = Object.values(stageView.panes).find(
+    ({ source }) =>
+      source.kind === "decision-queue" &&
+      source.role === "candidates" &&
+      source.nodeId === nodeId,
+  );
+  const [relatedOpen, setRelatedOpen] = React.useState(!relatedPane);
+  const canSplitCandidates = openSources.length < MAX_STAGE_PANES;
+  const detachCandidates = React.useCallback(() => {
+    setRelatedOpen(false);
+    onSplitPane(
+      queuePaneId,
+      "col",
+      { kind: "decision-queue", nodeId, role: "candidates" },
+      DECISION_ITEMS_SPLIT_RATIO,
+    );
+  }, [nodeId, onSplitPane, queuePaneId]);
   // A hover belongs to the record it was made on.
   const [relatedHoverOn, setRelatedHoverOn] = React.useState<{
     readonly key: string | null;
@@ -1554,14 +1574,20 @@ function DecisionQueue({
       toolNodeId: null,
       targetKey: RELATED_CANDIDATES_TOOL,
       toolTitle: RELATED_CANDIDATES_TITLE,
-      sourceLabel: RELATED_CANDIDATES_TITLE,
+      sourceLabel: "Match",
       phase,
       statusLine,
       rows,
       columns: relatedCandidates?.columns,
       detectedColumns: relatedCandidates?.detectedColumns,
-      visibleColumns: relatedColumns ?? relatedDefaultColumns,
-      onVisibleColumnsChange: useMode ? undefined : setRelatedColumns,
+      visibleColumns:
+        relatedPane?.visibleColumns ?? relatedColumns ?? relatedDefaultColumns,
+      onVisibleColumnsChange: useMode
+        ? undefined
+        : (columns) => {
+            setRelatedColumns(columns);
+            if (relatedPane) onSetPaneColumns?.(relatedPane.id, columns);
+          },
       chosenCandidateId:
         chosenId !== null && rows.some((row) => row.id === chosenId)
           ? chosenId
@@ -1617,7 +1643,12 @@ function DecisionQueue({
       (!primary || pinned.length)
     )
       return { ...base, stationary: true };
-    return withPinnedLookups(base, targeted);
+    return {
+      ...withPinnedLookups(base, targeted),
+      reviewPaneId: queuePaneId,
+      preferNearbyCandidates: targeted.has(RELATED_CANDIDATES_TOOL),
+      showAllCandidates: preview?.id === null && targeted.has(preview.pane),
+    };
   }
   // With Look up places on offer the header has one way into a place
   // lookup: its setup opens a pane, or searches the record once. The one-off
@@ -2047,22 +2078,40 @@ function DecisionQueue({
       </div>
     ) : null;
 
-  // A setting kept in the `⋯` menu, so the header carries no extra control.
-  const reviewMenuItems = React.useMemo<readonly PaneMenuItem[] | undefined>(
-    () =>
-      canEdit && !useMode
-        ? [
-            {
-              id: "review-auto-advance",
-              label: t("review.queue.autoAdvance"),
-              description: t("review.queue.autoAdvanceHint"),
-              checked: autoAdvance,
-              onSelect: () => setAutoAdvance(!autoAdvance),
-            },
-          ]
-        : undefined,
-    [autoAdvance, canEdit, setAutoAdvance, useMode],
-  );
+  const embeddedCandidates = relatedModel !== null && !relatedPane;
+  const reviewMenuItems = React.useMemo(() => {
+    if (useMode) return undefined;
+    const items: PaneMenuItem[] = [];
+    if (embeddedCandidates) {
+      items.push({
+        id: "review-detach-candidates",
+        label: t("review.queue.detachCandidates"),
+        disabled: !canSplitCandidates,
+        description: canSplitCandidates
+          ? undefined
+          : t("stage.splitLimit", { max: MAX_STAGE_PANES }),
+        onSelect: detachCandidates,
+      });
+    }
+    if (canEdit) {
+      items.push({
+        id: "review-auto-advance",
+        label: t("review.queue.autoAdvance"),
+        description: t("review.queue.autoAdvanceHint"),
+        checked: autoAdvance,
+        onSelect: () => setAutoAdvance(!autoAdvance),
+      });
+    }
+    return items.length ? items : undefined;
+  }, [
+    autoAdvance,
+    canEdit,
+    canSplitCandidates,
+    detachCandidates,
+    embeddedCandidates,
+    setAutoAdvance,
+    useMode,
+  ]);
 
   const reviewBar = (
     <TableReviewBar
@@ -2155,43 +2204,89 @@ function DecisionQueue({
 
   const missingNoTable = missingQueueInput(itemsArtifactRef, true);
 
-  // The candidates sit under the items, folded to one bar on request.
+  // A saved layout without a separate candidates pane keeps the table inline.
+  // Leave the review table mounted when moving candidates out or back.
   const withRelatedCandidates = (table: React.ReactNode) => {
     if (!relatedModel) return table;
     const toggle = (
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={relatedOpen}
-        data-related-candidates-toggle=""
-        onClick={() => setRelatedOpen((open) => !open)}
-      >
-        {relatedOpen ? (
-          <ChevronDown size={13} aria-hidden="true" />
-        ) : (
-          <ChevronRight size={13} aria-hidden="true" />
-        )}
-        <span {...stylex.props(s.relatedToggleTitle)}>
-          {RELATED_CANDIDATES_TITLE}
-        </span>
-      </Button>
+      <>
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={relatedOpen}
+          data-related-candidates-toggle=""
+          onClick={() => setRelatedOpen((open) => !open)}
+        >
+          {relatedOpen ? (
+            <ChevronDown size={13} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={13} aria-hidden="true" />
+          )}
+          <span {...stylex.props(s.relatedToggleTitle)}>
+            {RELATED_CANDIDATES_TITLE}
+          </span>
+        </Button>
+        {!useMode ? (
+          <IconButton
+            label={t("review.queue.detachCandidates")}
+            size="xs"
+            tooltip="kit"
+            disabled={!canSplitCandidates}
+            onClick={detachCandidates}
+          >
+            <SquareSplitVertical size={13} aria-hidden="true" />
+          </IconButton>
+        ) : null}
+      </>
     );
     return (
       <div {...stylex.props(s.reviewWithRelated)}>
         <div {...stylex.props(s.reviewTable)}>{table}</div>
-        <section
-          aria-label={RELATED_CANDIDATES_TITLE}
-          data-related-candidates=""
-          {...stylex.props(s.relatedSection)}
-        >
-          <LiveToolCandidatesPane
-            model={relatedModel}
-            embedded={{ leading: toggle, collapsed: !relatedOpen }}
-          />
-        </section>
+        {!relatedPane ? (
+          <section
+            aria-label={RELATED_CANDIDATES_TITLE}
+            data-related-candidates=""
+            {...stylex.props(s.relatedSection)}
+          >
+            <LiveToolCandidatesPane
+              model={relatedModel}
+              embedded={{ leading: toggle, collapsed: !relatedOpen }}
+            />
+          </section>
+        ) : null}
       </div>
     );
   };
+
+  const renderRelatedSlot = (
+    pane: StagePane,
+    meta: SplitPaneRenderMeta,
+    windowControls: PaneWindowControlActions,
+  ) => (
+    <PaneShell
+      ariaLabel={RELATED_CANDIDATES_TITLE}
+      paneId={pane.id}
+      markers={{ "related-candidates": "" }}
+      maximized={meta.isMaximized}
+      active={meta.isActive && meta.paneCount > 1}
+      onHeaderDragStart={meta.onHeaderDragStart}
+      headerLeading={
+        <span {...stylex.props(s.title)}>
+          {RELATED_CANDIDATES_TITLE}
+          {activeItem ? ` · ${activeItem.title}` : null}
+        </span>
+      }
+      {...windowControls}
+    >
+      {relatedModel && pane.id === relatedPane?.id ? (
+        <LiveToolCandidatesPane model={relatedModel} />
+      ) : (
+        <div {...stylex.props(s.notice)}>
+          {t("review.queue.candidatesUnavailable")}
+        </div>
+      )}
+    </PaneShell>
+  );
 
   const renderDecisionQueueSlot = (
     pane: StagePane,
@@ -2290,7 +2385,10 @@ function DecisionQueue({
         onActivatePane={onActivatePane}
         onResizeSplit={onResizeSplit}
         paneLabel={(pane, paneIndex) => {
-          if (pane.source.kind === "decision-queue") return nodeTitle;
+          if (pane.source.kind === "decision-queue")
+            return pane.source.role === "candidates"
+              ? RELATED_CANDIDATES_TITLE
+              : nodeTitle;
           if (pane.source.kind === "chooser") return t("review.queue.inPane");
           return (
             options.find((option) => samePaneSource(option.source, pane.source))
@@ -2309,7 +2407,12 @@ function DecisionQueue({
             onClosePane={onClosePane}
             onToggleMaximize={onToggleMaximize}
             onSetSource={onSetSource}
-            renderDecisionQueueSlot={renderDecisionQueueSlot}
+            renderDecisionQueueSlot={
+              pane.source.kind === "decision-queue" &&
+              pane.source.role === "candidates"
+                ? renderRelatedSlot
+                : renderDecisionQueueSlot
+            }
           />
         )}
       />

@@ -74,7 +74,9 @@ class ResolvedLineageTargetResponse(ApiResponse):
     artifact_id: UUID
     artifact_type: str
     status: Literal["resolved", "artifact_only", "unrelated"]
-    relationship: Literal["self", "downstream", "upstream", "sibling", "unrelated"]
+    relationship: Literal[
+        "self", "downstream", "upstream", "sibling", "linked", "unrelated"
+    ]
     hops: int | None = None
     matches: list[ResolvedLineageMatchResponse] = Field(default_factory=list)
 
@@ -112,7 +114,7 @@ class RelatedLineageRequest(BaseModel):
 class RelatedLineageArtifactResponse(ApiResponse):
     artifact_id: UUID
     artifact_type: str
-    relationship: Literal["downstream", "upstream", "sibling"]
+    relationship: Literal["downstream", "upstream", "sibling", "linked"]
     hops: int
     has_record_lineage: bool
     roles: list[str] = Field(default_factory=list)
