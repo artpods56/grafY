@@ -914,6 +914,37 @@ describe("column picker hints", () => {
     });
   });
 
+  it("keeps schema-declared columns from an alternate input", () => {
+    const fields = schemaFields({
+      properties: {
+        right: {
+          type: "string",
+          "x-grafy-column-from-port": {
+            port: "right",
+            alternate: {
+              port: "scans",
+              columns: [
+                { id: "position", title: "Position", value_type: "integer" },
+                { id: "filename", title: "Filename", value_type: "text" },
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    expect(fieldByName(fields, "right").columnFromPort).toEqual({
+      port: "right",
+      alternate: {
+        port: "scans",
+        columns: [
+          { id: "position", title: "Position", value_type: "integer" },
+          { id: "filename", title: "Filename", value_type: "text" },
+        ],
+      },
+    });
+  });
+
   it("reads a nullable column field's hint from the outer property", () => {
     const fields = schemaFields({
       properties: {
@@ -1013,6 +1044,15 @@ describe("column picker hints", () => {
       { port: "input", valueTypes: ["text", 7] },
       { port: "input", column: "seat_id" },
       { port: "input", valueTypes: ["text"], extra: true },
+      { port: "input", alternate: {} },
+      { port: "input", alternate: { port: "scans", columns: [] } },
+      {
+        port: "input",
+        alternate: {
+          port: "scans",
+          columns: [{ id: "position", title: "Position" }],
+        },
+      },
     ];
     for (const hint of malformed) {
       expect(parseColumnFromPort(hint), JSON.stringify(hint)).toBeUndefined();

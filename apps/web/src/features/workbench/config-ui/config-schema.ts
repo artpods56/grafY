@@ -44,6 +44,18 @@ export type VisibleWhenPredicate =
 export interface ColumnFromPortSpec {
   readonly port: string;
   readonly valueTypes?: readonly string[];
+  /**
+   * A non-table input whose items expose a small, schema-declared row shape.
+   * It supplies choices only while the primary table port is unconnected.
+   */
+  readonly alternate?: {
+    readonly port: string;
+    readonly columns: readonly {
+      readonly id: string;
+      readonly title: string;
+      readonly value_type: string;
+    }[];
+  };
 }
 
 /**
@@ -725,20 +737,70 @@ export function parseColumnFromPort(
 ): ColumnFromPortSpec | undefined {
   const hint = record(value);
   if (!hint) return undefined;
-  if (Object.keys(hint).some((key) => key !== "port" && key !== "valueTypes")) {
+  if (
+    Object.keys(hint).some(
+      (key) => key !== "port" && key !== "valueTypes" && key !== "alternate",
+    )
+  ) {
     return undefined;
   }
-  const { port, valueTypes } = hint;
+  const { port, valueTypes, alternate } = hint;
   if (!isNonEmptyString(port)) return undefined;
-  if (!Object.hasOwn(hint, "valueTypes")) return { port };
-  if (!Array.isArray(valueTypes)) return undefined;
-  const types: string[] = [];
-  for (const valueType of valueTypes) {
-    if (!isNonEmptyString(valueType)) return undefined;
-    types.push(valueType);
+  let types: string[] | undefined;
+  if (Object.hasOwn(hint, "valueTypes")) {
+    if (!Array.isArray(valueTypes)) return undefined;
+    types = [];
+    for (const valueType of valueTypes) {
+      if (!isNonEmptyString(valueType)) return undefined;
+      types.push(valueType);
+    }
+    if (types.length === 0) return undefined;
   }
-  if (types.length === 0) return undefined;
-  return { port, valueTypes: types };
+  let parsedAlternate: ColumnFromPortSpec["alternate"];
+  if (Object.hasOwn(hint, "alternate")) {
+    const candidate = record(alternate);
+    if (!candidate) return undefined;
+    if (
+      Object.keys(candidate).some(
+        (key) => key !== "port" && key !== "columns",
+      ) ||
+      !isNonEmptyString(candidate.port) ||
+      !Array.isArray(candidate.columns) ||
+      candidate.columns.length === 0
+    ) {
+      return undefined;
+    }
+    const columns: {
+      id: string;
+      title: string;
+      value_type: string;
+    }[] = [];
+    for (const rawColumn of candidate.columns) {
+      const column = record(rawColumn);
+      if (
+        !column ||
+        Object.keys(column).some(
+          (key) => key !== "id" && key !== "title" && key !== "value_type",
+        ) ||
+        !isNonEmptyString(column.id) ||
+        !isNonEmptyString(column.title) ||
+        !isNonEmptyString(column.value_type)
+      ) {
+        return undefined;
+      }
+      columns.push({
+        id: column.id,
+        title: column.title,
+        value_type: column.value_type,
+      });
+    }
+    parsedAlternate = { port: candidate.port, columns };
+  }
+  return {
+    port,
+    ...(types ? { valueTypes: types } : {}),
+    ...(parsedAlternate ? { alternate: parsedAlternate } : {}),
+  };
 }
 
 /** The parsed `x-grafy-schema-field-from-port` hint, or undefined as above. */

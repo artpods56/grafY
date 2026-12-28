@@ -75,6 +75,7 @@ export function usePortTableColumns(
   scope: TableColumnFetchScope | null,
   sampleForReview = false,
 ): PortTableColumnState {
+  const declared = source?.kind === "declared" ? source : null;
   const scopeForInstances = readableScope(scope);
   const producer =
     source?.kind === "edge" && source.producerResultFingerprint !== null
@@ -120,6 +121,13 @@ export function usePortTableColumns(
     { revalidateOnFocus: false },
   );
 
+  if (declared) {
+    return {
+      status: "ready",
+      columns: declared.columns,
+      sourceLabel: declared.sourceLabel,
+    };
+  }
   if (!source || source.kind === "unconnected") {
     return { status: "unconnected", portLabel: source?.portLabel ?? "table" };
   }

@@ -17,7 +17,7 @@ from grafy_core.nodes.config_ui import (
     when_port_artifact_type,
     when_port_connected,
 )
-from grafy_core.contracts.table import TableValueType
+from grafy_core.contracts.table import TableColumn, TableValueType
 from pydantic import BaseModel, Field, JsonValue
 
 
@@ -142,6 +142,40 @@ def test_field_ui_emits_a_column_picker_hint() -> None:
     }
 
 
+def test_field_ui_emits_an_alternate_column_schema() -> None:
+    columns = [
+        TableColumn(id="position", title="Position", value_type=TableValueType.INTEGER),
+        TableColumn(id="filename", title="Filename", value_type=TableValueType.TEXT),
+    ]
+
+    result = field_ui(column_from_port="right", column_alternate=("scans", columns))
+
+    assert result == {
+        "x-grafy-column-from-port": {
+            "port": "right",
+            "alternate": {
+                "port": "scans",
+                "columns": [
+                    {
+                        "id": "position",
+                        "title": "Position",
+                        "value_type": "integer",
+                    },
+                    {"id": "filename", "title": "Filename", "value_type": "text"},
+                ],
+            },
+        }
+    }
+    assert (
+        validate_config_ui_schema(
+            {"properties": {"column": result}},
+            input_ports=("right", "scans"),
+            table_input_ports=("right",),
+        )
+        == []
+    )
+
+
 def test_field_ui_rejects_bad_column_picker_arguments() -> None:
     with pytest.raises(ValueError, match="column_types requires column_from_port"):
         field_ui(column_types=("text",))
@@ -153,6 +187,34 @@ def test_field_ui_rejects_bad_column_picker_arguments() -> None:
         field_ui(column_from_port="items", column_types=cast(Sequence[str], "text"))
     with pytest.raises(ValueError, match="unknown table value type 'string'"):
         field_ui(column_from_port="items", column_types=("string",))
+    with pytest.raises(ValueError, match="column_alternate requires column_from_port"):
+        field_ui(
+            column_alternate=(
+                "scans",
+                [TableColumn(id="position", title="Position")],
+            )
+        )
+    with pytest.raises(ValueError, match="alternate port must differ"):
+        field_ui(
+            column_from_port="items",
+            column_alternate=(
+                "items",
+                [TableColumn(id="position", title="Position")],
+            ),
+        )
+    with pytest.raises(ValueError, match="alternate columns must be a non-empty list"):
+        field_ui(column_from_port="items", column_alternate=("scans", []))
+    with pytest.raises(ValueError, match="alternate column ids must be unique"):
+        field_ui(
+            column_from_port="items",
+            column_alternate=(
+                "scans",
+                [
+                    TableColumn(id="position", title="Position"),
+                    TableColumn(id="position", title="Position again"),
+                ],
+            ),
+        )
 
 
 def test_field_ui_emits_a_schema_field_hint() -> None:
@@ -328,6 +390,58 @@ def test_column_picker_port_must_accept_a_table() -> None:
     ) == [
         "$.column: x-grafy-column-from-port: port 'file' does not accept table.data@1"
     ]
+
+
+@pytest.mark.parametrize(
+    ("alternate", "error"),
+    [
+        ({}, "alternate must be an object with a port and columns"),
+        (
+            {"port": "missing", "columns": []},
+            "unknown alternate input port 'missing'",
+        ),
+        (
+            {
+                "port": "scans",
+                "columns": [
+                    {"id": " position", "title": "Position", "value_type": "integer"}
+                ],
+            },
+            "alternate columns must be valid table columns",
+        ),
+        (
+            {
+                "port": "scans",
+                "columns": [
+                    {"id": "position", "title": "Position", "value_type": "integer"},
+                    {"id": "position", "title": "Again", "value_type": "integer"},
+                ],
+            },
+            "alternate column ids must be unique",
+        ),
+    ],
+)
+def test_schema_reports_bad_alternate_column_schema(
+    alternate: JsonValue, error: str
+) -> None:
+    schema = {
+        "properties": {
+            "column": {
+                "x-grafy-column-from-port": {
+                    "port": "right",
+                    "alternate": alternate,
+                }
+            }
+        }
+    }
+
+    result = validate_config_ui_schema(
+        schema,
+        input_ports=("right", "scans"),
+        table_input_ports=("right",),
+    )
+
+    assert result == [f"$.column: x-grafy-column-from-port: {error}"]
 
 
 @pytest.mark.parametrize(

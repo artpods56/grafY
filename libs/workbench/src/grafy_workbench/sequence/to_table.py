@@ -1,23 +1,21 @@
 import asyncio
-from itertools import batched
-from pathlib import PureWindowsPath
 from typing import Annotated, Any, final, override
 
 from pydantic import Field
 
 from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
 from grafy_core.artifacts.lineage import PortExplicitLineage
-from grafy_core.contracts.table import Table, TableColumn, TableValueType
+from grafy_core.contracts.table import Table
 from grafy_core.nodes import (
     Binds,
     Node,
     NodeExecutionContext,
     RefSequence,
-    UserFacingNodeError,
 )
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_workbench.sequence.declaration import SEQUENCES
+from grafy_workbench.sequence_index import sequence_filenames, sequence_table
 
 
 class SequenceToTableInput(NodeInput):
@@ -28,30 +26,8 @@ class SequenceToTableOutput(NodeOutput):
     table: Table = Field(title="Items")
 
 
-def _filename(value: object) -> str | None:
-    if not isinstance(value, str) or "://" in value:
-        return None
-    return PureWindowsPath(value.strip()).name or None
-
-
 def _index(names: list[str | None]) -> tuple[Table, list[PortExplicitLineage]]:
-    table = Table(
-        columns=[
-            TableColumn(
-                id="position",
-                title="Position",
-                value_type=TableValueType.INTEGER,
-                identity_hint="ordinal",
-            ),
-            TableColumn(
-                id="filename", title="Filename", value_type=TableValueType.TEXT
-            ),
-        ],
-        rows=[
-            {"position": position, "filename": name}
-            for position, name in enumerate(names, start=1)
-        ],
-    )
+    table = sequence_table(names)
     # Each input is a separate artifact. Item zero identifies that whole member.
     mappings = [
         PortExplicitLineage(
@@ -84,16 +60,9 @@ class SequenceToTableNode(Node[NoConfig, SequenceToTableInput, SequenceToTableOu
         inputs: SequenceToTableInput,
         /,
     ) -> SequenceToTableOutput:
-        if not inputs.items.ordered:
-            raise UserFacingNodeError("Connect an ordered list to assign positions.")
-        if self._values is None:
-            raise RuntimeError("Indexing a list requires artifact storage.")
-        names: list[str | None] = []
-        for refs in batched(inputs.items.item_refs, 1000):
-            batch = await self._values.open_many(refs, context.workspace_id)
-            names.extend(
-                _filename(item.row.metadata.get("original_filename")) for item in batch
-            )
+        names = await sequence_filenames(
+            inputs.items, self._values, context.workspace_id
+        )
         table, mappings = await asyncio.to_thread(_index, names)
         context.record_lineage("table", output_kind="row", mappings=mappings)
         return SequenceToTableOutput(table=table)

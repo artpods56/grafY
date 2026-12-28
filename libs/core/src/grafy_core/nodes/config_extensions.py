@@ -100,22 +100,71 @@ def _column_from_port_error(
     table_input_ports: Collection[str] | None,
 ) -> str | None:
     hint = as_mapping(value)
-    if "port" not in hint or hint.keys() - {"port", "valueTypes"}:
+    if "port" not in hint or hint.keys() - {"port", "valueTypes", "alternate"}:
         return "expected an object with a port and optional valueTypes"
     port = hint["port"]
-    if not nonempty_string(port):
+    if not isinstance(port, str) or not port.strip():
         return "port must be a non-empty string"
     if port not in input_ports:
         return f"unknown input port {port!r}"
     if table_input_ports is not None and port not in table_input_ports:
         return f"port {port!r} does not accept table.data@1"
-    if "valueTypes" not in hint:
-        return None
-    value_types = as_list(hint["valueTypes"])
-    if not value_types:
-        return "valueTypes must be a non-empty list"
-    if not all(is_table_value_type(item) for item in value_types):
-        return "valueTypes must be table value types"
+    if "valueTypes" in hint:
+        value_types = as_list(hint["valueTypes"])
+        if not value_types:
+            return "valueTypes must be a non-empty list"
+        if not all(is_table_value_type(item) for item in value_types):
+            return "valueTypes must be table value types"
+    if "alternate" in hint:
+        return column_alternate_error(
+            hint["alternate"], primary_port=port, input_ports=input_ports
+        )
+    return None
+
+
+def column_alternate_error(
+    value: object,
+    *,
+    primary_port: str,
+    input_ports: Collection[str] | None,
+) -> str | None:
+    alternate = as_mapping(value)
+    if (
+        "port" not in alternate
+        or "columns" not in alternate
+        or alternate.keys() - {"port", "columns"}
+    ):
+        return "alternate must be an object with a port and columns"
+    port = alternate["port"]
+    if not isinstance(port, str) or not port.strip():
+        return "alternate port must be a non-empty string"
+    if port == primary_port:
+        return "alternate port must differ from port"
+    if input_ports is not None and port not in input_ports:
+        return f"unknown alternate input port {port!r}"
+    columns = as_list(alternate["columns"])
+    if not columns:
+        return "alternate columns must be a non-empty list"
+    column_ids: set[str] = set()
+    for value in columns:
+        column = as_mapping(value)
+        if set(column) != {"id", "title", "value_type"}:
+            return "alternate columns must contain id, title and value_type"
+        column_id = column["id"]
+        title = column["title"]
+        if (
+            not isinstance(column_id, str)
+            or not column_id.strip()
+            or column_id != column_id.strip()
+            or len(column_id) > 255
+            or not isinstance(title, str)
+            or len(title) > 1_024
+            or not is_table_value_type(column["value_type"])
+        ):
+            return "alternate columns must be valid table columns"
+        if column_id in column_ids:
+            return "alternate column ids must be unique"
+        column_ids.add(column_id)
     return None
 
 

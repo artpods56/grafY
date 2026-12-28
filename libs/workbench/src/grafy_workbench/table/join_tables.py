@@ -1,4 +1,4 @@
-"""Join two tables on key columns with SQL-style match semantics."""
+"""Join or link rows to a second table or an ordered list of images."""
 
 import asyncio
 from collections.abc import Iterator, Sequence
@@ -16,10 +16,19 @@ from grafy_core.contracts.table import (
     TableColumn,
     TableValueType,
 )
-from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes import (
+    Node,
+    NodeExecutionContext,
+    UserFacingNodeError,
+)
 from grafy_core.nodes.config_ui import field_ui, when_all, when_field_in, when_field_neq
 from grafy_core.plugins import NodeCachePolicy
-from grafy_workbench.table.declaration import TABLES
+from grafy_core.runtime.artifact_values import ArtifactValues
+from grafy_workbench.sequence_index import (
+    sequence_columns,
+    sequence_filenames,
+    sequence_table,
+)
 from grafy_workbench.table.record_columns import Row
 from grafy_workbench.table.relational_helpers import (
     ColumnReference,
@@ -27,6 +36,7 @@ from grafy_workbench.table.relational_helpers import (
     safe_column_id,
 )
 from grafy_workbench.table.row_matching import match_rows
+from grafy_workbench.table.scan_declaration import TABLES, ScanSequence
 
 MAX_JOIN_OUTPUT_ROWS = 100_000
 MAX_JOIN_OUTPUT_CELLS = 2_000_000
@@ -75,7 +85,9 @@ class JoinKey(BaseModel):
     )
     right: ColumnReference = Field(
         title="Right key column",
-        json_schema_extra=field_ui(column_from_port="right"),
+        json_schema_extra=field_ui(
+            column_from_port="right", column_alternate=("scans", sequence_columns())
+        ),
     )
 
 
@@ -186,7 +198,15 @@ class JoinTablesConfig(NodeConfig):
 
 class JoinTablesInput(NodeInput):
     left: Table = Field(title="Left table")
-    right: Table = Field(title="Right table")
+    right: Table | None = Field(default=None, title="Right table")
+    scans: ScanSequence | None = Field(
+        default=None,
+        title="Scans",
+        description=(
+            "Connect an ordered image list in place of the right table. "
+            "Match on position (starting at 1) or original filename."
+        ),
+    )
 
 
 class JoinTablesOutput(NodeOutput):
@@ -239,14 +259,44 @@ type _LineageMapping = PortIdentityLineage | PortExplicitLineage
 type _Matches = Iterator[tuple[int, Sequence[int]]]
 
 
+def _right_lineage(
+    pairs: list[tuple[int, int]], *, scan_count: int | None
+) -> list[PortExplicitLineage]:
+    if scan_count is None:
+        return [
+            PortExplicitLineage(
+                input_port="right", item_kind="row", pairs=tuple(pairs), role="right"
+            )
+        ]
+    # The right row selects an artifact. Its whole image is item zero.
+    # Empty mappings let an unreferenced scan resolve to zero matches.
+    by_scan: list[list[tuple[int, int]]] = [[] for _ in range(scan_count)]
+    for output_index, scan_index in pairs:
+        by_scan[scan_index].append((output_index, 0))
+    return [
+        PortExplicitLineage(
+            input_port="scans",
+            input_index=index,
+            item_kind="item",
+            pairs=tuple(matches),
+            role="right",
+        )
+        for index, matches in enumerate(by_scan)
+    ]
+
+
 def _join_rows(
-    config: JoinTablesConfig, left: Table, right: Table
+    config: JoinTablesConfig, left: Table, source: Table | list[str | None]
 ) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     """Run in a worker thread; returns the constructed output + lineage.
 
     The full `JoinTablesOutput` (including Pydantic `Table` validation) is
     built here so the asyncio event loop never re-runs validation.
     """
+    if isinstance(source, Table):
+        right, scan_count = source, None
+    else:
+        right, scan_count = sequence_table(source), len(source)
     if config.match_by == "position":
         right_key_ids: set[str] = set()
         if len(left.rows) != len(right.rows):
@@ -276,10 +326,15 @@ def _join_rows(
     if config.how in ("left_anti", "left_semi"):
         return _join_semi_anti(config, left, matches)
     if config.how == "attach_lineage":
-        return _attach_lineage(left, None if config.match_by == "position" else matches)
+        aligned_tables = config.match_by == "position" and scan_count is None
+        return _attach_lineage(
+            left, None if aligned_tables else matches, scan_count=scan_count
+        )
     if config.how == "links_only":
-        return _links_only(matches)
-    return _join_outer(config, left, right, matches, right_key_ids)
+        return _links_only(matches, scan_count=scan_count)
+    return _join_outer(
+        config, left, right, matches, right_key_ids, scan_count=scan_count
+    )
 
 
 def _join_semi_anti(
@@ -328,6 +383,8 @@ def _join_outer(
     right: Table,
     matches: _Matches,
     right_key_ids: set[str],
+    *,
+    scan_count: int | None,
 ) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     columns, right_id_map = _build_output_columns(config, left, right, right_key_ids)
     left_ids = [c.id for c in left.columns]
@@ -395,19 +452,12 @@ def _join_outer(
             )
         )
     if right_pairs:
-        mappings.append(
-            PortExplicitLineage(
-                input_port="right",
-                item_kind="row",
-                pairs=tuple(right_pairs),
-                role="right",
-            )
-        )
+        mappings.extend(_right_lineage(right_pairs, scan_count=scan_count))
     return output, mappings
 
 
 def _attach_lineage(
-    left: Table, matches: _Matches | None
+    left: Table, matches: _Matches | None, *, scan_count: int | None
 ) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     """Keep every left row once and attach every matching right row as lineage."""
 
@@ -444,19 +494,14 @@ def _attach_lineage(
                     "matched row pairs. Reduce the input size or add key columns."
                 )
             right_pairs.append((left_index, right_index))
-    mappings.append(
-        PortExplicitLineage(
-            input_port="right",
-            item_kind="row",
-            pairs=tuple(right_pairs),
-            role="right",
-        )
-    )
+    mappings.extend(_right_lineage(right_pairs, scan_count=scan_count))
     return output, mappings
 
 
 def _links_only(
     matches: _Matches,
+    *,
+    scan_count: int | None,
 ) -> tuple[JoinTablesOutput, list[_LineageMapping]]:
     """Materialize one row per match and mark its lineage as a relation."""
 
@@ -496,12 +541,7 @@ def _links_only(
             pairs=tuple(left_pairs),
             role="left",
         ),
-        PortExplicitLineage(
-            input_port="right",
-            item_kind="row",
-            pairs=tuple(right_pairs),
-            role="right",
-        ),
+        *_right_lineage(right_pairs, scan_count=scan_count),
     ]
     return output, mappings
 
@@ -511,10 +551,14 @@ def _links_only(
     version=1,
     title="Join tables",
     cache_policy=NodeCachePolicy.EXACT,
+    factory=lambda ctx: JoinTablesNode(ctx.values),
 )
 @final
 class JoinTablesNode(Node[JoinTablesConfig, JoinTablesInput, JoinTablesOutput]):
-    """Join or link two tables by one or more keys or by row position."""
+    """Join or link a table with another table or ordered scans using keys or row position."""
+
+    def __init__(self, values: ArtifactValues | None = None) -> None:
+        self._values = values
 
     @override
     async def run(
@@ -524,8 +568,17 @@ class JoinTablesNode(Node[JoinTablesConfig, JoinTablesInput, JoinTablesOutput]):
         inputs: JoinTablesInput,
         /,
     ) -> JoinTablesOutput:
+        source: Table | list[str | None]
+        if inputs.right is not None and inputs.scans is None:
+            source = inputs.right
+        elif inputs.scans is not None and inputs.right is None:
+            source = await sequence_filenames(
+                inputs.scans, self._values, context.workspace_id
+            )
+        else:
+            raise UserFacingNodeError("Connect exactly one of Right table or Scans.")
         output, mappings = await asyncio.to_thread(
-            _join_rows, config, inputs.left, inputs.right
+            _join_rows, config, inputs.left, source
         )
         if mappings:
             context.record_lineage(

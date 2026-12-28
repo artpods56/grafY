@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
+from grafy_core.contracts.table import TableColumn
 from grafy_core.nodes.config_extensions import (
     COLUMN_FROM_PORT,
     FLAG_KEYS,
@@ -12,6 +13,7 @@ from grafy_core.nodes.config_extensions import (
     SCHEMA_FIELD_KINDS,
     SchemaFieldKind,
     WidgetKind,
+    column_alternate_error,
     extension_error,
     is_table_value_type,
     valid_enum_labels,
@@ -97,6 +99,7 @@ def field_ui(
     visible_when: Mapping[str, JsonValue] | None = None,
     column_from_port: str | None = None,
     column_types: Sequence[str] | None = None,
+    column_alternate: tuple[str, Sequence[TableColumn]] | None = None,
     schema_field_from_port: str | None = None,
     schema_field_kind: SchemaFieldKind | None = None,
     schema_field_none_label: str | None = None,
@@ -130,8 +133,14 @@ def field_ui(
         extra["x-grafy-visible-when"] = checked_predicate(visible_when)
     if column_types is not None and column_from_port is None:
         raise ValueError(f"{COLUMN_FROM_PORT} column_types requires column_from_port")
+    if column_alternate is not None and column_from_port is None:
+        raise ValueError(
+            f"{COLUMN_FROM_PORT} column_alternate requires column_from_port"
+        )
     if column_from_port is not None:
-        extra[COLUMN_FROM_PORT] = _column_from_port_hint(column_from_port, column_types)
+        extra[COLUMN_FROM_PORT] = _column_from_port_hint(
+            column_from_port, column_types, column_alternate
+        )
     if schema_field_kind is not None and schema_field_from_port is None:
         raise ValueError(
             f"{SCHEMA_FIELD_FROM_PORT} schema_field_kind requires "
@@ -152,28 +161,53 @@ def field_ui(
 def _column_from_port_hint(
     port: str,
     column_types: Sequence[str] | None,
+    alternate: tuple[str, Sequence[TableColumn]] | None,
 ) -> dict[str, JsonValue]:
     """Build the column picker hint naming the table input port to read columns from."""
 
     if not nonempty_string(port):
         raise ValueError(f"{COLUMN_FROM_PORT} port must be a non-empty string")
     hint: dict[str, JsonValue] = {"port": port}
-    if column_types is None:
-        return hint
-    if not is_sequence(column_types) or not column_types:
-        raise ValueError(
-            f"{COLUMN_FROM_PORT} column_types must be a non-empty sequence "
-            "of table value types"
-        )
-    value_types: list[JsonValue] = []
-    for value_type in column_types:
-        if not is_table_value_type(value_type):
-            raise ValueError(f"unknown table value type {value_type!r}")
-        # A TableValueType member is a str; store the plain value.
-        name = str(value_type)
-        if name not in value_types:
-            value_types.append(name)
-    hint["valueTypes"] = value_types
+    if column_types is not None:
+        if not is_sequence(column_types) or not column_types:
+            raise ValueError(
+                f"{COLUMN_FROM_PORT} column_types must be a non-empty sequence "
+                "of table value types"
+            )
+        value_types: list[JsonValue] = []
+        for value_type in column_types:
+            if not is_table_value_type(value_type):
+                raise ValueError(f"unknown table value type {value_type!r}")
+            # A TableValueType member is a str; store the plain value.
+            name = str(value_type)
+            if name not in value_types:
+                value_types.append(name)
+        hint["valueTypes"] = value_types
+    if alternate is not None:
+        hint["alternate"] = _column_alternate_hint(port, alternate)
+    return hint
+
+
+def _column_alternate_hint(
+    primary_port: str,
+    alternate: tuple[str, Sequence[TableColumn]],
+) -> dict[str, JsonValue]:
+    port, columns = alternate
+    hint: dict[str, JsonValue] = {
+        "port": port,
+        "columns": [
+            {
+                "id": column.id,
+                "title": column.title,
+                "value_type": column.value_type.value,
+            }
+            for column in columns
+        ],
+    }
+    if error := column_alternate_error(
+        hint, primary_port=primary_port, input_ports=None
+    ):
+        raise ValueError(f"{COLUMN_FROM_PORT} {error}")
     return hint
 
 

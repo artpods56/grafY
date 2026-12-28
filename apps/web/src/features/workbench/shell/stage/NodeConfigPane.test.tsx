@@ -1069,8 +1069,16 @@ const joinSpec: NodeSpec = {
     port({
       name: "right",
       title: "Right table",
-      required: true,
+      required: false,
       artifact_type: { id: "table.data", schema_version: 1 },
+    }),
+    port({
+      name: "scans",
+      title: "Scans",
+      required: false,
+      shape: "many",
+      accepted_shapes: ["many"],
+      artifact_type: { id: "image.page", schema_version: 1 },
     }),
   ],
   outputs: [],
@@ -1106,7 +1114,24 @@ const joinSpec: NodeSpec = {
             right: {
               type: "string",
               title: "Right key column",
-              "x-grafy-column-from-port": { port: "right" },
+              "x-grafy-column-from-port": {
+                port: "right",
+                alternate: {
+                  port: "scans",
+                  columns: [
+                    {
+                      id: "position",
+                      title: "Position",
+                      value_type: "integer",
+                    },
+                    {
+                      id: "filename",
+                      title: "Filename",
+                      value_type: "text",
+                    },
+                  ],
+                },
+              },
             },
           },
           required: ["left", "right"],
@@ -1629,6 +1654,41 @@ describe("NodeConfigPane object-list: table.join@1 composite keys", () => {
     }
     const pairs = html.slice(html.indexOf('data-config-item="keys.0"'));
     expect(pairs.match(/role="combobox"/g)).toHaveLength(4);
+  });
+
+  it("offers the declared scan fields from a connected alternate input", () => {
+    const container = mount(
+      <NodeConfigPane
+        {...joinPaneProps({
+          config: {
+            how: "attach_lineage",
+            keys: [{ left: "scan_number", right: "position" }],
+          },
+          inputSources: {
+            left: { kind: "step", title: "Historical places" },
+            scans: { kind: "card", title: "Volost scans" },
+          },
+          portTableSources: {
+            left: { kind: "unconnected", portLabel: "Left table" },
+            right: {
+              kind: "declared",
+              sourceLabel: "Volost scans",
+              columns: [
+                { id: "position", title: "Position", value_type: "integer" },
+                { id: "filename", title: "Filename", value_type: "text" },
+              ],
+            },
+          },
+        })}
+      />,
+    );
+
+    click(buttonNamed(container, "Choose Right key column"));
+
+    const listbox = document.body.querySelector('[role="listbox"]');
+    expect(listbox?.textContent).toContain("Position");
+    expect(listbox?.textContent).toContain("Filename");
+    expect(document.body.textContent).toContain("from Volost scans");
   });
 
   it("adds and removes key pairs without falling back to JSON editing", () => {

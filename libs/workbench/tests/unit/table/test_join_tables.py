@@ -1,11 +1,18 @@
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.documents import JpegFile
 from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
+from grafy_core.nodes import RefSequence
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.runtime.artifact_values import ArtifactValues
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_storage import LocalFileObjectStore
 from grafy_workbench.table.join_tables import (
     JoinKey,
     JoinTablesConfig,
@@ -1416,3 +1423,64 @@ async def test_join_safe_column_id_strips_trailing_whitespace() -> None:
         assert len(cid) <= 255
         assert cid == cid.strip(), f"Column ID {cid!r} has trailing whitespace"
     assert len(col_ids) == len(set(col_ids))
+
+
+@pytest.mark.parametrize("both", [False, True])
+async def test_join_requires_one_right_source(both: bool) -> None:
+    scans = RefSequence[JpegFile](
+        artifact_type="file.jpeg", schema_version=1, item_refs=[]
+    )
+    inputs = JoinTablesInput(
+        left=_left_table(),
+        right=_right_table() if both else None,
+        scans=scans if both else None,
+    )
+
+    with pytest.raises(UserFacingNodeError, match="exactly one"):
+        await JoinTablesNode().run(
+            _context(), JoinTablesConfig(match_by="position"), inputs
+        )
+
+
+async def test_join_matches_original_filename_and_keeps_scan_identity(
+    tmp_path: Path,
+) -> None:
+    context = _context()
+    uow = InMemoryUnitOfWork()
+    values = ArtifactValues(
+        (),
+        uow=uow,
+        storage=LocalFileObjectStore(tmp_path),
+        bucket="test",
+        storage_backend="local",
+    )
+    scan = ArtifactObject(
+        workspace_id=context.workspace_id,
+        artifact_type="file.jpeg",
+        schema_version=1,
+        content_type="image/jpeg",
+        metadata={"original_filename": "folder/section-a.jpg"},
+    )
+    async with uow:
+        await uow.artifacts.add(scan)
+        await uow.commit()
+    scans = RefSequence[JpegFile].from_key(key=scan.ref().key(), item_refs=[scan.ref()])
+    left = _table(
+        [("file", TableValueType.TEXT)],
+        [{"file": "other.jpg"}, {"file": "section-a.jpg"}],
+    )
+
+    result = await JoinTablesNode(values).run(
+        context,
+        JoinTablesConfig(how="left", keys=(JoinKey(left="file", right="filename"),)),
+        JoinTablesInput(left=left, scans=scans),
+    )
+
+    assert [row["position"] for row in result.table.rows] == [None, 1]
+    assert context.output_lineage["table"].mappings[-1] == PortExplicitLineage(
+        input_port="scans",
+        input_index=0,
+        item_kind="item",
+        pairs=((1, 0),),
+        role="right",
+    )
