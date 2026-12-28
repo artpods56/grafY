@@ -109,11 +109,9 @@ export const projectBarStyles = stylex.create({
     textOverflow: "ellipsis",
   },
   runSlot: {
-    display: "flex",
-    alignItems: "center",
-    // Reserve the entire split button, including the menu next to a long
-    // graph name. The breadcrumb can shorten as space runs out.
-    flexShrink: 0,
+    // Let the label shrink directly in the bar while the pill and Update
+    // keep their intrinsic widths.
+    display: "contents",
   },
   /* The Y's box: 2px less on its end, so the first chevron sits as far from
    * it as every crumb's chevron sits from its own name (see `trigger`). */

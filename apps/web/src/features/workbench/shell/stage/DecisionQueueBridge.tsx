@@ -349,7 +349,7 @@ export interface DecisionQueueBridgeProps {
    * Project.
    */
   readonly onReopenInspection?: (context: InspectionContext) => void;
-  /** Optional banners drawn above the split panes (e.g. View freshness). */
+  /** Optional banners drawn above the split panes. */
   readonly banners?: React.ReactNode;
 }
 

@@ -1881,9 +1881,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         commitAuthoringCommands={commitAuthoringCommands}
         registry={registry}
         nodeInstanceStates={nodeInstanceStates}
-        runModel={runFlow.allRun.model}
-        runSteps={runFlow.steps}
-        expensiveSteps={expensiveSteps}
         runStates={runStates}
         savedStale={savedStale}
         recordSavedFreshness={savedFreshness.recordSaved}
@@ -2009,6 +2006,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         openFromCompact(() => setProjectSheetOpen(true))
       }
       runModel={runFlow.activity}
+      freshnessInput={{
+        run: runFlow.allRun.model,
+        steps: runFlow.steps,
+        states: runStates,
+        expensive: expensiveSteps,
+        saved: savedStale,
+      }}
+      onUpdate={runOutOfDate}
       onStopRun={cancelCurrentRun}
       onShowRuns={showRuns}
     />

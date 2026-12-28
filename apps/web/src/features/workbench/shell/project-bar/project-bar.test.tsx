@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
 import { renderHook } from "../../test/renderHook";
-import { cleanup, click, render } from "../dialogs/test-render";
+import { button, cleanup, click, render } from "../dialogs/test-render";
+import { runButtonModel, type RunButtonInput } from "../run/run-button-model";
+import {
+  createStageChromeStore,
+  type StageChromePublishInput,
+} from "../stage/stage-chrome-store";
+import { WorkbenchProjectBar } from "../WorkbenchChrome";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
 import { useGraphMenu, type GraphMenuModel } from "./use-graph-menu";
@@ -364,4 +371,309 @@ describe("ProjectBar", () => {
     const saveItem2 = items2.find((item) => item.textContent === "Save now");
     expect(saveItem2).toBeUndefined();
   });
+});
+
+const stale: RunButtonInput = {
+  steps: [
+    { id: "a", title: "Text input", isEngine: false },
+    { id: "b", title: "Extract places", isEngine: false },
+  ],
+  states: {
+    a: { state: "stale", lastResultFingerprint: "r" },
+    b: { state: "stale", lastResultFingerprint: "r" },
+  },
+  preflight: { ready: ["a", "b"], blocked: [] },
+  ownRun: null,
+  others: null,
+  canStart: true,
+  draft: false,
+  saving: false,
+};
+
+const openView: StageChromePublishInput = {
+  stageOpen: true,
+  reviewEditing: false,
+  unsavedDecisionCount: 0,
+  activeSavedViewId: null,
+  activeViewDirty: false,
+  canEditViews: true,
+  canSaveCurrent: true,
+  suggestedSaveTitle: "View",
+  freshnessPanes: [{ nodeId: "b", title: "Map" }],
+  presencePeople: [],
+  presenceFollowing: null,
+  observationFollowing: false,
+  observationLocal: false,
+};
+
+async function mountWorkbenchBar({
+  input = stale,
+  chrome = openView,
+  compact = false,
+} = {}) {
+  const stageChrome = createStageChromeStore();
+  stageChrome.publish(chrome);
+  const onUpdate = vi.fn();
+  const onShowRuns = vi.fn();
+  const onStopRun = vi.fn();
+  const menu = await graphMenu(null);
+  render(
+    <WorkbenchProjectBar
+      stageChrome={stageChrome}
+      projectViews={[]}
+      onOpenProjectView={vi.fn()}
+      onCopyUseLink={vi.fn()}
+      projectId="p1"
+      openGraphId="p1"
+      homeHref="/workspaces/personal/projects"
+      crumb={{
+        workspace: WORKSPACE,
+        workspaces: [WORKSPACE],
+        recent: [],
+        projectsHref: (slug) => `/workspaces/${slug}/projects`,
+        onOpenTeams: vi.fn(),
+      }}
+      projectName="Untitled project"
+      canRename
+      onRename={vi.fn()}
+      onCopyLink={null}
+      onExport={null}
+      projectActions={null}
+      graphMenu={menu}
+      saving={input.saving}
+      canEditProject
+      roomStatus="idle"
+      pendingCommandCount={0}
+      hasPendingCommands={false}
+      presenceStore={new ProjectRoomPresenceStore()}
+      presenceCards={[]}
+      savedViews={[]}
+      onNavigate={vi.fn()}
+      compact={compact}
+      projectSheetOpen={false}
+      onOpenProjectSheet={vi.fn()}
+      runModel={runButtonModel(input)}
+      freshnessInput={{
+        run: runButtonModel({ ...input, ownRun: null }),
+        steps: input.steps,
+        states: input.states,
+        expensive: new Set(["b"]),
+        saved: new Map(),
+      }}
+      onUpdate={onUpdate}
+      onShowRuns={onShowRuns}
+      onStopRun={onStopRun}
+    />,
+  );
+  return { stageChrome, onUpdate, onShowRuns, onStopRun };
+}
+
+describe("WorkbenchProjectBar View freshness", () => {
+  it("names the stale pane and offers Update before Sync", async () => {
+    const { onUpdate } = await mountWorkbenchBar();
+    const slot = document.querySelector("header [data-run-slot]");
+    const status = slot?.querySelector<HTMLElement>(
+      '[data-run-freshness="stale"]',
+    );
+    const update = button("Update");
+
+    expect(slot?.nextElementSibling?.getAttribute("data-sync")).toBe("saved");
+    expect(status?.getAttribute("role")).toBe("status");
+    expect(status?.textContent).toBe("Map and 1 other output out of date");
+    expect(status?.title).toBe(status?.textContent);
+    expect(slot?.querySelector("[data-run-update]")).toBe(update);
+    expect(update.getAttribute("aria-label")).toBe(
+      "Update: run the graph's 2 out-of-date steps",
+    );
+    expect(update.hasAttribute("aria-description")).toBe(false);
+    expect(update.querySelector("[data-run-blocked]")).toBeNull();
+
+    click(update);
+
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("tracks pane changes and distinguishes a View without output panes from empty Review", async () => {
+    const { stageChrome } = await mountWorkbenchBar();
+    const status = () =>
+      document.querySelector("[data-run-freshness]")?.textContent;
+
+    act(() =>
+      stageChrome.publish({
+        ...openView,
+        freshnessPanes: [{ nodeId: "b", title: "Places" }],
+      }),
+    );
+
+    expect(status()).toBe("Places and 1 other output out of date");
+
+    act(() => stageChrome.publish({ ...openView, freshnessPanes: [] }));
+
+    expect(status()).toBe("Text input and 1 other output out of date");
+
+    act(() => stageChrome.publish({ ...openView, freshnessPanes: null }));
+
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
+  });
+
+  it("keeps the compact status in the Update button's accessible name and title", async () => {
+    const { onUpdate } = await mountWorkbenchBar({ compact: true });
+    const update = button("Update");
+
+    expect(document.querySelector("[data-run-slot]")?.textContent).toBe(
+      "Update",
+    );
+    expect(document.querySelector("[data-run-freshness]")).toBeNull();
+    expect(
+      update.querySelector('.staleMark[aria-hidden="true"]'),
+    ).not.toBeNull();
+    expect(update.title).toBe("Map and 1 other output out of date");
+    expect(update.getAttribute("aria-label")).toBe(
+      "Map and 1 other output out of date. Update: run the graph's 2 out-of-date steps",
+    );
+
+    click(update);
+
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])(
+    "warns about blocked steps (compact %s)",
+    async (compact) => {
+      const input: RunButtonInput = {
+        ...stale,
+        preflight: {
+          ready: ["a"],
+          blocked: [
+            {
+              nodeId: "b",
+              kind: "missing_engine",
+              sentence: "Extract places needs an engine.",
+              fix: "step.pickEngine",
+            },
+          ],
+        },
+      };
+
+      await mountWorkbenchBar({ input, compact });
+
+      expect(
+        button("Update").querySelector("[data-run-blocked]"),
+      ).not.toBeNull();
+      expect(button("Update").disabled).toBe(false);
+    },
+  );
+
+  it.each([false, true])(
+    "explains why Update is disabled without showing the blocked warning (compact %s)",
+    async (compact) => {
+      const { onUpdate } = await mountWorkbenchBar({
+        input: {
+          ...stale,
+          saving: true,
+          preflight: {
+            ready: ["a"],
+            blocked: [
+              {
+                nodeId: "b",
+                kind: "missing_engine",
+                sentence: "Extract places needs an engine.",
+                fix: "step.pickEngine",
+              },
+            ],
+          },
+        },
+        compact,
+      });
+      const update = button("Update");
+
+      click(update);
+
+      expect(onUpdate).not.toHaveBeenCalled();
+      expect(update.disabled).toBe(true);
+      expect(update.querySelector("[data-run-blocked]")).toBeNull();
+      expect(update.title).toBe("");
+      expect(update.getAttribute("aria-description")).toBe("Waiting to save…");
+      expect(
+        update
+          .closest('[role="group"][tabindex="0"]')
+          ?.getAttribute("aria-label"),
+      ).toBe("Waiting to save…");
+    },
+  );
+
+  it("leaves the slot empty on Canvas", async () => {
+    await mountWorkbenchBar({ chrome: { ...openView, stageOpen: false } });
+
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
+  });
+
+  it("leaves the slot empty when the View is up to date", async () => {
+    const input: RunButtonInput = {
+      ...stale,
+      states: {
+        a: { state: "fresh", lastResultFingerprint: "r" },
+        b: { state: "fresh", lastResultFingerprint: "r" },
+      },
+    };
+
+    await mountWorkbenchBar({ input });
+
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
+  });
+
+  it("hides stale outputs when Runs are hidden", async () => {
+    await mountWorkbenchBar({ input: { ...stale, canStart: false } });
+
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
+  });
+
+  it("gives the slot to your active Run while other outputs are stale", async () => {
+    const { onStopRun } = await mountWorkbenchBar({
+      input: {
+        ...stale,
+        ownRun: {
+          runId: "run-1",
+          progress: { done: 0, failed: 0, total: 1, items: null },
+          stopping: false,
+        },
+      },
+    });
+
+    click(button("Stop"));
+
+    expect(onStopRun).toHaveBeenCalledExactlyOnceWith("run-1");
+    expect(
+      document.querySelector("[data-run-slot] [data-active-run]"),
+    ).not.toBeNull();
+    expect(
+      document.querySelector("[data-run-freshness], [data-run-update]"),
+    ).toBeNull();
+  });
+
+  it.each([false, true])(
+    "keeps Update beside a peer's working step (compact %s)",
+    async (compact) => {
+      const { onUpdate, onShowRuns } = await mountWorkbenchBar({
+        compact,
+        input: {
+          ...stale,
+          others: { count: 1 },
+          states: {
+            ...stale.states,
+            a: { state: "running", lastResultFingerprint: null },
+          },
+        },
+      });
+
+      click(button(compact ? "+1" : "1 active run"));
+      click(button("Update"));
+
+      expect(onShowRuns).toHaveBeenCalledOnce();
+      expect(onUpdate).toHaveBeenCalledOnce();
+      expect(
+        document.querySelector("[data-run-slot] [title='Map out of date']"),
+      ).not.toBeNull();
+    },
+  );
 });

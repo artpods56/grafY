@@ -133,10 +133,15 @@ export const runStyles = stylex.create({
     alignItems: "center",
     gap: 6,
     minWidth: 0,
+    flexShrink: 2,
     maxWidth: "min(21vw, 360px)",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorText,
     whiteSpace: "nowrap",
+  },
+  viewUpdate: {
+    marginInlineStart: tokens.space1,
+    marginInlineEnd: tokens.space2,
   },
   freshnessText: {
     minWidth: 0,

@@ -67,7 +67,7 @@ export interface ProjectBarProps {
   readonly projectSheetOpen?: boolean;
   /** Canvas and Views navigation, including the graph menu on wide screens. */
   readonly modeSwitch?: React.ReactNode;
-  /** The Run button (§7.1): right of the avatars wide, the slot compact. */
+  /** Active Runs and the open View’s stale outputs, immediately before Sync on desktop. */
   readonly run?: React.ReactNode;
   /** The 2px progress line along the bar's bottom edge while your Run is active. */
   readonly progress?: React.ReactNode;
@@ -87,8 +87,8 @@ function plainClick(event: React.MouseEvent): boolean {
 /**
  * The Project frame's top bar (§4 F1, §3.4): Y All projects › Workspace ›
  * Project, followed by the Canvas/Views segmented pill. The desktop breadcrumb
- * stops cleanly at the Project; the top-right holds Sync status, presence, and
- * a transient active-run indicator only while a Run is executing.
+ * ends at the Project. The right corner shows active Runs and the open View's
+ * Update action for stale outputs alongside Sync status and presence.
  */
 export function ProjectBar({
   homeHref,

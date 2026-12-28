@@ -35,6 +35,11 @@ import type { GraphMenuModel } from "./project-bar/use-graph-menu";
 import { ViewBar } from "./project-bar/ViewBar";
 import type { ProjectViewNavigation } from "./project-views";
 import { ActiveRunPill } from "./run/ActiveRunPill";
+import {
+  runFreshness,
+  type RunFreshnessInput,
+} from "./run/run-freshness-model";
+import { ViewFreshness } from "./run/ViewFreshness";
 import type { RunActivityModel } from "./run/use-run-flow";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
@@ -131,15 +136,16 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
   readonly runModel: RunActivityModel;
+  readonly freshnessInput: Omit<RunFreshnessInput, "panes">;
+  readonly onUpdate: () => void;
   readonly onStopRun: (runId: string) => void;
   readonly onShowRuns: () => void;
 }
 
 /**
- * Project bar subscribed solely to `StageChromeStore`'s project-bar slice so
- * unsaved decision counts, saved-view chrome, Stage freshness panes, and Stage
- * presence bar updates re-render only the bar — never `WorkbenchBody` or the
- * canvas.
+ * The active Run pill replaces the View's Update action during your Run.
+ * Reading pane labels from the project-bar slice keeps Stage updates local
+ * to the bar without re-rendering WorkbenchBody or the canvas.
  */
 export function WorkbenchProjectBar({
   projectViews,
@@ -173,6 +179,8 @@ export function WorkbenchProjectBar({
   projectSheetOpen,
   onOpenProjectSheet,
   runModel,
+  freshnessInput,
+  onUpdate,
   onStopRun,
   onShowRuns,
 }: WorkbenchProjectBarProps) {
@@ -183,6 +191,19 @@ export function WorkbenchProjectBar({
       chrome.suggestedSaveTitle ||
       t("mode.view")
     : null;
+
+  const freshnessRunModel = freshnessInput.run;
+  const freshness =
+    chrome.stageOpen &&
+    chrome.freshnessPanes &&
+    !runModel.runId &&
+    runModel.kind !== "hidden" &&
+    runModel.kind !== "stop" &&
+    freshnessRunModel.kind !== "hidden" &&
+    freshnessRunModel.kind !== "stop"
+      ? runFreshness({ ...freshnessInput, panes: chrome.freshnessPanes })
+      : null;
+  const showUpdate = freshness && freshness.steps.length > 0;
 
   const projectSyncStatus = syncStatus({
     draft: projectId === null,
@@ -277,12 +298,24 @@ export function WorkbenchProjectBar({
         )
       }
       run={
-        <ActiveRunPill
-          model={runModel}
-          compact={compact}
-          onStop={onStopRun}
-          onShowRuns={onShowRuns}
-        />
+        runModel.runId || runModel.othersLabel || showUpdate ? (
+          <>
+            <ActiveRunPill
+              model={runModel}
+              compact={compact}
+              onStop={onStopRun}
+              onShowRuns={onShowRuns}
+            />
+            {showUpdate ? (
+              <ViewFreshness
+                model={freshnessRunModel}
+                freshness={freshness}
+                compact={compact}
+                onUpdate={onUpdate}
+              />
+            ) : null}
+          </>
+        ) : null
       }
       progress={
         compact ? null : (

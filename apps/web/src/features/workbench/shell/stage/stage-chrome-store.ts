@@ -28,6 +28,9 @@ export interface OpenReviewOptions {
   readonly history?: string;
 }
 
+/** null without a View (including empty Review), [] when no pane names a step. */
+type FreshnessPanes = readonly FreshnessPane[] | null;
+
 export interface StageChromePublishInput {
   readonly stageOpen: boolean;
   readonly reviewEditing: boolean;
@@ -37,7 +40,7 @@ export interface StageChromePublishInput {
   readonly canEditViews: boolean;
   readonly canSaveCurrent: boolean;
   readonly suggestedSaveTitle: string;
-  readonly freshnessPanes: readonly FreshnessPane[];
+  readonly freshnessPanes: FreshnessPanes;
   readonly presencePeople: readonly PresencePerson[];
   readonly presenceFollowing: PresencePerson | null;
   readonly observationFollowing: boolean;
@@ -52,7 +55,7 @@ export interface StageProjectBarSlice {
   readonly canEditViews: boolean;
   readonly canSaveCurrent: boolean;
   readonly suggestedSaveTitle: string;
-  readonly freshnessPanes: readonly FreshnessPane[];
+  readonly freshnessPanes: FreshnessPanes;
   readonly presence: PresenceFollow;
   readonly observationFollowing: boolean;
   readonly observationLocal: boolean;
@@ -67,7 +70,7 @@ export interface StageChromeSnapshot {
   readonly canEditViews: boolean;
   readonly canSaveCurrent: boolean;
   readonly suggestedSaveTitle: string;
-  readonly freshnessPanes: readonly FreshnessPane[];
+  readonly freshnessPanes: FreshnessPanes;
   readonly presence: PresenceFollow;
   readonly observationFollowing: boolean;
   readonly observationLocal: boolean;
@@ -121,15 +124,14 @@ export interface StageChromeStore {
   readonly actions: StageChromeActions;
 }
 
-const EMPTY_FRESHNESS_PANES: readonly FreshnessPane[] = [];
 const EMPTY_PEOPLE: readonly PresencePerson[] = [];
 
 function sameFreshnessPanes(
-  left: readonly FreshnessPane[],
-  right: readonly FreshnessPane[],
+  left: FreshnessPanes,
+  right: FreshnessPanes,
 ): boolean {
   if (left === right) return true;
-  if (left.length !== right.length) return false;
+  if (!left || !right || left.length !== right.length) return false;
   for (let i = 0; i < left.length; i += 1) {
     if (
       left[i]!.nodeId !== right[i]!.nodeId ||
@@ -222,7 +224,7 @@ export function createStageChromeStore(
     canEditViews: false,
     canSaveCurrent: false,
     suggestedSaveTitle: "",
-    freshnessPanes: EMPTY_FRESHNESS_PANES,
+    freshnessPanes: null,
     presence: initialPresence,
     observationFollowing: false,
     observationLocal: false,
@@ -338,7 +340,7 @@ export const selectStagePresence = (
 
 export const selectFreshnessPanes = (
   snapshot: StageChromeSnapshot,
-): readonly FreshnessPane[] => snapshot.freshnessPanes;
+): FreshnessPanes => snapshot.freshnessPanes;
 
 export const selectProjectBarChrome = (
   snapshot: StageChromeSnapshot,
