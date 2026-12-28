@@ -486,6 +486,71 @@ const cases = [
 ];
 
 describe("room command bridge", () => {
+  it("round-trips a collection move across a gap without rebinding its sources", () => {
+    const input_plugs = ["library", "gap", "wired", "spare"].map((id) => ({
+      id,
+      port: "items",
+    }));
+    const before = {
+      ...canvas,
+      nodes: [
+        {
+          ...canvas.nodes[0]!,
+          operator_id: "sequence.collect",
+          operator_version: 1,
+          input_plugs,
+        },
+        canvas.nodes[1]!,
+      ],
+      edges: [
+        {
+          ...canvas.edges[0]!,
+          to_port: "items",
+          to_plug: "wired",
+          conversion_path: [{ id: "convert", version: 1 }],
+        },
+      ],
+      origins: [
+        { ...canvas.origins[0]!, to_port: "items", to_plug: "library" },
+      ],
+    };
+    const authored = authoredGraphDocument({
+      name: head.name,
+      document: before,
+    });
+
+    const sent = toRoomGraphCommand(
+      {
+        kind: "reorder_input_plug",
+        node_id: "inside",
+        port: "items",
+        plug_id: "library",
+        to_index: 2,
+      },
+      authored,
+    );
+
+    expect(sent).toMatchObject({
+      kind: "set_node_input_plugs",
+      expected_plug_ids: ["library", "gap", "wired", "spare"],
+    });
+
+    const next = applyRoomCommandsToHead(
+      { ...head, document: before },
+      [sent!],
+      4,
+    );
+
+    expect(next.document.nodes[0]?.input_plugs.map((plug) => plug.id)).toEqual([
+      "gap",
+      "wired",
+      "library",
+      "spare",
+    ]);
+    expect(next.document.edges).toEqual(authored.edges);
+    expect(next.document.origins).toEqual(authored.origins);
+  });
+
   it("round-trips an interleaved port move with the complete original plug order", () => {
     const first = { id: "plug-1", port: "rows" };
     const second = { id: "plug-2", port: "rows" };
