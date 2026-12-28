@@ -57,6 +57,97 @@ function document(): AuthoredGraphDocument {
   };
 }
 
+describe("reorder_input_plug", () => {
+  const a = { id: "a", port: "layers" };
+  const b = { id: "b", port: "layers" };
+  const c = { id: "c", port: "layers" };
+  const x = { id: "x", port: "labels" };
+  const y = { id: "y", port: "labels" };
+  const command = {
+    kind: "reorder_input_plug",
+    node_id: "source",
+    port: "layers",
+    plug_id: "b",
+    to_index: 0,
+  } as const;
+
+  it.each([
+    { name: "one port", plugs: [a, b, c], to: 2, expected: [a, c, b] },
+    {
+      name: "a second port",
+      plugs: [x, y, a, b],
+      to: 0,
+      expected: [x, y, b, a],
+    },
+    {
+      name: "interleaved ports",
+      plugs: [a, x, b, y, c],
+      to: 2,
+      expected: [a, x, c, y, b],
+    },
+    {
+      name: "before the first slot",
+      plugs: [x, a, b, c],
+      to: -1,
+      expected: [x, b, a, c],
+    },
+    {
+      name: "past the last slot",
+      plugs: [a, x, b, c, y],
+      to: 99,
+      expected: [a, x, c, b, y],
+    },
+  ])("moves within the port for $name", ({ plugs, to, expected }) => {
+    const graph = {
+      ...document(),
+      nodes: [{ ...node("source"), input_plugs: plugs }, node("target")],
+    };
+    const move = { ...command, to_index: to };
+
+    const next = applyGraphCommand(graph, move);
+    const invalidated = executionInvalidatedNodeIds(graph, move);
+
+    expect(next.nodes[0]?.input_plugs).toEqual(expected);
+    expect(invalidated).toEqual(new Set(["source", "target"]));
+  });
+
+  it.each([1, 99])(
+    "retains the document and execution when index %i leaves the plug in place",
+    (to_index) => {
+      const graph = {
+        ...document(),
+        nodes: [
+          { ...node("source"), input_plugs: [x, a, y, b] },
+          node("target"),
+        ],
+      };
+      const move = { ...command, to_index };
+
+      const next = applyGraphCommand(graph, move);
+      const invalidated = executionInvalidatedNodeIds(graph, move);
+
+      expect(next).toBe(graph);
+      expect(invalidated.size).toBe(0);
+    },
+  );
+
+  it.each(["x", "missing"])(
+    "rejects a plug outside the requested port (%s)",
+    (plug_id) => {
+      const graph = {
+        ...document(),
+        nodes: [{ ...node("source"), input_plugs: [a, x, b] }, node("target")],
+      };
+
+      const move = () => applyGraphCommand(graph, { ...command, plug_id });
+
+      expect(move).toThrow(
+        `Graph command targets missing input plug ${plug_id}`,
+      );
+    },
+  );
+});
+
 describe("authored graph document", () => {
   it("preserves a call node kind through document projection", () => {
     const request = createCanvasDraft({

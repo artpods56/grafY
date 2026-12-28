@@ -22,6 +22,7 @@ import {
   Crop,
   Cable,
   ChevronDown,
+  ChevronUp,
   Cpu,
   FileText,
   Image as ImageIcon,
@@ -71,6 +72,8 @@ import type {
   CellExecutionAppendixOutput,
   CellFieldOptionsLister,
   CellFieldOptionsSource,
+  CellInstancePlugGroup,
+  CellInstancePlugItem,
   CellResizeEdge,
   OperatorCardSurfaceData,
   ServicePortPrompt,
@@ -678,12 +681,27 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
   },
+  plugLabelWithMeta: { maxWidth: "40%", flexShrink: 0 },
   plugMeta: {
     minWidth: 0,
     color: tokens.colorSubtle,
     fontSize: "10px",
     overflow: "hidden",
     textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  plugActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    flexShrink: 0,
+  },
+  plugStatus: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
     whiteSpace: "nowrap",
   },
   plugIndex: {
@@ -711,6 +729,8 @@ const s = stylex.create({
   addRow: {
     display: "flex",
     alignItems: "center",
+    justifyContent: "space-between",
+    gap: "8px",
     paddingInline: "10px",
   },
 });
@@ -1537,6 +1557,12 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   onRun?: (cardId: string) => void;
   onAddPlug?: (cardId: string, portName: string) => void;
   onRemovePlug?: (cardId: string, portName: string, plugId: string) => void;
+  onReorderPlug?: (
+    cardId: string,
+    portName: string,
+    plugId: string,
+    toIndex: number,
+  ) => boolean | void;
   /** A field's new value: a primitive, or a whole object or list. */
   onConfigChange?: (cardId: string, fieldId: string, value: unknown) => void;
   /** Opens or closes a config section: a group, the advanced fold, an object. */
@@ -2016,6 +2042,112 @@ function OperatorConfig({
   );
 }
 
+function PlugActions({
+  cardId,
+  group,
+  plug,
+  index,
+  onReorderPlug,
+  onRemovePlug,
+  announce,
+}: Pick<CellOperatorCardProps, "onReorderPlug" | "onRemovePlug"> & {
+  cardId: string;
+  group: CellInstancePlugGroup;
+  plug: CellInstancePlugItem;
+  index: number;
+  announce: (message: string) => void;
+}) {
+  const count = group.plugs.length;
+  const up = React.useRef<HTMLButtonElement>(null);
+  const down = React.useRef<HTMLButtonElement>(null);
+  const pending = React.useRef<{
+    to: number;
+    label: string;
+    direction: -1 | 1;
+  } | null>(null);
+
+  // The keyed row follows the plug. Wait for its new position before focusing.
+  React.useLayoutEffect(() => {
+    const move = pending.current;
+    if (!move) return;
+    pending.current = null;
+    if (move.to !== index) return;
+    const preferred = move.direction < 0 ? up.current : down.current;
+    const opposite = move.direction < 0 ? down.current : up.current;
+    (preferred?.disabled ? opposite : preferred)?.focus({
+      preventScroll: true,
+    });
+    announce(`Moved ${move.label} to position ${index + 1} of ${count}`);
+  }, [index, count, announce]);
+
+  function move(direction: -1 | 1) {
+    const to = index + direction;
+    if (!onReorderPlug || to < 0 || to >= count) return;
+    pending.current = { to, label: plug.label, direction };
+    if (onReorderPlug(cardId, group.portName, plug.plugId, to) === false) {
+      pending.current = null;
+    }
+  }
+
+  return (
+    <span
+      {...stylex.props(s.plugActions)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (
+          !event.altKey ||
+          !onReorderPlug ||
+          isComposingKeyEvent(event.nativeEvent)
+        )
+          return;
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        move(event.key === "ArrowUp" ? -1 : 1);
+      }}
+    >
+      {onReorderPlug && count > 1 ? (
+        <>
+          <IconButton
+            ref={up}
+            size="2xs"
+            variant="ghost"
+            label={`Move ${plug.label} up`}
+            title="Move up (Alt+↑)"
+            disabled={index === 0}
+            onPointerDown={stopCardDrag}
+            onClick={() => move(-1)}
+          >
+            <ChevronUp size={11} />
+          </IconButton>
+          <IconButton
+            ref={down}
+            size="2xs"
+            variant="ghost"
+            label={`Move ${plug.label} down`}
+            title="Move down (Alt+↓)"
+            disabled={index === count - 1}
+            onPointerDown={stopCardDrag}
+            onClick={() => move(1)}
+          >
+            <ChevronDown size={11} />
+          </IconButton>
+        </>
+      ) : null}
+      {onRemovePlug ? (
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label={`Remove ${plug.label}`}
+          onPointerDown={stopCardDrag}
+          onClick={() => onRemovePlug(cardId, group.portName, plug.plugId)}
+        >
+          <X size={11} />
+        </IconButton>
+      ) : null}
+    </span>
+  );
+}
+
 function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const {
     card,
@@ -2024,6 +2156,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onRun,
     onAddPlug,
     onRemovePlug,
+    onReorderPlug,
     onConfigChange,
     onToggleConfigSection,
     onToggleAppendix,
@@ -2044,6 +2177,11 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const cropError = cropChecks?.errors.get(card.id);
   const layout = computeOperatorCardLayout(card, surface);
   const groups = surface.instancePlugGroups ?? [];
+  const plugStatus = React.useRef<HTMLSpanElement>(null);
+  const announcePlugMove = React.useCallback((message: string) => {
+    if (plugStatus.current) plugStatus.current.textContent = message;
+  }, []);
+  const canReorder = !props.passive && !!onReorderPlug;
   const configFields = React.useMemo(() => {
     const raw = surface.configFields ?? [];
     if (!cropError) return raw;
@@ -2386,6 +2524,14 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
         </div>
       ))}
 
+      {canReorder &&
+      groups.some((group) => group.canAdd && group.plugs.length > 1) ? (
+        <span
+          ref={plugStatus}
+          aria-live="polite"
+          {...stylex.props(s.plugStatus)}
+        />
+      ) : null}
       {groups.map((group) => (
         <React.Fragment key={`plugs:${group.portName}`}>
           {group.plugs.map((plug, index) => {
@@ -2410,7 +2556,11 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
               >
                 <span
                   title={group.title}
-                  {...stylex.props(s.portTab, punched && s.portTabPunched)}
+                  {...stylex.props(
+                    s.portTab,
+                    punched && s.portTabPunched,
+                    !!plug.connectionMeta && s.plugLabelWithMeta,
+                  )}
                 >
                   {group.canAdd ? (
                     <span {...stylex.props(s.plugIndex)}>#{index + 1}</span>
@@ -2420,24 +2570,24 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 <span {...stylex.props(s.grow)} />
                 {plug.connectionMeta ? (
                   <span
-                    title={plug.connectionMeta}
+                    title={plug.connectionMetaTitle ?? plug.connectionMeta}
                     {...stylex.props(s.plugMeta)}
                   >
                     {plug.connectionMeta}
                   </span>
                 ) : null}
-                {onRemovePlug && group.canAdd ? (
-                  <IconButton
-                    size="2xs"
-                    variant="ghost"
-                    label={`Remove ${plug.label}`}
-                    onPointerDown={stopCardDrag}
-                    onClick={() =>
-                      onRemovePlug(card.id, group.portName, plug.plugId)
-                    }
-                  >
-                    <X size={11} />
-                  </IconButton>
+                {!props.passive &&
+                group.canAdd &&
+                (onRemovePlug || (onReorderPlug && group.plugs.length > 1)) ? (
+                  <PlugActions
+                    cardId={card.id}
+                    group={group}
+                    plug={plug}
+                    index={index}
+                    onRemovePlug={onRemovePlug}
+                    onReorderPlug={onReorderPlug}
+                    announce={announcePlugMove}
+                  />
                 ) : null}
               </div>
             );
@@ -2459,12 +2609,19 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
               <Button
                 size="xs"
                 variant="dashed"
+                disabled={props.passive || !onAddPlug}
                 onPointerDown={stopCardDrag}
+                onKeyDown={(event) => event.stopPropagation()}
                 onClick={() => onAddPlug?.(card.id, group.portName)}
               >
                 <Plus size={12} />
                 Add {group.title}
               </Button>
+              {group.orderHint ? (
+                <span title={group.orderHint} {...stylex.props(s.plugMeta)}>
+                  {group.orderHint}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </React.Fragment>

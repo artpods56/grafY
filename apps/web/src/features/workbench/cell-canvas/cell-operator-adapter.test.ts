@@ -1,9 +1,14 @@
 import { assert, describe, expect, it } from "vitest";
 
 import type { NodeRegistry, NodeSpec, CanvasNode } from "@/lib/api";
+import { nodeSpecFixture } from "../test-fixtures";
 
 import {
   answerFormatEdge,
+  bindableRegistry,
+  configEdge,
+  configOrigin,
+  textSourceSpec,
   askModelSpec,
   fixtureDocument,
   fixtureNode,
@@ -61,6 +66,172 @@ const ask = fixtureNode("ask", askModelSpec, {
   base_url: "https://api.example.test/v1",
 });
 const schema = fixtureNode("schema", schemaSourceSpec);
+
+describe("operator instance plugs", () => {
+  const spec = nodeSpecFixture({
+    operator_id: "test.merge",
+    inputs: [fixturePort("texts", { instance_plugs: true, variadic: true })],
+  });
+  const merge = {
+    ...fixtureNode("merge", spec),
+    input_plugs: [{ id: "p", port: "texts" }],
+  };
+  const registry = { ...bindableRegistry, nodes: [spec, textSourceSpec] };
+
+  it.each([
+    ["  Caption  ", true, "Caption"],
+    ["Caption", false, "Caption · off"],
+    ["  ", true, "Notes → Text"],
+    [undefined, false, "Notes → Text · off"],
+  ] as const)(
+    "labels an edge from %s (enabled %s)",
+    (title, enabled, expected) => {
+      const source = fixtureNode("notes", textSourceSpec, { title });
+      const edge = {
+        ...configEdge("merge", "texts", enabled),
+        to_port: "texts",
+        to_plug: "p",
+      };
+      const graph = fixtureDocument([merge, source], [edge]);
+
+      const { surfaces } = buildOperatorCardsAndSurfaces(graph, registry);
+      const surface = surfaces.get("merge");
+
+      assert(surface?.kind === "operator");
+      const plug = surface.instancePlugGroups?.[0]?.plugs[0];
+      expect(plug).toMatchObject({ connected: true, connectionMeta: expected });
+      if (title?.trim())
+        expect(plug?.connectionMetaTitle).toContain("Notes → Text");
+    },
+  );
+
+  const ref = {
+    artifact_type: "scalar.text",
+    schema_version: 1,
+    artifact_id: "00000000-0000-4000-8000-0000000000aa",
+  };
+  const origin = {
+    ...configOrigin("merge", "texts"),
+    to_port: "texts",
+    to_plug: "p",
+    value: ref,
+  };
+  const card = {
+    id: "card-a",
+    position: { x: 0, y: 0 },
+    title: "  Caption  ",
+    source: { kind: "artifact" as const, artifact_ref: ref },
+  };
+  const copy = { ...card, id: "card-b", title: "Copy" };
+
+  it.each([
+    { cards: [card], ids: null, expected: "Caption" },
+    { cards: [card, copy], ids: ["card-b"], expected: "Copy" },
+    { cards: [card, copy], ids: null, expected: "Text value" },
+    { cards: [card, copy], ids: ["card-a", "card-b"], expected: "Text value" },
+    { cards: [{ ...card, title: " " }], ids: null, expected: "Text value" },
+  ])(
+    "labels an origin from its single matching card or catalog (%#)",
+    ({ cards, ids, expected }) => {
+      const graph = {
+        ...fixtureDocument([merge]),
+        cards,
+        origins: [{ ...origin, source_card_ids: ids }],
+      };
+
+      const { surfaces } = buildOperatorCardsAndSurfaces(graph, registry);
+      const surface = surfaces.get("merge");
+
+      assert(surface?.kind === "operator");
+      expect(surface.instancePlugGroups?.[0]?.plugs[0]?.connectionMeta).toBe(
+        expected,
+      );
+    },
+  );
+
+  it("does not label a legacy single-artifact origin from a larger collection card", () => {
+    const otherRef = {
+      ...ref,
+      artifact_id: "00000000-0000-4000-8000-0000000000bb",
+    };
+    const collectionCard = {
+      id: "card-collection",
+      position: { x: 0, y: 0 },
+      title: "Bundle",
+      source: {
+        kind: "artifact" as const,
+        artifact_ref: {
+          artifact_type: ref.artifact_type,
+          schema_version: 1,
+          index_key: "order_index",
+          ordered: true,
+          item_refs: [ref, otherRef],
+        },
+      },
+    };
+    const graph = {
+      ...fixtureDocument([merge]),
+      cards: [collectionCard],
+      origins: [{ ...origin, source_card_ids: null }],
+    };
+
+    const { surfaces } = buildOperatorCardsAndSurfaces(graph, registry);
+    const surface = surfaces.get("merge");
+
+    assert(surface?.kind === "operator");
+    expect(surface.instancePlugGroups?.[0]?.plugs[0]?.connectionMeta).toBe(
+      "Text value",
+    );
+  });
+
+  it.each([
+    [1, "1 item"],
+    [3, "3 items"],
+  ] as const)("counts %i items on a sequence origin", (count, label) => {
+    const value = {
+      artifact_type: ref.artifact_type,
+      schema_version: 1,
+      index_key: "order_index",
+      ordered: true,
+      item_refs: Array.from({ length: count }, () => ref),
+    };
+    const graph = {
+      ...fixtureDocument([merge]),
+      origins: [{ ...origin, value }],
+    };
+
+    const { surfaces } = buildOperatorCardsAndSurfaces(graph, registry);
+    const surface = surfaces.get("merge");
+
+    assert(surface?.kind === "operator");
+    expect(surface.instancePlugGroups?.[0]?.plugs[0]?.connectionMeta).toBe(
+      `Text value · ${label}`,
+    );
+  });
+
+  it.each([
+    ["gis.map.compose", "layers", "Drawn bottom to top"],
+    ["gis.map.raster_mosaic", "rasters", "Stacked bottom to top"],
+    ["eval.compare", "summaries", "#1 is baseline"],
+    ["gis.map.compose", "other", undefined],
+    ["test.merge", "layers", undefined],
+  ] as const)("describes the order of %s / %s", (operator_id, port, hint) => {
+    const ordered = nodeSpecFixture({
+      operator_id,
+      inputs: [fixturePort(port, { instance_plugs: true, variadic: true })],
+    });
+    const graph = fixtureDocument([fixtureNode("step", ordered)]);
+
+    const { surfaces } = buildOperatorCardsAndSurfaces(graph, {
+      ...richRegistry,
+      nodes: [ordered],
+    });
+    const surface = surfaces.get("step");
+
+    assert(surface?.kind === "operator");
+    expect(surface.instancePlugGroups?.[0]?.orderHint).toBe(hint);
+  });
+});
 
 describe("operator config fields: visibleWhen", () => {
   it("hides `Schema Name` and `Strict` until `Answer format` is wired", () => {

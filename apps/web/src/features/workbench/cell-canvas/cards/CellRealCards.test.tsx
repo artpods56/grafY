@@ -515,6 +515,56 @@ describe("CellOperatorCard", () => {
     expect(count(html, /data-port-row="/)).toBe(2);
   });
 
+  it("fits source labels, actions and the order hint into the existing plug rows", () => {
+    const group = { ...PLUGS[0]!, orderHint: "Drawn bottom to top" };
+    const surface = operatorSurface({ instancePlugGroups: [group] });
+    const before = operatorCard(operatorSurface());
+
+    const { html, card } = renderOperator(surface, { onReorderPlug: vi.fn() });
+
+    expect(card.heightCells).toBe(before.heightCells);
+    expect(count(html, /data-instance-plug-row=/)).toBe(2);
+    expect(html).toMatch(
+      /data-instance-plug-row="images:0"[^>]*top:79px;height:25px/,
+    );
+    expect(html).toMatch(
+      /data-instance-plug-row="images:1"[^>]*top:104px;height:25px/,
+    );
+    expect(html).toMatch(/title="png"[^>]*>png<\/span>/);
+    expect(html).toContain('aria-label="Remove Cover"');
+    expect(html).toContain('title="Move up (Alt+↑)"');
+    expect(html).toContain('title="Move down (Alt+↓)"');
+    expect(html).toMatch(
+      /data-instance-plug-add="images"[^>]*top:129px;height:25px[^>]*>.*?Add image<\/button><span title="Drawn bottom to top"[^>]*>Drawn bottom to top<\/span><\/div>/,
+    );
+  });
+
+  it.each([
+    { canAdd: false, count: 2, passive: false, editable: true },
+    { canAdd: true, count: 1, passive: false, editable: true },
+    { canAdd: true, count: 2, passive: true, editable: true },
+    { canAdd: true, count: 2, passive: false, editable: false },
+  ])(
+    "omits unavailable plug moves (%#)",
+    ({ canAdd, count, passive, editable }) => {
+      const group = PLUGS[0]!;
+      const surface = operatorSurface({
+        instancePlugGroups: [
+          { ...group, canAdd, plugs: group.plugs.slice(0, count) },
+        ],
+      });
+
+      const { html } = renderOperator(surface, {
+        passive,
+        onReorderPlug: editable ? vi.fn() : undefined,
+      });
+
+      expect(html).not.toContain('aria-label="Move Cover');
+      if (passive || !canAdd)
+        expect(html).not.toContain('aria-label="Remove Cover"');
+    },
+  );
+
   it("renders instance plugs with a synthesized port for an unlisted plug", () => {
     const { html, card } = renderOperator(operatorSurface());
     expect(html).toMatch(/data-instance-plug-row="images:0"[^>]*top:79px/);
