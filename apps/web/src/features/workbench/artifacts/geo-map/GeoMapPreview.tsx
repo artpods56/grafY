@@ -1574,18 +1574,55 @@ export function GeoMapPreview({
       return next;
     });
   }, []);
-  // Drawn above every layer, so listed after the last (top) one.
-  const lookupOverlayInspector = React.useMemo(
-    () =>
-      lookupGroups.length ? (
-        <LookupOverlayInspector
-          groups={lookupGroups}
-          hidden={hiddenLookupGroups}
-          onToggle={toggleLookupGroup}
-        />
-      ) : null,
-    [hiddenLookupGroups, lookupGroups, toggleLookupGroup],
-  );
+  const layerInspector = React.useMemo(() => {
+    if (!inspectorOpen) return null;
+    // Keep MapLibre's bottom-to-top indices for edits and numbering. Reverse
+    // only the rows so the topmost layer appears first in both inspectors.
+    const rows = layers.map((layer, index) => (
+      <LayerInspector
+        key={layer.id}
+        layer={layer}
+        index={index}
+        count={layers.length}
+        expanded={expandedLayerId === layer.id}
+        onExpandedChange={() =>
+          setExpandedLayerId((current) =>
+            current === layer.id ? null : layer.id,
+          )
+        }
+        onChange={(next) => updateLayer(index, next)}
+        onMove={(direction) => moveLayer(index, direction)}
+        onReset={() => {
+          const original = descriptor.layers.find(
+            (candidate) => candidate.id === layer.id,
+          );
+          if (original) updateLayer(index, cloneLayer(original));
+        }}
+      />
+    ));
+    return (
+      <>
+        {lookupGroups.length ? (
+          <LookupOverlayInspector
+            groups={lookupGroups}
+            hidden={hiddenLookupGroups}
+            onToggle={toggleLookupGroup}
+          />
+        ) : null}
+        {rows.reverse()}
+      </>
+    );
+  }, [
+    descriptor.layers,
+    expandedLayerId,
+    hiddenLookupGroups,
+    inspectorOpen,
+    layers,
+    lookupGroups,
+    moveLayer,
+    toggleLookupGroup,
+    updateLayer,
+  ]);
   const paneSlots = React.useMemo<PaneChromeSlots>(() => {
     const feature = selectedFeature;
     const inspector = feature
@@ -1641,33 +1678,7 @@ export function GeoMapPreview({
                 Reset all
               </Button>
             ),
-            body: (
-              <>
-                {layers.map((layer, index) => (
-                  <LayerInspector
-                    key={layer.id}
-                    layer={layer}
-                    index={index}
-                    count={layers.length}
-                    expanded={expandedLayerId === layer.id}
-                    onExpandedChange={() =>
-                      setExpandedLayerId((current) =>
-                        current === layer.id ? null : layer.id,
-                      )
-                    }
-                    onChange={(next) => updateLayer(index, next)}
-                    onMove={(direction) => moveLayer(index, direction)}
-                    onReset={() => {
-                      const original = descriptor.layers.find(
-                        (candidate) => candidate.id === layer.id,
-                      );
-                      if (original) updateLayer(index, cloneLayer(original));
-                    }}
-                  />
-                ))}
-                {lookupOverlayInspector}
-              </>
-            ),
+            body: layerInspector,
           }
         : null;
     return {
@@ -1741,24 +1752,19 @@ export function GeoMapPreview({
     centerActivePin,
     closeFeature,
     closeLayers,
-    descriptor.layers,
     editOverlay,
-    expandedLayerId,
     featureHits,
     fitDescriptor,
     inspectorOpen,
-    layers,
     layerCount,
-    lookupOverlayInspector,
+    layerInspector,
     mapChrome,
-    moveLayer,
     onUnload,
     resetLayers,
     resetNorth,
     selectFeature,
     selectedFeature,
     toggleLayers,
-    updateLayer,
     zoomIn,
     zoomOut,
   ]);
@@ -1872,29 +1878,7 @@ export function GeoMapPreview({
               Reset all
             </Button>
           </div>
-          {layers.map((layer, index) => (
-            <LayerInspector
-              key={layer.id}
-              layer={layer}
-              index={index}
-              count={layers.length}
-              expanded={expandedLayerId === layer.id}
-              onExpandedChange={() =>
-                setExpandedLayerId((current) =>
-                  current === layer.id ? null : layer.id,
-                )
-              }
-              onChange={(next) => updateLayer(index, next)}
-              onMove={(direction) => moveLayer(index, direction)}
-              onReset={() => {
-                const original = descriptor.layers.find(
-                  (candidate) => candidate.id === layer.id,
-                );
-                if (original) updateLayer(index, cloneLayer(original));
-              }}
-            />
-          ))}
-          {lookupOverlayInspector}
+          {layerInspector}
         </div>
       ) : null}
       {!inPane && selectedFeature ? (

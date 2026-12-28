@@ -150,17 +150,15 @@ export function LayerInspector({
         <span {...stylex.props(s.layerActions)}>
           <IconButton
             label={`Move ${layer.title} down in the map stack`}
-            title="Move down"
             disabled={index === 0}
-            onClick={() => onMove(1)}
+            onClick={() => onMove(-1)}
           >
             <ArrowDown size={12} />
           </IconButton>
           <IconButton
             label={`Move ${layer.title} up in the map stack`}
-            title="Move up"
             disabled={index === count - 1}
-            onClick={() => onMove(-1)}
+            onClick={() => onMove(1)}
           >
             <ArrowUp size={12} />
           </IconButton>
