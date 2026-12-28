@@ -115,11 +115,7 @@ export function OtherRunsButton({
   );
 }
 
-/**
- * Transient top-bar indicator shown ONLY while a Run is actively executing.
- * Disappears completely at rest so the top-right corner holds only Sync status
- * and presence.
- */
+/** Shows your active Run and links to other Runs while they are executing. */
 export function ActiveRunPill({
   model: base,
   compact = false,

@@ -85,7 +85,7 @@ function basePublishInput(
     canEditViews: false,
     canSaveCurrent: false,
     suggestedSaveTitle: "",
-    freshnessPanes: [],
+    freshnessPanes: null,
     presencePeople: [],
     presenceFollowing: null,
     observationFollowing: false,
