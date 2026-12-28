@@ -2258,7 +2258,7 @@ class RelatedLineageArtifactResponse(BaseModel):
     artifact_type: str
     has_record_lineage: bool
     hops: int
-    relationship: Literal["downstream", "upstream", "sibling"]
+    relationship: Literal["downstream", "upstream", "sibling", "linked"]
     roles: list[str] = Field(default_factory=list)
     via_input_ports: list[str] = Field(default_factory=list)
 
@@ -2398,7 +2398,9 @@ class ResolvedLineageTargetResponse(BaseModel):
     artifact_type: str
     hops: int | None = None
     matches: list[ResolvedLineageMatchResponse] = Field(default_factory=list)
-    relationship: Literal["self", "downstream", "upstream", "sibling", "unrelated"]
+    relationship: Literal[
+        "self", "downstream", "upstream", "sibling", "linked", "unrelated"
+    ]
     status: Literal["resolved", "artifact_only", "unrelated"]
 
 

@@ -118,6 +118,12 @@ describe("relationLabelFor", () => {
     expect(relationLabelFor(rel("x", { relationship: "sibling" }))).toBe(
       "Linked · Related",
     );
+    expect(
+      relationLabelFor({
+        ...rel("x"),
+        relationship: "linked",
+      }),
+    ).toBe("Linked");
   });
 
   it("names the primary role in the words a person reads", () => {

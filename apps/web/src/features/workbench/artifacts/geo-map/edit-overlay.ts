@@ -58,12 +58,18 @@ export interface GeoMapDecidedPin {
 export interface GeoMapEditOverlay {
   /** Reference maps keep editing enabled without following the record. */
   readonly stationary?: boolean;
+  /** The decision-queue pane whose record owns this camera, when known. */
+  readonly reviewPaneId?: string;
   readonly activeKey: string | null;
   readonly toolMode: GeoMapToolMode;
   readonly onToolModeChange: (mode: GeoMapToolMode) => void;
   readonly activePin: GeoPoint | null;
   readonly originalPin: GeoPoint | null;
   readonly candidates: readonly GeoMapCandidatePin[];
+  /** Keep the working frame around the record and candidates within 5 km. */
+  readonly preferNearbyCandidates?: boolean;
+  /** An explicit request to frame every candidate, including distant namesakes. */
+  readonly showAllCandidates?: boolean;
   readonly radiusKm: number | null;
   readonly onMoveOrDropPin: (lon: number, lat: number) => void;
   readonly onPickCandidate?: (candidateId: string) => void;
@@ -336,9 +342,21 @@ function ringRadiusKm(overlay: GeoMapEditOverlay): number | null {
   return radiusKm;
 }
 
-/** Table candidates and lookup pins: everything the camera frames beside the pin. */
+/** A nearby working set still draws every pin; it only changes the camera. */
+const NEARBY_CANDIDATE_KM = 5;
+
+/** Table candidates and lookup pins that the camera frames beside the record. */
 function framedPins(overlay: GeoMapEditOverlay): GeoMapCandidatePin[] {
-  return [...overlay.candidates, ...(overlay.lookupPins ?? [])];
+  const pins = [...overlay.candidates, ...(overlay.lookupPins ?? [])];
+  if (!overlay.preferNearbyCandidates || overlay.showAllCandidates) return pins;
+  const anchors = [overlay.originalPin, overlay.activePin].filter(finitePoint);
+  if (anchors.length === 0) return pins;
+  return pins.filter((pin) => {
+    if (!finitePoint(pin)) return false;
+    return anchors.some(
+      (anchor) => haversineKm(anchor, pin) <= NEARBY_CANDIDATE_KM,
+    );
+  });
 }
 
 /**
@@ -357,7 +375,8 @@ export function editOverlayFocusKey(overlay: GeoMapEditOverlay): string | null {
       preview.lat,
     ]);
   const lookupIds = (overlay.lookupPins ?? []).map((pin) => pin.id);
-  return `${overlay.activeKey}\u0000${lookupIds.join("\u0001")}`;
+  const cameraScope = overlay.showAllCandidates ? "all" : "working";
+  return `${overlay.activeKey}\u0000${cameraScope}\u0000${lookupIds.join("\u0001")}`;
 }
 
 function previewPin(overlay: GeoMapEditOverlay) {
@@ -370,6 +389,9 @@ function previewPin(overlay: GeoMapEditOverlay) {
 function focusPoints(overlay: GeoMapEditOverlay): Position[] {
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
   const points: Position[] = [];
+  if (overlay.preferNearbyCandidates && finitePoint(overlay.originalPin)) {
+    points.push([overlay.originalPin.lon, overlay.originalPin.lat]);
+  }
   if (active) points.push([active.lon, active.lat]);
   for (const candidate of framedPins(overlay)) {
     if (!Number.isFinite(candidate.lon) || !Number.isFinite(candidate.lat)) {
@@ -401,22 +423,6 @@ export function computeEditOverlayCameraTarget(
       center: [preview.lon, preview.lat],
       minZoom: CAMERA_POINT_MIN_ZOOM,
     };
-  const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
-  const hasExtent =
-    framedPins(overlay).some(
-      (candidate) =>
-        Number.isFinite(candidate.lon) && Number.isFinite(candidate.lat),
-    ) ||
-    (active !== null && ringRadiusKm(overlay) !== null);
-  if (!hasExtent) {
-    if (!active) return null;
-    return {
-      kind: "point",
-      center: [active.lon, active.lat],
-      minZoom: CAMERA_POINT_MIN_ZOOM,
-    };
-  }
-
   const points = focusPoints(overlay);
   if (points.length === 0) return null;
   let minLon = Infinity;

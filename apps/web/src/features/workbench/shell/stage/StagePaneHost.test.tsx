@@ -2113,6 +2113,67 @@ describe("StagePaneHost chooser pane", () => {
     expect(onClosePane).toHaveBeenCalledWith("pane-a");
   });
 
+  it("seeds related discovery with a fresh links-only table that has no open pane", async () => {
+    api.getRelatedArtifactLineage.mockResolvedValue({
+      artifact_id: "art-1",
+      related: [],
+    });
+    const pairRef = {
+      artifact_id: "pairs-hidden",
+      artifact_type: "table.data",
+      schema_version: 1,
+      content_hash: null,
+    };
+    const pairSpec = nodeSpecFixture({
+      operator_id: "table.join",
+      outputs: [
+        artifactPortFixture({
+          name: "table",
+          direction: "output",
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+    });
+    const pairData = createWorkflowNodeData(pairSpec);
+    const pairNode = {
+      id: "pair-step",
+      position: { x: 0, y: 0 },
+      data: {
+        ...pairData,
+        config: { ...pairData.config, how: "links_only" },
+        execution: { status: "succeeded" as const },
+        run: {
+          node_id: "pair-step",
+          status: "succeeded" as const,
+          error: null,
+          outputs: [
+            {
+              port: "table",
+              kind: "single" as const,
+              artifacts: [pairRef],
+              value: pairRef,
+            },
+          ],
+          result_fingerprint: "pairs-fp",
+          created_at: null,
+        },
+      },
+    };
+
+    renderChooser(
+      data({ nodes: [ranStep, pairNode] }),
+      [cardOption, outputOption],
+      { kind: "card", cardId: "card-1" },
+    );
+
+    await settle(() => api.getRelatedArtifactLineage.mock.calls.length > 0);
+    expect(api.getRelatedArtifactLineage).toHaveBeenCalledWith("workspace", {
+      artifact_id: "art-1",
+      candidate_artifact_ids: ["pairs-hidden", "art-tx"],
+      max_hops: 8,
+    });
+  });
+
   it("runs a tool on the origin's artifact and turns into its answer", async () => {
     api.callNodeTool.mockResolvedValue({
       fingerprint: "fp-1",

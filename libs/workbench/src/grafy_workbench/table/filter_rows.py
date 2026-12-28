@@ -12,13 +12,14 @@ from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.nodes.config_ui import field_ui, when_field_in
 from grafy_core.plugins import NodeCachePolicy
 from grafy_workbench.table.declaration import TABLES
-from grafy_workbench.table.record_columns import ColumnId, Row
+from grafy_workbench.table.record_columns import Row
 from grafy_workbench.table.relational_helpers import (
+    ColumnReference,
     canonical_json_dumps,
     cell_to_decimal,
     cell_to_string,
     parse_finite_decimal,
-    require_columns_bounded,
+    resolve_column_ids,
 )
 
 type FilterOperator = Literal[
@@ -84,7 +85,7 @@ _OPERATOR_LABELS: dict[str, str] = {
 class TableFilterCondition(BaseModel):
     model_config = ConfigDict(extra="forbid", title="Condition")
 
-    column: ColumnId = Field(
+    column: ColumnReference = Field(
         title="Column",
         json_schema_extra=field_ui(column_from_port="table"),
     )
@@ -113,6 +114,18 @@ class TableFilterCondition(BaseModel):
         json_schema_extra=field_ui(
             widget="switch",
             visible_when=when_field_in("operator", list(_CASE_INSENSITIVE_OPERATORS)),
+        ),
+    )
+    strict_text: bool = Field(
+        default=False,
+        title="Strict text matching",
+        description=(
+            'Only text cells can match. For example, "001" is different from '
+            '"1" and the number 1. The Case insensitive setting still applies.'
+        ),
+        json_schema_extra=field_ui(
+            widget="switch",
+            visible_when=when_field_in("operator", ["eq", "neq", "in", "not_in"]),
         ),
     )
 
@@ -159,26 +172,33 @@ class FilterTableOutput(NodeOutput):
     rejected: Table = Field(title="Filtered out rows")
 
 
-def _values_equal(cell: TableValue, target: str, case_insensitive: bool) -> bool:
+def _values_equal(
+    cell: TableValue, target: str, condition: TableFilterCondition
+) -> bool:
     """Check equality between a cell and a string target.
 
-    Exact Decimal comparison wins when both sides parse as finite numbers
+    Outside strict text mode, Decimal comparison wins for finite numbers
     (bools are never numeric, arbitrary-precision ints are exact). Non-finite
     floats never match any target. Otherwise the cell's string form is
     compared, optionally case-folded. List/dict cells compare by canonical JSON.
     """
-    if cell is None:
-        return False
-    cell_num = cell_to_decimal(cell)
-    target_num = parse_finite_decimal(target)
-    if cell_num is not None and target_num is not None:
-        return bool(cell_num == target_num)
-    if isinstance(cell, list | dict):
-        return canonical_json_dumps(cell) == target
-    cell_str = cell_to_string(cell)
-    if cell_str is None:
-        return False
-    if case_insensitive:
+    if condition.strict_text:
+        if not isinstance(cell, str):
+            return False
+        cell_str = cell
+    else:
+        if cell is None:
+            return False
+        cell_num = cell_to_decimal(cell)
+        target_num = parse_finite_decimal(target)
+        if cell_num is not None and target_num is not None:
+            return bool(cell_num == target_num)
+        if isinstance(cell, list | dict):
+            return canonical_json_dumps(cell) == target
+        cell_str = cell_to_string(cell)
+        if cell_str is None:
+            return False
+    if condition.case_insensitive:
         return cell_str.casefold() == target.casefold()
     return cell_str == target
 
@@ -211,13 +231,11 @@ def _matches_condition(cell: TableValue, condition: TableFilterCondition) -> boo
         return bool(cell_num <= target)
 
     if op in ("eq", "neq"):
-        equal = _values_equal(cell, condition.value or "", condition.case_insensitive)
+        equal = _values_equal(cell, condition.value or "", condition)
         return equal if op == "eq" else not equal
 
     if op in ("in", "not_in"):
-        found = any(
-            _values_equal(cell, v, condition.case_insensitive) for v in condition.values
-        )
+        found = any(_values_equal(cell, v, condition) for v in condition.values)
         return found if op == "in" else not found
 
     cell_str = cell_to_string(cell)
@@ -235,10 +253,11 @@ def _matches_condition(cell: TableValue, condition: TableFilterCondition) -> boo
     return cell_str is not None and cell_str.endswith(target)
 
 
-def _row_matches(row: Row, conditions: list[TableFilterCondition], match: str) -> bool:
-    if match == "all":
-        return all(_matches_condition(row[c.column], c) for c in conditions)
-    return any(_matches_condition(row[c.column], c) for c in conditions)
+def _row_matches(
+    row: Row, conditions: list[tuple[str, TableFilterCondition]], match: str
+) -> bool:
+    checks = (_matches_condition(row[key], condition) for key, condition in conditions)
+    return all(checks) if match == "all" else any(checks)
 
 
 def _filter_rows(
@@ -249,13 +268,14 @@ def _filter_rows(
     The full `FilterTableOutput` (including Pydantic `Table` validation) is
     built here so the asyncio event loop never re-runs validation.
     """
-    require_columns_bounded(table, {c.column for c in config.conditions})
+    ids = resolve_column_ids(table.columns, (c.column for c in config.conditions))
+    conditions = [(ids[c.column], c) for c in config.conditions]
     matched: list[Row] = []
     rejected: list[Row] = []
     matched_pairs: list[tuple[int, int]] = []
     rejected_pairs: list[tuple[int, int]] = []
     for index, row in enumerate(table.rows):
-        if _row_matches(row, config.conditions, config.match):
+        if _row_matches(row, conditions, config.match):
             matched_pairs.append((len(matched), index))
             matched.append(row)
         else:

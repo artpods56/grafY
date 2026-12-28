@@ -21,7 +21,7 @@ export interface SplitChooserRelatedItem {
   readonly id: string;
   readonly option: PaneSourceOption;
   readonly artifactId: string;
-  readonly relationship: "downstream" | "upstream" | "sibling";
+  readonly relationship: "downstream" | "upstream" | "sibling" | "linked";
   readonly hops: number;
   readonly hasRecordLineage: boolean;
   readonly roles: readonly string[];
@@ -118,6 +118,7 @@ const DIRECTION_WORDS: Readonly<
   downstream: "Downstream",
   upstream: "Source",
   sibling: "Related",
+  linked: "Linked",
 };
 
 /** A role as the badge says it: the records a person reads, in the plural. */
@@ -133,8 +134,16 @@ const ROLE_WORDS: Readonly<Record<string, string>> = {
  * backs it; an artifact-only relation is named by its direction alone.
  */
 export function relationLabelFor(rel: RelatedLineageArtifact): string {
-  const direction = DIRECTION_WORDS[rel.relationship];
-  const base = rel.has_record_lineage ? `Linked · ${direction}` : direction;
+  const relationship = rel.relationship;
+  const direction = DIRECTION_WORDS[relationship];
+  const base =
+    relationship === "linked"
+      ? rel.has_record_lineage
+        ? "Linked"
+        : "Related"
+      : rel.has_record_lineage
+        ? `Linked · ${direction}`
+        : direction;
   const role = rel.roles?.[0];
   if (!role) return base;
   return `${base} · ${ROLE_WORDS[role] ?? role}`;

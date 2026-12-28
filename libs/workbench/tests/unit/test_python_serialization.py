@@ -18,12 +18,17 @@ from grafy_core.artifacts import (
 )
 from grafy_core.artifacts.conversion_types import ArtifactConversionKey
 from grafy_core.artifacts.documents import FILE_ARTIFACTS
+from grafy_core.artifacts.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.code.python_ast import analyze_python_source
 from grafy_core.contracts.artifacts import HTML_PAGE
 from grafy_core.contracts.code_execution import (
     PythonExecutionRequest,
     PythonExecutionResult,
+    PythonExplicitLineage,
+    PythonIdentityLineage,
     PythonInputSpec,
+    PythonKeyLineage,
+    PythonLineageColumn,
     PythonOutputSpec,
 )
 from grafy_core.contracts.files import (
@@ -33,7 +38,7 @@ from grafy_core.contracts.files import (
     JSON_FILE,
     PNG_FILE,
 )
-from grafy_core.contracts.table import TABLE_DATA, Table
+from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster import codec
@@ -656,3 +661,433 @@ def test_json_file_accepts_token_at_utf8_limit_with_escaped_quote(
     path.write_text(json.dumps({"x": value}, separators=(",", ":")))
 
     confirm_file(JSON_FILE, path)
+
+
+def _write_table(path: Path, columns: list[str], rows: list[dict[str, object]]) -> None:
+    table = Table.model_validate(
+        {
+            "columns": [{"id": column, "title": column} for column in columns],
+            "rows": rows,
+        }
+    )
+    path.write_text(table.model_dump_json())
+
+
+async def test_python_lineage_supports_composite_keys_and_multiple_sources(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    second = tmp_path / "second"
+    output = tmp_path / "output"
+    _write_table(
+        source,
+        ["district", "name"],
+        [
+            {"district": "A", "name": "One"},
+            {"district": "B", "name": "One"},
+            {"district": "A", "name": "Two"},
+        ],
+    )
+    _write_table(second, ["code"], [{"code": "x"}, {"code": "y"}])
+    _write_table(
+        output,
+        ["powiat", "name"],
+        [
+            {"powiat": "A", "name": "Two"},
+            {"powiat": "A", "name": "One"},
+        ],
+    )
+    request = PythonExecutionRequest(
+        "",
+        "",
+        (
+            PythonInputSpec(
+                "gazetteer",
+                TABLE_DATA.key,
+                PortShape.ONE,
+                staged_paths=(source,),
+            ),
+            PythonInputSpec(
+                "evidence",
+                TABLE_DATA.key,
+                PortShape.ONE,
+                staged_paths=(second,),
+            ),
+        ),
+        (PythonOutputSpec("result", TABLE_DATA.key, PortShape.ONE, True, "value"),),
+        tmp_path,
+    )
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"result": (output,)},
+        lineage=(
+            PythonKeyLineage(
+                output="result",
+                source="gazetteer",
+                on=(
+                    (
+                        PythonLineageColumn(kind="auto", value="powiat"),
+                        PythonLineageColumn(kind="id", value="district"),
+                    ),
+                    (
+                        PythonLineageColumn(kind="id", value="name"),
+                        PythonLineageColumn(kind="auto", value="name"),
+                    ),
+                ),
+                role="match",
+            ),
+            PythonExplicitLineage(
+                output="result",
+                source="evidence",
+                pairs=((0, 1),),
+                role="evidence",
+            ),
+        ),
+    )
+    context = NodeExecutionContext(
+        workspace_id=uuid4(), input_provenance=MaterializationProvenance({})
+    )
+
+    await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert context.output_lineage["result"].mappings == (
+        PortExplicitLineage(
+            input_port="gazetteer",
+            item_kind="row",
+            pairs=((0, 2), (1, 0)),
+            role="match",
+        ),
+        PortExplicitLineage(
+            input_port="evidence",
+            item_kind="row",
+            pairs=((0, 1),),
+            role="evidence",
+        ),
+    )
+
+
+@pytest.fixture
+def lineage_tables(tmp_path: Path) -> tuple[PythonExecutionRequest, Path]:
+    source = Table(
+        columns=[
+            TableColumn(id="column_3", title="Code"),
+            TableColumn(id="column_4", title="column_3"),
+        ],
+        rows=[
+            {"column_3": "1", "column_4": "01"},
+            {"column_3": "01", "column_4": "1"},
+        ],
+    )
+    output = Table(
+        columns=[
+            TableColumn(id="code", title="Code"),
+            TableColumn(id="city", title="P" * 1_024),
+            TableColumn(id="town", title="P" * 1_024),
+        ],
+        rows=[{"code": "01", "city": "A", "town": "B"}],
+    )
+    source_path = tmp_path / "source"
+    output_path = tmp_path / "output"
+    source_path.write_text(source.model_dump_json())
+    output_path.write_text(output.model_dump_json())
+    request = PythonExecutionRequest(
+        "",
+        "",
+        (
+            PythonInputSpec(
+                "gazetteer", TABLE_DATA.key, PortShape.ONE, staged_paths=(source_path,)
+            ),
+        ),
+        (PythonOutputSpec("matched", TABLE_DATA.key, PortShape.ONE, True, "value"),),
+        tmp_path,
+    )
+    return request, output_path
+
+
+@pytest.mark.parametrize(
+    ("strict_text", "expected"),
+    [(False, ((0, 0), (0, 1))), (True, ((0, 1),))],
+)
+async def test_python_key_lineage_resolves_titles_and_explicit_ids_before_matching(
+    lineage_tables: tuple[PythonExecutionRequest, Path],
+    strict_text: bool,
+    expected: tuple[tuple[int, int], ...],
+) -> None:
+    request, output = lineage_tables
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"matched": (output,)},
+        lineage=(
+            PythonKeyLineage(
+                output="matched",
+                source="gazetteer",
+                on=(
+                    (
+                        PythonLineageColumn(kind="auto", value="Code"),
+                        PythonLineageColumn(kind="id", value="column_3"),
+                    ),
+                ),
+                strict_text=strict_text,
+            ),
+        ),
+    )
+    context = NodeExecutionContext(
+        workspace_id=uuid4(), input_provenance=MaterializationProvenance({})
+    )
+
+    await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert context.output_lineage["matched"].mappings == (
+        PortExplicitLineage(input_port="gazetteer", item_kind="row", pairs=expected),
+    )
+
+
+@pytest.mark.parametrize(
+    ("output_key", "source_key", "expected"),
+    [
+        (
+            PythonLineageColumn(kind="auto", value="P" * 1_024),
+            PythonLineageColumn(kind="auto", value="Code"),
+            r"output port 'matched'.*ambiguous.*lineage\.column_id.*'city'.*'town'",
+        ),
+        (
+            PythonLineageColumn(kind="auto", value="code"),
+            PythonLineageColumn(kind="auto", value="column_3"),
+            r"source port 'gazetteer'.*ambiguous.*lineage\.column_id.*'column_3'.*'column_4'",
+        ),
+        (
+            PythonLineageColumn(kind="auto", value="Code"),
+            PythonLineageColumn(kind="id", value="Code"),
+            "source port 'gazetteer'.*no column id 'Code'",
+        ),
+        (
+            PythonLineageColumn(kind="auto", value="missing"),
+            PythonLineageColumn(kind="auto", value="Code"),
+            "output port 'matched'.*no column id or title 'missing'",
+        ),
+    ],
+)
+async def test_python_key_lookup_errors_identify_the_port_and_candidates(
+    lineage_tables: tuple[PythonExecutionRequest, Path],
+    output_key: PythonLineageColumn,
+    source_key: PythonLineageColumn,
+    expected: str,
+) -> None:
+    request, output = lineage_tables
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"matched": (output,)},
+        lineage=(
+            PythonKeyLineage(
+                output="matched", source="gazetteer", on=((output_key, source_key),)
+            ),
+        ),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+
+    with pytest.raises(UserFacingNodeError, match=expected):
+        await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert not context.output_lineage
+
+
+async def test_python_lineage_rejects_duplicate_pairs_after_column_resolution(
+    lineage_tables: tuple[PythonExecutionRequest, Path],
+) -> None:
+    request, output = lineage_tables
+    code = PythonLineageColumn(kind="auto", value="Code")
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"matched": (output,)},
+        lineage=(
+            PythonKeyLineage(
+                output="matched",
+                source="gazetteer",
+                on=(
+                    (code, code),
+                    (
+                        PythonLineageColumn(kind="auto", value="code"),
+                        PythonLineageColumn(kind="id", value="column_3"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+
+    with pytest.raises(
+        UserFacingNodeError, match="pair of key columns must be distinct"
+    ):
+        await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert not context.output_lineage
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        ("MAX_PYTHON_LINEAGE_DECLARATIONS", "declaration limit"),
+        ("MAX_PYTHON_LINEAGE_PAIRS", "row-pair limit"),
+    ],
+)
+async def test_python_key_lineage_enforces_aggregate_limits_before_registration(
+    lineage_tables: tuple[PythonExecutionRequest, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    expected: str,
+) -> None:
+    request, output = lineage_tables
+    code = PythonLineageColumn(kind="auto", value="Code")
+    monkeypatch.setattr(serialization, limit, 1)
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"matched": (output,)},
+        lineage=(
+            PythonExplicitLineage(
+                output="matched", source="gazetteer", pairs=((0, 0),)
+            ),
+            PythonKeyLineage(
+                output="matched",
+                source="gazetteer",
+                on=((code, code),),
+                strict_text=True,
+            ),
+        ),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+
+    with pytest.raises(UserFacingNodeError, match=expected):
+        await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert not context.output_lineage
+
+
+async def test_python_identity_lineage_requires_equal_row_counts(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    output = tmp_path / "output"
+    _write_table(source, ["key"], [{"key": 1}, {"key": 2}])
+    _write_table(output, ["key"], [{"key": 1}])
+    request = PythonExecutionRequest(
+        "",
+        "",
+        (
+            PythonInputSpec(
+                "source", TABLE_DATA.key, PortShape.ONE, staged_paths=(source,)
+            ),
+        ),
+        (PythonOutputSpec("result", TABLE_DATA.key, PortShape.ONE, True, "value"),),
+        tmp_path,
+    )
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"result": (output,)},
+        lineage=(PythonIdentityLineage(output="result", source="source"),),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+
+    with pytest.raises(UserFacingNodeError, match="equal table row counts"):
+        await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert context.output_lineage == {}
+
+
+async def test_python_identity_lineage_records_a_compact_mapping(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    output = tmp_path / "output"
+    _write_table(source, ["key"], [{"key": 1}, {"key": 2}])
+    _write_table(output, ["renamed"], [{"renamed": "a"}, {"renamed": "b"}])
+    request = PythonExecutionRequest(
+        "",
+        "",
+        (
+            PythonInputSpec(
+                "źródło", TABLE_DATA.key, PortShape.ONE, staged_paths=(source,)
+            ),
+        ),
+        (PythonOutputSpec("result", TABLE_DATA.key, PortShape.ONE, True, "value"),),
+        tmp_path,
+    )
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"result": (output,)},
+        lineage=(
+            PythonIdentityLineage(output="result", source="źródło", role="source"),
+        ),
+    )
+    context = NodeExecutionContext(
+        workspace_id=uuid4(), input_provenance=MaterializationProvenance({})
+    )
+
+    await deserialize_outputs(request, result, Mock(spec=ArtifactValues), context)
+
+    assert context.output_lineage["result"].mappings == (
+        PortIdentityLineage(
+            input_port="źródło", item_kind="row", count=2, role="source"
+        ),
+    )
+
+
+async def test_invalid_python_lineage_precedes_any_staged_file_write(
+    tmp_path: Path,
+) -> None:
+    source, output, csv = tmp_path / "source", tmp_path / "output", tmp_path / "csv"
+    _write_table(source, ["key"], [{"key": 1}])
+    _write_table(output, ["key"], [{"key": 1}])
+    csv.write_text("key\n1\n")
+    request = PythonExecutionRequest(
+        "",
+        "",
+        (
+            PythonInputSpec(
+                "source", TABLE_DATA.key, PortShape.ONE, staged_paths=(source,)
+            ),
+        ),
+        (
+            PythonOutputSpec("result", TABLE_DATA.key, PortShape.ONE, True, "value"),
+            PythonOutputSpec("csv", CSV_FILE.key, PortShape.ONE, True, "file"),
+        ),
+        tmp_path,
+    )
+    result = PythonExecutionResult(
+        {},
+        "",
+        "",
+        0,
+        output_files={"result": (output,), "csv": (csv,)},
+        lineage=(
+            PythonExplicitLineage(output="result", source="source", pairs=((0, 1),)),
+        ),
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+    values = Mock(spec=ArtifactValues)
+
+    with pytest.raises(UserFacingNodeError, match="outside its table"):
+        await deserialize_outputs(request, result, values, context)
+
+    values.write_staged_file.assert_not_called()
+    assert context.output_lineage == {}

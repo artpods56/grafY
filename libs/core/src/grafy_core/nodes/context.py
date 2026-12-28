@@ -323,6 +323,7 @@ class NodeExecutionContext:
         *,
         output_kind: LineageItemKind,
         mappings: Sequence[PortLineageMapping],
+        relation: bool = False,
     ) -> None:
         """Attach item-level lineage for one output port of this node run.
 
@@ -337,6 +338,7 @@ class NodeExecutionContext:
         self.output_lineage[normalized] = PortLineageRegistration(
             output_kind=output_kind,
             mappings=tuple(mappings),
+            relation=relation,
         )
 
     async def progress(

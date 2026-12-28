@@ -52,8 +52,8 @@ A selection link stays read-only. It highlights and focuses rows or features
 between cards and panes. It does not write an artifact.
 
 A `decision-queue` coordinator in Stage, opened on a `table.apply_decisions@1`
-step, shares one pure draft between the left `DecisionQueuePane` and the right
-`GeoMapPreview`. That draft is the `SharedRecordEditSession` in
+step, shares one draft across the items table, its candidates and the map.
+That draft is the `SharedRecordEditSession` in
 `artifacts/presentation/shared-record-edit-reducer.ts` (`reduceSharedEdit`).
 Field edits and the map pin for one `record_key` sit in it together.
 `GeoMapPreview`'s `editOverlay` draws the active pin, candidate pins, and an
@@ -71,6 +71,20 @@ column ID. Set **Record key in candidates** when the names differ. Each
 candidate needs an ID unique within its record, by default `candidate_id`.
 Use the same key representation in both tables. Label and coordinate columns
 are optional. A row without a point can still be chosen.
+
+Opening a review with a connected candidate table places **Match candidates**
+below the items in its own movable pane. In an existing layout with the table
+inside **Review decisions**, choose **Open match candidates in a separate pane**.
+Closing it returns a collapsed strip. Saving the View stores the second pane
+as the same `decision-queue` source with mode `candidates`, including its own
+visible columns. Only the items pane drives the active record.
+
+On the companion map, the review frames the original and current points and
+candidates within 5 km of either. The distance affects framing alone. Linked
+areas stay highlighted while the points control the camera. With no record
+point the map frames all available candidates. Click a candidate number to
+preview it without choosing. **Show all candidate pins** includes distant
+matches, and **Center on active pin** restores the local view.
 
 Review follows the active item. A choice stores the raw ID in
 `picked_candidate` and its source in `picked_candidate_source` (`group` or
@@ -130,6 +144,45 @@ intermediate steps (`table.match_places`, `table.apply_decisions`,
 `extract.from_table`) without drawing dashed selection links on Canvas.
 (`table.aggregate` produces grouped summary rows whose lineage maps each
 summary row back to all source rows in its group.)
+
+`table.join` can preserve the left schema and order with **Attach lineage**.
+One left row can refer to several right rows without being repeated. Open the
+new output in Stage to follow those sources. The original inputs stay intact.
+
+**Links only** keeps the two original tables as the interaction endpoints.
+It produces a table of zero-based `left_row` and `right_row` indices, backed
+by the exact input versions in its record lineage. Stage includes current
+pair tables in its bounded graph and Split requests even when their own panes
+are closed. Changing the join settings retires the previous result from
+automatic discovery until the step succeeds again.
+
+For curated correspondences, connect one **Links only** join from the first
+table to the mapping table and a second from the mapping table to the other
+source. Use the respective stable identifiers as keys. The shared mapping
+row carries the selection across both joins. This costs four hops and works
+in both directions. An ordinary join with the same keys leaves the inputs
+independent. Removing either link step removes that route from the graph.
+
+`table.join` takes one list of 1–16 pairs, for example
+`keys=[{"left":"id","right":"number"},{"left":"district","right":"area"}]`.
+All pairs must match together. Null components never match. Row position
+is a separate choice for aligned tables of equal length. Sorting or filtering
+breaks that assumption, so use stable keys or explicit Python mappings for
+those transformations.
+
+By default, `table.join`, `lineage.by_key` and `table.aggregate` distinguish
+`"001"`, `"1"` and the number `1`. Set `strict_text=False` to compare numeric
+strings by value. For `table.filter`, the target is always entered as text.
+Its equality and membership conditions accept numeric values by default.
+Enable strict text on a condition to match only text cells.
+
+CSV and XLSX imports use trimmed headers as IDs. When columns move, unique
+headers keep their IDs. Blank headers receive names such as `Column 3`.
+Repeated headers keep the same title and get IDs such as `City__1` and
+`City__2`, skipping names that already exist. Headers longer than the ID
+limit get short IDs derived from the full title. Use the ID shown in the
+column picker to select one occurrence. The order of identical headers
+determines their numbering, so rename them at the source if they can swap.
 
 - **Bidirectional exact indices:** table clicks publish 0-based `row` indices;
   map clicks publish 0-based `feature` indices via `/geo/features.geojson?include_indices=1`

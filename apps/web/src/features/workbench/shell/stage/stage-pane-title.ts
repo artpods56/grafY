@@ -1,3 +1,4 @@
+import { RELATED_CANDIDATES_TITLE } from "./related-candidates-model";
 import { liveToolTitle } from "../../artifacts/presentation/selection-tools";
 import type { StagePane } from "./stage-types";
 import type { StagePaneData } from "./stage-pane-context";
@@ -44,7 +45,9 @@ export function stagePaneTitle(
       return node?.data.spec.title ?? "Step";
     }
     case "decision-queue":
-      return "Decisions";
+      return source.role === "candidates"
+        ? RELATED_CANDIDATES_TITLE
+        : "Decisions";
     case "live-tool":
       return liveToolTitle({ canvas: data.canvas, nodes: data.nodes }, source);
     case "review-slot":

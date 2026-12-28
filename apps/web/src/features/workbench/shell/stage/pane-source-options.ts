@@ -85,7 +85,11 @@ export function samePaneSource(
     case "review-slot":
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
-      return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+      return (
+        b.kind === "decision-queue" &&
+        a.nodeId === b.nodeId &&
+        a.role === b.role
+      );
     case "live-tool":
       return b.kind === "live-tool" && sameLiveToolTarget(a, b);
     case "flow":

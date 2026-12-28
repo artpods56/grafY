@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import stat
 import tarfile
@@ -12,7 +13,10 @@ import pytest
 from grafy_core.contracts.code_execution import (
     CodeExecutionEnvironmentSpec,
     PythonExecutionRequest,
+    PythonIdentityLineage,
     PythonInputSpec,
+    PythonKeyLineage,
+    PythonLineageColumn,
 )
 from grafy_core.contracts.files import CSV_FILE
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
@@ -74,6 +78,23 @@ class Docker:
             info.size = len(status)
             archive.addfile(info, BytesIO(status))
 
+    def result(
+        self,
+        document: dict[str, object],
+        lineage: list[dict[str, object]] | None = None,
+    ) -> None:
+        self.payload = BytesIO()
+        with tarfile.open(fileobj=self.payload, mode="w") as archive:
+            data = json.dumps(document).encode()
+            info = tarfile.TarInfo("result.json")
+            info.size = len(data)
+            archive.addfile(info, BytesIO(data))
+            if lineage is not None:
+                data = json.dumps({"declarations": lineage}).encode()
+                info = tarfile.TarInfo("lineage.json")
+                info.size = len(data)
+                archive.addfile(info, BytesIO(data))
+
     async def spawn(self, binary: str, *args: str, **kwargs: object) -> Process:
         assert binary == "docker"
         self.calls.append(args)
@@ -132,6 +153,125 @@ async def test_fixed_sandbox_and_truncated_stderr(
     assert start == ("start", "-a", CID)
     assert cleanup == ("rm", "-f", CID)
     assert result.stderr == "abcdef"
+
+
+async def test_lineage_declarations_cross_the_sandbox_protocol(
+    docker: Docker, tmp_path: Path
+) -> None:
+    docker.result(
+        {
+            "status": "ok",
+            "outputs": {},
+            "lineage": "lineage.json",
+        },
+        lineage=[
+            {
+                "kind": "identity",
+                "output": "result",
+                "source": "źródło",
+                "role": "input",
+            },
+            {
+                "kind": "by_key",
+                "output": "result",
+                "source": "źródło",
+                "on": [
+                    [
+                        {"kind": "auto", "value": "a" * 1_024},
+                        {"kind": "id", "value": "b" * 255},
+                    ]
+                ],
+                "strict_text": True,
+            },
+        ],
+    )
+    request = PythonExecutionRequest("pass", "", (), (), tmp_path)
+
+    result = await SERVICE.execute(request, context=CONTEXT)
+
+    assert result.lineage == (
+        PythonIdentityLineage(output="result", source="źródło", role="input"),
+        PythonKeyLineage(
+            output="result",
+            source="źródło",
+            on=(
+                (
+                    PythonLineageColumn(kind="auto", value="a" * 1_024),
+                    PythonLineageColumn(kind="id", value="b" * 255),
+                ),
+            ),
+            strict_text=True,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("error_type", "expected"),
+    [
+        ("DuplicateDataFrameColumns", "DataFrame column names must be unique as text."),
+        ("InvalidLineageKeys", "In lineage.by_key, use on="),
+        ("InvalidLineageOptions", "In lineage.by_key, strict_text must be"),
+    ],
+)
+async def test_runtime_guidance_never_repeats_untrusted_error_text(
+    docker: Docker, tmp_path: Path, error_type: str, expected: str
+) -> None:
+    docker.result(
+        {
+            "status": "error",
+            "error_type": error_type,
+            "message": "secret from user code",
+            "traceback": 'File "/input/user_code.py", line 777, secret traceback',
+        }
+    )
+    request = PythonExecutionRequest("pass", "", (), (), tmp_path)
+
+    with pytest.raises(UserFacingNodeError) as error:
+        await SERVICE.execute(request, context=CONTEXT)
+
+    assert str(error.value).startswith(expected)
+    assert "secret" not in str(error.value)
+    assert "777" not in str(error.value)
+
+
+_COLUMN = {"kind": "auto", "value": "key"}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"kind": "explicit", "pairs": [[0, -1]]},
+        {"kind": "by_key", "on": [["a", "b"]]},
+        {"kind": "by_key", "on": []},
+        {"kind": "by_key", "on": [[_COLUMN]]},
+        {"kind": "by_key", "on": [[_COLUMN, _COLUMN]] * 17},
+        {"kind": "by_key", "on": [[_COLUMN, _COLUMN]], "strict_text": 1},
+        {"kind": "by_key", "on": [[_COLUMN, _COLUMN]], "strict_text": "false"},
+        {"kind": "by_key", "on": [[_COLUMN, _COLUMN]], "cardinality": "all"},
+        {"kind": "by_key", "on": [[_COLUMN, {"value": "key"}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {"kind": "title", "value": "a"}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {"kind": "id", "value": 3}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {"kind": "id", "value": ""}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {"kind": "id", "value": "x" * 256}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {"kind": "auto", "value": "x" * 1_025}]]},
+        {"kind": "by_key", "on": [[_COLUMN, {**_COLUMN, "extra": True}]]},
+    ],
+)
+async def test_invalid_lineage_declaration_is_rejected_by_the_host(
+    docker: Docker, tmp_path: Path, fields: dict[str, object]
+) -> None:
+    docker.result(
+        {
+            "status": "ok",
+            "outputs": {},
+            "lineage": "lineage.json",
+        },
+        lineage=[{"output": "result", "source": "source", **fields}],
+    )
+    request = PythonExecutionRequest("pass", "", (), (), tmp_path)
+
+    with pytest.raises(UserFacingNodeError, match="read its output"):
+        await SERVICE.execute(request, context=CONTEXT)
 
 
 async def test_over_limit_stops_before_eof(docker: Docker, tmp_path: Path) -> None:

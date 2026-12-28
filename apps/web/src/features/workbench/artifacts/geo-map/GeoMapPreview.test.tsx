@@ -113,13 +113,17 @@ vi.mock("maplibre-gl", () => ({
   },
 }));
 
-const api = vi.hoisted(() => ({ getArtifactGeoExactFeature: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getArtifactGeoExactFeature: vi.fn(),
+  queryArtifactGeoFeatures: vi.fn(),
+}));
 
 vi.mock("@/lib/api/artifacts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/artifacts")>();
   return {
     ...actual,
     getArtifactGeoExactFeature: api.getArtifactGeoExactFeature,
+    queryArtifactGeoFeatures: api.queryArtifactGeoFeatures,
   };
 });
 
@@ -810,6 +814,60 @@ describe("GeoMapPreview edit camera", () => {
     );
   });
 
+  it("keeps a nearby working frame and offers an explicit frame for all candidates", async () => {
+    const far = { ...CANDIDATE, id: "far", lon: 32, lat: 52.5 };
+    await mountEdit(
+      editOverlayFixture({
+        originalPin: ACTIVE_PIN,
+        candidates: [far],
+        preferNearbyCandidates: true,
+      }),
+    );
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.fitBounds).not.toHaveBeenCalled();
+
+    const showAll = button("Show all candidate pins");
+    if (!showAll) throw new Error("Missing show-all-candidates control");
+    expect(showAll.getAttribute("data-map-show-all-candidates")).toBe("");
+    await act(async () => showAll.click());
+    expect(map.fitBounds).toHaveBeenCalledExactlyOnceWith(
+      [
+        [ACTIVE_PIN.lon, 52.5],
+        [32, ACTIVE_PIN.lat],
+      ],
+      { padding: 48, maxZoom: 12.5, duration: 350 },
+    );
+
+    const center = button("Center on active pin");
+    if (!center) throw new Error("Missing center-active-pin control");
+    await act(async () => center.click());
+    expect(map.easeTo).toHaveBeenCalledTimes(2);
+    expect(map.easeTo).toHaveBeenLastCalledWith({
+      center: [ACTIVE_PIN.lon, ACTIVE_PIN.lat],
+      zoom: 14,
+      duration: 350,
+    });
+  });
+
+  it("automatically frames every candidate after an explicit show-all request", async () => {
+    await mountEdit(
+      editOverlayFixture({
+        originalPin: ACTIVE_PIN,
+        candidates: [{ ...CANDIDATE, lon: 32, lat: 52.5 }],
+        preferNearbyCandidates: true,
+        showAllCandidates: true,
+      }),
+    );
+
+    expect(map.fitBounds).toHaveBeenCalledExactlyOnceWith(
+      [
+        [ACTIVE_PIN.lon, 52.5],
+        [32, ACTIVE_PIN.lat],
+      ],
+      { padding: 48, maxZoom: 12.5, duration: 350 },
+    );
+  });
+
   it("frames the radius ring when the pin stands alone", async () => {
     await mountEdit(editOverlayFixture({ radiusKm: 15 }));
     expect(map.easeTo).not.toHaveBeenCalled();
@@ -1055,6 +1113,51 @@ describe("GeoMapPreview edit camera", () => {
       await click("Show Survey scan");
       expect(movedLayerIds()).toContain("grafy-geo-scan-raster");
       expectOverlayOnTop();
+    });
+
+    it("keeps a late manual focus result from replacing the active review frame", async () => {
+      api.queryArtifactGeoFeatures.mockResolvedValue({
+        artifact_id: "map-artifact",
+        bounds: [20, 40, 35, 60],
+        matched_feature_count: 1,
+        source_artifact_ids: ["points-artifact"],
+      });
+      const incoming = [
+        {
+          bindingId: "binding-1",
+          effects: ["focus" as const],
+          sourceSelectionCount: 1,
+          rows: [{ nr: "12" }],
+        },
+      ];
+      await mount(
+        <PaneShell headerLeading="Map" ariaLabel="Map pane">
+          <GeoMapPreview
+            descriptor={DESCRIPTOR}
+            editOverlay={editOverlayFixture()}
+            interaction={{
+              outgoingFields: [],
+              selection: { kind: "key-selection", items: [] },
+              incoming,
+              onFieldsChange: vi.fn(),
+              onSelectionChange: vi.fn(),
+              onActivityChange: vi.fn(),
+            }}
+          />
+        </PaneShell>,
+      );
+      await fireMapLoad();
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(api.queryArtifactGeoFeatures).toHaveBeenCalledTimes(1);
+      expect(map.easeTo).toHaveBeenCalledExactlyOnceWith({
+        center: [ACTIVE_PIN.lon, ACTIVE_PIN.lat],
+        zoom: 14,
+        duration: 350,
+      });
+      expect(map.fitBounds).not.toHaveBeenCalled();
     });
 
     it("lists lookup pins by source and hides one source until Reset all", async () => {
@@ -1516,6 +1619,135 @@ describe("GeoMapPreview record lineage", () => {
       />,
     );
     expect(map.easeTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the active review frame when its own late lineage polygon arrives", async () => {
+    api.getArtifactGeoExactFeature.mockResolvedValue({
+      feature: {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [29, 52],
+              [33, 52],
+              [33, 56],
+              [29, 56],
+              [29, 52],
+            ],
+          ],
+        },
+        properties: {},
+      },
+      feature_index: 2,
+      source_artifact_id: "points-artifact",
+    });
+    const lineageIncoming: ArtifactLineageIncoming = {
+      syncMode: "follow",
+      sourcePaneId: "pane-table",
+      status: "resolved",
+      relationship: "downstream",
+      rowIndices: [],
+      featureMatches: [
+        {
+          artifactId: "points-artifact",
+          layerId: null,
+          featureIndex: 2,
+          roles: [],
+        },
+      ],
+      regionIndices: [],
+    };
+    const activeReview: GeoMapEditOverlay = {
+      reviewPaneId: "pane-table",
+      activeKey: "12",
+      toolMode: "select",
+      onToolModeChange: () => {},
+      activePin: { lon: 30.6262, lat: 53.9507 },
+      originalPin: { lon: 30.6262, lat: 53.9507 },
+      candidates: [],
+      radiusKm: null,
+      onMoveOrDropPin: () => {},
+    };
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        editOverlay={activeReview}
+        interaction={interaction({ lineageIncoming })}
+      />,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(map.addSource).toHaveBeenCalledWith(
+      "grafy-lineage-highlight",
+      expect.objectContaining({ type: "geojson" }),
+    );
+    expect(map.easeTo).toHaveBeenCalledExactlyOnceWith({
+      center: [30.6262, 53.9507],
+      zoom: 14,
+      duration: 350,
+    });
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("lets a followed lineage move a stationary reference map", async () => {
+    api.getArtifactGeoExactFeature.mockResolvedValue({
+      feature: {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [30.25, 54.75] },
+        properties: {},
+      },
+      feature_index: 2,
+      source_artifact_id: "points-artifact",
+    });
+    const lineageIncoming: ArtifactLineageIncoming = {
+      syncMode: "follow",
+      sourcePaneId: "pane-table",
+      status: "resolved",
+      relationship: "downstream",
+      rowIndices: [],
+      featureMatches: [
+        {
+          artifactId: "points-artifact",
+          layerId: null,
+          featureIndex: 2,
+          roles: [],
+        },
+      ],
+      regionIndices: [],
+    };
+    const stationaryReview: GeoMapEditOverlay = {
+      stationary: true,
+      reviewPaneId: "pane-table",
+      activeKey: "12",
+      toolMode: "select",
+      onToolModeChange: () => {},
+      activePin: { lon: 30.6262, lat: 53.9507 },
+      originalPin: { lon: 30.6262, lat: 53.9507 },
+      candidates: [],
+      radiusKm: null,
+      onMoveOrDropPin: () => {},
+    };
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        editOverlay={stationaryReview}
+        interaction={interaction({ lineageIncoming })}
+      />,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(map.easeTo).toHaveBeenCalledExactlyOnceWith({
+      center: [30.25, 54.75],
+      zoom: 14,
+      duration: 350,
+    });
   });
 
   it("rings a pinned match without moving the camera", async () => {

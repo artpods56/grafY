@@ -559,3 +559,63 @@ describe("a field declaring x-grafy-schema-field-from-port", () => {
     expect(html).toContain("Document (or type a list name)");
   });
 });
+
+const joinKeyFields: readonly SchemaField[] = schemaFields({
+  type: "object",
+  properties: {
+    keys: {
+      type: "array",
+      title: "Key pairs",
+      items: {
+        type: "object",
+        title: "Key pair",
+        properties: {
+          left: {
+            type: "string",
+            title: "Left key column",
+            "x-grafy-column-from-port": { port: "left" },
+          },
+          right: {
+            type: "string",
+            title: "Right key column",
+            "x-grafy-column-from-port": { port: "right" },
+          },
+        },
+        required: ["left", "right"],
+      },
+    },
+  },
+});
+
+describe("table.join composite keys on a canvas card", () => {
+  it("draws the pair as two source-aware controls with add and remove actions", () => {
+    const html = renderToStaticMarkup(
+      <CellConfigBand
+        fields={buildSchemaConfigEntries({
+          fields: joinKeyFields,
+          config: {
+            keys: [{ left: "district", right: "admin_district" }],
+          },
+          issues: [],
+        })}
+        tableColumnSources={{
+          left: { kind: "unconnected", portLabel: "Left table" },
+          right: { kind: "unconnected", portLabel: "Right table" },
+        }}
+        tableColumnScope={{
+          workspaceId: "ws-1",
+          projectId: "proj-1",
+          refreshToken: 0,
+        }}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('data-config-item="keys.0"');
+    expect(html).toContain('aria-label="Choose Left key column"');
+    expect(html).toContain('aria-label="Choose Right key column"');
+    expect(html).toContain("Add key pair");
+    expect(html).toContain('aria-label="Remove key pair 1"');
+  });
+});

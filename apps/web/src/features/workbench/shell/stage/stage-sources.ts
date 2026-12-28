@@ -654,6 +654,37 @@ export interface StagePaneArtifactGraph {
 }
 
 /**
+ * Prioritize active pair tables in bounded lineage requests, even when no
+ * pane draws them. A join switched away from Links only can still hold its
+ * old result on an output or card until it runs again.
+ */
+export function stageLineageArtifactIds(
+  nodes: readonly WorkflowNode[],
+  candidates: Iterable<string>,
+): string[] {
+  const ids = new Set<string>();
+  const stale = new Set<string>();
+  for (const node of nodes) {
+    if (node.data.spec.operator_id !== "table.join") continue;
+    const run = node.data.run;
+    if (run?.status !== "succeeded") continue;
+    const output = run.outputs.find((item) => item.port === "table");
+    for (const artifact of output?.artifacts ?? []) {
+      if (artifact.artifact_type !== "table.data") continue;
+      if (node.data.execution.status !== "succeeded") {
+        stale.add(artifact.artifact_id);
+      } else if (node.data.config.how === "links_only") {
+        ids.add(artifact.artifact_id);
+      }
+    }
+  }
+  for (const id of candidates) {
+    if (!stale.has(id)) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
  * The artifact a pane draws, as far as the open Graph already knows it: a
  * card's value, an output's latest run, an artifact pane's own ref. A
  * historic output, a step, a queue, a review slot or a chooser names none.
@@ -745,18 +776,18 @@ export function resolveStagePaneArtifactId(
 export function stageGraphArtifactIds(
   graph: Pick<StagePaneArtifactGraph, "nodes" | "cards">,
 ): string[] {
-  const ids = new Set<string>();
+  const ids: string[] = [];
   for (const node of graph.nodes) {
     const run = node.data.run;
     if (run?.status !== "succeeded") continue;
     for (const output of run.outputs) {
-      for (const artifact of output.artifacts) ids.add(artifact.artifact_id);
+      for (const artifact of output.artifacts) ids.push(artifact.artifact_id);
     }
   }
   for (const card of graph.cards) {
     for (const ref of cardArtifactRefs(card.data.artifactRef)) {
-      ids.add(ref.artifact_id);
+      ids.push(ref.artifact_id);
     }
   }
-  return [...ids];
+  return stageLineageArtifactIds(graph.nodes, ids);
 }

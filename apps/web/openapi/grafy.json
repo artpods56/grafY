@@ -11188,7 +11188,8 @@
             "enum": [
               "downstream",
               "upstream",
-              "sibling"
+              "sibling",
+              "linked"
             ],
             "title": "Relationship",
             "type": "string"
@@ -11815,6 +11816,7 @@
               "downstream",
               "upstream",
               "sibling",
+              "linked",
               "unrelated"
             ],
             "title": "Relationship",

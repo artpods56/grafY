@@ -63,6 +63,8 @@ DOCUMENT_ID = UUID("00000000-0000-4000-8000-0000000000f7")
 LEGACY_ID = UUID("00000000-0000-4000-8000-0000000000f8")
 ISLAND_ID = UUID("00000000-0000-4000-8000-0000000000f9")
 FOREIGN_ID = UUID("00000000-0000-4000-8000-0000000000fa")
+LINKS_ID = UUID("00000000-0000-4000-8000-0000000000fb")
+FOREIGN_LINKS_ID = UUID("00000000-0000-4000-8000-0000000000fc")
 
 
 class _AllowAllIdentityService:
@@ -403,6 +405,40 @@ async def _seed(
     )
     island = _artifact(WORKSPACE_ID, ISLAND_ID, "table.data")
     foreign = _artifact(OTHER_WORKSPACE_ID, FOREIGN_ID, "table.data")
+    links = RecordLineageDocument(
+        relation=True,
+        output_kind="row",
+        sources=[
+            LineageSource(
+                input_port=port,
+                artifact_id=artifact_id,
+                artifact_type="table.data",
+                schema_version=1,
+                item_kind="row",
+            )
+            for port, artifact_id in (("left", REGISTER_ID), ("right", ISLAND_ID))
+        ],
+        mappings=[
+            ExplicitLineageMapping(source_index=0, pairs=[(0, 2), (1, 2)], role="left"),
+            ExplicitLineageMapping(
+                source_index=1, pairs=[(0, 3), (1, 5)], role="right"
+            ),
+        ],
+    )
+    for workspace_id, links_id in (
+        (WORKSPACE_ID, LINKS_ID),
+        (OTHER_WORKSPACE_ID, FOREIGN_LINKS_ID),
+    ):
+        descriptor = await _record_lineage_metadata(storage, workspace_id, links)
+        link_table = _artifact(
+            workspace_id,
+            links_id,
+            "table.data",
+            metadata={"record_lineage": descriptor},
+        )
+        async with unit_of_work as uow:
+            await uow.artifacts.add(link_table)
+            await uow.commit()
     seeded = _SeededLineage(
         register=register,
         ocr=ocr,
@@ -465,6 +501,51 @@ def _resolve_url(workspace_id: UUID = WORKSPACE_ID) -> str:
 
 def _related_url(workspace_id: UUID = WORKSPACE_ID) -> str:
     return f"/v1/workspaces/{workspace_id}/artifacts/lineage/related"
+
+
+@pytest.mark.parametrize(
+    ("graph_ids", "expected"),
+    [([LINKS_ID], [3, 5]), ([], []), ([FOREIGN_LINKS_ID], [])],
+)
+def test_link_navigation_requires_a_relation_in_the_workspace_and_graph(
+    lineage_client: tuple[TestSDK, _SeededLineage],
+    graph_ids: list[UUID],
+    expected: list[int],
+) -> None:
+    api, seeded = lineage_client
+    request = wire.ResolveLineageRequest(
+        source_artifact_id=seeded.register.id,
+        items=[wire.LineageItemLocatorModel(kind="row", index=2)],
+        target_artifact_ids=[seeded.island.id],
+        graph_artifact_ids=graph_ids,
+    )
+
+    response = api.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID, body=request
+    )
+
+    target = response.data.targets[str(seeded.island.id)]
+    assert target.relationship == ("linked" if expected else "unrelated")
+    assert [item.index for item in target.matches] == expected
+
+
+def test_split_suggestions_distinguish_explicit_links_from_provenance(
+    lineage_client: tuple[TestSDK, _SeededLineage],
+) -> None:
+    api, seeded = lineage_client
+    request = wire.RelatedLineageRequest(
+        artifact_id=seeded.island.id,
+        candidate_artifact_ids=[LINKS_ID, seeded.register.id],
+    )
+
+    response = api.artifacts.get_related_artifact_lineage(
+        workspace_id=WORKSPACE_ID, body=request
+    )
+
+    related = {item.artifact_id: item for item in response.data.related}
+    assert related[LINKS_ID].relationship == "downstream"
+    assert related[seeded.register.id].relationship == "linked"
+    assert related[seeded.register.id].has_record_lineage
 
 
 def test_row_click_resolves_map_feature_and_upstream_sources(

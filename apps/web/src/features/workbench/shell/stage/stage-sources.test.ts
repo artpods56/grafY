@@ -26,6 +26,7 @@ import {
   resolveStagePaneArtifactId,
   resolveStagePaneLineage,
   stageGraphArtifactIds,
+  stageLineageArtifactIds,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
@@ -925,6 +926,75 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
 
   it("lists every output and card artifact once", () => {
     expect(stageGraphArtifactIds(graph)).toEqual(["matches-1", "table-1"]);
+  });
+
+  it("leads with fresh links-only pair tables and excludes their stale result", () => {
+    const pairRef = {
+      artifact_id: "pairs-1",
+      artifact_type: "table.data",
+      schema_version: 1,
+      content_hash: null,
+    };
+    const pairSpec = nodeSpecFixture({
+      operator_id: "table.join",
+      outputs: [port("table", "output", "table.data")],
+    });
+    const pairData = createWorkflowNodeData(pairSpec);
+    const pairNode: WorkflowNode = {
+      id: "pairs",
+      position: { x: 0, y: 0 },
+      data: {
+        ...pairData,
+        config: { ...pairData.config, how: "links_only" },
+        execution: { status: "succeeded" },
+        run: {
+          node_id: "pairs",
+          status: "succeeded",
+          error: null,
+          result_fingerprint: "pairs-fp",
+          created_at: null,
+          outputs: [
+            {
+              port: "table",
+              kind: "single",
+              artifacts: [pairRef],
+              value: pairRef,
+            },
+          ],
+        },
+      },
+    };
+    const withPair = { ...graph, nodes: [producer, pairNode] };
+
+    expect(stageLineageArtifactIds(withPair.nodes, [])).toEqual(["pairs-1"]);
+    expect(stageGraphArtifactIds(withPair)).toEqual([
+      "pairs-1",
+      "matches-1",
+      "table-1",
+    ]);
+
+    const stale = {
+      ...withPair,
+      nodes: [
+        producer,
+        {
+          ...pairNode,
+          data: { ...pairNode.data, execution: { status: "idle" as const } },
+        },
+      ],
+    };
+    expect(stageLineageArtifactIds(stale.nodes, ["pairs-1"])).toEqual([]);
+    expect(stageGraphArtifactIds(stale)).toEqual(["matches-1", "table-1"]);
+
+    const switched = {
+      ...pairNode,
+      data: {
+        ...pairNode.data,
+        execution: { status: "idle" as const },
+        config: { how: "left" },
+      },
+    };
+    expect(stageLineageArtifactIds([switched], ["pairs-1"])).toEqual([]);
   });
 });
 

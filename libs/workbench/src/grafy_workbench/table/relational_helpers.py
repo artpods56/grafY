@@ -3,7 +3,7 @@
 Registration-free module: import from operator modules, never register here.
 
 Numeric strategy:
-- Canonical keys use `Decimal(str(float))` for floats (so `0.1` matches `"0.1"`)
+- With numeric text matching enabled, keys use `Decimal(str(float))` for floats
   and exact `Decimal(int)` for ints, normalized through `Fraction` for exact
   cross-type equality (`1 == 1.0 == "1"`, `2**53 != 2**53 + 1`).
 - Sum/mean use `fractions.Fraction` (exact IEEE-754 for floats, arbitrary
@@ -17,16 +17,31 @@ Numeric strategy:
 
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from typing import Any
+from reprlib import Repr
+from typing import Annotated, Any
 
-from grafy_core.contracts.table import Table, TableValue
+from pydantic import StringConstraints
+
+from grafy_core.contracts.table import (
+    Table,
+    TableColumn,
+    TableColumnLookupError,
+    TableValue,
+    resolve_table_column,
+)
 from grafy_core.nodes import UserFacingNodeError
 from grafy_core.nodes.context import MAX_NODE_ERROR_MESSAGE_LENGTH
 
 MAX_COLUMN_ID_LENGTH = 255
+_COLUMN_REPR = Repr(maxstring=260)
+
+
+type ColumnReference = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1_024)
+]
 
 # Bound numeric strings to prevent decimal.Overflow and huge allocations.
 # 310 covers the full float64 range (~1e308) with headroom; anything beyond
@@ -183,17 +198,18 @@ def canonical_scalar_key(
     *,
     trim_whitespace: bool = False,
     case_insensitive: bool = False,
+    strict_text: bool,
 ) -> tuple[str, Any]:
     """Canonical hashable key for a scalar cell, used by join and group-by.
 
     - `None` → `("null", None)`
     - `bool` → `("bool", value)` (distinct from int)
     - `int` → `("num", Fraction(int))` (exact, arbitrary precision)
-    - finite `float` → `("num", Fraction(Decimal(str(x))))` (so `0.1` matches
-      `"0.1"`, `1.0` matches `1` matches `"1"`)
+    - finite `float` → `("num", Fraction(Decimal(str(x))))` (so `1.0` matches `1`)
     - non-finite `float` → `("nonfinite", "nan"|"inf"|"-inf")` (never matches
       strings)
-    - `str` → numeric Fraction when parseable within bounds, else `("str", text)`
+    - `str` → numeric Fraction when parseable within bounds and not in
+      strict text mode, else `("str", text)`
       (when `trim_whitespace=False`, surrounding spaces are NOT stripped before
       the numeric check, so `" 1 "` does NOT match `"1"`)
     - `list`/`dict` → recursive structural key (sorted dict keys, tagged
@@ -218,6 +234,8 @@ def canonical_scalar_key(
             text = cell
         if case_insensitive:
             text = text.casefold()
+        if strict_text:
+            return ("str", text)
         # When trim_whitespace=False, check numeric on the RAW string (no
         # stripping) so `" 1 "` does not match `"1"`.
         num = parse_finite_decimal(cell, strip=trim_whitespace)
@@ -281,6 +299,36 @@ def require_columns_bounded(table: Table, names: Iterable[str]) -> None:
     missing = set(names).difference(column.id for column in table.columns)
     if missing:
         raise UserFacingNodeError(format_missing_columns_error(missing))
+
+
+def resolve_column_ids(
+    columns: Sequence[TableColumn],
+    references: Iterable[str],
+    *,
+    source: str = "Input table",
+) -> dict[str, str]:
+    """Resolve each configured ID or title once, before reading any rows."""
+    resolved: dict[str, str] = {}
+    missing: list[str] = []
+    cause: TableColumnLookupError | None = None
+    for reference in dict.fromkeys(references):
+        try:
+            resolved[reference] = resolve_table_column(columns, reference)
+        except TableColumnLookupError as exc:
+            candidates = [c.id for c in columns if c.title == reference]
+            if len(candidates) > 1:
+                options = " or ".join(_COLUMN_REPR.repr(key) for key in candidates[:2])
+                raise UserFacingNodeError(
+                    f"{source} column title {_COLUMN_REPR.repr(reference)} is ambiguous. "
+                    f"Use a column ID such as {options}."
+                ) from exc
+            missing.append(reference)
+            cause = exc
+    if missing:
+        raise UserFacingNodeError(
+            f"{source}: {format_missing_columns_error(missing)}"
+        ) from cause
+    return resolved
 
 
 def safe_column_id(base: str, prefix: str, taken: set[str]) -> str:

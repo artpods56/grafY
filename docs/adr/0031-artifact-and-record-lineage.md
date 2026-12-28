@@ -73,7 +73,7 @@ composing a map):
      `extract.from_table`, `ocr.places_table`, `ocr.collect_map_places`).
 
 3. **Workspace-scoped Lineage Query Service and API.**
-   `ArtifactLineageService` (`apps/api/src/grafy_api/artifacts/lineage.py`)
+   `ArtifactLineageService` (`apps/api/src/grafy_api/features/artifacts/lineage/service.py`)
    exposes two workspace-scoped endpoints gated by `VIEW_ARTIFACTS`:
 
    - `POST /workspaces/{workspace_id}/artifacts/lineage/resolve`: given a source
@@ -82,13 +82,30 @@ composing a map):
      builds the in-memory artifact lineage DAG (unpacking `geo.map_document` and
      `geo.map_layer` into their vector/raster source artifacts) and propagates
      selected items across multiple hops upstream, downstream, and across
-     unambiguous common ancestors (siblings). Targets without record lineage
+     shared ancestors (siblings) and through declared record links.
+     Targets without record lineage
      report `status: "artifact_only"` or `"unrelated"` honestly — never
      guessing by label or position.
    - `POST /workspaces/{workspace_id}/artifacts/lineage/related`: given an active
      artifact and candidate graph artifact ids, returns related artifacts ranked
-     by hop distance, direction (`downstream`, `upstream`, `sibling`), whether
+     by hop distance, relationship (`downstream`, `upstream`, `sibling`, `linked`), whether
      record-level lineage exists, and semantic roles.
+
+   A shared result only allows traversal from one input to another when
+   the producing operator registers `relation=True` on its record lineage.
+   The optional flag lives in the sidecar. Its absence keeps the original
+   behavior for every existing artifact. An ordinary join, aggregate or
+   Python program cannot create that shortcut by labeling a mapping's role.
+   This prevents a group total from making every contributor a match for
+   every other contributor.
+
+   Crossing a pair table uses two hops. The resolver combines matches from
+   equal-length routes and bounds chains by the request's hop limit. A complete
+   directed derivation takes priority. Between routes through a common ancestor
+   and through record links, the shorter complete route wins, with explicit
+   links taking precedence on a tie. A link can fill an artifact-only gap.
+   Callers must include pair tables among the graph or candidate artifact IDs,
+   since closing the two inputs over their ancestors cannot discover a child.
 
 4. **Stage builds on backend lineage, not frontend topology guesses.**
    - **Brushing and linking** across Stage panes resolves selections through

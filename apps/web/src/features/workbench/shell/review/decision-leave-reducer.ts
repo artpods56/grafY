@@ -1,7 +1,7 @@
 import type { ArtifactRef } from "@/lib/api";
 import type { ExecEffect } from "@/lib/state/effect-reducer";
 
-import type { PaneSource } from "../stage/stage-types";
+import { isDecisionTable, type PaneSource } from "../stage/stage-types";
 import type { ReviewFilter } from "./review-reducer";
 
 /**
@@ -126,7 +126,7 @@ export function intentPreservesDecisions(
       }
       return (
         !intent.isDecisionPane ||
-        (intent.source.kind === "decision-queue" &&
+        (isDecisionTable(intent.source) &&
           scope.nodeId !== null &&
           intent.source.nodeId === scope.nodeId)
       );

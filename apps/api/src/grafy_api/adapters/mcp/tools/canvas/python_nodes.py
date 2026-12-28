@@ -22,6 +22,15 @@ async def preview_python_node(
     NamedTuple produces one output per field. Supply renames as inputs and outputs
     maps from old names to new ones. Inspect diagnostics and the diff for broken
     or rewritten connections, placed artifacts, cards and views before updating.
+    Inside run(), tables support lineage.by_key(output="result", source="rows",
+    on=["district", "id"]) for shared keys. For different names use
+    output_on="out_id", source_on="in_id" or two equally long lists instead
+    of on. Strings must identify one column by ID or title. Resolve ambiguity
+    with lineage.column_id("Code__2"). Text keys preserve leading zeros by
+    default. Set strict_text=False for numeric comparison of strings.
+    Use lineage.identity for unchanged row order or
+    lineage.explicit with zero-based (output row, input row) pairs. The runtime
+    validates these declarations against the actual data during execution.
     Pass sequence and room_epoch as observed_sequence and observed_room_epoch
     on the edit to reject intervening changes.
     """

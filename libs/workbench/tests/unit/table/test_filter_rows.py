@@ -7,6 +7,7 @@ from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.table.filter_rows import (
+    FilterOperator,
     FilterTableConfig,
     FilterTableInput,
     FilterTableNode,
@@ -181,6 +182,83 @@ async def test_filter_eq_bool_true_does_not_match_string_1() -> None:
     )
 
     assert len(result.matched.rows) == 0
+
+
+@pytest.mark.parametrize(
+    ("operator", "matched"),
+    [
+        ("eq", [1]),
+        ("neq", [0, 2, 3, 4, 5, 6]),
+        ("in", [1, 3]),
+        ("not_in", [0, 2, 4, 5, 6]),
+    ],
+)
+async def test_filter_strict_text_only_matches_text_cells(
+    operator: FilterOperator, matched: list[int]
+) -> None:
+    table = _table(
+        [("k", TableValueType.MIXED)],
+        [{"k": k} for k in ("001", "1", 1, "Straße", True, [1], None)],
+    )
+    condition = TableFilterCondition(
+        column="k",
+        operator=operator,
+        value="1",
+        values=["1", "STRASSE", "true", "[1]"],
+        strict_text=True,
+        case_insensitive=True,
+    )
+    config = FilterTableConfig(conditions=[condition])
+
+    result = await FilterTableNode().run(
+        _context(), config, FilterTableInput(table=table)
+    )
+
+    assert result.matched.rows == [table.rows[i] for i in matched]
+    assert result.rejected.rows == [
+        row for i, row in enumerate(table.rows) if i not in matched
+    ]
+
+
+async def test_filter_strict_text_is_local_to_each_condition() -> None:
+    table = _table(
+        [("code", TableValueType.TEXT), ("amount", TableValueType.INTEGER)],
+        [{"code": "001", "amount": 1}, {"code": "1", "amount": 1}],
+    )
+    config = FilterTableConfig(
+        conditions=[
+            TableFilterCondition(
+                column="code", operator="eq", value="001", strict_text=True
+            ),
+            TableFilterCondition(column="amount", operator="eq", value="001"),
+        ]
+    )
+
+    result = await FilterTableNode().run(
+        _context(), config, FilterTableInput(table=table)
+    )
+
+    assert result.matched.rows == [{"code": "001", "amount": 1}]
+
+
+@pytest.mark.parametrize(("operator", "value"), [("gt", "2"), ("contains", "3")])
+async def test_other_filter_operators_ignore_hidden_strict_text(
+    operator: FilterOperator, value: str
+) -> None:
+    table = _table([("k", TableValueType.INTEGER)], [{"k": 3}, {"k": 1}])
+    config = FilterTableConfig(
+        conditions=[
+            TableFilterCondition(
+                column="k", operator=operator, value=value, strict_text=True
+            )
+        ]
+    )
+
+    result = await FilterTableNode().run(
+        _context(), config, FilterTableInput(table=table)
+    )
+
+    assert result.matched.rows == [{"k": 3}]
 
 
 # --- case insensitivity ---
@@ -526,7 +604,58 @@ async def test_filter_match_any_accepts_any_condition() -> None:
     assert len(result.matched.rows) == 2  # Alice (name) and age=40 (age > 38)
 
 
-# --- missing column error ---
+# --- column references ---
+
+
+async def test_filter_resolves_titles_and_prefers_exact_ids() -> None:
+    title = "Area " + "x" * 300
+    table = Table(
+        columns=[
+            TableColumn(id="status", title="State"),
+            TableColumn(id="c1", title="status"),
+            TableColumn(id="c2", title=title),
+        ],
+        rows=[
+            {"status": "open", "c1": "closed", "c2": 5},
+            {"status": "closed", "c1": "open", "c2": 5},
+            {"status": "open", "c1": "closed", "c2": 2},
+        ],
+    )
+    config = FilterTableConfig(
+        conditions=[
+            TableFilterCondition(column="status", operator="eq", value="open"),
+            TableFilterCondition(column=title, operator="gt", value="3"),
+        ]
+    )
+
+    result = await FilterTableNode().run(
+        _context(), config, FilterTableInput(table=table)
+    )
+
+    assert result.matched.rows == table.rows[:1]
+    assert result.rejected.rows == table.rows[1:]
+    assert [condition.column for condition in config.conditions] == ["status", title]
+
+
+async def test_filter_ambiguous_title_gives_bounded_id_suggestions() -> None:
+    title = "x" * 1_024
+    table = Table(
+        columns=[
+            TableColumn(id=f"col{i}_" + "y" * 240, title=title) for i in range(10)
+        ],
+        rows=[],
+    )
+    config = FilterTableConfig(
+        conditions=[TableFilterCondition(column=title, operator="is_empty")]
+    )
+
+    with pytest.raises(UserFacingNodeError, match="ambiguous") as error:
+        await FilterTableNode().run(_context(), config, FilterTableInput(table=table))
+
+    message = str(error.value)
+    assert len(message) <= 1_000
+    assert "col0_" in message
+    assert "col1_" in message
 
 
 async def test_filter_missing_column_raises_user_facing_error() -> None:

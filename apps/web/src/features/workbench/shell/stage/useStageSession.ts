@@ -17,12 +17,15 @@ import {
   serializeStageUrl,
 } from "./stage-route";
 import {
+  DECISION_ITEMS_SPLIT_RATIO,
   DECISION_QUEUE_MAP_SPLIT_RATIO,
   MAX_STAGE_PANES,
   type LiveToolPatch,
   type PaneDropSide,
   type PaneSource,
   type SplitAxis,
+  type SplitNode,
+  type StagePane,
   type StageCoordinator,
   type StageDropTarget,
   type StageView,
@@ -99,7 +102,11 @@ export interface StageSession {
    * The decision queue of one `table.apply_decisions` step, beside a map when
    * the Graph has one to open. One view, one URL write, one reload.
    */
-  openDecisionQueue(nodeId: string, companionSource?: PaneSource | null): void;
+  openDecisionQueue(
+    nodeId: string,
+    companionSource?: PaneSource | null,
+    withCandidates?: boolean,
+  ): void;
   openCardsOrNodes(sources: readonly PaneSource[]): void;
   /** Open a saved view as it was saved (also a reset of local tweaks); writes `?view=<id>`. */
   openSavedView(saved: SavedPresentationView): void;
@@ -501,48 +508,50 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   );
 
   const openDecisionQueue = React.useCallback(
-    (nodeId: string, companionSource?: PaneSource | null) => {
-      const source: PaneSource = { kind: "decision-queue", nodeId };
-      const coordinator = { kind: "decision-queue", nodeId } as const;
-      if (!companionSource) {
-        const paneId = createUuid();
-        dispatch({
-          kind: "open_view",
-          view: {
-            id: createUuid(),
-            root: { kind: "leaf", paneId },
-            panes: { [paneId]: { id: paneId, source } },
-            activePaneId: paneId,
-            maximizedPaneId: null,
-            coordinator,
-          },
-        });
-        return;
-      }
-      const companionPaneId = createUuid();
+    (
+      nodeId: string,
+      companionSource?: PaneSource | null,
+      withCandidates = false,
+    ) => {
+      const source = { kind: "decision-queue", nodeId } as const;
       const queuePaneId = createUuid();
+      const panes: Record<string, StagePane> = {
+        [queuePaneId]: { id: queuePaneId, source },
+      };
+      let root: SplitNode = { kind: "leaf", paneId: queuePaneId };
+      if (withCandidates) {
+        const id = createUuid();
+        panes[id] = { id, source: { ...source, role: "candidates" } };
+        root = {
+          kind: "split",
+          id: createUuid(),
+          axis: "col",
+          ratio: DECISION_ITEMS_SPLIT_RATIO,
+          first: root,
+          second: { kind: "leaf", paneId: id },
+        };
+      }
+      if (companionSource) {
+        const id = createUuid();
+        panes[id] = { id, source: companionSource };
+        root = {
+          kind: "split",
+          id: createUuid(),
+          axis: "row",
+          ratio: DECISION_QUEUE_MAP_SPLIT_RATIO,
+          first: { kind: "leaf", paneId: id },
+          second: root,
+        };
+      }
       dispatch({
         kind: "open_view",
         view: {
           id: createUuid(),
-          root: {
-            kind: "split",
-            id: createUuid(),
-            axis: "row",
-            ratio: DECISION_QUEUE_MAP_SPLIT_RATIO,
-            first: { kind: "leaf", paneId: companionPaneId },
-            second: { kind: "leaf", paneId: queuePaneId },
-          },
-          panes: {
-            [companionPaneId]: {
-              id: companionPaneId,
-              source: companionSource,
-            },
-            [queuePaneId]: { id: queuePaneId, source },
-          },
+          root,
+          panes,
           activePaneId: queuePaneId,
           maximizedPaneId: null,
-          coordinator,
+          coordinator: source,
         },
       });
     },

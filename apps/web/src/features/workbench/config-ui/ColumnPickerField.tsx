@@ -19,6 +19,8 @@ import { isComposingKeyEvent } from "@/lib/keyboard";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useReportDraft } from "./CommitOnBlur";
+
 /** One column of the table the field reads, as the column picker shows it. */
 export interface ColumnPickerColumn {
   readonly id: string;
@@ -413,15 +415,28 @@ const PAD_MD = [s.padMd1, s.padMd2, s.padMd3] as const;
  * column carries. The same rule as `resolve_table_column` on the server, so the
  * picker warns about exactly the names a run would reject.
  */
+function resolveColumn(
+  columns: readonly ColumnPickerColumn[],
+  reference: string,
+) {
+  const titled: string[] = [];
+  for (const column of columns) {
+    if (column.id === reference) return { id: column.id };
+    if (column.title === reference) titled.push(column.id);
+  }
+  if (titled.length === 1) return { id: titled[0]! };
+  if (titled.length === 0) return { id: null };
+  return {
+    id: null,
+    ambiguity: `"${reference}" is ambiguous. Use a column ID (${titled.join(", ")}).`,
+  };
+}
+
 export function resolveColumnId(
   columns: readonly ColumnPickerColumn[],
   reference: string,
 ): string | null {
-  for (const column of columns) {
-    if (column.id === reference) return column.id;
-  }
-  const titled = columns.filter((column) => column.title === reference);
-  return titled.length === 1 ? titled[0]!.id : null;
+  return resolveColumn(columns, reference).id;
 }
 
 /** Columns whose title, id or value type contain the query, in any case. */
@@ -462,10 +477,6 @@ export function partitionColumns(
   return { matching, others };
 }
 
-function missingText(value: string): string {
-  return `"${value}" is not in the current table`;
-}
-
 const LIST_FADE_PX = 8;
 const NO_LIST_EDGES = { above: false, below: false };
 
@@ -481,9 +492,8 @@ function listFadeMask({ above, below }: typeof NO_LIST_EDGES) {
  * A text field naming one column of a connected table, with the table's
  * columns offered as suggestions.
  *
- * The stored value is always the column id. Whatever the person types stands,
- * whether or not the table is connected, has run, or lists that column: the
- * picker only warns when a listed table lacks the name.
+ * Keep the typed text intact until commit, even if a prefix names a column.
+ * Save the ID when known and keep unresolved names editable before a run.
  */
 export function ColumnPickerField({
   size,
@@ -506,13 +516,16 @@ export function ColumnPickerField({
   onChange,
 }: ColumnPickerFieldProps) {
   const dense = size === "dense";
-  const textValue = typeof value === "string" ? value : "";
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const textValue = draft ?? (typeof value === "string" ? value : "");
   const columns = state.status === "ready" ? state.columns : [];
+  useReportDraft(draft !== null);
 
   const [open, setOpen] = React.useState(false);
   const [filterQuery, setFilterQuery] = React.useState("");
-  const [filterDirty, setFilterDirty] = React.useState(false);
-  const [highlightedIndex, setHighlightedIndex] = React.useState(0);
+  const [highlightedIndex, setHighlightedIndex] = React.useState<number | null>(
+    null,
+  );
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
@@ -523,22 +536,36 @@ export function ColumnPickerField({
   const listboxId = React.useId();
   const otherGroupId = `${listboxId}-others`;
 
-  const resolvedId = resolveColumnId(columns, textValue);
+  const selectedColumn = resolveColumn(columns, textValue);
   const missing =
-    state.status === "ready" &&
-    textValue.trim().length > 0 &&
-    resolvedId === null;
+    state.status === "ready" && textValue.trim() && selectedColumn.id === null
+      ? (selectedColumn.ambiguity ??
+        `"${textValue}" is not in the current table`)
+      : undefined;
 
   const hasPopoverFilter = filterQuery.trim().length > 0;
-  const query = hasPopoverFilter ? filterQuery : filterDirty ? textValue : "";
+  const query = hasPopoverFilter ? filterQuery : (draft ?? "");
+  const match = hasPopoverFilter
+    ? resolveColumn(columns, filterQuery.trim())
+    : selectedColumn;
   const { matching, others } = partitionColumns(
     filterColumns(columns, query),
     valueTypes,
   );
   const flat = [...matching, ...others];
   const showDivider = matching.length > 0 && others.length > 0;
-  const activeIndex =
-    flat.length === 0 ? 0 : Math.min(highlightedIndex, flat.length - 1);
+  // Only the search box suggests a partial match. The main field accepts
+  // free text, and a duplicate title always needs an explicit choice.
+  let defaultIndex = -1;
+  if (match.id !== null) {
+    defaultIndex = flat.findIndex((column) => column.id === match.id);
+  } else if (!match.ambiguity && (hasPopoverFilter || draft === null)) {
+    defaultIndex = 0;
+  }
+  const activeIndex = Math.min(
+    highlightedIndex ?? defaultIndex,
+    flat.length - 1,
+  );
   const activeOptionId =
     open && flat[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined;
 
@@ -558,8 +585,7 @@ export function ColumnPickerField({
     returnToChooser.current = focusFilterOnOpenRef.current;
     setOpen(true);
     setFilterQuery("");
-    setFilterDirty(false);
-    setHighlightedIndex(0);
+    setHighlightedIndex(null);
   }, [open, readOnly]);
   const closePicker = React.useCallback(() => {
     // While the feedback picker holds the page, this menu is a target like any
@@ -567,7 +593,6 @@ export function ColumnPickerField({
     if (isFeedbackFrozen()) return;
     setOpen(false);
     setFilterQuery("");
-    setFilterDirty(false);
   }, []);
 
   const listboxRef = React.useRef<HTMLDivElement>(null);
@@ -597,14 +622,27 @@ export function ColumnPickerField({
     return () => observer.disconnect();
   }, [open, measureListEdges, flat.length, state.status]);
   React.useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || activeIndex < 0) return;
     document
       .getElementById(`${listboxId}-opt-${activeIndex}`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex, flat.length, listboxId, open]);
 
-  const selectColumn = (column: ColumnPickerColumn) => {
-    onChange(column.id);
+  const save = (name: string) => {
+    const next =
+      name === "" && nullable ? null : (resolveColumnId(columns, name) ?? name);
+    if (!readOnly && next !== value) onChange(next);
+  };
+
+  // Closing a pane mid-edit can unmount the field without a blur.
+  const saveOnUnmount = React.useEffectEvent(() => {
+    if (draft !== null) save(draft);
+  });
+  React.useEffect(() => () => saveOnUnmount(), []);
+
+  const commit = (name: string) => {
+    setDraft(null);
+    save(name);
     closePicker();
   };
 
@@ -612,7 +650,10 @@ export function ColumnPickerField({
     event: React.KeyboardEvent<HTMLInputElement>,
     fromFilter: boolean,
   ) => {
-    if (isComposingKeyEvent(event.nativeEvent)) return;
+    if (isComposingKeyEvent(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
@@ -622,33 +663,38 @@ export function ColumnPickerField({
       if (flat.length > 0) setHighlightedIndex((activeIndex + 1) % flat.length);
     } else if (event.key === "ArrowUp" && open && flat.length > 0) {
       event.preventDefault();
-      setHighlightedIndex((activeIndex - 1 + flat.length) % flat.length);
-    } else if (event.key === "Enter" && open) {
+      setHighlightedIndex(activeIndex <= 0 ? flat.length - 1 : activeIndex - 1);
+    } else if (event.key === "Enter" && (open || draft !== null)) {
       event.preventDefault();
-      const highlighted = flat[activeIndex];
-      if (highlighted) {
-        selectColumn(highlighted);
+      const highlighted = open ? flat[activeIndex] : undefined;
+      if (highlighted && (fromFilter || highlightedIndex !== null)) {
+        commit(highlighted.id);
+      } else if (match.ambiguity) {
         return;
-      }
-      // No column matches the filter: the filter is the name the person means.
-      if (fromFilter && hasPopoverFilter) onChange(filterQuery.trim());
-      closePicker();
-    } else if (event.key === "Escape" && open) {
+      } else if (fromFilter && hasPopoverFilter) commit(filterQuery.trim());
+      else if (draft !== null || selectedColumn.id !== null) commit(textValue);
+      else closePicker();
+    } else if (event.key === "Escape" && (open || draft !== null)) {
       event.preventDefault();
       event.stopPropagation();
+      setDraft(null);
       closePicker();
     }
   };
 
-  const changeText = (next: string) => {
+  const changeText = (input: HTMLInputElement) => {
+    // Autofill without focus has no later blur to commit the name.
+    if (document.activeElement !== input) {
+      save(input.value);
+      return;
+    }
+    setDraft(input.value);
     setFilterQuery("");
-    setFilterDirty(true);
-    setHighlightedIndex(0);
+    setHighlightedIndex(null);
     if (!open && !readOnly) setOpen(true);
-    onChange(next.length === 0 && nullable ? null : next);
   };
 
-  const canClear = nullable && !readOnly && value != null && value !== "";
+  const canClear = nullable && !readOnly && textValue !== "";
   const showMissingMark = dense && missing;
   const adornmentCount = 1 + (canClear ? 1 : 0) + (showMissingMark ? 1 : 0);
   const adornment = dense ? s.adornmentDense : s.adornmentMd;
@@ -663,7 +709,7 @@ export function ColumnPickerField({
   const showFilterInput = state.status === "ready" && columns.length > 0;
 
   const renderOption = (column: ColumnPickerColumn, index: number) => {
-    const selected = column.id === resolvedId;
+    const selected = column.id === selectedColumn.id;
     const typeMatches = valueTypes?.includes(column.value_type) ?? false;
     return (
       <button
@@ -678,7 +724,7 @@ export function ColumnPickerField({
           // Keep input focus from blurring before the pick commits.
           event.preventDefault();
         }}
-        onClick={() => selectColumn(column)}
+        onClick={() => commit(column.id)}
         onMouseEnter={() => setHighlightedIndex(index)}
         {...stylex.props(
           s.option,
@@ -824,13 +870,15 @@ export function ColumnPickerField({
       onBlur={(event) => {
         const next = event.relatedTarget;
         if (
-          open &&
-          next instanceof Node &&
-          !anchorRef.current?.contains(next) &&
-          !popupRef.current?.contains(next)
+          isFeedbackFrozen() ||
+          (next instanceof Node &&
+            (anchorRef.current?.contains(next) ||
+              popupRef.current?.contains(next)))
         ) {
-          closePicker();
+          return;
         }
+        if (draft !== null) commit(draft);
+        else closePicker();
       }}
     >
       <TextInput
@@ -844,7 +892,7 @@ export function ColumnPickerField({
         disabled={readOnly}
         autoComplete="off"
         spellCheck={false}
-        title={issue ?? (missing ? missingText(textValue) : undefined)}
+        title={issue ?? missing}
         aria-invalid={issue ? true : undefined}
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -861,14 +909,14 @@ export function ColumnPickerField({
         onFocus={() => openPicker()}
         onClick={() => openPicker()}
         onKeyDown={(event) => handleKeyDown(event, false)}
-        onChange={(event) => changeText(event.currentTarget.value)}
+        onChange={(event) => changeText(event.currentTarget)}
       />
       <span {...stylex.props(s.adornments, dense ? null : s.adornmentsMd)}>
         {showMissingMark ? (
           <span
             data-column-missing="true"
-            title={missingText(textValue)}
-            aria-label={missingText(textValue)}
+            title={missing}
+            aria-label={missing}
             role="img"
             {...stylex.props(adornment, s.missingMark)}
           >
@@ -884,8 +932,7 @@ export function ColumnPickerField({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
-              onChange(null);
-              closePicker();
+              commit("");
             }}
           >
             <X size={iconSize} />
@@ -981,6 +1028,7 @@ export function ColumnPickerField({
                     data-column-autofill=""
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
+                      setDraft(null);
                       onAutoFill();
                       closePicker();
                     }}
@@ -990,14 +1038,14 @@ export function ColumnPickerField({
                 ) : null}
               </div>
 
-              {dense && missing ? (
+              {(hasPopoverFilter && match.ambiguity) || (dense && missing) ? (
                 <div data-column-missing-banner="" {...stylex.props(s.banner)}>
                   <TriangleAlert
                     size={11}
                     aria-hidden="true"
                     {...stylex.props(s.bannerIcon)}
                   />
-                  <span>{missingText(textValue)}</span>
+                  <span>{match.ambiguity ?? missing}</span>
                 </div>
               ) : null}
 
@@ -1024,7 +1072,7 @@ export function ColumnPickerField({
                     }}
                     onChange={(event) => {
                       setFilterQuery(event.currentTarget.value);
-                      setHighlightedIndex(0);
+                      setHighlightedIndex(null);
                     }}
                     {...stylex.props(s.searchInput)}
                   />
@@ -1036,7 +1084,7 @@ export function ColumnPickerField({
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setFilterQuery("");
-                        setHighlightedIndex(0);
+                        setHighlightedIndex(null);
                         filterInputRef.current?.focus();
                       }}
                     >
@@ -1060,9 +1108,7 @@ export function ColumnPickerField({
     !dense && missing ? (
       <p data-column-missing="true" {...stylex.props(s.missingCaption)}>
         <TriangleAlert size={12} aria-hidden="true" />
-        <span {...stylex.props(s.missingCaptionText)}>
-          {missingText(textValue)}
-        </span>
+        <span {...stylex.props(s.missingCaptionText)}>{missing}</span>
       </p>
     ) : null;
 

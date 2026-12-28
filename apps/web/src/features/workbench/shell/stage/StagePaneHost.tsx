@@ -94,6 +94,7 @@ import {
   findDecisionNodeForTableSource,
   resolveStagePaneArtifactId,
   resolveStagePaneArtifactRef,
+  stageLineageArtifactIds,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
 import {
@@ -1578,13 +1579,15 @@ function StageChooserPaneHost({
     [nodes, cardEdges, cards],
   );
   const candidateIds = React.useMemo(() => {
-    const ids = new Set<string>();
+    const ids: string[] = [];
     for (const option of options) {
       const id = artifactIdForOption(option);
-      if (id !== null && id !== originArtifactId) ids.add(id);
+      if (id !== null) ids.push(id);
     }
-    return [...ids].sort().slice(0, MAX_GRAPH_ARTIFACT_IDS);
-  }, [artifactIdForOption, options, originArtifactId]);
+    return stageLineageArtifactIds(nodes, ids)
+      .filter((id) => id !== originArtifactId)
+      .slice(0, MAX_GRAPH_ARTIFACT_IDS);
+  }, [artifactIdForOption, nodes, options, originArtifactId]);
   const related = useSWR(
     originArtifactId && candidateIds.length > 0
       ? ([

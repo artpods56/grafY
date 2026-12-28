@@ -112,12 +112,19 @@ import {
   stageGraphArtifactIds,
   stageSourceOptions,
 } from "./stage-sources";
-import { MAX_STAGE_PANES, type PaneSource } from "./stage-types";
+import {
+  isDecisionTable,
+  MAX_STAGE_PANES,
+  type PaneSource,
+} from "./stage-types";
 import {
   canSaveStageView,
   type SavedPresentationView,
 } from "./stage-views-adapter";
-import { useDecisionQueueInputs } from "./useDecisionQueueInputs";
+import {
+  resolveDecisionQueuePorts,
+  useDecisionQueueInputs,
+} from "./useDecisionQueueInputs";
 import { useSavedViews } from "./useSavedViews";
 import {
   useStageSession,
@@ -590,9 +597,15 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             ? { artifact_types: registry.artifact_types }
             : null,
         }),
+        resolveDecisionQueuePorts({
+          nodeId,
+          edges,
+          origins: authoredDocument.origins,
+        }).candidates !== null,
       );
     },
     [
+      authoredDocument.origins,
       cardLayer.edges,
       cardLayer.nodes,
       edges,
@@ -900,10 +913,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const stageLineagePanes = React.useMemo(() => {
     if (!stageView) return [];
     return Object.values(stageView.panes).map(({ id, source }) => {
-      if (
-        source.kind === "decision-queue" &&
-        source.nodeId === decisionQueueNodeId
-      ) {
+      if (isDecisionTable(source) && source.nodeId === decisionQueueNodeId) {
         return {
           paneId: id,
           artifactId: decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null,
@@ -1109,7 +1119,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const setStagePaneSourceNow = React.useCallback(
     (paneId: string, source: PaneSource) => {
       if (
-        source.kind === "decision-queue" &&
+        isDecisionTable(source) &&
         stageView &&
         Object.keys(stageView.panes).length === 1 &&
         !openMapPaneInStage
@@ -1142,7 +1152,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         source,
         isDecisionPane:
           decisionQueueNodeId !== null &&
-          stageView?.panes[paneId]?.source.kind === "decision-queue",
+          isDecisionTable(stageView?.panes[paneId]?.source),
         keepsDecisionQueue,
       });
     },
@@ -1414,7 +1424,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     return (
       Object.values(stageView.panes).find(
         (pane) =>
-          pane.source.kind === "decision-queue" &&
+          isDecisionTable(pane.source) &&
           pane.source.nodeId === decisionQueueNodeId,
       )?.id ?? null
     );

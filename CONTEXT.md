@@ -784,6 +784,13 @@ the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
 keyed by column id, plus CSV and XLSX import (`table.import@1`), generic Markdown table extraction (`table.extract_from_markdown`), concatenation, and `table.apply_decisions@1`.
 
+Spreadsheet imports use a trimmed, unique header as the column ID. Duplicate
+headers keep their display titles and get numbered IDs. A missing header
+gets a name based on its column number.
+Graph column pickers store IDs. Table operators resolve an exact ID before
+trying a unique title. Handwritten Python lineage rejects ambiguous references
+and accepts an explicit ID via `lineage.column_id`.
+
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one
 recursive JSON Schema Builder. A Builder owns its inline objects and named
@@ -1087,10 +1094,20 @@ An operator records port-relative mappings on `NodeExecutionContext`; the
 runtime resolves them against the run's materialized input artifacts, writes a
 digest-addressed `RecordLineageDocument` blob to object storage, and stores a
 compact descriptor in `artifact.metadata["record_lineage"]`. Multi-hop
-resolution walks upstream, downstream, and across shared ancestors (unpacking
-composed maps into their vector and raster sources) to drive Stage brushing,
-linking, and contextual Split suggestions.
+resolution walks upstream, downstream, across shared ancestors and through
+explicit record links (unpacking composed maps into their vector and raster
+sources) to drive Stage brushing, linking, and contextual Split suggestions.
 _Avoid_: hidden lineage columns, frontend topology guessing
+
+### Record link
+
+A declared correspondence between rows of two immutable Artifacts. The
+`Links only` mode of `table.join` saves one row per pair and marks the result's
+record lineage as a relation. Stage can then traverse those pairs in either
+direction, including through a manually curated table of keys. A record link
+alone implies neither derivation nor a verified Review decision. Use
+`Attach lineage` when the left rows actually derive from the right rows and
+the new output should carry that provenance.
 
 ### Selection link
 

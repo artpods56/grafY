@@ -88,7 +88,7 @@ export interface ArtifactLineageIncoming {
   readonly pageMatches?: readonly ArtifactLineagePageMatch[];
   readonly status: "resolved" | "no_match" | "artifact_only" | "unrelated";
   readonly relationship:
-    "self" | "downstream" | "upstream" | "sibling" | "unrelated";
+    "self" | "downstream" | "upstream" | "sibling" | "linked" | "unrelated";
   readonly rowIndices: readonly number[];
   readonly featureMatches: readonly ArtifactLineageFeatureMatch[];
   readonly regionIndices: readonly number[];

@@ -60,16 +60,6 @@ def test_aggregate_rejects_duplicate_group_by() -> None:
         )
 
 
-def test_aggregate_rejects_duplicate_output_columns() -> None:
-    with pytest.raises(ValidationError, match="unique"):
-        AggregateTableConfig(
-            group_by=["region"],
-            aggregations=[
-                TableAggregationSpec(operation="count", output_column="region")
-            ],
-        )
-
-
 def test_aggregate_rejects_duplicate_agg_output_columns() -> None:
     with pytest.raises(ValidationError, match="unique"):
         AggregateTableConfig(
@@ -271,7 +261,7 @@ async def test_aggregate_distinct_count() -> None:
     assert result.table.rows[0]["distinct_products"] == 2  # A and B
 
 
-async def test_aggregate_distinct_count_distinguishes_bool_from_int() -> None:
+async def test_aggregate_distinct_count_distinguishes_boolean_number_and_text() -> None:
     table = _table(
         [("val", TableValueType.MIXED)],
         [{"val": True}, {"val": 1}, {"val": "1"}, {"val": True}, {"val": None}],
@@ -288,9 +278,53 @@ async def test_aggregate_distinct_count_distinguishes_bool_from_int() -> None:
         _context(), config, AggregateTableInput(table=table)
     )
 
-    # True is ("bool", True); 1 and "1" both canonicalize to ("num", Decimal(1)).
-    # So there are 2 distinct values: True and the numeric 1.
-    assert result.table.rows[0]["distinct"] == 2
+    assert result.table.rows[0]["distinct"] == 3
+
+
+@pytest.mark.parametrize(("strict_text", "expected"), [(False, 1), (True, 3)])
+async def test_distinct_count_preserves_text_keys_in_strict_mode(
+    strict_text: bool, expected: int
+) -> None:
+    table = _table(
+        [("k", TableValueType.MIXED)],
+        [{"k": k} for k in ("001", "1", 1, 1.0, "001", " ", None)],
+    )
+    config = AggregateTableConfig(
+        strict_text=strict_text,
+        aggregations=[
+            TableAggregationSpec(
+                operation="distinct_count", column="k", output_column="n"
+            )
+        ],
+    )
+
+    result = await AggregateTableNode().run(
+        _context(), config, AggregateTableInput(table=table)
+    )
+
+    assert result.table.rows == [{"n": expected}]
+
+
+async def test_strict_text_keeps_numeric_aggregations_numeric() -> None:
+    table = _table(
+        [("v", TableValueType.MIXED)],
+        [{"v": "002"}, {"v": "10"}, {"v": 3}],
+    )
+    config = AggregateTableConfig(
+        strict_text=True,
+        aggregations=[
+            TableAggregationSpec(operation="sum", column="v", output_column="sum"),
+            TableAggregationSpec(operation="mean", column="v", output_column="mean"),
+            TableAggregationSpec(operation="min", column="v", output_column="min"),
+            TableAggregationSpec(operation="max", column="v", output_column="max"),
+        ],
+    )
+
+    result = await AggregateTableNode().run(
+        _context(), config, AggregateTableInput(table=table)
+    )
+
+    assert result.table.rows == [{"sum": 15, "mean": 5, "min": 2, "max": 10}]
 
 
 # --- min / max / first ---
@@ -398,6 +432,130 @@ async def test_aggregate_first_returns_none_when_all_empty() -> None:
 
 
 # --- Grouped aggregation ---
+
+
+@pytest.mark.parametrize(
+    ("group_by", "sort_by", "expected"),
+    [
+        ("Area", "region", ["A", "B"]),
+        ("region", "Area", ["A", "B"]),
+        ("Area", "Area", ["A", "B"]),
+        ("Area", "Revenue", ["B", "A"]),
+    ],
+)
+async def test_aggregate_resolves_group_keys_and_sorts_by_output_ids_or_titles(
+    group_by: str, sort_by: str, expected: list[str]
+) -> None:
+    table = Table(
+        columns=[
+            TableColumn(id="region", title="Area", identity_hint="natural_key"),
+            TableColumn(id="amount", title="Sale"),
+        ],
+        rows=[
+            {"region": "B", "amount": 1},
+            {"region": "A", "amount": 7},
+            {"region": "B", "amount": 2},
+        ],
+    )
+    config = AggregateTableConfig(
+        group_by=[group_by],
+        aggregations=[
+            TableAggregationSpec(
+                operation="sum",
+                column="Sale",
+                output_column="total",
+                output_title="Revenue",
+            )
+        ],
+        sort_by=sort_by,
+    )
+    original_config = config.model_dump()
+
+    result = await AggregateTableNode().run(
+        _context(), config, AggregateTableInput(table=table)
+    )
+
+    assert [row["region"] for row in result.table.rows] == expected
+    assert {row["region"]: row["total"] for row in result.table.rows} == {
+        "A": 7,
+        "B": 3,
+    }
+    assert result.table.columns[0] == table.columns[0]
+    assert config.model_dump() == original_config
+
+
+@pytest.mark.parametrize("group_by", ["region", "n"])
+async def test_aggregate_sort_prefers_an_output_id_over_a_group_title(
+    group_by: str,
+) -> None:
+    table = Table(
+        columns=[TableColumn(id="region", title="n")],
+        rows=[{"region": "A"}, {"region": "B"}, {"region": "A"}],
+    )
+    config = AggregateTableConfig(
+        group_by=[group_by],
+        aggregations=[TableAggregationSpec(operation="count", output_column="n")],
+        sort_by="n",
+    )
+
+    result = await AggregateTableNode().run(
+        _context(), config, AggregateTableInput(table=table)
+    )
+
+    assert result.table.rows == [{"region": "B", "n": 1}, {"region": "A", "n": 2}]
+
+
+@pytest.mark.parametrize(
+    ("group_by", "output_id", "error"),
+    [
+        (["region", "Area"], "n", "Group-by columns must be distinct"),
+        (["region"], "region", "Output column.*region.*group-by"),
+        (["Area"], "region", "Output column.*region.*group-by"),
+    ],
+)
+async def test_aggregate_rejects_collisions_after_resolving_group_titles(
+    group_by: list[str], output_id: str, error: str
+) -> None:
+    table = Table(columns=[TableColumn(id="region", title="Area")], rows=[])
+    config = AggregateTableConfig(
+        group_by=group_by,
+        aggregations=[TableAggregationSpec(operation="count", output_column=output_id)],
+    )
+
+    with pytest.raises(UserFacingNodeError, match=error):
+        await AggregateTableNode().run(
+            _context(), config, AggregateTableInput(table=table)
+        )
+
+
+@pytest.mark.parametrize(
+    ("sort_by", "error"),
+    [("Area", "ambiguous"), ("Sale", "Missing columns")],
+)
+async def test_aggregate_validates_sort_against_the_output_even_without_rows(
+    sort_by: str, error: str
+) -> None:
+    table = Table(
+        columns=[
+            TableColumn(id="region", title="Area"),
+            TableColumn(id="amount", title="Sale"),
+        ],
+        rows=[],
+    )
+    config = AggregateTableConfig(
+        group_by=["region"],
+        aggregations=[
+            TableAggregationSpec(
+                operation="count", output_column="n", output_title="Area"
+            )
+        ],
+        sort_by=sort_by,
+    )
+
+    with pytest.raises(UserFacingNodeError, match=error):
+        await AggregateTableNode().run(
+            _context(), config, AggregateTableInput(table=table)
+        )
 
 
 async def test_aggregate_group_by_single_column() -> None:
@@ -723,6 +881,33 @@ async def test_aggregate_whole_table_lineage_maps_all_rows_to_one() -> None:
 
 
 # --- group key type distinction ---
+
+
+@pytest.mark.parametrize(
+    ("strict_text", "expected"),
+    [
+        (False, [{"k": "001", "n": 5}]),
+        (True, [{"k": "001", "n": 2}, {"k": "1", "n": 1}, {"k": 1, "n": 2}]),
+    ],
+)
+async def test_group_by_preserves_text_keys_in_strict_mode(
+    strict_text: bool, expected: list[dict[str, str | int]]
+) -> None:
+    table = _table(
+        [("k", TableValueType.MIXED)],
+        [{"k": k} for k in ("001", "1", 1, 1.0, "001")],
+    )
+    config = AggregateTableConfig(
+        strict_text=strict_text,
+        group_by=["k"],
+        aggregations=[TableAggregationSpec(operation="count", output_column="n")],
+    )
+
+    result = await AggregateTableNode().run(
+        _context(), config, AggregateTableInput(table=table)
+    )
+
+    assert result.table.rows == expected
 
 
 async def test_aggregate_group_by_distinguishes_bool_from_int() -> None:
@@ -1292,14 +1477,14 @@ async def test_aggregate_nested_json_non_finite_group_key() -> None:
     assert len(result.table.rows) == 2
 
 
-async def test_aggregate_0_1_float_matches_string() -> None:
-    """Blocker #3: 0.1 (float) and '0.1' (string) group together."""
+async def test_numeric_grouping_matches_float_with_its_decimal_string() -> None:
     table = _table(
         [("k", TableValueType.MIXED), ("v", TableValueType.INTEGER)],
         [{"k": 0.1, "v": 1}, {"k": "0.1", "v": 2}],
     )
     config = AggregateTableConfig(
         group_by=["k"],
+        strict_text=False,
         aggregations=[TableAggregationSpec(operation="count", output_column="n")],
     )
 

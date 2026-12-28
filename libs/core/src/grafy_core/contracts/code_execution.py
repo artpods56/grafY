@@ -4,14 +4,91 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import JsonValue
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.services import service_contract
+from grafy_core.contracts.table import MAX_TABLE_KEY_PAIRS, RowMatchCardinality
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import PortShape
+
+MAX_PYTHON_LINEAGE_DECLARATIONS = 64
+MAX_PYTHON_LINEAGE_PAIRS = 100_000
+type PythonLineageRowIndex = Annotated[StrictInt, Field(ge=0, le=2**63 - 1)]
+
+
+class PythonLineageColumn(BaseModel):
+    """A title or ID to resolve on the host, or an explicitly requested ID."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["auto", "id"]
+    value: StrictStr = Field(min_length=1, max_length=1_024)
+
+    @model_validator(mode="after")
+    def _validate_id_length(self) -> Self:
+        if self.kind == "id" and len(self.value) > 255:
+            raise ValueError("A lineage column ID may have at most 255 characters")
+        return self
+
+
+class _PythonLineageBase(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    output: StrictStr = Field(min_length=1, max_length=255)
+    source: StrictStr = Field(min_length=1, max_length=255)
+    role: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+
+    @field_validator("output", "source")
+    @classmethod
+    def _port_name_is_an_identifier(cls, value: str) -> str:
+        if not value.isidentifier():
+            raise ValueError("Python lineage ports must be Python identifiers")
+        return value
+
+
+class PythonIdentityLineage(_PythonLineageBase):
+    """An explicit claim that output rows preserve one input table exactly."""
+
+    kind: Literal["identity"] = "identity"
+
+
+class PythonExplicitLineage(_PythonLineageBase):
+    """Exact ``(output row, input row)`` pairs declared by user Python."""
+
+    kind: Literal["explicit"] = "explicit"
+    pairs: tuple[tuple[PythonLineageRowIndex, PythonLineageRowIndex], ...] = Field(
+        max_length=MAX_PYTHON_LINEAGE_PAIRS
+    )
+
+
+class PythonKeyLineage(_PythonLineageBase):
+    """A host-resolved row mapping over one or more table-column pairs."""
+
+    kind: Literal["by_key"] = "by_key"
+    on: tuple[tuple[PythonLineageColumn, PythonLineageColumn], ...] = Field(
+        min_length=1, max_length=MAX_TABLE_KEY_PAIRS
+    )
+    cardinality: RowMatchCardinality = "many_to_many"
+    strict_text: StrictBool = True
+
+
+type PythonLineageDeclaration = Annotated[
+    PythonIdentityLineage | PythonExplicitLineage | PythonKeyLineage,
+    Field(discriminator="kind"),
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +175,7 @@ class PythonExecutionResult:
     output_files: Mapping[str, tuple[Path, ...]] = field(
         default_factory=dict[str, tuple[Path, ...]]
     )
+    lineage: tuple[PythonLineageDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

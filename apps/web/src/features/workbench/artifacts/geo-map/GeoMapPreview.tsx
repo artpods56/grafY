@@ -12,6 +12,7 @@ import {
   Move,
   Plus,
   RotateCcw,
+  ScanSearch,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -560,6 +561,19 @@ function focusMapOnEditOverlay(
   });
 }
 
+/** An active review keeps its own camera while the linked source stays highlighted. */
+function editOverlayOwnsCamera(
+  overlay: GeoMapEditOverlay | undefined,
+): boolean {
+  if (!overlay || overlay.stationary || !overlay.activeKey) return false;
+  const finite = (point: GeoPoint | null | undefined) =>
+    !!point && Number.isFinite(point.lon) && Number.isFinite(point.lat);
+  if (finite(overlay.activePin)) return true;
+  if (overlay.preferNearbyCandidates && finite(overlay.originalPin))
+    return true;
+  return [...overlay.candidates, ...(overlay.lookupPins ?? [])].some(finite);
+}
+
 /**
  * What the two kinds of pin on a review map stand for, shown only while a
  * pinned live tool has answers on it: the record in hand, and the numbered
@@ -855,6 +869,11 @@ export function GeoMapPreview({
       : null;
   const lineageSyncMode = resolvedLineage?.syncMode ?? null;
   const lineageSourcePaneId = resolvedLineage?.sourcePaneId ?? null;
+  const editCameraOwnsManualFocus = editOverlayOwnsCamera(editOverlay);
+  const editCameraOwnsLineage =
+    editCameraOwnsManualFocus &&
+    !!editOverlay?.reviewPaneId &&
+    editOverlay.reviewPaneId === lineageSourcePaneId;
 
   // A View Session's selected features ring through the same overlay a
   // lineage Follow uses, read-only: the session's word is shown, and nothing
@@ -1319,6 +1338,7 @@ export function GeoMapPreview({
     const map = mapRef.current;
     if (
       lineageSyncMode !== "follow" ||
+      editCameraOwnsLineage ||
       !shownLineageHighlight ||
       !map ||
       !mapReady
@@ -1358,6 +1378,7 @@ export function GeoMapPreview({
     lineageHighlightKey,
     lineageSourcePaneId,
     lineageSyncMode,
+    editCameraOwnsLineage,
     mapReady,
   ]);
 
@@ -1390,6 +1411,7 @@ export function GeoMapPreview({
       focusedSelectionRef.current = null;
       return;
     }
+    if (editCameraOwnsManualFocus) return;
     const map = mapRef.current;
     if (
       !mapReady ||
@@ -1402,7 +1424,13 @@ export function GeoMapPreview({
     }
     fitBounds(map, focusResult.bounds, true);
     focusedSelectionRef.current = { map, signature: focusSignature };
-  }, [focusResult?.bounds, focusRows.length, focusSignature, mapReady]);
+  }, [
+    editCameraOwnsManualFocus,
+    focusResult?.bounds,
+    focusRows.length,
+    focusSignature,
+    mapReady,
+  ]);
 
   const updateLayer = React.useCallback(
     (index: number, next: GeoRenderLayer) => {
@@ -1542,7 +1570,21 @@ export function GeoMapPreview({
     const map = mapRef.current;
     const overlay = editOverlayRef.current;
     if (!map || !overlay) return;
-    focusMapOnEditOverlay(map, { ...overlay, previewLookupPinId: undefined });
+    focusMapOnEditOverlay(map, {
+      ...overlay,
+      previewLookupPinId: undefined,
+      showAllCandidates: false,
+    });
+  }, []);
+  const showAllCandidatePins = React.useCallback(() => {
+    const map = mapRef.current;
+    const overlay = editOverlayRef.current;
+    if (!map || !overlay) return;
+    focusMapOnEditOverlay(map, {
+      ...overlay,
+      previewLookupPinId: undefined,
+      showAllCandidates: true,
+    });
   }, []);
   const toggleLayers = React.useCallback(() => {
     setSelectedFeature(null);
@@ -1693,6 +1735,20 @@ export function GeoMapPreview({
               <LocateFixed size={13} />
             </IconButton>
           ) : null}
+          {editOverlay?.preferNearbyCandidates &&
+          editOverlay.candidates.length +
+            (editOverlay.lookupPins?.length ?? 0) >
+            0 ? (
+            <IconButton
+              label="Show all candidate pins"
+              size="xs"
+              tooltip="kit"
+              data-map-show-all-candidates=""
+              onClick={showAllCandidatePins}
+            >
+              <ScanSearch size={13} />
+            </IconButton>
+          ) : null}
           <IconButton label="Reset north" size="xs" onClick={resetNorth}>
             <Compass size={13} />
           </IconButton>
@@ -1757,6 +1813,7 @@ export function GeoMapPreview({
     resetNorth,
     selectFeature,
     selectedFeature,
+    showAllCandidatePins,
     toggleLayers,
     updateLayer,
     zoomIn,

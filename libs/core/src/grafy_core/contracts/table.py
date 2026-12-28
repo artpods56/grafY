@@ -73,6 +73,10 @@ class TableColumn(BaseModel):
 
 
 MAX_TABLE_COLUMNS: Final = 10_000
+MAX_TABLE_KEY_PAIRS: Final = 16
+type RowMatchCardinality = Literal[
+    "one_to_one", "one_to_many", "many_to_one", "many_to_many"
+]
 
 
 class Table(BaseModel):
@@ -191,6 +195,33 @@ def resolve_table_column(columns: Sequence[TableColumn], reference: str) -> str:
     if not titled:
         raise TableColumnLookupError(f"Table has no column id or title {reference!r}")
     return titled[0]
+
+
+def resolve_lineage_column(
+    columns: Sequence[TableColumn], reference: str, *, explicit_id: bool = False
+) -> str:
+    """Resolve Python source text without guessing between a title and an ID.
+
+    A saved picker selection already identifies a column. Handwritten Python
+    can name either a DataFrame field (ID) or a spreadsheet header (title).
+    """
+    matches = [
+        column.id
+        for column in columns
+        if column.id == reference or (not explicit_id and column.title == reference)
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        kind = "id" if explicit_id else "id or title"
+        raise TableColumnLookupError(f"Table has no column {kind} {reference!r}")
+    choices = repr(matches[:6])
+    if len(matches) > 6:
+        choices += f" and {len(matches) - 6} more"
+    raise TableColumnLookupError(
+        f"Column {reference!r:.120} is ambiguous. Use lineage.column_id with one of "
+        f"the column ids {choices}."
+    )
 
 
 def _matches_type(value: TableValue, value_type: TableValueType) -> bool:

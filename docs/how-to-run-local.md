@@ -37,6 +37,44 @@ Set `GRAFY_CODE_EXECUTION_ENABLED=true` in the local `.env` and restart
 The API needs access to the Docker daemon. Remove the setting and restart
 to disable execution again.
 
+Rebuild the image after changing `runtimes/python/entrypoint.py`. The image
+supplies `lineage` inside `run`. This transformation reverses a table and
+traces each output row by two keys.
+
+```python
+def run(records: Table) -> Table:
+    lineage.by_key(
+        output="result",
+        source="records",
+        on=["district", "id"],
+        cardinality="one_to_one",
+    )
+    return {**records, "rows": records["rows"][::-1]}
+```
+
+Use the field name for a named output and `result` for a single return.
+`on="id"` matches one shared column. For renamed fields, replace `on` with
+`output_on=["area", "number"]` and `source_on=["district", "id"]`. The two
+lists must have equal lengths. For a single key use two single references.
+Each string must identify exactly one column by ID or title. If a title is
+repeated or matches another column's ID, select the intended ID explicitly,
+for example `output_on="number", source_on=lineage.column_id("Code__2")`.
+By default `"001"`, `"1"` and the number `1` are distinct. Set
+`strict_text=False` to compare numeric strings by value.
+
+In pandas and Polars, access the DataFrame fields by column ID. For columns
+whose IDs survive a transformation, the runtime restores titles from the
+returned input frame or the declared source tables. If those sources
+disagree on a title, the output keeps its DataFrame label. To assign your own
+titles, return a `Table` with explicit `columns` and `rows`.
+
+`lineage.identity(output="result", source="records")` declares unchanged
+row count and order. With `lineage.explicit(output="result", source="records",
+pairs=[(0, 1), (0, 3)])`, output row 0 derives from input rows 1 and 3.
+Indices start at zero and refer to the final output order. Declare each
+contributing input separately. These methods take single tables, including
+individual table fields of a `NamedTuple`.
+
 ## See traces
 
 `just traces` starts Jaeger in Docker, listening on loopback only. In `.env`, set:

@@ -83,6 +83,35 @@ describe("saved view ids and sync modes", () => {
 });
 
 describe("stageViewToPresentation", () => {
+  it("saves candidates as a separate view of the same queue with their own columns", () => {
+    const queue = { kind: "decision-queue", nodeId: "review" } as const;
+    const view = pairView({
+      coordinator: queue,
+      panes: {
+        pa: {
+          id: "pa",
+          source: { ...queue, role: "candidates" },
+          visibleColumns: ["label", "id"],
+        },
+        pb: { id: "pb", source: queue, visibleColumns: ["name"] },
+      },
+    });
+
+    const saved = stageViewToPresentation(view, "Places")!;
+
+    expect(saved.panes[0]).toMatchObject({
+      source: { kind: "decision-queue", node_id: "review" },
+      mode: "candidates",
+    });
+    expect(saved.panes[1]?.mode).toBeNull();
+
+    const opened = presentationToStageView(saved).view;
+
+    expect(opened.panes).toEqual(view.panes);
+    expect(opened.root).toEqual(view.root);
+    expect(opened.coordinator).toEqual(queue);
+  });
+
   it("writes the wire shape: snake_case sources, modes, sync modes, no history", () => {
     const saved = stageViewToPresentation(pairView(), "  Places  ", {
       syncModes: { pa: "filter", pb: "pinned" },

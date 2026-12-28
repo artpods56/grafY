@@ -200,11 +200,14 @@ def test_table_plugin_registers_chunked_persistence() -> None:
     assert registry.artifacts[0].value_type is Table
     assert sample_table().rows[0]["column_2"] == "19.99"
     assert {node.key for node in registry.nodes} == {
+        ("table.aggregate", 1),
         ("table.apply_decisions", 1),
         ("table.concat", 1),
         ("table.extract_from_markdown", 1),
+        ("table.filter", 1),
         ("table.from_structured", 1),
         ("table.import", 1),
+        ("table.join", 1),
         ("table.merge_by_key", 1),
         ("table.expand_abbreviations", 1),
         ("table.split_records", 1),

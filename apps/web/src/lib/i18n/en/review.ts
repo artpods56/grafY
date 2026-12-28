@@ -205,6 +205,7 @@ export const review = {
     "The previous choice is no longer available. Review the current candidates.",
   "review.queue.choiceGoneNamed":
     "The chosen candidate {candidate} is no longer among this record's candidates. Choose another, or reset the decision.",
+  "review.queue.detachCandidates": "Open match candidates in a separate pane",
   "review.queue.autoAdvance": "Advance to next row after decision",
   "review.queue.autoAdvanceHint":
     "Approve and Reject move on to the next row in the queue",

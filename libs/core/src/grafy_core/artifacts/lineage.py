@@ -14,7 +14,7 @@ The module is pure core: no HTTP host, no adapter, no storage implementation.
 :func:`load_record_lineage`.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Self, cast
 from uuid import UUID
@@ -23,6 +23,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     StrictStr,
     model_validator,
@@ -38,7 +39,7 @@ RECORD_LINEAGE_METADATA_KEY: Final = "record_lineage"
 type LineageItemKind = Literal["row", "feature", "region", "page", "item"]
 type ItemKey = StrictInt | StrictStr
 type LineageRelationship = Literal[
-    "self", "downstream", "upstream", "sibling", "unrelated"
+    "self", "downstream", "upstream", "sibling", "linked", "unrelated"
 ]
 
 
@@ -132,6 +133,7 @@ class PortLineageRegistration(BaseModel):
 
     output_kind: LineageItemKind
     mappings: tuple[PortLineageMapping, ...]
+    relation: StrictBool = False
 
 
 class LineageSource(BaseModel):
@@ -195,6 +197,7 @@ class RecordLineageDocument(BaseModel):
     output_kind: LineageItemKind
     sources: list[LineageSource]
     mappings: list[RecordLineageMapping]
+    relation: StrictBool = False
 
     @model_validator(mode="after")
     def _mapping_sources_exist(self) -> Self:
@@ -281,6 +284,7 @@ def build_record_lineage_document(
         output_kind=registration.output_kind,
         sources=sources,
         mappings=mappings,
+        relation=registration.relation,
     )
 
 
@@ -416,7 +420,7 @@ class RelatedArtifactEntry:
 
     artifact_id: UUID
     artifact_type: str
-    relationship: Literal["downstream", "upstream", "sibling"]
+    relationship: Literal["downstream", "upstream", "sibling", "linked"]
     hops: int
     has_record_lineage: bool
     roles: tuple[str, ...]
@@ -428,7 +432,7 @@ type _Hop = tuple[UUID, UUID, _HopKind]
 type _KeyState = dict[int | str, set[str]]
 type _AttributedMatch = tuple[int | str, ItemLocator, str | None]
 type _EndpointEvaluation = tuple[
-    Literal["downstream", "upstream", "sibling"],
+    Literal["downstream", "upstream", "sibling", "linked"],
     int,
     tuple[str, ...],
     tuple[str, ...],
@@ -439,6 +443,7 @@ _DIRECTION_RANK: Final[Mapping[str, int]] = {
     "downstream": 0,
     "upstream": 1,
     "sibling": 2,
+    "linked": 3,
 }
 
 
@@ -708,6 +713,8 @@ def _propagate_hops(
         linked_artifact_id = to_id if hop_kind == "up" else from_id
         if not _doc_links(doc, linked_artifact_id):
             return False, {}, []
+        if not current:
+            continue
         if hop_kind == "up":
             attributed = _attributed_upstream(doc, list(current)).get(to_id, [])
         else:
@@ -805,6 +812,202 @@ def _sibling_routes(
     return routes
 
 
+type _RouteState = tuple[UUID, UUID | None, _HopKind | None, bool]
+
+
+@dataclass(slots=True)
+class _LinkedStateValue:
+    """Aggregated record state for all shortest paths to one search state."""
+
+    keys: _KeyState | None
+    locators: dict[ItemKey, ItemLocator]
+    roles: set[str]
+    input_ports: set[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _LinkedEvaluation:
+    hops: int
+    record_complete: bool
+    keys: _KeyState
+    locators: tuple[ItemLocator, ...]
+    roles: tuple[str, ...]
+    input_ports: tuple[str, ...]
+
+
+def _merge_linked_state(target: _LinkedStateValue, source: _LinkedStateValue) -> None:
+    """Union another shortest-path state without materializing its paths."""
+
+    if source.keys is not None:
+        if target.keys is None:
+            target.keys = {}
+        for key, roles in source.keys.items():
+            target.keys.setdefault(key, set()).update(roles)
+        for key, locator in source.locators.items():
+            target.locators.setdefault(key, locator)
+    target.roles.update(source.roles)
+    target.input_ports.update(source.input_ports)
+
+
+type _LinkLookup = Callable[[UUID], _LinkedEvaluation | None]
+
+
+def _link_lookup(
+    nodes: Mapping[UUID, LineageArtifactNode],
+    graph: _Graph,
+    source_artifact_id: UUID,
+    targets: Sequence[UUID],
+    max_hops: int,
+    items: Sequence[ItemLocator],
+) -> _LinkLookup:
+    """Share one lazy search across all panes and map layers in a request."""
+    endpoints = set(targets)
+    for target_id in targets:
+        target = nodes.get(target_id)
+        if target is not None:
+            endpoints.update(id_ for _, id_ in target.map_layer_sources)
+    search = _linked_evaluations(
+        nodes, graph, source_artifact_id, endpoints, max_hops, items
+    )
+    found: dict[UUID, _LinkedEvaluation] = {}
+
+    def lookup(target_id: UUID) -> _LinkedEvaluation | None:
+        if target_id not in found:
+            for endpoint, result in search:
+                found[endpoint] = result
+                if endpoint == target_id:
+                    break
+        return found.get(target_id)
+
+    return lookup
+
+
+def _linked_evaluations(
+    nodes: Mapping[UUID, LineageArtifactNode],
+    graph: _Graph,
+    source_artifact_id: UUID,
+    endpoints: set[UUID],
+    max_hops: int,
+    items: Sequence[ItemLocator],
+) -> Iterator[tuple[UUID, _LinkedEvaluation]]:
+    """Shortest routes that intentionally cross one or more relation outputs.
+
+    Normal lineage paths can move up to an ancestor and then down to a sibling.
+    They cannot move down to a common child and back up, because an arbitrary
+    join or aggregate is not evidence that its inputs correspond. A document
+    carrying ``relation=True`` opts its mapped sources into exactly that turn.
+
+    Record states from equivalent shortest paths are unioned as the breadth-
+    first search advances. No path list is materialized, so a diamond-shaped
+    graph cannot cause exponential memory growth. Its state space is bounded
+    by graph edges and the two possible incoming directions, even with cycles.
+    """
+
+    if not any(
+        node.record_lineage is not None and node.record_lineage.relation
+        for node in nodes.values()
+    ):
+        return
+
+    start: _RouteState = (source_artifact_id, None, None, False)
+    depths: dict[_RouteState, int] = {start: 0}
+    frontier: dict[_RouteState, _LinkedStateValue] = {
+        start: _LinkedStateValue(
+            keys={item.key(): set() for item in items},
+            locators={item.key(): item for item in items},
+            roles=set(),
+            input_ports=set(),
+        )
+    }
+
+    for depth in range(1, max_hops + 1):
+        discovered: dict[_RouteState, _LinkedStateValue] = {}
+        for state, value in sorted(
+            frontier.items(), key=lambda item: tuple(str(part) for part in item[0])
+        ):
+            current_id, previous_id, previous_kind, crossed_relation = state
+            neighbors: list[tuple[UUID, _HopKind]] = [
+                *((parent_id, "up") for parent_id in graph.parents.get(current_id, ())),
+                *(
+                    (child_id, "down")
+                    for child_id in graph.children.get(current_id, ())
+                ),
+            ]
+            neighbors.sort(key=lambda item: (str(item[0]), item[1]))
+            for neighbor_id, next_kind in neighbors:
+                if neighbor_id == previous_id:
+                    continue
+                crossing = previous_kind == "down" and next_kind == "up"
+                if crossing:
+                    doc = nodes[current_id].record_lineage
+                    if (
+                        doc is None
+                        or not doc.relation
+                        or previous_id is None
+                        or not _doc_links(doc, previous_id)
+                        or not _doc_links(doc, neighbor_id)
+                    ):
+                        continue
+                next_state: _RouteState = (
+                    neighbor_id,
+                    current_id,
+                    next_kind,
+                    crossed_relation or crossing,
+                )
+                hop: _Hop = (current_id, neighbor_id, next_kind)
+                existing_depth = depths.get(next_state)
+                if existing_depth is not None and existing_depth != depth:
+                    continue
+                depths.setdefault(next_state, depth)
+
+                next_keys: _KeyState | None = None
+                next_locators: dict[ItemKey, ItemLocator] = {}
+                if value.keys is not None:
+                    complete, propagated, locators = _propagate_hops(
+                        nodes, [hop], value.keys
+                    )
+                    if complete:
+                        next_keys = propagated
+                        next_locators = {locator.key(): locator for locator in locators}
+                hop_roles, hop_ports = _collect_route_labels(nodes, graph, [hop])
+                candidate = _LinkedStateValue(
+                    keys=next_keys,
+                    locators=next_locators,
+                    roles={*value.roles, *hop_roles},
+                    input_ports={*value.input_ports, *hop_ports},
+                )
+                existing = discovered.get(next_state)
+                if existing is None:
+                    discovered[next_state] = candidate
+                else:
+                    _merge_linked_state(existing, candidate)
+
+        targets: dict[UUID, _LinkedStateValue] = {}
+        for (target_id, _, _, crossed), value in discovered.items():
+            if crossed and target_id in endpoints:
+                aggregate = targets.setdefault(
+                    target_id, _LinkedStateValue(None, {}, set(), set())
+                )
+                _merge_linked_state(aggregate, value)
+        for target_id, combined in targets.items():
+            endpoints.remove(target_id)
+            keys = {} if combined.keys is None else combined.keys
+            yield (
+                target_id,
+                _LinkedEvaluation(
+                    hops=depth,
+                    record_complete=combined.keys is not None,
+                    keys=keys,
+                    locators=tuple(combined.locators.values()),
+                    roles=tuple(sorted(combined.roles)),
+                    input_ports=tuple(sorted(combined.input_ports)),
+                ),
+            )
+        frontier = discovered
+        if not frontier or not endpoints:
+            break
+
+
 def _propagate_routes(
     nodes: Mapping[UUID, LineageArtifactNode],
     items: Sequence[ItemLocator],
@@ -844,6 +1047,7 @@ def _resolve_leaf_target(
     items: Sequence[ItemLocator],
     target_id: UUID,
     max_hops: int,
+    links: _LinkLookup,
 ) -> tuple[
     Literal["resolved", "artifact_only", "unrelated"],
     LineageRelationship,
@@ -862,6 +1066,15 @@ def _resolve_leaf_target(
     upstream_paths = _shortest_paths(
         graph.parents, source_artifact_id, target_id, max_hops
     )
+    directed_fallback: (
+        tuple[
+            Literal["artifact_only"],
+            LineageRelationship,
+            int,
+            tuple[ResolvedLineageItem, ...],
+        ]
+        | None
+    ) = None
     if upstream_paths:
         complete, matches = _propagate_routes(
             nodes,
@@ -877,10 +1090,12 @@ def _resolve_leaf_target(
                 hops,
                 _merge_resolved_items(matches),
             )
-        return "artifact_only", "upstream", hops, ()
+        directed_fallback = ("artifact_only", "upstream", hops, ())
 
-    downstream_paths = _shortest_paths(
-        graph.children, source_artifact_id, target_id, max_hops
+    downstream_paths = (
+        []
+        if directed_fallback is not None
+        else _shortest_paths(graph.children, source_artifact_id, target_id, max_hops)
     )
     if downstream_paths:
         complete, matches = _propagate_routes(
@@ -897,9 +1112,36 @@ def _resolve_leaf_target(
                 hops,
                 _merge_resolved_items(matches),
             )
-        return "artifact_only", "downstream", hops, ()
+        directed_fallback = ("artifact_only", "downstream", hops, ())
+
+    linked = links(target_id)
+    linked_matches: tuple[ResolvedLineageItem, ...] = ()
+    if linked is not None and linked.record_complete:
+        linked_matches = _merge_resolved_items(
+            ResolvedLineageItem(
+                artifact_id=target_id,
+                locator=locator,
+                roles=tuple(sorted(linked.keys.get(locator.key(), set()))),
+            )
+            for locator in linked.locators
+        )
+
+    if linked is not None and linked.record_complete and directed_fallback is not None:
+        return "resolved", "linked", linked.hops, linked_matches
+
+    if directed_fallback is not None:
+        return directed_fallback
 
     sibling_routes = _sibling_routes(graph, source_artifact_id, target_id, max_hops)
+    sibling_result: (
+        tuple[
+            Literal["resolved", "artifact_only"],
+            Literal["sibling"],
+            int,
+            tuple[ResolvedLineageItem, ...],
+        ]
+        | None
+    ) = None
     if sibling_routes:
         routes: list[list[_Hop]] = []
         total_hops: int | None = None
@@ -910,9 +1152,34 @@ def _resolve_leaf_target(
             if total_hops is None:
                 total_hops = up_hops + len(down_paths[0]) - 1
         complete, matches = _propagate_routes(nodes, items, routes, target_id)
+        if total_hops is None:
+            raise RuntimeError("Sibling route did not carry a hop count")
         if complete:
-            return "resolved", "sibling", total_hops, _merge_resolved_items(matches)
-        return "artifact_only", "sibling", total_hops, ()
+            sibling_result = (
+                "resolved",
+                "sibling",
+                total_hops,
+                _merge_resolved_items(matches),
+            )
+        else:
+            sibling_result = ("artifact_only", "sibling", total_hops, ())
+
+    if (
+        linked is not None
+        and linked.record_complete
+        and (
+            sibling_result is None
+            or sibling_result[0] == "artifact_only"
+            or linked.hops <= sibling_result[2]
+        )
+    ):
+        return "resolved", "linked", linked.hops, linked_matches
+
+    if sibling_result is not None:
+        return sibling_result
+
+    if linked is not None:
+        return "artifact_only", "linked", linked.hops, ()
 
     return "unrelated", "unrelated", None, ()
 
@@ -924,6 +1191,7 @@ def _resolve_container_target(
     items: Sequence[ItemLocator],
     target: LineageArtifactNode,
     max_hops: int,
+    links: _LinkLookup,
 ) -> ResolvedTargetLineage:
     """Resolve a composite map container by unpacking its layer sources.
 
@@ -953,6 +1221,7 @@ def _resolve_container_target(
             items,
             layer_source_id,
             max_hops,
+            links,
         )
         if layer_status == "unrelated":
             continue
@@ -1016,7 +1285,8 @@ def resolve_lineage(
     The graph is read from ``parent_edges``, ``record_lineage.sources``, and
     ``map_layer_sources``. For each target, the engine follows, in order, the
     shortest upstream path, the shortest downstream path, and the shortest
-    common-ancestor path (minimal total hops, then minimal upward hops), all
+    common-ancestor path (minimal total hops, then minimal upward hops), or a
+    path through an output explicitly marked as a bidirectional relation, all
     bounded by ``max_hops``. Record-level answers require a record-lineage
     document on every hop of a shortest path; a missing document anywhere
     degrades the target to ``artifact_only`` rather than guessing. Composite
@@ -1025,6 +1295,9 @@ def resolve_lineage(
     """
 
     graph = _lineage_graph(nodes)
+    links = _link_lookup(
+        nodes, graph, source_artifact_id, target_artifact_ids, max_hops, items
+    )
     results: dict[UUID, ResolvedTargetLineage] = {}
     for target_id in target_artifact_ids:
         target = nodes.get(target_id)
@@ -1046,6 +1319,7 @@ def resolve_lineage(
                 items,
                 target,
                 max_hops,
+                links,
             )
             continue
         status, relationship, hops, matches = _resolve_leaf_target(
@@ -1055,6 +1329,7 @@ def resolve_lineage(
             items,
             target_id,
             max_hops,
+            links,
         )
         results[target_id] = ResolvedTargetLineage(
             artifact_id=target_id,
@@ -1102,13 +1377,15 @@ def _evaluate_endpoint(
     source_artifact_id: UUID,
     endpoint_id: UUID,
     max_hops: int,
+    links: _LinkLookup,
 ) -> _EndpointEvaluation | None:
     """Best route from the source artifact to one endpoint artifact.
 
     Returns ``(relationship, hops, roles, via_input_ports, record_complete)``.
     ``record_complete`` is true when every hop of at least one shortest path
     carries a record-lineage document linking the two artifacts it connects.
-    Directed routes win over common-ancestor detours, whatever their length.
+    Complete directed routes win first. An explicit relation then wins over an
+    incomplete directed route or a broad common-ancestor route.
     """
 
     def route_is_complete(hop_routes: Iterable[list[_Hop]]) -> bool:
@@ -1131,35 +1408,58 @@ def _evaluate_endpoint(
                     via_input_ports.append(input_port)
         return roles, via_input_ports
 
+    directed_fallback: _EndpointEvaluation | None = None
     downstream_paths = _shortest_paths(
         graph.children, source_artifact_id, endpoint_id, max_hops
     )
     if downstream_paths:
         routes = [_down_hops(path) for path in downstream_paths]
         roles, via_input_ports = route_labels(routes)
-        return (
+        evaluation: _EndpointEvaluation = (
             "downstream",
             len(downstream_paths[0]) - 1,
             tuple(sorted(roles)),
             tuple(via_input_ports),
             route_is_complete(routes),
         )
+        if evaluation[4]:
+            return evaluation
+        directed_fallback = evaluation
 
-    upstream_paths = _shortest_paths(
-        graph.parents, source_artifact_id, endpoint_id, max_hops
+    upstream_paths = (
+        []
+        if directed_fallback is not None
+        else _shortest_paths(graph.parents, source_artifact_id, endpoint_id, max_hops)
     )
     if upstream_paths:
         routes = [_up_hops(path) for path in upstream_paths]
         roles, via_input_ports = route_labels(routes)
-        return (
+        evaluation = (
             "upstream",
             len(upstream_paths[0]) - 1,
             tuple(sorted(roles)),
             tuple(via_input_ports),
             route_is_complete(routes),
         )
+        if evaluation[4]:
+            return evaluation
+        directed_fallback = evaluation
+
+    linked = links(endpoint_id)
+    if linked is not None and linked.record_complete and directed_fallback is not None:
+        return (
+            "linked",
+            linked.hops,
+            linked.roles,
+            linked.input_ports,
+            True,
+        )
+
+    if directed_fallback is not None:
+        return directed_fallback
 
     sibling_routes = _sibling_routes(graph, source_artifact_id, endpoint_id, max_hops)
+    sibling_evaluation: _EndpointEvaluation | None = None
     if sibling_routes:
         routes: list[list[_Hop]] = []
         total_hops = 0
@@ -1169,12 +1469,41 @@ def _evaluate_endpoint(
                     routes.append(_up_hops(up_path) + _down_hops(down_path))
             total_hops = up_hops + len(down_paths[0]) - 1
         roles, via_input_ports = route_labels(routes)
-        return (
+        sibling_evaluation = (
             "sibling",
             total_hops,
             tuple(sorted(roles)),
             tuple(via_input_ports),
             route_is_complete(routes),
+        )
+
+    if (
+        linked is not None
+        and linked.record_complete
+        and (
+            sibling_evaluation is None
+            or not sibling_evaluation[4]
+            or linked.hops <= sibling_evaluation[1]
+        )
+    ):
+        return (
+            "linked",
+            linked.hops,
+            linked.roles,
+            linked.input_ports,
+            True,
+        )
+
+    if sibling_evaluation is not None:
+        return sibling_evaluation
+
+    if linked is not None:
+        return (
+            "linked",
+            linked.hops,
+            linked.roles,
+            linked.input_ports,
+            False,
         )
 
     return None
@@ -1208,7 +1537,7 @@ def find_related_artifacts(
 
     Each candidate is related through itself or, for composite map containers,
     through one of its layer sources; the closest endpoint (minimal hops,
-    then downstream before upstream before sibling) decides the entry's
+    then downstream before upstream before sibling before linked) decides the entry's
     relationship, roles, and input ports. ``has_record_lineage`` is true when
     every hop of a shortest path -- to the candidate itself or to one of its
     layer sources -- carries a record-lineage document linking the artifacts
@@ -1217,6 +1546,9 @@ def find_related_artifacts(
     """
 
     graph = _lineage_graph(nodes)
+    links = _link_lookup(
+        nodes, graph, artifact_id, candidate_artifact_ids, max_hops, ()
+    )
     entries: list[RelatedArtifactEntry] = []
     for candidate_id in candidate_artifact_ids:
         if candidate_id == artifact_id:
@@ -1233,7 +1565,7 @@ def find_related_artifacts(
         has_record_lineage = False
         for endpoint_id in endpoints:
             evaluation = _evaluate_endpoint(
-                nodes, graph, artifact_id, endpoint_id, max_hops
+                nodes, graph, artifact_id, endpoint_id, max_hops, links
             )
             if evaluation is None:
                 continue

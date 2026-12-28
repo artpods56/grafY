@@ -74,7 +74,11 @@ class PythonExecuteOutput(NodeOutput):
 class PythonExecuteNode(
     Node[PythonExecuteConfig, PythonExecuteInput, PythonExecuteOutput]
 ):
-    """Run a Python function in the connected environment using its annotations as input and output ports."""
+    """Run a typed Python function in the connected environment.
+
+    Annotations define the ports. For table rows, optionally declare their
+    sources with lineage.by_key, lineage.explicit or lineage.identity inside run().
+    """
 
     planning_config_fields = ("deterministic_cache",)
     dynamic_ports_config_field = "ports"
@@ -196,6 +200,10 @@ class PythonExecuteNode(
             if self._values is not None and (result.output_files or not outputs):
                 outputs = await deserialize_outputs(
                     request, result, self._values, context
+                )
+            elif result.lineage:
+                raise UserFacingNodeError(
+                    "Python row lineage requires staged table inputs and outputs."
                 )
             return contracts.output_contract.model.model_validate(outputs)
         except UserFacingNodeError:

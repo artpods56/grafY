@@ -71,6 +71,26 @@ describe("parseStageUrl", () => {
     expect(parseStageUrl(params(repeated.toString()))).toEqual(pair);
   });
 
+  it("keeps the review as coordinator when its candidates move to the first pane", () => {
+    const view = roundTrip(
+      "pane=decision-queue:step:candidates,decision-queue:step",
+    );
+
+    expect(view?.panes.p0?.source).toEqual({
+      kind: "decision-queue",
+      nodeId: "step",
+      role: "candidates",
+    });
+    expect(view?.panes.p1?.source).toEqual({
+      kind: "decision-queue",
+      nodeId: "step",
+    });
+    expect(view?.coordinator).toEqual({
+      kind: "decision-queue",
+      nodeId: "step",
+    });
+  });
+
   it("round-trips a column pair and nested rows and columns", () => {
     const column = parseStageUrl(params("pane=card:a,node:b&layout=c(0,1)"));
     expect(column?.root).toMatchObject({

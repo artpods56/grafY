@@ -19,7 +19,11 @@ import {
 import type { FreshnessPane } from "../run/run-freshness-model";
 import { samePaneSource, type PaneSourceOption } from "./pane-source-options";
 import { isStageStep } from "./stage-sources";
-import type { PaneSource, StageView } from "./stage-types";
+import {
+  isDecisionTable,
+  type PaneSource,
+  type StageView,
+} from "./stage-types";
 
 /**
  * What the Stage opens on when `reopenLast()` found nothing to reopen: a
@@ -143,7 +147,7 @@ export function decisionQueueNodeIdOf(
 ): string | null {
   if (!stageView) return null;
   const panes = Object.values(stageView.panes);
-  const queued = panes.find((pane) => pane.source.kind === "decision-queue");
+  const queued = panes.find((pane) => isDecisionTable(pane.source));
   if (!queued || queued.source.kind !== "decision-queue") return null;
   const coordinator = stageView.coordinator;
   return coordinator?.kind === "decision-queue"

@@ -10,6 +10,7 @@ stay distinguishable by exact item keys, not by label.
 
 from hashlib import sha256
 from io import BytesIO
+from collections.abc import Sequence
 from typing import Any, ClassVar, cast, override
 from uuid import UUID, uuid4
 
@@ -31,6 +32,7 @@ from grafy_core.artifacts.lineage import (
     RECORD_LINEAGE_METADATA_KEY,
     ExplicitLineageMapping,
     IdentityLineageMapping,
+    ItemKey,
     ItemLocator,
     LineageArtifactNode,
     LineageSource,
@@ -39,6 +41,7 @@ from grafy_core.artifacts.lineage import (
     PortLineageRegistration,
     RecordLineageDescriptor,
     RecordLineageDocument,
+    RecordLineageMapping,
     ResolvedLineageItem,
     build_record_lineage_document,
     extract_artifact_provenance_parents,
@@ -342,6 +345,14 @@ def test_record_lineage_document_round_trips_int_and_string_keys() -> None:
     assert explicit.pairs == [("r-1", "p-2"), (4, "p-3")]
 
 
+def test_record_lineage_document_defaults_to_derivation() -> None:
+    document = RecordLineageDocument.model_validate(
+        {"output_kind": "row", "sources": [], "mappings": []}
+    )
+
+    assert document.relation is False
+
+
 def test_record_lineage_document_rejects_dangling_source_index() -> None:
     with pytest.raises(ValidationError, match="source index 1"):
         RecordLineageDocument(
@@ -433,6 +444,41 @@ def test_build_record_lineage_document_resolves_ports_and_dedupes_sources() -> N
     assert isinstance(places, IdentityLineageMapping)
     assert places.source_index == 1
     assert places.role == "candidate"
+
+
+def test_build_record_lineage_document_preserves_relation_intent() -> None:
+    registration = PortLineageRegistration(
+        output_kind="row",
+        mappings=(
+            PortIdentityLineage(input_port="left", item_kind="row", count=1),
+            PortIdentityLineage(input_port="right", item_kind="row", count=1),
+        ),
+        relation=True,
+    )
+
+    document = build_record_lineage_document(
+        registration,
+        {
+            "left": (_ref(LEFT_ID, "table.data"),),
+            "right": (_ref(RIGHT_ID, "table.data"),),
+        },
+    )
+
+    assert document is not None
+    assert document.relation is True
+
+
+def test_node_context_records_relation_intent() -> None:
+    context = NodeExecutionContext(workspace_id=WORKSPACE_ID, node_id="links")
+
+    context.record_lineage(
+        "table",
+        output_kind="row",
+        mappings=(PortIdentityLineage(input_port="left", item_kind="row", count=1),),
+        relation=True,
+    )
+
+    assert context.output_lineage["table"].relation is True
 
 
 def test_build_record_lineage_document_skips_unresolved_optional_ports() -> None:
@@ -757,6 +803,521 @@ def test_resolve_sibling_across_a_common_ancestor() -> None:
     )
 
 
+def _link_document(
+    left_id: UUID,
+    right_id: UUID,
+    *,
+    left_pairs: Sequence[tuple[ItemKey, ItemKey]],
+    right_pairs: Sequence[tuple[ItemKey, ItemKey]],
+    relation: bool = True,
+) -> RecordLineageDocument:
+    mappings: list[RecordLineageMapping] = [
+        ExplicitLineageMapping(
+            source_index=0,
+            pairs=list(left_pairs),
+            role="left",
+        ),
+        ExplicitLineageMapping(
+            source_index=1,
+            pairs=list(right_pairs),
+            role="right",
+        ),
+    ]
+    return RecordLineageDocument(
+        output_kind="row",
+        sources=[
+            LineageSource(
+                input_port="left",
+                artifact_id=left_id,
+                artifact_type="table.data",
+                schema_version=1,
+                item_kind="row",
+            ),
+            LineageSource(
+                input_port="right",
+                artifact_id=right_id,
+                artifact_type="table.data",
+                schema_version=1,
+                item_kind="row",
+            ),
+        ],
+        mappings=mappings,
+        relation=relation,
+    )
+
+
+def test_resolve_crosses_an_explicit_relation_in_both_directions() -> None:
+    left_id, right_id, links_id = (uuid4() for _ in range(3))
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0), (1, 1), (2, 1)],
+                right_pairs=[(0, 2), (1, 0), (2, 1)],
+            ),
+        ),
+    }
+
+    forward = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(1)],
+        target_artifact_ids=[right_id],
+    )[right_id]
+    backward = resolve_lineage(
+        nodes,
+        source_artifact_id=right_id,
+        items=[_row(2)],
+        target_artifact_ids=[left_id],
+    )[left_id]
+
+    assert forward.status == "resolved"
+    assert forward.relationship == "linked"
+    assert forward.hops == 2
+    assert [match.locator for match in forward.matches] == [_row(0), _row(1)]
+    assert all(match.roles == ("left", "right") for match in forward.matches)
+    assert backward.status == "resolved"
+    assert backward.relationship == "linked"
+    assert backward.hops == 2
+    assert [match.locator for match in backward.matches] == [_row(0)]
+
+
+def test_resolve_does_not_cross_an_ordinary_common_child() -> None:
+    left_id, right_id, joined_id = (uuid4() for _ in range(3))
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        joined_id: LineageArtifactNode(
+            joined_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 0)],
+                relation=False,
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id],
+    )[right_id]
+
+    assert result.status == "unrelated"
+    assert result.relationship == "unrelated"
+
+
+def test_resolve_composes_relation_links_and_honors_the_hop_bound() -> None:
+    left_id, middle_id, right_id, left_links_id, right_links_id = (
+        uuid4() for _ in range(5)
+    )
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        middle_id: LineageArtifactNode(middle_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        left_links_id: LineageArtifactNode(
+            left_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                middle_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 3)],
+            ),
+        ),
+        right_links_id: LineageArtifactNode(
+            right_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                middle_id,
+                right_id,
+                left_pairs=[(0, 3)],
+                right_pairs=[(0, 7)],
+            ),
+        ),
+    }
+
+    too_close = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id],
+        max_hops=3,
+    )[right_id]
+    results = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id, middle_id],
+        max_hops=4,
+    )
+
+    resolved = results[right_id]
+    assert too_close.status == "unrelated"
+    assert results[middle_id].hops == 2
+    assert [match.locator for match in results[middle_id].matches] == [_row(3)]
+    assert resolved.status == "resolved"
+    assert resolved.relationship == "linked"
+    assert resolved.hops == 4
+    assert [match.locator for match in resolved.matches] == [_row(7)]
+
+
+def test_resolve_relation_excludes_unmapped_provenance_inputs() -> None:
+    left_id, right_id, mapping_id, links_id = (uuid4() for _ in range(4))
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        mapping_id: LineageArtifactNode(mapping_id, "table.data", 1),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            parent_edges=(("mapping", mapping_id),),
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 0)],
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=mapping_id,
+        items=[_row(0)],
+        target_artifact_ids=[left_id],
+    )[left_id]
+
+    assert result.status == "unrelated"
+
+
+def test_explicit_relation_repairs_an_artifact_only_direct_path() -> None:
+    source_id, derived_id, links_id = (uuid4() for _ in range(3))
+    nodes = {
+        source_id: LineageArtifactNode(source_id, "table.data", 1),
+        derived_id: LineageArtifactNode(
+            derived_id,
+            "table.data",
+            1,
+            parent_edges=(("source", source_id),),
+        ),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                source_id,
+                derived_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 4)],
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=source_id,
+        items=[_row(0)],
+        target_artifact_ids=[derived_id],
+    )[derived_id]
+    related = find_related_artifacts(
+        nodes,
+        artifact_id=source_id,
+        candidate_artifact_ids=[derived_id],
+    )
+
+    assert result.status == "resolved"
+    assert result.relationship == "linked"
+    assert [match.locator for match in result.matches] == [_row(4)]
+    assert related[0].relationship == "linked"
+    assert related[0].has_record_lineage
+
+
+def test_shorter_precise_sibling_route_wins_over_a_relation_chain() -> None:
+    shared_id, left_id, bridge_id, right_id, first_links_id, second_links_id = (
+        uuid4() for _ in range(6)
+    )
+    left_document = RecordLineageDocument(
+        output_kind="row",
+        sources=[
+            LineageSource(
+                input_port="source",
+                artifact_id=shared_id,
+                artifact_type="table.data",
+                schema_version=1,
+                item_kind="row",
+            )
+        ],
+        mappings=[IdentityLineageMapping(source_index=0, count=1)],
+    )
+    right_document = left_document.model_copy(deep=True)
+    nodes = {
+        shared_id: LineageArtifactNode(shared_id, "table.data", 1),
+        left_id: LineageArtifactNode(
+            left_id, "table.data", 1, record_lineage=left_document
+        ),
+        bridge_id: LineageArtifactNode(bridge_id, "table.data", 1),
+        right_id: LineageArtifactNode(
+            right_id, "table.data", 1, record_lineage=right_document
+        ),
+        first_links_id: LineageArtifactNode(
+            first_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                bridge_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 0)],
+            ),
+        ),
+        second_links_id: LineageArtifactNode(
+            second_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                bridge_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 0)],
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id],
+    )[right_id]
+    related = find_related_artifacts(
+        nodes,
+        artifact_id=left_id,
+        candidate_artifact_ids=[right_id],
+    )
+
+    assert result.status == "resolved"
+    assert result.relationship == "sibling"
+    assert result.hops == 2
+    assert related[0].relationship == "sibling"
+
+
+def test_direct_relation_wins_a_same_length_sibling_route() -> None:
+    shared_id, left_id, right_id, links_id = (uuid4() for _ in range(4))
+
+    def derived_document() -> RecordLineageDocument:
+        return RecordLineageDocument(
+            output_kind="row",
+            sources=[
+                LineageSource(
+                    input_port="source",
+                    artifact_id=shared_id,
+                    artifact_type="table.data",
+                    schema_version=1,
+                    item_kind="row",
+                )
+            ],
+            mappings=[IdentityLineageMapping(source_index=0, count=1)],
+        )
+
+    nodes = {
+        shared_id: LineageArtifactNode(shared_id, "table.data", 1),
+        left_id: LineageArtifactNode(
+            left_id, "table.data", 1, record_lineage=derived_document()
+        ),
+        right_id: LineageArtifactNode(
+            right_id, "table.data", 1, record_lineage=derived_document()
+        ),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 0)],
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id],
+    )[right_id]
+    related = find_related_artifacts(
+        nodes,
+        artifact_id=left_id,
+        candidate_artifact_ids=[right_id],
+    )
+
+    assert result.status == "resolved"
+    assert result.relationship == "linked"
+    assert result.hops == 2
+    assert related[0].relationship == "linked"
+
+
+def test_relation_composes_with_descendants_and_map_containers() -> None:
+    left_id, right_id, links_id, features_id, map_id = (uuid4() for _ in range(5))
+    feature_document = RecordLineageDocument(
+        output_kind="feature",
+        sources=[
+            LineageSource(
+                input_port="table",
+                artifact_id=right_id,
+                artifact_type="table.data",
+                schema_version=1,
+                item_kind="row",
+            )
+        ],
+        mappings=[IdentityLineageMapping(source_index=0, count=1)],
+    )
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 3)],
+                right_pairs=[(0, 0)],
+            ),
+        ),
+        features_id: LineageArtifactNode(
+            features_id,
+            "geo.features",
+            1,
+            record_lineage=feature_document,
+        ),
+        map_id: LineageArtifactNode(
+            map_id,
+            "geo.map_document",
+            1,
+            map_layer_sources=(("settlements", features_id),),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(3)],
+        target_artifact_ids=[map_id],
+    )[map_id]
+
+    assert result.status == "resolved"
+    assert result.relationship == "linked"
+    assert result.hops == 3
+    assert result.matches == (
+        ResolvedLineageItem(
+            artifact_id=features_id,
+            locator=_feature(0),
+            layer_id="settlements",
+            roles=("left", "right"),
+        ),
+    )
+
+
+def test_relation_unions_matches_across_parallel_shortest_routes() -> None:
+    left_id, right_id, first_links_id, second_links_id = (uuid4() for _ in range(4))
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        first_links_id: LineageArtifactNode(
+            first_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 10)],
+            ),
+        ),
+        second_links_id: LineageArtifactNode(
+            second_links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 20)],
+            ),
+        ),
+    }
+
+    result = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id],
+    )[right_id]
+
+    assert result.status == "resolved"
+    assert result.relationship == "linked"
+    assert {match.locator.key() for match in result.matches} == {10, 20}
+
+
+def test_relation_cycle_stays_bounded_and_uses_the_shortest_link() -> None:
+    left_id, middle_id, right_id, island_id, *link_ids = (uuid4() for _ in range(7))
+    pairs = (
+        (left_id, middle_id, 0),
+        (middle_id, right_id, 1),
+        (left_id, right_id, 2),
+    )
+    nodes = {
+        artifact_id: LineageArtifactNode(artifact_id, "table.data", 1)
+        for artifact_id in (left_id, middle_id, right_id, island_id)
+    }
+    for links_id, (first_id, second_id, second_row) in zip(
+        link_ids, pairs, strict=True
+    ):
+        nodes[links_id] = LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                first_id,
+                second_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, second_row)],
+            ),
+        )
+
+    results = resolve_lineage(
+        nodes,
+        source_artifact_id=left_id,
+        items=[_row(0)],
+        target_artifact_ids=[right_id, island_id],
+        max_hops=16,
+    )
+
+    assert results[right_id].status == "resolved"
+    assert results[right_id].relationship == "linked"
+    assert results[right_id].hops == 2
+    assert [match.locator for match in results[right_id].matches] == [_row(2)]
+    assert results[island_id].status == "unrelated"
+
+
 def _blind_nodes() -> dict[UUID, LineageArtifactNode]:
     top_document = RecordLineageDocument(
         output_kind="row",
@@ -852,6 +1413,39 @@ def test_resolve_reports_unrelated_for_disconnected_or_distant_targets() -> None
 
 
 # --- Related-artifact ranking ---
+
+
+def test_find_related_reports_explicit_relation_routes() -> None:
+    left_id, right_id, links_id = (uuid4() for _ in range(3))
+    nodes = {
+        left_id: LineageArtifactNode(left_id, "table.data", 1),
+        right_id: LineageArtifactNode(right_id, "table.data", 1),
+        links_id: LineageArtifactNode(
+            links_id,
+            "table.data",
+            1,
+            record_lineage=_link_document(
+                left_id,
+                right_id,
+                left_pairs=[(0, 0)],
+                right_pairs=[(0, 2)],
+            ),
+        ),
+    }
+
+    entries = find_related_artifacts(
+        nodes,
+        artifact_id=left_id,
+        candidate_artifact_ids=[right_id],
+    )
+
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.relationship == "linked"
+    assert entry.hops == 2
+    assert entry.has_record_lineage
+    assert entry.roles == ("left", "right")
+    assert entry.via_input_ports == ("left", "right")
 
 
 def test_find_related_ranks_downstream_by_hops_and_unpacks_map_layers() -> None:
@@ -1177,6 +1771,7 @@ async def test_runtime_persists_and_reloads_the_record_lineage_sidecar() -> None
 
     document = await load_record_lineage(row, cast(FileStoragePort, storage))
     assert document is not None
+    assert document.relation is False
     assert document.output_kind == "row"
     assert [source.artifact_id for source in document.sources] == [
         source_ref.artifact_id

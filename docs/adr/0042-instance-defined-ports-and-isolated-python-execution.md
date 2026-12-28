@@ -59,6 +59,26 @@ normal artifact storage. Cancellation signals worker loops, waits for pending
 I/O and attempts container removal before releasing staging files; failed
 removals enter bounded retries and periodic reconciliation.
 
+Table authors may use the sandbox's `lineage` object to declare provenance
+per output port. The optional `lineage.json` archive member contains only
+port names, roles and mapping instructions. Its independent size limit keeps
+large lists of row pairs out of the result manifest. The host checks returned
+tables and original staged inputs, resolves composite keys, and validates row
+bounds and cumulative mapping limits before committing any output. It registers
+the resulting identity slices or explicit pairs through ADR 0031. Only the
+host binds artifact identities. The sandbox cannot grant bidirectional
+traversal between inputs. Omitting the declarations preserves artifact-level
+provenance with no assumption that a transformation kept row order.
+
+The host resolves each Python key reference against its own port. A bare
+string can denote an ID or a display title only when both interpretations
+lead to a single column. `lineage.column_id` selects an exact ID even if a
+different column displays that title. Saved Graph selections retain exact-ID
+precedence because the picker writes an ID. The runtime keeps DataFrame field
+names equal to IDs and carries over unambiguous display titles for retained
+fields from declared sources. It rejects duplicate DataFrame names before
+converting rows to dictionaries, where a repeated name would overwrite data.
+
 Refresh runs the code again by default. With `deterministic_cache` the author
 asserts that identical inputs, code and environment give identical results.
 Planning resolves the image tag to an OCI image ID and pins that ID for both

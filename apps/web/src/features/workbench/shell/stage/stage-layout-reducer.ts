@@ -11,6 +11,7 @@
 import type { CanvasGraph } from "@/lib/api";
 import {
   type LiveToolPatch,
+  isDecisionTable,
   sameLiveToolTarget,
   MAX_SPLIT_RATIO,
   MAX_STAGE_PANES,
@@ -406,13 +407,43 @@ function splitPane(
   return replaceView(state, next, exec);
 }
 
+/** A candidates pane has no current record once its items table leaves. */
+function withoutQueueCompanions(view: StageView, paneId: string): StageView {
+  const parent = view.panes[paneId]?.source;
+  if (!isDecisionTable(parent)) return view;
+  const dropped = new Set<string>();
+  for (const { id, source } of Object.values(view.panes)) {
+    if (
+      id === paneId ||
+      source.kind !== "decision-queue" ||
+      source.nodeId !== parent.nodeId
+    )
+      continue;
+    if (isDecisionTable(source)) return view;
+    dropped.add(id);
+  }
+  if (!dropped.size) return view;
+  return {
+    ...view,
+    root: removeLeaves(view.root, dropped) ?? view.root,
+    panes: omitPanes(view.panes, dropped),
+    activePaneId: dropped.has(view.activePaneId) ? paneId : view.activePaneId,
+    maximizedPaneId:
+      view.maximizedPaneId && dropped.has(view.maximizedPaneId)
+        ? null
+        : view.maximizedPaneId,
+    coordinator:
+      view.coordinator?.kind === "decision-queue" ? null : view.coordinator,
+  };
+}
+
 function closePane(
   state: StageState,
   paneId: string,
   exec: StageExec,
 ): StageState {
-  const view = state.view;
-  if (!view) return state;
+  if (!state.view) return state;
+  const view = withoutQueueCompanions(state.view, paneId);
   const nextRoot = removeLeaf(view.root, paneId);
   if (nextRoot === view.root) return state;
   if (nextRoot === null) return closeRemembering(state, exec);
@@ -484,9 +515,9 @@ function setPaneSource(
   source: PaneSource,
   exec: StageExec,
 ): StageState {
-  const view = state.view;
-  const pane = view?.panes[paneId];
-  if (!view || !pane || sameSource(pane.source, source)) return state;
+  const pane = state.view?.panes[paneId];
+  if (!state.view || !pane || sameSource(pane.source, source)) return state;
+  const view = withoutQueueCompanions(state.view, paneId);
   // Changing a lookup's destinations or follow mode keeps the same result table.
   const sameTable =
     pane.source.kind === "live-tool" &&
@@ -951,7 +982,11 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
     case "review-slot":
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
-      return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+      return (
+        b.kind === "decision-queue" &&
+        a.nodeId === b.nodeId &&
+        a.role === b.role
+      );
     case "live-tool":
       return (
         b.kind === "live-tool" &&

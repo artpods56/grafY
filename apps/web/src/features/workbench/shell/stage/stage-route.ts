@@ -29,6 +29,7 @@ import {
 } from "../../routes";
 import {
   MAX_STAGE_PANES,
+  isDecisionTable,
   type LiveToolSource,
   type PaneSource,
   type SplitAxis,
@@ -216,7 +217,7 @@ function decisionQueueCoordinator(
   sources: readonly PaneSource[],
 ): StageCoordinator | null {
   for (const source of sources) {
-    if (source.kind === "decision-queue") {
+    if (isDecisionTable(source)) {
       return { kind: "decision-queue", nodeId: source.nodeId };
     }
   }
@@ -262,7 +263,7 @@ function encodePaneSource(source: PaneSource): string {
     case "artifact":
       return `artifact:${encodePart(source.ref.artifact_id)}:${encodePart(source.ref.artifact_type)}:${encodePart(String(source.ref.schema_version))}`;
     case "decision-queue":
-      return `decision-queue:${encodePart(source.nodeId)}`;
+      return `decision-queue:${encodePart(source.nodeId)}${source.role ? ":" + source.role : ""}`;
     case "live-tool":
       return encodeLiveTool(source);
     case "review-slot":
@@ -435,8 +436,10 @@ function decodePaneSource(token: string): PaneSource | null {
   if (kind === "flow" && fields.length === 0) {
     return { kind: "flow" };
   }
-  if (kind === "decision-queue" && fields.length === 1 && first) {
-    return { kind: "decision-queue", nodeId: first };
+  if (kind === "decision-queue" && first) {
+    if (fields.length === 1) return { kind: "decision-queue", nodeId: first };
+    if (fields.length === 2 && second === "candidates")
+      return { kind: "decision-queue", nodeId: first, role: second };
   }
   if (kind === "live-tool" && fields.length === 2 && first === "v2") {
     return decodeLiveTool(second);

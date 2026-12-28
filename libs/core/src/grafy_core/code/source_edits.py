@@ -500,8 +500,44 @@ def _rename_output(src: _Source, cls: str, old: str, new: str) -> None:
                 src.replace(src.end(node) - len(old), old, new)
 
 
+def _rename_lineage_port(src: _Source, keyword: str, old: str, new: str) -> None:
+    """Rewrite literal ports in calls to the runtime's lineage object only."""
+    if any("lineage" in _bindings(n) for n in _local_nodes(src.module.body)):
+        return
+    for scope in src.module.body:
+        if not isinstance(scope, ast.FunctionDef):
+            continue
+        if "lineage" in _parameters(scope) or any(
+            "lineage" in _bindings(n) for n in _local_nodes(scope.body)
+        ):
+            continue
+        for node in _local_nodes(scope.body):
+            if not isinstance(node, ast.Call) or not isinstance(
+                node.func, ast.Attribute
+            ):
+                continue
+            owner = node.func.value
+            if not isinstance(owner, ast.Name) or owner.id != "lineage":
+                continue
+            if node.func.attr not in {"identity", "explicit", "by_key"}:
+                continue
+            for arg in node.keywords:
+                if arg.arg != keyword or not isinstance(arg.value, ast.Constant):
+                    continue
+                if arg.value.value != old:
+                    continue
+                start = src.start(arg.value)
+                spelling = src.text[start : src.end(arg.value)]
+                if spelling not in {f"'{old}'", f'"{old}"'}:
+                    raise ValueError(
+                        "Use a plain string literal for the lineage port before renaming."
+                    )
+                src.replace(start + 1, old, new)
+
+
 def rename_references(source: str, old: str, new: str, cls: str | None) -> str:
     src = _Source(source)
+    _rename_lineage_port(src, "output" if cls else "source", old, new)
     if cls:
         _rename_output(src, cls, old, new)
     else:
