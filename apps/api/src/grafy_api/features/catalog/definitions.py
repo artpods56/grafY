@@ -277,13 +277,14 @@ TASKS = (
     TaskDefinition(
         "work_with_lists",
         "Work with lists",
-        "Group items into a list, count them, or take some of them.",
+        "Group items, count them, take a range, or list them in a table.",
         "graph",
         operators=(
             "sequence.collect",
             "sequence.count",
             "sequence.slice",
             "sequence.item_at",
+            "sequence.to_table",
         ),
     ),
     TaskDefinition(

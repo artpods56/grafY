@@ -35,6 +35,7 @@ EXPECTED_BUILTIN_OPERATORS = {
     ("sequence.count", 1),
     ("sequence.slice", 1),
     ("sequence.item_at", 1),
+    ("sequence.to_table", 1),
     ("sequence.apply_corrections", 1),
     ("value.integer", 1),
     ("value.apply_correction", 1),
@@ -81,10 +82,10 @@ def test_builtin_catalog_keeps_artifact_support_without_retired_operators() -> N
         JSON_DATA.key,
     }
     assert registry.artifact_type_owner(JSON_DATA.key) == "schema"
-    # ADR 0022 restores the Sequence family as application code. It depends on
-    # the integer value contract but owns no artifact type of its own.
+    # The Sequence family consumes contracts owned by Value and Table.
     assert "sequence" in {plugin.slug for plugin in registry.plugins}
     assert registry.artifact_type_owner(INTEGER_VALUE.key) != "sequence"
+    assert registry.artifact_type_owner(TABLE_DATA.key) == "table"
     installed_operators = {node.key[0] for node in registry.nodes}
     assert "sequence.collect" in installed_operators
     assert not installed_operators & {

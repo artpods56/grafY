@@ -308,21 +308,30 @@ class ArtifactValues:
             rows = await uow.artifacts.get_many(workspace_id, artifact_ids)
         return {key: row.ref() for key, row in rows.items()}
 
-    async def _row(self, artifact_id: UUID, workspace_id: UUID) -> ArtifactObject:
-        async with self._uow as uow:
-            row = await uow.artifacts.get(workspace_id, artifact_id)
+    def _checked(self, ref: ArtifactRef, row: ArtifactObject | None) -> StoredArtifact:
         if row is None:
-            raise NotFoundError("Artifact", str(artifact_id))
-        return row
-
-    async def open(self, ref: ArtifactRef, workspace_id: UUID) -> StoredArtifact:
-        row = await self._row(ref.artifact_id, workspace_id)
+            raise NotFoundError("Artifact", str(ref.artifact_id))
         if not row.ref().matches(ref):
             raise ArtifactContractError(
                 "Artifact repository returned a different artifact ref for "
                 f"{ref.artifact_id}"
             )
         return StoredArtifact(row=row, storage=self._storage)
+
+    async def open(self, ref: ArtifactRef, workspace_id: UUID) -> StoredArtifact:
+        async with self._uow as uow:
+            row = await uow.artifacts.get(workspace_id, ref.artifact_id)
+        return self._checked(ref, row)
+
+    async def open_many(
+        self, refs: Sequence[ArtifactRef], workspace_id: UUID
+    ) -> list[StoredArtifact]:
+        """Check a batch of references in order, preserving repeated items."""
+        async with self._uow as uow:
+            rows = await uow.artifacts.get_many(
+                workspace_id, {ref.artifact_id for ref in refs}
+            )
+        return [self._checked(ref, rows.get(ref.artifact_id)) for ref in refs]
 
     async def resolve(self, ref: ArtifactRef, workspace_id: UUID) -> object:
         declaration = self._by_key.get(ref.key())

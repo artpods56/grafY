@@ -21,7 +21,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
     ] == [
-        ("essentials", 18, 0),
+        ("essentials", 19, 0),
         ("document_ocr", 3, 3),
         ("ai", 7, 1),
         ("code", 1, 1),
