@@ -578,7 +578,16 @@ const joinKeyFields: readonly SchemaField[] = schemaFields({
           right: {
             type: "string",
             title: "Right key column",
-            "x-grafy-column-from-port": { port: "right" },
+            "x-grafy-column-from-port": {
+              port: "right",
+              alternate: {
+                port: "scans",
+                columns: [
+                  { id: "position", title: "Position", value_type: "integer" },
+                  { id: "filename", title: "Filename", value_type: "text" },
+                ],
+              },
+            },
           },
         },
         required: ["left", "right"],
@@ -617,5 +626,35 @@ describe("table.join composite keys on a canvas card", () => {
     expect(html).toContain('aria-label="Choose Right key column"');
     expect(html).toContain("Add key pair");
     expect(html).toContain('aria-label="Remove key pair 1"');
+  });
+
+  it("accepts a declared scan field in the right-hand picker", () => {
+    const html = renderToStaticMarkup(
+      <CellConfigBand
+        fields={buildSchemaConfigEntries({
+          fields: joinKeyFields,
+          config: { keys: [{ left: "scan_number", right: "position" }] },
+          issues: [],
+        })}
+        tableColumnSources={{
+          left: { kind: "unconnected", portLabel: "Left table" },
+          right: {
+            kind: "declared",
+            sourceLabel: "Volost scans",
+            columns: [
+              { id: "position", title: "Position", value_type: "integer" },
+              { id: "filename", title: "Filename", value_type: "text" },
+            ],
+          },
+        }}
+        tableColumnScope={null}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('value="position"');
+    expect(html).not.toContain("is not in the current table");
+    expect(html).not.toContain("Connect Right table to load columns");
   });
 });

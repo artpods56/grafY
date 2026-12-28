@@ -163,12 +163,14 @@ row carries the selection across both joins. This costs four hops and works
 in both directions. An ordinary join with the same keys leaves the inputs
 independent. Removing either link step removes that route from the graph.
 
-For an existing register and an ordered set of scans, `sequence.to_table`
-exposes one row per item. The `position` column starts at 1 and `filename`
-holds the original basename when available. Join the register's page number
-to `position` with **Links only** and **Many to one** if the page numbers
-match the order of the scans. Otherwise use a mapping table. Position belongs
-to this order and can change when a cover or missing scan is inserted.
+Connect a register to **Left table** and an ordered image list to **Scans**
+on one `table.join`. Choose **Links only** and **Many to one** to link several
+rows to the same image. Match the register's page column to `position` (the
+first scan is 1) or its file column to `filename` (the original basename when
+available). Inserting a cover or missing scan shifts subsequent positions.
+Use an explicit mapping table when neither key describes the correspondence.
+The optional `sequence.to_table` step exposes the same columns as a reusable
+table for other operations on ordered lists.
 The image pane follows each matched artifact by identity. The item index
 within a single image is always 0, even for the fifth scan in a list.
 

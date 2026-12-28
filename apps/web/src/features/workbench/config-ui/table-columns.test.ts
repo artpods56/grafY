@@ -224,6 +224,147 @@ describe("resolvePortTableSources", () => {
     expect(Object.keys(sourcesFor())).toEqual(["input"]);
   });
 
+  it("resolves schema-field ports alongside table-column ports", () => {
+    const mixedSpec = spec(
+      {
+        column: columnField("input"),
+        collection: {
+          type: "string",
+          "x-grafy-schema-field-from-port": {
+            port: "format",
+            kind: "array",
+          },
+        },
+      },
+      [port("input", "Table"), port("format", "Answer format")],
+    );
+
+    const result = sourcesFor({
+      spec: mixedSpec,
+      edges: [
+        {
+          source: "producer",
+          sourcePort: "format",
+          target: "filter",
+          targetPort: "format",
+        },
+      ],
+    });
+
+    expect(result.input).toEqual({
+      kind: "unconnected",
+      portLabel: "Table",
+    });
+    expect(result.format).toMatchObject({
+      kind: "edge",
+      producerNodeId: "producer",
+      producerPort: "format",
+    });
+  });
+
+  it("offers declared columns when the primary input is empty and its alternate is connected", () => {
+    const joinSpec = spec(
+      {
+        right_key: {
+          type: "string",
+          "x-grafy-column-from-port": {
+            port: "right",
+            alternate: {
+              port: "scans",
+              columns: [
+                { id: "position", title: "Position", value_type: "integer" },
+                { id: "filename", title: "Filename", value_type: "text" },
+              ],
+            },
+          },
+        },
+      },
+      [port("right", "Right table"), port("scans", "Scans")],
+    );
+
+    const result = sourcesFor({
+      spec: joinSpec,
+      origins: [
+        {
+          ...origin({
+            toNode: "filter",
+            toPort: "scans",
+            value: {
+              artifact_type: "image.page",
+              index_key: "order_index",
+              item_refs: [
+                {
+                  artifact_id: "scan-1",
+                  artifact_type: "image.page",
+                  schema_version: 1,
+                },
+              ],
+              ordered: true,
+              schema_version: 1,
+            },
+          }),
+          source_card_ids: ["card-scans"],
+        },
+      ],
+      cardTitlesById: { "card-scans": "Volost scans" },
+    });
+
+    expect(result).toEqual({
+      right: {
+        kind: "declared",
+        sourceLabel: "Volost scans",
+        columns: [
+          { id: "position", title: "Position", value_type: "integer" },
+          { id: "filename", title: "Filename", value_type: "text" },
+        ],
+      },
+    });
+  });
+
+  it("keeps a connected primary table ahead of an alternate input", () => {
+    const joinSpec = spec(
+      {
+        right_key: {
+          type: "string",
+          "x-grafy-column-from-port": {
+            port: "right",
+            alternate: {
+              port: "scans",
+              columns: [
+                { id: "position", title: "Position", value_type: "integer" },
+              ],
+            },
+          },
+        },
+      },
+      [port("right"), port("scans")],
+    );
+
+    const result = sourcesFor({
+      spec: joinSpec,
+      edges: [
+        {
+          source: "producer",
+          sourcePort: "rows",
+          target: "filter",
+          targetPort: "right",
+        },
+        {
+          source: "scan-producer",
+          sourcePort: "images",
+          target: "filter",
+          targetPort: "scans",
+        },
+      ],
+    });
+
+    expect(result.right).toMatchObject({
+      kind: "edge",
+      producerNodeId: "producer",
+      producerPort: "rows",
+    });
+  });
+
   it("follows an enabled edge to the step that produced the table", () => {
     expect(
       sourcesFor({

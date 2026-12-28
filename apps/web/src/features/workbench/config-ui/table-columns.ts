@@ -43,6 +43,11 @@ export function outputReviewHints(
 export type PortTableSource =
   | { readonly kind: "unconnected"; readonly portLabel: string }
   | {
+      readonly kind: "declared";
+      readonly columns: readonly PortTableColumn[];
+      readonly sourceLabel: string;
+    }
+  | {
       readonly kind: "origin";
       readonly artifactId: string;
       readonly sourceLabel: string;
@@ -107,18 +112,51 @@ export interface PortTableSourcesInput {
   readonly cardTitlesById?: Readonly<Record<string, string | undefined>>;
 }
 
-function addFieldPorts(field: SchemaField, ports: Set<string>): void {
-  if (field.columnFromPort) ports.add(field.columnFromPort.port);
-  if (field.schemaFieldFromPort) ports.add(field.schemaFieldFromPort.port);
-  if (field.type === "object") {
-    for (const child of field.fields) addFieldPorts(child, ports);
-  } else if (field.type === "object-list") {
-    for (const child of field.itemFields) addFieldPorts(child, ports);
-  } else if (field.type === "discriminated-union") {
-    for (const branch of field.branches) {
-      for (const child of branch.fields) addFieldPorts(child, ports);
+interface SchemaPortReferences {
+  readonly ports: Set<string>;
+  readonly columnSpecs: Map<string, NonNullable<SchemaField["columnFromPort"]>>;
+}
+
+function addFieldPortReferences(
+  field: SchemaField,
+  references: SchemaPortReferences,
+): void {
+  if (field.columnFromPort) {
+    references.ports.add(field.columnFromPort.port);
+    if (!references.columnSpecs.has(field.columnFromPort.port)) {
+      references.columnSpecs.set(
+        field.columnFromPort.port,
+        field.columnFromPort,
+      );
     }
   }
+  if (field.schemaFieldFromPort) {
+    references.ports.add(field.schemaFieldFromPort.port);
+  }
+  if (field.type === "object") {
+    for (const child of field.fields) addFieldPortReferences(child, references);
+  } else if (field.type === "object-list") {
+    for (const child of field.itemFields) {
+      addFieldPortReferences(child, references);
+    }
+  } else if (field.type === "discriminated-union") {
+    for (const branch of field.branches) {
+      for (const child of branch.fields) {
+        addFieldPortReferences(child, references);
+      }
+    }
+  }
+}
+
+function schemaPortReferences(rawSchema: unknown): SchemaPortReferences {
+  const references: SchemaPortReferences = {
+    ports: new Set<string>(),
+    columnSpecs: new Map(),
+  };
+  for (const field of schemaFields(rawSchema)) {
+    addFieldPortReferences(field, references);
+  }
+  return references;
 }
 
 /**
@@ -128,9 +166,7 @@ function addFieldPorts(field: SchemaField, ports: Set<string>): void {
  * to read what is stored there.
  */
 export function portsReferencedBySchema(rawSchema: unknown): string[] {
-  const ports = new Set<string>();
-  for (const field of schemaFields(rawSchema)) addFieldPorts(field, ports);
-  return [...ports];
+  return [...schemaPortReferences(rawSchema).ports];
 }
 
 /** The step a wired input reads from, named the way the canvas names it. */
@@ -182,6 +218,25 @@ function portLabelFor(port: string, input: PortTableSourcesInput): string {
   );
 }
 
+function sourceForPort(
+  port: string,
+  input: PortTableSourcesInput,
+): PortTableSource {
+  const edge = input.edges.find(
+    (candidate) =>
+      candidate.target === input.nodeId &&
+      candidate.targetPort === port &&
+      candidate.enabled !== false,
+  );
+  if (edge) return edgeSource(edge, input);
+  return (
+    originSource(port, input) ?? {
+      kind: "unconnected",
+      portLabel: portLabelFor(port, input),
+    }
+  );
+}
+
 /**
  * Where each column-naming field's table comes from, keyed by input port.
  * An enabled edge wins over a dropped table, because what is wired is what
@@ -191,21 +246,23 @@ export function resolvePortTableSources(
   input: PortTableSourcesInput,
 ): Record<string, PortTableSource> {
   const sources: Record<string, PortTableSource> = {};
-  for (const port of portsReferencedBySchema(input.spec.config_schema)) {
-    const edge = input.edges.find(
-      (candidate) =>
-        candidate.target === input.nodeId &&
-        candidate.targetPort === port &&
-        candidate.enabled !== false,
-    );
-    const origin = edge ? null : originSource(port, input);
+  const references = schemaPortReferences(input.spec.config_schema);
+  for (const port of references.ports) {
+    const primary = sourceForPort(port, input);
+    const alternate = references.columnSpecs.get(port)?.alternate;
+    if (primary.kind !== "unconnected" || !alternate) {
+      sources[port] = primary;
+      continue;
+    }
+    const alternateSource = sourceForPort(alternate.port, input);
     sources[port] =
-      edge !== undefined
-        ? edgeSource(edge, input)
-        : (origin ?? {
-            kind: "unconnected",
-            portLabel: portLabelFor(port, input),
-          });
+      alternateSource.kind !== "unconnected"
+        ? {
+            kind: "declared",
+            columns: alternate.columns,
+            sourceLabel: alternateSource.sourceLabel,
+          }
+        : primary;
   }
   return sources;
 }
