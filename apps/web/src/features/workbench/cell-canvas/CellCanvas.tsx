@@ -3128,6 +3128,7 @@ export function CellCanvas({
             {...baseProps}
             surface={surface}
             onRemoveMember={editable ? onCollectionRemoveMember : undefined}
+            onReorderPlug={editable ? onOperatorReorderPlug : undefined}
           />,
         );
       case "graph": {

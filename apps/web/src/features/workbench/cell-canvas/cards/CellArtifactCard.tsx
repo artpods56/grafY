@@ -20,7 +20,6 @@ import {
   Type,
   Ungroup,
   Workflow,
-  X,
 } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 
@@ -154,6 +153,9 @@ import {
 import { PUNCHED_LABEL_INSET } from "../punched-port";
 import {
   CellCardShell,
+  PlugActions,
+  usePlugMoveStatus,
+  type CellOperatorCardProps,
   cellCardMarks as m,
   plateRowTop,
   punchedHoleMask,
@@ -767,8 +769,6 @@ const s = stylex.create({
   mapFrame: {
     objectFit: "cover",
   },
-  // Keeps its width, so a far card's rows do not move.
-  unseen: { visibility: "hidden" },
   memberRow: {
     display: "flex",
     alignItems: "center",
@@ -3172,6 +3172,7 @@ export const CellArtifactCard = React.memo(CellArtifactCardImpl);
 
 export interface CellCollectionCardProps extends CellCardBaseProps {
   surface: CollectionCardSurfaceData;
+  onReorderPlug?: CellOperatorCardProps["onReorderPlug"];
   onRemoveMember?: (cardId: string, memberId: string) => void;
 }
 
@@ -3179,6 +3180,8 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
   const { card, surface, onRemoveMember } = props;
   const state = useResolvedCardState(card.id, props);
   const count = surface.members.length;
+  const plugMove = usePlugMoveStatus();
+  const reorder = !props.passive && count > 1 ? props.onReorderPlug : undefined;
   // Each member row matches the port row pitch, starting cleanly under the
   // 23px strip on its port's row. Punched, it runs between the member's hole
   // and the output's, so every row keeps one column.
@@ -3209,6 +3212,7 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
         </>
       }
     >
+      {reorder ? plugMove.status : null}
       {surface.members.map((member, index) => (
         <div
           key={member.id}
@@ -3235,17 +3239,29 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
               {member.meta}
             </span>
           ) : null}
-          {onRemoveMember ? (
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              xstyle={props.passive ? s.unseen : null}
-              label={`Remove ${member.label}`}
-              onPointerDown={stopCardDrag}
-              onClick={() => onRemoveMember(card.id, member.id)}
-            >
-              <X size={11} />
-            </IconButton>
+          {!props.passive && (reorder || onRemoveMember) ? (
+            <PlugActions
+              label={`${member.label} #${index + 1}`}
+              index={index}
+              count={count}
+              announce={plugMove.announce}
+              onRemove={
+                onRemoveMember && (() => onRemoveMember(card.id, member.id))
+              }
+              onMove={
+                reorder &&
+                ((to) => {
+                  const neighbour = surface.members[to];
+                  if (!neighbour) return false;
+                  return reorder(
+                    card.id,
+                    COLLECTION_PORT,
+                    member.id,
+                    neighbour.portIndex,
+                  );
+                })
+              }
+            />
           ) : null}
         </div>
       ))}

@@ -612,6 +612,8 @@ export interface ArtifactCardSurfaceData {
 
 export interface CollectionCardMemberSpec {
   id: string;
+  /** Zero-based position on the items port, including unconnected plugs. */
+  portIndex: number;
   label: string;
   artifactTypeId: string;
   typeLabel: string;
