@@ -1,7 +1,15 @@
 "use client";
 
+import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  GripVertical,
+  RotateCcw,
+} from "lucide-react";
 
 import type { GeoRenderLayer } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -11,6 +19,13 @@ import { Slider } from "@/components/ui/slider";
 
 import { clampedNumberChange } from "./control-primitives";
 import type { LookupPinGroup } from "./edit-overlay";
+import {
+  layerDropIndex,
+  reduceLayerDrag,
+  type LayerDrag,
+  type LayerDragAction,
+  type LayerDropSide,
+} from "./layer-order";
 import { s } from "./styles";
 import {
   CategorizedPointControls,
@@ -27,6 +42,12 @@ const local = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
+  draggable: { cursor: "grab", ":active": { cursor: "grabbing" } },
+  grip: { flexShrink: 0, color: tokens.colorSubtle },
+  name: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  dragging: { opacity: 0.45 },
+  above: { boxShadow: `inset 0 2px 0 ${tokens.colorAccent}` },
+  below: { boxShadow: `inset 0 -2px 0 ${tokens.colorAccent}` },
   overlayHeading: {
     display: "flex",
     alignItems: "baseline",
@@ -115,7 +136,49 @@ export function LookupOverlayInspector({
   );
 }
 
-export function LayerInspector({
+export function LayerList({
+  layers,
+  expandedLayerId,
+  onToggle,
+  onChange,
+  onMove,
+  onReset,
+}: {
+  layers: readonly GeoRenderLayer[];
+  expandedLayerId: string | null;
+  onToggle: (id: string) => void;
+  onChange: (index: number, layer: GeoRenderLayer) => void;
+  onMove: (from: number, to: number) => void;
+  onReset: (index: number, id: string) => void;
+}) {
+  const [drag, dispatch] = React.useReducer(reduceLayerDrag, { kind: "idle" });
+  // Keep the draw indices for edits and numbering. Only the rows are reversed.
+  const rows = layers.map((layer, index) => (
+    <LayerInspector
+      key={layer.id}
+      layer={layer}
+      index={index}
+      count={layers.length}
+      expanded={expandedLayerId === layer.id}
+      onExpandedChange={() => onToggle(layer.id)}
+      onChange={(next) => onChange(index, next)}
+      onMove={onMove}
+      onReset={() => onReset(index, layer.id)}
+      drag={drag}
+      dispatch={dispatch}
+    />
+  ));
+  return <div>{rows.reverse()}</div>;
+}
+
+function dropSide(event: React.DragEvent<HTMLElement>): LayerDropSide {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientY < rect.top + rect.height / 2 ? "above" : "below";
+}
+
+function LayerInspector({
+  drag,
+  dispatch,
   layer,
   index,
   count,
@@ -125,40 +188,100 @@ export function LayerInspector({
   onMove,
   onReset,
 }: {
+  drag: LayerDrag;
+  dispatch: React.Dispatch<LayerDragAction>;
   layer: GeoRenderLayer;
   index: number;
   count: number;
   expanded: boolean;
   onExpandedChange: () => void;
   onChange: (layer: GeoRenderLayer) => void;
-  onMove: (direction: -1 | 1) => void;
+  onMove: (from: number, to: number) => void;
   onReset: () => void;
 }) {
+  const dragging = drag.kind === "dragging";
+  const side =
+    dragging && drag.target?.index === index ? drag.target.side : null;
   return (
-    <section {...stylex.props(s.layer)}>
+    <section
+      {...stylex.props(
+        s.layer,
+        dragging && drag.from === index && local.dragging,
+        side === "above" && local.above,
+        side === "below" && local.below,
+      )}
+      onDragOver={(event) => {
+        if (!dragging) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "move";
+        dispatch({ type: "over", index, side: dropSide(event) });
+      }}
+      onDragLeave={(event) => {
+        if (
+          !dragging ||
+          (event.relatedTarget instanceof Node &&
+            event.currentTarget.contains(event.relatedTarget))
+        )
+          return;
+        dispatch({ type: "leave", index });
+      }}
+      onDrop={(event) => {
+        if (!dragging) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const to = layerDropIndex(drag.from, index, dropSide(event));
+        dispatch({ type: "end" });
+        if (to !== drag.from) onMove(drag.from, to);
+      }}
+    >
       <div {...stylex.props(s.layerHeader)}>
         <Button
           variant="ghost"
           size="xs"
           aria-expanded={expanded}
           title={layer.title}
-          xstyle={local.disclosure}
+          draggable={count > 1}
+          onDragStart={(event) => {
+            if (count < 2) return;
+            // The map shell cancels native drags outside these handles.
+            event.stopPropagation();
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData(
+              "application/x-grafy-map-layer",
+              layer.id,
+            );
+            dispatch({ type: "start", index });
+          }}
+          onDragEnd={() => dispatch({ type: "end" })}
+          xstyle={[local.disclosure, count > 1 && local.draggable]}
           onClick={onExpandedChange}
         >
-          {index + 1}. {layer.title}
+          {count > 1 ? (
+            <span
+              aria-hidden="true"
+              title="Drag to reorder"
+              {...stylex.props(local.grip)}
+            >
+              <GripVertical size={13} />
+            </span>
+          ) : null}
+          <span {...stylex.props(local.name)}>
+            {index + 1}. {layer.title}
+          </span>
         </Button>
         <span {...stylex.props(s.layerActions)}>
           <IconButton
             label={`Move ${layer.title} down in the map stack`}
             disabled={index === 0}
-            onClick={() => onMove(-1)}
+            onClick={() => onMove(index, index - 1)}
           >
             <ArrowDown size={12} />
           </IconButton>
           <IconButton
             label={`Move ${layer.title} up in the map stack`}
             disabled={index === count - 1}
-            onClick={() => onMove(1)}
+            onClick={() => onMove(index, index + 1)}
           >
             <ArrowUp size={12} />
           </IconButton>

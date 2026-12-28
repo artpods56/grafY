@@ -53,7 +53,7 @@ import {
   type GeoMapToolMode,
   type GeoPoint,
 } from "./edit-overlay";
-import { LayerInspector, LookupOverlayInspector } from "./LayerInspector";
+import { LayerList, LookupOverlayInspector } from "./LayerInspector";
 import {
   applyInteractionOverrides,
   applyLayerOverrides,
@@ -1418,16 +1418,14 @@ export function GeoMapPreview({
     [],
   );
 
-  const moveLayer = React.useCallback((index: number, direction: -1 | 1) => {
+  const moveLayer = React.useCallback((from: number, to: number) => {
     setLayers((current) => {
-      const nextIndex = index + direction;
-      if (nextIndex < 0 || nextIndex >= current.length) return current;
+      const moved = current[from];
+      if (!moved || from === to || to < 0 || to >= current.length)
+        return current;
       const next = [...current];
-      const moved = next[index];
-      const neighbour = next[nextIndex];
-      if (!moved || !neighbour) return current;
-      next[index] = neighbour;
-      next[nextIndex] = moved;
+      next.splice(from, 1);
+      next.splice(to, 0, moved);
       return next;
     });
   }, []);
@@ -1576,30 +1574,6 @@ export function GeoMapPreview({
   }, []);
   const layerInspector = React.useMemo(() => {
     if (!inspectorOpen) return null;
-    // Keep MapLibre's bottom-to-top indices for edits and numbering. Reverse
-    // only the rows so the topmost layer appears first in both inspectors.
-    const rows = layers.map((layer, index) => (
-      <LayerInspector
-        key={layer.id}
-        layer={layer}
-        index={index}
-        count={layers.length}
-        expanded={expandedLayerId === layer.id}
-        onExpandedChange={() =>
-          setExpandedLayerId((current) =>
-            current === layer.id ? null : layer.id,
-          )
-        }
-        onChange={(next) => updateLayer(index, next)}
-        onMove={(direction) => moveLayer(index, direction)}
-        onReset={() => {
-          const original = descriptor.layers.find(
-            (candidate) => candidate.id === layer.id,
-          );
-          if (original) updateLayer(index, cloneLayer(original));
-        }}
-      />
-    ));
     return (
       <>
         {lookupGroups.length ? (
@@ -1609,7 +1583,21 @@ export function GeoMapPreview({
             onToggle={toggleLookupGroup}
           />
         ) : null}
-        {rows.reverse()}
+        <LayerList
+          layers={layers}
+          expandedLayerId={expandedLayerId}
+          onToggle={(id) =>
+            setExpandedLayerId((current) => (current === id ? null : id))
+          }
+          onChange={updateLayer}
+          onMove={moveLayer}
+          onReset={(index, id) => {
+            const original = descriptor.layers.find(
+              (candidate) => candidate.id === id,
+            );
+            if (original) updateLayer(index, cloneLayer(original));
+          }}
+        />
       </>
     );
   }, [

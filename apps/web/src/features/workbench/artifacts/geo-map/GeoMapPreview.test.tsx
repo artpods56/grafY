@@ -343,6 +343,7 @@ describe("GeoMapPreview", () => {
     expect(inspector()).toBeNull();
     await click("1 layer", controls);
     expect(layers?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("1. Survey scan")?.draggable).toBe(false);
     expect(inspector()?.textContent).toContain("Survey scan");
     await click("1 layer", controls);
     expect(inspector()).toBeNull();
@@ -787,6 +788,88 @@ describe.each(["card", "pane"])("GeoMapPreview layer order in a %s", (host) => {
       );
     },
   );
+
+  function dragEvent(type: string, clientY = 0) {
+    // jsdom has no DragEvent. Give the mouse event the transfer fields used by the inspector.
+    return Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientY }),
+      {
+        dataTransfer: { setData: vi.fn() },
+      },
+    );
+  }
+
+  it.each([
+    ["1. Terrain", "3. Labels", "above", ["Roads", "Labels", "Terrain"]],
+    ["3. Labels", "1. Terrain", "below", ["Labels", "Terrain", "Roads"]],
+    ["1. Terrain", "3. Labels", "below", ["Roads", "Terrain", "Labels"]],
+    ["3. Labels", "1. Terrain", "above", ["Terrain", "Labels", "Roads"]],
+  ] as const)(
+    "drags %s to %s and inserts it %s the target",
+    (from, target, side, drawOrder) => {
+      const handle = button(from);
+      const row = button(target)?.closest("section");
+      if (!handle || !row) throw new Error("Missing layer row");
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 100, 240, 40),
+      );
+      const clientY = side === "above" ? 110 : 130;
+      const start = dragEvent("dragstart");
+      const over = dragEvent("dragover", clientY);
+
+      act(() => {
+        handle.dispatchEvent(start);
+      });
+      act(() => {
+        row.dispatchEvent(over);
+      });
+
+      expect(handle.draggable).toBe(true);
+      expect(start.defaultPrevented).toBe(false);
+      expect(over.defaultPrevented).toBe(true);
+      expect(row.classList.contains(side)).toBe(true);
+      expect(map.moveLayer).not.toHaveBeenCalled();
+
+      act(() => {
+        row.dispatchEvent(dragEvent("drop", clientY));
+      });
+
+      expect(row.classList.contains(side)).toBe(false);
+      expect(inspectorRows()).toEqual([
+        `3. ${drawOrder[2]}`,
+        `2. ${drawOrder[1]}`,
+        `1. ${drawOrder[0]}`,
+      ]);
+      expect(map.moveLayer.mock.calls).toEqual(
+        drawOrder.map((name) => [`grafy-geo-${name.toLowerCase()}-raster`]),
+      );
+    },
+  );
+
+  it("cancels the drag without accepting a later external drop", () => {
+    const handle = button("3. Labels");
+    const row = button("1. Terrain")?.closest("section");
+    if (!handle || !row) throw new Error("Missing layer row");
+    act(() => {
+      handle.dispatchEvent(dragEvent("dragstart"));
+    });
+    act(() => {
+      row.dispatchEvent(dragEvent("dragover"));
+    });
+
+    act(() => {
+      handle.dispatchEvent(dragEvent("dragend"));
+    });
+    const drop = dragEvent("drop");
+    act(() => {
+      row.dispatchEvent(drop);
+    });
+
+    expect(row.classList.contains("below")).toBe(false);
+    expect(drop.defaultPrevented).toBe(false);
+    expect(inspectorRows()).toEqual(["3. Labels", "2. Roads", "1. Terrain"]);
+    expect(map.moveLayer).not.toHaveBeenCalled();
+  });
 
   it("restores the original stack on Reset all", async () => {
     await click("Move Roads up in the map stack");
