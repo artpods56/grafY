@@ -116,6 +116,7 @@ def test_sequence_plugin_registers_all_nodes_without_artifact_types() -> None:
         ("sequence.slice", 1),
         ("sequence.item_at", 1),
         ("sequence.apply_corrections", 1),
+        ("sequence.to_table", 1),
     ]
     assert [registration.title for registration in sequence_registrations] == [
         "Group into a list",
@@ -123,6 +124,7 @@ def test_sequence_plugin_registers_all_nodes_without_artifact_types() -> None:
         "Take a range",
         "Pick one",
         "Corrections",
+        "List items in a table",
     ]
     assert sequence_registrations[0].description == (
         "Keeps pages or files together, in the order you add them. Every "
