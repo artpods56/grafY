@@ -18,7 +18,11 @@ import { isSelectArea } from "../authoring/tiff-window-commands";
 import { readTiffWindow } from "../artifacts/tiff-window";
 import type { NodeRegistry, NodeSpec, Port, ServiceContract } from "@/lib/api";
 
-import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
+import {
+  DEFAULT_ARTIFACT_CARD_WIDTH,
+  cardArtifactRefs,
+  type ArtifactCardValue,
+} from "../artifacts/artifact-card";
 import {
   BODY_HEIGHT_MIN,
   DEFAULT_NODE_PLACEMENT_HEIGHT,
@@ -112,6 +116,7 @@ import {
   MIN_CARD_WIDTH_CELLS,
   MIN_OPERATOR_HEIGHT_CELLS,
   PLUG_SEPARATOR,
+  cardArtifactValue,
   collectionTypeLabel,
   cellOriginFromWorld,
   portArtifactType,
@@ -297,6 +302,106 @@ function connectionsByNode(document: AuthoredGraphDocument) {
   return byNode;
 }
 
+function exactOriginCardKey(
+  value: ArtifactCardValue | null | undefined,
+): string | null {
+  if (!value) return null;
+  const refs = cardArtifactRefs(value);
+  if (refs.length === 0) return null;
+  const ids = refs
+    .map((ref) => ref.artifact_id)
+    .sort()
+    .join(",");
+  const shape = "item_refs" in value ? "many" : "one";
+  return `${value.artifact_type}@${value.schema_version}:${shape}:${ids}`;
+}
+
+function indexOriginCardTitles(cards: AuthoredGraphDocument["cards"]) {
+  const cardsById = new Map<string, AuthoredGraphDocument["cards"][number]>();
+  const titlesByArtifacts = new Map<string, string | null>();
+  for (const card of cards) {
+    cardsById.set(card.id, card);
+    const key = exactOriginCardKey(cardArtifactValue(card));
+    if (!key) continue;
+    if (titlesByArtifacts.has(key)) {
+      titlesByArtifacts.set(key, null);
+      continue;
+    }
+    titlesByArtifacts.set(key, card.title?.trim() || null);
+  }
+  return { cardsById, titlesByArtifacts };
+}
+
+function originCardTitle(origin: AuthoredGraphOrigin, sources: PlugSources) {
+  if (origin.source_card_ids != null) {
+    if (origin.source_card_ids.length !== 1) return undefined;
+    const cardId = origin.source_card_ids[0];
+    return cardId
+      ? sources.cardsById.get(cardId)?.title?.trim() || undefined
+      : undefined;
+  }
+  const key = exactOriginCardKey(origin.value);
+  if (!key) return undefined;
+  return sources.titlesByArtifacts.get(key) ?? undefined;
+}
+
+interface PlugSources {
+  nodes: ReadonlyMap<
+    string,
+    { node: AuthoredGraphNode; spec: NodeSpec | undefined }
+  >;
+  cardsById: ReadonlyMap<string, AuthoredGraphDocument["cards"][number]>;
+  titlesByArtifacts: ReadonlyMap<string, string | null>;
+  catalog: NodeRegistry["artifact_types"];
+}
+
+function plugConnectionMeta(connection: PlugConnection, sources: PlugSources) {
+  if ("value" in connection) {
+    const { value } = connection;
+    const type = {
+      id: value.artifact_type,
+      schema_version: value.schema_version,
+    };
+    const label =
+      originCardTitle(connection, sources) ??
+      formatArtifactTypeLabel(type, sources.catalog);
+    const count = "item_refs" in value ? value.item_refs.length : null;
+    const connectionMeta =
+      count === null
+        ? label
+        : `${label} · ${count} ${count === 1 ? "item" : "items"}`;
+    const typeKey = artifactTypeKey(type);
+    return {
+      connectionMeta,
+      ...(label !== typeKey
+        ? { connectionMetaTitle: `${connectionMeta} · ${typeKey}` }
+        : {}),
+    };
+  }
+
+  const source = sources.nodes.get(connection.from_node);
+  const title = source?.node.config?.title;
+  const name = typeof title === "string" ? title.trim() : "";
+  const port = source?.spec?.outputs.find(
+    (output) => output.name === connection.from_port,
+  );
+  const output = `${source?.spec?.title || "Step"} → ${port?.title || connection.from_port}`;
+  const off = connection.enabled === false ? " · off" : "";
+  return {
+    connectionMeta: `${name || output}${off}`,
+    ...(name ? { connectionMetaTitle: `${name} · ${output}${off}` } : {}),
+  };
+}
+
+function plugOrderHint(operatorId: string, portName: string) {
+  if (operatorId === "gis.map.compose" && portName === "layers")
+    return "Drawn bottom to top";
+  if (operatorId === "gis.map.raster_mosaic" && portName === "rasters")
+    return "Stacked bottom to top";
+  if (operatorId === "eval.compare" && portName === "summaries")
+    return "#1 is baseline";
+}
+
 /**
  * Ports of a node, {@link PORT_ROW_PITCH} rows apart. An operator's fixed
  * ports pair up by row from {@link FIRST_PORT_ROW} and its instance plugs
@@ -311,6 +416,7 @@ function nodePorts(
   spec: NodeSpec | undefined,
   connections: ReadonlyMap<string, PlugConnection> | undefined,
   isCollection: boolean,
+  sources: PlugSources,
   effectiveOutputShapes: ReadonlyMap<string, Port["shape"]> | undefined,
   serviceContracts?: readonly ServiceContract[],
   configPorts: readonly ConfigBandPort[] = [],
@@ -433,10 +539,14 @@ function nodePorts(
         required: port.required,
       });
       nextRow += PORT_ROW_PITCH;
+      const connection = connections?.get(id);
       return {
         plugId: plug.id,
         label,
-        connected: connections?.has(id) ?? false,
+        connected: !!connection,
+        ...(connection && !isCollection
+          ? plugConnectionMeta(connection, sources)
+          : {}),
       };
     });
     if (canAdd || plugs.length > 0) {
@@ -446,6 +556,7 @@ function nodePorts(
         artifactTypeId,
         shape: port.shape,
         startRowOffset,
+        orderHint: plugOrderHint(node.operator_id, port.name),
         plugs,
         canAdd,
       });
@@ -685,6 +796,12 @@ export function buildOperatorCardsAndSurfaces(
       { node, spec: specsByNode.get(node.id) },
     ]),
   );
+  const originCards = indexOriginCardTitles(document.cards);
+  const plugSources = {
+    nodes: sources,
+    ...originCards,
+    catalog: registry.artifact_types,
+  };
   const columnNodes = document.nodes.map((node) => ({
     id: node.id,
     title: specsByNode.get(node.id)?.title || node.operator_id,
@@ -730,6 +847,7 @@ export function buildOperatorCardsAndSurfaces(
       spec,
       nodeConnections,
       isCollection,
+      plugSources,
       isCollection ? undefined : nodeSemantics?.effectiveOutputShapes,
       registry.service_contracts,
       configPlacement?.portBand,

@@ -79,6 +79,37 @@ function state(): WorkbenchAuthoringState {
 }
 
 describe("Workbench authored document adapter", () => {
+  it("keeps execution overlays for a direct move clamped to the current position", () => {
+    const before = state();
+    const input_plugs = [
+      { id: "x", port: "labels" },
+      { id: "a", port: "layers" },
+      { id: "b", port: "layers" },
+    ];
+    before.document = {
+      ...before.document,
+      nodes: [{ ...source, input_plugs }, target],
+    };
+
+    const after = reduceWorkbenchAuthoringState(before, {
+      kind: "apply_commands",
+      commands: [
+        {
+          kind: "reorder_input_plug",
+          node_id: "source",
+          port: "layers",
+          plug_id: "b",
+          to_index: 10,
+        },
+      ],
+    });
+
+    expect(after.error).toBeNull();
+    expect(after.document).toBe(before.document);
+    expect(after.nodeOverlays.source).toBe(before.nodeOverlays.source);
+    expect(after.nodeOverlays.target).toBe(before.nodeOverlays.target);
+  });
+
   it("authors a deployed family at the requested insertion position", () => {
     const data = createWorkflowNodeData({
       pack_slugs: [],

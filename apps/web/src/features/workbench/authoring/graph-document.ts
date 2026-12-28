@@ -145,6 +145,7 @@ export type GraphCommand =
       readonly node_id: string;
       readonly port: string;
       readonly plug_id: string;
+      /** Final zero-based position among plugs on this port. */
       readonly to_index: number;
     }
   | {
@@ -466,6 +467,28 @@ function readersOfRemovedNodes(
   );
 }
 
+function inputPlugMove(
+  document: AuthoredGraphDocument,
+  command: Extract<GraphCommand, { kind: "reorder_input_plug" }>,
+) {
+  const node = itemOrThrow(document.nodes, command.node_id, "node");
+  const positions: number[] = [];
+  const plugs: InputPlug[] = [];
+  for (const [index, plug] of node.input_plugs.entries()) {
+    if (plug.port !== command.port) continue;
+    positions.push(index);
+    plugs.push(plug);
+  }
+  const from = plugs.findIndex((plug) => plug.id === command.plug_id);
+  if (from === -1) {
+    throw new Error(
+      `Graph command targets missing input plug ${command.plug_id}`,
+    );
+  }
+  const to = Math.max(0, Math.min(command.to_index, plugs.length - 1));
+  return from === to ? null : { positions, plugs, from, to };
+}
+
 /** Return the runtime execution scope affected by one authored command. */
 export function executionInvalidatedNodeIds(
   document: AuthoredGraphDocument,
@@ -476,12 +499,15 @@ export function executionInvalidatedNodeIds(
     case "update_node_configuration_and_input_plugs":
     case "add_input_plug":
     case "remove_input_plug":
-    case "reorder_input_plug":
     case "set_input_plugs":
     case "bind_artifact_type":
     case "reset_artifact_type_binding":
     case "refresh_node":
       return executionDescendants(document, [command.node_id]);
+    case "reorder_input_plug":
+      return inputPlugMove(document, command)
+        ? executionDescendants(document, [command.node_id])
+        : new Set();
     case "add_edge":
       return executionDescendants(document, [command.edge.to_node]);
     case "update_edge": {
@@ -941,21 +967,20 @@ export function applyGraphCommandNormalized(
         node.input_plugs.filter((plug) => plug.id !== command.plug_id),
       );
     }
-    case "reorder_input_plug":
+    case "reorder_input_plug": {
+      const move = inputPlugMove(document, command);
+      if (!move) return document;
+      const { positions, plugs, from, to } = move;
+      const [moved] = plugs.splice(from, 1);
+      plugs.splice(to, 0, moved!);
       return updateNode(document, command.node_id, (node) => {
-        const moved = node.input_plugs.find(
-          (plug) => plug.id === command.plug_id && plug.port === command.port,
-        );
-        if (!moved) {
-          throw new Error(
-            `Graph command targets missing input plug ${command.plug_id}`,
-          );
+        const input_plugs = [...node.input_plugs];
+        for (const [index, position] of positions.entries()) {
+          input_plugs[position] = plugs[index]!;
         }
-        const plugs = node.input_plugs.filter((plug) => plug !== moved);
-        const index = Math.max(0, Math.min(command.to_index, plugs.length));
-        plugs.splice(index, 0, moved);
-        return { ...node, input_plugs: plugs };
+        return { ...node, input_plugs };
       });
+    }
     case "set_input_plugs":
       return withInputPlugs(document, command.node_id, command.input_plugs);
     case "update_node_configuration_and_input_plugs":
@@ -1139,8 +1164,7 @@ export function applyGraphCommand(
   document: AuthoredGraphDocument,
   command: GraphCommand,
 ): AuthoredGraphDocument {
-  return applyGraphCommandNormalized(
-    authoredGraphDocument(createCanvasDraft(document)),
-    command,
-  );
+  const normalized = authoredGraphDocument(createCanvasDraft(document));
+  const next = applyGraphCommandNormalized(normalized, command);
+  return next === normalized ? document : next;
 }

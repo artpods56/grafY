@@ -67,19 +67,13 @@ import type { ReviewTarget } from "../review/use-review-route";
 import { useDecisionLeave } from "../review/useDecisionLeave";
 import { useDecisionRefresh } from "../review/useDecisionRefresh";
 import { useReviewSession } from "../review/useReviewSession";
-import type {
-  RunButtonModel,
-  RunInstanceFacts,
-  RunStepFacts,
-} from "../run/run-button-model";
+import type { RunInstanceFacts } from "../run/run-button-model";
 import {
   isExpensiveStep,
-  runFreshness,
   staleReason,
   staleReasonText,
   type SavedCause,
 } from "../run/run-freshness-model";
-import { StageFreshnessBar } from "./StageFreshnessBar";
 import { usePlaceLookupProvisioning } from "../use-place-lookup-provisioning";
 import { useStageLineageLinks } from "../../artifacts/selection-links/useStageLineageLinks";
 import { cheapDownstreamTargets } from "./decision-queue-model";
@@ -193,9 +187,6 @@ export interface StageSessionOwnerProps {
   ) => Promise<AuthoringCommitResult>;
   readonly registry: NodeRegistry | undefined;
   readonly nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>;
-  readonly runModel?: RunButtonModel;
-  readonly runSteps?: readonly RunStepFacts[];
-  readonly expensiveSteps?: ReadonlySet<string>;
   readonly runStates: Readonly<Record<string, RunInstanceFacts>>;
   readonly savedStale: ReadonlyMap<string, SavedCause>;
   readonly recordSavedFreshness: (
@@ -309,9 +300,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     commitAuthoringCommands,
     registry,
     nodeInstanceStates,
-    runModel,
-    runSteps,
-    expensiveSteps,
     runStates,
     savedStale,
     recordSavedFreshness,
@@ -1594,31 +1582,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     };
   });
 
-  const freshnessPanes = stageFreshnessPanes(
-    stageView,
-    cardLayer.edges,
-    stageOptions,
-  );
-  const freshness =
-    !useMode && stageView && runModel && runSteps && expensiveSteps
-      ? runFreshness({
-          run: runModel,
-          steps: runSteps,
-          states: runStates,
-          expensive: expensiveSteps,
-          panes: freshnessPanes,
-          saved: savedStale,
-        })
-      : null;
-  const freshnessBanner =
-    !useMode && runModel && freshness && freshness.steps.length > 0 ? (
-      <StageFreshnessBar
-        runModel={runModel}
-        freshness={freshness}
-        compact={compact}
-        onUpdate={runOutOfDate}
-      />
-    ) : null;
+  const freshnessPanes = stageView
+    ? stageFreshnessPanes(stageView, cardLayer.edges, stageOptions)
+    : null;
   const canSaveCurrent = canSaveStageView(stageView);
   const observationFollowing = Boolean(viewFollow.observation?.following);
   const observationLocal = Boolean(
@@ -1767,7 +1733,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             decisionLeave.request({ kind: "openGraphInCanvas", graphId })
           }
           onOpenCredentialSettings={openCredentialSettings}
-          banners={freshnessBanner}
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (
@@ -1790,7 +1755,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           onSetSource={setStagePaneSource}
           highlightedPaneId={highlightedFlowPaneId}
           onMovePane={stageSession.movePane}
-          topBanners={freshnessBanner}
         />
       </StagePaneProvider>
     ) : stageView ? (
@@ -1802,7 +1766,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         <CanvasStage
           view={stageView}
           compact={compact}
-          banners={freshnessBanner}
           highlightedPaneId={highlightedFlowPaneId}
           onMovePane={stageSession.movePane}
           onCloseStage={closeReview}
