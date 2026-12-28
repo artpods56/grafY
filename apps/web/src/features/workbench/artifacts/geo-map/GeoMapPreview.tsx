@@ -53,7 +53,7 @@ import {
   type GeoMapToolMode,
   type GeoPoint,
 } from "./edit-overlay";
-import { LayerInspector, LookupOverlayInspector } from "./LayerInspector";
+import { LayerList, LookupOverlayInspector } from "./LayerInspector";
 import {
   applyInteractionOverrides,
   applyLayerOverrides,
@@ -1418,16 +1418,14 @@ export function GeoMapPreview({
     [],
   );
 
-  const moveLayer = React.useCallback((index: number, direction: -1 | 1) => {
+  const moveLayer = React.useCallback((from: number, to: number) => {
     setLayers((current) => {
-      const nextIndex = index + direction;
-      if (nextIndex < 0 || nextIndex >= current.length) return current;
+      const moved = current[from];
+      if (!moved || from === to || to < 0 || to >= current.length)
+        return current;
       const next = [...current];
-      const moved = next[index];
-      const neighbour = next[nextIndex];
-      if (!moved || !neighbour) return current;
-      next[index] = neighbour;
-      next[nextIndex] = moved;
+      next.splice(from, 1);
+      next.splice(to, 0, moved);
       return next;
     });
   }, []);
@@ -1574,18 +1572,45 @@ export function GeoMapPreview({
       return next;
     });
   }, []);
-  // Drawn above every layer, so listed after the last (top) one.
-  const lookupOverlayInspector = React.useMemo(
-    () =>
-      lookupGroups.length ? (
-        <LookupOverlayInspector
-          groups={lookupGroups}
-          hidden={hiddenLookupGroups}
-          onToggle={toggleLookupGroup}
+  const layerInspector = React.useMemo(() => {
+    if (!inspectorOpen) return null;
+    return (
+      <>
+        {lookupGroups.length ? (
+          <LookupOverlayInspector
+            groups={lookupGroups}
+            hidden={hiddenLookupGroups}
+            onToggle={toggleLookupGroup}
+          />
+        ) : null}
+        <LayerList
+          layers={layers}
+          expandedLayerId={expandedLayerId}
+          onToggle={(id) =>
+            setExpandedLayerId((current) => (current === id ? null : id))
+          }
+          onChange={updateLayer}
+          onMove={moveLayer}
+          onReset={(index, id) => {
+            const original = descriptor.layers.find(
+              (candidate) => candidate.id === id,
+            );
+            if (original) updateLayer(index, cloneLayer(original));
+          }}
         />
-      ) : null,
-    [hiddenLookupGroups, lookupGroups, toggleLookupGroup],
-  );
+      </>
+    );
+  }, [
+    descriptor.layers,
+    expandedLayerId,
+    hiddenLookupGroups,
+    inspectorOpen,
+    layers,
+    lookupGroups,
+    moveLayer,
+    toggleLookupGroup,
+    updateLayer,
+  ]);
   const paneSlots = React.useMemo<PaneChromeSlots>(() => {
     const feature = selectedFeature;
     const inspector = feature
@@ -1641,33 +1666,7 @@ export function GeoMapPreview({
                 Reset all
               </Button>
             ),
-            body: (
-              <>
-                {layers.map((layer, index) => (
-                  <LayerInspector
-                    key={layer.id}
-                    layer={layer}
-                    index={index}
-                    count={layers.length}
-                    expanded={expandedLayerId === layer.id}
-                    onExpandedChange={() =>
-                      setExpandedLayerId((current) =>
-                        current === layer.id ? null : layer.id,
-                      )
-                    }
-                    onChange={(next) => updateLayer(index, next)}
-                    onMove={(direction) => moveLayer(index, direction)}
-                    onReset={() => {
-                      const original = descriptor.layers.find(
-                        (candidate) => candidate.id === layer.id,
-                      );
-                      if (original) updateLayer(index, cloneLayer(original));
-                    }}
-                  />
-                ))}
-                {lookupOverlayInspector}
-              </>
-            ),
+            body: layerInspector,
           }
         : null;
     return {
@@ -1741,24 +1740,19 @@ export function GeoMapPreview({
     centerActivePin,
     closeFeature,
     closeLayers,
-    descriptor.layers,
     editOverlay,
-    expandedLayerId,
     featureHits,
     fitDescriptor,
     inspectorOpen,
-    layers,
     layerCount,
-    lookupOverlayInspector,
+    layerInspector,
     mapChrome,
-    moveLayer,
     onUnload,
     resetLayers,
     resetNorth,
     selectFeature,
     selectedFeature,
     toggleLayers,
-    updateLayer,
     zoomIn,
     zoomOut,
   ]);
@@ -1872,29 +1866,7 @@ export function GeoMapPreview({
               Reset all
             </Button>
           </div>
-          {layers.map((layer, index) => (
-            <LayerInspector
-              key={layer.id}
-              layer={layer}
-              index={index}
-              count={layers.length}
-              expanded={expandedLayerId === layer.id}
-              onExpandedChange={() =>
-                setExpandedLayerId((current) =>
-                  current === layer.id ? null : layer.id,
-                )
-              }
-              onChange={(next) => updateLayer(index, next)}
-              onMove={(direction) => moveLayer(index, direction)}
-              onReset={() => {
-                const original = descriptor.layers.find(
-                  (candidate) => candidate.id === layer.id,
-                );
-                if (original) updateLayer(index, cloneLayer(original));
-              }}
-            />
-          ))}
-          {lookupOverlayInspector}
+          {layerInspector}
         </div>
       ) : null}
       {!inPane && selectedFeature ? (
